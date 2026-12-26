@@ -3,6 +3,7 @@ package server
 import (
 	"testing"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -11,7 +12,7 @@ import (
 func TestHostOutcomeKeepsAFailedCheck(t *testing.T) {
 	for reason, want := range map[hostdeploy.Reason]string{"check_failed": "check_failed", "stale_plan": "target_declined"} {
 		rec := &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeDeclined, Reason: reason}
-		if _, _, effects, got := hostOutcome(hostdeploy.AutomateResult{Record: rec}); got != want || effects != "none" {
+		if _, _, effects, got := deploys.OperationOutcome(hostdeploy.AutomateResult{Record: rec}); got != want || effects != "none" {
 			t.Errorf("%s: %s %s", reason, got, effects)
 		}
 	}

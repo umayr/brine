@@ -37,9 +37,9 @@ func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
 	ran := make(chan struct{})
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	fake.onRun = func(*http.Request) { close(ran) }
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	host.onApply = func() { close(ran) }
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))

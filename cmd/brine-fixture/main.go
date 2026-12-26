@@ -355,7 +355,7 @@ func main() {
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
-		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Disk: service.Requests, Agents: &hosttest.DeployDir{},
 		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing, Marked: service.MarkedOn,
 	})
 	if err != nil {

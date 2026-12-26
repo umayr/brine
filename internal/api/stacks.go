@@ -293,7 +293,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A stack that is being moved keeps its record, whichever way it is deleted.
-	if err := h.Deploys.Moving(stack.Name); err != nil {
+	if err := h.Deploys.Requests.NotMoving(r.Context(), stack.Name); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error() + ". Nothing was deleted.", "code": "not_deleted"})
 		return
 	}
@@ -306,9 +306,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		// Through Brine's own agent, as the stack's down. The typed name lets it
 		// run by labels when the project cannot be used; it is checked again
 		// before anything is sent.
-		ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-		defer cancel()
-		run := h.Deploys.Remove(r.WithContext(ctx), stack.Name, auth.Identity(r), opts.Confirm)
+		run := h.takeDown(r, stack.Name, opts.Confirm)
 		// Each answer is a fixed sentence with no Dill output, coded so the page
 		// can show it.
 		notDeleted := func(status int, msg string) {
@@ -734,9 +732,9 @@ func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
-		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
-			return h.Deploys.RunUp(r, stack.Name, auth.Identity(r), opts.Rollback, opts.RemoveSnapshots)
-		})
+		writeHostRun(w, "up", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+			return h.Deploys.Up(ctx, stack.Name, by, opts.Rollback, opts.RemoveSnapshots)
+		}))
 	})
 }
 
@@ -751,9 +749,9 @@ func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
-		h.hostAnswer(w, r, "recover", func(r *http.Request) HostRun {
-			return h.Deploys.RunRecover(r, stack.Name, auth.Identity(r), choice)
-		})
+		writeHostRun(w, "recover", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+			return h.Deploys.Recover(ctx, stack.Name, by, choice)
+		}))
 	})
 }
 

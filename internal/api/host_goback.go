@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"strings"
 
-	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // goBack deploys an earlier successful deploy again, named by the request ID
@@ -29,7 +31,23 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	writeHostRun(w, "goback", h.Deploys.GoBack(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request, body.Pause == nil || *body.Pause))
+	var back deploys.GoBackResult
+	run := h.run(r, stack.Name, func(ctx context.Context, by string) (_ hostdeploy.AutomateResult, err error) {
+		back, err = h.Deploys.GoBack(ctx, stack.Name, by, body.Request, body.Pause == nil || *body.Pause)
+		return back.AutomateResult, err
+	})
+	if run.Refused == "" {
+		notes := []string{run.Note, "Containers and configuration are restored, not data."}
+		switch {
+		case len(back.Changed) > 0:
+			notes = append(notes, "Variables changed since that deploy, and the current values were used: "+strings.Join(back.Changed, ", ")+".")
+		case !back.Known:
+			notes = append(notes, "Current variables were used; Brine cannot tell which changed since that deploy.")
+		}
+		if back.Paused {
+			notes = append(notes, "Git auto-deploy is paused.")
+		}
+		run.Note = strings.TrimSpace(strings.Join(notes, " "))
+	}
+	writeHostRun(w, "goback", run)
 }

@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
@@ -182,19 +180,13 @@ func TestAPlanNamesNoOtherStacksContainer(t *testing.T) {
 		{Id: "port.available", Status: "fail", Resource: &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:80/tcp"}, Detail: "other-web publishes it", Remedy: "stop other-web"},
 		{Id: "bind.source", Status: "fail", Detail: "/srv/app is not there"},
 	}}}
-	sent, err := protojson.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rig.host.checks = plan.Checks
 	for name, c := range map[string]struct {
 		token string
 		named bool
 	}{"chosen": {rig.limited("ci", auth.RightPlan, "app"), false}, "all": {rig.limited("ci-all", auth.RightPlan), true}, "owner": {rig.ownerToken, true}} {
-		var got string
-		r := withToken(c.token, "GET", "/api/stacks/app/plan")
-		rig.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			got = string(planShown(r.Context(), sent, plan))
-		})).ServeHTTP(httptest.NewRecorder(), r)
+		w := rig.do(c.token, "GET", "/api/stacks/app/plan", nil)
+		got := w.Body.String()
 		if strings.Contains(got, "other-web") != c.named || !strings.Contains(got, "/srv/app") || !strings.Contains(got, "0.0.0.0:80/tcp") || !strings.Contains(got, "fail") {
 			t.Errorf("%s: %s", name, got)
 		}

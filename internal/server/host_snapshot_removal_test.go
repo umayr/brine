@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -104,11 +105,11 @@ func TestTriggerDeployReportsRemovals(t *testing.T) {
 // An update with only snapshots to delete is not up to date.
 func TestAPIUpdateWithOnlyRemovalsIsNotUpToDate(t *testing.T) {
 	plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{Verb: "none"}}, Removals: []*agentapi.PlannedRemoval{{Service: "db", Waiting: 1}}}
-	if !nothingToDo(plan) {
+	if !deploys.NothingToDo(plan) {
 		t.Fatal("one that waits is nothing to do")
 	}
 	plan.Removals[0].Snapshots = []*agentapi.RemovableSnapshot{{Id: "s1"}}
-	if nothingToDo(plan) {
+	if deploys.NothingToDo(plan) {
 		t.Fatal("one to delete is something to do")
 	}
 }

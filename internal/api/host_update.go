@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,7 +9,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
@@ -98,12 +101,32 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
+	const unchanged = "Nothing was recreated."
+	if !h.Deploys.Ready() {
+		refuse(w, "update", "host_not_deployable", "", unchanged)
+		return
+	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	update, refused, words := h.Deploys.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
-	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), refusalText("update was refused", refused, words, "Nothing was recreated."))
+	review, err := h.Deploys.UpdatePull(ctx, stack.Name, apiActor(r), logins, body.Rollback, body.RemoveSnapshots)
+	if err != nil {
+		h.refuseFor(w, "update", stack.Name, unchanged, err)
 		return
+	}
+	rec := review.Record
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		refuse(w, "update", "plan_refused", "", unchanged)
+		return
+	}
+	update := HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Plan: planShown(ctx, rec.Plan, plan)}
+	if update.Pulled {
+		update.Images = review.Pulls.Refs()
+		update.UpToDate = deploys.NothingToDo(plan) && !review.Unsettled
+		if update.UpToDate {
+			h.Deploys.Discard(stack.Name, rec.RequestID)
+			update.RequestID = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, update)
 }
@@ -124,7 +147,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	writeHostRun(w, "update", h.Deploys.UpdateApply(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request))
+	writeHostRun(w, "update", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.ApplyUpdate(ctx, stack.Name, by, body.Request)
+	}))
 }

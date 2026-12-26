@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -107,7 +108,7 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 	}
 	switch {
 	case out.Deploy.Sent:
-		kind, outcome, _, reason := hostOutcome(out.Deploy)
+		kind, outcome, _, reason := deploys.OperationOutcome(out.Deploy)
 		result.Outcome, result.Reason = outcome, reason
 		switch kind {
 		case "operation.completed":
