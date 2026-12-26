@@ -27,7 +27,7 @@ PHONE.addEventListener('change', () => {
 // ---------------------------------------------------------------- a page's actions
 
 // Why an action is off, in the words the page already has for it.
-function reason(button) {
+export function reason(button) {
   if (button.dataset.idle) return button.dataset.idle;
   if (!button.disabled && button.getAttribute('aria-disabled') !== 'true') return '';
   const described = (button.getAttribute('aria-describedby') || '').split(' ')
