@@ -91,6 +91,7 @@ for (const failure of ['network', 'http']) {
     await page.goto(new URL('/images', baseURL).href);
     const body = page.locator('#images-body');
     await expect(body).toContainText('grafana/grafana');
+    await body.locator('[data-name="example/unused:1"] .ui-opens-row').click();
     await body.getByRole('button', { name: /^Remove / }).click();
     await page.locator('#modal-confirm-btn').click();
     const warning = page.locator('#host-action-notice');

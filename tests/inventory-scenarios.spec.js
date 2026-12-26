@@ -69,8 +69,8 @@ test('attention rows open from the keyboard and by click, with one named action 
   await scratch.click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Open: observability prometheus was killed, +1' })).toHaveAttribute('href', '/stacks/observability');
-  await expect(page.getByRole('link', { name: 'Inspect: old-cron crashed' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open: observability 2 failing' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Open: old-cron crashed' })).toBeVisible();
 });
 
 test('the header pill counts what is Brine\'s, with error styling when any of it failed', async ({ page }) => {

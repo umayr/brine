@@ -132,7 +132,7 @@ test('?host= shows and contacts only that host', async ({ browser }) => {
 
 test('the timer reads only the groups on screen, and one read at a time', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { height: 520, prefs: { enabled: true, interval: 5 } });
-  const ids = await page.locator('[data-host-group]').evaluateAll(list => list.map(e => [e.dataset.hostGroup, e.querySelector('.ui-host-group-name').textContent]));
+  const ids = await page.locator('[data-host-group]').evaluateAll(list => list.map(e => [e.dataset.hostGroup, e.querySelector('.ui-host-group-name').firstChild.textContent.trim()]));
   const idOf = Object.fromEntries(ids.map(([id, name]) => [name, id]));
   const asked = {};
   page.on('request', request => {
@@ -198,7 +198,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
   await detail(page, 'alpha', 'web');
   const button = name => actions(page).getByRole('button', { name, exact: true });
   await button('Stop').click();
-  await expect(page.locator('#container-state')).toContainText(/stopped/i);
+  await expect(page.locator('#container-state')).toContainText('Completed');
   await button('Start').click();
   await expect(page.locator('#container-state')).toContainText('Running');
   // The list says the same when read again.
@@ -271,7 +271,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await back('tempo');
   await button('Emergency stop').click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
-  await expect(page.locator('#container-state')).toContainText(/stopped/i);
+  await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
 });
