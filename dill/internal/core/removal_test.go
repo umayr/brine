@@ -47,6 +47,21 @@ type downFake struct {
 	calls   []string
 	foreign string // the container that is another stack's
 	fail    error
+	unread  error // of who uses whose network
+}
+
+func (f *downFake) NetworkConsumers(context.Context) ([]orchestrator.NetworkConsumer, error) {
+	var out []orchestrator.NetworkConsumer
+	for name, mode := range f.network {
+		if owner, ok := strings.CutPrefix(mode, "container:"); ok {
+			c := orchestrator.NetworkConsumer{ID: name + "-id", Name: name, Owner: owner}
+			if name != f.foreign {
+				c.Labels = map[string]string{"dill.managed": "true", "dill.stack": "stack", "dill.service": name}
+			}
+			out = append(out, c)
+		}
+	}
+	return out, f.unread
 }
 
 func (f *downFake) ListStack(context.Context, string) ([]string, error) {
@@ -304,6 +319,99 @@ func TestInterruptedRemovalFinishesWhatItIsAt(t *testing.T) {
 				}
 				at++
 			}
+		}
+	}
+}
+
+// used has stopped and running containers, of which app uses vpn's network.
+type used struct {
+	downFake
+	running []string
+}
+
+func (f *used) ServiceStatus(_ context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	if slices.Contains(f.running, strings.TrimSuffix(name, "-id")) {
+		return &orchestrator.ContainerStatus{State: "running"}, nil
+	}
+	return &orchestrator.ContainerStatus{State: "exited"}, nil
+}
+
+func (f *used) ListStackVolumes(context.Context, string) ([]string, error) { return nil, nil }
+
+func removals(calls []string) (out []string) {
+	for _, call := range calls {
+		if id, ok := strings.CutPrefix(call, "remove:"); ok {
+			out = append(out, strings.TrimSuffix(id, "-id"))
+		}
+	}
+	return out
+}
+
+// The recipe no longer names app, which still runs on vpn's network. Its edge
+// has vpn go before db, and used to have it go before app too.
+func TestRemovalOfAnOwnerTheRecipeHasLeft(t *testing.T) {
+	cfg := &core.Config{Services: map[string]*config.Service{"db": {ContainerName: "db"}, "vpn": {ContainerName: "vpn", DependsOn: []string{"db"}}}}
+	stack := func(running ...string) *used {
+		return &used{downFake{names: []string{"vpn", "db", "app"}, network: map[string]string{"app": "container:vpn-id"}}, running}
+	}
+	removing := func(f *used, action core.RemovalAction, cfg *core.Config, services ...string) error {
+		return remove(context.Background(), f, core.RemovalRequest{Action: action, Stack: "stack", Config: cfg, Services: services})
+	}
+	for _, action := range []core.RemovalAction{core.RemovalDown, core.RemovalStopped, core.RemovalTeardown} {
+		f := stack()
+		r, err := core.ReviewRemoval(context.Background(), f, core.RemovalRequest{Action: action, Stack: "stack", Config: cfg})
+		if err != nil {
+			t.Fatal(action, err)
+		}
+		var got []string
+		for _, c := range r.Intent.Resources {
+			got = append(got, c.Name)
+		}
+		if !slices.Equal(got, []string{"app", "vpn", "db"}) {
+			t.Error(action, "order", got)
+		}
+	}
+
+	// rm leaves app, which runs, and so keeps vpn and what vpn needs.
+	f := stack("app")
+	if err := removing(f, core.RemovalStopped, cfg); err == nil || len(removals(f.calls)) != 0 {
+		t.Error("rm:", err, removals(f.calls))
+	}
+	// Without a recipe too.
+	f = stack("app")
+	if err := removing(f, core.RemovalStopped, nil); err == nil || !slices.Equal(removals(f.calls), []string{"db"}) {
+		t.Error("rm without a recipe:", err, removals(f.calls))
+	}
+	// A consumer that does not go keeps its owner.
+	f = stack()
+	f.fail = errors.New("busy")
+	if err := removing(f, core.RemovalDown, nil); err == nil || slices.Contains(f.calls, "stop:vpn-id") || slices.Contains(f.calls, "remove:vpn-id") {
+		t.Error("down:", err, f.calls)
+	}
+	// A running owner that rm leaves holds nothing back.
+	f = stack("vpn")
+	if err := removing(f, core.RemovalStopped, nil); err != nil || !slices.Equal(removals(f.calls), []string{"app", "db"}) {
+		t.Error("rm beside a running owner:", err, removals(f.calls))
+	}
+
+	// What cannot be taken along stops the removal before it changes anything.
+	for why, refuse := range map[string]struct {
+		set      func(*used)
+		services []string
+	}{
+		"does not belong to stack": {set: func(f *used) {
+			f.names, f.foreign = []string{"vpn", "db"}, "app"
+		}},
+		"is not removed or replaced": {set: func(*used) {}, services: []string{"vpn"}},
+		"unreadable":                 {set: func(f *used) { f.unread = errors.New("unreadable") }},
+	} {
+		f := stack()
+		refuse.set(f)
+		err := removing(f, core.RemovalDown, cfg, refuse.services...)
+		if err == nil || !strings.Contains(err.Error(), why) || slices.ContainsFunc(f.calls, func(c string) bool {
+			return strings.HasPrefix(c, "stop:") || strings.HasPrefix(c, "remove:")
+		}) {
+			t.Error(why, err, f.calls)
 		}
 	}
 }

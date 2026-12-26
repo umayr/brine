@@ -13,6 +13,9 @@ import (
 // case is about. A change that a test did not expect panics.
 type Empty struct{ orchestrator.Engine }
 
+func (Empty) NetworkConsumers(context.Context) ([]orchestrator.NetworkConsumer, error) {
+	return nil, nil
+}
 func (Empty) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
 func (Empty) InspectJob(context.Context, string) (orchestrator.JobState, error) {
 	return orchestrator.JobState{}, orchestrator.ErrNotFound
