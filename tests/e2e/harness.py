@@ -476,9 +476,8 @@ class Stack:
         image = self.options.pop("image", self.image)
         return recipe(self.name, self.engine.kind, image, **self.options)
 
-    def create(self, dill_pkl, host=None, text=None, **options):
-        """with text, a recipe that brings its own schema's address"""
-        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": text or self.recipe(**options)})
+    def create(self, dill_pkl, host=None, **options):
+        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": self.recipe(**options)})
         ensure(status == 201, "created the stack", (status, body))
         if dill_pkl:
             self.schema(dill_pkl)
@@ -752,13 +751,10 @@ class Paired:
             self.runner = self.engine
 
     def connected(self, host=None):
-        """The host's page has data-connected also while Brine has yet to read the host or is checking it, which data-host-state says. Releases up to v0.42.0, which upgrade starts from, mark it "Connected" instead"""
+        """The host's page has data-connected also while Brine has yet to read the host or is checking it, which data-host-state says"""
         body = self.brine.get(f"/hosts/{host or self.host}")
         tag = re.search(r'data-hosts-page="detail"[^>]*>', body)
-        if tag and re.search(r"\sdata-connected\b", tag.group(0)):
-            return 'data-host-state="not used yet"' not in body and "data-refused=" not in tag.group(0)
-        page = page_text(body)
-        return ('aria-label="Connected"' in body or "Connected" in page) and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
+        return bool(tag and re.search(r"\sdata-connected\b", tag.group(0)) and "data-refused=" not in tag.group(0)) and 'data-host-state="not used yet"' not in body
 
     def upgrade_agent(self, image):
         self.runner.run("rm", "-f", "-v", self.agent)

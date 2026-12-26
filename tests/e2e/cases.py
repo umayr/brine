@@ -750,30 +750,6 @@ def recipes(case):
              "the web service to answer")
 
 
-def released_recipe(schema, name, engine_kind, image):
-    """the recipe in the form the released Brine reads, which the new one does not"""
-    return f'''amends "{schema}"
-
-config {{
-  name = "{name}"
-  engine = "{engine_kind}"
-  volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
-  services {{
-    ["app"] {{
-      image = "{image}"
-      pullPolicy = "never"
-      stopGracePeriod = 1.s
-      mounts {{
-        new VolumeMount {{ volume = "data"; target = "/data" }}
-        new VolumeMount {{ volume = "ctl"; target = "/ctl" }}
-      }}
-      healthcheck {{ test = new ExecTest {{ argv {{ "sh" "-c" "true" }} }} interval = 1.s retries = 2 }}
-    }}
-  }}
-}}
-'''
-
-
 def upgrade(case):
     previous = case.options.previous_image
     if not previous:
@@ -787,7 +763,7 @@ def upgrade(case):
     dual = case.engine.kind == "docker" or bool(case.options.paired)
     brine = Brine(case, previous, agents=dual)
     brine.start()
-    stacks, host = [], None
+    stacks, host, health = [], None, ("true", "interval = 1.s retries = 2")
     if dual:
         host = Paired(case, brine)
         host.start()
@@ -795,7 +771,7 @@ def upgrade(case):
     for suffix, engine, hid in [("app", case.engine, None)] + ([("paired", host.engine, host.host)] if host else []):
         s = case.stack(brine, suffix, engine)
         s.build(1)
-        s.create(None, host=hid, text=released_recipe(schema_of(previous), s.name, engine.kind, s.image))
+        s.create(None, host=hid, schema=schema_of(previous), health=health)
         s.ok()
         s.expect(1)
         s.seeded()
@@ -815,28 +791,15 @@ def upgrade(case):
         ensure(s.checksums() == data, "upgrading Brine changed no data")
     if host:
         host.upgrade_agent(case.options.image)
-    # What the released recipe left unset stays so only when the new one says it:
-    # restart was "no" and a health check's times were the engine's.
-    kept = dict(schema=schema_of(case.options.image), health=("true", "interval = 1.s timeout = null retries = 2"))
     for s, data, container in stacks:
-        def untouched(what):
+        # As it was, and then naming the schema inside the new Brine.
+        for schema in dict.fromkeys((schema_of(previous), schema_of(case.options.image))):
+            s.put(schema=schema, health=health)
+            plan = s.plan()
+            ensure("data-host-nothing" in plan["html"], f"the recipe with {schema} changes nothing", plan["text"][:1200])
+            s.ok()
             now = s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")
-            ensure(now == container and s.on(1) and s.checksums() == data, what, (now, s.service()))
-
-        answer = s.op()
-        ensure(answer["outcome"] != "success" and "Written for Dill" in answer["raw"], "the released recipe is refused in plain words", answer["raw"])
-        untouched("the refusal changed nothing")
-        s.put(**kept)
-        # The new default shows, so a plan without changes says something.
-        status, body = s.brine.api("PUT", f"/api/stacks/{s.name}", {"pkl_content": s.recipe(**kept).replace('    restart = "no"\n', "")})
-        ensure(status == 200, "saved the recipe without its restart line", (status, body))
-        plan = s.plan()
-        ensure(plan["request"] and "data-host-nothing" not in plan["html"] and "restart" in plan["text"], "without it the plan changes the restart policy", plan["text"][:900])
-        s.put(**kept)
-        plan = s.plan()
-        ensure("data-host-nothing" in plan["html"], "the recipe in the new form changes nothing", plan["text"][:1200])
-        s.ok()
-        untouched("deploying it recreated no container")
+            ensure(now == container and s.on(1) and s.checksums() == data, "deploying it recreated no container", (now, s.service()))
         s.build(2, writes=False)
         s.ok()
         s.expect(2)
