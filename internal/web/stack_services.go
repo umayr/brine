@@ -372,7 +372,7 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 	case "unhealthy":
 		return "unhealthy", "It runs, and its health check fails."
 	case "restarting":
-		return "restarting", exit + "It ends, and the engine starts it again."
+		return "restarting", "It ends, and the engine starts it again."
 	case "waiting":
 		return "waits for storage", "It starts when its storage is there."
 	case "aside":
