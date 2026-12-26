@@ -48,7 +48,9 @@
     {{template "ui/row" (dict "For" "factor-required" "Label" "Require a second factor" "Help" (printf "It is asked for after the password of the local login. Without one, a sign-in opens only the page that adds one. API tokens work without it%s." (or (and $.SSO ", and people who sign in through your provider have theirs there") "")))}}
       <input type="checkbox" class="ui-switch" id="factor-required" aria-describedby="factor-required-help"{{if .Required}} checked{{end}}>
     {{template "ui/row-end"}}
-    <a class="ui-button ui-button-outline" href="/settings/second-factor">Add a factor</a>
+    {{template "ui/row" (dict "For" "factor-add" "Group" true "Label" "Passkey or one-time codes")}}
+      <a class="ui-button ui-button-outline" href="/settings/second-factor">Add a factor</a>
+    {{template "ui/row-end"}}
     {{end}}{{end}}{{end}}
   </section>
   <section aria-labelledby="api-heading">

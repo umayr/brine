@@ -13,7 +13,7 @@
   <form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     {{template "ui/row" (dict "For" "keep-days" "Label" "Keep history for" "Help" "Older samples are deleted every hour. Empty keeps everything. A week of one host takes about 1 MB, and nothing is recorded while there is no room.")}}
-    <input class="ui-input set-number" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-help"> <span id="keep-days-unit">days</span>
+    <input class="ui-input set-number" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" placeholder="all" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-help"> <span id="keep-days-unit">days</span>
     {{template "ui/row-end"}}
     {{template "ui/save" (dict "Error" .Error "Done" .Done "Title" "Save how long history is kept" "Ask" "Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.")}}
   </form>
