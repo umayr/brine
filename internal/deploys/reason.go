@@ -1,6 +1,7 @@
 package deploys
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -14,60 +15,39 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// reasons are the fixed words for why nothing was sent: the first that fits the
-// error is said. Those with api set are for a caller of the API, who can act on
-// them; journals, logs and alerts say deploy_refused.
-var reasons = []struct {
+// A reason is the fixed word for an error of another package, which declares
+// none. Brine's own errors have theirs where they are declared.
+type reason struct {
 	word string
 	fits func(error) bool
-	api  bool
-}{
-	{"git_sign_in_failed", is(git.ErrSignIn), false},
-	{"git_history_rewritten", is(git.ErrDiverged), false},
-	{"git_branch_changed", is(git.ErrBranchChanged), false},
-	{"git_branch_missing", is(git.ErrNoBranch), false},
-	{"git_pull_failed", is(ErrGitPull), false},
-	{"stack_busy", is(ErrGitBusy), false},
-	{"revision_unavailable", is(ErrGitRevision), false},
-	{"auto_deploy_off", is(ErrAutoDeployOff), false},
+}
 
-	{"owner_only", is(hostdeploy.ErrOwnerOnly), true},
-	{"take_over_not_needed", is(hostdeploy.ErrNoTakeOver), true},
-	{"registry_credentials_unused", is(ErrRegistryLogin), true},
-	{"no_such_snapshot", is(hostdeploy.ErrSnapshotGone), true},
-	{"unrecorded_snapshot_not_confirmed", is(hostdeploy.ErrUnrecordedSnapshot), true},
-	{"project_images_unavailable", is(hostdeploy.ErrNoImages, hostdeploy.ErrImageName), true},
-	{"auto_deploy_not_paused", is(ErrPauseAutoDeploy), true},
-	{"files_changed", is(hostdeploy.ErrFilesChanged), true},
-	{"bindings_changed", is(hostdeploy.ErrBindingsChanged), true},
-	{"review_replaced", is(hostdeploy.ErrNotFound, hostdeploy.ErrNotReviewed), true},
-	{"restore_may_still_be_writing", is(ErrMayBeWriting), true},
+// Git's words come before those of what wraps its errors, and the others after
+// Brine's own.
+var (
+	gitReasons = []reason{
+		{"git_sign_in_failed", is(git.ErrSignIn)},
+		{"git_history_rewritten", is(git.ErrDiverged)},
+		{"git_branch_changed", is(git.ErrBranchChanged)},
+		{"git_branch_missing", is(git.ErrNoBranch)},
+	}
+	otherReasons = []reason{
+		{"secrets_unavailable", as[*secretfiles.Error]},
+		{"registry_logins_unreadable", is(registrylogin.ErrUnreadable)},
+		{"host_unavailable", is(hosts.ErrNotConnected)},
+		{"admission_denied", is(store.ErrStackNotFound)},
+		{"host_unavailable", is(context.Canceled, context.DeadlineExceeded)},
+	}
+)
 
-	{"waiting_for_approval", is(hostdeploy.ErrNeedsApproval), false},
-	{"approval_turned_off", is(hostdeploy.ErrApprovalOff), false},
-	{"backup_source_not_approved", is(hostdeploy.ErrBackupWaits), false},
-	{"review_replaced", is(hostdeploy.ErrReviewReplaced), false},
-	{"host_busy", is(hostdeploy.ErrHostBusy), false},
-	{"source_unavailable", is(ErrSource), false},
-	{"source_unavailable", as[*hostdeploy.SourceError], false},
-	{"not_deployed_by_brine", is(hostdeploy.ErrNotDeployedByBrine), false},
-	{"take_over_needs_review", is(hostdeploy.ErrNeedsTakeOver), false},
-	{"broker_stack", is(hostdeploy.ErrTakeOverLabel), false},
-	{"rollback_unsupported", is(hostdeploy.ErrRollbackRefused), false},
-	{"plan_refused", as[*hostdeploy.Refused], false},
-	{"secrets_unavailable", as[*secretfiles.Error], false},
-	{"registry_logins_unreadable", is(registrylogin.ErrUnreadable), false},
-	{"variables_unavailable", is(ErrVariables), false},
-	{"engine_mismatch", is(ErrEngine), false},
-	{"host_unavailable", is(hosts.ErrNotConnected), false},
-	{"host_not_ready", is(hostdeploy.ErrNotReady), false},
-	{"host_not_deployable", is(hostdeploy.ErrNotDeployable), false},
-	{"nothing_to_recover", is(hostdeploy.ErrNothingToRecover), false},
-	{"confirmation_mismatch", is(hostdeploy.ErrConfirmStack), false},
-	{"deploy_state_unreadable", is(hostdeploy.ErrUnreadable), false},
-	{"engine_changed", is(hostdeploy.ErrEngineChanged), false},
-	{"admission_denied", is(store.ErrStackNotFound), false},
-	{"host_unavailable", is(context.Canceled, context.DeadlineExceeded), false},
+// firstReason is the word of the first of reasons that fits err, or "".
+func firstReason(reasons []reason, err error) string {
+	for _, r := range reasons {
+		if r.fits(err) {
+			return r.word
+		}
+	}
+	return ""
 }
 
 func is(targets ...error) func(error) bool {
@@ -110,12 +90,7 @@ func (s *Service) reason(err error, api bool) string {
 	case errors.As(err, &fallback):
 		return "source_unavailable"
 	}
-	for _, r := range reasons {
-		if (api || !r.api) && r.fits(err) {
-			return r.word
-		}
-	}
-	return "deploy_refused"
+	return cmp.Or(firstReason(gitReasons, err), hostdeploy.WordOf(err, api), firstReason(otherReasons, err), "deploy_refused")
 }
 
 // ReasonInFull is Reason for a caller of the API: where it helps, the word is

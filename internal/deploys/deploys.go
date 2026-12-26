@@ -297,12 +297,12 @@ func (s *Service) Following(stack, id string) bool {
 var (
 	// ErrEngine means the stack's config.engine names another engine than the
 	// one its host reported, so nothing was sent.
-	ErrEngine = hostdeploy.NewNotSent("config.engine does not match the host's engine")
+	ErrEngine = hostdeploy.Named("engine_mismatch", hostdeploy.NewNotSent("config.engine does not match the host's engine"))
 	// ErrVariables means the stack's variables could not be read, so nothing was
 	// sent.
-	ErrVariables = hostdeploy.NewNotSent("the stack's variables are unavailable")
+	ErrVariables = hostdeploy.Named("variables_unavailable", hostdeploy.NewNotSent("the stack's variables are unavailable"))
 	// ErrSource means the stack's files could not be read for the deploy.
-	ErrSource = errors.New("the stack's source cannot be read")
+	ErrSource = hostdeploy.Named("source_unavailable", hostdeploy.NewNotSent("the stack's source cannot be read"))
 )
 
 // EngineOf is the engine a paired host last reported: "docker", "podman" or

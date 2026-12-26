@@ -17,28 +17,28 @@ import (
 
 // Errors that the pages show in their own words.
 var (
-	ErrNotDeployable = errors.New("this host cannot deploy right now")
+	ErrNotDeployable = Named("host_not_deployable", errors.New("this host cannot deploy right now"))
 	// ErrNotReady is ErrNotDeployable where asking again can be answered
 	// otherwise: the agent may deploy, and has not said yet what it can. It
 	// has just started, or its engine did not answer in time.
-	ErrNotReady = fmt.Errorf("%w: it is not ready yet", ErrNotDeployable)
+	ErrNotReady error = alsoError{Named("host_not_ready", errors.New("this host cannot deploy right now: it is not ready yet")), ErrNotDeployable}
 	// ErrHostBusy is an upload refused because the agent takes only two at once.
-	ErrHostBusy      = NewNotSent("the host is busy with other uploads; try again")
-	ErrEngineChanged = NewNotSent("the host's engine is not the one that was reviewed")
+	ErrHostBusy      = Named("host_busy", NewNotSent("the host is busy with other uploads; try again"))
+	ErrEngineChanged = Named("engine_changed", NewNotSent("the host's engine is not the one that was reviewed"))
 	ErrVariables     = NewNotSent("the variables changed since the review")
 	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
 	// Brine never deployed to the host: a stack's name can match containers
 	// someone brought up by hand, and both remove them, so a person reads the
 	// review first.
-	ErrNotDeployedByBrine = NewNotSent("this stack was not deployed by Brine; removing it needs a person to review it")
-	ErrNeedsTakeOver      = NewNotSent("this stack was not deployed by Brine; confirm taking it over")
-	ErrTakeOverLabel      = NewNotSent("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
-	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
+	ErrNotDeployedByBrine = Named("not_deployed_by_brine", NewNotSent("this stack was not deployed by Brine; removing it needs a person to review it"))
+	ErrNeedsTakeOver      = Named("take_over_needs_review", NewNotSent("this stack was not deployed by Brine; confirm taking it over"))
+	ErrTakeOverLabel      = Named("broker_stack", NewNotSent("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported"))
+	ErrNotReviewed        = NamedForAPI("review_replaced", errors.New("the request was already sent or no longer exists"))
 	// ErrActionUnavailable refuses an action Brine does not know.
 	ErrActionUnavailable = NewNotSent("there is no such action")
 	// ErrConfirmStack refuses a teardown, restore or other change of data without
 	// the stack's exact name typed. It is checked here, on the server, for every caller.
-	ErrConfirmStack = NewNotSent("the stack's exact name must be typed to confirm this")
+	ErrConfirmStack = Named("confirmation_mismatch", NewNotSent("the stack's exact name must be typed to confirm this"))
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = NewNotSent("only start, stop and restart can be limited to services")
 	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
@@ -134,6 +134,9 @@ func (e *Refused) Error() string {
 	}
 	return "the host refused the request: " + string(e.Reason())
 }
+
+// Word is for WordOf.
+func (e *Refused) Word(bool) string { return "plan_refused" }
 
 // ReasonOf is Dill's code for the refusal err is, or "".
 func ReasonOf(err error) Reason {
