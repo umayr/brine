@@ -268,8 +268,10 @@ flag or environment is changed there instead. A
 
 ## First stack
 
-1. **Stacks → New stack**: write it here, clone it from Git, or pick a ready-made
-   one ([recipes](docs/recipes.md)).
+1. **Stacks → New stack**: pick an app from the [catalog](docs/catalog.md), fill in
+   its short form and press **Create and plan**. Or press **Write Pkl**, **Clone
+   Git** or **Paste Compose**. A Brine without stacks asks the same on its
+   Dashboard.
 
    ```pkl
    amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
@@ -291,8 +293,8 @@ flag or environment is changed there instead. A
    either way, but refuses a different one when the stack has secrets. Change
    `published` if Brine is on port 8080.
 
-   **Coming from Compose or Portainer?** Choose **From Compose**, paste the file
-   and say whether the stack is running. Brine shows the recipe and what needs
+   **Coming from Compose or Portainer?** Press **Paste Compose**, paste the
+   file and say whether the stack is running. **Bring in** lists what runs now. Brine shows the recipe and what needs
    attention, or every line it cannot convert
    ([details](docs/deploying.md#start-from-a-compose-file)).
 2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)

@@ -13,14 +13,10 @@
 .resource-lines { margin-bottom: var(--space-6); }
 .resource-lines .ui-lines { --lines-figs: minmax(0, max-content); }
 
-.ctr-label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 var(--space-1); }
+.ctr-label { margin: var(--space-4) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ctr-label[hidden] { display: none; }
-.ctr-label h3 { margin: 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
-.ctr-tick { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; }
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 @media (max-width: 680px) {
   .inv .ui-filter { flex: 1 1 9rem; min-width: 0; }
   .inv .ui-live { order: -1; min-height: 2.75rem; }
-  .ctr-tick { width: 2.75rem; height: 2.75rem; }
-  .ui-lines-acts:has(.ctr-tick) { display: flex; }
 }

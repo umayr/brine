@@ -1,15 +1,11 @@
 {{/* ui/container-tree: one host's containers by stack. Data: web.ctrTree. A group with a problem is open. */ -}}
-{{define "ui/container-tree"}}{{if .Mine}}<ul class="ui-lines" data-ctr-list aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<div class="ctr-label"><h3>Other tools</h3>
-{{if .Several}}<form id="bring-{{.Host}}" action="/stacks/new" data-bring-several>
-  <input type="hidden" name="host" value="{{.Host}}">
-  <button type="submit" class="ui-button ui-button-outline ui-button-xs" disabled>Bring in ticked</button>
-</form>{{end}}</div>
+{{define "ui/container-tree"}}{{if .Mine}}<ul class="ui-lines" data-ctr-list aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<h3 class="ctr-label">Other tools</h3>
 <ul class="ui-lines" data-ctr-list aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
 
 {{define "ui/container-group"}}<li class="ui-lines-row ui-line" id="{{.ID}}-head" data-row{{if .Href}} data-href="{{.Href}}"{{end}}>
   {{template "ui/mark" (dict "Kind" .Level "Label" (and (not .Words) .Mark))}}
   {{template "ui/opens-start" (dict "ID" .ID "Row" true "Open" .Open "Attr" (attr "data-ctr-open" ""))}}<span class="ui-lines-says"><b>{{.Name}}</b>{{if gt (len .Members) 1}} <span class="ui-lines-version">×{{len .Members}}</span>{{end}}{{range .Words}} <span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}</span></button>
-  <span class="ui-lines-acts">{{if .Href}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}" aria-label="Open the stack {{.Name}}">Open</a>{{end}}{{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring in</a>{{end}}{{if .Tick}}<label class="ctr-tick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="project" value="{{.Name}}" form="bring-{{.HostID}}" aria-label="Choose {{.Name}}"></label>{{end}}</span>
+  <span class="ui-lines-acts">{{if .Href}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}" aria-label="Open the stack {{.Name}}">Open</a>{{end}}{{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring in</a>{{end}}</span>
   <ul class="ui-lines-more ui-lines" id="{{.ID}}" aria-label="Containers of {{.Name}}"{{if not .Open}} hidden{{end}}>{{range .Members}}{{$m := .}}
     <li class="ui-lines-row ui-line" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">
       {{template "ui/mark" (dict "Kind" .Level "Label" (and (not .Words) .Label))}}

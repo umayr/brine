@@ -37,7 +37,7 @@ The parts for it. The comment at the top of each template says the rest.
 
 **The first line**: `<div class="ui-head">` with the `<h1 class="ui-head-title">`, a `ui-head-spacer` and the page's buttons. A list the navigation names has a hidden h1 and begins with its `ui-toolbar`. The frame gives both their place and their width; a page sets neither.
 
-**Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`.
+**Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`. Of the buttons with the same `data-opens-one`, one is open at a time.
 
 ```html
 {{template "ui/opens" (dict "ID" "engine" "Text" "3 containers")}}
@@ -58,7 +58,7 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 
 **List of things**, `templates/ui/lines.html`: every list of stacks, containers, images, networks and hosts has one line a thing: mark, name, version, the words of what is wrong, figures, actions, and what the line opens. On a phone a line has no action until it is opened, except the one that mends what is broken.
 
-**Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`.
+**Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`. In a form with the class `ui-stacked` the label stands above its control. With `data-entries` what is wrong with an entry is said under it, opening the part it is in: what the browser refuses, and what the server's answer names with `data-entry` (`refused-entries`).
 
 ```html
 {{template "ui/row" (dict "For" "tries" "Label" "Tries" "Help" "Then an alert.")}}

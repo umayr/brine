@@ -602,7 +602,42 @@ func (h *homePages) dashboard(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, "dashboard.html", &dashboardData{h.head(r, "dashboard")})
+	head := h.head(r, "dashboard")
+	if head.CanOwn() && h.noStacks() {
+		h.firstStart(w, r, head)
+		return
+	}
+	h.render(w, "dashboard.html", &dashboardData{head})
+}
+
+// noStacks is whether Brine has no stack at all, and knows it.
+func (h *homePages) noStacks() bool {
+	stacks, err := h.Stacks.List()
+	if err != nil || len(stacks) > 0 {
+		return false
+	}
+	unreadable, err := h.Stacks.Unreadable()
+	return err == nil && len(unreadable) == 0
+}
+
+// firstStart is New stack as the Dashboard of a Brine with no stacks, with what
+// needs a person above it.
+func (h *homePages) firstStart(w http.ResponseWriter, r *http.Request, head pageData) {
+	d, r := h.stacks.newStack(r, head)
+	d.First = true
+	// Without an engine or a paired host no app could run.
+	d.NoApps = d.Engine != nil && !h.fleetOn(r)
+	var reading []string
+	for id, on := range liveOf(r.Context()).hosts {
+		if on.reading && id != hostdeploy.LocalHost {
+			reading = append(reading, id)
+		}
+	}
+	items := slices.DeleteFunc(h.readAttention(r, reading...).Items, func(i attentionItem) bool {
+		return d.Engine != nil && i.Kind == kindUnavailable // said by Engine
+	})
+	d.Alerts, _, _, _, _ = dashboardNews(items, nil, false, d.may)
+	h.render(w, "stacks/new.html", d)
 }
 
 // dashboardBody is the Dashboard's contents, which the page reads when it opens

@@ -150,26 +150,26 @@ func TestDashboardAvailability(t *testing.T) {
 	}
 }
 
-func TestRecipeRowsEscapeMetadata(t *testing.T) {
+func TestBuildingBlocksEscapeMetadata(t *testing.T) {
 	rs := testutil.Recipes(t, "")
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
 	}
 	h := newHandler(t, Deps{Recipes: rs})
 	response := httptest.NewRecorder()
-	h.catalog.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
+	h.catalog.recipeList(response, httptest.NewRequest(http.MethodGet, "/recipes", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK || !strings.Contains(body, "ui-button") {
-		t.Fatalf("recipe rows: %d, body %s", response.Code, body)
+		t.Fatalf("building blocks: %d, body %s", response.Code, body)
 	}
-	for _, raw := range []string{"<img", "<script", "<svg", `hx-confirm="Delete recipe "`} {
+	for _, raw := range []string{"<img", "<script>alert", "<svg onload", `data-name="A "`} {
 		if strings.Contains(body, raw) {
-			t.Errorf("unsafe recipe fragment contains %q", raw)
+			t.Errorf("unsafe page contains %q", raw)
 		}
 	}
 	for _, escaped := range []string{"&lt;img", "&lt;script", "&lt;svg", "&#34;quoted&#34;"} {
 		if !strings.Contains(body, escaped) {
-			t.Errorf("recipe rows missing escaped value %q", escaped)
+			t.Errorf("page missing escaped value %q", escaped)
 		}
 	}
 }

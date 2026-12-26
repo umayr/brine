@@ -49,9 +49,9 @@ Docker, then none. After a read that failed it waits a minute.
 - A container page shows live CPU (100% is one core), memory and network, as far as
   the engine reports them. Nothing is stored. Docker counts file cache and shared memory as
   memory, and Podman does not.
-- **Bring into Brine**, on the group of an app that Compose or Portainer runs,
-  [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
-  press **Bring in** to bring them in together.
+- **Bring in**, on the line of an app that Compose or Portainer runs,
+  [makes a stack from it](deploying.md#bring-in-a-running-app). **New stack** brings in
+  several together.
 
 ## Logs
 

@@ -6,6 +6,7 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 test('new stack files can be added, selected and removed with the keyboard', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(new URL('/stacks/new', base).href);
+  await page.getByRole('button', { name: 'Write Pkl' }).press('Enter');
   const files = page.getByRole('group', { name: 'Stack files' });
   const compose = files.getByRole('button', { name: 'compose.pkl', exact: true });
   const add = page.getByRole('button', { name: 'Add file', exact: true });
@@ -55,7 +56,7 @@ test('new stack files can be added, selected and removed with the keyboard', asy
   await keyboard.press('Enter');
   await expect(keep).toHaveAttribute('aria-pressed', 'true');
   await expect(keepEditor).toHaveText('// Keep this file');
-  const submittedFiles = await page.locator('#form-local form').evaluate(form => {
+  const submittedFiles = await page.locator('#pkl-source').evaluate(form => {
     const data = new FormData(form);
     return [data.getAll('filename'), data.getAll('filecontent').at(-1)];
   });

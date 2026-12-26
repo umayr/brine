@@ -39,9 +39,6 @@ type ctrTree struct {
 	// Host is "local" or a paired host's ID, and HostName what the pages call it.
 	Host, HostName string
 	Mine, Others   []ctrGroup
-	// Several is whether more than one app can be brought in, so that they can be
-	// ticked.
-	Several bool
 }
 
 type ctrGroup struct {
@@ -50,10 +47,7 @@ type ctrGroup struct {
 	// Href is the stack's page; only Brine's own stacks have one.
 	Href string
 	// Bring is where to bring another tool's Compose project into Brine from.
-	Bring string
-	// Tick offers to bring it in with others, on the host HostID.
-	Tick        bool
-	HostID      string
+	Bring       string
 	Level, Mark string // Mark is the mark's sentence
 	Words       []ctrWord
 	Open        bool

@@ -11,6 +11,8 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
 
     await page.goto(new URL('/containers', base).href);
     const bring = page.getByRole('link', { name: 'Bring shop into Brine' });
+    // On a phone the line has its actions once it is opened.
+    await page.locator('#containers-body').getByRole('button', { name: /^shop/ }).press('Enter');
     await expect(bring).toBeVisible();
     expect(await fits()).toBe(true);
     await page.screenshot({ path: `test-results/bring-${label}-1.png`, fullPage: true });

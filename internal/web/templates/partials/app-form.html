@@ -1,0 +1,25 @@
+<form class="ui-stacked" data-entries hx-post="{{.Post}}" hx-target="#{{.ID}}-result" hx-swap="innerHTML" hx-sync="#new-stack:drop" hx-disabled-elt="find [data-create-submit]"
+  data-tell="{{.ID}}-result" data-tell-busy="Creating stack…" data-tell-lost="Creation could not be confirmed. Check the stack list before retrying.">
+  <input type="hidden" name="plan" value="yes">
+  <p>{{.About}}{{with .Website}} <a href="{{.}}" target="_blank" rel="noopener noreferrer">Website</a>{{end}}</p>
+  {{with .From}}{{template "ui/from-catalog" .}}{{end}}
+  {{with .NoSecrets}}{{template "ui/alert" (dict "Level" (or (and $.Refused "wrong") "waiting") "Text" "Cannot store secrets" "Why" . "Role" "status")}}{{end}}
+  {{if not .Refused}}
+  {{range .First}}{{template "ui/catalog-input" .}}{{end}}
+  {{if .Hosts}}{{$here := .HereWhy}}{{template "ui/row" (dict "For" (printf "%s-host" .ID) "Label" "Host")}}
+    <select id="{{.ID}}-host" name="host" class="ui-input">
+      <option value=""{{if $here}} disabled{{end}}>This machine{{if $here}} (cannot store secrets){{end}}</option>
+      {{range .Hosts}}<option value="{{.ID}}"{{if .Why}} disabled{{end}}>{{.Name}}{{with .Why}} ({{.}}){{end}}</option>{{end}}
+    </select>
+  {{template "ui/row-end"}}{{end}}
+  <button type="submit" data-create-submit class="ui-button ui-button-primary">Create and plan</button>
+  <div id="{{.ID}}-result" role="status" aria-live="polite"></div>
+  {{template "ui/opens" (dict "ID" (printf "%s-more" .ID) "Text" .MoreLabel)}}
+  <div id="{{.ID}}-more" hidden>
+    {{template "ui/row" (dict "For" (printf "%s-stack" .ID) "Label" "Name")}}
+      <input id="{{.ID}}-stack" type="text" name="stack" value="{{.Name}}" class="ui-input" required maxlength="63" autocapitalize="off" autocomplete="off" {{if .StrictName}}pattern="[a-z][a-z0-9\-]*" title="Lowercase letters, digits or -, starting with a letter"{{else}}pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit"{{end}}>
+    {{template "ui/row-end"}}
+    {{range .More}}{{template "ui/catalog-input" .}}{{end}}
+  </div>
+  {{end}}
+</form>

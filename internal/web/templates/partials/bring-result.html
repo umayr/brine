@@ -3,11 +3,11 @@
 {{end}}
 {{if .Services}}
 <fieldset class="bring-services">
-  <legend>Services for this stack</legend>
+  <legend>{{template "ui/opens" (dict "ID" "bring-services-help" "Text" "Services for this stack")}}</legend>
+  <p id="bring-services-help" hidden>Services you leave out keep running under Compose, and you can bring them in later as another stack.</p>
   <input type="hidden" name="choose" value="yes" form="bring">
   {{range .Services}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" id="bring-service-{{.Name}}" name="service" value="{{.Name}}" form="bring"{{if .Chosen}} checked{{end}}><span>{{.Name}}{{if not .Running}} <small>stopped</small>{{end}}</span></label>{{end}}
 </fieldset>
-<p class="ui-form-hint">Services you leave out keep running under Compose, and you can bring them in later as another stack.</p>
 {{end}}
 {{template "ui/bring-facts" .}}
 {{if .Recipe}}

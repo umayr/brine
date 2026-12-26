@@ -1,0 +1,10 @@
+{{/* ui/new-apps: the apps of New stack. Each opens its form in place, which the page's script reads the first time.
+     Data: web.newStackData. */ -}}
+{{define "ui/new-apps"}}<label class="ui-filter new-search">{{icon "search"}}<input type="search" data-filter data-filter-rows="#new-apps" data-filter-empty="#new-none" aria-label="Search apps" placeholder="Search" autocomplete="off">{{template "ui/kbd-hint" "/"}}</label>
+  <div id="new-apps" class="new-apps" role="group" aria-label="Apps">
+    {{range $i, $app := .Apps}}{{$id := printf "new-app-%d" $i}}
+    {{template "ui/opens-start" (dict "ID" $id "Attr" (attr "data-row" "" "data-opens-one" "new" "data-form" .Form))}}<span class="new-app-icon" aria-hidden="true">{{if .Icon}}{{icon .Icon}}{{else}}{{.Letter}}{{end}}</span><span>{{.Name}}{{with .From}} <small>from {{.}}</small>{{end}}<small class="new-app-about">{{.About}}</small></span></button>
+    <div id="{{$id}}" class="new-app-form" hidden></div>{{end}}
+  </div>
+  <p id="new-none" class="new-none" role="status" hidden>No app like this.</p>
+  {{with .Unread}}<div class="new-unread">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}{{template "ui/opens" (dict "ID" "new-unread" "Text" "Some apps could not be read")}}{{template "ui/alert-more" "new-unread"}}<ul>{{range .}}<li>{{.From}}{{with .App}}, {{.}}{{end}}: {{.Problem}}</li>{{end}}</ul><a href="/settings/catalogs">Catalogs</a>{{template "ui/alert-end"}}</div>{{end}}{{end}}

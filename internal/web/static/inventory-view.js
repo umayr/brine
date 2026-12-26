@@ -18,8 +18,6 @@
     const tree = view.dataset.inventoryView === 'containers';
     // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
-    // The apps ticked to be brought in, by host: a read does not untick them.
-    const ticked = new Map();
     let chip = 'all';
     let expanded = false;
 
@@ -103,27 +101,6 @@
       more.textContent = `Show ${hiddenCount} more`;
     }
 
-    function tick() {
-      for (const form of body.querySelectorAll('[data-bring-several]')) {
-        const host = form.elements.host.value;
-        const boxes = Array.from(form.elements).filter(box => box.name === 'project');
-        const on = ticked.get(host) ?? new Set();
-        boxes.forEach(box => { box.checked = on.has(box.value); });
-        const n = boxes.filter(box => box.checked).length;
-        const button = form.querySelector('button');
-        button.disabled = n === 0;
-        button.textContent = n ? `Bring in ${n}` : 'Bring in ticked';
-      }
-    }
-    body.addEventListener('change', event => {
-      const form = event.target.form;
-      if (!form?.matches('[data-bring-several]')) return;
-      const host = form.elements.host.value;
-      const on = ticked.get(host) ?? new Set();
-      if (event.target.checked) on.add(event.target.value); else on.delete(event.target.value);
-      ticked.set(host, on);
-      tick();
-    });
     search.addEventListener('input', () => { expanded = false; render(); });
     for (const button of chips) {
       button.addEventListener('click', () => {
@@ -150,12 +127,11 @@
         event.detail.shouldSwap = false;
       }
     });
-    const changed = () => { tick(); render(); };
-    new MutationObserver(changed).observe(body, { childList: true });
-    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) changed(); });
+    new MutationObserver(render).observe(body, { childList: true });
+    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) render(); });
 
     initLive(view, body);
-    changed();
+    render();
   }
 
   // The Live button shows the browser's preference and refreshes on request. Polling

@@ -1,5 +1,5 @@
 {{/* ui/bring-steps: what is left to do for a stack just brought in from a running project, or from the services of one. */ -}}
-{{define "ui/bring-steps"}}{{$of := ""}}{{with .BroughtServices}}{{$of = printf " %s" .}}{{end}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Next: move the app over</b>{{template "ui/alert-more"}}
+{{define "ui/bring-steps"}}{{$of := ""}}{{with .BroughtServices}}{{$of = printf " %s" .}}{{end}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "bring-steps" "Text" "Next: move the app over" "Open" true)}}</div><div id="bring-steps" class="ui-alert-more">
     <div>The stack was saved. The old containers of <span class="ui-mono">{{.BroughtProject}}</span> still run.{{if $of}} This stack is only <span class="ui-mono">{{.BroughtServices}}</span>; leave the other services as they are.{{end}}</div>
     <ol class="nf-compose-list nf-compose-steps">
       <li>Back up the volumes and folders the stack file names.</li>
