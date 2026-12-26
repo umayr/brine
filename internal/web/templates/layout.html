@@ -118,15 +118,11 @@
   <div class="ui-dialog-panel ui-palette">
     <div class="ui-palette-query">
       {{icon "search"}}
-      <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search or run a command" placeholder="Search stacks, containers, actions…" autocomplete="off" spellcheck="false">
+      <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search or run a command" placeholder="Search or run…" autocomplete="off" spellcheck="false">
     </div>
     <ul id="palette-list" class="ui-palette-list" role="listbox" aria-label="Results"></ul>
+    <p id="palette-note" class="ui-palette-note" aria-hidden="true"></p>
     <p id="palette-status" class="sr-only" role="status" aria-live="polite"></p>
-    <div class="ui-palette-foot">
-      <span>{{template "ui/kbd" "↑"}}{{template "ui/kbd" "↓"}} move</span>
-      <span>{{template "ui/kbd" "↵"}} run</span>
-      <span>{{template "ui/kbd" "esc"}} close</span>
-    </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>

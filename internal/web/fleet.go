@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
 
@@ -235,14 +236,15 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 
 // hostPalette is the palette's entry for each paired host and each inventory.
 func (h *hostPages) hostPalette(ctx context.Context) []palettePage {
-	var out []palettePage
 	names := h.hostNames(ctx)
+	out := []palettePage{{Label: names[hostdeploy.LocalHost], Href: hostsPath + "/" + hostdeploy.LocalHost, Group: "host"}}
 	for _, host := range h.fleet.dir.List() {
 		name := names[host.ID]
 		out = append(out,
-			palettePage{"Containers on " + name, "/containers?host=" + host.ID, "Go to", nil},
-			palettePage{"Images on " + name, "/images?host=" + host.ID, "Go to", nil},
-			palettePage{"Networks & volumes on " + name, "/resources?host=" + host.ID, "Go to", nil})
+			palettePage{Label: name, Href: hostsPath + "/" + host.ID, Group: "host"},
+			palettePage{Label: "Containers on " + name, Href: "/containers?host=" + host.ID, Group: "page"},
+			palettePage{Label: "Images on " + name, Href: "/images?host=" + host.ID, Group: "page"},
+			palettePage{Label: "Networks & volumes on " + name, Href: "/resources?host=" + host.ID, Group: "page"})
 	}
 	return out
 }

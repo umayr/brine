@@ -159,14 +159,14 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
 	var after paletteResponse
 	_ = json.Unmarshal(rig.get("/web/palette").Body.Bytes(), &after)
-	if len(after.Pages) != len(before.Pages)+3 {
+	if len(after.Pages) != len(before.Pages)+5 {
 		t.Fatalf("pages %d -> %d", len(before.Pages), len(after.Pages))
 	}
 	got := map[string]bool{}
 	for _, p := range after.Pages {
 		got[p.Label] = true
 	}
-	for _, l := range []string{"Containers on alpha", "Images on alpha", "Networks & volumes on alpha"} {
+	for _, l := range []string{"alpha", "Containers on alpha", "Images on alpha", "Networks & volumes on alpha"} {
 		if !got[l] {
 			t.Errorf("missing %q", l)
 		}
@@ -174,37 +174,28 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 	var anon paletteResponse
 	_ = json.Unmarshal(rig.do("GET", "/web/palette", nil, nil).Body.Bytes(), &anon)
 	for _, p := range anon.Pages {
-		if strings.Contains(p.Label, " on alpha") {
+		if strings.Contains(p.Label, "alpha") {
 			t.Error("a signed-out palette lists hosts")
 		}
 	}
 }
 
-// The palette says of a paired host's stacks what Brine read last, and asks no
-// host itself.
+// The palette lists a paired host's containers as Brine read them last, and asks
+// no host itself.
 func TestPaletteKnowsPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	useStacks(t, rig.handler, testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"}))
-	read := func() (state string, out paletteResponse) {
-		out = decodePalette(t, rig.get("/web/palette"))
-		for _, s := range out.Stacks {
-			if s.Name == "shop" {
-				state = s.State
-			}
-		}
-		return state, out
-	}
-	if state, out := read(); state != "unavailable" || !slices.Contains(out.Unavailable, "containers on alpha") {
-		t.Errorf("before a read: %q, unavailable %v", state, out.Unavailable)
+	if out := decodePalette(t, rig.get("/web/palette")); !slices.Contains(out.Unavailable, "containers on alpha") || slices.ContainsFunc(out.Containers, func(c paletteContainer) bool { return c.Host == "alpha" }) {
+		t.Errorf("before a read: containers %+v, unavailable %v", out.Containers, out.Unavailable)
 	}
 	rig.get("/web/attention/hosts")
 	before := eng.Lists()
-	state, out := read()
+	out := decodePalette(t, rig.get("/web/palette"))
 	want := paletteContainer{Name: "shop-web", Stack: "shop", Host: "alpha", Href: "/hosts/" + id + "/containers/c1"}
-	if state != "running" || !slices.Contains(out.Containers, want) {
-		t.Errorf("after a read: %q, containers %+v", state, out.Containers)
+	if !slices.Contains(out.Containers, want) || slices.Contains(out.Unavailable, "containers on alpha") {
+		t.Errorf("after a read: containers %+v, unavailable %v", out.Containers, out.Unavailable)
 	}
 	if eng.Lists() != before {
 		t.Error("the palette asked the host")

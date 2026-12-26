@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -9,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -18,14 +18,14 @@ const paletteLimit = 200
 type palettePage struct {
 	Label string   `json:"label"`
 	Href  string   `json:"href"`
-	Group string   `json:"group"`          // "Go to" or "Settings"
+	Group string   `json:"group"`          // "page", "settings" or "host"
 	Keys  []string `json:"keys,omitempty"` // "g" chord, e.g. ["g","s"]
+	Also  string   `json:"also,omitempty"` // other words it is found by
 }
 
 type paletteStack struct {
-	Name  string `json:"name"`
-	State string `json:"state"` // running, mixed, not running, none observed, unavailable
-	Href  string `json:"href"`
+	Name string `json:"name"`
+	Href string `json:"href"`
 }
 
 type paletteContainer struct {
@@ -44,46 +44,60 @@ type paletteResponse struct {
 	// "containers", "containers on <host>").
 	// A list in it is empty because it is unknown, not because nothing exists.
 	Unavailable []string `json:"unavailable"`
+	// Actions are what this person may run by typing it, each by pressing the
+	// button of the page it belongs to, which makes its own checks.
+	Actions []string `json:"actions"`
 }
 
 // palettePages is the fixed navigation catalogue.
 func (h *homePages) palettePages() []palettePage {
 	pages := []palettePage{
-		{"Dashboard", "/", "Go to", []string{"g", "d"}},
-		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
-		{"Containers", "/containers", "Go to", []string{"g", "c"}},
-		{"Images", "/images", "Go to", []string{"g", "i"}},
-		{"Hosts", hostsPath, "Go to", []string{"g", "h"}},
-	}
-	pages = append(pages,
-		palettePage{"New stack", "/stacks/new", "Go to", nil},
-		palettePage{"Repositories", "/repositories", "Go to", nil},
-		palettePage{"Recipes", "/recipes", "Go to", nil},
-		palettePage{"Networks & volumes", "/resources", "Go to", nil},
-		palettePage{"Runs", "/runs", "Go to", nil},
-		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
-	)
-	for _, group := range settingsMenu("", true, h.Auth.OIDCEnabled(), false).Groups {
-		for _, page := range group.Pages {
-			pages = append(pages, palettePage{page.Label, page.Href, "Settings", nil})
-		}
+		{Label: "Dashboard", Href: "/", Group: "page", Keys: []string{"g", "d"}},
+		{Label: "Stacks", Href: "/stacks", Group: "page", Keys: []string{"g", "s"}},
+		{Label: "Containers", Href: "/containers", Group: "page", Keys: []string{"g", "c"}},
+		{Label: "Images", Href: "/images", Group: "page", Keys: []string{"g", "i"}},
+		{Label: "Hosts", Href: hostsPath, Group: "page", Keys: []string{"g", "h"}},
 	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
 	if h.Auth.Enabled() {
-		at := 0
-		for i, p := range pages {
-			if p.Label == "Hosts" {
-				at = i + 1
-			}
+		pages = append(pages, palettePage{Label: "Activity", Href: "/activity", Group: "page", Keys: []string{"g", "y"}})
+	}
+	pages = append(pages,
+		palettePage{Label: "New stack", Href: "/stacks/new", Group: "page"},
+		palettePage{Label: "Repositories", Href: "/repositories", Group: "page"},
+		palettePage{Label: "Recipes", Href: "/recipes", Group: "page"},
+		palettePage{Label: "Networks & volumes", Href: "/resources", Group: "page"},
+		palettePage{Label: "Runs", Href: "/runs", Group: "page"},
+		palettePage{Label: "Settings", Href: "/settings", Group: "settings", Keys: []string{"g", ","}},
+	)
+	also := map[string]string{"/settings": "theme dark light accent", "/settings/registries": "registry login password", "/settings/tokens": "api key"}
+	for _, group := range settingsMenu("", true, h.Auth.OIDCEnabled(), false).Groups {
+		for _, page := range group.Pages {
+			pages = append(pages, palettePage{Label: page.Label, Href: page.Href, Group: "settings", Also: also[page.Href]})
 		}
-		pages = append(pages[:at], append([]palettePage{{"Activity", "/activity", "Go to", []string{"g", "y"}}}, pages[at:]...)...)
 	}
 	return pages
 }
 
-// palette serves the command palette's data. It reads only: stack names from the
-// store and container names from the engine listing and from what Brine read last
-// of each paired host. A source that fails marks its list unavailable instead of
+// paletteActions are the actions offered to the request's person.
+func (h *homePages) paletteActions(r *http.Request) []string {
+	actions := []string{"logs"}
+	may := mayOf(r)
+	if may.CanRun() {
+		actions = append(actions, "plan", "update", "restart", "stop", "start", "down")
+	}
+	if may.CanOwn() {
+		actions = append(actions, "teardown", "delete")
+		if h.fleet != nil && auth.IsAccount(r) && h.hosts.pairingOffReason() == "" {
+			actions = append(actions, "pair")
+		}
+	}
+	return actions
+}
+
+// palette serves the command palette's data: names only. It reads stack names from
+// the store and container names from the engine listing and from what Brine read
+// last of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
 func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	out := paletteResponse{
@@ -91,6 +105,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		Stacks:      []paletteStack{},
 		Containers:  []paletteContainer{},
 		Unavailable: []string{},
+		Actions:     h.paletteActions(r),
 	}
 	if h.fleetOn(r) {
 		out.Pages = append(out.Pages, h.hosts.hostPalette(r.Context())...)
@@ -101,29 +116,14 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// What runs, by host and then stack. A host that is not in it was not read.
-	type count struct{ running, total int }
-	counts := map[string]map[string]count{}
-	add := func(host, name, href string, rows []engine.ContainerInfo) {
-		counts[host] = map[string]count{}
-		for _, c := range rows {
-			n := counts[host][c.Stack]
-			n.total++
-			if c.State == "running" {
-				n.running++
-			}
-			counts[host][c.Stack] = n
-			if len(out.Containers) < paletteLimit {
-				out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: name, Href: href + url.PathEscape(c.ID)})
-			}
+	add := func(host, href string, rows []engine.ContainerInfo) {
+		for _, c := range rows[:min(len(rows), paletteLimit-len(out.Containers))] {
+			out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: host, Href: href + url.PathEscape(c.ID)})
 		}
 	}
-	read := false
 	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-		add(localGroupID, "", "/containers/", rows)
-		read = true
-	}
-	if !read {
+		add("", "/containers/", rows)
+	} else {
 		out.Unavailable = append(out.Unavailable, "containers")
 	}
 	if h.fleetOn(r) {
@@ -131,7 +131,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
 			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
-				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+				add(names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
 			}
@@ -143,20 +143,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
 		for _, s := range stacks[:min(len(stacks), paletteLimit)] {
-			state := "unavailable"
-			if on, ok := counts[cmp.Or(s.Host, localGroupID)]; ok {
-				switch n := on[s.Name]; {
-				case n.total == 0:
-					state = "none observed"
-				case n.running == n.total:
-					state = "running"
-				case n.running > 0:
-					state = "mixed"
-				default:
-					state = "not running"
-				}
-			}
-			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, State: state, Href: "/stacks/" + url.PathEscape(s.Name)})
+			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, Href: "/stacks/" + url.PathEscape(s.Name)})
 		}
 	}
 
