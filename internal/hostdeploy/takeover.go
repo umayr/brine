@@ -164,7 +164,7 @@ func (o onHost) needsTakeOver() bool {
 // stack's own containers mount is already its own. A volume the plan names as
 // external is wanted on purpose and is left out, as is one a container in aside
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
-// read, or whose owners the agent does not report, are unknown and never none.
+// read are unknown and never none.
 // One that the stack's move wrote there is left out.
 func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
 	return listStackVolumes(ctx, c, stack, plan, aside, s.Moved(stack, host), false)

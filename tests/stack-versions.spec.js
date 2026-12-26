@@ -44,7 +44,6 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await save(page, '\n// first ');
   await open(page, '/stacks/wiki');
   await page.locator('#host-plan-button').click();
-  await page.locator('[data-host-review] input[name="take_over"]').check();
   await page.locator('[data-host-review] [data-host-apply-button]').click();
   await expect(page.locator('[data-host-review] [data-host-final]')).toContainText(/deploy|succeeded/i);
   await save(page, '\n// second ');
