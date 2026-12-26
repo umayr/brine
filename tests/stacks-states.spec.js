@@ -61,7 +61,7 @@ test('a stack deleted from its page leaves a message and an empty list', async (
   await expect(page).toHaveURL(new URL('/stacks', baseURL).href);
   await expect(page.getByText('Deleted homepage')).toBeVisible();
   await expect(page.locator('#stack-inventory')).toContainText('No stacks yet');
-  await expect(page.locator('[data-stack-toolbar]')).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Filter stacks' })).toBeHidden();
   await expect(page.locator('#main-content')).toBeFocused();
 });
 

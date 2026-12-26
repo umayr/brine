@@ -34,7 +34,7 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000,
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   return { page, context };
 }
-const group = (page, name) => page.locator('[data-host-group]', { has: page.getByRole('heading', { name, exact: true }) });
+const group = (page, name) => page.locator('[data-host-group]', { has: page.locator('.ui-host-group-name', { hasText: new RegExp(`^${name}( \\d+)?$`) }) });
 const settled = (page, name, st) => expect(group(page, name)).toHaveAttribute('data-host-state', st, { timeout: 15000 });
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); } }

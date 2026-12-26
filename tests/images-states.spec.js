@@ -172,7 +172,7 @@ test('Retry supersedes an older in-flight image inventory request', async ({ pag
 test('engine inventory error offers retry', async ({ page }) => {
   let requests = 0;
   await page.route('**/web/images', route => {
-    if (++requests === 1) return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="5"><div role="alert">Images could not be loaded. Inventory is unavailable.</div><button hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML">Retry</button></td></tr>' });
+    if (++requests === 1) return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="5"><div role="alert">Images not readable</div><button hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML">Retry</button></td></tr>' });
     return route.continue();
   });
   await page.goto(new URL('/images', baseURL).href);

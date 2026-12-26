@@ -78,7 +78,7 @@ test('the lines shown and a span of time are saved with each line’s time and s
   expect(await saved(page)).toBe('2025-01-15T12:00:10Z grafana | ready\n2025-01-15T12:00:11Z prometheus | ready\n# The 2 lines shown on the page.\n');
 
   await page.locator('#times-select').selectOption('utc');
-  await page.getByLabel('Save', { exact: true }).selectOption('range');
+  await page.locator('#log-save').getByRole('combobox', { name: 'Save' }).selectOption('range');
   await page.getByLabel('From', { exact: true }).fill('2025-01-15T12:00:00');
   await page.getByLabel('To', { exact: true }).fill('2025-01-15T12:00:05');
   await page.getByRole('checkbox', { name: 'grafana' }).uncheck();
@@ -93,7 +93,7 @@ for (const colorScheme of ['light', 'dark']) {
       await page.goto(address(''));
       await expect(lines(page)).toHaveCount(4);
       await page.getByRole('button', { name: 'Options' }).click();
-      await page.getByLabel('Save', { exact: true }).selectOption('range');
+      await page.locator('#log-save').getByRole('combobox', { name: 'Save' }).selectOption('range');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `.shots/stack-logs-${colorScheme}-${width}.png`, fullPage: true });
       await page.goto(new URL('/settings/logs', base).href);

@@ -26,7 +26,7 @@
     {{- if $h.Upgrade}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
     {{- if and $h.LastSeen.ISO (not $h.Connected)}} <small>last seen {{template "ui/time" $h.LastSeen}}</small>{{end}}
     {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/images/disk?host={{$h.ID}}">Disk usage</a>{{end}}
-    {{- template "ui/alert-more" (or (and $h.Upgrade "") "host-why")}}{{template "host-why" $h}}
+    {{- if $h.Upgrade}}{{template "ui/alert-more"}}{{else}}{{template "ui/alert-more" "host-why"}}{{end}}{{template "host-why" $h}}
     {{- with $h.Upgrade}}<div class="hosts-command-wrap" data-host-upgrade>
       <p>Run this on the host. It replaces the agent and keeps its pairing and access. An agent you started another way, such as with Compose, needs only the new image.</p>
       <pre class="hosts-command" tabindex="0" aria-label="Command that upgrades the agent">{{.}}</pre><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.}}"><span>Copy</span><span class="sr-only"> the command</span></button>

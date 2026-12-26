@@ -37,7 +37,7 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000,
 }
 
 const off = { enabled: false, interval: 5 };
-const group = (page, name) => page.locator('[data-host-group]', { has: page.getByRole('heading', { name, exact: true }) });
+const group = (page, name) => page.locator('[data-host-group]', { has: page.locator('.ui-host-group-name', { hasText: new RegExp(`^${name}( \\d+)?$`) }) });
 const settled = async (page, name, st) => expect(group(page, name)).toHaveAttribute('data-host-state', st, { timeout: 15000 });
 const rows = (page, name) => group(page, name).locator('[data-inventory-row]');
 const rowOf = (page, host, name) => group(page, host).locator(`[data-inventory-row][data-name="${name}"]`);
