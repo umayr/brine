@@ -172,8 +172,9 @@ remove one.
 
 - The stack's **Overview** has one line for its last deploy, such as **Deploy
   failed, rolled back**, **Deploy failed, nothing changed** or **Deploy failed,
-  web crashed**. Open it for the reason, the steps, the changes and the output. **What the host
-  said** has the host's own words and codes. **History** keeps the same.
+  web crashed**. Open it for the reason, the steps, the changes and the output.
+  **What the host said** has the host's own words and codes. **History** keeps
+  the same.
 - A lost page connection does not stop a request. The line says **Connection
   lost, checking**, then what Dill's record says.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
