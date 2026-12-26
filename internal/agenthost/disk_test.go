@@ -194,8 +194,8 @@ func pullServer(t *testing.T) string {
 	return "tcp://" + strings.TrimPrefix(api.URL, "http://")
 }
 
+// Not parallel: a pull in another test, of any engine, makes a review too old.
 func TestRemoveUnusedImage(t *testing.T) {
-	t.Parallel()
 	s, fake, _ := diskService(t)
 	for _, bad := range []*agentapi.RemoveUnusedImageRequest{
 		{Id: "old:1", ReviewedAt: timestamppb.Now()}, {Id: diskID[7:19], ReviewedAt: timestamppb.Now()}, {Id: diskID},
