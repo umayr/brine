@@ -146,6 +146,11 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
       - name: Browser regression tests
         env:
           SPECS: ${{ needs.choose.outputs.specs }}

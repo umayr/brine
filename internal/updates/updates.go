@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/registrycheck"
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 const (
@@ -189,6 +190,8 @@ type Checker struct {
 	mu   sync.Mutex // guards what follows
 	st   state
 	err  error
+	// file is what the settings file names, read in place of st.
+	file settingsfile.Updates
 	// turned counts the changes of the setting, so that a check in flight over
 	// one is dropped.
 	turned int
@@ -220,7 +223,7 @@ func Open(path string, source Source) *Checker {
 func (c *Checker) Enabled() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.err == nil && !c.st.Off
+	return c.err == nil && settingsfile.Or(c.file.Check, !c.st.Off)
 }
 
 func (c *Checker) Err() error {

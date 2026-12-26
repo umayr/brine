@@ -1,0 +1,253 @@
+/// Brine's settings as a file, which `brine --settings` reads at startup.
+///
+/// ```
+/// amends "brine:settings"
+///
+/// updates {
+///   check = true
+///   waitDays = 3
+/// }
+/// ```
+///
+/// What the file names is read-only in Settings. Everything else stays as saved in Brine.
+@ModuleInfo { minPklVersion = "0.31.0" }
+module settings
+
+/// Settings, Updates.
+updates: Updates
+
+/// Settings, Reliability. Needs webhooks.
+reliability: Reliability
+
+/// Settings, Git: new repositories and Git stacks.
+git: Git
+
+/// Settings, General: networks.
+networks: Networks
+
+/// Settings, Groups: the stacks of each group by name, in the order they start.
+/// A group here takes the place of a saved one of the same name, with its note and update rule.
+groups: Mapping<String(length.isBetween(1, 60)), Listing<String>>
+
+/// Settings, Alerts: where Brine sends them, by the destination's name. Needs webhooks.
+alerts: Mapping<String(length.isBetween(1, 60)), Alert>
+
+/// Settings, Backup: destinations for stacks, by name.
+destinations: Mapping<String, Destination>
+
+/// Settings, Backup: snapshots of Brine's own state.
+backup: Backup
+
+/// Settings, Agents.
+agents: Agents
+
+/// Settings, API tokens.
+tokens: Tokens
+
+/// Settings, Metrics history.
+metricsHistory: MetricsHistory
+
+/// Serve GET /metrics for Prometheus, as `--metrics` does.
+metrics: Boolean?
+
+/// Turn on webhooks, alerts and reliability, as `--webhooks-enabled` does.
+webhooks: Boolean?
+
+/// Let the owner open a shell in the containers on Brine's own host, as `--console` does.
+console: Boolean?
+
+/// Sign-in through a provider, and the address people open Brine at.
+signIn: SignIn
+
+class Updates {
+  /// Check for newer images.
+  check: Boolean?
+
+  /// Days that a new version waits before an update rule takes it.
+  waitDays: Int(isBetween(0, 30))?
+}
+
+class Reliability {
+  /// Start apps when storage is back.
+  startWhenStorageIsBack: Boolean?
+
+  /// Alert when an app is still waiting after this long.
+  alertAfter: Duration(isMinutes(this, 1, 1440))?
+
+  /// Restart unhealthy apps.
+  restartUnhealthy: Boolean?
+
+  /// How long an app is unhealthy before the first restart.
+  unhealthyFor: Duration(isMinutes(this, 1, 1440))?
+
+  /// Tries, with longer pauses, then an alert.
+  tries: Int(isBetween(1, 10))?
+}
+
+class Git {
+  /// How often a new repository or Git stack is fetched.
+  pollInterval: Duration(this >= 1.min)?
+
+  /// Fetch submodules.
+  submodules: Boolean?
+
+  /// Hosts that submodules may come from, beside the repository's own.
+  submoduleHosts: Listing<String>? = Null(new Listing {})
+}
+
+class Networks {
+  /// Addresses for new networks, such as "10.200.0.0/16". Empty: the engine picks.
+  range: String?
+}
+
+class Alert {
+  /// What kind of destination it is.
+  kind: "ntfy" | "pushover" | "discord" | "slack" | "email" | "webhook"
+
+  /// The topic address of ntfy, or the address of a webhook.
+  address: String?
+
+  /// On this machine or a private network, so that it may be plain http.
+  private: Boolean = false
+
+  /// What to tell of, such as "deploy_failed". Without it, what a new destination has.
+  tellMeWhen: Listing<String>? = Null(new Listing {})
+
+  /// File with the access token of ntfy or a webhook, or the API token of Pushover.
+  tokenFile: AbsolutePath?
+
+  /// File with the user key of Pushover.
+  userKeyFile: AbsolutePath?
+
+  /// File with the webhook URL of Discord or Slack.
+  webhookUrlFile: AbsolutePath?
+
+  /// The mail server of an e-mail destination.
+  server: String?
+
+  /// Port of the mail server. Without one, that of the encryption.
+  port: UInt16?
+
+  /// Encryption of the connection to the mail server.
+  encryption: ("starttls" | "tls" | "none")?
+
+  /// User name at the mail server.
+  user: String?
+
+  /// File with the password at the mail server.
+  passwordFile: AbsolutePath?
+
+  /// The address that mail is sent from.
+  from: String?
+
+  /// The recipients.
+  to: Listing<String>
+}
+
+class Destination {
+  /// The program that writes to it.
+  kind: "restic" | "rclone"
+
+  /// Where the copies go, without a password.
+  address: String
+
+  /// How many copies are kept.
+  keep: Int(isBetween(1, 1000)) = 7
+
+  /// How often a copy is read back.
+  readBackEvery: Duration(isDays(this, 3650)) = 30.d
+
+  /// Where the restic password or the rclone settings file comes from.
+  /// Without a connection it is typed on each stack.
+  secret: SecretReference
+
+  /// Environment variables for restic, by name.
+  variables: Mapping<String, SecretReference>
+}
+
+class SecretReference {
+  /// A connection of the secret providers.
+  connection: String?
+
+  /// Vault path or Infisical folder.
+  path: String?
+
+  /// Property or key.
+  key: String?
+
+  /// Version; without one the current one.
+  version: UInt?
+}
+
+class Backup {
+  /// Absolute private folder for the snapshots, as `--backup-dir` names it.
+  folder: AbsolutePath?
+
+  /// How often a snapshot is made, as `--backup-interval` says.
+  every: Duration(this >= 1.min)?
+
+  /// Snapshots kept, as `--backup-keep` says.
+  keep: Int(isPositive)?
+}
+
+class Agents {
+  /// MCP server.
+  enabled: Boolean?
+
+  /// The tools that are on, by name.
+  tools: Listing<String>? = Null(new Listing {})
+}
+
+class Tokens {
+  /// New tokens end after this long.
+  endAfter: Duration(isDays(this, 365))?
+}
+
+class MetricsHistory {
+  /// Record the figures of every host, as `--metrics-history-enabled` does.
+  enabled: Boolean?
+
+  /// Keep history for this long.
+  keep: Duration(isDays(this, 3650))?
+}
+
+class SignIn {
+  /// The address people open Brine at, as `--public-url`.
+  publicUrl: String?
+
+  /// As `--oidc-issuer`.
+  issuer: String?
+
+  /// As `--oidc-client-id`.
+  clientId: String?
+
+  /// As `--oidc-client-secret-file`.
+  clientSecretFile: AbsolutePath?
+
+  /// As `--oidc-owner-group`.
+  ownerGroup: String?
+
+  /// As `--oidc-deployer-group`.
+  deployerGroup: String?
+
+  /// As `--oidc-viewer-group`.
+  viewerGroup: String?
+
+  /// As `--oidc-groups-claim`.
+  groupsClaim: String?
+}
+
+/// Where a file is, from the root.
+typealias AbsolutePath = String(startsWith("/"))
+
+local const function isDays(d: Duration, most: Int): Boolean =
+  d.toUnit("d").value.isBetween(1, most) && d.toUnit("d").value % 1 == 0
+
+local const function isMinutes(d: Duration, least: Int, most: Int): Boolean =
+  d.toUnit("min").value.isBetween(least, most) && d.toUnit("min").value % 1 == 0
+
+output {
+  renderer = new JsonRenderer {
+    converters { [Duration] = (d) -> d.toUnit("s").value }
+  }
+}

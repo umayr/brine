@@ -246,7 +246,8 @@ is.
 Open <http://localhost:8080>. On first start Brine prints a generated password
 (user `admin`) and API token **once**; only their hashes are kept, in
 `credentials.json` (mode 0600). Change them in **Settings → General**, or set
-`BRINE_AUTH_PASSWORD` and `BRINE_API_TOKEN`.
+`BRINE_AUTH_PASSWORD` and `BRINE_API_TOKEN`. Other settings can also be kept
+[in a file](docs/settings-file.md) that Brine reads when it starts.
 
 **Forgotten password:** stop Brine and reset it as the user that runs it:
 

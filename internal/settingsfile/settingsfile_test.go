@@ -1,0 +1,145 @@
+package settingsfile_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/settingsfile"
+)
+
+func pkl(t *testing.T) string {
+	t.Helper()
+	name := os.Getenv("DILL_PKL_PATH")
+	if name == "" {
+		var err error
+		if name, err = exec.LookPath("pkl"); err != nil {
+			t.Skip("Pkl unavailable")
+		}
+	}
+	return name
+}
+
+func load(t *testing.T, text string) (*settingsfile.File, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "brine.pkl")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return settingsfile.Load(t.Context(), pkl(t), path)
+}
+
+func TestExampleInDocs(t *testing.T) {
+	page, err := os.ReadFile("../../docs/settings-file.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, example, _ := strings.Cut(string(page), "```pkl\n")
+	example, _, _ = strings.Cut(example, "```")
+	f, err := load(t, example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !*f.Updates.Check || *f.Updates.WaitDays != 3 || *f.Backup.Keep != 7 || f.Backup.Every.Days() != 1 ||
+		len(f.Groups["home"]) != 2 || f.Alerts["phone"].TokenFile != "/run/secrets/ntfy" || !*f.Webhooks || f.Git.SubmoduleHosts != nil || f.Metrics != nil {
+		t.Fatalf("read %+v", f)
+	}
+}
+
+// What Format writes is read back as it was, and pkl format changes nothing.
+func TestFormat(t *testing.T) {
+	no, days, hosts, tools := false, 0, []string{`a"\(b)`}, []string{}
+	wait := settingsfile.Seconds(90 * 60)
+	in := &settingsfile.File{
+		Updates:     settingsfile.Updates{Check: &no, WaitDays: &days},
+		Reliability: settingsfile.Reliability{AlertAfter: &wait},
+		Git:         settingsfile.Git{SubmoduleHosts: &hosts},
+		Groups:      map[string][]string{"home": {"files", "photos"}, "empty": {}},
+		Alerts: map[string]settingsfile.Alert{"chat": {Kind: "slack", WebhookURLFile: settingsfile.NotWritten},
+			"mail": {Kind: "email", Server: "smtp.example.com", From: "a@example.com", To: []string{"b@example.com"}}},
+		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app",
+			Variables: map[string]settingsfile.SecretReference{"AWS_SECRET_ACCESS_KEY": {}}}},
+		Agents:  settingsfile.Agents{Tools: &tools},
+		Metrics: &no,
+	}
+	text := in.Format()
+	if !strings.Contains(text, `// webhookUrlFile = `) {
+		t.Fatalf("no line for the secret:\n%s", text)
+	}
+	formatted, err := exec.Command(pkl(t), "format", writeTemp(t, text)).Output()
+	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() != 11 {
+		t.Fatal(err)
+	}
+	if string(formatted) != text {
+		t.Errorf("pkl format gives:\n%s\nFormat wrote:\n%s", formatted, text)
+	}
+	out, err := load(t, text)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if !reflect.DeepEqual(out.Groups["home"], in.Groups["home"]) || !reflect.DeepEqual(*out.Git.SubmoduleHosts, hosts) ||
+		*out.Updates.Check || *out.Updates.WaitDays != 0 || *out.Reliability.AlertAfter != wait || len(*out.Agents.Tools) != 0 ||
+		out.Destinations["nas"].Keep != 7 || out.Destinations["nas"].ReadBackEvery.Days() != 30 || out.Alerts["chat"].WebhookURLFile != "" {
+		t.Fatalf("read back %+v from:\n%s", out, text)
+	}
+	if empty := (&settingsfile.File{}).Format(); empty != "amends \"brine:settings\"\n" {
+		t.Errorf("no settings are written as %q", empty)
+	}
+}
+
+func writeTemp(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "brine.pkl")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestMistakes(t *testing.T) {
+	const head = "amends \"brine:settings\"\n"
+	for name, c := range map[string]struct{ text, says string }{
+		"a value":        {head + "updates {\n  waitDays = 99\n}\n", "line 3"},
+		"a name":         {head + "updats {}\n", "line 2"},
+		"syntax":         {head + "updates {\n", "line "},
+		"a typed secret": {head + "alerts {\n  [\"phone\"] {\n    kind = \"ntfy\"\n    token = \"synthetic-secret\"\n  }\n}\n", "line 5"},
+		"a secret path":  {head + "alerts {\n  [\"phone\"] {\n    kind = \"ntfy\"\n    tokenFile = \"synthetic-secret\"\n  }\n}\n", "line 5"},
+		"the network":    {head + "import \"https://example.com/x.pkl\"\nmetrics = x.metrics\n", "brine.pkl"},
+		"the machine":    {head + "networks {\n  range = read(\"env:HOME\")\n}\n", "line 3"},
+		"no amends":      {"metrics = true\n", "not a settings file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := load(t, c.text)
+			if err == nil || !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "synthetic-secret") {
+				t.Fatalf("got %v, want %q", err, c.says)
+			}
+		})
+	}
+	if _, err := settingsfile.Load(t.Context(), pkl(t), filepath.Join(t.TempDir(), "absent.pkl")); err == nil {
+		t.Fatal("a file that is not there was read")
+	}
+}
+
+// Config managers often put a symlink where the file is expected.
+func TestLinkedFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "real.pkl")
+	if err := os.WriteFile(file, []byte("amends \"brine:settings\"\nmetrics = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "brine.pkl")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settingsfile.Load(t.Context(), pkl(t), link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMain(m *testing.M) {
+	host.UseRelease("Brine", "")
+	os.Exit(m.Run())
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -55,6 +56,33 @@ func (h *updatePages) reliabilitySave(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	if h.Webhooks == nil {
 		http.Error(w, "Webhooks are not enabled in the server configuration.", http.StatusForbidden)
+		return
+	}
+	named := map[string][]string{}
+	if file := h.File.Reliability; file != (settingsfile.Reliability{}) {
+		now, err := h.Webhooks.Reliability(r.Context())
+		if err != nil {
+			h.renderAlert(w, "error", reliabilityProblem(err))
+			return
+		}
+		if file.StartWhenStorageIsBack != nil {
+			named["start_held"] = checkbox(now.StartHeld)
+		}
+		if file.RestartUnhealthy != nil {
+			named["restart"] = checkbox(now.Restart)
+		}
+		if file.AlertAfter != nil {
+			named["alert_minutes"] = []string{strconv.Itoa(now.AlertMinutes)}
+		}
+		if file.UnhealthyFor != nil {
+			named["minutes"] = []string{strconv.Itoa(now.Minutes)}
+		}
+		if file.Tries != nil {
+			named["tries"] = []string{strconv.Itoa(now.Tries)}
+		}
+	}
+	if !byFile(r.PostForm, named) {
+		h.renderAlert(w, "error", setByFile)
 		return
 	}
 	number := func(name string) int { n, _ := strconv.Atoi(r.PostForm.Get(name)); return n }

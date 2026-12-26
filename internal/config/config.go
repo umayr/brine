@@ -22,6 +22,7 @@ type Config struct {
 	Port            string
 	Bind            string // literal listen address
 	DataDir         string
+	SettingsFile    string // Brine's settings as a Pkl file; empty means none
 	Engine          string // "docker" | "podman"
 	EngineSocket    string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
 	SecretProviders string // optional private operator policy of secret provider connections
@@ -82,6 +83,8 @@ func Default() *Config {
 		Bind:    "127.0.0.1",
 		DataDir: filepath.Join(home, ".brine"),
 		Engine:  "docker",
+
+		SettingsFile: os.Getenv("BRINE_SETTINGS"),
 
 		AuthUser:     os.Getenv("BRINE_AUTH_USER"),
 		AuthPassword: os.Getenv("BRINE_AUTH_PASSWORD"),
