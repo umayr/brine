@@ -159,7 +159,7 @@ func hookAt(points map[string]func()) func() {
 // A request that is cancelled stops, changes nothing more and says what it left.
 func TestHostApplyCancel(t *testing.T) {
 	f, proxy := proxied(t)
-	f.recipe(map[string]string{"web": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 100 }`)})
+	f.recipe(map[string]string{"web": sleeper(`healthcheck { test { "false" }; interval = 1.s; retries = 100 }`)})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	r.Timeout = time.Minute
@@ -267,8 +267,8 @@ func TestHostApplyRetriesReads(t *testing.T) {
 // A job whose result the engine does not give is unknown.
 func TestHostApplyUnknownJob(t *testing.T) {
 	f, proxy := proxied(t)
-	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command = List("true") } }`
-	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { new { job = "seed" } } }`)})
+	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command { "true" } } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { ["seed"] {} } }`)})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	r.Timeout = 8 * time.Second
@@ -639,8 +639,8 @@ func TestHostApplySecretChanged(t *testing.T) {
 	}
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
 	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
-	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } }`, f.stack), map[string]string{"web": service})
+	service := sleeper(fmt.Sprintf(`secrets { ["api"] { target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "api" }`, f.stack), map[string]string{"web": service})
 	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
 		t.Fatal(err)
 	}
@@ -672,7 +672,7 @@ func TestHostApplySecretChanged(t *testing.T) {
 // (see TestHostApplyFailures). Neither removes anything.
 func TestHostApplyCallerDeadline(t *testing.T) {
 	f := newApplyFixture(t)
-	f.recipe(map[string]string{"web": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 100 }`)})
+	f.recipe(map[string]string{"web": sleeper(`healthcheck { test { "false" }; interval = 1.s; retries = 100 }`)})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	r.Timeout = time.Minute
@@ -695,8 +695,8 @@ func TestHostApplyCallerDeadline(t *testing.T) {
 // A job whose start the engine does not answer may be running: unknown.
 func TestHostApplyJobStartCut(t *testing.T) {
 	f, proxy := proxied(t)
-	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command = List("true") } }`
-	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { new { job = "seed" } } }`)})
+	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command { "true" } } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { ["seed"] {} } }`)})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	p := f.plan(r)
@@ -720,7 +720,7 @@ func stoppedPair(t *testing.T, f *applyFixture) (web, db string) {
 	t.Helper()
 	f.recipe(map[string]string{
 		"db":  sleeper(""),
-		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+		"web": sleeper(`dependsOn { ["db"] { condition = "started" } }`),
 	})
 	up := f.up(t)
 	stop := f.removal(host.Stop, true)
@@ -736,7 +736,7 @@ func TestHostApplyRestartStopCut(t *testing.T) {
 	f, proxy := proxied(t)
 	f.recipe(map[string]string{
 		"db":  sleeper(""),
-		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+		"web": sleeper(`dependsOn { ["db"] { condition = "started" } }`),
 	})
 	up := f.up(t)
 	db := serviceResult(up, "db").ContainerID
@@ -816,8 +816,8 @@ func TestHostApplyStartNoAnswer(t *testing.T) {
 func TestHostApplyStartUnhealthy(t *testing.T) {
 	f := newApplyFixture(t)
 	// The first run makes the marker the check looks for, a later one removes it.
-	command := `command = List("sh", "-c", "if [ -e /seen ]; then rm -f /ok; else touch /seen /ok; fi; trap 'exit 0' TERM; while true; do sleep 1; done")`
-	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test = new ExecTest { argv { "test"; "-f"; "/ok" } }; interval = 1.s; retries = 2 }`})
+	command := `command { "sh"; "-c"; "if [ -e /seen ]; then rm -f /ok; else touch /seen /ok; fi; trap 'exit 0' TERM; while true; do sleep 1; done" }`
+	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test { "test"; "-f"; "/ok" }; interval = 1.s; retries = 2 }`})
 	web := serviceResult(f.up(t), "web").ContainerID
 	stop := f.removal(host.Stop, true)
 	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
@@ -849,8 +849,8 @@ func TestHostApplyStartWithSecrets(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
 	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
-	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } }`, f.stack), map[string]string{"web": service})
+	service := sleeper(fmt.Sprintf(`secrets { ["api"] { target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "api" }`, f.stack), map[string]string{"web": service})
 	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
 		t.Fatal(err)
 	}
@@ -885,14 +885,14 @@ func jobsRecipe(f *applyFixture, jobs string) {
 }
 
 func jobLine(name, command, extra string) string {
-	return `["` + name + `"] { image = "` + applyImage + `"; command = List(` + command + `); ` + extra + ` }`
+	return `["` + name + `"] { image = "` + applyImage + `"; command { ` + command + ` }; ` + extra + ` }`
 }
 
 // A cancel while a job runs ends the run with the job left to run: cancelled,
 // not unknown, and the step is not reported done.
 func TestHostApplyJobCancelled(t *testing.T) {
 	f, proxy := proxied(t)
-	jobsRecipe(f, jobLine("slow", `"sleep", "30"`, `timeout = 60.s`)+"\n"+jobLine("later", `"true"`, `afterJobs { "slow" }`))
+	jobsRecipe(f, jobLine("slow", `"sleep"; "30"`, `timeout = 60.s`)+"\n"+jobLine("later", `"true"`, `afterJobs { "slow" }`))
 	f.up(t)
 	r := f.jobRequest("later")
 	p := f.plan(r)
@@ -977,7 +977,7 @@ func TestHostApplyJobRerunAfterFailure(t *testing.T) {
 // hook is failed, and the outcome is never succeeded.
 func TestHostApplyAfterDownFails(t *testing.T) {
 	f := newApplyFixture(t)
-	f.recipeWith(`jobs { `+jobLine("after", `"false"`, "")+` }`, map[string]string{"web": sleeper(`hooks { afterDown { new { job = "after" } } }`)})
+	f.recipeWith(`jobs { `+jobLine("after", `"false"`, "")+` }`, map[string]string{"web": sleeper(`hooks { afterDown { "after" } }`)})
 	f.up(t)
 	down := f.removal(host.Down, true)
 	res, err := f.apply(down, f.plan(down))
@@ -1004,8 +1004,8 @@ func TestHostApplyJobWithSecrets(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
 	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
-	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } } hooks { beforeDown { new { job = "bye" } } }`, grant.UID, grant.GID))
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } } jobs { %s %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`), jobLine("bye", `"true"`, "")), map[string]string{"web": service})
+	service := sleeper(fmt.Sprintf(`secrets { ["api"] { target = "/run/secrets/api"; uid = %d; gid = %d } } hooks { beforeDown { "bye" } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "api" } jobs { %s %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`), jobLine("bye", `"true"`, "")), map[string]string{"web": service})
 	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
 		t.Fatal(err)
 	}
@@ -1051,8 +1051,8 @@ func TestHostApplyDownWithoutSecretFiles(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
 	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
-	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } } jobs { %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`)), map[string]string{"web": service})
+	service := sleeper(fmt.Sprintf(`secrets { ["api"] { target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "api" } jobs { %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`)), map[string]string{"web": service})
 	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
 		t.Fatal(err)
 	}

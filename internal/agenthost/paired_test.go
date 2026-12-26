@@ -130,7 +130,7 @@ func TestPairedHostDeploys(t *testing.T) {
 	project := func(service string) []byte {
 		return tarOf(t, map[string]string{
 			"dill.pkl": string(schema),
-			"main.pkl": fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      %s\n    }\n  }\n}\n", kindName, service),
+			"main.pkl": fmt.Sprintf("amends \"dill.pkl\"\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    restart = \"no\"\n    command { \"sleep\"; \"3600\" }\n    %s\n  }\n}\n", kindName, service),
 		})
 	}
 	recipe := func(snapshot string) *agentapi.DeployRecipe {
@@ -182,7 +182,7 @@ func TestPairedHostDeploys(t *testing.T) {
 	}
 
 	// A project that never becomes healthy keeps Apply waiting.
-	waits := upload(t, c, waiting, project("healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }"))
+	waits := upload(t, c, waiting, project("healthcheck {\n        test { \"false\" }\n        interval = 1.s\n        retries = 1000\n      }"))
 	plan, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(waiting, waits)})
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestPairedHostDeploys(t *testing.T) {
 
 	// The agent is told to stop in the middle of a deploy: the deploy is cancelled
 	// and ends with a recorded outcome, not left unknown.
-	unhealthy := "healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }"
+	unhealthy := "healthcheck {\n        test { \"false\" }\n        interval = 1.s\n        retries = 1000\n      }"
 	stops := upload(t, c, stopping, project(unhealthy))
 	stopPlan, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(stopping, stops)})
 	if err != nil {

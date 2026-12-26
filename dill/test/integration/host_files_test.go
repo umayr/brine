@@ -72,7 +72,7 @@ func TestHostFiles(t *testing.T) {
 	recipe := `amends "dill.pkl"
 engine = "` + env.engine + `"; services { ["app"] {
   image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; stopGracePeriod = 1.s
-  command = List("sh", "-c", ` + "#\"\"\"\n" + fillFiles + "\n\"\"\"#" + `)
+  command { "sh"; "-c"; ` + "#\"\"\"\n" + fillFiles + "\n\"\"\"#" + ` }
   mounts { ["/data"] { volume = "data" }; ["/folder"] = new BindMount { source = "./folder" }; ["/host-etc"] = new BindMount { source = "/etc"; readOnly = true } }
 } } volumes { ["data"] {} } }
 `

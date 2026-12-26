@@ -168,11 +168,11 @@ func preflightCases(stack string) []preflightCase {
 		// Foreign ownership and name conflicts.
 		{name: "foreign-container", app: fmt.Sprintf(`containerName = %q`, stack+"-foreignctr"), want: "ownership conflict"},
 		{name: "foreign-volume", volumes: foreignVolume, app: mountForeign, want: "ownership or labels differ"},
-		{name: "foreign-network", networks: fmt.Sprintf(`new Network { name = "other"; engineName = %q }`, stack+"-foreignnet"),
+		{name: "foreign-network", networks: fmt.Sprintf(`["other"] { engineName = %q }`, stack+"-foreignnet"),
 			app: attach, want: "not owned by stack"},
 		{name: "missing-external-volume", volumes: fmt.Sprintf(`["foreign"] { ownership = "external"; engineName = %q }`, stack+"-absentvol"),
 			app: mountForeign, want: "is missing"},
-		{name: "missing-external-network", networks: fmt.Sprintf(`new Network { name = "other"; ownership = "external"; engineName = %q }`, stack+"-absentnet"),
+		{name: "missing-external-network", networks: fmt.Sprintf(`["other"] { ownership = "external"; engineName = %q }`, stack+"-absentnet"),
 			app: attach, want: "does not exist"},
 
 		// Checks that need image metadata.

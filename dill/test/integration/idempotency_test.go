@@ -68,13 +68,13 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		logging = "logging = new JsonFileLogging { maxSize = 10.mib }"
 	}
 	// The Podman adapter cannot express an unpublished container port.
-	unpublished := `new Port { target = 83; protocol = "udp" }`
+	unpublished := `["unpublished"] { target = 83; protocol = "udp" }`
 	if env.engine == "podman" {
 		t.Log("unpublished container port is skipped: the podman adapter does not support it")
 		unpublished = ""
 	}
 	// Podman before 5 allows one network attachment per service.
-	defaultNet := `new NetworkAttachment { network = "default" }`
+	defaultNet := `["default"] {}`
 	if env.engine == "podman" {
 		t.Log("the second network attachment is skipped: the CI Podman is older than 5")
 		defaultNet = ""

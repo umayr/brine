@@ -167,8 +167,8 @@ func TestHostApplyRecordsANetworkWithSubnets(t *testing.T) {
 	f := newApplyFixture(t)
 	network := f.stack + "_lan"
 	t.Cleanup(func() { runEngineRaw(t, f.env, "network", "rm", network) })
-	f.recipeWith(`networks { new Network { name = "lan"; ipv4 { subnet = "10.213.9.0/24"; gateway = "10.213.9.1" } } }`, map[string]string{
-		"web": `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("/no-such-command"); networks { new NetworkAttachment { network = "lan" } }`,
+	f.recipeWith(`networks { ["lan"] { ipv4 { subnet = "10.213.9.0/24"; gateway = "10.213.9.1" } } }`, map[string]string{
+		"web": `image = "` + applyImage + `"; pullPolicy = "missing"; command { "/no-such-command" }; networks { ["lan"] {} }`,
 	})
 	r := f.request()
 	res, err := f.h.Apply(f.ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: f.plan(r).Digest}, nil)

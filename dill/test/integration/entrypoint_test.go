@@ -32,7 +32,7 @@ name = %q
 			t.Fatal(err)
 		}
 	}
-	write(`entrypoint = List("/bin/sh", "-c", "exec \"$0\" \"$@\"")`)
+	write(`entrypoint { "/bin/sh"; "-c"; "exec \"$0\" \"$@\"" }`)
 	cleanupStack(t, bin, path, stack)
 	up := func() { t.Helper(); runDill(t, true, bin, "-f", path, "--timeout", testTimeout(), "up") }
 	id := func() string { return runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_app") }

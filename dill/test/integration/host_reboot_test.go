@@ -115,11 +115,11 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 		r.inside("mkdir -p /mnt/nas && mount -t tmpfs tmpfs /mnt/nas && mkdir -p /mnt/nas/app /mnt/nas/volume && printf nas > /mnt/nas/app/.dill-storage && printf vol > /mnt/nas/volume/which")
 	}
 	attach()
-	volumes, files := "", `new BindMount { source = "/mnt/nas/volume"; target = "/data"; expect = new StorageMarker { id = "vol"; file = "which" } }`
+	volumes, files := "", `["/data"] = new BindMount { source = "/mnt/nas/volume"; expect = new StorageMarker { id = "vol"; file = "which" } }`
 	if r.kind == "docker" {
 		r.run("volume", "create", "-o", "type=none", "-o", "o=bind", "-o", "device=/mnt/nas/volume", "late_files")
 		volumes = `volumes { ["files"] { ownership = "external"; engineName = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
-		files = `new VolumeMount { volume = "files"; target = "/data" }`
+		files = `["/data"] { volume = "files" }`
 	}
 	root := t.TempDir()
 	schema, err := os.ReadFile(filepath.Join(repoRoot(t), "dill.pkl"))

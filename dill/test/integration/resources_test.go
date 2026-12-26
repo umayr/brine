@@ -39,7 +39,7 @@ services {
   ["app"] {
     image = "docker.io/library/busybox:1.36"
     restart = "no"
-    command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")%s
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }%s
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, resources)

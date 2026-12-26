@@ -69,7 +69,7 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	write("dill.pkl", string(schema))
 	const image = "docker.io/library/busybox:1.36"
-	service := `["%s"] { image = " ` + image + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } }`
+	service := `["%s"] { image = " ` + image + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") } }`
 	configure := func(names ...string) {
 		var services []string
 		for _, name := range names {
@@ -340,11 +340,11 @@ func TestHostPlanUp(t *testing.T) {
 	// A crash-looping service moves between states by itself: the same plan,
 	// with the same digest, while it does. A change to it is one too.
 	// Podman has no unpublished ports.
-	unpublished := "new { target = 81 }"
+	unpublished := `["bare"] { target = 81 }`
 	if env.engine == "podman" {
 		unpublished = ""
 	}
-	write("loop.pkl", "amends \"main.pkl\"\nnetworks { [\"back\"] {} }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\"; "+
+	write("loop.pkl", "amends \"main.pkl\"\nnetworks { [\"back\"] {} }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command { \"sh\"; \"-c\"; \"sleep 1; exit 1\" }; restart = \"always\"; "+
 		"ports { [\"web\"] { published = 0; target = 80 }; [\"dns\"] { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new { [\"back\"] { aliases { \"looper\" } } } } } }\n")
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
 	write("mended.pkl", "amends \"loop.pkl\"\nservices { [\"loop\"] { command = new Listing { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" } } }\n")
@@ -396,26 +396,26 @@ func TestHostPlanUp(t *testing.T) {
 	rich := func(value string) host.Request {
 		write("rich.pkl", `amends "dill.pkl"
 engine = "`+env.engine+`"
-  networks { new { name = "outside"; ownership = "external"; engineName = "`+outside+`" } }
+  networks { ["outside"] { ownership = "external"; engineName = "`+outside+`" } }
   volumes { ["data"] {} }
   jobs {
-    ["migrate"] { image = "`+image+`"; command = List("true") }
-    ["seed"] { image = "`+image+`"; command = List("true"); trigger = "manual" }
+    ["migrate"] { image = "`+image+`"; command { "true" } }
+    ["seed"] { image = "`+image+`"; command { "true" }; trigger = "manual" }
   }
   services {
     ["web"] {
       image = "`+image+`"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+      command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
       environment { ["K"] = "`+value+`" }
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      networks { new { network = "outside" } }
+      mounts { ["/data"] { volume = "data" } }
+      networks { ["outside"] {} }
     }
     ["app"] {
       image = "`+image+`"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks { new { network = "outside" } }
-      dependsOn { new Dependency { service = "web"; onReplace = "recreate" } }
-      hooks { beforeUp { new { job = "migrate" }; new { job = "seed" } } }
+      command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+      networks { ["outside"] {} }
+      dependsOn { ["web"] { onReplace = "recreate" } }
+      hooks { beforeUp { ["migrate"] {}; ["seed"] {} } }
     }
   }
 }

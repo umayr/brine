@@ -170,7 +170,7 @@ services {
 	// A stopped owner is started and its consumer replaced, as before.
 	runEngine(t, env.engine, "stop", "-t", "0", stack+"_vpn")
 	out, err := run(mended, "plan")
-	if !strings.Contains(out, "networkOwnerState") {
+	if !strings.Contains(out, "shared with a stopped service") {
 		t.Fatal(err, out)
 	}
 	before = id("web")

@@ -43,8 +43,8 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	t.Cleanup(func() { _, _ = runEngineRaw(t, f.env, "volume", "rm", "-f", f.stack+volume) })
 	recipe := func(value, expect, volumeExpect, extra, more string) {
 		f.recipeWith(`volumes { ["db"] { name = "`+f.stack+volume+`"; `+volumeExpect+` } }; `+extra, map[string]string{
-			"web": `image = "` + applyImage + `"; command = List("sleep", "300"); environment { ["V"] = "` + value + `" }
-  mounts { new BindMount { source = "./app.conf"; target = "/etc/app.conf"; readOnly = true } new BindMount { source = "` + nas + `"; target = "/data"; ` + expect + ` } ` + more + ` }`})
+			"web": `image = "` + applyImage + `"; command { "sleep"; "300" }; environment { ["V"] = "` + value + `" }
+  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf"; readOnly = true }; ["/data"] = new BindMount { source = "` + nas + `"; ` + expect + ` } ` + more + ` }`})
 		if err := os.WriteFile(filepath.Join(f.root, "app.conf"), []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -138,11 +138,11 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	// Every failure is reported at once: the service, a volume that does not
 	// exist and is not made, a hook job and a snapshot.
 	put("")
-	const db = ` new VolumeMount { volume = "db"; target = "/db" }`
+	const db = ` ["/db"] { volume = "db" }`
 	recipe("two", expect, `expect = new StorageMarker { id = "db"; file = "which" }`,
-		`jobs { ["prepare"] { image = "`+applyImage+`"; command = List("true"); mounts { new BindMount { source = "`+nas+`"; target = "/in"; `+expect+` } } } };`,
-		db+` }; hooks { beforeUp { new { job = "prepare" } } }
-  snapshot { image = "`+applyImage+`"; save = List("true"); keep { count = 1 }; mounts { new BindMount { source = "`+nas+`"; target = "/backups"; `+expect+` } }`)
+		`jobs { ["prepare"] { image = "`+applyImage+`"; command { "true" }; mounts { ["/in"] = new BindMount { source = "`+nas+`"; `+expect+` } } } };`,
+		db+` }; hooks { beforeUp { ["prepare"] {} } }
+  snapshot { image = "`+applyImage+`"; save { "true" }; keep { count = 1 }; mounts { ["/backups"] = new BindMount { source = "`+nas+`"; `+expect+` } }`)
 	refused("all", nil, "it has no .dill-storage", "it has no which", "job prepare: it has no .dill-storage", "snapshot: it has no .dill-storage")
 	if _, err := runEngineRaw(t, f.env, "volume", "inspect", f.stack+volume); err == nil {
 		t.Fatal("the check made the volume")

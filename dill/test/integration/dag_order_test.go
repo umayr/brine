@@ -27,7 +27,7 @@ func TestDillRealEngineDiamondOrder(t *testing.T) {
 	add := func(name string, deps ...string) {
 		fmt.Fprintf(&services, "[%q] { image = \"docker.io/library/busybox:1.36\"; command { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" }; dependsOn {", name)
 		for _, dep := range deps {
-			fmt.Fprintf(&services, " new Dependency { service = %q };", dep)
+			fmt.Fprintf(&services, " [%q] {};", dep)
 		}
 		services.WriteString(" } }\n")
 	}

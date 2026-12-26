@@ -154,9 +154,9 @@ func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
 	}
 	const volumes = `volumes { ["kept"] {}; ["fresh"] {} }`
 	// /etc has content in the image, which a create would copy into an empty volume.
-	const mounts = `new VolumeMount { volume = "kept"; target = "/etc" }; new VolumeMount { volume = "fresh"; target = "/fresh"; readOnly = true }`
+	const mounts = `["/etc"] { volume = "kept" }; ["/fresh"] { volume = "fresh"; readOnly = true }`
 	const image = `image = "docker.io/library/busybox:1.36"; `
-	bad := fmt.Sprintf(`new BindMount { source = %q; target = "/absent" }`, filepath.Join(s.dir, "absent"))
+	bad := fmt.Sprintf(`["/absent"] = new BindMount { source = %q }`, filepath.Join(s.dir, "absent"))
 
 	// app is probed successfully, then dep is rejected.
 	s.write(t, image+"mounts { "+mounts+" }", "mounts { "+bad+" }", volumes)

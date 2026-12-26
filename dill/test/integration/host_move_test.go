@@ -158,8 +158,8 @@ func newMoveFixture(t *testing.T) *moveFixture {
 	f.write("main.pkl", `amends "dill.pkl"
 services { ["app"] {
 image = "`+applyImage+`"; pullPolicy = "missing"
-  command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-  mounts { new VolumeMount { volume = "data"; target = "/data" }; new VolumeMount { volume = "ext"; target = "/ext" }; new BindMount { source = "./files"; target = "/files" } }
+  command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+  mounts { ["/data"] { volume = "data" }; ["/ext"] { volume = "ext" }; ["/files"] = new BindMount { source = "./files" } }
 } } volumes { ["data"] { labels { ["kind"] = "test" } }; ["ext"] { ownership = "external"; engineName = "`+f.stack+`-ext" } } }
 `)
 	t.Cleanup(func() {

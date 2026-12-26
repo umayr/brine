@@ -11,10 +11,9 @@ import (
 )
 
 const addressedRecipe = `amends "../dill.pkl"
-config { engine = "docker"
-  networks { new Network { name = "lan"; ipv4 { subnet = "10.213.7.0/24"; gateway = "10.213.7.1" } } }
-  services { ["web"] { image = "busybox"; networks { new NetworkAttachment { network = "lan" } } } }
-}
+engine = "docker"
+networks { ["lan"] { ipv4 { subnet = "10.213.7.0/24"; gateway = "10.213.7.1" } } }
+services { ["web"] { image = "busybox"; restart = "no"; networks { ["lan"] {} } } }
 `
 
 // A network with subnets is made before any container. Its line in the result

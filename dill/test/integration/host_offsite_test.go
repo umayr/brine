@@ -124,7 +124,7 @@ services {
     snapshot = %[7]s
   }
 }
-volumes { ["data"] {} ["backup-tools"] {} }
+volumes { ["data"] {}; ["backup-tools"] {} }
 `, f.kind, address, extra, f.env, image, f.stack, snapshot)
 	if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
@@ -514,7 +514,7 @@ local offsite = (restic) {
 
 name = %q
 engine = %q
-secrets = (offsite.secrets) { new { name = "db" } }
+secrets = (offsite.secrets) { "db" }
 jobs {
   ["tool"] = offsite.toolsJob
   ["init"] = offsite.initJob
@@ -541,7 +541,7 @@ services {
     }
   }
 }
-volumes { ["db"] {} ["dump"] {} ["backup-tools"] {} }
+volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 `, pg, repo, f.stack, f.env, image)
 		if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)

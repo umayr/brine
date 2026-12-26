@@ -99,7 +99,7 @@ restart = "no"; stopGracePeriod = 1.s
 	}
 	write(`environment { ["TOKEN"] = "old-value" }
 labels { ["team"] = "home" }
-mounts { ["/data"] { volume = "data" } ["/scratch"] = new TmpfsMount {} }`)
+mounts { ["/data"] { volume = "data" }; ["/scratch"] = new TmpfsMount {} }`)
 	runDill(t, true, bin, "-f", file, "--timeout", testTimeout(), "up")
 	write("")
 	out := runDill(t, false, bin, "-f", file, "plan", "--format", "json") // exits 1: something changes

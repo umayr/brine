@@ -44,10 +44,10 @@ func TestNetworkModesRealEngine(t *testing.T) {
 			multi = false
 		}
 	}
-	appNets := `new NetworkAttachment { network = "default" }
-        new NetworkAttachment { network = "fixed" }`
+	appNets := `["default"] {}
+        ["fixed"] {}`
 	if !multi {
-		appNets = `new NetworkAttachment { network = "fixed" }`
+		appNets = `["fixed"] {}`
 	}
 	body := fmt.Sprintf(`amends %q
 name = %q

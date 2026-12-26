@@ -50,8 +50,8 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 	layout := multi // true: app and peer attach to both networks
 	write := func(appAliases string) {
 		t.Helper()
-		appBack := `new NetworkAttachment { network = "back"; aliases { "app-back" } }`
-		peerBack := `new NetworkAttachment { network = "back" }`
+		appBack := `["back"] { aliases { "app-back" } }`
+		peerBack := `["back"] {}`
 		store := ""
 		if !layout {
 			appBack, peerBack = "", ""

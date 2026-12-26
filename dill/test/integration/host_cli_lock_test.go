@@ -163,7 +163,7 @@ func TestCLISharesHostLock(t *testing.T) {
 	// While the CLI deploys a stack, Apply declines it as busy.
 	slow := f.stack + "-slow"
 	cleanupStack(t, f.bin, "", slow)
-	body := `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("sh", "-c", "sleep 8; touch /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done"); healthcheck { test = new ShellTest { script = "test -f /tmp/ready" }; interval = 1.s; timeout = 1.s; retries = 60 }`
+	body := `image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "sleep 8; touch /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done" }; healthcheck { test = "test -f /tmp/ready"; interval = 1.s; timeout = 1.s; retries = 60 }`
 	text := "amends \"dill.pkl\"\nengine = \"" + f.env + "\"; services {\n[\"app\"] { " + body + " }\n} }\n"
 	if err := os.WriteFile(filepath.Join(f.root, "slow.pkl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)

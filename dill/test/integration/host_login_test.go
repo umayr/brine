@@ -160,7 +160,7 @@ func plainPodman(t *testing.T, search string) string {
 // succeeds.
 func (f *applyFixture) pullWith(image, registry, password string) (said string, pulled bool) {
 	f.t.Helper()
-	f.recipe(map[string]string{"web": fmt.Sprintf(`image = %q; pullPolicy = "missing"; command = List("/none")`, image)})
+	f.recipe(map[string]string{"web": fmt.Sprintf(`image = %q; pullPolicy = "missing"; command { "/none" }`, image)})
 	request := host.ApplyRequest{RequestID: fmt.Sprintf("%032x", time.Now().UnixNano()), Request: f.request(), Digest: f.plan(f.request()).Digest}
 	if password != "" {
 		request.Logins = []host.Login{{Registry: registry, Username: "reader", Password: password}}

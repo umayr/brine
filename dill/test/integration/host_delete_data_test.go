@@ -50,7 +50,7 @@ func TestHostApplyTeardownDeletesData(t *testing.T) {
 	outside, ghost := f.stack+"-outside", f.stack+"_ghost"
 	f.volume(t, outside)
 	f.volume(t, ghost, "dill.managed=true", "dill.stack="+f.stack)
-	write := `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "echo kept | tee /data/f /cache/f /old/f >/dev/null; trap 'exit 0' TERM; while true; do sleep 1; done"); mounts { new VolumeMount { volume = "data"; target = "/data" }; new VolumeMount { volume = "cache"; target = "/cache" }; new VolumeMount { volume = "old"; target = "/old" } }`
+	write := `image = "` + image + `"; pullPolicy = "never"; command { "sh"; "-c"; "echo kept | tee /data/f /cache/f /old/f >/dev/null; trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" }; ["/cache"] { volume = "cache" }; ["/old"] { volume = "old" } }`
 	f.recipeWith(fmt.Sprintf(`volumes { ["data"] {}; ["cache"] {}; ["old"] { ownership = "external"; engineName = %q } };`, outside), map[string]string{"web": write})
 	f.up(t)
 	data, cache := f.stack+"_data", f.stack+"_cache"
@@ -110,7 +110,7 @@ func TestHostApplyTeardownDeletesData(t *testing.T) {
 func TestHostApplyTeardownKeepsLookalikes(t *testing.T) {
 	f := newApplyFixture(t)
 	image := f.madeImage(t, "like")
-	f.recipeWith(`volumes { ["data"] {} };`, map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "echo kept > /data/f; trap 'exit 0' TERM; while true; do sleep 1; done"); mounts { new VolumeMount { volume = "data"; target = "/data" } }`})
+	f.recipeWith(`volumes { ["data"] {} };`, map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command { "sh"; "-c"; "echo kept > /data/f; trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }`})
 	f.up(t)
 	data := f.stack + "_data"
 	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "volume", "rm", data).Run() })
