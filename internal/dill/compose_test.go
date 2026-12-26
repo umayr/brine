@@ -60,11 +60,11 @@ func TestConvertedRecipeReadsTheStacksVariables(t *testing.T) {
 }
 
 func TestConvertComposeRefusesVariablesBrineCannotHold(t *testing.T) {
-	_, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: "services:\n  a:\n    image: a:${tag}\n    user: ${BRINE_VAR_U}\n    environment: {B: \"${Fine_1}\", C: \"${FINE}\"}\n"}, "docker")
+	_, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: "services:\n  a:\n    image: a:${tag}\n    user: ${DILL_VAR_U}\n    environment: {B: \"${Fine_1}\", C: \"${FINE}\"}\n"}, "docker")
 	if err == nil {
 		t.Fatal("accepted")
 	}
-	for _, name := range []string{"tag", "BRINE_VAR_U", "Fine_1"} {
+	for _, name := range []string{"tag", "DILL_VAR_U", "Fine_1"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s not named: %v", name, err)
 		}

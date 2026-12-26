@@ -55,38 +55,39 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 		store := ""
 		if !layout {
 			appBack, peerBack = "", ""
-			store = `["store"] { image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); networks = new Listing { new NetworkAttachment { network = "back"; aliases { "app-back" } } } }`
+			store = `["store"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; networks { ["back"] { aliases { "app-back" } } } }`
 		}
 		body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  networks {
-    new Network { name = "back" }
-    new Network { name = "shared"; ownership = "external"; engineName = %q }
+name = %q
+engine = %q
+networks {
+  ["back"] {}
+  ["shared"] { ownership = "external"; engineName = %q }
+}
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks {
+      %s
+      ["shared"] { aliases { %s } }
+    }
   }
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks = new Listing {
-        %s
-        new NetworkAttachment { network = "shared"; aliases { %s } }
-      }
+  ["peer"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks {
+      %s
+      ["shared"] {}
     }
-    ["peer"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks = new Listing {
-        %s
-        new NetworkAttachment { network = "shared" }
-      }
-    }
-    %s
-    ["legacy"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-    }
+  }
+  %s
+  ["legacy"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
   }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, external, appBack, appAliases, peerBack, store)

@@ -21,7 +21,7 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 	cleanupStack(t, bin, file, stack)
 	write := func(services string) {
 		t.Helper()
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n%s\n} }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services)
+		body := fmt.Sprintf("amends %q\nname = %q; engine = %q; services {\n%s\n}\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -36,8 +36,8 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 	}
 	const image = `image = "docker.io/library/busybox:1.36"; `
 	write(`["job"] { ` + image + `command = List("sh", "-c", "exit 3") }
- ["optional"] { ` + image + `command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency {service="job"; condition="completed"; required=false} } }
- ["hard"] { ` + image + `command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency {service="job"; condition="completed"} } }`)
+ ["optional"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["job"] { condition="completed"; required=false } } }
+ ["hard"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["job"] { condition="completed" } } }`)
 	if out, err := up(); err == nil || !strings.Contains(out, "partial deployment") {
 		t.Fatalf("expected partial: %v %s", err, out)
 	}
@@ -50,8 +50,8 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 	runDillDown(t, env.engine, stack, bin, "-f", file, "down")
 	replacement := func(duration string) {
 		write(`["owner"] { ` + image + `command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done # ` + duration + `") }
- ["keep"] { ` + image + `command=List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency {service="owner"; condition="started"; onReplace="restart"} } }
- ["renew"] { ` + image + `command=List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency {service="owner"; condition="started"; onReplace="recreate"} } }`)
+ ["keep"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["owner"] { condition="started"; onReplace="restart" } } }
+ ["renew"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["owner"] { condition="started"; onReplace="recreate" } } }`)
 	}
 	replacement("301")
 	if out, err := up(); err != nil {

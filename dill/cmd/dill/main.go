@@ -19,16 +19,12 @@ var version = "dev"
 // starterConfig is what `dill init` writes after the line that names the schema.
 const starterConfig = `
 
-config {
-  name   = "myapp"
-  engine = "podman" // or "docker"
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8080 }
-      }
-    }
+name = "myapp"
+engine = "podman" // or "docker"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    ports { ["web"] { target = 80; published = 8080 } }
   }
 }
 `

@@ -11,11 +11,12 @@ import (
 )
 
 const createsRecipe = `amends "../dill.pkl"
-config { engine = "docker"; volumes { ["data"] {} }; services {
-  ["db"] { image = "postgres:" + read("env:VERSION")
-    mounts { new VolumeMount { volume = "data"; target = "/data" } } }
-  ["web"] { image = "busybox"; mounts { new VolumeMount { volume = "data"; target = "/shared" } } }
-} }
+engine = "docker"; volumes { ["data"] {} }; services {
+["db"] { image = "postgres:" + read("env:VERSION")
+  restart = "no"
+  mounts { ["/data"] { volume = "data" } } }
+["web"] { image = "busybox"; restart = "no"; mounts { ["/shared"] { volume = "data" } } }
+}
 `
 
 // A first plan lists the network and the named volumes that are created with
@@ -62,10 +63,10 @@ func TestPlanListsTheVolumesAndNetworkItCreates(t *testing.T) {
 }
 
 const hashRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["db"] { image = "postgres:" + read("env:VERSION") }
-  ["web"] { image = "busybox"; hostname = if (read("env:VERSION") == "1") "first" else null }
-} }
+engine = "docker"; services {
+["db"] { image = "postgres:" + read("env:VERSION"); restart = "no" }
+["web"] { image = "busybox"; restart = "no"; hostname = if (read("env:VERSION") == "1") "first" else null }
+}
 `
 
 // A plan shows people the hashes only in words, and only for a container that
@@ -102,7 +103,7 @@ func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
 func TestStackNetworkOnlyWhenUsed(t *testing.T) {
 	recipe := func(mode string) string {
 		return `amends "../dill.pkl"
-config { engine = "docker"; services { ["web"] { image = "busybox"; networkMode = ` + mode + ` } } }
+engine = "docker"; services { ["web"] { image = "busybox"; restart = "no"; network = ` + mode + ` } }
 `
 	}
 	networks := func(r *upRig) map[string]map[string]string {

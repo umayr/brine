@@ -16,10 +16,11 @@ import (
 
 func ownedRecipe(web, mount string) string {
 	return fmt.Sprintf(`amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"; %s
-    mounts { new BindMount { source = "./data"; target = "/data"; %s } } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"; %s
+  mounts { ["/data"] = new BindMount { source = "./data"; %s } } }
+}
 `, web, mount)
 }
 

@@ -65,7 +65,7 @@ func TestCatalogReportsImageAsWritten(t *testing.T) {
 	}
 	pkl := filepath.Join(dir, "compose.pkl")
 	for path, content := range map[string]string{
-		pkl:                             "amends \"" + schema + "\"\nconfig { services { [\"app\"] { image = \"busybox:1.37\" } } }\n",
+		pkl:                             "amends \"" + schema + "\"\nservices { [\"app\"] { image = \"busybox:1.37\" } }\n",
 		filepath.Join(dir, "dill.lock"): "not a lock file",
 	} {
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
@@ -115,21 +115,19 @@ func TestSentinelNeverReachesCatalog(t *testing.T) {
 	pkl := filepath.Join(dir, "secrets.pkl")
 	body := "amends \"" + schema + `"
 local value = read("env:DILL_SENTINEL_DB_PASSWORD")
-config {
-  name = "sentinel"
-  secrets { new { name = "db-password" } }
-  jobs { ["init"] { image = "busybox"; command = List("echo", value); environment { ["PASSWORD"] = value } } }
-  services {
-    ["app"] {
-      image = "busybox"
-      secrets { new { name = "db-password"; target = "/run/secrets/db" } }
-      environment { ["DB_PASSWORD"] = value }
-      entrypoint = List("sh", value)
-      command = List("echo", value)
-      labels { ["private.token"] = value; ["catalog.kind"] = "api" }
-      healthcheck { test = new ShellTest { script = "check " + value } }
-      ports { new { target = 80; published = 8080 } }
-    }
+name = "sentinel"
+secrets { "db-password" }
+jobs { ["init"] { image = "busybox"; command { "echo"; value }; environment { ["PASSWORD"] = value } } }
+services {
+  ["app"] {
+    image = "busybox"
+    secrets { ["db-password"] { target = "/run/secrets/db" } }
+    environment { ["DB_PASSWORD"] = value }
+    entrypoint { "sh"; value }
+    command { "echo"; value }
+    labels { ["private.token"] = value; ["catalog.kind"] = "api" }
+    healthcheck { test = "check " + value }
+    ports { ["web"] { target = 80; published = 8080 } }
   }
 }
 `

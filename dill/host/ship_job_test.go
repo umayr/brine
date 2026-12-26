@@ -9,20 +9,19 @@ import (
 )
 
 const shipJobRecipe = `amends "../dill.pkl"
-config { engine = "docker"
-  jobs {
-    ["seed"] { image = "busybox"; command = List("true")
-      mounts { new BindMount { source = "./seed"; target = "/seed" } } }
-    ["first"] { image = "busybox"; command = List("true")
-      mounts { new BindMount { source = "./first"; target = "/first" } } }
-    ["then"] { image = "busybox"; command = List("true"); afterJobs { "first" } }
-    ["report"] { image = "busybox"; command = List("true"); trigger = "manual"
-      mounts { new BindMount { source = "./report"; target = "/report" } } }
-  }
-  services {
-    ["web"] { image = "busybox"; hooks = new { beforeUp { new { job = "then" } } } }
-    ["db"] { image = "busybox"; hooks = new { beforeDown { new { job = "seed" } } } }
-  }
+engine = "docker"
+jobs {
+  ["seed"] { image = "busybox"; command { "true" }
+    mounts { ["/seed"] = new BindMount { source = "./seed" } } }
+  ["first"] { image = "busybox"; command { "true" }
+    mounts { ["/first"] = new BindMount { source = "./first" } } }
+  ["then"] { image = "busybox"; command { "true" }; afterJobs { "first" } }
+  ["report"] { image = "busybox"; command { "true" }; trigger = "manual"
+    mounts { ["/report"] = new BindMount { source = "./report" } } }
+}
+services {
+  ["web"] { image = "busybox"; restart = "no"; hooks = new { beforeUp { ["then"] {} } } }
+  ["db"] { image = "busybox"; restart = "no"; hooks = new { beforeDown { "seed" } } }
 }
 `
 

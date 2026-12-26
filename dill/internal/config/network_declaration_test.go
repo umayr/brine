@@ -35,12 +35,12 @@ func TestNetworkValidationErrors(t *testing.T) {
 		want string
 	}{
 		{"unknown reference", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "nope"}), `unknown network "nope"`},
-		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `duplicate network declaration "back"`},
-		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `duplicate attachment to network "back"`},
+		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `network "back" is declared twice`},
+		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `attaches to network "back" twice`},
 		{"unknown driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "overlay"}}), `unsupported driver "overlay"`},
 		{"external with driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Driver: "bridge"}}), `must not set a driver`},
 		{"internal on external", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Internal: true}}), `internal is only valid for managed`},
-		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `reserved for the implicit stack network`},
+		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `is the stack's own`},
 		{"managed built-in engine name", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, EngineName: "host"}}), `built-in engine network`},
 		{"managed invalid engine name", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, EngineName: "a/b"}}), `invalid engineName`},
 		{"managed engine name duplicates external", netConfig([]NetworkDeclaration{{Name: "a", Ownership: NetworkExternal, EngineName: "same"}, {Name: "b", Ownership: NetworkManaged, EngineName: "same"}}), `duplicates network "a"`},
@@ -49,7 +49,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 		{"built-in bridge network", netConfig([]NetworkDeclaration{{Name: "x", Ownership: NetworkExternal, EngineName: "bridge"}}), `built-in engine network`},
 		{"duplicate external engine name", netConfig([]NetworkDeclaration{{Name: "a", Ownership: NetworkExternal, EngineName: "same"}, {Name: "b", Ownership: NetworkExternal, EngineName: "same"}}), `duplicates network "a"`},
 		{"bad ownership", netConfig([]NetworkDeclaration{{Name: "a", Ownership: "borrowed"}}), `invalid ownership`},
-		{"invalid name", netConfig([]NetworkDeclaration{{Name: "a/b", Ownership: NetworkManaged}}), `invalid network name`},
+		{"invalid name", netConfig([]NetworkDeclaration{{Name: "a/b", Ownership: NetworkManaged}}), `invalid name`},
 		{"invalid alias", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back", Aliases: []string{"bad alias"}}), `invalid alias`},
 		{"duplicate alias", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back", Aliases: []string{"a", "a"}}), `duplicate alias "a"`},
 	} {
@@ -69,7 +69,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 			c.Services["vpn"] = &Service{Image: "vpn"}
 			mutate(c.Services["web"])
 			err := bindAndValidate(c)
-			if err == nil || !strings.Contains(err.Error(), "cannot be combined with networkMode or networkOwner") {
+			if err == nil || !strings.Contains(err.Error(), "cannot be combined with network") {
 				t.Fatalf("error = %v", err)
 			}
 		})
@@ -309,7 +309,7 @@ func TestDefaultNetworkAttachment(t *testing.T) {
 	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"})); err != nil {
 		t.Fatalf("undeclared default: %v", err)
 	}
-	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"}, NetworkAttachment{Network: "default"})); err == nil || !strings.Contains(err.Error(), "duplicate attachment") {
+	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"}, NetworkAttachment{Network: "default"})); err == nil || !strings.Contains(err.Error(), "attaches to network \"default\" twice") {
 		t.Fatalf("duplicate default: %v", err)
 	}
 	if hashFor(t, netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"})) == hashFor(t, netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "default"})) {

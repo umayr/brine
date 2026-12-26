@@ -28,17 +28,17 @@ func TestUntrustedPklOutputRejectedBeforeEngine(t *testing.T) {
 		{"empty port protocol", `{"config":{"services":{"app":{"image":"x","ports":[{"target":80,"protocol":""}]}}}}`, `invalid protocol`},
 		{"empty mount type", `{"config":{"services":{"app":{"image":"x","mounts":[{"target":"/data","type":""}]}}}}`, `invalid mount type`},
 		{"duration field", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"interval":{"value":1,"unit":"s","unsupported":true}}}}}}`, `unknown property "unsupported"`},
-		{"null command element", `{"config":{"services":{"app":{"image":"x","command":[null]}}}}`, `config.services["app"].command[0]`},
-		{"null environment value", `{"config":{"services":{"app":{"image":"x","environment":{"X":null}}}}}`, `config.services["app"].environment["X"]`},
-		{"null port element", `{"config":{"services":{"app":{"image":"x","ports":[null]}}}}`, `config.services["app"].ports[0]`},
+		{"null command element", `{"config":{"services":{"app":{"image":"x","command":[null]}}}}`, `services["app"].command[0]`},
+		{"null environment value", `{"config":{"services":{"app":{"image":"x","environment":{"X":null}}}}}`, `services["app"].environment["X"]`},
+		{"null port element", `{"config":{"services":{"app":{"image":"x","ports":[null]}}}}`, `services["app"].ports[0]`},
 		{"missing mount target", `{"config":{"services":{"app":{"image":"x","mounts":[{"type":"tmpfs"}]}}}}`, `target`},
 		{"missing duration value", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"interval":{"unit":"s"}}}}}}`, `value`},
-		{"missing services", `{"config":{}}`, `config.services`},
-		{"null services", `{"config":{"services":null}}`, `config.services`},
+		{"missing services", `{"config":{}}`, `services`},
+		{"null services", `{"config":{"services":null}}`, `services`},
 		{"missing image", `{"config":{"services":{"app":{}}}}`, `.image`},
 		{"empty image", `{"config":{"services":{"app":{"image":""}}}}`, `.image`},
-		{"bad engine", `{"config":{"engine":"invalid","services":{}}}`, `config.engine`},
-		{"dependency cycle closing edge", `{"config":{"services":{"app":{"image":"x","dependsOn":[{"service":"db","condition":"ready"}]},"db":{"image":"x","dependsOn":[{"service":"worker","condition":"ready"}]},"worker":{"image":"x","dependsOn":[{"service":"cache","condition":"ready"},{"service":"db","condition":"ready"}]},"cache":{"image":"x"}}}}`, `service "worker" dependsOn[1] references "db"`},
+		{"bad engine", `{"config":{"engine":"invalid","services":{}}}`, `engine`},
+		{"dependency cycle closing edge", `{"config":{"services":{"app":{"image":"x","dependsOn":[{"service":"db","condition":"ready"}]},"db":{"image":"x","dependsOn":[{"service":"worker","condition":"ready"}]},"worker":{"image":"x","dependsOn":[{"service":"cache","condition":"ready"},{"service":"db","condition":"ready"}]},"cache":{"image":"x"}}}}`, `service "worker" dependsOn "db"`},
 		{"bad restart", `{"config":{"services":{"app":{"image":"x","restart":"invalid"}}}}`, `.restart`},
 		{"bad pull policy", `{"config":{"services":{"app":{"image":"x","pullPolicy":"invalid"}}}}`, `.pullPolicy`},
 		{"non-string healthcheck argument", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD",42]}}}}}`, `service "app": healthcheck test must be a list of strings: healthcheck.test[1]:`},
@@ -117,7 +117,7 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 			if tc.configName != "" {
 				name = fmt.Sprintf("name = %q; ", tc.configName)
 			}
-			body := fmt.Sprintf("amends %q\nconfig { %sservices { [\"web\"] { image = \"x\" }; [\"other\"] { image = \"x\"; containerName = %q } } }\n", filepath.ToSlash(schema), name, container)
+			body := fmt.Sprintf("amends %q\n%sservices { [\"web\"] { image = \"x\" }; [\"other\"] { image = \"x\"; containerName = %q } }\n", filepath.ToSlash(schema), name, container)
 			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +159,7 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 func TestSupportedSchemaOutputAndExtraModuleFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	body := `output { text = #"""
-{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"mounts":[{"type":"bind","source":"/srv/data","target":"/data","readOnly":false}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"networkMode":"bridge","healthcheck":{"test":["CMD-SHELL","true"],"interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":[0],"memLimit":536870912,"memReservation":134217728,"cpus":0.5,"cpuShares":512,"pidsLimit":100}}}}
+{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"mounts":[{"type":"bind","source":"/srv/data","target":"/data","readOnly":false}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"network":"bridge","healthcheck":{"test":["CMD-SHELL","true"],"interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":[0],"memLimit":536870912,"memReservation":134217728,"cpus":0.5,"cpuShares":512,"pidsLimit":100}}}}
 """# }
 `
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
@@ -225,8 +225,8 @@ func TestEvaluatorFailureClassification(t *testing.T) {
 		// cause is text from Pkl's diagnostic, proving the fixture fails as intended.
 		name, content, cause string
 	}{
-		{"type", amends + `config { services { ["web"] { image = 42 } } }`, "Value: 42"},
-		{"constraint", amends + `config { name = "Bad Name" }`, `Value: "Bad Name"`},
+		{"type", amends + `services { ["web"] { image = 42; restart = "no" } }`, "Value: 42"},
+		{"constraint", amends + `name = "Bad Name"`, `Value: "Bad Name"`},
 		{"syntax", "this is not pkl", "pkl eval failed"},
 		{"import", `amends "missing-import.pkl"`, "missing-import.pkl"},
 		{"trust", `x = read("untrusted:value")`, "allowed-resources"},

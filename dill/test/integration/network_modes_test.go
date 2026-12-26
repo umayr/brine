@@ -50,40 +50,43 @@ func TestNetworkModesRealEngine(t *testing.T) {
 		appNets = `new NetworkAttachment { network = "fixed" }`
 	}
 	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  networks {
-    new Network { name = "fixed"; engineName = %q }
-    new Network { name = "isolated"; internal = true }
+name = %q
+engine = %q
+networks {
+  ["fixed"] { engineName = %q }
+  ["isolated"] { internal = true }
+}
+services {
+  ["hostsvc"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    network = "host"
   }
-  services {
-    ["hostsvc"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networkMode = "host"
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks = new Listing {
+      %s
     }
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks = new Listing {
-        %s
-      }
-    }
-    ["peer"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-    }
-    ["solo"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks = new Listing { new NetworkAttachment { network = "fixed" } }
-    }
-    ["iso"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks = new Listing { new NetworkAttachment { network = "isolated" } }
-    }
+  }
+  ["peer"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+  }
+  ["solo"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks { ["fixed"] {} }
+  }
+  ["iso"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks { ["isolated"] {} }
   }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, fixed, appNets)

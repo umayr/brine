@@ -37,14 +37,12 @@ func TestCompletionDependencyOnRealEngine(t *testing.T) {
 	write := func(exit int) {
 		t.Helper()
 		s := fmt.Sprintf(`amends "imported.pkl"
-config {
- name = %q
+name = %q
  engine = %q
  services {
- ["migration"] { command = List("sh", "-c", "exit %d") }
- ["app"] { command = List("sleep", "300") }
- }
-}`, stack, env.engine, exit)
+ ["migration"] { command = new Listing { "sh"; "-c"; "exit %d" } }
+ ["app"] { command = new Listing { "sleep"; "300" } }
+ }`, stack, env.engine, exit)
 		if err := os.WriteFile(cfg, []byte(s), 0600); err != nil {
 			t.Fatal(err)
 		}

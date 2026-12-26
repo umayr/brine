@@ -118,7 +118,7 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 	volumes, files := "", `new BindMount { source = "/mnt/nas/volume"; target = "/data"; expect = new StorageMarker { id = "vol"; file = "which" } }`
 	if r.kind == "docker" {
 		r.run("volume", "create", "-o", "type=none", "-o", "o=bind", "-o", "device=/mnt/nas/volume", "late_files")
-		volumes = `volumes { ["files"] { ownership = "external"; name = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
+		volumes = `volumes { ["files"] { ownership = "external"; engineName = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
 		files = `new VolumeMount { volume = "files"; target = "/data" }`
 	}
 	root := t.TempDir()
@@ -127,16 +127,15 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := func(more string) string {
-		return `{ image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap exit TERM; while :; do sleep 1; done"); ` + more + ` }`
+		return `{ image = "docker.io/library/busybox:1.36"; command { "sh"; "-c"; "trap exit TERM; while :; do sleep 1; done" }; ` + more + ` }`
 	}
 	recipe := `amends "dill.pkl"
-config {
-  engine = "` + r.kind + `"
+engine = "` + r.kind + `"
   ` + volumes + `
   services {
-    ["db"] ` + service(`restart = "always"; mounts { new BindMount { source = "/mnt/nas/app"; target = "/data"; expect = new StorageMarker { id = "nas" } } }`) + `
+    ["db"] ` + service(`restart = "always"; mounts { ["/data"] = new BindMount { source = "/mnt/nas/app"; expect = new StorageMarker { id = "nas" } } }`) + `
     ["files"] ` + service(`restart = "unless-stopped"; mounts { `+files+` }`) + `
-    ["web"] ` + service(`restart = "always"; dependsOn { new { service = "db" } }`) + `
+    ["web"] ` + service(`restart = "always"; dependsOn { ["db"] {} }`) + `
     ["other"] ` + service(`restart = "always"`) + `
   }
 }`

@@ -33,17 +33,16 @@ func TestSecretFiles(t *testing.T) {
 	write := func(t *testing.T, owner int) {
 		t.Helper()
 		body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  secrets { new { name = "api" } }
-  jobs { ["bye"] { image = "docker.io/library/busybox:1.36"; command = List("true") } }
-  services {
-    ["app"] {
-      hooks { beforeDown { new { job = "bye" } } }
-      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300")
-      secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }
-    }
+name = %q
+engine = %q
+secrets { "api" }
+jobs { ["bye"] { image = "docker.io/library/busybox:1.36"; command { "true" } } }
+services {
+  ["app"] {
+    hooks { beforeDown { "bye" } }
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"; command { "sleep"; "300" }
+    secrets { ["api"] { uid = %d; gid = %d } }
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, owner, gid)

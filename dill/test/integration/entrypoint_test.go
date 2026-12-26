@@ -19,15 +19,14 @@ func TestServiceEntrypointOverride(t *testing.T) {
 	write := func(entry string) {
 		t.Helper()
 		body := fmt.Sprintf(`amends %q
-config {
- name = %q
+name = %q
  engine = %q
  services { ["app"] {
  image = "docker.io/library/busybox:1.36"
+ restart = "no"
  %s
- command = List("sleep", "300")
+ command { "sleep"; "300" }
  } }
-}
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, entry)
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)

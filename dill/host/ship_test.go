@@ -22,12 +22,14 @@ type shipRig struct {
 }
 
 const shipRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"
-    mounts { new BindMount { source = "./conf/app.conf"; target = "/etc/app.conf" } new BindMount { source = "./data"; target = "/data" } new BindMount { source = "/srv/abs"; target = "/abs" } } }
-  ["db"] { image = "busybox"
-    mounts { new BindMount { source = "./sql"; target = "/sql" } } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"
+  mounts { ["/etc/app.conf"] = new BindMount { source = "./conf/app.conf" }; ["/data"] = new BindMount { source = "./data" }; ["/abs"] = new BindMount { source = "/srv/abs" } } }
+["db"] { image = "busybox"
+  restart = "no"
+  mounts { ["/sql"] = new BindMount { source = "./sql" } } }
+}
 `
 
 func newShipRig(t *testing.T, files map[string]string) *shipRig {

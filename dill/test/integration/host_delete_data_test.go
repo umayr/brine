@@ -51,7 +51,7 @@ func TestHostApplyTeardownDeletesData(t *testing.T) {
 	f.volume(t, outside)
 	f.volume(t, ghost, "dill.managed=true", "dill.stack="+f.stack)
 	write := `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "echo kept | tee /data/f /cache/f /old/f >/dev/null; trap 'exit 0' TERM; while true; do sleep 1; done"); mounts { new VolumeMount { volume = "data"; target = "/data" }; new VolumeMount { volume = "cache"; target = "/cache" }; new VolumeMount { volume = "old"; target = "/old" } }`
-	f.recipeWith(fmt.Sprintf(`volumes { ["data"] {}; ["cache"] {}; ["old"] { ownership = "external"; name = %q } };`, outside), map[string]string{"web": write})
+	f.recipeWith(fmt.Sprintf(`volumes { ["data"] {}; ["cache"] {}; ["old"] { ownership = "external"; engineName = %q } };`, outside), map[string]string{"web": write})
 	f.up(t)
 	data, cache := f.stack+"_data", f.stack+"_cache"
 	for _, name := range []string{data, cache} {

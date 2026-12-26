@@ -15,13 +15,14 @@ import (
 )
 
 const goneFilesRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"
-    mounts {
-      new BindMount { source = "./conf"; target = "/etc/conf" }
-      new BindMount { source = "./named.conf"; target = "/etc/named.conf" }
-    } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"
+  mounts {
+    ["/etc/conf"] = new BindMount { source = "./conf" }
+    ["/etc/named.conf"] = new BindMount { source = "./named.conf" }
+  } }
+}
 `
 
 // A delivered file that left the project is removed from a bound folder when it
@@ -96,15 +97,17 @@ func TestFilesGoneFromTheProject(t *testing.T) {
 }
 
 const twoFoldersRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"
-    mounts { new BindMount { source = "./web"; target = "/etc/web" } } }
-  ["worker"] { image = "busybox"
-    mounts {
-      new BindMount { source = "./worker"; target = "/etc/worker" }
-      new BindMount { source = "./web/shared.conf"; target = "/etc/shared.conf" }
-    } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"
+  mounts { ["/etc/web"] = new BindMount { source = "./web" } } }
+["worker"] { image = "busybox"
+  restart = "no"
+  mounts {
+    ["/etc/worker"] = new BindMount { source = "./worker" }
+    ["/etc/shared.conf"] = new BindMount { source = "./web/shared.conf" }
+  } }
+}
 `
 
 // An Up of some services says nothing of a file it has no say over.

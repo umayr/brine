@@ -104,13 +104,13 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 	engine := map[string]string{}
 	for i, d := range nets {
 		if d.Name == "" || !networkID.MatchString(d.Name) {
-			return fmt.Errorf("networks[%d]: invalid network name %q", i, d.Name)
+			return fmt.Errorf("network %q: invalid name", d.Name)
 		}
 		if d.Name == DefaultNetwork {
-			return fmt.Errorf("networks[%d]: %q is reserved for the implicit stack network; attach to it with NetworkAttachment { network = \"default\" } without declaring it", i, d.Name)
+			return fmt.Errorf("network %q is the stack's own: attach to it with networks { [%q] {} } and do not declare it", d.Name, d.Name)
 		}
 		if seen[d.Name] {
-			return fmt.Errorf("networks[%d]: duplicate network declaration %q", i, d.Name)
+			return fmt.Errorf("network %q is declared twice", d.Name)
 		}
 		seen[d.Name] = true
 		if d.Ownership != NetworkManaged && d.Ownership != NetworkExternal {
@@ -170,22 +170,22 @@ func validateAttachments(service string, svc *Service, decls map[string]NetworkD
 	switch svc.NetworkMode {
 	case "host", "none":
 		if len(svc.Ports) > 0 {
-			return fmt.Errorf("service %q: ports cannot be published with networkMode %q (the engine ignores them)", service, svc.NetworkMode)
+			return fmt.Errorf("service %q: ports cannot be published with network = %q (the engine ignores them)", service, svc.NetworkMode)
 		}
 	}
 	if len(svc.Networks) == 0 {
 		return nil
 	}
 	if svc.NetworkMode != "" || svc.NetworkOwner != "" {
-		return fmt.Errorf("service %q: networks cannot be combined with networkMode or networkOwner", service)
+		return fmt.Errorf("service %q: networks cannot be combined with network", service)
 	}
 	seen := map[string]bool{}
-	for i, a := range svc.Networks {
+	for _, a := range svc.Networks {
 		if _, ok := decls[a.Network]; !ok && a.Network != DefaultNetwork {
-			return fmt.Errorf("service %q networks[%d]: unknown network %q (declare it in config.networks)", service, i, a.Network)
+			return fmt.Errorf("service %q: unknown network %q (declare it in networks)", service, a.Network)
 		}
 		if seen[a.Network] {
-			return fmt.Errorf("service %q networks[%d]: duplicate attachment to network %q", service, i, a.Network)
+			return fmt.Errorf("service %q: attaches to network %q twice", service, a.Network)
 		}
 		seen[a.Network] = true
 		aliases := map[string]bool{}

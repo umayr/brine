@@ -35,7 +35,7 @@ func TestApplyRefusals(t *testing.T) {
 	}
 	root := project(t, map[string]string{
 		"dill.pkl": string(contents),
-		"main.pkl": "amends \"dill.pkl\"\nconfig { engine = \"docker\"; services { [\"web\"] { image = \"busybox\" } } }",
+		"main.pkl": "amends \"dill.pkl\"\nengine = \"docker\"; services { [\"web\"] { image = \"busybox\" } }",
 	})
 	request := host.Request{Action: host.Up, Stack: "app", Recipe: &host.Recipe{Root: root, Entrypoint: "main.pkl"}}
 	n := 0

@@ -11,12 +11,12 @@ func TestPlainReport(t *testing.T) {
 		"    restart == \"on-failure\"\n    │       │\n    \"no\"    false\n\n" +
 		"878 | restartRetries: Int(isBetween(0, 2147483647), restart == \"on-failure\")?\n      ^^^\n" +
 		"at dill#Service.restartRetries (package://pkg.ushd.ca/dill@0.38.0#/dill.pkl, line 878)\n\n" +
-		"4 | restartRetries = 3\n    ^\nat a#config.services[\"web.x\"].restartRetries (file:///p/a.pkl, line 4)\n\n" +
+		"4 | restartRetries = 3\n    ^\nat a#services[\"web.x\"].restartRetries (file:///p/a.pkl, line 4)\n\n" +
 		"133 | renderer.renderDocument(value)\n      ^^^\nat pkl.base#Module.output.text (https://example.org/base.pkl#L133)\n\n" +
 		"137 | text.encodeToBytes(\"UTF-8\")\n      ^^^\nat pkl.base#Module.output.bytes (https://example.org/base.pkl#L137)\n"
 	got := plainReport(report)
 	if !strings.Contains(got, "\nrestartRetries needs restart = \"on-failure\".\nValue: 3\n") || strings.Contains(got, "pkl.base") ||
-		strings.Contains(got, "renderer") || !strings.Contains(got, "4 | restartRetries = 3\n    ^\nat a#config") {
+		strings.Contains(got, "renderer") || !strings.Contains(got, "4 | restartRetries = 3\n    ^\nat a#services") || strings.Contains(got, "878 |") {
 		t.Errorf("%s", got)
 	}
 	for source, want := range map[string]string{
@@ -26,9 +26,10 @@ func TestPlainReport(t *testing.T) {
 		`startsWith("/")`:                                "p must be a full path, which starts with a slash.",
 		`this == "/" || !endsWith("/")`:                  "p must not end with a slash.",
 		`!split("/").contains("..")`:                     "p must not have .. as a part of the path.",
-		"networkOwner == null":                           "p cannot be used together with networkOwner.",
+		"hostIp == null":                                 "p cannot be used together with hostIp.",
 		"maxSize != null":                                "p needs maxSize to be set.",
-		`networkMode != "host"`:                          `p cannot be used with networkMode = "host".`,
+		`network != "host"`:                              `p cannot be used with network = "host".`,
+		`!(network is ServiceNetwork)`:                   "p cannot be used with the network of another service.",
 		`matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]+"#))`: "p may only have letters, digits, _, . and -, and starts with a letter or digit.",
 		"own.rule(this)":                                 "Type constraint `own.rule(this)` violated.",
 	} {
@@ -36,7 +37,7 @@ func TestPlainReport(t *testing.T) {
 			t.Errorf("%s: %s", source, got)
 		}
 	}
-	const entry = "Type constraint `!isEmpty` violated.\n\nat dill#Service.environment (x)\n\nat a#config.services[\"s\"].environment[\"\"] (y)\n\nat a#config.services[\"s\"].environment (y)"
+	const entry = "Type constraint `!isEmpty` violated.\n\nat dill#Service.environment (package://pkg.ushd.ca/dill@0.38.0#/dill.pkl)\n\nat a#services[\"s\"].environment[\"\"] (y)\n\nat a#services[\"s\"].environment (y)"
 	if got := plainReport(entry); !strings.HasPrefix(got, "an entry of environment must not be empty.\n") {
 		t.Errorf("%s", got)
 	}

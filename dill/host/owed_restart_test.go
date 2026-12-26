@@ -12,10 +12,11 @@ import (
 )
 
 const owedRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"
-    mounts { new BindMount { source = "./app.conf"; target = "/etc/app.conf" } } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"
+  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf" } } }
+}
 `
 
 func planned(plan host.Plan, service string) host.Verb {

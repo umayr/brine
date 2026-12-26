@@ -19,7 +19,7 @@ func TestValidateGraph(t *testing.T) {
 		want     string
 	}{
 		{"valid", map[string]*Service{"a": {DependsOn: []string{"b"}}, "b": {}}, ""},
-		{"missing", map[string]*Service{"a": {DependsOn: []string{"missing"}}}, `service "a" dependsOn[0]: "missing" is not defined`},
+		{"missing", map[string]*Service{"a": {DependsOn: []string{"missing"}}}, `service "a" dependsOn "missing", which is not a service`},
 		{"cycle", map[string]*Service{"a": {DependsOn: []string{"b"}}, "b": {DependsOn: []string{"a"}}}, `cycle detected involving service "a"`},
 		{"nil", map[string]*Service{"a": nil}, `service "a" is nil`},
 	}

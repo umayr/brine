@@ -127,7 +127,7 @@ func TestPairedHostFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := func(extra string) hostdeploy.Source {
-		main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", read(\"env:BRINE_VAR_SECS\"))\n      %s\n    }\n  }\n}\n", kindName, extra)
+		main := fmt.Sprintf("amends \"dill.pkl\"\n\nimport \"dill:helpers\" as dill\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    restart = \"no\"\n    command { \"sleep\"; dill.required(\"SECS\") }\n    %s\n  }\n}\n", kindName, extra)
 		return hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 			files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
@@ -136,11 +136,11 @@ func TestPairedHostFlow(t *testing.T) {
 	svc := hostdeploy.Bare(t, manager, hostdeploy.NewStore(t.TempDir()), nil)
 	plan := func(stack, secs, extra string) (*hostdeploy.Record, error) {
 		return svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: hostID, Actor: "owner", Entrypoint: "main.pkl",
-			Variables: map[string]string{"BRINE_VAR_SECS": secs}, Source: source(extra)})
+			Variables: map[string]string{"DILL_VAR_SECS": secs}, Source: source(extra)})
 	}
 	apply := func(rec *hostdeploy.Record, secs string, takeOver bool) (hostdeploy.Progress, error) {
 		run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: rec.Stack, RequestID: rec.RequestID, Host: hostID, Actor: "owner",
-			Variables: map[string]string{"BRINE_VAR_SECS": secs}, TakeOver: takeOver})
+			Variables: map[string]string{"DILL_VAR_SECS": secs}, TakeOver: takeOver})
 		if err != nil {
 			return hostdeploy.Progress{}, err
 		}
@@ -193,7 +193,7 @@ func TestPairedHostFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var req = *mustRequest(t, svc, outsideRec, map[string]string{"BRINE_VAR_SECS": "3600"})
+	var req = *mustRequest(t, svc, outsideRec, map[string]string{"DILL_VAR_SECS": "3600"})
 	stream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: strings.Repeat("c", 26) + fmt.Sprintf("%06s", suffix)[:6], Request: &req, Digest: mustDigest(t, outsideRec)})
 	if err != nil {
 		t.Fatal(err)
@@ -216,11 +216,11 @@ func TestPairedHostFlow(t *testing.T) {
 	}
 
 	// A project that never becomes healthy keeps Apply running, and cancels.
-	waitRec, err := plan(waiting, "3600", "healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }")
+	waitRec, err := plan(waiting, "3600", "healthcheck {\n        test { \"false\" }\n        timeout = null\n        startPeriod = null\n        interval = 1.s\n        retries = 1000\n      }")
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: waiting, RequestID: waitRec.RequestID, Host: hostID, Actor: "owner", Variables: map[string]string{"BRINE_VAR_SECS": "3600"}})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: waiting, RequestID: waitRec.RequestID, Host: hostID, Actor: "owner", Variables: map[string]string{"DILL_VAR_SECS": "3600"}})
 	if err != nil {
 		t.Fatal(err)
 	}

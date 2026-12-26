@@ -12,12 +12,13 @@ import (
 )
 
 const restoreLimitRecipe = `amends "../dill.pkl"
-config { engine = "docker"; volumes { ["data"] {} }; services {
-  ["db"] { image = "postgres:" + read("env:VERSION")
-    mounts { new VolumeMount { volume = "data"; target = "/data" } }
-    snapshot { image = "tool"; save = List("dump"); restore = List("load"); keep { count = 3 }
-      mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
-} }
+engine = "docker"; volumes { ["data"] {} }; services {
+["db"] { image = "postgres:" + read("env:VERSION")
+  restart = "no"
+  mounts { ["/data"] { volume = "data" } }
+  snapshot { image = "tool"; save { "dump" }; restore { "load" }; keep { count = 3 }
+    mounts { ["/data"] { volume = "data" } } } }
+}
 `
 
 // A restore that takes longer than the request's Timeout is not cut short by

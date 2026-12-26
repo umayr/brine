@@ -261,12 +261,12 @@ func (c *comparison) compareNetworkMode() {
 	switch {
 	case svc.NetworkOwner != "":
 		if svc.NamespaceID == "" || live.NetworkMode != "container:"+svc.NamespaceID {
-			c.add("networkOwner", live.NetworkMode, svc.NetworkOwner)
+			c.add("network", live.NetworkMode, "service "+svc.NetworkOwner)
 		}
 	case len(svc.Networks) > 0:
 		// The primary network is reported as the mode; see diffNetworks.
 	case normalizeNetworkMode(svc.NetworkMode) != normalizeNetworkMode(live.NetworkMode):
-		c.add("networkMode", live.NetworkMode, svc.NetworkMode)
+		c.add("network", live.NetworkMode, svc.NetworkMode)
 	}
 }
 

@@ -181,10 +181,10 @@ func TestEveryFieldDiff(t *testing.T) {
 				label.over: "old" => "image"
 				memLimit: "1" => ""
 				memReservation: "2" => ""
+				network: "stack_front" => ""
 				network.stack: "" => "attached"
 				network.stack_front: "attached aliases=old" => ""
 				network.stray: "attached" => ""
-				networkMode: "stack_front" => ""
 				port.443/tcp: "443->443" => ""
 				port.80/tcp: "0.0.0.0:9090->80" => ""
 				restart: "always" => ""
@@ -202,7 +202,7 @@ func TestEveryFieldDiff(t *testing.T) {
 				gpus: "1" => ""
 				groupAdd: "30" => ""
 				health_test: "CMD false" => ""
-				networkMode: "stack_front" => ""
+				network: "stack_front" => ""
 				port.443/tcp: "443->443" => ""
 				port.80/tcp: "0.0.0.0:9090->80" => ""
 				restart: "always" => ""
@@ -216,10 +216,10 @@ func TestEveryFieldDiff(t *testing.T) {
 				gpus: "1" => ""
 				groupAdd: "30" => ""
 				health_test: "CMD false" => ""
+				network: "stack_front" => ""
 				network.stack: "" => "attached"
 				network.stack_front: "attached aliases=old" => ""
 				network.stray: "attached" => ""
-				networkMode: "stack_front" => ""
 				port.443/tcp: "443->443" => ""
 				port.80/tcp: "0.0.0.0:9090->80" => ""
 				restart: "always" => ""
@@ -237,10 +237,10 @@ func TestEveryFieldDiff(t *testing.T) {
 				image: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => "app:2"`},
 		{name: "network mode", svc: &config.Service{Image: "app:1", NetworkMode: "host"}, live: plain(), hash: applied,
 			change: func(l *orchestrator.LiveConfig) { l.NetworkMode = "bridge" }, want: `
-				networkMode: "bridge" => "host"`},
+				network: "bridge" => "host"`},
 		{name: "network owner", svc: &config.Service{Image: "app:1", NetworkOwner: "vpn", NamespaceID: "new"}, live: plain(), hash: applied,
 			change: func(l *orchestrator.LiveConfig) { l.NetworkMode = "container:old" }, want: `
-				networkOwner: "container:old" => "vpn"`},
+				network: "container:old" => "service vpn"`},
 		{name: "Podman's capabilities", svc: &config.Service{Image: "app:1", CapAdd: []string{"NET_ADMIN"}, CapDrop: []string{"CHOWN"}}, live: plain(), hash: applied,
 			change: func(l *orchestrator.LiveConfig) {
 				l.CapDropKnown, l.CapSets = true, &orchestrator.CapabilitySets{Bounding: []string{"CHOWN", "SYS_TIME"}, Default: []string{"CHOWN", "KILL"}}

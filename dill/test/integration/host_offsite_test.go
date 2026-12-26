@@ -107,25 +107,24 @@ local offsite = (%[1]s) {
   keep = 2
   readDays = 1
   %[3]s
-  mounts { new dill.VolumeMount { volume = "data"; target = "/data" } }
+  mounts { ["/data"] { volume = "data" } }
 }
 
-config {
-  name = %[6]q
-  engine = %[4]q
-  secrets = offsite.secrets
-  jobs { ["tool"] = offsite.toolsJob; ["init"] = offsite.initJob; ["backup"] = offsite.backupJob }
-  services {
-    ["db"] {
-      image = %[5]q
-      command = List("sh", "-c", "trap 'exit 0' TERM; httpd -f -p 8080 -h /data & wait")
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      hooks { beforeUp { new { job = "tool" } } }
-      snapshot = %[7]s
-    }
+name = %[6]q
+engine = %[4]q
+secrets = offsite.secrets
+jobs { ["tool"] = offsite.toolsJob; ["init"] = offsite.initJob; ["backup"] = offsite.backupJob }
+services {
+  ["db"] {
+    image = %[5]q
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; httpd -f -p 8080 -h /data & wait" }
+    mounts { ["/data"] { volume = "data" } }
+    hooks { beforeUp { ["tool"] {} } }
+    snapshot = %[7]s
   }
-  volumes { ["data"] {} ["backup-tools"] {} }
 }
+volumes { ["data"] {} ["backup-tools"] {} }
 `, f.kind, address, extra, f.env, image, f.stack, snapshot)
 	if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
@@ -508,42 +507,41 @@ local offsite = (restic) {
     gosu postgres pg_ctl -D "$PGDATA" -w stop
     """
   mounts {
-    new dill.BindMount { source = %q; target = "/repo" }
-    new dill.VolumeMount { volume = "dump"; target = "/dump" }
+    ["/repo"] = new BindMount { source = %q }
+    ["/dump"] { volume = "dump" }
   }
 }
 
-config {
-  name = %q
-  engine = %q
-  secrets = (offsite.secrets) { new { name = "db" } }
-  jobs {
-    ["tool"] = offsite.toolsJob
-    ["init"] = offsite.initJob
-    ["backup"] = (offsite.backupJob) {
-      image = db
-      dependsOn { "db" }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      mounts { offsite.toolsMount }
-    }
+name = %q
+engine = %q
+secrets = (offsite.secrets) { new { name = "db" } }
+jobs {
+  ["tool"] = offsite.toolsJob
+  ["init"] = offsite.initJob
+  ["backup"] = (offsite.backupJob) {
+    image = db
+    dependsOn { "db" }
+    secrets { ["db"] {} }
+    mounts { ...offsite.toolsMounts }
   }
-  services {
-    ["db"] {
-      image = %q
-      environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
-      healthcheck { test = new ShellTest { script = "pg_isready -h 127.0.0.1 -U app" }; interval = 1.s; retries = 60 }
-      hooks { beforeUp { new { job = "tool" } } }
-      snapshot = (offsite.snapshot) {
-        saveWhile = "running"
-        mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
-        secrets { new { name = "db"; target = "/run/secrets/db" } }
-      }
-    }
-  }
-  volumes { ["db"] {} ["dump"] {} ["backup-tools"] {} }
 }
+services {
+  ["db"] {
+    image = %q
+    restart = "no"
+    environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
+    secrets { ["db"] {} }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+    healthcheck { test = "pg_isready -h 127.0.0.1 -U app"; timeout = null; startPeriod = null; interval = 1.s; retries = 60 }
+    hooks { beforeUp { ["tool"] {} } }
+    snapshot = (offsite.snapshot) {
+      saveWhile = "running"
+      mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+      secrets { ["db"] {} }
+    }
+  }
+}
+volumes { ["db"] {} ["dump"] {} ["backup-tools"] {} }
 `, pg, repo, f.stack, f.env, image)
 		if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)

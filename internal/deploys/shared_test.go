@@ -26,26 +26,23 @@ const (
 
 function app(name: String, port: Int, inside: Int): dill.Service = new {
   image = name
-  restart = "unless-stopped"
-  ports { new { target = inside; published = port } }
+  ports { ["web"] { target = inside; published = port } }
   environment { ["TZ"] = "America/Toronto" }
 }
 `
 	blog = `amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
 import "../shared/web.pkl"
 
-config {
-  name = "blog"
-  engine = "docker"
-  services {
-    ["web"] = (web.app("ghost:6", 8080, 2368)) {
-      environment { ["url"] = "https://blog.example.com" }
-    }
+name = "blog"
+engine = "docker"
+services {
+  ["web"] = (web.app("ghost:6", 8080, 2368)) {
+    environment { ["url"] = "https://blog.example.com" }
   }
 }
 `
 	alone = `amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
-config { name = "alone"; engine = "docker"; services { ["web"] { image = "busybox" } } }
+name = "alone"; engine = "docker"; services { ["web"] { image = "busybox"; restart = "no" } }
 `
 )
 
@@ -259,7 +256,7 @@ func TestOnlyModulesOfTheRepositoryAreInReach(t *testing.T) {
 		"above the repository":    {`import "../../x.pkl" as x`, "outside its stack's folder"},
 		"an absolute path":        {`import "file:///etc/x.pkl" as x`, "outside its stack's folder"},
 	} {
-		text := strings.Replace(blog, "\nconfig {", "\n"+c.line+"\nconfig {", 1)
+		text := strings.Replace(blog, "\n\nname = ", "\n"+c.line+"\n\nname = ", 1)
 		text = strings.Replace(text, `"https://blog.example.com"`, `"\(x)"`, 1)
 		st, err := r.stacks.Get("blog")
 		testutil.OK(t, err)

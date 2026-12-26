@@ -33,24 +33,22 @@ func TestDillRealEngineFailedStartKeepsSiblings(t *testing.T) {
 		t.Fatalf("parse port %q: %v", address, err)
 	}
 	body := fmt.Sprintf(`amends "%s"
-config {
- name = "%s"
+name = "%s"
  engine = "%s"
  services {
-  ["good"] {
-   image = "docker.io/library/busybox:1.36"
-   pullPolicy = "missing"
-   command = List("sleep", "300")
-  }
-  ["bad"] {
-   image = "docker.io/library/busybox:1.36"
-   pullPolicy = "missing"
-   dependsOn { new Dependency { service = "good" } }
-   ports { new Port { target = 8080; published = %s; hostIp = "127.0.0.1" } }
-   command = List("sleep", "300")
-  }
- }
+["good"] {
+ image = "docker.io/library/busybox:1.36"
+ restart = "no"
+ command { "sleep"; "300" }
 }
+["bad"] {
+ image = "docker.io/library/busybox:1.36"
+ restart = "no"
+ dependsOn { ["good"] {} }
+ ports { ["web"] { target = 8080; published = %s; hostIp = "127.0.0.1" } }
+ command { "sleep"; "300" }
+}
+ }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, port)
 	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

@@ -140,14 +140,18 @@ var constraints = []struct {
 	{regexp.MustCompile(`^(\w+) == null$`), "cannot be used together with $1"},
 	{regexp.MustCompile(`^(\w+) != null$`), "needs $1 to be set"},
 	{regexp.MustCompile(`^(\w+) == ("[^"]+")$`), "needs $1 = $2"},
-	{regexp.MustCompile(`^networkMode != ("[^"]+")$`), "cannot be used with networkMode = $1"},
+	{regexp.MustCompile(`^network != ("[^"]+")$`), "cannot be used with network = $1"},
+	{regexp.MustCompile(`^!\(network is ServiceNetwork\)$`), "cannot be used with the network of another service"},
+	{regexp.MustCompile(`^\(network != "host" && .*startsWith\("net\."\).*$`), `cannot have net.* with network = "host" or the network of another service`},
+	{regexp.MustCompile(`^this != "default"$`), `cannot be "default", which is the stack's own network`},
+	{regexp.MustCompile(`^fixedAddressesFit\(.*\)$`), "have a fixed address that is used twice, is the gateway, or is not in its network's subnet"},
 }
 
 var (
 	violatedRE = regexp.MustCompile("(?m)^( *)Type constraint `(.*)` violated\\.$")
-	configRE   = regexp.MustCompile(`(?m)^at [\w.-]+#config\..* \(`)
 	propertyRE = regexp.MustCompile(`(?m)^at [\w.-]+#(?:.*\.)?(\w+)(?:\[[^\n]*\])? \(`)
-	ownFrameRE = regexp.MustCompile(`(?m)(^.+\n)*^at pkl\..*\n*`)
+	// A frame of Pkl's own modules, or of Dill's schema and helpers, with the lines it shows.
+	ownFrameRE = regexp.MustCompile(`(?m)(^.+\n)*^at (pkl\.|.*\((project)?package://pkg\.ushd\.ca/dill@).*\n*`)
 	importRE   = regexp.MustCompile("(?mi)^(?:Refusing to load module|No module loader is registered for module) `(?:https?|(?:project)?package):.*$")
 	readRE     = regexp.MustCompile("(?mi)^Refusing to read resource `(?:https?|(?:project)?package):.*$")
 	fileRE     = regexp.MustCompile("(?m)^Refusing to read resource `file:[^`]*` because it does not match any entry.*$")
@@ -161,8 +165,9 @@ const (
 	fileRefused   = "From outside the stack's folder a recipe can only import .pkl files of its Git repository: copy this file into the folder and read it from there."
 )
 
-// plainReport is a report without what only somebody who works on Pkl can use,
-// and with the commonest constraints in words.
+// plainReport is a report without what only somebody who works on Pkl or on the
+// schema can use, so that it points at the recipe, and with the commonest
+// constraints in words.
 func plainReport(report string) string {
 	// The one frame of an analysis that names the recipe looks like Pkl's own.
 	report = strings.ReplaceAll(report, "at pkl.analyze#importGraph (", "at import (")
@@ -174,7 +179,7 @@ func plainReport(report string) string {
 		return report
 	}
 	subject := property[1]
-	if strings.HasSuffix(configRE.FindString(report), "] (") {
+	if strings.HasSuffix(property[0], "] (") {
 		subject = "an entry of " + subject
 	}
 	return violatedRE.ReplaceAllStringFunc(report, func(line string) string {

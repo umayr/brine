@@ -306,16 +306,14 @@ func TestJobOverAStackBrineNeverDeployedNeedsTakeOver(t *testing.T) {
 }
 
 const jobRecipe = `amends "dill.pkl"
-config {
-  engine = "docker"
-  services {
-    ["web"] { image = "job:1" }
-  }
-  jobs {
-    ["prepare"] { image = "job:1"; command = List("true") }
-    ["migrate"] { image = "job:1"; command = List("true"); afterJobs { "prepare" } }
-    ["seed"] { image = "job:1"; command = List("true"); trigger = "manual" }
-  }
+engine = "docker"
+services {
+  ["web"] { image = "job:1"; restart = "no" }
+}
+jobs {
+  ["prepare"] { image = "job:1"; command { "true" } }
+  ["migrate"] { image = "job:1"; command { "true" }; afterJobs { "prepare" } }
+  ["seed"] { image = "job:1"; command { "true" }; trigger = "manual" }
 }
 `
 

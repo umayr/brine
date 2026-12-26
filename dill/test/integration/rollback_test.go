@@ -31,25 +31,25 @@ func TestDillUpRollback(t *testing.T) {
 	write := func(version, health string) {
 		t.Helper()
 		body := fmt.Sprintf(`amends "%s"
-config {
- name = "%s"
+name = "%s"
  engine = "%s"
  services {
-  ["db"] {
-   image = "docker.io/library/busybox:1.36"
-   environment { ["VERSION"] = "%s" }
-   ports { new Port { target = 8080; published = %d; hostIp = "127.0.0.1" } }
-   command = List("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")
-  }
-  ["web"] {
-   image = "docker.io/library/busybox:1.36"
-   dependsOn { new Dependency { service = "db" } }
-   environment { ["VERSION"] = "%s" }
-   healthcheck { test = new ExecTest { argv { "%s" } }; interval = 1.s; timeout = 5.s; retries = 2 }
-   command = List("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")
-  }
- }
+["db"] {
+ image = "docker.io/library/busybox:1.36"
+ restart = "no"
+ environment { ["VERSION"] = "%s" }
+ ports { ["web"] { target = 8080; published = %d; hostIp = "127.0.0.1" } }
+ command { "sh"; "-c"; "trap 'exit 0' TERM; while :; do sleep 1; done" }
 }
+["web"] {
+ image = "docker.io/library/busybox:1.36"
+ restart = "no"
+ dependsOn { ["db"] {} }
+ environment { ["VERSION"] = "%s" }
+ healthcheck { test { "%s" }; startPeriod = null; interval = 1.s; timeout = 5.s; retries = 2 }
+ command { "sh"; "-c"; "trap 'exit 0' TERM; while :; do sleep 1; done" }
+}
+ }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, version, port, version, health)
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 			t.Fatal(err)

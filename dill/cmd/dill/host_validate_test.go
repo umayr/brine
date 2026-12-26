@@ -38,12 +38,12 @@ func TestHostMatchesValidateAndFmt(t *testing.T) {
 	invalid := t.TempDir()
 	amends := "amends \"" + filepath.Join(repo, "dill.pkl") + "\"\n"
 	for name, body := range map[string]string{
-		"syntax.pkl":  amends + "config {{{\n",
-		"type.pkl":    amends + "config { name = 1 }\n",
-		"runtime.pkl": amends + "config { name = \"x\"; engine = \"docker\"; services { [\"a\"] { image = \"busybox\"; dependsOn { \"missing\" } } } }\n",
-		"missing.pkl": amends + "config { name = read(\"env:NOT_SET\"); engine = \"docker\" }\n",
+		"syntax.pkl":  amends + "{{\n",
+		"type.pkl":    amends + "name = 1\n",
+		"runtime.pkl": amends + "name = \"x\"; engine = \"docker\"; services { [\"a\"] { image = \"busybox\"; restart = \"no\"; dependsOn { \"missing\" } } }\n",
+		"missing.pkl": amends + "name = read(\"env:NOT_SET\"); engine = \"docker\"\n",
 		// Invalid only for the stack name the configuration does not give.
-		"names.pkl": amends + "config { engine = \"docker\"; services { [\"a b\"] { image = \"busybox\" } } }\n",
+		"names.pkl": amends + "engine = \"docker\"; services { [\"a b\"] { image = \"busybox\"; restart = \"no\" } }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(invalid, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)

@@ -154,11 +154,10 @@ func TestCheckLogin(t *testing.T) {
 }
 
 const twoOfOneRegistry = `amends "../dill.pkl"
-config { engine = "docker"
-  services {
-    ["web"] { image = "ghcr.io/acme/web:1"; pullPolicy = "always" }
-    ["api"] { image = "ghcr.io/acme/api:1"; pullPolicy = "always" }
-  }
+engine = "docker"
+services {
+  ["web"] { image = "ghcr.io/acme/web:1"; restart = "no"; pullPolicy = "always" }
+  ["api"] { image = "ghcr.io/acme/api:1"; restart = "no"; pullPolicy = "always" }
 }
 `
 

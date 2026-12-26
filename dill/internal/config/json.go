@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -75,17 +76,24 @@ var rawMessageType = reflect.TypeOf(json.RawMessage{})
 // Maps intentionally accept arbitrary keys. Raw union values are checked by
 // their respective normalizers after decoding.
 func decodeStrict(data []byte, out any) error {
-	return decodeStrictAt(data, out, "config")
+	return decodeStrictAt(data, out, "")
 }
 
 func decodeStrictAt(data []byte, out any, path string) error {
+	// An error names its place as a recipe does, and the whole of it by nothing.
+	fail := func(path string, err error) error {
+		if path == "" {
+			return err
+		}
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	var check func(json.RawMessage, reflect.Type, string, bool) error
 	check = func(raw json.RawMessage, t reflect.Type, path string, nullable bool) error {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			if nullable {
 				return nil
 			}
-			return fmt.Errorf("%s: null is not allowed", path)
+			return fail(path, errors.New("null is not allowed"))
 		}
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
@@ -97,7 +105,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 		// So does that of GPUs, which is a word, a number or a list.
 		if t == reflect.TypeOf(GPUs{}) {
 			if err := json.Unmarshal(raw, new(GPUs)); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fail(path, err)
 			}
 			return nil
 		}
@@ -105,7 +113,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 		case reflect.Struct:
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &fields); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fail(path, err)
 			}
 			allowed := map[string]reflect.Type{}
 			for i := 0; i < t.NumField(); i++ {
@@ -117,7 +125,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 			}
 			if t == reflect.TypeOf(Hook{}) {
 				if err := requireJSONFields(raw, "job"); err != nil {
-					return fmt.Errorf("%s: %w", path, err)
+					return fail(path, err)
 				}
 			}
 			names := sortedJSONKeys(fields)
@@ -126,19 +134,19 @@ func decodeStrictAt(data []byte, out any, path string) error {
 				ft, ok := allowed[name]
 				// Published schema versions still have it.
 				if !ok && t == reflect.TypeOf(Snapshot{}) && name == "host" {
-					return fmt.Errorf("%s: host commands were removed from snapshot blocks; run the command in a container, with image and save", path)
+					return fail(path, errors.New("host commands were removed from snapshot blocks; run the command in a container, with image and save"))
 				}
 				if !ok {
-					return fmt.Errorf("%s: unknown property %q", path, name)
+					return fail(path, fmt.Errorf("unknown property %q", name))
 				}
-				if err := check(value, ft, path+"."+name, nullableSchemaField(t, name)); err != nil {
+				if err := check(value, ft, strings.TrimPrefix(path+"."+name, "."), nullableSchemaField(t, name)); err != nil {
 					return err
 				}
 			}
 		case reflect.Map:
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &fields); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fail(path, err)
 			}
 			for _, name := range sortedJSONKeys(fields) {
 				if err := check(fields[name], t.Elem(), path+"["+fmt.Sprintf("%q", name)+"]", false); err != nil {
@@ -148,7 +156,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 		case reflect.Slice:
 			var values []json.RawMessage
 			if err := json.Unmarshal(raw, &values); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fail(path, err)
 			}
 			for i, value := range values {
 				if err := check(value, t.Elem(), fmt.Sprintf("%s[%d]", path, i), false); err != nil {
@@ -157,7 +165,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 			}
 		default:
 			if err := json.Unmarshal(raw, reflect.New(t).Interface()); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return fail(path, err)
 			}
 		}
 		return nil

@@ -53,35 +53,35 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 
 	type recipe struct{ value, port, health, owner, mount, job, old string }
 	write := func(r recipe) string {
-		db := fmt.Sprintf(`image = %q; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = %q }`, image, r.value)
+		db := fmt.Sprintf(`image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = %q }`, image, r.value)
 		if r.port != "" {
-			db += fmt.Sprintf(`; ports { new { published = %s; target = 80 } }`, r.port)
+			db += fmt.Sprintf(`; ports { ["web"] { published = %s; target = 80 } }`, r.port)
 		}
 		if r.health != "" {
-			db += fmt.Sprintf(`; healthcheck { test = new ExecTest { argv { %q } }; interval = 1.s; retries = 1 }`, r.health)
+			db += fmt.Sprintf(`; healthcheck { test { %q }; timeout = null; startPeriod = null; interval = 1.s; retries = 1 }`, r.health)
 		}
 		extra, declared := "", ""
 		if r.mount != "" {
-			db += `; mounts { new VolumeMount { volume = "kept"; target = "/data" } }`
+			db += `; mounts { ["/data"] { volume = "kept" } }`
 			declared = `volumes { ["kept"] {} }`
 		}
 		if r.old != "" {
-			db += `; mounts { new VolumeMount { volume = "old"; target = "/data" } }`
-			declared = fmt.Sprintf(`volumes { ["old"] { ownership = "external"; name = %q } }`, r.old)
+			db += `; mounts { ["/data"] { volume = "old" } }`
+			declared = fmt.Sprintf(`volumes { ["old"] { ownership = "external"; engineName = %q } }`, r.old)
 		}
 		if r.owner != "" {
-			db += `; networkOwner = "vpn"`
+			db += `; network { service = "vpn" }`
 			command := `"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"`
 			if r.owner == "broken" {
 				command = `"/nonexistent"`
 			}
-			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; command = List(%s); environment { ["K"] = %q } }`, command, r.owner)
+			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { %s }; environment { ["K"] = %q } }`, command, r.owner)
 		}
 		jobs := ""
 		if r.job != "" {
-			jobs = fmt.Sprintf(`jobs { ["init"] { image = %q; pullPolicy = "never"; command = List("true") } }`, image)
+			jobs = fmt.Sprintf(`jobs { ["init"] { image = %q; pullPolicy = "never"; command { "true" } } }`, image)
 		}
-		body := fmt.Sprintf("amends \"dill.pkl\"\nconfig { name = %q; engine = %q\n%s\n%s\nservices {\n[\"db\"] { %s }\n%s\n} }\n",
+		body := fmt.Sprintf("amends \"dill.pkl\"\nname = %q; engine = %q\n%s\n%s\nservices {\n[\"db\"] { %s }\n%s\n}\n",
 			stack, env.engine, declared, jobs, db, extra)
 		path := filepath.Join(root, "main.pkl")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {

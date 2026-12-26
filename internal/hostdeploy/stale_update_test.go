@@ -98,7 +98,7 @@ func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]string{"dill.pkl": string(schema), "main.pkl": "amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] { image = \"registry.example.com/web:1\" }\n  }\n}\n"}
+	files := map[string]string{"dill.pkl": string(schema), "main.pkl": "amends \"dill.pkl\"\nengine = \"docker\"\nservices {\n  [\"web\"] { image = \"registry.example.com/web:1\" }\n}\n"}
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "b4b-tag", Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl",
 		Action: hostdeploy.ActionUpdate, DeployOptions: hostdeploy.DeployOptions{Pulled: true}, Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {

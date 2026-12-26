@@ -16,9 +16,9 @@ import (
 )
 
 const stepsRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"; environment { ["VERSION"] = read("env:VERSION"); ["KEY"] = "sentinel-value-1" } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"; restart = "no"; environment { ["VERSION"] = read("env:VERSION"); ["KEY"] = "sentinel-value-1" } }
+}
 `
 
 // told is each step as "kind name state cause code".
@@ -157,10 +157,9 @@ func (r *upRig) notWritten(text string) {
 // more, the output is left out: its value could not be told from the rest.
 func TestOutputNeverShowsASecretFile(t *testing.T) {
 	r := newUpRig(t, fmt.Sprintf(`amends "../dill.pkl"
-config { name = "app"; engine = "docker"
-  secrets { new { name = "token" } }
-  services { ["web"] { image = "busybox"; secrets { new { name = "token"; target = "/run/secrets/token"; uid = %d; gid = %d } } } }
-}
+name = "app"; engine = "docker"
+secrets { "token" }
+services { ["web"] { image = "busybox"; restart = "no"; secrets { ["token"] { uid = %d; gid = %d } } } }
 `, os.Getuid(), os.Getgid()), nil)
 	grants, err := r.h.SecretRequirements(t.Context(), "app", *r.request().Recipe)
 	if err != nil {

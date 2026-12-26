@@ -115,7 +115,7 @@ func brokerRig(t *testing.T) *brokerFixture {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema),
-		"app/main.pkl": "amends \"../dill.pkl\"\nconfig { engine = \"docker\"; services { [\"web\"] { image = \"busybox\" } } }"})
+		"app/main.pkl": "amends \"../dill.pkl\"\nengine = \"docker\"; services { [\"web\"] { image = \"busybox\" } }"})
 	return &brokerFixture{h: h, root: root}
 }
 

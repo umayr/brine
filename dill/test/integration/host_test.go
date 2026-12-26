@@ -69,13 +69,13 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	write("dill.pkl", string(schema))
 	const image = "docker.io/library/busybox:1.36"
-	service := `["%s"] { image = "` + image + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } }`
+	service := `["%s"] { image = " ` + image + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } }`
 	configure := func(names ...string) {
 		var services []string
 		for _, name := range names {
 			services = append(services, fmt.Sprintf(service, name))
 		}
-		write("main.pkl", "amends \"dill.pkl\"\nconfig { engine = \""+env.engine+"\"; services {\n"+strings.Join(services, "\n")+"\n} }\n")
+		write("main.pkl", "amends \"dill.pkl\"\nengine = \""+env.engine+"\"; services {\n"+strings.Join(services, "\n")+"\n} }\n")
 	}
 	configure("web", "old")
 
@@ -307,19 +307,19 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	// The engine of the Host wins over the recipe's.
 	other := map[string]string{"docker": "podman", "podman": "docker"}[env.engine]
-	write("other.pkl", "amends \"main.pkl\"\nconfig { engine = \""+other+"\" }\n")
+	write("other.pkl", "amends \"main.pkl\"\nengine = \""+other+"\" }\n")
 	overridden := request()
 	overridden.Recipe.Entrypoint = "other.pkl"
 	expect(plan(overridden), "old:keep", "web:start")
 
-	write("missing.pkl", "amends \"main.pkl\"\nconfig { services { [\"web\"] { image = \"localhost/dill-absent:1\"; pullPolicy = \"never\" } } }\n")
+	write("missing.pkl", "amends \"main.pkl\"\nservices { [\"web\"] { image = \"localhost/dill-absent:1\"; restart = \"no\"; pullPolicy = \"never\" } }\n")
 	absent := request()
 	absent.Recipe.Entrypoint = "missing.pkl"
 	var failure *host.Error
 	if _, err := h.Plan(ctx, absent); !errors.As(err, &failure) || failure.Reason != host.ReasonImageUnavailable {
 		t.Fatal(err)
 	}
-	write("privileged.pkl", "amends \"main.pkl\"\nconfig { services { [\"web\"] { privileged = true } } }\n")
+	write("privileged.pkl", "amends \"main.pkl\"\nservices { [\"web\"] { privileged = true } }\n")
 	privileged := request()
 	privileged.Recipe.Entrypoint = "privileged.pkl"
 	if _, err := h.Plan(ctx, privileged); !errors.As(err, &failure) || failure.Reason != host.ReasonPrivilegeRequired || !strings.Contains(failure.Detail, "web") {
@@ -330,7 +330,7 @@ func TestHostPlanUp(t *testing.T) {
 	agrees(request())
 
 	// A declared secret nobody is granted plans without config.name, as up does.
-	write("ungranted.pkl", "amends \"main.pkl\"\nconfig { secrets { new { name = \"db\" } } }\n")
+	write("ungranted.pkl", "amends \"main.pkl\"\nsecrets { \"db\" }\n")
 	ungranted := request()
 	ungranted.Recipe.Entrypoint = "ungranted.pkl"
 	expect(plan(ungranted), "old:keep", "web:start")
@@ -344,10 +344,10 @@ func TestHostPlanUp(t *testing.T) {
 	if env.engine == "podman" {
 		unpublished = ""
 	}
-	write("loop.pkl", "amends \"main.pkl\"\nconfig { networks { new Network { name = \"back\" } }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\"; "+
-		"ports { new { published = 0; target = 80 }; new { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new Listing { new NetworkAttachment { network = \"back\"; aliases { \"looper\" } } } } } }\n")
+	write("loop.pkl", "amends \"main.pkl\"\nnetworks { [\"back\"] {} }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\"; "+
+		"ports { [\"web\"] { published = 0; target = 80 }; [\"dns\"] { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new { [\"back\"] { aliases { \"looper\" } } } } } }\n")
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
-	write("mended.pkl", "amends \"loop.pkl\"\nconfig { services { [\"loop\"] { command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\") } } }\n")
+	write("mended.pkl", "amends \"loop.pkl\"\nservices { [\"loop\"] { command = new Listing { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" } } }\n")
 	looping := request()
 	looping.Recipe.Entrypoint = "loop.pkl"
 	start := exec.CommandContext(ctx, bin, "--engine", env.engine, "-p", stack, "-f", filepath.Join(root, "loop.pkl"), "up")
@@ -395,8 +395,7 @@ func TestHostPlanUp(t *testing.T) {
 	t.Cleanup(func() { runEngine(t, env.engine, "network", "rm", outside) })
 	rich := func(value string) host.Request {
 		write("rich.pkl", `amends "dill.pkl"
-config {
-  engine = "`+env.engine+`"
+engine = "`+env.engine+`"
   networks { new { name = "outside"; ownership = "external"; engineName = "`+outside+`" } }
   volumes { ["data"] {} }
   jobs {

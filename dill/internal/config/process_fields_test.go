@@ -153,7 +153,7 @@ func TestValidateProcessFields(t *testing.T) {
 		"group range":         {Service{GroupAdd: []GroupID{"4294967296"}}, "groupAdd"},
 		"platform":            {Service{Platform: "linux/mips"}, "platform"},
 		"workingDir":          {Service{WorkingDir: "app"}, "workingDir"},
-		"host name":           {Service{ExtraHosts: []ExtraHost{{"-bad", "10.0.0.1"}}}, "extraHosts[0]"},
+		"host name":           {Service{ExtraHosts: []ExtraHost{{"-bad", "10.0.0.1"}}}, `extraHosts "-bad"`},
 		"host address":        {Service{ExtraHosts: []ExtraHost{{"a", "nope"}}}, "address"},
 		"host duplicate":      {Service{ExtraHosts: []ExtraHost{{"a", "::1"}, {"A", "0:0:0:0:0:0:0:1"}}}, "duplicate"},
 		"logging driver":      {Service{Logging: &Logging{Driver: "syslog"}}, "logging driver"},

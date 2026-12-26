@@ -14,20 +14,19 @@ import (
 
 func commandsRecipe(command, job, save string) string {
 	return fmt.Sprintf(`amends "../dill.pkl"
-config {
-  name = "app"
-  services { ["web"] {
-    image = "nginx:\(read("env:VERSION"))"
-    command = List("serve", read("env:GREETING"))
-    snapshot { image = "alpine:3.22"; save = List("sh", "-c", %q); restore = List("true"); keep { count = 1 } }
-  } }
-  jobs { ["backup"] {
-    image = "alpine:3.22"
-    trigger = "manual"
-    environment { ["TOKEN"] = "synthetic-environment-secret" }
-    command = List("sh", "-c", %s)
-  } }
-}
+name = "app"
+services { ["web"] {
+  image = "nginx:\(read("env:VERSION"))"
+  restart = "no"
+  command { "serve"; read("env:GREETING") }
+  snapshot { image = "alpine:3.22"; save { "sh"; "-c"; %q }; restore { "true" }; keep { count = 1 } }
+} }
+jobs { ["backup"] {
+  image = "alpine:3.22"
+  trigger = "manual"
+  environment { ["TOKEN"] = "synthetic-environment-secret" }
+  command { "sh"; "-c"; %s }
+} }
 `, save, job) + command
 }
 

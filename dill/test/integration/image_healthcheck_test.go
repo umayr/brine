@@ -45,16 +45,16 @@ CMD ["sh", "-c", "trap 'exit 0' TERM; sleep %d; touch /tmp/ready; while true; do
 	cleanupStack(t, bin, file, stack)
 	write := func(dbImage, appCondition string) {
 		t.Helper()
-		command := `command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")`
+		command := `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }`
 		if dbImage == image {
 			command = "" // keep the image's delayed-ready command
 		}
 		body := fmt.Sprintf(`amends %q
-config { name = %q; engine = %q; services {
- ["db"] { image = %q; %s }
- ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency { service = "db"; condition = %q } } }
- ["other"] { image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); dependsOn { new Dependency { service = "db" } } }
-} }
+name = %q; engine = %q; services {
+ ["db"] { image = %q; restart = "no"; %s }
+ ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["db"] { condition = %q } } }
+ ["other"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["db"] {} } }
+}
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, dbImage, command, appCondition)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)

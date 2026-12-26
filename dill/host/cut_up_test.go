@@ -12,11 +12,11 @@ import (
 )
 
 const cutRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["b"] { image = "busybox:" + read("env:VERSION") }
-  ["later"] { image = "busybox:" + read("env:VERSION"); dependsOn { new { service = "b" } } }
-  when (read("env:VERSION") == "2") { ["a"] { image = "busybox" } }
-} }
+engine = "docker"; services {
+["b"] { image = "busybox:" + read("env:VERSION"); restart = "no" }
+["later"] { image = "busybox:" + read("env:VERSION"); restart = "no"; dependsOn { ["b"] {} } }
+when (read("env:VERSION") == "2") { ["a"] { image = "busybox"; restart = "no" } }
+}
 `
 
 // A service whose stop has begun is replaced though the deploy fails or is

@@ -39,7 +39,7 @@ func CheckNamespaceSelection(cfg *DillConfig, names []string) error {
 	}
 	for n, s := range cfg.Services {
 		if s.NetworkOwner != "" && slices.Contains(names, s.NetworkOwner) && !slices.Contains(names, n) {
-			return fmt.Errorf("network owner %q has unselected service %q", s.NetworkOwner, n)
+			return fmt.Errorf("service %q shares the network of %q: choose both", n, s.NetworkOwner)
 		}
 	}
 	return nil
@@ -48,20 +48,20 @@ func CheckNamespaceSelection(cfg *DillConfig, names []string) error {
 func validNamespace(cfg *DillConfig, name string, s *Service) error {
 	owner := s.NetworkOwner
 	if cfg.Services[owner] == nil || name == owner || cfg.Services[owner].NetworkOwner != "" {
-		return fmt.Errorf("service %q: unknown, self, or nested network owner", name)
+		return fmt.Errorf("service %q: network { service = %q } must name another service that shares no network itself", name, owner)
 	}
 	if cfg.Services[owner].NetworkMode != "" || cfg.Services[owner].RequiresPrivilege() || s.NetworkMode != "" || len(s.Ports) != 0 || s.RequiresPrivilege() || s.Hooks != nil || cfg.Services[owner].Hooks != nil {
-		return fmt.Errorf("service %q: network sharing conflicts with network mode, port publishing, privilege or lifecycle hooks", name)
+		return fmt.Errorf("service %q: the network of %q cannot be shared with ports, privilege or lifecycle hooks, or when either has a network of the engine", name, owner)
 	}
 	p := s.Policies[owner]
 	if p.Optional || (p.OnReplace != "" && p.OnReplace != "recreate") || s.Conditions[owner] == Completed {
-		return fmt.Errorf("service %q: namespace requires a hard, running prerequisite and recreation", name)
+		return fmt.Errorf("service %q: it shares the network of %q, so its dependsOn entry for it must be required, not \"completed\", and replace it with \"recreate\"", name, owner)
 	}
 	return nil
 }
 func validateNetworkOwner(cfg *DillConfig, name string, s *Service) error {
 	if s.NamespaceID != "" {
-		return fmt.Errorf("service %q: runtime namespace ID in desired config", name)
+		return fmt.Errorf("service %q: a container ID is not part of a recipe", name)
 	}
 	if s.NetworkOwner == "" {
 		return nil
@@ -70,7 +70,7 @@ func validateNetworkOwner(cfg *DillConfig, name string, s *Service) error {
 		return err
 	}
 	if !slices.Contains(s.DependsOn, s.NetworkOwner) || s.Policies[s.NetworkOwner].OnReplace != "recreate" {
-		return fmt.Errorf("service %q: unbound network owner", name)
+		return fmt.Errorf("service %q: its network is not bound to the other service", name)
 	}
 	return nil
 }
@@ -95,7 +95,7 @@ func decodeNetworkKey(raw json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(services[name], &fields); err != nil {
 			return nil, err
 		}
-		path := fmt.Sprintf("config.services[%q]", name)
+		path := fmt.Sprintf("services[%q]", name)
 		for _, key := range []string{"networkMode", "networkOwner"} {
 			if _, ok := fields[key]; ok {
 				return nil, fmt.Errorf("%s: unknown property %q", path, key)
