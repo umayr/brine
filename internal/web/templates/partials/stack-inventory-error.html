@@ -1,5 +1,5 @@
 <div class="stacks-state" data-stack-error>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-end"}}
   <p class="ui-cell-muted">{{.}}</p>
   <button class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button>
 </div>

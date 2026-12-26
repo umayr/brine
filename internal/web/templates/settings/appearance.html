@@ -8,21 +8,18 @@
   <h2 class="ui-section-title">Appearance</h2>
   <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
   <noscript><p class="ui-note">Appearance controls require JavaScript. No server settings are changed by this page.</p></noscript>
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}<span>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}<span>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</span>{{template "ui/alert-end"}}
 
-  <div class="ui-field-row">
-    <div><div id="theme-label" class="ui-field-row-label">Theme</div><div class="ui-field-row-desc">System follows your OS setting.</div></div>
-    <div class="ui-seg" role="group" aria-labelledby="theme-label">
+  {{template "ui/row" (dict "For" "theme" "Group" true "Label" "Theme" "Help" "System follows your OS setting.")}}
+    <div class="ui-seg" role="group" aria-labelledby="theme-label" aria-describedby="theme-help">
       <button type="button" data-pref="theme:system" aria-pressed="true">System</button>
       <button type="button" data-pref="theme:light" aria-pressed="false">Light</button>
       <button type="button" data-pref="theme:dark" aria-pressed="false">Dark</button>
     </div>
-  </div>
+  {{template "ui/row-end"}}
 
-  <fieldset class="ui-field-row set-fieldset" aria-describedby="accent-help">
-    <legend class="sr-only">Accent color</legend>
-    <div><div class="ui-field-row-label" aria-hidden="true">Accent</div><div id="accent-help" class="ui-field-row-desc">Used for active states, links, focus and primary actions. Status colors keep their meaning.</div></div>
-    <div class="set-accents">
+  {{template "ui/row" (dict "For" "accent" "Group" true "Label" "Accent color" "Help" "Used for active states, links, focus and primary actions. Status colors keep their meaning.")}}
+    <div class="set-accents" role="group" aria-labelledby="accent-label" aria-describedby="accent-help">
       <label class="set-accent">
         <input class="sr-only" type="radio" name="brine-accent" value="sage" checked>
         <span class="set-swatch" style="--swatch: var(--accent-sage)" aria-hidden="true"></span>
@@ -54,15 +51,14 @@
         <span>Graphite</span>
       </label>
     </div>
-  </fieldset>
+  {{template "ui/row-end"}}
 
-  <div class="ui-field-row">
-    <div><div id="density-label" class="ui-field-row-label">Density</div><div id="density-help" class="ui-field-row-desc">Row spacing in tables. Compact changes padding, not text size or keyboard targets.</div></div>
+  {{template "ui/row" (dict "For" "density" "Group" true "Label" "Density" "Help" "Row spacing in tables. Compact changes padding, not text size or keyboard targets.")}}
     <div class="ui-seg" role="group" aria-labelledby="density-label" aria-describedby="density-help">
       <button type="button" data-pref="density:comfortable" aria-pressed="true">Comfortable</button>
       <button type="button" data-pref="density:compact" aria-pressed="false">Compact</button>
     </div>
-  </div>
+  {{template "ui/row-end"}}
 
   <section class="set-preview" aria-labelledby="preview-heading">
     <h3 id="preview-heading" class="ui-section-title">Preview</h3>

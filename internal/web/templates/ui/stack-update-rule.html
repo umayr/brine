@@ -14,7 +14,7 @@
   {{if and .CanOwn (or .Rule (not .Off))}}<details class="stack-update-rule-edit"{{if .Error}} open{{end}}>
     <summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit when this stack updates by itself"{{if .Saved}} autofocus{{end}}>Edit</summary>
     <form hx-post="/web/stacks/{{.Stack}}/update-rule" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="find button">
-      {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+      {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
       {{if .Group}}<p class="stack-help">Saving gives this stack its own rule, in place of the group's.</p>{{end}}
       {{if .Tags}}<p class="stack-help">What each tag can take: {{range $i, $t := .Tags}}{{if $i}} {{end}}<span data-rule-tag><bdi>{{$t.Service}}</bdi> <span class="stack-mono">{{$t.Tag}}</span>: {{$t.Text}}.</span>{{end}}</p>
       {{else}}<p class="stack-help">Which steps its tags can take is not known until Brine has deployed the stack.</p>{{end}}

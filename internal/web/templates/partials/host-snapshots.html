@@ -1,6 +1,6 @@
 <div class="stack-host-history stack-snapshot-list" data-snapshot-list>
   <h3 class="stack-strong">Saved data on {{.HostName}}</h3>
-  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-snapshots-unavailable" ""))}}<span>Saved data is unavailable. {{.Unavailable}}</span>{{template "ui/alert-close"}}
+  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-snapshots-unavailable" ""))}}<span>Saved data is unavailable. {{.Unavailable}}</span>{{template "ui/alert-end"}}
   {{else if not .Rows}}<p class="stack-help" data-snapshots-empty>The host has recorded nothing saved for this stack.</p>
   {{else}}<p class="stack-help">A restore replaces a service's data with a snapshot. The host saves the current data first, and you review everything before anything is sent.</p>
   <ul class="stack-snapshot-rows">{{range .Rows}}

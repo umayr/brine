@@ -2,7 +2,7 @@
      not while a form is open. */ -}}
 {{define "move-panel"}}<div id="move-panel" class="move-panel"{{if .Polls}} hx-get="/web/stacks/{{.Stack}}/move" hx-swap="outerHTML" hx-trigger="every 2s" data-poll-seen{{end}}>
 {{- $stack := .Stack}}{{$csrf := .CSRF}}{{$own := .CanOwn}}
-{{with .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+{{with .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
 {{with .Move}}
 <section class="move-now" aria-labelledby="move-now-title">
   <h2 id="move-now-title" class="ui-section-title">From {{.From.Name}} to {{.To.Name}}</h2>
@@ -12,12 +12,12 @@
   </div>
   <p id="move-app">{{.App}}</p>
   {{with .Progress}}<p id="move-progress" class="set-note">{{.}}</p>{{end}}
-  {{with .Why}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "move-why"))}}{{template "move-reason" .}}{{template "ui/alert-close"}}{{end}}
+  {{with .Why}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "move-why"))}}{{template "move-reason" .}}{{template "ui/alert-end"}}{{end}}
   {{if and .Request (eq .Step "down" "back_down")}}<p class="set-note"><a href="/stacks/{{$stack}}?tab=history">Its down in History</a></p>{{end}}
   {{if $own}}
   {{if or .CanContinue .CanCancel}}<div class="ui-actions">
     {{if .CanContinue}}<form method="post" action="/web/stacks/{{$stack}}/move/continue"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-continue" class="ui-button ui-button-primary">Go on</button></form>{{end}}
-    {{if .CanCancel}}<form method="post" action="/web/stacks/{{$stack}}/move/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-cancel" class="ui-button ui-button-outline" data-confirm-title="{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}" data-confirm="{{if eq .State "returning"}}The stack stays on {{.To.Name}} and can start there again.{{else}}The stack stays on {{.From.Name}}, which has all of its data. What was copied to {{.To.Name}} is deleted.{{end}} The app is not started by itself.">{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}</button></form>{{end}}
+    {{if .CanCancel}}<form method="post" action="/web/stacks/{{$stack}}/move/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-cancel" class="ui-button ui-button-outline" data-confirm-title="{{if eq .State "returning"}}Cancel the return{{else}}Cancel the move{{end}}" data-confirm-keep="{{if eq .State "returning"}}Keep returning{{else}}Keep moving{{end}}" data-confirm="{{if eq .State "returning"}}The stack stays on {{.To.Name}} and can start there again.{{else}}The stack stays on {{.From.Name}}, which has all of its data. What was copied to {{.To.Name}} is deleted.{{end}} The app is not started by itself.">{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}</button></form>{{end}}
   </div>{{end}}
   {{if .CanUnasked}}<details class="move-more"><summary>Cancel without {{.To.Name}}</summary>
     <form method="post" action="/web/stacks/{{$stack}}/move/cancel" class="move-form">

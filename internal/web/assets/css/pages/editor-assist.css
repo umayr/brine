@@ -4,17 +4,17 @@
 /* "Insert block" and its list, under the button. */
 .nf-bar > .ed-blocks { margin-left: auto; }
 .nf-acts > .ed-blockmenu { top: 100%; right: 0; width: 20rem; }
-.ed-blockmenu { position: absolute; z-index: 20; right: var(--space-2); top: 2.75rem; width: min(20rem, calc(100% - 1rem)); display: grid; gap: var(--space-1); padding: var(--space-1-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface-panel); box-shadow: var(--shadow-menu); }
+.ed-blockmenu { position: absolute; z-index: 20; right: var(--space-2); top: 2.75rem; width: min(20rem, calc(100% - 1rem)); display: grid; gap: var(--space-1); padding: var(--space-2); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface-panel); box-shadow: var(--shadow-menu); }
 .ed-blockmenu[hidden], .ed-blockmenu [hidden] { display: none; }
 .ed-blockmenu input { width: 100%; }
 .ed-blocklist { max-height: 16rem; overflow-y: auto; }
-.ed-blockcat { padding: var(--space-1-5) var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.ed-blockcat { padding: var(--space-2) var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
 .ed-block { display: grid; width: 100%; gap: 0.125rem; padding: var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-default); text-align: left; font: inherit; font-size: var(--font-size-sm); }
 .ed-block b, .ed-block span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-block span { color: var(--text-muted); font-size: var(--font-size-xs); }
 .ed-block:is(:hover, :focus-visible), .ed-blocklink:is(:hover, :focus-visible) { background: var(--surface-raised); }
 .ed-blocknone { margin: 0; padding: var(--space-2); }
-.ed-blocklink { display: block; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-blocklink { display: block; padding: var(--space-2) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); }
 
 /* The faint line that says what usually comes next. */
 .ed-ghost { color: var(--text-dim); font-style: italic; pointer-events: none; }
@@ -37,7 +37,7 @@
 
 /* Help, in a tooltip or in the panel under the editor. */
 .ed-help { max-width: min(24rem, calc(100vw - 2rem)); margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
-.ed-help p { margin: 0 0 var(--space-1-5); }
+.ed-help p { margin: 0 0 var(--space-2); }
 .ed-help p:last-child { margin: 0; }
 .ed-help-head { font-family: var(--font-family-code); }
 .ed-help-head span, .ed-help-foot { color: var(--text-muted); font-size: var(--font-size-xs); }
@@ -63,7 +63,7 @@
 .ed-say.sr-only { min-height: 0; }
 .ed-say > .ui-alert { margin: 0; }
 .ed-marks { max-width: min(24rem, calc(100vw - 2rem)); padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
-.ed-marks p { display: grid; justify-items: start; gap: var(--space-1-5); margin: 0; }
+.ed-marks p { display: grid; justify-items: start; gap: var(--space-2); margin: 0; }
 .ed-marks p + p { margin-top: var(--space-2); }
 @media (max-width: 680px) {
   /* Help first, so that it stays where it is; the problems have the next line. */

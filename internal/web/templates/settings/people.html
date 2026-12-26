@@ -10,9 +10,9 @@
   {{if not .BrowserSession}}
   <p class="ui-note">Sign in with a browser session to manage people.</p>
   {{else if .Unreadable}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-end"}}
   {{else}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   {{if .Confirm}}
   <section class="set-section" aria-labelledby="confirm-owner">

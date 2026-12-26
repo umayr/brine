@@ -1,18 +1,18 @@
 /* Code block with line numbers and error-line annotation; log and raw-error blocks. */
 .ui-code {
   --code-bg: var(--surface-panel); --code-gutter: var(--line-strong); --code-err: var(--status-err);
-  margin: 0; padding: var(--space-4) var(--space-4-5); background: var(--code-bg); border-radius: var(--radius-panel);
+  margin: 0; padding: var(--space-4) var(--space-4); background: var(--code-bg); border-radius: var(--radius-panel);
   overflow-x: auto; font-size: var(--font-size-sm); line-height: 1.7; counter-reset: ln;
 }
 .ui-code-line { display: block; }
-.ui-code-line::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 1.75rem; margin-right: var(--space-3-5); text-align: right; color: var(--code-gutter); }
+.ui-code-line::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 1.75rem; margin-right: var(--space-3); text-align: right; color: var(--code-gutter); }
 .ui-code-line-err { background: var(--status-err-fill); box-shadow: inset var(--border-emphasis) 0 0 var(--code-err); }
 .ui-code-anno { display: block; color: var(--code-err); padding-left: 2.625rem; }
 .ui-tok-key { color: var(--code-keyword); }
 .ui-tok-str { color: var(--code-string); }
 .ui-tok-num { color: var(--code-number); }
 .ui-tok-punct { color: var(--code-punctuation); }
-.ui-filebar { display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-2); color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-filebar { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--text-dim); font-size: var(--font-size-sm); }
 .ui-filebar b { color: var(--text-default); font-weight: var(--font-weight-medium); }
-.ui-log, .ui-raw { margin: 0; padding: var(--space-3) var(--space-3-5); background: var(--surface-panel); border-radius: var(--radius-panel); font: var(--font-size-sm)/1.7 var(--font-family-code); color: var(--text-muted); overflow-x: auto; white-space: pre; }
-.ui-raw { color: var(--status-err); border-left: 3px solid var(--status-err); white-space: pre-wrap; }
+.ui-log, .ui-raw { margin: 0; padding: var(--space-3) var(--space-3); background: var(--surface-panel); border-radius: var(--radius-panel); font: var(--font-size-sm)/1.7 var(--font-family-code); color: var(--text-muted); overflow-x: auto; white-space: pre; }
+.ui-raw { color: var(--status-err); white-space: pre-wrap; }

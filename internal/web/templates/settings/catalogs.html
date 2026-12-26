@@ -8,7 +8,7 @@
   <p class="set-lead">Git repositories of apps, one folder each, beside the ones built into Brine. Add only those you trust.</p>
   <section class="set-section" aria-labelledby="catalogs-added">
     <h3 id="catalogs-added" class="set-subhead">Added</h3>
-    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-close"}}
+    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range .Catalogs}}<article class="set-provider">
         <h3>{{.Address}}</h3>

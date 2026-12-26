@@ -1,6 +1,6 @@
 /* One line a host: its mark, name and few words, then CPU, memory and engine disk. A wide page draws CPU and memory
    as sparklines with their number; a phone draws every figure as a number with a short bar. */
-.ui-hosts { display: grid; grid-template-columns: minmax(9rem, max-content) repeat(3, max-content); column-gap: var(--space-8); width: max-content; max-width: 100%; margin: 0 0 var(--space-7); }
+.ui-hosts { display: grid; grid-template-columns: minmax(9rem, max-content) repeat(3, max-content); column-gap: var(--space-8); width: max-content; max-width: 100%; margin: 0 0 var(--space-6); }
 .ui-hosts-full { grid-template-columns: minmax(9rem, max-content) repeat(6, max-content); }
 .ui-host { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-height: 1.875rem; border-radius: var(--radius-control); }
 .ui-host[data-href] { cursor: pointer; }
@@ -38,8 +38,8 @@
   .ui-hosts-head { min-height: 0; }
   .ui-wide, .ui-host-more, .ui-fig-spark { display: none; }
   .ui-narrow { display: inline; }
-  .ui-fig { gap: var(--space-1-5); }
-  .ui-fig .ui-meter-fig { flex-direction: row; gap: var(--space-1-5); }
+  .ui-fig { gap: var(--space-2); }
+  .ui-fig .ui-meter-fig { flex-direction: row; gap: var(--space-2); }
   .ui-fig:not([data-fig="disk"]) .ui-meter { display: inline-block; }
   .ui-fig .ui-meter { width: 1.25rem; }
   .ui-fig .ui-meter-value { min-width: 2rem; }

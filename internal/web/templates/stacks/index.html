@@ -20,8 +20,8 @@
     {{template "ui/view-switch" .View}}
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </div>
-  {{if .Groups.Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Groups cannot be read, so every stack is shown.</span>{{template "ui/alert-close"}}{{end}}
-  {{if .Groups.Gone}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>That group no longer exists, so every stack is shown.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Groups.Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Groups cannot be read, so every stack is shown.</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Groups.Gone}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>That group no longer exists, so every stack is shown.</span>{{template "ui/alert-end"}}{{end}}
   {{with .Groups.Group}}{{if $.CanOwn}}<p class="stacks-group-run">Run {{.Name}}: {{template "group-run-links" .ID}}</p>{{end}}{{end}}
   <div id="stack-region-error" data-region-error></div>
   <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}{{if .Groups.All}}{{if .Scope.ID}}&amp;{{else}}?{{end}}{{.Groups.Query}}{{end}}" hx-trigger="load, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">

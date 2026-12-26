@@ -73,7 +73,7 @@ for (const theme of ['dark', 'light']) {
     await open(page);
     await page.locator('#stack-details > summary').click();
     const section = page.locator('dd', { has: page.locator('#stack-auto-deploys-now') });
-    await section.getByText('Edit', { exact: true }).click();
+    await section.getByRole('button', { name: /if they fail/ }).click();
     const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
     const save = section.getByRole('button', { name: 'Save rollback setting' });
     for (const on of [true, false]) {

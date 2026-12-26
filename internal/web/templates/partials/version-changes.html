@@ -2,7 +2,7 @@
   <button type="button" id="version-{{.Number}}-before" class="ui-chip" aria-pressed="{{not .Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML settle:0ms" hx-sync="#version-{{.Number}}-changes:replace">With the one before</button>
   <button type="button" id="version-{{.Number}}-now" class="ui-chip" aria-pressed="{{.Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}?against=now" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML settle:0ms" hx-sync="#version-{{.Number}}-changes:replace">With the files now</button>
 </div>
-{{if .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="stack-break">{{.Problem}}</span>{{template "ui/alert-close"}}{{else}}
+{{if .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="stack-break">{{.Problem}}</span>{{template "ui/alert-end"}}{{else}}
 <p class="stack-help" role="status">{{.Title}}</p>
 {{if .From}}<p class="stack-help stack-break">Entrypoint: <code>{{.From}}</code> → <code>{{.To}}</code></p>{{end}}
 {{if .Files}}{{template "ui/source-diffs" .Files}}{{else if not .From}}<p class="stack-help">The files are the same.</p>{{end}}{{end}}

@@ -1,5 +1,5 @@
 {{if .Error}}
-{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
+{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}
 <div class="nf-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
 {{else}}
 <ul class="bring-made" aria-label="What became of each app" tabindex="-1" autofocus>

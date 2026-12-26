@@ -10,8 +10,8 @@
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Authentication is disabled, so there are no tokens and no agent can connect.{{end}}</p>
   {{else}}
-  {{if .Damaged}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Damaged}} Saving replaces it.</span>{{template "ui/alert-close"}}{{end}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Damaged}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Damaged}} Saving replaces it.</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   <form class="agent-form" method="post" action="/settings/agents" aria-label="MCP server">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">

@@ -1,0 +1,13 @@
+/* What opens in place (ui/opens): the words it belongs to, then the one sign. It takes the type of where it stands. */
+.ui-opens { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; min-height: var(--control-height); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ui-opens > span:not(.sr-only) { min-width: 0; }
+.ui-opens::after { content: ""; flex: none; width: 1rem; height: 1rem; background: var(--text-dim); -webkit-mask: var(--symbol-opens) center / contain no-repeat; mask: var(--symbol-opens) center / contain no-repeat; transition: transform var(--motion-fast); }
+.ui-opens:hover::after { background: var(--text-default); }
+.ui-opens[aria-expanded="true"]::after { transform: rotate(180deg); }
+/* A line that opens as a whole: its own links and buttons lie above the button that opens it. */
+.ui-line { position: relative; }
+.ui-line .ui-opens-row::before { content: ""; position: absolute; inset: 0; border-radius: var(--radius-control); }
+.ui-line .ui-opens-row:focus-visible { outline: 0; }
+.ui-line .ui-opens-row:focus-visible::before { outline: var(--focus-width) solid var(--accent); outline-offset: calc(-1 * var(--focus-width)); }
+.ui-line :is(a, button:not(.ui-opens-row), input, select, label) { position: relative; z-index: 1; }
+@media (max-width: 680px) { .ui-opens { min-height: 2.75rem; min-width: 1.5rem; } }

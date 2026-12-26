@@ -41,6 +41,7 @@ var funcMap = template.FuncMap{
 	"pips":             pips,
 	"meter":            meter,
 	"attr":             attr,
+	"partID":           partID,
 	"statebarSummary":  statebarSummary,
 	"formatBytes":      formatBytes,
 	"describePlanPort": describePlanPort,

@@ -36,4 +36,4 @@
 </ul>
 {{else if .Listed}}<p class="stack-help">No container of this stack has a volume or a data folder. A stack that was taken down has no containers, so its data is not listed here.</p>{{end}}
 {{end}}
-{{define "stack-data-problem"}}{{with .Problem}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}{{end}}
+{{define "stack-data-problem"}}{{with .Problem}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}{{end}}

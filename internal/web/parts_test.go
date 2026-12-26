@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func TestAlertPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := renderPart(t, "ui/alert", map[string]any{
-		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/x", "On": "on attic", "Text": "Degraded", "Tip": `exit "1"`,
+		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/x", "On": "on attic", "Text": "Degraded", "Why": `exit "1"`,
 		"At": time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), "AtLabel": "read",
 		"Actions": []alertAction{{Label: "Open", Href: "/stacks/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
 		"Attr":    attrs,
@@ -109,22 +110,36 @@ func TestAlertPartial(t *testing.T) {
 	assertPart(t, out, []string{
 		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/x">&lt;b&gt;x</a>`,
 		"<i>on attic</i>", "<span>Degraded</span>", "<small>read ", `datetime="2026-12-01T10:00:00Z"`,
-		`<span class="sr-only">. exit &#34;1&#34;</span>`, `data-tip="exit &#34;1&#34;"`, `data-attention="err"`,
+		`class="ui-opens" aria-expanded="false" aria-controls="why-b-x-on-attic-degraded"`, `<div class="ui-alert-more" id="why-b-x-on-attic-degraded" hidden><p>exit &#34;1&#34;</p>`, `data-attention="err"`,
 		"ui-button-outline", "ui-button-ghost", `aria-label="Open: x"`,
 	}, []string{"<b>x"})
-	// The reason is on the mark too, so a tap on a touch screen reads it.
-	if n := strings.Count(out, `data-tip="exit &#34;1&#34;"`); n != 2 {
-		t.Errorf("tip is on %d elements, want the mark and the words", n)
-	}
-	if level := renderPart(t, "ui/alert", map[string]any{"Level": "unknown", "Text": "Not read"}); !strings.Contains(level, "ui-mark-unknown") || !strings.Contains(level, `aria-label="Not known"`) || strings.Contains(level, "ui-alert-actions") {
+	if level := renderPart(t, "ui/alert", map[string]any{"Level": "unknown", "Text": "Not read"}); !strings.Contains(level, "ui-mark-unknown") || !strings.Contains(level, `aria-label="Not known"`) || strings.Contains(level, "ui-alert-actions") || strings.Contains(level, "ui-opens") {
 		t.Errorf("unknown alert: %s", level)
 	}
-	assertPart(t, renderPart(t, "ui/okline", "Saved"), []string{"ui-okline", "ui-mark-ok", `role="status"`, "Saved"}, []string{"ui-alert"})
+	assertPart(t, renderPart(t, "ui/okline", "Saved"), []string{"ui-alert-done", "ui-mark-done", `aria-label="Done"`, `role="status"`, "Saved"}, nil)
 	for _, name := range []string{"onclick", "style", "href", `data-x" onload="`} {
 		if _, err := attr(name, "1"); err == nil {
 			t.Errorf("attr(%q) was accepted", name)
 		}
 	}
+}
+
+func TestOpensPartial(t *testing.T) {
+	assertPart(t, renderPart(t, "ui/opens", map[string]any{"ID": "why", "Text": "<b>Not</b> connected"}),
+		[]string{`<button type="button" class="ui-opens" aria-expanded="false" aria-controls="why">`, "&lt;b&gt;Not"}, nil)
+	assertPart(t, renderPart(t, "ui/opens", map[string]any{"ID": "why", "Text": "Open", "Open": true}), []string{`aria-expanded="true"`}, nil)
+	if a, b := partID("why", "media", nil, "Not read"), partID("why", "Media", "not  read"); a != b || !regexp.MustCompile(`^[a-z0-9-]+$`).MatchString(a) {
+		t.Errorf("part IDs %q and %q", a, b)
+	}
+}
+
+func TestRowPartial(t *testing.T) {
+	row := map[string]any{"For": "tries", "Label": "Tries", "Help": "Then an <alert>."}
+	assertPart(t, renderPart(t, "ui/row", row),
+		[]string{`<label for="tries">Tries</label>`, `aria-controls="tries-help"`, "Tries, help", `id="tries-help" hidden>Then an &lt;alert&gt;.</p>`}, []string{"ui-field-row-wrong"})
+	row["Wrong"] = "Give 1 to 9."
+	assertPart(t, renderPart(t, "ui/row", row), []string{`aria-expanded="true"`, `id="tries-help">`, `role="alert">Give 1 to 9.`}, []string{"hidden"})
+	assertPart(t, renderPart(t, "ui/row", map[string]any{"For": "theme", "Label": "Theme", "Group": true}), []string{`<span id="theme-label">Theme</span>`}, []string{"<label", "ui-opens"})
 }
 
 func TestNoticeLevel(t *testing.T) {

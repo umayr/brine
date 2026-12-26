@@ -16,9 +16,9 @@
     {{end}}
   </header>
   <p class="runs-what">One action over several stacks, one after the other.</p>
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Unreadable}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved runs cannot be read.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved runs cannot be read.</span>{{template "ui/alert-end"}}
   {{else if not .Runs}}
   <p class="runs-what">No runs saved.</p>
   {{else}}

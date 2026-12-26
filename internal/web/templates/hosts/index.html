@@ -17,7 +17,7 @@
   {{with .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>{{.}}</span></p>{{end}}
   <div id="hosts-region" data-region{{if .Reading}} data-still-reading{{end}}>
     {{if .Alerts}}<div class="ui-alerts" role="list" aria-label="What needs you">
-      {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "At" $a.At "AtLabel" $a.AtLabel "Tip" $a.Tip "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
+      {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "At" $a.At "AtLabel" $a.AtLabel "Why" $a.Why "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
     </div>{{end}}
     {{template "ui/host-rows" (dict "Hosts" .Hosts "Full" true "History" .History)}}
   </div>

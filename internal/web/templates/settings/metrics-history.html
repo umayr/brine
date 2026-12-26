@@ -12,11 +12,11 @@
       <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of Brine's own host and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
     {{else}}
       {{if .Recording}}<p><strong>Recording</strong> Brine's own host and every connected host once a minute.</p>
-      {{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}<b>Not recording.</b> <span>{{.Reason}}</span>{{template "ui/alert-close"}}{{end}}
-      <dl class="bak-facts">
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">File</dt><dd class="ui-field-row-desc bak-dd"><code>{{.Path}}</code></dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Size</dt><dd class="ui-field-row-desc" id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Backups</dt><dd class="ui-field-row-desc">Included, copied consistently while Brine records</dd></div></div>
+      {{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}<b>Not recording.</b> <span>{{.Reason}}</span>{{template "ui/alert-end"}}{{end}}
+      <dl class="ui-rows">
+        <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
+        <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div>
+        <div><dt>Backups</dt><dd>Included, copied consistently while Brine records</dd></div>
       </dl>
       <p class="set-lead">While the disk is full or a write fails, nothing is recorded, and this page says why. A host that is revoked and paired again starts a new history; its old samples are kept but not shown until cleared below.</p>
     {{end}}
@@ -25,7 +25,7 @@
   <section class="set-section" aria-labelledby="metrics-history-keep-heading" id="metrics-history-keep">
     <h3 id="metrics-history-keep-heading" class="set-subhead">How long it is kept</h3>
     {{if .Done}}{{template "ui/okline" .Done}}{{end}}
-    {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+    {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
     <p class="set-lead" id="keep-days-hint">Older samples are deleted every hour. Empty keeps everything; nothing is recorded while there is no room.</p>
     <form class="ui-form" method="post" action="/settings/metrics-history/keep">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
@@ -38,7 +38,7 @@
     <h3 id="metrics-history-clear-heading" class="set-subhead">Clear History</h3>
     <p class="set-lead">Delete the samples older than an age you choose, for one host or all hosts, including hosts that are no longer paired. Nothing is deleted until you confirm the review, which shows the time range, the number of samples and the file's size first.</p>
     {{if .ClearError}}
-      {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.ClearError}}</span>{{template "ui/alert-close"}}
+      {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.ClearError}}</span>{{template "ui/alert-end"}}
     {{else}}
       <form class="set-actions" method="get" action="/settings/metrics-history/clear">
         <label class="ui-field"><span class="ui-label-text">Host</span><select class="ui-select" name="host">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>

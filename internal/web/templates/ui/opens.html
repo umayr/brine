@@ -1,0 +1,8 @@
+{{/* ui/opens: words that open what belongs to them, with the one sign after them. The opened part is any element
+     anywhere on the page with that ID, hidden until then; it needs no request, and stays open when live updates draw
+     the page again. ID, Text, optional Open (then the part is written without hidden), Attr (from attr):
+       {{template "ui/opens" (dict "ID" "why" "Text" "Not connected")}} <div id="why" hidden>…</div>
+     Words that are markup stand between ui/opens-start (the same names, and Row: the whole line opens it, where the line
+     is a .ui-line) and </button>. */ -}}
+{{define "ui/opens"}}{{template "ui/opens-start" .}}<span>{{.Text}}</span></button>{{end}}
+{{define "ui/opens-start"}}<button type="button" class="ui-opens{{if .Row}} ui-opens-row{{end}}" aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-controls="{{.ID}}"{{with .Attr}} {{.}}{{end}}>{{end}}

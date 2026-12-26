@@ -1,0 +1,12 @@
+{{/* ui/row: one setting or form entry. Its label, then what follows up to ui/row-end as its control. For is the control's
+     id, Label its name. Help opens from the label, and by itself where the entry is wrong; the control names it with
+     aria-describedby="<id>-help". Wrong is what is wrong with the entry. Where the control is not one element, For is any
+     name, Group true, and the control carries aria-labelledby="<id>-label".
+       {{template "ui/row" (dict "For" "tries" "Label" "Tries" "Help" "With longer pauses, then an alert.")}}
+         <input class="ui-input" id="tries" name="tries" aria-describedby="tries-help">{{template "ui/row-end"}} */ -}}
+{{define "ui/row"}}<div class="ui-field-row"{{with .Attr}} {{.}}{{end}}><div class="ui-field-row-label">
+{{- if .Group}}<span id="{{.For}}-label">{{.Label}}</span>{{else}}<label for="{{.For}}">{{.Label}}</label>{{end}}
+{{- if .Help}}{{template "ui/opens-start" (dict "ID" (printf "%s-help" .For) "Open" .Wrong)}}<span class="sr-only">{{.Label}}, help</span></button>{{end}}</div>
+{{- if .Help}}<p class="ui-field-row-help" id="{{.For}}-help"{{if not .Wrong}} hidden{{end}}>{{.Help}}</p>{{end}}
+{{- with .Wrong}}<p class="ui-field-row-wrong" role="alert">{{.}}</p>{{end}}<div class="ui-field-row-control">{{end}}
+{{define "ui/row-end"}}</div></div>{{end}}

@@ -9,9 +9,9 @@
 <div class="ui-head"><h1 class="ui-head-title">Newer recipe for {{.Stack}}</h1></div>
 {{with .AppName}}<p class="set-lead">What the catalog changed in {{.}} since this stack took it, put onto the stack's own file. Accept saves it and deploys nothing.</p>{{end}}
 {{with .From}}<p class="ui-note">From {{.}}, not from Brine. Read the recipe before you deploy it.</p>{{end}}
-{{with .Note}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "alert" "Attr" (attr "id" "recipe-note"))}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+{{with .Note}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "alert" "Attr" (attr "id" "recipe-note"))}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
 {{with .Problems}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "recipe-problems"))}}<b>Refused</b>{{template "ui/alert-more"}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
-{{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>The catalog's recipe holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
+{{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>The catalog's recipe holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-end"}}{{end}}
 {{if .Refused}}
 <p class="ui-note" id="recipe-refused">{{.Refused}}</p>
 {{else if .Conflicts}}

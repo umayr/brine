@@ -1,5 +1,5 @@
 {{if .Error}}
-{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
+{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}
 {{end}}
 {{if .Services}}
 <fieldset class="bring-services">

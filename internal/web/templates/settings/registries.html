@@ -8,7 +8,7 @@
   <p class="set-lead">Logins for private registries. Each is used only for images of its own registry, and is never shown again.</p>
   <section class="set-section" aria-labelledby="reg-saved">
     <h3 id="reg-saved" class="set-subhead">Saved</h3>
-    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved logins cannot be read.</span>{{template "ui/alert-close"}}
+    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved logins cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range $i, $l := .Logins}}<article class="set-provider">
         <h3>{{$l.Registry}}</h3>

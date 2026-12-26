@@ -1,42 +1,42 @@
-/* One alert for all news: mark, subject, what is wrong, when, at most two actions. Wrong sits on a soft red tint, not
-   known on a quieter grey one, waiting on none, so a tint always means "look at this". */
+/* The one notice (ui/alert): a mark, two to four words, the reason behind the sign, one action. Wrong and unknown lie on
+   their tint, waiting on a faint one; running and done are only a line. */
 .ui-alert {
-  --alert-tone: var(--status-info); --alert-fill: transparent;
-  display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2-5);
-  max-width: 46rem; min-height: 2.5rem; margin: 0 0 var(--space-4); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  --alert-tone: var(--text-muted); --alert-fill: transparent;
+  display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
+  min-height: 2.75rem; margin: 0 0 var(--space-4); padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-control); background: var(--alert-fill); text-align: left; white-space: normal;
 }
 .ui-alert-wrong { --alert-tone: var(--status-err); --alert-fill: var(--alert-wrong-tint); }
-.ui-alert-unknown { --alert-tone: var(--text-default); --alert-fill: var(--alert-unknown-tint); }
+.ui-alert-unknown { --alert-fill: var(--alert-unknown-tint); }
+.ui-alert-waiting { --alert-tone: var(--status-info); --alert-fill: var(--status-info-fill); }
+.ui-alert:is(.ui-alert-running, .ui-alert-done) { padding-inline: 0; }
 .ui-alert > .ui-mark { grid-column: 1; grid-row: 1; justify-self: center; }
-.ui-alert-text { grid-column: 2; grid-row: 1; margin: 0; min-width: 0; color: var(--alert-tone); overflow-wrap: anywhere; }
+.ui-alert-text { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; padding-block: var(--space-2); overflow-wrap: anywhere; }
+.ui-alert-text:has(> .ui-opens) { padding-block: 0; }
 .ui-alert-raw { white-space: pre-wrap; }
-.ui-alert-text > b { color: var(--text-default); font-weight: var(--font-weight-semibold); }
-.ui-alert-text > i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); }
-.ui-alert-text > small { margin-left: var(--space-1-5); color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }
-.ui-alert-waiting .ui-alert-text > small { color: var(--text-dim); }
+.ui-alert-text b { font-weight: var(--font-weight-semibold); }
+.ui-alert-text b ~ span:not(.sr-only) { color: var(--alert-tone); }
+.ui-alert-text b:has(a) + .ui-opens > span { color: var(--alert-tone); }
+.ui-alert-text > .ui-opens > span:only-of-type:not(:has(b, span)) { font-weight: var(--font-weight-semibold); }
+.ui-alert-text i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); }
+.ui-alert-text small { margin-left: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }
 .ui-alert-text a, .ui-alert-more a:not(.ui-button) { text-decoration: underline; text-underline-offset: 3px; }
-.ui-alert-text > b a { text-decoration: none; }
-.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); }
-.ui-alert-more { grid-column: 2 / -1; display: grid; justify-items: start; gap: var(--space-2); min-width: 0; padding-bottom: var(--space-1); color: var(--text-default); overflow-wrap: anywhere; }
+.ui-alert-text b a { text-decoration: none; }
+.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); padding-block: var(--space-1); }
+.ui-alert-more { grid-column: 2 / -1; display: grid; justify-items: start; gap: var(--space-2); min-width: 0; padding-bottom: var(--space-3); overflow-wrap: anywhere; }
 .ui-alert-more > * { margin: 0; max-width: 100%; }
 .ui-alert-more:empty { display: none; }
 .ui-alert-more pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
 /* On a tint the actions are outlined on the page's own surface, so they stay plainly buttons. */
-.ui-alert:not(.ui-alert-waiting) .ui-button:not(.ui-button-danger) { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); background: var(--surface-bg); border: var(--border-width) solid var(--line-strong); color: var(--text-default); }
+.ui-alert .ui-button:not(.ui-button-danger, .ui-button-primary) { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
 .ui-alert[data-href] { cursor: pointer; }
-.ui-alert[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
-.ui-alerts { display: grid; gap: var(--space-1); max-width: 46rem; margin: 0 0 var(--space-7); padding: 0; list-style: none; }
+.ui-alert[aria-selected="true"] { outline: var(--border-width) solid var(--accent); }
+.ui-alerts { display: grid; gap: var(--space-1); margin: 0 0 var(--space-6); padding: 0; list-style: none; }
 .ui-alerts > .ui-alert { margin: 0; }
-.ui-okline { display: flex; align-items: center; gap: var(--space-2-5); min-height: 2.125rem; margin: 0 0 var(--space-4); }
 .ui-note { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
-  .ui-alert { min-height: 3.25rem; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); column-gap: var(--space-3); }
-  .ui-alert[data-href] { cursor: pointer; }
-.ui-alert[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
-.ui-alerts { gap: var(--space-1-5); margin-bottom: var(--space-6); }
-  .ui-alert-text > small { display: block; margin: 0; }
-  .ui-alert-actions .ui-button { min-height: 2.25rem; }
+  .ui-alert { min-height: 3.25rem; }
+  .ui-alert-text small { display: block; margin: 0; }
   /* The subject's link leads to what the second action shows. */
   .ui-alert-linked .ui-alert-actions > :nth-child(2) { display: none; }
 }

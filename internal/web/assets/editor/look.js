@@ -23,7 +23,7 @@ export const listLook = EditorView.theme({
   '.cm-completionMatchedText': { fontWeight: 'var(--font-weight-semibold)', textDecoration: 'none' },
   '.cm-completionDetail': { ...ellipsis, ...small, gridColumn: '2', gridRow: '1', margin: '0', fontStyle: 'normal', textAlign: 'right' },
   '.ed-opt-help': { ...small, gridColumn: '1 / -1', fontFamily: 'var(--font-family)', whiteSpace: 'normal' },
-  '.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section': { display: 'list-item', padding: 'var(--space-1-5) var(--space-2) 0.125rem', border: '0', opacity: '1', color: 'var(--text-dim)', fontSize: 'var(--font-size-xs)', fontWeight: 'var(--font-weight-semibold)', letterSpacing: 'var(--tracking-label)', textTransform: 'uppercase' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section': { display: 'list-item', padding: 'var(--space-2) var(--space-2) 0.125rem', border: '0', opacity: '1', color: 'var(--text-dim)', fontSize: 'var(--font-size-xs)', fontWeight: 'var(--font-weight-semibold)', letterSpacing: 'var(--tracking-label)', textTransform: 'uppercase' },
   // On an empty row: one line for each setting.
   '.cm-tooltip.cm-tooltip-autocomplete.ed-next > ul': { width: 'min(20rem, calc(100vw - 2rem))', maxHeight: '11.5rem' },
   '.cm-tooltip.cm-tooltip-autocomplete.ed-next .ed-opt-help, .cm-tooltip.cm-tooltip-autocomplete.ed-next > ul > completion-section': { display: 'none' },

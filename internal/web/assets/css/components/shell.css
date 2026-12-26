@@ -1,7 +1,7 @@
 /* App shell header: brand, primary navigation, search trigger and the right-hand cluster.
    On a phone it is one line, and the navigation is the bar at the bottom. */
 .ui-shell {
-  --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-5);
+  --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-4);
   --shell-pad-x: clamp(13px, 3vw, 46px); --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
   position: sticky; top: 0; z-index: var(--z-header);
   display: flex; align-items: center; gap: var(--shell-gap); min-height: var(--shell-h); padding: 0 var(--shell-pad-x);
@@ -24,15 +24,15 @@
 .ui-shell-more a[aria-current="page"] { color: var(--accent); }
 .ui-shell-more .ui-menu-item:hover { text-decoration: none; }
 
-.ui-shell-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; }
+.ui-shell-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ui-shell-search {
-  display: flex; align-items: center; gap: var(--space-2-5); height: var(--control-height-sm); min-width: 13.75rem; padding: 0 var(--space-1-5) 0 var(--space-2-5);
+  display: flex; align-items: center; gap: var(--space-2); height: var(--control-height-sm); min-width: 13.75rem; padding: 0 var(--space-2) 0 var(--space-2);
   border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); background: transparent; color: var(--text-dim); cursor: pointer; font-size: var(--font-size-sm);
 }
 .ui-shell-search:hover { color: var(--text-muted); border-color: var(--text-dim); }
 .ui-shell-search-label { flex: 1; text-align: left; }
 .ui-shell-signout { display: flex; margin: 0; }
-.ui-shell-signout-btn { gap: var(--space-1-5); }
+.ui-shell-signout-btn { gap: var(--space-2); }
 .ui-shell-signout-user { color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); }
 .ui-shell-theme .ui-icon-moon { display: none; }
 :root[data-theme="light"] .ui-shell-theme .ui-icon-sun { display: none; }
@@ -40,8 +40,8 @@
 
 /* Chord hint ("g then ..."). */
 .ui-chord {
-  position: fixed; right: var(--space-4-5); bottom: var(--space-4-5); z-index: var(--z-toast); display: flex; flex-wrap: wrap; gap: var(--space-2-5); align-items: center;
-  max-width: calc(100vw - var(--space-8)); padding: var(--space-1-5) var(--space-2-5); background: var(--surface-panel); border: var(--border-width) solid var(--line-strong);
+  position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-toast); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;
+  max-width: calc(100vw - var(--space-8)); padding: var(--space-2) var(--space-2); background: var(--surface-panel); border: var(--border-width) solid var(--line-strong);
   border-radius: var(--radius-lg); color: var(--text-muted); font-size: var(--font-size-sm);
 }
 .ui-chord[hidden] { display: none; }
