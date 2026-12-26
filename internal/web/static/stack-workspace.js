@@ -146,10 +146,6 @@
     const want = parts => { parts.forEach(part => wanted.add(part)); read(); };
     document.body.addEventListener('git-refresh', () => want(source));
     document.body.addEventListener('brine:stack-changed', () => want(status));
-    // A record that goes on reading itself replaces itself when it changes.
-    document.addEventListener('htmx:afterSwap', event => {
-      if (event.detail.requestConfig?.elt?.matches?.('[data-host-record]')) want(status);
-    });
   }
 
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init, { once: true });
@@ -164,13 +160,16 @@
   // Start and restart create no container, so none leaves all four nothing to do.
   const idle = { start: 'start', stop: 'stop', restart: 'restart', down: 'remove' };
   function apply() {
+    // While a request is not settled, nothing else can be planned.
+    const busy = document.querySelector('#stack-deploy [data-blocks]')?.dataset.blocks;
     const observed = document.querySelector('#stack-state [data-observed]');
     const { total, up } = observed?.dataset || {};
-    for (const [action, verb] of Object.entries(idle)) {
+    for (const action of ['plan', 'update', 'job', 'teardown', ...Object.keys(idle)]) {
       const button = document.getElementById(`host-${action}-button`);
+      const verb = idle[action];
       // One that is off for its host stays off whatever the containers say.
       if (!button || button.hasAttribute('data-off')) continue;
-      const why = total === '0' ? `Nothing to ${verb}: this stack has no containers.`
+      const why = busy ? busy : !verb ? '' : total === '0' ? `Nothing to ${verb}: this stack has no containers.`
         : action === 'start' && total !== undefined && total === up ? 'Every container is already running.' : '';
       button.dataset.does ??= button.dataset.tip || '';
       button.dataset.tip = why || button.dataset.does;
@@ -184,6 +183,6 @@
     }
   }
   // The state is replaced by inventory reads and by whole-page reads.
-  new MutationObserver(apply).observe(head.parentElement, { childList: true, subtree: true });
+  for (const part of [head.parentElement, document.getElementById('stack-deploy')]) new MutationObserver(apply).observe(part, { childList: true, subtree: true });
   apply();
 })();

@@ -23,7 +23,7 @@ import (
 // or "" while it runs and when the end is not known.
 //
 // Reason is why it failed, in words, and "" when the host named no cause that
-// has any; Cause is the host's code for it. Wrote says that a container failed,
+// has any; Cause is the host's code for it, and Failed the step. Wrote says that a container failed,
 // so that its last output can be asked for: it is in hostRecordView.Output of an
 // ended request that was opened by itself (/host/status), not of those in a list.
 type deployCourse struct {
@@ -32,15 +32,18 @@ type deployCourse struct {
 	Began         time.Time
 	Took          string
 	Reason, Cause string
+	Failed        deployStep
 	Wrote         bool
 }
 
 // deployStep is one step: Words say it as State has it, such as "Replacing web"
 // and "Replaced web", and At is the course's clock when it ended, or "" when
 // that is not known or yet to come. State is running, done, failed, cancelled or
-// unknown, and Kind is sent or one of host.StepKind.
+// unknown, Kind is sent or one of host.StepKind, and Of the service it is
+// about, or else the thing.
 type deployStep struct {
 	Kind, State, Words, At string
+	Of                     string
 	Start                  time.Time
 }
 
@@ -50,7 +53,7 @@ func (s deployStep) Mark() string {
 	case "done":
 		return "ok"
 	case "running":
-		return "waiting"
+		return "running"
 	case "failed":
 		return "wrong"
 	case "cancelled":
@@ -120,12 +123,15 @@ func clock(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 }
 
+// Reported is whether the host told any step.
+func (c deployCourse) Reported() bool { return len(c.Steps) > 1 }
+
 // courseOf is the course of rec by the last answer Brine has of it.
 func courseOf(rec *hostdeploy.Record) deployCourse {
-	if rec.State == hostdeploy.StateReviewed || rec.SentAt == nil {
+	if rec.State == hostdeploy.StateReviewed {
 		return deployCourse{}
 	}
-	c := deployCourse{State: string(rec.Outcome), Began: *rec.SentAt}
+	c := deployCourse{State: string(rec.Outcome), Began: rec.Sent()}
 	switch {
 	case rec.Fenced:
 		c.State = "declined"
@@ -157,7 +163,7 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 	}
 	for _, s := range steps {
 		name := stepName(s.GetResource())
-		step := deployStep{Kind: s.GetKind(), State: s.GetState(), Words: sayStep(s.GetKind(), name, s.GetState()), Start: c.Began.Add(s.GetStart().AsTime().Sub(first))}
+		step := deployStep{Kind: s.GetKind(), State: s.GetState(), Words: sayStep(s.GetKind(), name, s.GetState()), Of: name, Start: c.Began.Add(s.GetStart().AsTime().Sub(first))}
 		if s.GetEnd() != nil {
 			last = s.GetEnd().AsTime()
 			step.At = clock(last.Sub(first))
@@ -165,7 +171,7 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 		c.Steps = append(c.Steps, step)
 		c.Wrote = c.Wrote || hostdeploy.EndedBadly(s)
 		if c.Cause == "" && s.GetState() == string(host.StepFailed) {
-			c.Cause, c.Reason = s.GetCause(), failedWords(s, name)
+			c.Cause, c.Reason, c.Failed = s.GetCause(), failedWords(s, name), step
 		}
 	}
 	if rec.Final() && !last.IsZero() && !slices.ContainsFunc(c.Steps, func(s deployStep) bool { return s.State == string(host.StepUnknown) }) {

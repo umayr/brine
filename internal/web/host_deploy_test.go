@@ -129,7 +129,7 @@ func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
 	w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") || strings.Contains(w.Body.String(), "hx-trigger") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) || strings.Contains(w.Body.String(), "every 3s") {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -145,7 +145,7 @@ func TestHostStackFirstDeployedOutsideBrineNamesWhatChanges(t *testing.T) {
 	}
 	id := requestID(t, body)
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
-	if w.Code != 409 || r.host.Applies != 0 {
+	if w.Code != 409 || r.host.Applies != 0 || w.Header().Get("X-Brine-Plan") != "" { // it can be confirmed and sent
 		t.Fatalf("apply without confirmation: %d applies=%d", w.Code, r.host.Applies)
 	}
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
@@ -266,7 +266,7 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 	first := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
 	r.post("/web/stacks/web/host/plan", nil)
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {first}})
-	if w.Code != 409 || r.host.Applies != 0 || !strings.Contains(w.Body.String(), "The review changed") {
+	if w.Code != 409 || r.host.Applies != 0 || !strings.Contains(w.Body.String(), "The review changed") || w.Header().Get("X-Brine-Plan") != "out-of-date" {
 		t.Fatalf("%d applies=%d %s", w.Code, r.host.Applies, w.Body.String())
 	}
 }
@@ -355,8 +355,8 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 		{Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}, Verb: "remove", State: "kept"},
 	}})
 	rec.Result = res
-	v := r.handler.deploys.recordView(rec, nil, "")
-	if len(v.Resources) != 2 || v.Resources[1].State != "kept" || v.Label != "Succeeded" || v.Action != "Down" {
+	v := r.handler.deploys.recordView(rec, nil)
+	if len(v.Resources) != 2 || v.Resources[1].State != "kept" || v.Level != "done" || v.Words != "Taken down" {
 		t.Fatalf("%+v", v)
 	}
 	w := httptest.NewRecorder()
@@ -470,7 +470,7 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 	bad := strings.Repeat("f", 32) + ".json"
 	testutil.Write(t, filepath.Join(dir, "web", bad), "{")
 	body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
-	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "Succeeded") || strings.Contains(body, "No request has been sent") {
+	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "<b data-host-outcome>Deployed</b>") || strings.Contains(body, "No request has been sent") {
 		t.Fatal(body)
 	}
 	if w := r.post("/web/stacks/web/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") || r.host.Applies != 1 {
@@ -498,17 +498,19 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 }
 
 // The review names the engine by its kind. The engine's ID and the upload's
-// digest are kept as reported, under IDs.
+// digest are kept as reported, under Details.
 func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
-	facts, ids, ok := strings.Cut(body, "data-host-ids")
-	if !ok || !strings.Contains(facts, `<span class="ui-meta-l">Engine</span>docker<`) || strings.Contains(facts, "docker:one") || strings.Contains(facts, ">Upload<") {
-		t.Fatalf("facts: %s", body)
+	shown, details, ok := strings.Cut(body, "data-plan-details hidden>")
+	if !ok || strings.Contains(shown, "docker:one") || strings.Contains(shown, ">Upload<") {
+		t.Fatalf("shown: %s", body)
 	}
-	if ids, _, _ = strings.Cut(ids, "</details>"); !strings.Contains(ids, "docker:one") || !strings.Contains(ids, ">Upload<") {
-		t.Fatalf("ids: %s", ids)
+	for _, want := range []string{"<dt>Engine</dt><dd>docker</dd>", "docker:one", "<dt>Upload</dt>"} {
+		if !strings.Contains(details, want) {
+			t.Errorf("details lack %q: %s", want, details)
+		}
 	}
 }
 
@@ -531,7 +533,7 @@ func TestHostReviewShowsCommands(t *testing.T) {
 	}}
 	body := review()
 	for _, want := range []string{"job backup", "snapshot of service db", "save, remove", "sh -c old", "sh -c echo one\necho &lt;two&gt;",
-		"only the start of the command", "3 more commands are not shown", `<details class="ui-diff-commands">`} {
+		"only the start of the command", "3 more commands are not shown", `class="ui-diff-commands" id="plan-`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("review lacks %q: %s", want, body)
 		}

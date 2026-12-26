@@ -107,7 +107,7 @@
     // clear its result so a late response cannot restore it.
     const plan = byId('host-plan-button');
     if (plan) htmx.trigger(plan, 'htmx:abort');
-    byId('plan-result').replaceChildren();
+    document.dispatchEvent(new Event('brine:close-plan'));
 
     output.hidden = false;
     log.textContent = '';

@@ -55,13 +55,14 @@ test.describe('what the last deploy left', () => {
     await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
   });
 
-  test('a failed deploy is one line, which says that the source is not deployed', async ({ page }) => {
+  test('a failed deploy is one line, and the source it did not deploy is not a second', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
-    const news = page.locator('#stack-news');
-    await expect(news).toContainText('The saved source is not deployed.');
+    const line = page.locator('#stack-deploy [data-host-record]');
+    await expect(line).toHaveAttribute('data-level', 'wrong');
     await expect(ahead(page)).toHaveCount(0);
-    await news.getByRole('button', { name: 'Deploy failed' }).press('Enter');
-    await expect(news.getByText('The saved source is not deployed.')).toBeVisible();
+    await expect(page.locator('#stack-news [data-stack-news]')).toHaveCount(0);
+    await line.getByRole('button', { name: 'Deploy failed' }).press('Enter');
+    await expect(line.locator('[data-host-why]')).toBeVisible();
   });
 });
 

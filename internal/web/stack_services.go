@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -38,6 +39,9 @@ type serviceRow struct {
 	// offers none.
 	Base                    string
 	Running, Problem, Stale bool
+	// To is the version a deploy that has not ended brings, and Doing what it does
+	// to this container now.
+	To, Doing string
 	// Deployed is set for one that is wrong: a deploy may be why.
 	Deployed *lastDeploy
 	Update   *rowUpdate
@@ -191,6 +195,10 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
 	found := h.updates.foundFor(r, stack)
+	var attempt *hostdeploy.Record
+	if auth.CookieAuthenticated(r) {
+		attempt = h.stackAttempt(stack)
+	}
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		out := newServiceRow(c, name, v.Stale)
 		out.Href = prefix + "/containers/" + url.PathEscape(c.ID)
@@ -201,6 +209,9 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 			out.Base = "/web" + prefix + "/containers/" + url.PathEscape(c.ID)
 		}
 		out.Update = found[out.Service]
+		if !v.Stale && out.Service != "" {
+			out.deploying(attempt)
+		}
 		return out
 	}
 
@@ -309,6 +320,25 @@ func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow 
 		out.Lines = "/web" + path + "/logs?follow=0&tail=8&container=" + url.QueryEscape(name)
 	}
 	return out
+}
+
+// deploying marks the container of a service that rec, a request that has not
+// ended, still changes: the one of its present step, and every one that is yet to
+// get its new version.
+func (row *serviceRow) deploying(rec *hostdeploy.Record) {
+	if rec == nil || !rec.Unresolved() {
+		return
+	}
+	if tag := imageTag(deploys.ImagesOf(rec)[row.Service].Ref); tag != row.Version {
+		row.To = tag
+	}
+	steps := courseOf(rec).Steps
+	if now := steps[len(steps)-1]; now.Of == row.Service && now.Kind != "sent" {
+		row.Doing = now.Words
+		if row.Mark = levelRunning; now.State != "running" {
+			row.Mark = levelUnknown
+		}
+	}
 }
 
 // rowWords is what a container does that does not simply run, in a few words,

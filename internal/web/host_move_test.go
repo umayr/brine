@@ -59,8 +59,8 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if got, err := r.handler.Deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
-	// The history still lists what went to the old host, so it names none.
-	if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, ">Versions and requests</h3>") {
+	// The history still lists what went to the old host, which holds up nothing.
+	if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, `data-host-record="`+unresolved.RequestID) || !strings.Contains(body, "stays unknown") || strings.Contains(body, stillBlocked) || strings.Contains(body, "data-blocks") {
 		t.Fatalf("history: %s", body)
 	}
 	if content, err := r.store.ReadPkl("web"); err != nil || content == "" {

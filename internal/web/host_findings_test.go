@@ -81,7 +81,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 		{Grant: &agentapi.SecretGrant{Name: "db-password", Mode: 0o400}, Status: "missing"},
 	}}
 	body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
-	if !strings.Contains(body, "Reason reported: secret_file_unavailable. Secret files the host cannot use: api-token (owner_mismatch), db-password (missing)") ||
+	if !strings.Contains(body, "Secret files the host cannot use: api-token (owner_mismatch), db-password (missing)") || !strings.Contains(body, ">secret_file_unavailable<") ||
 		!strings.Contains(body, "a provider binding or a typed value, or fix each file named on the host as its status says") {
 		t.Fatalf("refusal: %s", body)
 	}
@@ -102,7 +102,7 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 		refusal *agentapi.Refusal
 		want    []string
 	}{
-		{&agentapi.Refusal{Reason: "secret_file_external"}, []string{"not written by Dill", "Move or delete that file on the host, then plan again", "Reason reported: secret_file_external"}},
+		{&agentapi.Refusal{Reason: "secret_file_external"}, []string{"not written by Dill", "Move or delete that file on the host, then plan again", ">secret_file_external<"}},
 	} {
 		r.host.Refusal = tc.refusal
 		body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()

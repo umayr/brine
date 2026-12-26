@@ -62,9 +62,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
 		add(stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "could not be asked", Why: "It cannot deploy now or could not be asked, so only Plan is shown."})
 	}
-	// A note of an unresolved request is what the last attempt's alert says.
+	// A note of an unresolved request is what its own line says.
 	switch {
-	case d.HostPending && (d.LastAttempt == nil || !d.LastAttempt.record.Unresolved()):
+	case d.HostPending && (d.LastAttempt == nil || !d.LastAttempt.Unresolved()):
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome not known", Why: d.HostNote, Links: history})
 	case d.HostNote != "" && !d.HostPending:
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy records not readable", Why: d.HostNote})
@@ -72,31 +72,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	if a := h.moves.moveAlert(stack); a != nil {
 		add(*a)
 	}
-	// failed is a deploy that did not end well: that the source is not deployed
-	// follows from it.
-	failed := false
-	if a := d.LastAttempt; a != nil {
-		r := a.record
-		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.Deploys.PendingAfter() {
-			add(stackAlert{Level: levelRunning, Text: capitalize(actionWord(a.Action)) + " running", At: a.started, Links: []alertAction{{Label: "Watch", Href: history[0].Href}}})
-		} else {
-			failed = hostdeploy.IsDeploy(r.ActionName())
-			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.Deploys.PendingAfter())
-			alert := stackAlert{Level: levelWrong, Text: outcomeWords(r), Why: item.Reason, At: a.started,
-				Links: append([]alertAction{{Label: "Logs", Href: page + "?tab=logs", Aria: "Logs of " + stack.Name}}, history...)}
-			if r.Unresolved() || a.Tone == attentionUnknown {
-				alert.Level = levelUnknown
-			}
-			if r.Unresolved() {
-				// It blocks the next deploy, and History is where it is settled.
-				alert.Why, alert.Links = strings.TrimSpace("The request to "+d.HostName+" has no final answer. "+alert.Why), history
-			}
-			if failed && d.Undeployed {
-				alert.Why = strings.TrimSpace(alert.Why + " The saved source is not deployed.")
-			}
-			add(alert)
-		}
-	}
+	// failed is a deploy that did not end well, which its own line says
+	// (ui/host-record): that the source is not deployed follows from it.
+	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.atWork(d.LastAttempt)
 	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
 	if held != nil {
 		const until = " Nothing deploys it on its own until a person has applied its plan and that succeeded: "
@@ -134,7 +112,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		// A pass that sent a deploy has that deploy's alert.
-		if !(failed && s.Commit != "" && !s.At.Before(d.LastAttempt.started)) {
+		if !(failed && s.Commit != "" && !s.At.Before(d.LastAttempt.Sent())) {
 			level := map[string]string{"failed": levelWrong, "unknown": levelUnknown}[s.State]
 			add(stackAlert{Level: level, Text: "Auto-deploy " + s.State, Why: s.Reason, At: s.At, Links: []alertAction{{Label: "Git", Href: page + "?tab=compose"}}})
 		}
@@ -143,6 +121,25 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		return cmp.Compare(levelRank[a.Level], levelRank[b.Level])
 	})
 	return out
+}
+
+// atWork is whether a request that was sent is still taken to be at work.
+func (h *stackPages) atWork(rec *hostdeploy.Record) bool {
+	return !rec.Fenced && (rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning) && time.Since(rec.Sent()) <= h.Deploys.PendingAfter()
+}
+
+// attemptNews is the last attempt for the head's mark. The page draws its line
+// from the record itself.
+func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
+	switch {
+	case rec == nil:
+		return nil
+	case h.atWork(rec):
+		return []stackAlert{{Level: levelRunning, Text: capitalize(actionWord(recordAction(rec))) + " running"}}
+	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:
+		return []stackAlert{{Level: levelUnknown, Text: outcomeWords(rec)}}
+	}
+	return []stackAlert{{Level: levelWrong, Text: outcomeWords(rec)}}
 }
 
 // actionWord is a recorded action in plain words.
@@ -173,7 +170,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 		d.Undeployed = h.Deploys.Undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
-	return append(h.pageNews(d, stack), h.driftNews(r, stack)...)
+	return slices.Concat(h.pageNews(d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
 }
 
 // driftNews is that the last check found the stack changed outside Brine, for
@@ -186,7 +183,7 @@ func (h *stackPages) driftNews(r *http.Request, stack *store.Stack) []stackAlert
 }
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
-func (h *stackPages) stackAttempt(stack *store.Stack) *lastAttempt {
+func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
 	host, hosted := h.Deploys.Host(stack)
 	if !hosted {
 		return nil
@@ -234,6 +231,10 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
 		d.LastAttempt = h.stackAttempt(stack)
+		if d.LastAttempt != nil {
+			d.Deploy = h.deploys.oneRecord(r, d.LastAttempt, nil)
+			d.Deploy.Ask, d.Deploy.ReadOutput = d.LastAttempt.Unresolved(), d.Deploy.Course.Wrote
+		}
 		d.LastDeploy = row.Deployed
 		d.Undeployed, d.NotDeployed = row.Undeployed, row.NotDeployed
 		if d.NotDeployed && d.HostCanUpdate {
@@ -248,7 +249,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
 		d.HostNoUpdate, d.HostActionsUnknown = "", false
 	}
 	d.News = h.pageNews(d, stack)
-	d.Overview.head(append(slices.Clone(d.News), h.driftNews(r, stack)...))
+	d.Overview.head(slices.Concat(d.News, h.attemptNews(d.LastAttempt), h.driftNews(r, stack)))
 	d.DefaultTab = "Overview"
 	// A stack with nothing deployed has nothing to overview: it opens where its
 	// source is read before the first Plan, unless something is to be done first.

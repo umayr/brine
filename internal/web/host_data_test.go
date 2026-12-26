@@ -363,7 +363,7 @@ func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"}, Verb: "save", State: "unknown"}}
 	out := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}}).Body.String()
 	history := r.historyPage()
-	for _, want := range []string{"web stays stopped", "The command is no longer running"} {
+	for _, want := range []string{"web stays stopped", "Confirm that the command is no longer running"} {
 		if !strings.Contains(history, want) {
 			t.Fatalf("history lacks %q: %s\n%s", want, history, out)
 		}
@@ -380,7 +380,7 @@ func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
 	history := r.historyPage()
-	for _, want := range []string{"The restore of web may still be writing", "The command is no longer running"} {
+	for _, want := range []string{"The restore of web may still be writing", "Confirm that the command is no longer running"} {
 		if !strings.Contains(history, want) {
 			t.Fatalf("history lacks %q: %s", want, history)
 		}
@@ -401,7 +401,7 @@ func TestSkipKeepsTheAcceptedData(t *testing.T) {
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.plan(restorePlan()))}, "confirm": {"web"}})
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "db", Action: "save"}}
 	out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}})
-	if !strings.Contains(out, `data-accept="web" data-skip="" data-skip-toggle="db"`) {
+	if !strings.Contains(out, `&#34;accept&#34;:&#34;web&#34;`) || !strings.Contains(out, `&#34;skip&#34;:&#34;&#34;`) || !strings.Contains(out, `data-snapshot-skip="db"`) {
 		t.Fatalf("review: %s", out)
 	}
 }

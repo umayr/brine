@@ -1,0 +1,179 @@
+package web
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// What a plan would change, and what a request that was sent was to change, as
+// ui/plan-diff shows it.
+
+type hostField struct {
+	Name, Before, After string
+	Redacted            bool
+	// IDs are the image IDs behind Before and After, where those name images.
+	IDs []string
+}
+
+type hostChange struct {
+	Verb, Kind, Name, Service string
+	External                  bool
+	// Detail is why a teardown keeps a volume or a network.
+	Detail string
+	Fields []hostField
+	// Container is the container as it is now, which only a recover's plan has.
+	Container *hostContainer
+}
+
+// hostContainer tells containers of one service apart. Image is empty and
+// Created zero when the engine did not say.
+type hostContainer struct {
+	Image, ID string
+	Created   time.Time
+}
+
+// hostCommands are the commands of one job or snapshot block that differ from
+// what the host last deployed or ran.
+type hostCommands struct {
+	Title string
+	Items []*agentapi.PlannedCommand
+}
+
+// commandsOf groups a plan's commands by whose they are.
+func commandsOf(plan *agentapi.DeployPlan) []hostCommands {
+	var out []hostCommands
+	for _, c := range plan.GetCommands().GetItems() {
+		title := "job " + c.GetJob()
+		if c.GetJob() == "" {
+			title = "snapshot of service " + c.GetService()
+		}
+		i := slices.IndexFunc(out, func(g hostCommands) bool { return g.Title == title })
+		if i < 0 {
+			i, out = len(out), append(out, hostCommands{Title: title})
+		}
+		out[i].Items = append(out[i].Items, c)
+	}
+	return out
+}
+
+type hostHook struct {
+	Phase, Job string
+	Manual     bool
+}
+
+// First is whether the job runs before the containers change.
+func (h hostHook) First() bool { return strings.HasPrefix(h.Phase, "before") }
+
+type planDiff struct {
+	// ID starts the IDs of its parts.
+	ID      string
+	Changes []hostChange
+	// Kept are resources the host leaves in place on purpose: those it plans
+	// as keep, and the networks of a down.
+	Kept   []hostChange
+	Action hostdeploy.Action
+	// Commands are of jobs and snapshot blocks.
+	Commands        []hostCommands
+	CommandsLeftOut uint32
+	Hooks           []hostHook
+	// Quiet counts what stays as it is.
+	Quiet int
+}
+
+// planDiff is what plan, the plan of rec, changes. An image is named by its tag
+// and version, as records tell them; without records it is its ID.
+func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan, records []*hostdeploy.Record) *planDiff {
+	d := &planDiff{ID: "plan-" + rec.RequestID, Action: rec.ActionName(), Commands: commandsOf(plan), CommandsLeftOut: plan.GetCommands().GetLeftOut()}
+	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
+	// refOf is what the service's image with this ID was deployed as.
+	refOf := func(service, id string) string {
+		short := hostdeploy.ShortImageID(id)
+		if image := planned[service]; short != "" && image.ID == short && !deploys.BareImage(image.Ref) {
+			return image.Ref
+		}
+		return refs[[2]string{service, short}]
+	}
+	for _, c := range plan.GetChanges() {
+		if c.GetVerb() == "none" {
+			d.Quiet++
+			continue
+		}
+		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
+		for _, f := range c.GetFields() {
+			field := hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()}
+			if f.GetName() == "image_id" || f.GetName() == "image" {
+				field.nameImages(rec, func(id string) string { return refOf(ch.Service, id) })
+			}
+			ch.Fields = append(ch.Fields, field)
+		}
+		ch.oneImage()
+		if info := c.GetContainer(); info != nil {
+			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
+			if ref := refOf(ch.Service, info.GetImage()); deploys.BareImage(info.GetImage()) && ref != "" {
+				ch.Container.Image = ref
+			}
+			if info.GetCreated() != nil {
+				ch.Container.Created = info.GetCreated().AsTime()
+			}
+		}
+		// keep is retained on purpose. A recover's kept containers are its choice,
+		// and are listed with the rest.
+		if ch.Verb == "keep" && rec.Recover() == "" {
+			d.Kept = append(d.Kept, ch)
+		} else {
+			d.Changes = append(d.Changes, ch)
+		}
+	}
+	for _, hk := range plan.GetHooks() {
+		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
+	}
+	return d
+}
+
+// nameImages puts the tag and version of each image in place of its ID, which
+// IDs keeps. Two images of one name are told apart by the start of their ID.
+func (f *hostField) nameImages(rec *hostdeploy.Record, refOf func(id string) string) {
+	name := func(value string) string {
+		short := hostdeploy.ShortImageID(value)
+		if !deploys.BareImage(value) && f.Name == "image" {
+			return value
+		}
+		ref, version := shortDigestRef(refOf(value)), rec.Versions[short]
+		if strings.HasSuffix(ref, ":"+version) {
+			version = ""
+		}
+		return cmp.Or(strings.Trim(ref+" · "+version, " ·"), short)
+	}
+	before, after := name(f.Before), name(f.After)
+	for _, side := range []struct {
+		shown *string
+		name  string
+	}{{&f.Before, before}, {&f.After, after}} {
+		id := *side.shown
+		if side.name == "" || side.name == id {
+			continue
+		}
+		f.IDs = append(f.IDs, id)
+		*side.shown = side.name
+		if before == after {
+			*side.shown += " · " + hostdeploy.ShortImageID(id)
+		}
+	}
+}
+
+// oneImage leaves out the image's ID where the image itself is told to change:
+// both have the same names.
+func (c *hostChange) oneImage() {
+	image := slices.IndexFunc(c.Fields, func(f hostField) bool { return f.Name == "image" })
+	id := slices.IndexFunc(c.Fields, func(f hostField) bool { return f.Name == "image_id" })
+	if image >= 0 && id >= 0 && len(c.Fields[id].IDs) > 0 && c.Fields[id].Before != c.Fields[id].After && c.Fields[image].Before != c.Fields[image].After {
+		c.Fields[image].IDs = c.Fields[id].IDs
+		c.Fields = slices.Delete(c.Fields, id, id+1)
+	}
+}

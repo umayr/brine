@@ -103,7 +103,7 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 		code    int
 		text    string
 	}{
-		"the agent refuses the plan":        {func(r *serviceRig) { r.deploy.Refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "stack_busy"},
+		"the agent refuses the plan":        {func(r *serviceRig) { r.deploy.Refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "Reason: stack busy. Nothing was sent."},
 		"the stack deploys to another host": {func(r *serviceRig) { _ = r.store.SetHost("app", "elsewhere") }, http.StatusConflict, textManaged},
 		"the stack deploys to this machine": {func(r *serviceRig) { _ = r.store.SetHost("app", "") }, http.StatusConflict, textManaged},
 		"the stack is not Brine's":          {func(r *serviceRig) { _ = r.store.Delete("app") }, http.StatusConflict, textManaged},

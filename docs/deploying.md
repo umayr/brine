@@ -173,21 +173,22 @@ remove one.
 
 ### When something goes wrong
 
-- **Declined** means nothing was changed, **failed** that it did not finish, and
-  **failed, partly done** that some of it was. Every page says it the same way
-  and why, as the host put it; the reason code is in the stack's History.
-- A lost page connection does not stop a request. The page reads Dill's record.
+- The stack's **Overview** has one line for its last deploy, such as **Deploy
+  failed, rolled back**, **Deploy failed, nothing changed** or **Deploy failed,
+  web crashed**. Open it for the reason, the steps, the changes and the output.
+  **What the host said** has the host's own words and codes. **History** keeps
+  the same.
+- A lost page connection does not stop a request. The line says **Connection
+  lost, checking**, then what Dill's record says.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
   started again; no other is touched. The request may keep running.
-- **Unknown** means Dill cannot tell what happened. The stack is blocked until
-  you check the host and choose **I inspected the host** (or, after a snapshot
-  command, **The command is no longer running**). The outcome stays unknown, and
-  nothing is retried.
-- A request the host has no record of can be fenced with **It never arrived**:
-  the host then refuses it for ever.
-- A request lists its steps while it runs and keeps them in **History**: what was
-  checked, pulled, saved, replaced, started, waited for and put back, and when. A
-  step whose end the host does not know says so.
+- **Outcome not known** means Dill cannot tell what happened. The stack is
+  blocked until you check the host, open the line and choose **Unblock this
+  stack**. The outcome stays unknown, and nothing is retried.
+- A request the host has no record of can be refused for ever with **Mark as not
+  received**, in the same place.
+- The steps say what was checked, pulled, saved, replaced, started, waited for
+  and put back, and when. A step whose end the host does not know says so.
 - For a job that failed, or a container that ended or never became healthy, the
   request shows why, with the exit code, and the last 20 lines (4 KB at most) it
   wrote. The host reads them before it removes the container, so they are there
@@ -535,8 +536,9 @@ saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
 
-Each finished request is one line. **Details** opens what it changed and the
-table of what the host did; kept images are counted, not listed.
+Each request is one line, which opens like the one on the Overview. Kept images
+are counted, not listed. Only those who may deploy see the changes, as they show
+values.
 
 A deploy also says who started it and what it changed against the deploy before
 it: each service's image, the Git commit or that files changed, and the names of
