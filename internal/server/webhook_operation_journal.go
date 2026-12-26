@@ -22,14 +22,14 @@ type webhookDeployJournal struct{ s *Server }
 func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record) func(*hostdeploy.Record) {
 	s := j.s
 	// Saved before the send, so that a restart finds the request's deploy.
-	if id, ok := ctx.Value(webhookRequestKey{}).(string); ok && s.webhooks != nil {
+	if id, ok := ctx.Value(webhookRequestKey{}).(string); ok && s.hooks() != nil {
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		if s.webhooks.NoteDeploy(saveCtx, id, webhooks.DeployRef{Stack: rec.Stack, ID: rec.RequestID}) != nil {
 			log.Print("webhooks: a request's deploy could not be noted; after a restart its outcome reads as unknown")
 		}
 		cancel()
 	}
-	if ctx.Value(webhookObservedOperationKey{}) != nil || s.webhooks == nil {
+	if ctx.Value(webhookObservedOperationKey{}) != nil || s.hooks() == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -83,7 +83,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 // publishWaiting tells endpoints that a plan was left waiting for a second
 // person. A plan is told of once: the event is named after it.
 func (s *Server) publishWaiting(rec *hostdeploy.Record) {
-	if s.webhooks == nil {
+	if s.hooks() == nil {
 		return
 	}
 	st, err := s.Stacks.Get(rec.Stack)

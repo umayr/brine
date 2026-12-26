@@ -44,7 +44,10 @@ type Record struct {
 type Runner struct {
 	Destination string
 	Keep        int
-	Source      Source
+	// Retain, when set, says how many to keep in place of Keep, asked at each
+	// run.
+	Retain func() int
+	Source Source
 	// Done, when set, hears how each snapshot that was tried ended.
 	Done func(Record)
 	// read says when all files of a snapshot last matched its manifest, by its
@@ -78,7 +81,11 @@ func (r *Runner) Run(ctx context.Context, trigger string) (Record, error) {
 		}
 		r.read[record.Snapshot] = time.Now() // take read it back
 		var unverified []string
-		record.Removed, unverified, err = prune(destination, r.Keep, r.read)
+		keep := r.Keep
+		if r.Retain != nil {
+			keep = r.Retain()
+		}
+		record.Removed, unverified, err = prune(destination, keep, r.read)
 		if err != nil {
 			record.Reason = err.Error()
 		} else if len(unverified) > 0 {
@@ -153,21 +160,30 @@ func due(destination string, interval time.Duration) time.Duration {
 	return min(max(0, time.Until(newest.Add(interval))), interval)
 }
 
-// Schedule runs a snapshot every interval until ctx ends, and one that failed
-// again after retryAfter.
-func (r *Runner) Schedule(ctx context.Context, interval time.Duration) {
-	wait, retry := due(r.Destination, interval), retryAfter
-	for {
+// Schedule runs snapshots until ctx ends. next says how long there is between
+// them, 0 for none, and is asked again when its channel closes. A snapshot that
+// failed is tried again after retryAfter.
+func (r *Runner) Schedule(ctx context.Context, next func() (time.Duration, <-chan struct{})) {
+	var failed time.Time // no earlier than this after a failure
+	retry := retryAfter
+	for ctx.Err() == nil {
+		interval, changed := next()
+		var timer <-chan time.Time
+		if interval > 0 {
+			timer = time.After(max(due(r.Destination, interval), min(time.Until(failed), interval)))
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-changed:
+			continue
+		case <-timer:
 		}
 		// Run logs and records its outcome.
 		if record, _ := r.Run(ctx, "schedule"); record.Result == Succeeded {
-			wait, retry = interval, retryAfter
+			failed, retry = time.Time{}, retryAfter
 		} else {
-			wait, retry = min(retry, interval), min(2*retry, interval)
+			failed, retry = time.Now().Add(min(retry, interval)), min(2*retry, interval)
 		}
 	}
 }

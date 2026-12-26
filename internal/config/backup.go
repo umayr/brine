@@ -7,18 +7,26 @@ import (
 	"time"
 )
 
-var ErrBackupSettings = errors.New("backups require authentication, an absolute private directory and --backup-keep of at least 1; --backup-interval is 0 (manual only) or at least 1m")
+var ErrBackupSettings = errors.New("backups need authentication; --backup-dir is an absolute private directory, --backup-keep at least 1 and --backup-interval 0 (manual only) or at least 1m")
+
+// BackupFolder is where snapshots go: --backup-dir, or backups in the data
+// folder.
+func (c *Config) BackupFolder() string {
+	if c.BackupDir != "" {
+		return c.BackupDir
+	}
+	return filepath.Join(c.DataDir, "backups")
+}
 
 func (c *Config) validateBackup() error {
-	if c.BackupDir == "" {
-		if c.BackupInterval != 0 || c.BackupKeep != 0 {
-			return ErrBackupSettings
-		}
-		return nil
+	keep := c.BackupKeep != 0 || c.Given["backup-keep"]
+	if c.NoAuth && (c.BackupDir != "" || keep || c.BackupInterval != 0) {
+		return ErrBackupSettings
 	}
-	dir := c.BackupDir
-	if c.NoAuth || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" || strings.ContainsAny(dir, "\x00\r\n") ||
-		c.BackupKeep < 1 || (c.BackupInterval != 0 && c.BackupInterval < time.Minute) {
+	if dir := c.BackupDir; dir != "" && (!filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" || strings.ContainsAny(dir, "\x00\r\n")) {
+		return ErrBackupSettings
+	}
+	if keep && c.BackupKeep < 1 || c.BackupInterval != 0 && c.BackupInterval < time.Minute {
 		return ErrBackupSettings
 	}
 	return nil

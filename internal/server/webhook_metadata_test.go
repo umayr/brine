@@ -133,7 +133,7 @@ func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
 	if _, e = st.Update("recover", "// next\n"); e != nil {
 		t.Fatal(e)
 	}
-	if e = journalMetadata(ctx, st, s.webhooks); e != nil {
+	if e = journalMetadata(ctx, st, s.webhooks, func() bool { return true }); e != nil {
 		t.Fatal(e)
 	}
 	if e = s.webhooks.ReconcileMetadata(ctx); e != nil {

@@ -37,6 +37,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -87,8 +88,10 @@ type Server struct {
 	moves          *moves.Service
 	destinations   *destinations.Store
 	agents         *agents.Server // what agents may do; see propose.go
+	switches       *switches.Switches
 
-	// Each of these is nil while its flag is off.
+	// Each of these is nil where Brine was started without it. Whether it is on
+	// is for switches to say: see hooks.
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	keeper            *keeper // starts and restarts apps by itself; with webhooks
@@ -129,6 +132,7 @@ func New(d Deps) (_ *Server, err error) {
 			_ = s.close()
 		}
 	}()
+	s.openSwitches()
 	s.versions = history.Open(context.Background(), cfg.DataDir, d.Stacks, d.Git)
 	if err := s.openSecretSources(); err != nil {
 		return nil, err
@@ -142,13 +146,18 @@ func New(d Deps) (_ *Server, err error) {
 	s.agents = s.openAgents()
 	s.destinations = destinations.Open(cfg.DataDir)
 	if err := s.openWebhooks(); err != nil {
-		return nil, err
+		if s.on(switches.Webhooks) {
+			return nil, err
+		}
+		log.Printf("webhooks are off, and cannot be opened: %v", err)
+		s.closeWebhooks()
 	}
 	s.openMetricsHistory()
 	s.openBackups()
 	if err := s.applySettingsFile(); err != nil {
 		return nil, err
 	}
+	s.switches.OnChange(s.switched)
 	return s, s.route()
 }
 
@@ -174,17 +183,19 @@ func (s *Server) route() error {
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
-		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: cfg.Metrics,
-		File: s.Settings, Started: startedSettings(cfg),
+		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
+		Switches: s.switches,
+		File:     s.Settings, Started: startedSettings(cfg),
 	}
 	if s.Hosts.Local != nil {
 		if abs, err := filepath.Abs(cfg.DataDir); err == nil {
 			pages.LocalData = filepath.Join(abs, "local-agent", "stacks")
 		}
 	}
-	// Paired hosts give their own permission, so this is set up without --console.
+	// Paired hosts give their own permission, so this is set up whether or not
+	// the console on this host is on.
 	if !cfg.Dev {
-		pages.Console = &web.Console{Local: cfg.Console, Secure: cfg.SecureCookies}
+		pages.Console = &web.Console{Local: true, Secure: cfg.SecureCookies}
 	}
 	if s.backup != nil {
 		pages.Backup = webBackup{s}
@@ -290,8 +301,8 @@ func (s *Server) work() {
 	}
 	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
 	s.workers.start("a move", s.moves.Run)
-	if s.backup != nil && s.Config.BackupInterval > 0 {
-		s.workers.start("a backup", func(ctx context.Context) { s.backup.Schedule(ctx, s.Config.BackupInterval) })
+	if s.backup != nil {
+		s.workers.start("a backup", func(ctx context.Context) { s.backup.Schedule(ctx, s.nextBackup) })
 	}
 	// Paired hosts are read for Attention and webhooks.
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
@@ -300,9 +311,9 @@ func (s *Server) work() {
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
 	// Scrapes never ask this machine's engine; this does, for them.
-	if s.Config.Metrics {
-		s.workers.start("the reading of containers for metrics", func(ctx context.Context) { s.web.WatchLocalContainers(ctx, hostWatchInterval) })
-	}
+	s.workers.start("the reading of containers for metrics", func(ctx context.Context) {
+		s.follow(ctx, switches.Metrics, func(ctx context.Context) { s.web.WatchLocalContainers(ctx, hostWatchInterval) })
+	})
 	s.workers.start("the writing of secret files", s.rewriteSecrets)
 	s.workers.start("Git auto-deploy", s.gitDeployer.Run)
 	s.workers.start("the fetching of repositories", func(ctx context.Context) { s.repos.Run(ctx, s.gitDeployer.Owe) })

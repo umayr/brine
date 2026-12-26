@@ -24,8 +24,8 @@ func TestMetricsHistoryFlags(t *testing.T) {
 		testutil.OK(t, flags.Parse(args))
 		return cfg
 	}
-	if dir, err := parse().MetricsHistoryFolder(); err != nil || dir != "" {
-		t.Fatalf("history is on by default: %q %v", dir, err)
+	if dir, err := parse().MetricsHistoryFolder(); err != nil || dir != data {
+		t.Fatalf("no options: %q %v", dir, err)
 	}
 	if dir, err := parse("--metrics-history-enabled").MetricsHistoryFolder(); err != nil || dir != data {
 		t.Fatalf("default folder: %q %v", dir, err)
@@ -34,8 +34,6 @@ func TestMetricsHistoryFlags(t *testing.T) {
 		t.Fatalf("named folder: %q %v", dir, err)
 	}
 	for _, args := range [][]string{
-		{"--metrics-history-dir", history},
-		{"--metrics-history-max-pages", "1024"},
 		{"--metrics-history-enabled", "--metrics-history-max-pages", "-1"},
 		{"--metrics-history-enabled", "--metrics-history-dir", "relative"},
 		{"--metrics-history-enabled", "--metrics-history-dir", filepath.Join(root, "missing")},

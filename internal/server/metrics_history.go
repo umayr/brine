@@ -10,20 +10,21 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // historyRescan is how often the recorder looks for hosts that connected or
 // went away. A revoked host's stream ends with its connection, sooner.
 const historyRescan = 15 * time.Second
 
-// openMetricsHistory opens the history, when it is on. It never keeps the server
+// openMetricsHistory opens the history, where it is on or can be switched on. It never keeps the server
 // from starting: a history that cannot be opened is shown as such on the pages, and
 // live metrics work either way.
 func (s *Server) openMetricsHistory() {
-	folder, _ := s.Config.MetricsHistoryFolder() // validated by New
-	if folder == "" {
+	if state := s.switches.State(switches.MetricsHistory); state.By != "" && !state.On {
 		return
 	}
+	folder, _ := s.Config.MetricsHistoryFolder() // validated by New
 	path := filepath.Join(folder, metricshistory.FileName)
 	store, err := metricshistory.Open(path, s.Config.MetricsHistoryMaxPages)
 	if err != nil {
@@ -43,7 +44,9 @@ func (s *Server) recordMetricsHistory() (stop func()) {
 	}
 	recorder := newWorkers()
 	recorder.start("metrics history", func(ctx context.Context) {
-		store.Run(ctx, historyDirectory{s.Hosts}, metricshistory.Interval, historyRescan)
+		s.follow(ctx, switches.MetricsHistory, func(ctx context.Context) {
+			store.Run(ctx, historyDirectory{s.Hosts}, metricshistory.Interval, historyRescan)
+		})
 	})
 	return recorder.stop
 }

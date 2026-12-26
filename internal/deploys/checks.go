@@ -70,7 +70,7 @@ func (s *Service) startChecks(path string) {
 func (s *Service) publishUpdate(ctx context.Context, st updates.Stack, kind, found string) error {
 	hooks := s.webhooks()
 	if hooks == nil {
-		return errors.New("webhooks are not open")
+		return updates.ErrNobodyToTell
 	}
 	id := webhooks.StackID(st.Name, st.Created)
 	sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + found))

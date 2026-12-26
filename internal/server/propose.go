@@ -31,7 +31,7 @@ func (s *Server) forgetStack(ctx context.Context, st *store.Stack) error {
 	if err := s.agents.Drafts.Forget(st.Name); err != nil {
 		log.Printf("stack %s was deleted, but not all of its drafts; discard them under Attention", st.Name)
 	}
-	if s.webhooks == nil {
+	if s.hooks() == nil {
 		return nil
 	}
 	return s.webhooks.DeleteStackTriggers(ctx, webhookStackID(st))

@@ -72,7 +72,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 
 // backup is the stack's backup schedule, or why a run cannot use it.
 func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigger, string) {
-	if r.s.webhooks == nil {
+	if r.s.hooks() == nil {
 		return nil, "schedules_off"
 	}
 	// The job would be refused when it is sent; the plan says so already.
@@ -305,7 +305,7 @@ func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sen
 	if r.stopped(ctx, run.Action, st, &step) {
 		return step
 	}
-	if r.s.webhooks == nil {
+	if r.s.hooks() == nil {
 		return refusedStep(step, "schedules_off")
 	}
 	t := webhooks.Trigger{ID: run.ID, Name: run.Name, StackID: m.StackID, TargetID: m.TargetID, Action: run.Action, Enabled: true, NoEndDate: true, Schedule: run.Schedule}
@@ -346,7 +346,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		}
 		return step
 	}
-	if r.s.webhooks == nil {
+	if r.s.hooks() == nil {
 		return step
 	}
 	q, err := r.s.webhooks.Request(ctx, step.RequestID)
@@ -356,11 +356,11 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 	return requestStep(step, q)
 }
 
-func (r runSteps) CanSchedule() bool { return r.s.webhooks != nil }
+func (r runSteps) CanSchedule() bool { return r.s.hooks() != nil }
 
 // Missed publishes what a missed schedule of each stack would.
 func (r runSteps) Missed(ctx context.Context, run runs.Run, reason string) {
-	if r.s.webhooks == nil {
+	if r.s.hooks() == nil {
 		return
 	}
 	for _, m := range run.Stacks {

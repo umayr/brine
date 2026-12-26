@@ -1,0 +1,249 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/switches"
+	"github.com/umayr/brine/internal/testutil"
+)
+
+// withSwitches is a server started with no option that sets a switch, and its
+// password's owner signed in.
+func withSwitches(t *testing.T, change func(*config.Config)) *classFixture {
+	t.Helper()
+	cfg := config.Default()
+	cfg.DataDir, cfg.Given = filepath.Join(t.TempDir(), "data"), map[string]bool{}
+	testutil.OK(t, os.Mkdir(cfg.DataDir, 0o700))
+	if change != nil {
+		change(cfg)
+	}
+	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, cfg.DataDir)
+	testutil.OK(t, err)
+	testutil.OK(t, authn.EnablePeople(cfg.DataDir))
+	f := &classFixture{authn: authn, password: creds.Password, ownerToken: creds.APIToken}
+	f.s = newServer(t, Deps{Config: cfg, Auth: authn})
+	f.owner = f.signIn(t, creds.User, creds.Password)
+	return f
+}
+
+// turn sends a switch's form as who.
+func (f *classFixture) turn(who principal, name switches.Name, form url.Values, csrf bool) *httptest.ResponseRecorder {
+	r := fixtureRequest(http.MethodPost, "/settings/switches/"+string(name), form.Encode())
+	if who.cookie != nil {
+		r.AddCookie(who.cookie)
+	}
+	if csrf {
+		r.Header.Set("X-CSRF-Token", who.csrf)
+	}
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	return w
+}
+
+func (f *classFixture) page(path string) *httptest.ResponseRecorder {
+	r := fixtureRequest(http.MethodGet, path, "")
+	r.AddCookie(f.owner.cookie)
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	return w
+}
+
+func (f *classFixture) on(t *testing.T, want map[switches.Name]bool) {
+	t.Helper()
+	for name, on := range want {
+		if f.s.switches.On(name) != on {
+			t.Errorf("%s: on %v, want %v", name, !on, on)
+		}
+	}
+}
+
+var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false}
+
+func TestFeaturesAreThereFromTheStart(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	f.on(t, fromTheStart)
+	if f.s.webhooks == nil || f.s.history == nil || f.s.backup == nil || f.s.backup.Destination != filepath.Join(f.s.Config.DataDir, "backups") {
+		t.Fatal("a feature was not opened")
+	}
+	if record, err := f.s.backup.Run(context.Background(), "manual"); err != nil || record.Result != "succeeded" {
+		t.Fatal("no snapshot in the data folder:", record.Reason, err)
+	}
+	if info, err := os.Stat(f.s.backup.Destination); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatal(info, err)
+	}
+	if page := f.page("/settings/backup").Body.String(); !strings.Contains(page, "same disk") {
+		t.Error("the page does not say where the backups are")
+	}
+}
+
+func TestOnlyAnOwnerWithACSRFTokenSwitches(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	denied := map[string]struct {
+		who  principal
+		csrf bool
+	}{
+		"signed out":    {principal{}, false},
+		"no CSRF token": {f.owner, false},
+		"a deployer":    {f.session(t, "sso:deployer", auth.RoleDeployer), true},
+		"a viewer":      {f.session(t, "sso:viewer", auth.RoleViewer), true},
+	}
+	for who, as := range denied {
+		for name, on := range fromTheStart {
+			form := url.Values{"password": {f.password}}
+			if !on {
+				form.Set("on", "on")
+			}
+			if w := f.turn(as.who, name, form, as.csrf); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized && w.Code != http.StatusFound {
+				t.Errorf("%s switched %s: %d", who, name, w.Code)
+			}
+		}
+	}
+	r := fixtureRequest(http.MethodPost, "/settings/switches/console", "on=on")
+	r.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Error("an API token switched:", w.Code)
+	}
+	f.on(t, fromTheStart)
+}
+
+func TestWhatWeakensProtectionAsksForThePassword(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	for name, form := range map[switches.Name]url.Values{
+		switches.Console:  {"on": {"on"}},
+		switches.Metrics:  {"on": {"on"}},
+		switches.Webhooks: {},
+		switches.Backup:   {},
+	} {
+		for _, password := range []string{"", "not the password"} {
+			form.Set("password", password)
+			if w := f.turn(f.owner, name, form, true); w.Code < 400 {
+				t.Errorf("%s without the password: %d", name, w.Code)
+			}
+		}
+	}
+	if w := f.turn(f.owner, switches.Backup, url.Values{"on": {"on"}, "keep": {"2"}}, true); w.Code < 400 {
+		t.Error("fewer snapshots without the password:", w.Code)
+	}
+	f.on(t, fromTheStart)
+	// What does not weaken it asks for nothing.
+	if w := f.turn(f.owner, switches.Backup, url.Values{"on": {"on"}, "keep": {"20"}, "every": {"3600"}}, true); w.Code != http.StatusSeeOther {
+		t.Error("more often and more kept:", w.Code, w.Body)
+	}
+	if w := f.turn(f.owner, switches.MetricsHistory, url.Values{}, true); w.Code != http.StatusSeeOther {
+		t.Error("history off:", w.Code)
+	}
+}
+
+func TestSwitchingTakesEffectAtOnceAndStays(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	hook := "/hooks/trg_" + strings.Repeat("a", 32)
+	ingress := func() int {
+		w := httptest.NewRecorder()
+		f.s.router.ServeHTTP(w, fixtureRequest(http.MethodPost, hook, `{}`))
+		return w.Code
+	}
+	metrics := func() int {
+		r := fixtureRequest(http.MethodGet, "/metrics", "")
+		r.AddCookie(f.owner.cookie)
+		w := httptest.NewRecorder()
+		f.s.router.ServeHTTP(w, r)
+		return w.Code
+	}
+	on := url.Values{"on": {"on"}, "password": {f.password}}
+	off := url.Values{"password": {f.password}}
+	with := ingress()
+	if metrics() != http.StatusNotFound {
+		t.Error("/metrics is served from the start")
+	}
+	for name, form := range map[switches.Name]url.Values{switches.Webhooks: off, switches.Backup: off, switches.Metrics: on, switches.Console: on} {
+		if w := f.turn(f.owner, name, form, true); w.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	// As without the option: the ordinary sign-in refuses it.
+	if without := ingress(); without == with || without != http.StatusUnauthorized {
+		t.Errorf("an incoming webhook while off: %d, and %d while on", without, with)
+	}
+	if metrics() != http.StatusOK {
+		t.Error("/metrics is not served once on")
+	}
+	r := fixtureRequest(http.MethodGet, "/api/backup", "")
+	r.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Error("backups answer while off:", w.Code)
+	}
+	for path, part := range map[string]string{"/settings/alerts": `href="/settings/webhooks"`, "/settings/reliability": `href="/settings/webhooks"`,
+		"/settings/webhooks?saved=webhooks": "Saved."} {
+		if page := f.page(path); !strings.Contains(page.Body.String(), part) {
+			t.Errorf("%s lacks %s: %d", path, part, page.Code)
+		}
+	}
+	f.s.audit.Flush()
+	if log := auditFile(t, f.s); !strings.Contains(log, "settings.switch") || !strings.Contains(log, "console") {
+		t.Error("no switch in the audit log:", log)
+	}
+
+	export := f.page("/settings/export").Body.String()
+	for _, part := range []string{"webhooks = false", "metrics = true", "console = true", "enabled = false"} {
+		if !strings.Contains(export, part) {
+			t.Errorf("the export lacks %q:\n%s", part, export)
+		}
+	}
+
+	f.s = remake(t, f.s, func(*Deps) {})
+	f.on(t, map[switches.Name]bool{switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: false, switches.Metrics: true, switches.Console: true})
+}
+
+func TestWhatAnOptionSetsCannotBeSwitched(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, func(cfg *config.Config) {
+		cfg.Given = map[string]bool{"webhooks-enabled": true, "metrics": true}
+		cfg.Metrics = true
+	})
+	f.on(t, map[switches.Name]bool{switches.Webhooks: false, switches.Metrics: true})
+	if f.s.webhooks != nil {
+		t.Error("--webhooks-enabled=false opened the webhooks")
+	}
+	for name, form := range map[switches.Name]url.Values{switches.Webhooks: {"on": {"on"}}, switches.Metrics: {}} {
+		form.Set("password", f.password)
+		if w := f.turn(f.owner, name, form, true); w.Code != http.StatusConflict {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	if page := f.page("/settings/general").Body.String(); !strings.Contains(page, "Set by option") {
+		t.Error("the page does not say the option set it")
+	}
+}
+
+func TestUnreadableSwitchesAreSaid(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	testutil.OK(t, os.WriteFile(filepath.Join(f.s.Config.DataDir, switches.File), []byte("{"), 0o600))
+	f.s = remake(t, f.s, func(*Deps) {})
+	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true})
+	for _, path := range []string{"/settings/general", "/settings/webhooks", "/settings/backup"} {
+		if page := f.page(path).Body.String(); !strings.Contains(page, "Saved switches not readable") {
+			t.Error(path, "does not say so")
+		}
+	}
+	if page := f.page("/attention").Body.String(); !strings.Contains(page, "switches.json") {
+		t.Error("Attention does not say so")
+	}
+}
