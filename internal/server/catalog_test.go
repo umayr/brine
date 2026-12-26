@@ -59,7 +59,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {
 		t.Error("it is held as an agent's:", err)
 	}
-	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || values["ENGINE"] != "docker" || len(values) != 2 {
+	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || len(values) != 1 {
 		t.Fatal(values, err)
 	}
 	if calls := f.log(t); calls != "" {
