@@ -31,59 +31,58 @@ func madeAgain(t *testing.T, host string) *rig {
 // names exactly those, and never where they cannot be read.
 func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 	t.Parallel()
-	calls := map[string]func(*rig, context.Context) error{
-		"restore": func(r *rig, ctx context.Context) error {
-			_, err := r.Restore(ctx, "web", "api: k", "web", "snap-before", "web", true, false)
+	ctx := context.Background()
+	calls := map[string]func(*rig, ...string) error{
+		"restore": func(r *rig, v ...string) error {
+			_, err := r.Restore(ctx, "web", "api: k", "web", "snap-before", "web", true, false, v...)
 			return err
 		},
-		"accept": func(r *rig, ctx context.Context) error {
-			_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, false)
+		"accept": func(r *rig, v ...string) error {
+			_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, false, v...)
 			return err
 		},
-		"start fresh": func(r *rig, ctx context.Context) error {
-			_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, true)
+		"start fresh": func(r *rig, v ...string) error {
+			_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, true, v...)
 			return err
 		},
-		"up": func(r *rig, ctx context.Context) error {
-			_, err := r.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
+		"up": func(r *rig, v ...string) error {
+			_, err := r.Up(ctx, "web", "api: k", false, false, v...)
 			return err
 		},
-		"rollback": func(r *rig, ctx context.Context) error {
-			_, err := r.Up(ctx, "web", "api: k", true, false)
+		"rollback": func(r *rig, v ...string) error {
+			_, err := r.Up(ctx, "web", "api: k", true, false, v...)
 			return err
 		},
-		"job": func(r *rig, ctx context.Context) error {
-			_, err := r.Job(ctx, "web", "api: k", "migrate", false)
+		"job": func(r *rig, v ...string) error {
+			_, err := r.Job(ctx, "web", "api: k", "migrate", false, v...)
 			return err
 		},
-		"update": func(r *rig, ctx context.Context) error {
-			review, err := r.UpdatePull(ctx, "web", "api: k", nil, false, false)
+		"update": func(r *rig, v ...string) error {
+			review, err := r.UpdatePull(ctx, "web", "api: k", nil, false, false, v...)
 			if err != nil {
 				return err
 			}
-			_, err = r.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID)
+			_, err = r.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID, v...)
 			return err
 		},
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
 			r := madeAgain(t, "h1")
-			ctx := context.Background()
-			naming := func(v ...string) context.Context { return hostdeploy.WithTakeOverVolumes(ctx, v) }
-			for why, c := range map[string]context.Context{
-				"unnamed": ctx, "empty": naming(), "one of two": naming("web_data"),
-				"another": naming("web_data", "other"), "one more": naming("web_data", "web_logs", "other"),
+			for why, named := range map[string][]string{
+				"unnamed": nil, "empty": {}, "one of two": {"web_data"},
+				"another": {"web_data", "other"}, "one more": {"web_data", "web_logs", "other"},
 			} {
-				if err := call(r, c); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+				if err := call(r, named...); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
 					t.Fatalf("%s: %v (applies %d)", why, err, r.host.Applies)
 				}
 			}
 			r.host.VolumesErr = errors.New("unreadable")
-			if err := call(r, naming("web_data", "web_logs")); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+			if err := call(r, "web_data", "web_logs"); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
 				t.Fatalf("unreadable: %v", err)
 			}
 			r.host.VolumesErr = nil
-			if err := call(r, naming("web_logs", "web_data")); err != nil || r.host.Applies != 1 {
+			if err := call(r, "web_logs", "web_data"); err != nil || r.host.Applies != 1 {
 				t.Fatalf("named: %v (applies %d)", err, r.host.Applies)
 			}
 		})
@@ -95,13 +94,13 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 func TestUpdateApplyRechecksTheNamedVolumes(t *testing.T) {
 	t.Parallel()
 	r := madeAgain(t, "h1")
-	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data", "web_logs"})
-	review, err := r.UpdatePull(ctx, "web", "api: k", nil, false, false)
+	ctx, named := context.Background(), []string{"web_data", "web_logs"}
+	review, err := r.UpdatePull(ctx, "web", "api: k", nil, false, false, named...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.host.Volumes = append(r.host.Volumes, &agentapi.Volume{Name: "web_new", Stack: "web"})
-	if _, err := r.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+	if _, err := r.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID, named...); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }
@@ -111,8 +110,7 @@ func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
 	t.Parallel()
 	r := madeAgain(t, "h1")
 	r.host.Volumes, r.host.DataUnknown = nil, nil
-	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data"})
-	_, err := r.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
+	_, err := r.Up(context.Background(), "web", "api: k", false, false, "web_data")
 	if !errors.Is(err, hostdeploy.ErrNoTakeOver) && !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
@@ -125,23 +123,23 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 	for target, host := range map[string]string{"paired": "h1", "local": ""} {
 		t.Run(target, func(t *testing.T) {
 			r := madeAgain(t, host)
-			accept := func(ctx context.Context, mayBeWriting bool) error {
-				_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", mayBeWriting, false)
+			ctx := context.Background()
+			accept := func(mayBeWriting bool, takeOver ...string) error {
+				_, err := r.Accept(ctx, "web", "api: k", []string{"web"}, "web", mayBeWriting, false, takeOver...)
 				return err
 			}
-			ctx := context.Background()
 			// Only the host names the restore, so nothing says its command ended.
-			if err := accept(ctx, false); !errors.Is(err, ErrMayBeWriting) {
+			if err := accept(false); !errors.Is(err, ErrMayBeWriting) {
 				t.Fatalf("may be writing: %v", err)
 			}
 			var takeOver *hostdeploy.TakeOverError
-			if err := accept(ctx, true); !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data,web_logs" {
+			if err := accept(true); !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data,web_logs" {
 				t.Fatalf("unnamed: %v", err)
 			}
 			if r.host.Applies != 0 {
 				t.Fatalf("applies %d", r.host.Applies)
 			}
-			if err := accept(hostdeploy.WithTakeOverVolumes(ctx, takeOver.Volumes), true); err != nil || r.host.Applies != 1 {
+			if err := accept(true, takeOver.Volumes...); err != nil || r.host.Applies != 1 {
 				t.Fatalf("named: %v (applies %d)", err, r.host.Applies)
 			}
 		})

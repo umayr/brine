@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -22,8 +25,8 @@ func TestUpdateIsTwoSteps(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), Deploys: fake, DeployTimeout: time.Second})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), Deploys: host.service, DeployTimeout: time.Second})}
 	call := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
@@ -38,20 +41,23 @@ func TestUpdateIsTwoSteps(t *testing.T) {
 		}
 	}
 	// Credentials without a browser session are refused before anything is pulled.
-	if w := call(h.updatePull, `{"credentials":[{"registry":"r.example.com","username":"u","password":"synthetic-token"}]}`); w.Code != 403 || strings.Contains(w.Body.String(), "synthetic-token") || len(fake.calls) != 0 {
-		t.Fatalf("credentials: %d %s %v", w.Code, w.Body.String(), fake.calls)
+	if w := call(h.updatePull, `{"credentials":[{"registry":"r.example.com","username":"u","password":"synthetic-token"}]}`); w.Code != 403 || strings.Contains(w.Body.String(), "synthetic-token") || len(host.PlanReqs) != 0 {
+		t.Fatalf("credentials: %d %s plans=%d", w.Code, w.Body.String(), len(host.PlanReqs))
 	}
-	if w := call(h.updatePull, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"request_id":"abc"`) {
+	w := call(h.updatePull, "")
+	var pulled HostUpdate
+	if err := json.Unmarshal(w.Body.Bytes(), &pulled); err != nil || w.Code != 200 || pulled.RequestID == "" || len(host.calls) != 0 {
 		t.Fatalf("pull: %d %s", w.Code, w.Body.String())
 	}
-	if w := call(h.updateApply, `{"request":"abc"}`); w.Code != 200 || !strings.Contains(w.Body.String(), "update complete") {
+	if w := call(h.updateApply, `{"request":"`+pulled.RequestID+`"}`); w.Code != 200 || !strings.Contains(w.Body.String(), "update complete") {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
-	if strings.Join(fake.calls, " ") != "update/pull:demo:0 update:demo:abc" {
-		t.Fatalf("calls: %v", fake.calls)
+	if strings.Join(host.calls, " ") != "up:demo" {
+		t.Fatalf("calls: %v", host.calls)
 	}
-	fake.run = HostRun{Refused: "pull_failed: nginx:1"}
-	if w := call(h.updatePull, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "nginx:1") {
+	host.RunsTwoImages(hosttest.Unchanged())
+	host.PullLines = func(string) ([]string, error) { return nil, errors.New("synthetic") }
+	if w := call(h.updatePull, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "web:1") {
 		t.Fatalf("failed pull: %d %s", w.Code, w.Body.String())
 	}
 }

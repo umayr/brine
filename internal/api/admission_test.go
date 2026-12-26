@@ -19,8 +19,8 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success"}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: host.service})}
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -40,8 +40,8 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("cancelled request still waits behind stack lock")
 	}
-	if len(fake.calls) != 0 || w.Code != http.StatusRequestTimeout {
-		t.Fatalf("calls=%v status=%d", fake.calls, w.Code)
+	if len(host.PlanReqs) != 0 || w.Code != http.StatusRequestTimeout {
+		t.Fatalf("plans=%d status=%d", len(host.PlanReqs), w.Code)
 	}
 	if w.Header().Get("Content-Type") != "application/json" {
 		t.Fatal("API admission error is not JSON")

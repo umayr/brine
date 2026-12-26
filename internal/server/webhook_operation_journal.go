@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -71,7 +72,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 		// triggered operation.
 		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		kind, outcome, effects, reason := hostOutcome(hostdeploy.AutomateResult{Record: final})
+		kind, outcome, effects, reason := deploys.OperationOutcome(hostdeploy.AutomateResult{Record: final})
 		op.Report(eventVersion(final), eventSnapshots(final))
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
 			log.Print("Operation journal could not record the outcome of a deploy; inspect the stack's History before retrying")

@@ -43,7 +43,6 @@ var evaluators = map[string]string{
 	"deploys.Service.automate":             refused + ": a trigger, a schedule, a token, one container's button, and what Brine starts by itself; a recover takes nothing of the source",
 	"deploys.Service.unattended":           refused,
 	"deploys.Service.Backup":               refused,
-	"server.hostStacks.Plan":               refused,
 	"server.webhookDispatcher.executeHost": refused,
 	"deploys.Service.GoBack":               refused,
 	"deploys.Service.Restore":              refused,
