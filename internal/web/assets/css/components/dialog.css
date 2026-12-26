@@ -2,13 +2,14 @@
 .ui-dialog {
   --dlg-gutter: var(--dialog-gutter); --dlg-width: var(--dialog-width); --dlg-pad: var(--dialog-padding);
   --dlg-bg: var(--surface-panel); --dlg-line: var(--line-default); --dlg-radius: var(--radius-dialog);
-  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: var(--dlg-gutter);
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0;
+  padding: max(var(--dlg-gutter), env(safe-area-inset-top)) max(var(--dlg-gutter), env(safe-area-inset-right)) max(var(--dlg-gutter), env(safe-area-inset-bottom)) max(var(--dlg-gutter), env(safe-area-inset-left));
   background: transparent; border: none; color: var(--text-default); z-index: var(--z-dialog);
 }
 .ui-dialog[open] { display: grid; place-items: center; }
 .ui-dialog::backdrop { background: var(--surface-scrim); }
 .ui-dialog-panel {
-  position: relative; z-index: 1; width: min(100%, var(--dlg-width)); max-height: calc(100dvh - var(--dlg-gutter) * 2); overflow: auto; padding: var(--dlg-pad);
+  position: relative; z-index: 1; width: min(100%, var(--dlg-width)); max-height: calc(100dvh - max(var(--dlg-gutter), env(safe-area-inset-top)) - max(var(--dlg-gutter), env(safe-area-inset-bottom))); overflow: auto; padding: var(--dlg-pad);
   border: var(--border-width) solid var(--dlg-line); border-radius: var(--dlg-radius); background: var(--dlg-bg); box-shadow: var(--shadow-dialog);
 }
 .ui-console-panel { --dlg-width: 60rem; }
