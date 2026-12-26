@@ -23,9 +23,8 @@ func whole(t testing.TB, d Deps) Deps {
 	// The default data folder is the home folder's, which every test would share.
 	if d.Config == nil {
 		d.Config = config.Default()
-		d.Config.DataDir = ""
 	}
-	if !filepath.IsAbs(d.Config.DataDir) {
+	if !filepath.IsAbs(d.Config.DataDir) || d.Config.DataDir == config.Default().DataDir {
 		d.Config.DataDir = t.TempDir()
 	}
 	// A test says which features are on, as options would: see withSwitches for
