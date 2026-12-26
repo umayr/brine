@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,9 +28,13 @@ type stackVariableRow struct {
 }
 
 type stackVariablesData struct {
-	Rows        []stackVariableRow
-	Unavailable bool
-	Error       string
+	Rows []stackVariableRow
+	// Unset are what the recipe reads and no value is set for. UnsetUnknown is
+	// that what it reads could not be listed.
+	Unset        []string
+	UnsetUnknown bool
+	Unavailable  bool
+	Error        string
 }
 
 func (h *secretPages) stackVariables(name, message string) stackVariablesData {
@@ -174,4 +179,14 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		target = "/stacks/" + stack + "#variables"
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// unset fills Unset from what the stack's recipe reads.
+func (d *stackVariablesData) unset(read []string, err error) {
+	d.UnsetUnknown = err != nil
+	for _, name := range read {
+		if !d.Unavailable && !slices.ContainsFunc(d.Rows, func(row stackVariableRow) bool { return row.Name == name }) {
+			d.Unset = append(d.Unset, name)
+		}
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -94,4 +95,48 @@ func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error
 		}
 	}
 	return slices.Sorted(maps.Keys(shared)), nil
+}
+
+// RecipeVariables names, without their prefix, the variables that the stack's
+// Pkl files read, and the modules its recipe imports from its repository, such
+// as a template. Nothing is evaluated.
+func (s *Service) RecipeVariables(ctx context.Context, name string) ([]string, error) {
+	stack, err := s.stacks.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.stacks.SourceFiles(name)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	read := func(text string) {
+		found, _ := pkl.Variables(text)
+		names = append(names, found...)
+	}
+	for _, file := range files {
+		if path.Ext(file) != ".pkl" {
+			continue
+		}
+		text, err := s.stacks.ReadSourceFile(name, file)
+		if err != nil {
+			return nil, err
+		}
+		read(text)
+	}
+	if stack.Git != nil {
+		repo, err := s.stacks.RepoDir(name)
+		if err != nil {
+			return nil, err
+		}
+		shared, _, err := s.shared(ctx, stack, repo, files)
+		if err != nil {
+			return nil, err
+		}
+		for _, text := range shared {
+			read(string(text))
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }

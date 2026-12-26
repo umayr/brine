@@ -1,0 +1,24 @@
+/// One web app behind a port: what its stacks have in common.
+/// A stack amends this file and says what differs.
+open module web
+extends "../../../dill.pkl"
+
+import "../../../helpers.pkl" as dill
+
+/// The image the app runs.
+hidden appImage: ImageReference
+
+/// The port the app listens on inside its container.
+hidden inside: Int(isBetween(1, 65535))
+
+engine = "docker"
+services {
+  ["web"] {
+    image = appImage
+    restart = "unless-stopped"
+    ports {
+      ["web"] { target = inside; published = dill.variable("PORT", 8080) }
+    }
+    environment { ["TZ"] = "America/Toronto" }
+  }
+}

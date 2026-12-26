@@ -28,7 +28,16 @@
         <div class="variables-actions"><span class="ui-cell-muted">Shared</span></div>
       </div>
       {{end}}
-    {{else}}<p class="stack-none">No variables</p>{{end}}
+    {{else}}{{if not .Variables.Unset}}<p class="stack-none">No variables</p>{{end}}{{end}}
+    {{if .Variables.UnsetUnknown}}<p class="stack-help">Which variables the recipe reads is unknown.</p>{{end}}
+    {{range .Variables.Unset}}
+      <form method="post" action="/stacks/{{$name}}/variables" class="variables-row" data-unset-variable="{{.}}">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.}}">
+        <div class="variables-name"><code>DILL_VAR_{{.}}</code><span class="stack-help">Read by the recipe, not set</span></div>
+        <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.}}" name="value">
+        <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.}}">Save</button></div>
+      </form>
+    {{end}}
     <form method="post" action="/stacks/{{$name}}/variables" class="variables-row variables-add">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable, without BRINE_VAR_" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _, without BRINE_VAR_" placeholder="APP_DOMAIN">

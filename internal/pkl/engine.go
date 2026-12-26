@@ -1,6 +1,8 @@
 package pkl
 
 import (
+	"io/fs"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -82,16 +84,44 @@ func stripComments(src string) string {
 	return out.String()
 }
 
-var amendsPattern = regexp.MustCompile(`(?m)^[ \t]*amends[ \t]+"([^"]*)"`)
+// parentPattern is the clause that names what a module is built on: its amends
+// or its extends, which may follow its module clause on the same line.
+var parentPattern = regexp.MustCompile("(?m)^[ \\t]*(?:(?:open[ \\t]+)?module[ \\t]+[\\w.`]+[ \\t]+)?(amends|extends)[ \\t]+\"([^\"]*)\"")
 
-// AmendsDill reports whether Pkl source amends Dill's schema: by its short name,
-// or by the file name of the published package's dill.pkl or a local copy.
-func AmendsDill(src string) bool {
-	match := amendsPattern.FindStringSubmatch(stripComments(src))
-	if match == nil {
-		return false
+// maxParents bounds the files that stand between a recipe and Dill's schema.
+const maxParents = 8
+
+// AmendsDill reports whether the module at name, a slash path in a repository, is
+// a recipe: it amends Dill's schema, or a local file that reaches the schema by
+// amends and extends. A template, which extends, is none. read reads a file of
+// the repository; it follows no link and nothing is evaluated.
+func AmendsDill(name string, read func(string) (string, error)) bool {
+	src, err := read(name)
+	for step := 0; err == nil && step <= maxParents; step++ {
+		match := parentPattern.FindStringSubmatch(stripComments(src))
+		if match == nil || step == 0 && match[1] != "amends" {
+			return false
+		}
+		target := match[2]
+		if isDill(target) {
+			return true
+		}
+		// Anything with a scheme, from the top or out of the repository is not
+		// followed.
+		if strings.Contains(target, ":") || path.IsAbs(target) || strings.HasPrefix(target, "...") {
+			return false
+		}
+		if name = path.Join(path.Dir(name), target); !fs.ValidPath(name) {
+			return false
+		}
+		src, err = read(name)
 	}
-	target := match[1]
-	name, _, _ := strings.Cut(target, "@")
-	return name == "dill:schema" || target[strings.LastIndexAny(target, "/#:")+1:] == "dill.pkl"
+	return false
+}
+
+// isDill reports whether address is Dill's schema: its short name, or the file
+// name of the published package's dill.pkl or a local copy.
+func isDill(address string) bool {
+	name, _, _ := strings.Cut(address, "@")
+	return name == "dill:schema" || address[strings.LastIndexAny(address, "/#:")+1:] == "dill.pkl"
 }
