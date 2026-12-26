@@ -41,7 +41,7 @@ config {
   services {
     ["app"] {
       hooks { beforeDown { new { job = "bye" } } }
-      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300")
+      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; stopGracePeriod = 1.s; command = List("sleep", "300")
       secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }
     }
   }

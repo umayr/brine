@@ -36,7 +36,7 @@ config {
  services {
    ["app"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
+     stopGracePeriod = 1.s; command = List("sleep", "300")
      environment { ["PUBLIC"] = %q }
      hooks { beforeUp { new { job = "reject"; onChange = "replace" } }; beforeDown { new { job = "finish" } }; afterDown { new { job = %q } } }
    }

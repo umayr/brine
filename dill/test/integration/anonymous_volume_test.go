@@ -150,8 +150,10 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	}
 
 	// The new container does not start: its port is taken.
-	listener := runEngine(t, env.engine, "run", "-d", "--stop-timeout", "1", "-p", "80", "docker.io/library/busybox:1.36", "sleep", "300")
+	// Named, because what run prints also holds the progress of a pull.
+	listener := stack + "-listener"
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "rm", "-f", listener) })
+	runEngine(t, env.engine, "run", "-d", "--name", listener, "--stop-timeout", "1", "-p", "80", "docker.io/library/busybox:1.36", "sleep", "300")
 	address := strings.Split(runEngine(t, env.engine, "port", listener, "80"), "\n")[0]
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {

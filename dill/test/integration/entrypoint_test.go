@@ -25,7 +25,7 @@ config {
  services { ["app"] {
  image = "docker.io/library/busybox:1.36"
  %s
- command = List("sleep", "300")
+ stopGracePeriod = 1.s; command = List("sleep", "300")
  } }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, entry)

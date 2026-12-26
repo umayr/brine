@@ -42,7 +42,7 @@ config {
  engine = %q
  services {
  ["migration"] { command = List("sh", "-c", "exit %d") }
- ["app"] { command = List("sleep", "300") }
+ ["app"] { stopGracePeriod = 1.s; command = List("sleep", "300") }
  }
 }`, stack, env.engine, exit)
 		if err := os.WriteFile(cfg, []byte(s), 0600); err != nil {

@@ -1,7 +1,7 @@
 {{/* ui/host-record: one request to a host, as hostRecordView: a line that says how it goes or how it ended, and what the
      line opens to. It reads itself again while it is not settled (host-deploy.js). */ -}}
 {{define "ui/host-record"}}{{$id := .ID}}{{$at := printf "/web/stacks/%s/host" .Stack}}{{$ask := printf "request=%s" .RequestID}}{{if .In}}{{$ask = printf "%s&in=%s" $ask .In}}{{end}}<section class="stack-record" id="{{$id}}" tabindex="-1" aria-label="Request {{printf "%.8s" .RequestID}}"
-  data-host-record="{{.RequestID}}" data-level="{{.Level}}" data-words="{{.Words}}"{{with .Blocks}} data-blocks="{{.}}"{{end}}
+  data-host-record="{{.RequestID}}" data-level="{{.Level}}" data-words="{{.Words}}"{{with .Outcome}} data-result="{{.}}"{{end}}{{with .Blocks}} data-blocks="{{.}}"{{end}}
   hx-get="{{$at}}/status?{{$ask}}" hx-trigger="brine:ask{{if .Ask}}, load{{end}}{{if .Poll}}, every 3s{{end}}" hx-swap="outerHTML" hx-sync="this:drop">
   {{- if .Row}}<div class="stack-record-row ui-line">{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level))}}
     {{- template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-record-says"><b data-host-outcome>{{.Words}}</b>{{with .OnHost}} <i>on {{.}}</i>{{end}} <small>{{with .Actor}}<span data-host-actor>{{.}}</span> {{end}}{{template "ui/time" (stamp .At)}}</small></span></button>
