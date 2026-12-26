@@ -95,7 +95,7 @@ test('Dill waits for the quick checks, and its problems join the same list', asy
   expect(sent).toHaveLength(0);
   await write(page, GOOD);
   await expect(said(page)).toHaveText('Checked by Dill.');
-  await expect(problems(page).filter({ hasText: 'line 5' })).toContainText('Type mismatch');
+  await expect(problems(page).filter({ hasText: 'line 4' })).toContainText('Type mismatch');
   await expect(problems(page).filter({ hasText: 'modules/shared.pkl:2' })).toHaveCount(1);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
   expect(sent).toHaveLength(1);

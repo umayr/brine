@@ -48,7 +48,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 		{Stack: "homepage", Files: map[string]string{"compose.pkl": recipe("homepage", "// An earlier try.\n")}},
 		{Stack: "homepage", Note: "Moves the page to version 2, which needs the engine's socket to list containers.\nI have not run it.",
 			Files: map[string]string{
-				"compose.pkl": recipe("homepage", "local page = \"links\"\nlocal links = read(\"\\(page).yaml\").text\nservices {\n  [\"web\"] {\n    image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n    ports { [\"web\"] { target = 80; published = 8080 } }\n  }\n}\n"),
+				"compose.pkl": recipe("homepage", "local page = \"links\"\nlocal links = read(\"\\(page).yaml\").text\nservices {\n  [\"web\"] {\n    image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n    ports { [\"web\"] { target = 80; published = 8080 } }\n    mounts { [\"/var/run/docker.sock\"] = new BindMount { source = \"/var/run/docker.sock\"; readOnly = true } }\n  }\n}\n"),
 				"links.yaml":  "- Synthetic:\n    href: https://example.test\n",
 			}},
 		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "// not valid\nlocal token = read(\"env:DILL_VAR_\" + \"TOKEN\")\n")}},
