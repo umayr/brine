@@ -324,6 +324,8 @@ func dataProblem(ctx context.Context, name string, err error) string {
 		return "This cannot be opened: " + cmp.Or(refused.Refusal.GetDetail(), refused.Refusal.GetReason()) + "."
 	case agentapi.ReasonOf(err) == agentapi.ReasonBusy:
 		return "Another listing or download is running on " + name + ", and only one runs at a time. Try again when it has ended."
+	case errors.Is(err, hostdeploy.ErrFileTooLarge):
+		return name + " sent more of this file than the limit allows, so it was not read."
 	case errors.Is(err, hosts.ErrNotConnected):
 		return name + " is not connected."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):

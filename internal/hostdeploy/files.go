@@ -5,8 +5,12 @@ import (
 	"errors"
 	"io"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 )
+
+// ErrFileTooLarge is a read in which more of a file came than the limit allows.
+var ErrFileTooLarge = errors.New("the host sent more of the file than the limit allows")
 
 // FilePlaces lists the volumes and folders of a stack that can be looked into.
 func (s *Service) FilePlaces(ctx context.Context, host, stack string) ([]*agentapi.FilePlace, error) {
@@ -41,9 +45,11 @@ func (s *Service) ListFiles(ctx context.Context, host string, ref *agentapi.File
 }
 
 // ReadFiles writes a file, or a folder as a tar archive, to w after begin was told
-// which it is. Without an error, all of it was written.
-func (s *Service) ReadFiles(ctx context.Context, host string, ref *agentapi.FileRef, limit uint64, begin func(*agentapi.FileEntry) error, w io.Writer) error {
-	client, _, err := s.describe(ctx, host)
+// which it is. Without an error, all of it was written. No more than limit bytes
+// of a file are written; a folder's archive is larger than what it holds and is
+// not counted.
+func (s *Service) ReadFiles(ctx context.Context, on string, ref *agentapi.FileRef, limit uint64, begin func(*agentapi.FileEntry) error, w io.Writer) error {
+	client, _, err := s.describe(ctx, on)
 	if err != nil {
 		return err
 	}
@@ -53,7 +59,7 @@ func (s *Service) ReadFiles(ctx context.Context, host string, ref *agentapi.File
 	if err != nil {
 		return err
 	}
-	begun := false
+	begun, file, left := false, false, limit
 	for {
 		part, err := stream.Recv()
 		switch {
@@ -64,11 +70,19 @@ func (s *Service) ReadFiles(ctx context.Context, host string, ref *agentapi.File
 		case part.GetRefusal() != nil:
 			return &Refused{Refusal: part.GetRefusal()}
 		case part.GetBegin() != nil && !begun:
-			begun, err = true, begin(part.GetBegin())
+			begun, file = true, part.GetBegin().GetKind() == host.FileKindFile
+			err = begin(part.GetBegin())
 		case part.GetEnd() != nil && begun:
 			return nil
 		case begun:
-			_, err = w.Write(part.GetChunk())
+			chunk := part.GetChunk()
+			if file {
+				if uint64(len(chunk)) > left {
+					return ErrFileTooLarge
+				}
+				left -= uint64(len(chunk))
+			}
+			_, err = w.Write(chunk)
 		default:
 			err = errors.New("the host's answer cannot be read")
 		}
