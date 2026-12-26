@@ -2,6 +2,8 @@
    number with a bar. Their columns are fixed, so nothing moves when the first readings come. */
 .ui-hosts { --lines-figs: 9rem 9rem 6.5rem; margin-bottom: var(--space-6); }
 .ui-hosts .ui-lines-row[data-href] { cursor: pointer; }
+/* The heads come with the first figure; their line is there before, so nothing moves. */
+.ui-hosts:not(:has([data-last], [data-meter]:not([hidden]))) > .ui-lines-head { visibility: hidden; }
 /* A host without figures has the room for its words. */
 .ui-hosts .ui-lines-row:not(:has(> .ui-fig)) > :is(.ui-opens-row, .ui-host-link) { grid-column: says / acts; }
 .ui-host-link { grid-column: says; color: var(--text-default); }

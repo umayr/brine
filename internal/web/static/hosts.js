@@ -527,7 +527,8 @@
       drawChart($('[data-chart]', card), st, key, liveInterval, now, isStale);
       valuesTable($('[data-values]', card), st, key, now);
     }
-    for (const note of $$('[data-live-note]')) { const text = liveNote(st, isStale); note.textContent = text; note.hidden = !text; }
+    // The notice at the top says it already where the engine is gone.
+    for (const note of $$('[data-live-note]')) { const text = liveNote($('[data-host-state="engine unavailable"]') ? { ...st, engineMissing: false } : st, isStale); note.textContent = text; note.hidden = !text; }
   }
 
   // ------------------------------------------------------------ live stream

@@ -16,6 +16,7 @@
 @media (max-width: 680px) {
   .home-body > .ui-head { flex-wrap: nowrap; }
   .home-body .ui-head-title { flex: 1; min-width: 0; }
+  .home-body .ui-head-spacer { display: none; }
   .home-body .ui-head .ui-button { flex: none; }
   .home-tools .ui-live { min-height: 2.75rem; }
   .home-foot a { display: inline-flex; align-items: center; min-height: 2.75rem; }
