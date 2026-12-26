@@ -35,7 +35,7 @@ Edit only `static/theme.css`:
 
 The parts for it. The comment at the top of each template says the rest.
 
-**Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`.
+**Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`. Of the buttons with the same `data-opens-one`, one is open at a time.
 
 ```html
 {{template "ui/opens" (dict "ID" "engine" "Text" "3 containers")}}
@@ -54,7 +54,7 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/alert" (dict "Level" "wrong" "Text" "Deploy failed" "Why" .Reason "Role" "status")}}
 ```
 
-**Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`.
+**Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`. In a form with the class `ui-stacked` the label stands above its control. With `data-entries` what is wrong with an entry is said under it, opening the part it is in: what the browser refuses, and what the server's answer names with `data-entry` (`refused-entries`).
 
 ```html
 {{template "ui/row" (dict "For" "tries" "Label" "Tries" "Help" "Then an alert.")}}

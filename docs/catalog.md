@@ -96,6 +96,10 @@ An input has a `variable`, or a `secret` the recipe grants. `type` is `text`,
 has no default; `"generate": true` lets Brine make it up, and only then may it be
 not required. An optional variable left empty is not set.
 
+`"icon"`, next to `name`, is optional: the name of one of the icons Brine carries
+([list](../internal/web/static/vendor/icons.json)). Without it, or with a name
+Brine does not have, the app shows its first letter. Brine never fetches a logo.
+
 ## Test the built-in apps
 
 `python3 tests/catalog/run.py --docker-context NAME [app …]` really deploys each
