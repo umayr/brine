@@ -138,12 +138,12 @@ func TestBackupKeepsHostsPaired(t *testing.T) {
 	source := s.backupSource()
 	source.Lock = nil
 	backups := filepath.Join(root, "backups")
-	snapshot, err := backup.Take(t.Context(), backups, source)
+	taken, err := (&backup.Runner{Destination: backups, Keep: 1, Source: source}).Run(t.Context(), "manual")
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, "restored")
-	if _, err := backup.Restore(filepath.Join(backups, snapshot), target); err != nil {
+	if _, err := backup.Restore(filepath.Join(backups, taken.Snapshot), target); err != nil {
 		t.Fatal(err)
 	}
 	found, err := filepath.Glob(filepath.Join(target, "*", "hosts"))

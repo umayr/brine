@@ -86,6 +86,15 @@ test('at 390 px, the last auto-deploy keeps a compact state beside its commit', 
   await last.screenshot({ path: test.info().outputPath('last-auto-deploy-390.png') });
 });
 
+test('at 390 px, the auto-deploy switch names the commit that turning it on deploys', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/stacks/repo', base).href);
+  const next = page.locator('#git-auto-deploy-next');
+  await page.locator('details', { has: next }).last().evaluate(node => { node.open = true; });
+  await expect(next).toContainText(/Turning it on deploys the branch's newest commit\. At the last pull that was [0-9a-f]{7,}\./);
+  await next.locator('xpath=..').screenshot({ path: test.info().outputPath('auto-deploy-switch-390.png') });
+});
+
 for (const theme of ['light', 'dark']) {
   test(`at 390 px in the ${theme} theme, the Plan tab it opens is fully in view`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });

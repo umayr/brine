@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
@@ -39,14 +41,9 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 //
 // events may be nil. It is called from one goroutine, in Seq order. It never
 // holds up the operation: a callback that falls behind misses events, which
-// shows as a gap in Seq. A panic in it is recovered and ignored. Apply waits
+// shows as a gap in Seq. A panic in it is recovered and logged. Apply waits
 // for the last call to return.
-func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (result Result, err error) {
-	return h.apply(ctx, request, events)
-}
-
-// apply is Apply, held back until the whole of it is there.
-func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
+func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
 	r := request.Request
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
@@ -102,8 +99,10 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 		// recorded here; the request's own lock and the stack's are held until
 		// Close. That is harmless: Deploy recovers the panics of its goroutines,
 		// and a panic in run itself comes before Start, so the outcome is
-		// declined. Its value is never kept: it can hold configuration.
-		if recover() != nil {
+		// declined. Its value is neither kept nor logged: it can hold
+		// configuration.
+		if value := recover(); value != nil {
+			logger.Error("recovered a panic", "id", request.RequestID, "stack", a.stack, "type", fmt.Sprintf("%T", value), "trace", string(debug.Stack()))
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()

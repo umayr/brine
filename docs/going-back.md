@@ -84,7 +84,8 @@ the commit, the images that differ from what runs, or the time.
   changed. Hook jobs run again.
 - The workspace or Git files do not change; the stack page shows which version
   runs. Git auto-deploy would deploy the new version again on its next commit,
-  so the review offers to pause it.
+  so the review offers to pause it. Turned on again, it [deploys the branch's
+  newest commit](git.md#auto-deploy).
 - Offered only when Brine has the image IDs, the host still has the files, the
   engine is the same and the agent can run recorded images. Otherwise the history
   says what is missing.

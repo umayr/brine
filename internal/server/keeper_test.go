@@ -214,6 +214,18 @@ func TestKeeperRestartsTheUnhealthy(t *testing.T) {
 	f.want(f.runs(16*time.Minute, appIll), "0 restart web", "15 restart web")
 }
 
+// A restart that was not sent, as others ran, is tried again at once and does
+// not wait as one that failed does.
+func TestKeeperTriesARestartItDidNotSendAgain(t *testing.T) {
+	f := newFakeKeeping(t)
+	f.set.Restart = true
+	f.want(f.runs(6*time.Minute, appIll), "5 restart web")
+	f.k.requests = keepRequests
+	f.want(f.runs(20*time.Minute, appIll))
+	f.k.requests = 0
+	f.want(f.runs(time.Minute, appIll), "0 restart web")
+}
+
 func TestKeeperRestartsNothingItMayNot(t *testing.T) {
 	for name, change := range map[string]func(*fakeKeeping){
 		"a request is open":   func(f *fakeKeeping) { f.held = true },

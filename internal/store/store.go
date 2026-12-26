@@ -23,15 +23,16 @@ func (e *ExistsError) Error() string { return fmt.Sprintf("stack %q already exis
 
 // GitSource describes a remote Git repository that backs a stack.
 type GitSource struct {
-	URL          string     `json:"url"`                    // remote clone URL
-	Branch       string     `json:"branch"`                 // branch to track, default "main"
-	Folder       string     `json:"folder"`                 // subfolder within repo, e.g. "stacks/web"
-	ReadOnly     bool       `json:"read_only"`              // disables editor and push; brine is deploy-only
-	AutoDeploy   bool       `json:"auto_deploy"`            // pull + dill up automatically on new commits
-	PollInterval string     `json:"poll_interval"`          // e.g. "5m"; only used when AutoDeploy=true
-	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"` // set after each pull
-	LastCommit   string     `json:"last_commit,omitempty"`  // short SHA of last synced commit
-	SyncError    string     `json:"sync_error,omitempty"`   // last sync error message, if any
+	URL          string     `json:"url"`                      // remote clone URL
+	Branch       string     `json:"branch"`                   // branch to track, default "main"
+	Folder       string     `json:"folder"`                   // subfolder within repo, e.g. "stacks/web"
+	ReadOnly     bool       `json:"read_only"`                // disables editor and push; brine is deploy-only
+	AutoDeploy   bool       `json:"auto_deploy"`              // pull + dill up automatically on new commits
+	PollInterval string     `json:"poll_interval"`            // e.g. "5m"; only used when AutoDeploy=true
+	AutoDeployOn *time.Time `json:"auto_deploy_on,omitempty"` // when AutoDeploy was last turned on again
+	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"`   // set after each pull
+	LastCommit   string     `json:"last_commit,omitempty"`    // short SHA of last synced commit
+	SyncError    string     `json:"sync_error,omitempty"`     // last sync error message, if any
 	// Repository names the connected repository the stack was added from. Its
 	// checkout is then a local copy of Folder, which only Brine writes.
 	Repository string `json:"repository,omitempty"`

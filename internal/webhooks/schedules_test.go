@@ -1,8 +1,11 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +66,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 
 func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 	for name, execute := range map[string]func(Trigger, IncomingRequest) TriggerResult{
-		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("fixture") },
+		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("planted value") },
 		"invalid": func(Trigger, IncomingRequest) TriggerResult {
 			return TriggerResult{Status: "invalid"}
 		},
@@ -78,8 +81,15 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 			}
 			*now = now.Add(time.Minute)
 			queueDue(t, s)
+			var logs bytes.Buffer
+			previous := log.Writer()
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(previous) })
 			if ran, err := s.executeOne(ctx, &testDispatcher{execute: execute}); !ran || err != nil {
 				t.Fatal(ran, err)
+			}
+			if got := logs.String(); name == "panic" && (!strings.Contains(got, "running restart") || !strings.Contains(got, "schedules_test.go:")) || strings.Contains(got, "planted") {
+				t.Fatal("log:", got)
 			}
 			rows, err := s.Requests(ctx, g.ID)
 			if err != nil || len(rows) != 1 {
