@@ -57,6 +57,10 @@ Brine refuses, before anything is changed:
 - one that runs Brine or an agent itself, or that Brine did not deploy;
 - anonymous volumes, volumes with a driver or options, volumes another app uses,
   device files, and data with another file system mounted inside it;
+- a volume or folder that the recipe does not use on the new host
+  (`recipe_differs`). That is so for a full path to a folder in the stack's own
+  folder, when the new host keeps stacks elsewhere: write it relative to the
+  stack's folder, such as `./data`, deploy that on the old host and review again;
 - a new host that already has the stack, a volume or a data folder of it, or too
   little space, or, if rootless, too few file owners.
 

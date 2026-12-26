@@ -50,6 +50,8 @@ const (
 	MoveFolderExists = "folder_exists"
 	MoveDiskSpace    = "disk_space"
 	MoveIDRange      = "id_range"
+	// What the old host would send is not what the recipe says here.
+	MoveRecipeDiffers = "recipe_differs"
 	// Of either. The resource of MoveHelperImage is the image to pull.
 	MoveHelperImage       = "helper_image"
 	MoveRequestUnresolved = "request_unresolved"
@@ -543,6 +545,7 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 		for name := range data.volumes {
 			volumes[name] = true
 		}
+		s.named(data, source.Items)
 		for rel := range data.folders {
 			if _, err := os.Lstat(filepath.Join(ev.root, filepath.FromSlash(rel))); err != nil {
 				folders[rel] = true
@@ -579,6 +582,38 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 		}
 	}
 	return &prepared.plan, nil
+}
+
+// named refuses items that the recipe, as evaluated here, does not name, or of
+// which it says something else than the old host does.
+func (s *surveying) named(data moveData, items []MoveItem) {
+	for _, item := range items {
+		resource := Resource{Kind: item.Kind, Name: item.Name}
+		var named *MoveItem
+		switch item.Kind {
+		case Volume:
+			named = data.volumes[item.Name]
+		case Folder:
+			named = data.folders[item.Name]
+		}
+		refuse := func(text, remedy string) {
+			s.add(stop(MoveRecipeDiffers, resource, fmt.Sprintf("%s %s %s", item.Kind, item.Name, text), remedy))
+		}
+		const again = "review the move again"
+		switch {
+		case named == nil && item.Kind == Folder:
+			// A full path in the old host's folder for the stack is outside of this one's.
+			refuse("is not a folder that the recipe uses here", "if the recipe has its full path, write it relative to the stack's folder, such as ./data, and deploy that on the old host; then "+again)
+		case named == nil:
+			refuse("is not named by the recipe here", again)
+		case item.External != named.External:
+			refuse("is external in one reading of the recipe and not in the other", again)
+		case !maps.Equal(item.Labels, named.Labels):
+			refuse("has other labels in the recipe here", again)
+		case !slices.Equal(item.Services, named.Services):
+			refuse("is used by other services in the recipe here", again)
+		}
+	}
 }
 
 // taken refuses names that are in use: a move never writes into what is there.
