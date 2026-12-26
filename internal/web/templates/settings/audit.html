@@ -1,49 +1,51 @@
 {{template "layout.html" .}}
 {{define "title"}}Audit log — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "audit" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "audit")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Audit log</h1></div>
-  <p class="set-lead">Every state-changing request is recorded: who, what, on which object and the HTTP outcome. Request bodies, values and secrets are never recorded. “Accepted” means the request was accepted, not that the operation succeeded; check the operation's own result.</p>
   {{if .Unavailable}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Audit log unavailable.</b> <span>{{.Status.Reason}} It is not empty; its state is unknown. Operations are not blocked, but they may not be recorded. Inspect the audit directory on the host; nothing was deleted.</span>{{template "ui/alert-end"}}
+  {{template "ui/alert" (dict "Level" "unknown" "Text" "Audit log not readable" "Why" (printf "%s What it holds is not known. Operations go on, and may not be recorded. Look at the audit folder on Brine's machine; nothing was deleted." .Status.Reason) "Role" "alert")}}
   {{else}}
-  {{if .Status.WriteFailed}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Cannot record.</b> <span>The last attempt to write the audit log failed, so recent operations may be missing. Operations are not blocked. Check disk space and permissions on the host; recording is retried with the next request.</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Status.Recovered}}<p class="set-note" role="status">An entry torn by a crash or full disk was found and set aside; nothing was deleted.</p>{{end}}
-  {{if .Status.Dropped}}<p class="set-note" role="status">{{.Status.Dropped}} {{if eq .Status.Dropped 1}}request was{{else}}requests were{{end}} not recorded since this server started. This count is kept in memory and resets on restart.</p>{{end}}
-  {{if .Status.Throttled}}<p class="set-note" role="status">{{.Status.Throttled}} {{if eq .Status.Throttled 1}}request was{{else}}requests were{{end}} not recorded since this server started (limits on unauthenticated traffic and on refusals). This count is kept in memory and resets on restart.</p>{{end}}
-  <form class="ui-toolbar" method="get" action="/settings/audit" role="search">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter data-filter-rows="#audit-body" data-filter-empty="#audit-none" placeholder="Filter log" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+  {{if .Status.WriteFailed}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Cannot record" "Why" "The last entry could not be written, so recent operations may be missing. Operations go on. Check the disk space and permissions on Brine's machine; the next request is tried again." "Role" "alert")}}{{end}}
+  {{if .Status.Recovered}}{{template "ui/alert" (dict "Level" "waiting" "Text" "An entry was set aside" "Why" "A crash or a full disk left it torn. Nothing was deleted." "Role" "status")}}{{end}}
+  {{with .Status.Dropped}}{{template "ui/alert" (dict "Level" "wrong" "Text" (printf "%d not recorded" .) "Why" "Requests that could not be written since Brine started." "Role" "status")}}{{end}}
+  {{with .Status.Throttled}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "%d over the limit" .) "Why" "Refused requests, and those of visitors who are not signed in, are recorded only up to a limit. These were not, since Brine started." "Role" "status")}}{{end}}
+  <form class="ui-toolbar" method="get" action="/settings/audit" role="search" hx-get="/settings/audit" hx-trigger="input delay:300ms, submit" hx-target="#audit-results" hx-select="#audit-results" hx-swap="outerHTML" hx-sync="this:replace">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter placeholder="Filter log" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
     <span class="ui-head-spacer"></span>
-    <a class="ui-button ui-button-outline ui-button-sm" href="/settings/audit/export" download="brine-audit.jsonl" data-palette-action="Export audit log">{{icon "download"}}<span>Export</span></a>
+    <a class="ui-button ui-button-outline" href="/settings/audit/export" download="brine-audit.jsonl" data-palette-action="Export audit log">{{icon "download"}}<span>Export</span></a>
   </form>
-  <p class="set-note" id="audit-meta">{{.Status.Entries}} {{if eq .Status.Entries 1}}entry{{else}}entries{{end}} · {{.UsedLabel}} · owners, deployers and viewers each keep {{.MaxLabel}}, and drop their own oldest when full{{if .Filter}} · {{.Total}} match “{{.Filter}}”{{end}}</p>
+  <div id="audit-results">
   {{if .Rows}}
-  <table class="ui-table ui-table-cards" aria-label="Audit log, newest first">
-    <thead><tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Host</th><th scope="col">Stack</th><th scope="col">Object</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
-    <tbody id="audit-body">{{range .Rows}}
-      <tr class="ui-row" data-row>
-        <td class="ui-cell-muted" data-l="When"><span class="relative-time"><time data-relative datetime="{{.ISO}}">{{.Exact}}</time><span class="exact-time" hidden>{{.Exact}}</span></span></td>
-        <td class="ui-cell-name" data-l="Actor"><bdi>{{.Actor}}</bdi>{{if .Via}}<div class="ui-cell-sub">{{.Via}}</div>{{end}}</td>
-        <td class="ui-mono" data-l="Action">{{.Action}}{{range .Options}} <span class="ui-word ui-word-waiting">{{.}}</span>{{end}}{{if .Volumes}}<div class="ui-cell-sub stack-break">Volumes: {{range $i, $v := .Volumes}}{{if $i}}, {{end}}<bdi>{{$v}}</bdi>{{end}}</div>{{end}}</td>
-        <td data-l="Host">{{if .Host}}<bdi class="audit-host">{{.Host}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
-        <td class="stack-break" data-l="Stack">{{if .Stack}}<bdi>{{.Stack}}</bdi>{{if .Revision}}<div class="ui-cell-sub ui-mono" title="{{.Revision}}">{{.ShortRevision}}</div>{{end}}{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
-        <td class="stack-break" data-l="Object">{{if .Object}}<bdi>{{.Object}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}{{if gt .Count 1}}<div class="ui-cell-sub">{{.Count}} times in an hour</div>{{end}}</td>
-        <td class="ui-cell-state" data-l="Result">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{if .Status}}<div class="ui-cell-sub">HTTP {{.Status}}</div>{{end}}</td>
-        <td class="ui-cell-muted ui-mono stack-break" data-l="From">{{if .Remote}}{{.Remote}}{{else}}Not reported{{end}}{{if .RequestID}}<div class="ui-cell-sub">{{.RequestID}}</div>{{end}}</td>
-      </tr>{{end}}
-    </tbody>
-  </table>
-  <p id="audit-none" class="ui-table-empty" role="status" hidden>No entries on this page match the filter. Press Enter to search the whole log.</p>
-  <nav class="set-actions" aria-label="Audit log pages">
-    <span class="set-note">Showing {{.From}}–{{.To}} of {{.Total}}</span>
-    {{if .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.PrevHref}}" rel="prev">Newer</a>{{end}}
-    {{if .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.NextHref}}" rel="next">Older</a>{{end}}
-  </nav>
-  {{else if .Filter}}
-  <p class="set-empty" role="status">No entries match “{{.Filter}}”.</p>
-  {{else}}
-  <p class="set-empty" role="status">No requests have been recorded yet.</p>
-  {{end}}
+  <ul class="ui-lines record-lines" aria-label="Audit log, newest first">
+    {{range $i, $row := .Rows}}{{with $row}}{{$more := printf "audit-%d" $i}}<li class="ui-lines-row ui-line" data-row data-result="{{.Result}}">
+      {{template "ui/mark" (dict "Kind" (markKind .Tone) "Label" (and (eq .Label "Accepted") .Label))}}
+      {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<span class="ui-lines-says"><b>{{.Action}}</b>{{with or .Stack .Object}} <bdi>{{.}}</bdi>{{end}}{{range .Options}} <span class="ui-word ui-word-waiting">{{.}}</span>{{end}}{{if ne .Label "Accepted"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}{{if gt .Count 1}} <span class="ui-lines-version">{{.Count}} times</span>{{end}}</span></button>
+      <span class="ui-lines-fig ui-lines-wide">{{if ne .Host "this host"}}<bdi>{{.Host}}</bdi>{{end}}</span>
+      <span class="ui-lines-fig ui-lines-wide"><bdi>{{.Actor}}</bdi></span>
+      <span class="ui-lines-fig ui-lines-num">{{template "ui/time" .}}</span>
+      <div class="ui-lines-more" id="{{$more}}" hidden>
+        {{if eq .Label "Accepted"}}<p>Brine accepted the request. How the operation ended is in <a href="/activity">Activity</a>.</p>{{end}}
+        <dl class="ui-lines-facts">
+          <div><dt>Result</dt><dd>{{.Label}}{{with .Status}}, HTTP {{.}}{{end}}</dd></div>
+          <div><dt>By</dt><dd><bdi>{{.Actor}}</bdi>{{with .Via}} ({{.}}){{end}}</dd></div>
+          {{with .Host}}<div><dt>Host</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
+          {{with .Stack}}<div><dt>Stack</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
+          {{with .Revision}}<div><dt>Revision</dt><dd class="ui-mono">{{.}}</dd></div>{{end}}
+          {{with .Object}}<div><dt>Object</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
+          {{if gt .Count 1}}<div><dt>Repeated</dt><dd>{{.Count}} times in an hour</dd></div>{{end}}
+          {{if .Volumes}}<div><dt>Volumes</dt><dd>{{range $n, $v := .Volumes}}{{if $n}}, {{end}}<bdi>{{$v}}</bdi>{{end}}</dd></div>{{end}}
+          <div><dt>From</dt><dd class="ui-mono">{{or .Remote "not reported"}}</dd></div>
+          {{with .RequestID}}<div><dt>Request</dt><dd class="ui-mono">{{.}}</dd></div>{{end}}
+          <div><dt>Time</dt><dd>{{.Exact}}</dd></div>
+        </dl>
+      </div>
+    </li>
+    {{end}}{{end}}
+  </ul>
+  {{template "record-pages" .}}
+  {{else}}{{template "ui/empty" (dict "Icon" "scroll-text" "Title" (or (and .Filter "No entries match") "No entries"))}}{{end}}
+  </div>
   {{end}}
 </div></div>
 {{end}}

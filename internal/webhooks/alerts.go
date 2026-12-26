@@ -88,23 +88,64 @@ func AlertKinds() []AlertKind {
 	return out
 }
 
-// typeWords reads "stack.update_available" as "Update available".
+// eventWords says each type of event in words.
+var eventWords = map[string]string{
+	OperationAccepted:             "An operation was accepted",
+	OperationStarted:              "An operation started",
+	OperationCompleted:            "An operation ended",
+	OperationRejected:             "An operation was refused",
+	OperationUnknown:              "An operation's outcome is not known",
+	approvalWaiting:               "A deploy waits for approval",
+	MoveWaiting:                   "A move needs you",
+	"stack.created":               "A stack was added",
+	"stack.updated":               "A stack was changed",
+	"stack.deleted":               "A stack was deleted",
+	"git.sync.started":            "A Git sync started",
+	"git.sync.completed":          "A Git sync ended",
+	"git.sync.failed":             "A Git sync failed",
+	"git.sync.outcome_unknown":    "A Git sync's outcome is not known",
+	"target.enrolled":             "A host was added",
+	"target.updated":              "A host was changed",
+	"target.removed":              "A host was removed",
+	"target.connectivity_changed": "A host is gone, or back",
+	"target.capabilities_changed": "What a host can do changed",
+	"container.state_changed":     "A container started or stopped",
+	"container.health_changed":    "A container's health changed",
+	"stack.health_changed":        "A stack's health changed",
+	"webhook.test":                "A test",
+	"image.update_available":      "A newer image exists",
+	"image.pin_outdated":          "A pinned image is behind its tag",
+	"image.version_available":     "A later version exists",
+	"stack.broken":                "An app broke",
+	"stack.recovered":             "An app is fine again",
+	StorageLate:                   "An app waits for its storage",
+	StorageBack:                   "An app's storage is back",
+	RestartsSpent:                 "An app is still unhealthy after its restarts",
+	"schedule.skipped":            "A scheduled run was skipped",
+	"brine.backup_succeeded":      "Brine's own backup succeeded",
+	"brine.backup_failed":         "Brine's own backup failed",
+}
+
+// typeWords are a type's words. One without any reads "stack.update_available" as
+// "Update available".
 func typeWords(t string) string {
-	switch t {
-	case "image.update_available":
-		return "A newer image exists"
-	case "image.pin_outdated":
-		return "A pinned image is behind its tag"
-	case "image.version_available":
-		return "A later version exists"
-	case approvalWaiting:
-		return "A deploy waits for approval"
+	if words := eventWords[t]; words != "" {
+		return words
 	}
 	words := strings.ReplaceAll(t[strings.LastIndex(t, ".")+1:], "_", " ")
 	if words == "" {
 		return t
 	}
 	return strings.ToUpper(words[:1]) + words[1:]
+}
+
+// EventLabels are the words for every type in the Catalog.
+func EventLabels() map[string]string {
+	labels := map[string]string{}
+	for _, t := range Catalog {
+		labels[t] = typeWords(t)
+	}
+	return labels
 }
 
 // AlertDestination is what may be shown of a destination.

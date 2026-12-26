@@ -31,33 +31,38 @@ test('audit log lists entries newest first and filters by actor, action and obje
   await expect(page.getByRole('heading', { name: 'Audit log', level: 1 })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
-  const rows = page.locator('#audit-body tr[data-row]');
+  const rows = page.locator('#audit-results [data-row]');
   await expect(rows).toHaveCount(9);
   await expect(rows.first()).toContainText('container.stop');
   await expect(rows.first().locator('time[data-relative]')).toBeVisible();
   await expect(rows.last()).toContainText('stack.deploy');
-  // Host and stack have their own columns, a deploy's revision sits under its
-  // stack, and an option is a tag beside the action.
-  await expect(rows.first().locator('td[data-l="Host"]')).toHaveText('edge-1');
-  // A host name never breaks at its hyphen.
-  expect(await rows.first().locator('td[data-l="Host"] bdi').evaluate(el => el.getClientRects().length)).toBe(1);
-  await expect(rows.first().locator('td[data-l="Action"] .ui-word')).toHaveText('emergency');
-  await expect(rows.last().locator('td[data-l="Stack"]')).toContainText('homepage');
-  await expect(rows.last().locator('td[data-l="Stack"] .ui-cell-sub')).toHaveText('9f2c4e7a1b3d');
+  // Another host than Brine's own is named, and never breaks at its hyphen; an
+  // option is said beside the action.
+  const host = rows.first().locator('.ui-lines-fig').first();
+  await expect(host).toHaveText('edge-1');
+  expect(await host.locator('bdi').evaluate(el => el.getClientRects().length)).toBe(1);
+  await expect(rows.first().locator('.ui-word')).toHaveText('emergency');
+  // An entry opens in place to all that was recorded.
+  await expect(rows.last().locator('.ui-lines-more')).toBeHidden();
+  await rows.last().locator('.ui-opens-row').click();
+  await expect(rows.last().locator('.ui-lines-more')).toContainText('homepage');
+  await expect(rows.last().locator('.ui-lines-more')).toContainText('9f2c4e7a1b3d');
   const filter = page.locator('input[data-filter]');
   await filter.fill('ci');
-  await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(3);
+  await expect(rows).toHaveCount(3);
   await filter.fill('edge-1');
-  await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
   await filter.fill('homepage');
-  await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
+  await expect(page).toHaveURL(/q=homepage/);
   await filter.fill('nothing-matches');
-  await expect(page.locator('#audit-none')).toBeVisible();
+  await expect(page.getByText('No entries match')).toBeVisible();
   await filter.fill('');
-  await expect(page.locator('#audit-none')).toBeHidden();
+  await expect(rows).toHaveCount(9);
   // Refusals and errors are labelled distinctly from accepted requests.
-  await expect(page.locator('.ui-state', { hasText: 'Refused' }).first()).toBeVisible();
-  await expect(page.locator('.ui-state', { hasText: 'Error' }).first()).toBeVisible();
+  await expect(page.locator('.ui-lines-says .ui-word', { hasText: 'Refused' }).first()).toBeVisible();
+  await expect(page.locator('.ui-lines-says .ui-word', { hasText: 'Error' }).first()).toBeVisible();
+  await expect(rows.filter({ hasNot: page.locator('.ui-word') }).first().locator('.ui-mark')).toHaveAccessibleName('Accepted');
   await context.close();
 });
 
@@ -66,7 +71,7 @@ test('audit log is keyboard operable and offers a JSONL export', async ({ browse
   await page.keyboard.press('/');
   await expect(page.locator('input[data-filter]')).toBeFocused();
   await page.keyboard.type('stack.restart');
-  await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(1);
+  await expect(page.locator('#audit-results [data-row]')).toHaveCount(1);
   await page.keyboard.press('Escape');
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Export' }).click();
@@ -88,12 +93,10 @@ for (const theme of ['light', 'dark']) {
     test(`audit log fits at ${width}px in ${theme} mode`, async ({ browser }, info) => {
       const { context, page } = await open(browser, ok, { width, theme });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.locator('#audit-body tr[data-row]').first()).toBeVisible();
+      const row = page.locator('#audit-results [data-row]').first();
+      await row.locator('.ui-opens-row').click();
+      await expect(row.locator('.ui-lines-more')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-      if (width === 390) {
-        // Cards: every cell carries its label.
-        await expect(page.locator('#audit-body tr').first().locator('td[data-l="Actor"]')).toBeVisible();
-      }
       await page.screenshot({ path: info.outputPath(`audit-${theme}-${width}.png`), fullPage: true });
       await context.close();
     });
@@ -104,9 +107,9 @@ test('unreadable log is unavailable, never empty, and raises attention', async (
   test.skip(!down, 'unavailable fixture not configured');
   for (const width of [1440, 390]) {
     const { context, page } = await open(browser, down, { width });
-    await expect(page.getByRole('alert')).toContainText('Audit log unavailable');
-    await expect(page.getByText('No requests have been recorded')).toHaveCount(0);
-    await expect(page.locator('table')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toContainText('Audit log not readable');
+    await expect(page.getByText('No entries')).toHaveCount(0);
+    await expect(page.locator('#audit-results')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     const response = await page.request.get(new URL('/settings/audit/export', down).href);
     expect(response.status()).toBe(503);

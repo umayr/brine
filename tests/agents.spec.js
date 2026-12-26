@@ -31,15 +31,15 @@ test('The MCP server and its tools are switched on with the password, by keyboar
   const server = page.getByRole('checkbox', { name: 'MCP server' });
   await expect(server).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Read logs' })).not.toBeChecked();
-  await expect(page.getByText('claude mcp add')).toContainText(`${root}/mcp`);
-  await expect(page.getByText('claude mcp add')).toContainText('YOUR_TOKEN');
+  await expect(page.getByText('claude mcp add')).toHaveCount(0);
 
   await server.focus();
   await page.keyboard.press('Space');
+  await page.keyboard.press('Tab'); // the help of the next switch
   await page.keyboard.press('Tab');
   await expect(page.getByRole('checkbox').nth(1)).toBeFocused();
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('alert')).toContainText('Nothing was changed');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('status')).toContainText('Nothing was changed');
   await expect(server).not.toBeChecked();
 
   await server.check();
@@ -47,10 +47,12 @@ test('The MCP server and its tools are switched on with the password, by keyboar
   await page.keyboard.press('Enter');
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(server).toBeChecked();
+  await expect(page.getByText('claude mcp add')).toContainText(`${root}/mcp`);
+  await expect(page.getByText('claude mcp add')).toContainText('YOUR_TOKEN');
   await fitsEverywhere(page, 'settings');
 
   await server.uncheck();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(server).not.toBeChecked();
 });
@@ -90,6 +92,7 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
   await page.keyboard.press('Tab');
   await page.getByLabel('Role').selectOption({ label: 'Limited' });
   await expect(page.getByText('from Git: reads only').first()).toBeHidden();
+  await page.keyboard.press('Tab'); // from the help of the role to the role
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: /Read what is running/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -97,9 +100,9 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
   await page.keyboard.press('Tab');
   await expect(all).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(stacks).toBeHidden();
+  await expect(stacks.getByLabel('homepage')).toBeHidden();
   await page.keyboard.press('Space');
-  await expect(stacks).toBeVisible();
+  await expect(stacks.getByLabel('homepage')).toBeVisible();
   await stacks.getByLabel('homepage').focus();
   await page.keyboard.press('Space');
   await fitsEverywhere(page, 'limited');

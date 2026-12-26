@@ -256,10 +256,11 @@
     if (opts.name) typed.focus();
   }
 
-  // A form button that deletes asks first, then submits as it was pressed.
+  // A form button that deletes asks first, then submits as it was pressed. With data-confirm-if it asks only while that
+  // selector finds something in the form.
   document.addEventListener('submit', event => {
     const button = event.submitter;
-    if (!button?.dataset.confirm) return;
+    if (!button?.dataset.confirm || (button.dataset.confirmIf && !button.form.querySelector(button.dataset.confirmIf))) return;
     if (button.dataset.confirmed) { delete button.dataset.confirmed; return; }
     event.preventDefault();
     confirmAction(button.dataset.confirmTitle, button.dataset.confirm, () => {

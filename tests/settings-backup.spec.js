@@ -13,28 +13,31 @@ async function open(page, base) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL('**/settings/backup');
 }
+const history = page => page.getByRole('table', { name: 'Backup history, newest first' });
 const nowButton = page => page.getByRole('button', { name: 'Back up now', exact: true });
 
-test('Backup is off: plain explanation naming the flags, no fabricated data or button', async ({ page }) => {
+test('Backup is off: the switch opens to the flags, no fabricated data or button', async ({ page }) => {
   await open(page, off);
-  await expect(page.getByRole('heading', { name: 'Backups are off' })).toBeVisible();
-  await expect(page.locator('.bak')).toContainText('--backup-dir');
-  await expect(page.locator('.bak')).toContainText('--backup-keep');
+  await expect(page.locator('main')).toContainText("Brine only, not your apps' data.");
+  const lines = page.locator('#backups-off');
+  await expect(lines).toBeHidden();
+  await page.getByRole('button', { name: 'Backups: Off' }).press('Enter');
+  await expect(lines).toBeVisible();
+  await expect(lines).toContainText('--backup-dir');
+  await expect(lines).toContainText('--backup-keep');
+  await expect(lines.getByRole('button', { name: 'Copy the options' })).toBeVisible();
   await expect(nowButton(page)).toHaveCount(0);
-  await expect(page.locator('.bak .ui-state')).toHaveCount(0);
+  await expect(page.locator('main .ui-state')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Backup' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('Configured: last run, schedule, retention, destination and newest-first history; no restore drill control', async ({ page }) => {
+test('Configured: schedule, retention, destination and newest-first history; no restore drill control', async ({ page }) => {
   await open(page, ok);
   const facts = page.locator('.ui-rows');
-  await expect(facts).toContainText('Succeeded');
-  await expect(facts).toContainText('Scheduled');
-  await expect(facts).toContainText('brine-20260103T230000');
   await expect(facts).toContainText('Every day');
-  await expect(facts).toContainText('Keep 7 verified snapshots');
+  await expect(facts).toContainText('7 snapshots');
   await expect(facts).toContainText('/srv/backups/brine (synthetic)');
-  const rows = page.locator('.bak-table tbody tr');
+  const rows = history(page).locator('tbody tr');
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText('brine-20260103T230000');
   await expect(rows.nth(3)).toContainText('the destination is not writable');
@@ -46,7 +49,6 @@ test('Configured: last run, schedule, retention, destination and newest-first hi
   await when.focus();
   await expect(rows.first().locator('.exact-time')).toBeVisible();
   await expect(page.getByRole('button', { name: /drill/i })).toHaveCount(0);
-  await expect(page.locator('.bak-foot')).toContainText('--restore-drill');
   // Attention: the fixture's newest scheduled run succeeded, so the queue stays quiet about backups.
   await page.goto(ok + '/attention');
   await expect(page.locator('main')).not.toContainText('Backup failed');
@@ -58,13 +60,13 @@ test('Back up now succeeds and reports the snapshot', async ({ page }) => {
   await expect(page.locator('#backup-outcome')).toContainText('Backup succeeded');
   await expect(page.locator('#backup-outcome')).toContainText('brine-synthetic-');
   await page.getByRole('link', { name: 'Reload to see it in history' }).click();
-  await expect(page.locator('.bak-table tbody tr')).toHaveCount(6);
-  await expect(page.locator('.bak-table tbody tr').first()).toContainText('Manual');
+  await expect(history(page).locator('tbody tr')).toHaveCount(6);
+  await expect(history(page).locator('tbody tr').first()).toContainText('Manual');
 });
 
 test('Busy and failed outcomes are explicit, and a failed scheduled run raises attention', async ({ page }) => {
   await open(page, failing);
-  await expect(page.locator('.ui-rows')).toContainText('Failed');
+  await expect(history(page).locator('tbody tr').first()).toContainText('Failed');
   await page.goto(failing + '/attention');
   await expect(page.locator('main')).toContainText('Backup failed');
   await expect(page.locator('main')).toContainText('Backup overdue');
@@ -80,10 +82,10 @@ test('Busy and failed outcomes are explicit, and a failed scheduled run raises a
 
 test('Unreadable history is unavailable, never success or empty', async ({ page }) => {
   await open(page, unreadable);
-  await expect(page.getByText('History unavailable')).toBeVisible();
-  await expect(page.locator('.bak')).not.toContainText('Succeeded');
-  await expect(page.locator('.bak')).not.toContainText('No backups recorded');
-  await expect(page.locator('.bak-table')).toHaveCount(0);
+  await expect(page.getByText('History not readable')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Succeeded');
+  await expect(page.locator('main')).not.toContainText('No backups yet');
+  await expect(history(page)).toHaveCount(0);
   await page.goto(unreadable + '/attention');
   await expect(page.locator('main')).toContainText('Backup history');
   await expect(page.locator('main')).toContainText('Unavailable');
@@ -111,8 +113,8 @@ for (const theme of ['dark', 'light']) {
     await expect(nowButton(page)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    await expect(page.locator('.bak-table thead')).toBeHidden();
-    const row = page.locator('.bak-table tbody tr').first();
+    await expect(history(page).locator('thead')).toBeHidden();
+    const row = history(page).locator('tbody tr').first();
     await expect(row).toBeVisible();
     const box = await row.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(390);

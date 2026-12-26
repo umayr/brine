@@ -36,9 +36,8 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.getByLabel('Name', { exact: true }).last().fill(name);
     await page.getByRole('button', { name: 'Add', exact: true }).press('Enter');
     const card = page.getByRole('article', { name });
-    await expect(card).toContainText('No stacks in this group');
-
-    await card.locator('summary', { hasText: 'Choose stacks' }).press('Enter');
+    // A group without stacks has its choice open.
+    await expect(card.getByRole('button', { name: 'Choose stacks' })).toHaveAttribute('aria-expanded', 'true');
     await card.getByRole('checkbox', { name: 'reports' }).press('Space');
     await card.getByRole('checkbox', { name: 'shop' }).press('Space');
     await card.getByRole('button', { name: 'Save stacks' }).press('Enter');

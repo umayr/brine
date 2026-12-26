@@ -6,33 +6,33 @@
 {{define "content"}}
 <div class="runs">
   {{template "ui/crumbs" (dict "Items" (crumbs "Runs" "/runs" .Run.Name ""))}}
-  <header>
+  <header class="ui-head">
     <h1 class="ui-head-title"><bdi>{{.Run.Name}}</bdi></h1>
-    <div class="ui-statusline"><span>{{.Run.ActionWord}}, one stack after the other</span><span class="ui-statusline-sep">·</span><span>{{with .Run.Schedule}}daily {{.At}} {{.Zone}}{{else}}by hand{{end}}</span></div>
+    {{if .CanOwn}}<span class="ui-head-spacer"></span>{{template "ui/opens-button" (dict "ID" "run-edit" "Text" "Edit run" "Open" .Error)}}{{end}}
   </header>
-  <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol>
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s" data-poll-seen{{end}}>{{template "run-latest" .Panel}}</div>
-  {{if .History}}
-  <h2 class="ui-section-title">History</h2>
-  {{range .History}}
-  <details class="runs-past">
-    <summary>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "stack-time" .At}} <span class="runs-what">{{if .Scheduled}}scheduled{{else}}by {{.Person.Name}}{{end}}</span></summary>
-    {{with .Why}}<p class="set-note">{{.}}</p>{{end}}
-    {{template "run-steps" .Rows}}
-  </details>
-  {{end}}
-  {{end}}
-  {{if .CanOwn}}
-  <details class="runs-edit"{{if .Error}} open{{end}}>
-    <summary class="ui-button ui-button-outline ui-button-sm">Edit run</summary>
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+  {{if .CanOwn}}<section id="run-edit" aria-label="Edit run"{{if not .Error}} hidden{{end}}>
     {{template "run-form" .Form}}
     <form method="post" action="/web/runs/{{.Run.ID}}/delete">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <input type="hidden" name="version" value="{{.Run.Version}}">
-      <button type="submit" class="ui-button ui-button-danger ui-button-sm" data-confirm-title="Delete run" data-confirm="Delete this run and its history? The stacks are not touched.">Delete run</button>
+      <button type="submit" class="ui-button ui-button-danger" data-confirm-title="Delete run" data-confirm="Delete this run and its history? The stacks are not touched.">Delete run</button>
     </form>
-  </details>
+  </section>{{end}}
+  <div class="runs-plan"><span>{{.Run.ActionWord}}{{with .Run.Schedule}} daily {{.At}} {{.Zone}}{{end}}</span>
+    <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol></div>
+  <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s" data-poll-seen{{end}}>{{template "run-latest" .Panel}}</div>
+  {{if .History}}
+  <h2 class="ui-section-title">History</h2>
+  <ul class="ui-lines record-lines" aria-label="History, newest first">
+  {{range .History}}{{$more := printf "run-%s" .ID}}<li class="ui-lines-row ui-line" data-row>
+    {{template "ui/mark" (dict "Kind" (markKind .Tone))}}
+    {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<b class="ui-lines-says">{{.Label}}</b></button>
+    <span class="ui-lines-fig ui-lines-wide">{{if .Scheduled}}scheduled{{else}}{{.Person.Name}}{{end}}</span>
+    <span class="ui-lines-fig ui-lines-num">{{template "stack-time" .At}}</span>
+    <div class="ui-lines-more" id="{{$more}}" hidden>{{with .Why}}<p>{{.}}</p>{{end}}{{template "run-steps" .Rows}}</div>
+  </li>{{end}}
+  </ul>
   {{end}}
 </div>
 {{end}}

@@ -16,7 +16,7 @@ A webhook gets `{title, message, link, alerts: [{kind, stack, host, message, lin
 **Send a test** sends one message at once and says why it failed.
 
 Addresses follow the [webhook rules](webhooks.md#outgoing-events): HTTPS only, and
-public. For an ntfy or webhook receiver at home, tick **It is on this machine or a
+public. For an ntfy or webhook receiver at home, switch on **On this machine or a
 private network**. That one destination may then have a private or loopback
 address, also with `http://`; messages and the token are then not encrypted on
 the way. It is sent to such addresses only, redirects are not followed, and

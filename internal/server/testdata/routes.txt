@@ -16,7 +16,6 @@ DELETE /web/recipes/{slug}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /web/stacks/{name}/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
 GET /	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /activity	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
-GET /activity/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/drafts	nobody	-	PUT:405 PATCH:405 DELETE:405
 GET /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
 GET /api/agent/stacks	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -109,7 +108,7 @@ GET /settings/reliability	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/second-factor	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/tokens	owner	-	PUT:405 PATCH:405 DELETE:405
-GET /settings/updates	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/updates	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/webhooks	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /stacks	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /stacks/new	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -264,8 +263,7 @@ POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens/days	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens/revoke	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /settings/updates/checks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /settings/updates/wait	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/updates	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/managed-secrets	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/managed-secrets/typed	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/recipe	owner	csrf	PUT:405 PATCH:405 DELETE:405

@@ -36,8 +36,12 @@ func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
 		data.Owner, data.Groups = h.Auth.OwnerName(), h.Auth.ProviderGroups()
-		people, err := h.Auth.People()
-		data.Unreadable = err != nil
+		var people []auth.Person
+		if h.Auth.OIDCEnabled() {
+			var err error
+			people, err = h.Auth.People()
+			data.Unreadable = err != nil
+		}
 		for _, p := range people {
 			row := personRow{
 				Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,

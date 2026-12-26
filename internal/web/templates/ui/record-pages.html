@@ -1,0 +1,4 @@
+{{/* record-pages: where a list of records is, and its other pages. From, To, Matching, PrevHref, NextHref. */ -}}
+{{define "record-pages"}}<nav class="record-pages" aria-label="Pages"><span role="status"{{if not (or .PrevHref .NextHref)}} class="sr-only"{{end}}>{{.From}}–{{.To}} of {{.Matching}}</span>
+{{- with .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="prev" href="{{.}}">Newer</a>{{end}}
+{{- with .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="next" href="{{.}}">Older</a>{{end}}</nav>{{end}}

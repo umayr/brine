@@ -2,127 +2,98 @@
 
 {{define "title"}}General — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">General</h1></div>
-  <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API. Image update checks are under <a href="/settings/updates">Updates</a>.</p>
   {{if not .BrowserSession}}
-  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage credentials.{{else}}Authentication is disabled. Credentials can’t be managed here.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change how you sign in.{{else}}Sign-in is off.{{end}}</p>
   {{else}}
-  <noscript><p class="ui-note">Managing credentials requires JavaScript.</p></noscript>
-  <section class="set-section" aria-labelledby="signin-heading">
+  <noscript><p class="ui-note">Changing how you sign in needs JavaScript.</p></noscript>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-end"}}
+  <section aria-labelledby="signin-heading">
     <h2 id="signin-heading" class="ui-section-title">Sign-in</h2>
-    <p class="set-lead">Update the administrator username or password.</p>
-    <form id="general-signin" class="ui-form" method="dialog">
+    <form id="general-signin" method="dialog">
+      {{if .Managed.Username}}
       {{template "ui/row" (dict "For" "general-user" "Label" "Username")}}
-      <input class="ui-input" id="general-user" autocomplete="username" value="{{.User}}" {{if .Managed.Username}}required{{else}}readonly aria-describedby="general-user-managed"{{end}}>
+      <input class="ui-input" id="general-user" autocomplete="username" value="{{.User}}" required>
       {{template "ui/row-end"}}
-      {{if not .Managed.Username}}<p id="general-user-managed" class="ui-form-hint">Managed by deployment</p>{{end}}
+      {{else}}{{template "locked-row" (dict "For" "general-user" "Label" "Username" "Value" .User "By" "--auth-user or BRINE_AUTH_USER")}}{{end}}
       {{if .Managed.Password}}
-      {{template "ui/row" (dict "For" "general-new-password" "Label" "New password" "Help" "Use at least 15 characters. Leave blank to keep your current password.")}}
+      {{template "ui/row" (dict "For" "general-new-password" "Label" "New password" "Help" "At least 15 characters. Empty keeps the password you have.")}}
       <input class="ui-input" id="general-new-password" type="password" autocomplete="new-password" aria-describedby="general-new-password-help">
       {{template "ui/row-end"}}
-      {{template "ui/row" (dict "For" "general-confirm-password" "Label" "Confirm new password")}}
+      {{template "ui/row" (dict "For" "general-confirm-password" "Label" "New password again")}}
       <input class="ui-input" id="general-confirm-password" type="password" autocomplete="new-password">
       {{template "ui/row-end"}}
-      {{else}}
-      <span class="ui-form-label">Password</span><span class="set-note">Managed by deployment</span>
-      {{end}}
-      {{if or .Managed.Username .Managed.Password}}
-      <div class="ui-form-actions">
-        <button class="ui-button ui-button-primary" type="submit" disabled><span>Update</span></button>
-        <span class="set-note">Updating signs out all browser sessions and revokes the metrics key. Your API token stays the same.</span>
-      </div>
-      {{end}}
+      {{else}}{{template "locked-row" (dict "For" "general-password" "Label" "Password" "By" "--auth-password or BRINE_AUTH_PASSWORD")}}{{end}}
+      {{if or .Managed.Username .Managed.Password}}<div class="ui-save"><button class="ui-button ui-button-primary" type="submit" disabled>Save</button></div>{{end}}
     </form>
   </section>
-  <section class="set-section" aria-labelledby="factor-heading" id="factors" data-factor-csrf="{{.CSRF}}">
+  <section aria-labelledby="factor-heading" id="factors" data-factor-csrf="{{.CSRF}}">
     <h2 id="factor-heading" class="ui-section-title">Second factor</h2>
     {{if .Person}}
-    <p class="set-lead">You signed in through your provider, which is where your second factor is. The one here is for the local login only.</p>
+    <p>Yours is at the provider you signed in through.</p>
     {{else}}{{with .Factors}}
-    <p class="set-lead">Asked for after the password of the local login.{{if $.SSO}} People who sign in through your provider have theirs there.{{end}} API tokens work without it.</p>
-    {{if not .Kept}}<p class="ui-note">Brine’s data folder cannot hold secrets, so there is none. Brine’s log says why.</p>
-    {{else if .Unreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>factors.json cannot be used, so nobody can sign in with the password. Brine’s log says what to do.</span>{{template "ui/alert-end"}}
+    {{if not .Kept}}{{template "ui/alert" (dict "Level" "wrong" "Text" "No second factor possible" "Why" "Brine's data folder cannot hold secrets. Brine's log says why.")}}
+    {{else if .Unreadable}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Nobody can sign in with the password" "Why" "factors.json cannot be used. Brine's log says what to do." "Role" "alert")}}
     {{else}}
     {{if .Factors}}<table class="ui-table ui-table-cards">
       <thead><tr><th>Name</th><th>Kind</th><th>Added</th><th><span class="sr-only">Action</span></th></tr></thead>
       <tbody>{{range .Factors}}<tr class="ui-row"><td class="ui-cell-name">{{.Name}}</td><td data-l="Kind">{{if .Host}}Passkey <span class="ui-cell-sub">only at {{.Host}}</span>{{else}}One-time codes{{end}}</td><td data-l="Added" class="stack-nowrap">{{.Added.UTC.Format "2 Jan 2006"}}</td><td class="ui-cell-act"><button type="button" class="ui-button ui-button-outline ui-button-sm" aria-label="Remove {{.Name}}" data-factor-action="remove" data-id="{{.ID}}" data-name="{{.Name}}">Remove</button></td></tr>{{end}}</tbody>
     </table>
-    <p class="set-note"><span id="factor-recovery-left">{{.RecoveryLeft}}</span> of 10 recovery codes left.</p>{{else}}<p class="set-note">None. The password alone signs in.</p>{{end}}
-    <div class="set-actions">
-      <a class="ui-button ui-button-outline" href="/settings/second-factor">Add a factor</a>
-      {{if .Factors}}<button type="button" class="ui-button ui-button-outline" data-factor-action="recovery">New recovery codes</button>{{end}}
-    </div>
-    <div class="set-secret" id="factor-recovery" role="status" hidden><strong>Save these now. The earlier ones no longer work.</strong><ol class="factor-codes"></ol><button type="button" class="ui-button ui-button-ghost" data-factor-copy>Copy</button> <span data-factor-copied></span></div>
-    {{template "ui/row" (dict "For" "factor-required" "Label" "The local login must have one" "Help" "Without a factor, a sign-in opens only the page that adds one.")}}
+    {{template "ui/row" (dict "For" "factor-codes-row" "Group" true "Label" "Recovery codes")}}
+      <span><span id="factor-recovery-left">{{.RecoveryLeft}}</span> of 10 left</span>
+      <button type="button" class="ui-button ui-button-outline" data-factor-action="recovery">New recovery codes</button>
+    {{template "ui/row-end"}}{{end}}
+    <div class="set-secret" id="factor-recovery" role="status" hidden><p><strong>Save these now.</strong> They are shown only here and only now, and the earlier ones no longer work.</p><ol class="factor-codes"></ol><button type="button" class="ui-button ui-button-outline ui-button-sm" data-factor-copy>Copy</button> <span data-factor-copied></span></div>
+    {{template "ui/row" (dict "For" "factor-required" "Label" "Require a second factor" "Help" (printf "It is asked for after the password of the local login. Without one, a sign-in opens only the page that adds one. API tokens work without it%s." (or (and $.SSO ", and people who sign in through your provider have theirs there") "")))}}
       <input type="checkbox" class="ui-switch" id="factor-required" aria-describedby="factor-required-help"{{if .Required}} checked{{end}}>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "factor-add" "Group" true "Label" "Passkey or one-time codes")}}
+      <a class="ui-button ui-button-outline" href="/settings/second-factor">Add a factor</a>
     {{template "ui/row-end"}}
     {{end}}{{end}}{{end}}
   </section>
-  <section class="set-section" aria-labelledby="api-heading">
+  <section aria-labelledby="api-heading">
     <h2 id="api-heading" class="ui-section-title">API access</h2>
-    <p class="set-lead">Use this token to authenticate scripts and integrations.</p>
-    <div class="ui-field">
-      <span class="ui-label-text">API token</span>
-      {{if .Managed.APIToken}}
-      <div class="set-token">
-        <code class="ui-input" id="general-token" aria-label="Token hidden">••••••••••••••••••••••••••••••••</code>
-        <div class="set-actions-inline">
-          <button class="ui-button ui-button-outline" id="general-copy" type="button" hidden>Copy</button>
-          <button class="ui-button ui-button-ghost" id="general-hide" type="button" hidden>Hide</button>
-          <button class="ui-button ui-button-outline" id="general-regenerate" type="button" disabled>Regenerate</button>
-        </div>
-      </div>
-      <p class="ui-label-hint">A token is shown only when it is made. Regenerate to get a new one.</p>
-      {{else}}
-      <p class="ui-label-hint">Managed by deployment · This token can’t be regenerated here.</p>
-      {{end}}
-    </div>
-    <p id="general-api-status" class="set-note" role="status"></p>
-  </section>
-  <section class="set-section" aria-labelledby="metrics-heading">
-    <h2 id="metrics-heading" class="ui-section-title">Metrics key</h2>
-    <p class="set-lead">Lets Prometheus read <code>/metrics</code>, and nothing else. It works until you replace or revoke it, or change your sign-in.</p>
-    {{if not .MetricsOn}}
-    <p class="ui-label-hint"><code>/metrics</code> is off. To turn it on, start Brine with <code>--metrics</code>.</p>
-    {{end}}
+    {{if .Managed.APIToken}}
+    {{template "ui/row" (dict "For" "general-regenerate" "Group" true "Label" "API token" "Help" "For your scripts: it may do all that an owner may. It is shown only when it is made, so make a new one if you lost it.")}}
+      <button class="ui-button ui-button-outline" id="general-regenerate" type="button" aria-describedby="general-regenerate-help" disabled>Regenerate</button>
+      <span id="general-api-status" role="status"></span>
+      {{template "general-secret" (dict "ID" "general-token" "What" "the token")}}
+    {{template "ui/row-end"}}
+    {{else}}{{template "locked-row" (dict "For" "general-api" "Label" "API token" "By" "--api-token or BRINE_API_TOKEN")}}{{end}}
+    {{if not .MetricsOn}}{{template "ui/flag" (dict "Label" "Prometheus metrics" "Line" "--metrics" "Does" "Serves Brine's figures at /metrics.")}}{{end}}
     {{if and (or .Managed.Password .Managed.APIToken) (or .MetricsOn .MetricsKey)}}
-    <div class="set-actions">
+    {{template "ui/row" (dict "For" "general-key" "Group" true "Label" "Metrics key" "Help" "Lets Prometheus read /metrics, and nothing else. It works until you replace or revoke it, or change your sign-in.")}}
       {{if .MetricsOn}}<button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
-      <button type="button" class="ui-button ui-button-outline" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
-    </div>
-    <p id="general-key-secret" class="set-secret" hidden><strong>Save this key now: </strong><code></code> <button type="button" class="ui-button ui-button-ghost">Dismiss</button></p>
-    <p id="general-key-status" class="set-note" role="status">{{if .MetricsKey}}A key is active.{{else}}No key.{{end}}</p>
-    {{else if and .MetricsOn (not (or .Managed.Password .Managed.APIToken))}}
-    <p class="ui-label-hint">Managed by deployment · A metrics key can’t be made while both the password and token are set by flags or environment.</p>
-    {{end}}
+      <button type="button" class="ui-button ui-button-ghost" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
+      <span id="general-key-status" role="status"></span>
+      {{template "general-secret" (dict "ID" "general-key" "What" "the key")}}
+    {{template "ui/row-end"}}
+    {{else if .MetricsOn}}{{template "locked-row" (dict "For" "general-key" "Label" "Metrics key" "Help" "A metrics key cannot be made while the password and the API token are both set at start.")}}{{end}}
   </section>
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-end"}}
   {{end}}
 {{with .NetworkRange}}
-  <section class="set-section" aria-labelledby="networks-heading">
+  <section aria-labelledby="networks-heading">
     <h2 id="networks-heading" class="ui-section-title">Networks</h2>
-    <p class="set-lead">A new network with no subnet of its own takes a free /24 from this range. Left empty, the engine picks.</p>
-    <form class="ui-form" hx-post="/settings/general/network-range" hx-target="#network-range-status" hx-swap="innerHTML">
-      {{template "ui/row" (dict "For" "network-range" "Label" "Address range for new networks")}}
-      <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off">
+    {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved range not readable" "Why" "New networks take what the engine picks until you save the range again." "Role" "status")}}{{end}}
+    <form hx-post="/settings/general/network-range" hx-target="#network-range-status" hx-swap="innerHTML">
+      {{template "ui/row" (dict "For" "network-range" "Label" "Addresses for new networks" "Help" "A new network with no subnet of its own takes a free /24 from this range. Empty: the engine picks.")}}
+      <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off" aria-describedby="network-range-help">
       {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit">Save range</button></div>
+      {{template "ui/save" (dict "Label" "Save range" "Answer" "network-range-status")}}
     </form>
-    <div id="network-range-status">{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved range cannot be read. Save it again.</span>{{template "ui/alert-end"}}{{end}}</div>
   </section>
 {{end}}
 {{with .Start}}
-  <section class="set-section" aria-labelledby="brought-in-heading">
-    <h2 id="brought-in-heading" class="ui-section-title">Apps brought in</h2>
-    <p class="set-lead">What a stack made from a running app starts with. You can change it in the review.</p>
-    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved settings cannot be read. Until you save them again, these stacks do not update by themselves.</span>{{template "ui/alert-end"}}{{end}}
+  <section aria-labelledby="brought-in-heading">
+    <h2 id="brought-in-heading" class="ui-section-title">Stacks made from running apps</h2>
+    {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved settings not readable" "Why" "Until you save them again, these stacks do not update by themselves." "Role" "status")}}{{end}}
     <form hx-post="/settings/general/brought-in" hx-target="#brought-in-status" hx-swap="innerHTML" hx-disabled-elt="find button"
       data-tell="brought-in-status" data-tell-lost="The settings may not be saved. Reload before relying on them.">
       {{template "ui/bring-start" .}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save</button></div>
+      {{template "ui/save" (dict "Answer" "brought-in-status")}}
     </form>
-    <div id="brought-in-status" class="set-note" role="status"></div>
   </section>
 {{end}}
 </div></div>
@@ -164,3 +135,9 @@
 <script src="/static/second-factor.js" defer></script>
 {{end}}
 {{end}}
+{{/* locked-row: what was set when Brine started, and by what. For, Label, optional Value, By (the options) or Help. */ -}}
+{{define "locked-row"}}{{$why := or .Help (printf "Set by %s at start. Change it there." .By)}}{{template "ui/row" (dict "For" .For "Group" true "Label" .Label "Help" $why)}}
+<span class="set-locked">{{icon "lock"}}<span>{{or .Value "Set at start"}}</span>{{if .Value}}<span class="sr-only"> (set at start)</span>{{end}}</span>
+{{template "ui/row-end"}}{{end}}
+{{/* general-secret: where settings-general.js shows a key that was just made. ID, What. */ -}}
+{{define "general-secret"}}<div class="set-secret" id="{{.ID}}" hidden><p>It is shown only here and only now.</p>{{template "ui/copy" (dict "Text" "" "What" .What)}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" data-hide>Hide</button></div>{{end}}

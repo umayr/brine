@@ -2,22 +2,21 @@
 
 {{define "title"}}Appearance — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "appearance" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "appearance" "Person" .Person)}}{{end}}<div class="ui-settings-body">
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "appearance")}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "appearance" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Appearance</h1></div>
-  <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
-  <noscript><p class="ui-note">Appearance controls require JavaScript. No server settings are changed by this page.</p></noscript>
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}<span>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</span>{{template "ui/alert-end"}}
+  <noscript><p class="ui-note">This page needs JavaScript.</p></noscript>
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}{{template "ui/opens" (dict "ID" "preference-storage-why" "Text" "Not kept in this browser")}}{{template "ui/alert-more" "preference-storage-why"}}<p>The browser keeps nothing for Brine. Changes hold in this tab, until it is reloaded.</p>{{template "ui/alert-end"}}
 
-  {{template "ui/row" (dict "For" "theme" "Group" true "Label" "Theme" "Help" "System follows your OS setting.")}}
-    <div class="ui-seg" role="group" aria-labelledby="theme-label" aria-describedby="theme-help">
+  {{template "ui/row" (dict "For" "theme" "Group" true "Label" "Theme")}}
+    <div class="ui-seg" role="group" aria-labelledby="theme-label">
       <button type="button" data-pref="theme:system" aria-pressed="true">System</button>
       <button type="button" data-pref="theme:light" aria-pressed="false">Light</button>
       <button type="button" data-pref="theme:dark" aria-pressed="false">Dark</button>
     </div>
   {{template "ui/row-end"}}
 
-  {{template "ui/row" (dict "For" "accent" "Group" true "Label" "Accent color" "Help" "Used for active states, links, focus and primary actions. Status colors keep their meaning.")}}
-    <div class="set-accents" role="group" aria-labelledby="accent-label" aria-describedby="accent-help">
+  {{template "ui/row" (dict "For" "accent" "Group" true "Label" "Accent color")}}
+    <div class="set-accents" role="group" aria-labelledby="accent-label">
       <label class="set-accent">
         <input class="sr-only" type="radio" name="brine-accent" value="sage" checked>
         <span class="set-swatch" style="--swatch: var(--accent-sage)" aria-hidden="true"></span>
@@ -51,16 +50,15 @@
     </div>
   {{template "ui/row-end"}}
 
-  {{template "ui/row" (dict "For" "density" "Group" true "Label" "Density" "Help" "Row spacing in tables. Compact changes padding, not text size or keyboard targets.")}}
-    <div class="ui-seg" role="group" aria-labelledby="density-label" aria-describedby="density-help">
+  {{template "ui/row" (dict "For" "density" "Group" true "Label" "Density")}}
+    <div class="ui-seg" role="group" aria-labelledby="density-label">
       <button type="button" data-pref="density:comfortable" aria-pressed="true">Comfortable</button>
       <button type="button" data-pref="density:compact" aria-pressed="false">Compact</button>
     </div>
   {{template "ui/row-end"}}
 
   <section class="set-preview" aria-labelledby="preview-heading">
-    <h3 id="preview-heading" class="ui-section-title">Preview</h3>
-    <p class="set-lead">Your accent beside fixed status symbols. These labels are examples, not live observations.</p>
+    <h2 id="preview-heading" class="ui-section-title">Preview</h2>
     <div class="appearance-preview">
       {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary">{{icon "plus"}}<span>New stack</span></a>{{end}}
       <a href="/stacks" class="set-link">View stacks <span aria-hidden="true">↗</span></a>
@@ -83,10 +81,9 @@
     </table>
   </section>
 
-  <div class="set-actions">
-    <button type="button" class="ui-button ui-button-outline" data-reset-appearance>{{icon "rotate-ccw"}}<span>Reset preferences</span></button>
-    <span class="set-note">Reset restores System theme, Sage accent and Comfortable spacing. Other browser data is left untouched.</span>
+  <div class="ui-save">
+    <button type="button" class="ui-button ui-button-outline" data-reset-appearance>{{icon "rotate-ccw"}}<span>Reset</span></button>
+    <span id="preference-feedback" class="set-note" role="status" aria-atomic="true"></span>
   </div>
-  <p id="preference-feedback" class="set-note" role="status" aria-live="polite" aria-atomic="true">Changes apply immediately. No server settings are changed.</p>
 </div></div>
 {{end}}

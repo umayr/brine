@@ -37,6 +37,20 @@ type alertLimits struct {
 	Groups, Stacks []alertLimit
 }
 
+// Chosen says what a destination is told about.
+func (l alertLimits) Chosen() string {
+	var names []string
+	for _, c := range slices.Concat(l.Groups, l.Stacks) {
+		if c.Checked {
+			names = append(names, c.Label)
+		}
+	}
+	if names == nil {
+		return "Everything"
+	}
+	return "Only " + strings.Join(names, ", ")
+}
+
 // alertLimits are the groups and stacks to choose from, ticked where d has
 // them. What d names that is not there stays, so that saving does not widen it.
 func (h *settingsPages) alertLimits(d webhooks.AlertDestination) (out alertLimits) {

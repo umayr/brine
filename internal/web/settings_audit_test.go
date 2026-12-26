@@ -76,7 +76,7 @@ func TestAuditPageDeniesEveryoneButTheOwner(t *testing.T) {
 func TestAuditPageRendersRowsFilterAndExport(t *testing.T) {
 	router := auditPageRouter(t, seededAudit(t, 3, 0), false)
 	body := auditGet(router, "/settings/audit", true).Body.String()
-	for _, want := range []string{"Audit log", `data-filter`, `data-filter-rows="#audit-body"`, "stack.deploy", "auth.login", "Refused", "Accepted", `<time data-relative`, `class="exact-time"`, "/settings/audit/export", `aria-current="page">Audit log`} {
+	for _, want := range []string{"Audit log", `data-filter`, "stack.deploy", "auth.login", "Refused", "Accepted", `<time data-relative`, `class="exact-time"`, "/settings/audit/export", `aria-current="page">Audit log`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page missing %q", want)
 		}
@@ -102,12 +102,12 @@ func TestAuditPagePaginates(t *testing.T) {
 	}
 	router := auditPageRouter(t, store, false)
 	first := auditGet(router, "/settings/audit", true).Body.String()
-	if strings.Count(first, "<tr class=\"ui-row\"") != auditPageSize || !strings.Contains(first, "page=2") {
-		t.Errorf("first page rows %d", strings.Count(first, "<tr class=\"ui-row\""))
+	if strings.Count(first, "<li ") != auditPageSize || !strings.Contains(first, "page=2") {
+		t.Errorf("first page rows %d", strings.Count(first, "<li "))
 	}
 	second := auditGet(router, "/settings/audit?page=2", true).Body.String()
-	if strings.Count(second, "<tr class=\"ui-row\"") != 5 || strings.Contains(second, "rel=\"next\"") {
-		t.Errorf("second page rows %d", strings.Count(second, "<tr class=\"ui-row\""))
+	if strings.Count(second, "<li ") != 5 || strings.Contains(second, "rel=\"next\"") {
+		t.Errorf("second page rows %d", strings.Count(second, "<li "))
 	}
 }
 
@@ -118,7 +118,7 @@ func TestAuditPageStates(t *testing.T) {
 	router := auditPageRouter(t, broken, false)
 	w := auditGet(router, "/settings/audit", true)
 	body := w.Body.String()
-	if w.Code != http.StatusOK || !strings.Contains(body, "Audit log unavailable") || strings.Contains(body, "No requests have been recorded") || strings.Contains(body, "<table") {
+	if w.Code != http.StatusOK || !strings.Contains(body, "Audit log not readable") || strings.Contains(body, "No entries") || strings.Contains(body, "record-lines") {
 		t.Errorf("unavailable page: %d", w.Code)
 	}
 	if w := auditGet(router, "/settings/audit/export", true); w.Code != http.StatusServiceUnavailable || w.Body.Len() > 100 {
@@ -126,8 +126,8 @@ func TestAuditPageStates(t *testing.T) {
 	}
 	// An empty, healthy log says so.
 	empty := auditGet(auditPageRouter(t, audit.Open(t.TempDir(), 0), false), "/settings/audit", true).Body.String()
-	if !strings.Contains(empty, "No requests have been recorded yet") {
-		t.Error("empty state missing: " + empty[strings.Index(empty, "Audit log</h2>"):][:1500])
+	if !strings.Contains(empty, "No entries") {
+		t.Error("empty state missing")
 	}
 }
 
@@ -140,8 +140,8 @@ func TestAuditPageIsInThePalette(t *testing.T) {
 	t.Error("Audit log missing from the command palette")
 }
 
-// The page shows each entry's host and stack, a deploy's revision under its
-// stack (short, with the whole one on hover), and options as tags by the action.
+// Each entry shows its host and options, and opens to its stack and the whole
+// revision of a deploy.
 func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	store := audit.Open(t.TempDir(), 1<<20)
 	revision := "sha256:" + strings.Repeat("ab", 32)
@@ -149,10 +149,9 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Host: "local", Stack: "web", Revision: revision, Result: audit.ResultAccepted, Status: 200})
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
 	for _, want := range []string{
-		`<th scope="col">Host</th><th scope="col">Stack</th>`,
-		`container.stop <span class="ui-word ui-word-waiting">emergency</span>`,
-		`<td data-l="Host"><bdi class="audit-host">h1</bdi></td>`, `<td data-l="Host"><bdi class="audit-host">this host</bdi></td>`,
-		`<bdi>web</bdi><div class="ui-cell-sub ui-mono" title="` + revision + `">abababababab</div>`,
+		`<b>container.stop</b> <bdi>h1/abc</bdi> <span class="ui-word ui-word-waiting">emergency</span>`,
+		`<dt>Host</dt><dd><bdi>h1</bdi>`, `<dt>Host</dt><dd><bdi>this host</bdi>`,
+		`<dt>Stack</dt><dd><bdi>web</bdi>`, `<dt>Revision</dt><dd class="ui-mono">` + revision,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page missing %q", want)
@@ -170,7 +169,7 @@ func TestAuditPageShowsAStartedOperationAsStarted(t *testing.T) {
 	store := audit.Open(t.TempDir(), 1<<20)
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Result: audit.ResultStarted})
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
-	if !strings.Contains(body, "Started") || !strings.Contains(body, `<td class="stack-break" data-l="Object">`) || strings.Contains(body, "HTTP 0") || strings.Contains(body, ">Error<") {
+	if !strings.Contains(body, "Started") || !strings.Contains(body, `<dt>Object</dt>`) || strings.Contains(body, "HTTP 0") || strings.Contains(body, ">Error<") {
 		t.Fatal(body)
 	}
 }

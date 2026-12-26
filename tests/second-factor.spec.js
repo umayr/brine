@@ -62,7 +62,7 @@ test('one-time codes are added by keyboard, and give recovery codes', async ({},
   await signIn(page);
   await expect(page).toHaveURL(`${base}/settings/general`);
   const section = page.getByRole('region', { name: 'Second factor' });
-  await expect(section).toContainText('None. The password alone signs in.');
+  await expect(section.getByRole('table')).toHaveCount(0);
   await looks(page, info, 'none');
   await section.getByRole('link', { name: 'Add a factor' }).click();
 
@@ -95,7 +95,7 @@ test('one-time codes are added by keyboard, and give recovery codes', async ({},
   await looks(page, info, 'recovery');
   await page.getByRole('link', { name: 'I have saved them' }).click();
   await expect(section.getByRole('row', { name: /Phone/ })).toContainText('One-time codes');
-  await expect(section).toContainText('10 of 10 recovery codes left.');
+  await expect(section).toContainText('10 of 10 left');
   expect(await page.content()).not.toContain(secret);
 });
 
@@ -142,12 +142,12 @@ test('a recovery code signs in once', async () => {
   await page.getByLabel('Recovery code').fill(recovery[0]);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(`${base}/settings/general`);
-  await expect(page.getByText('9 of 10 recovery codes left.')).toBeVisible();
+  await expect(page.getByText('9 of 10 left')).toBeVisible();
 });
 
 test('changes ask for a factor, and a switch that was not confirmed goes back', async ({}, info) => {
   const dialog = page.getByRole('dialog');
-  const must = page.getByRole('checkbox', { name: 'The local login must have one' });
+  const must = page.getByRole('checkbox', { name: 'Require a second factor' });
   await must.focus();
   await page.keyboard.press('Space');
   await expect(dialog.getByLabel('One-time or recovery code')).toBeFocused();
@@ -168,7 +168,7 @@ test('changes ask for a factor, and a switch that was not confirmed goes back', 
   await dialog.getByRole('button', { name: 'Use a passkey' }).click();
   await expect(page.locator('.factor-codes li')).toHaveCount(10);
   recovery = await page.locator('.factor-codes li').allTextContents();
-  await expect(page.getByText('10 of 10 recovery codes left.')).toBeVisible();
+  await expect(page.getByText('10 of 10 left')).toBeVisible();
 
   await page.getByRole('button', { name: 'Remove Phone' }).click();
   await dialog.getByLabel('One-time or recovery code').fill(recovery[0]);
@@ -183,7 +183,7 @@ test('changes ask for a factor, and a switch that was not confirmed goes back', 
 
 test('a login that must have a factor opens only the page that adds one', async ({}, info) => {
   const dialog = page.getByRole('dialog');
-  const must = page.getByRole('checkbox', { name: 'The local login must have one' });
+  const must = page.getByRole('checkbox', { name: 'Require a second factor' });
   const give = async value => {
     await dialog.locator('#factor-confirm').fill(value);
     await page.keyboard.press('Enter');
@@ -194,7 +194,8 @@ test('a login that must have a factor opens only the page that adds one', async 
   await expect(must).not.toBeChecked();
   await page.getByRole('button', { name: 'Remove Laptop' }).click();
   await give(recovery[2]);
-  await expect(page.getByText('None. The password alone signs in.')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Laptop/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New recovery codes' })).toHaveCount(0);
   await must.click();
   await expect(dialog).toContainText('You are signed out');
   await give(password);

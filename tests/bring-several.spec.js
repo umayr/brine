@@ -26,7 +26,7 @@ test.describe.configure({ mode: 'serial' });
 
 test('Settings hold what a stack brought in starts with', async ({ page }) => {
   await open(page, '/settings/general');
-  const section = page.getByRole('region', { name: 'Apps brought in' });
+  const section = page.getByRole('region', { name: 'Stacks made from running apps' });
   await expect(section.getByLabel('Roll back an automatic deploy that fails')).toBeChecked();
   await expect(section.getByLabel('Update by itself')).not.toBeChecked();
   await expect(section.getByLabel('From')).toBeHidden();

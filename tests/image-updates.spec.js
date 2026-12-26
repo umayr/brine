@@ -62,7 +62,8 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   for (const on of [false, true]) {
     await toggle.focus();
     await page.keyboard.press('Space');
-    await expect(page.locator('#image-updates-status')).toHaveText('Saved.');
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('#updates-result')).toContainText('Saved.');
     await page.reload();
     await expect(toggle).toBeChecked({ checked: on });
   }
@@ -118,10 +119,10 @@ test('an owner sets when a stack updates by itself, by keyboard', async ({ page 
 
 test('a rule that waits lists what waits, with Update now', async ({ page }, info) => {
   await open(page, '/settings/updates');
-  const days = page.getByLabel('Days a new version waits');
+  const days = page.getByLabel('A new version waits');
   await days.fill('3');
   await days.press('Enter');
-  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
   await facts(page).click();
   await change(page).click();
@@ -160,7 +161,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await page.goto(`${base}/settings/updates`);
   await days.fill('0');
   await days.press('Enter');
-  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
   await facts(page).click();
   await change(page).click();

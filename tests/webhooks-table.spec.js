@@ -19,33 +19,31 @@ async function open(browser, width, route) {
 const endpoint = (id, name, enabled) => ({ id, name, url: `https://${id}.example.test/hook`, events: ['operation.completed', 'operation.failed'], stacks: [], enabled, version: 1 });
 
 for (const width of [1440, 390]) {
-  test(`outgoing endpoints are a table of persisted data at ${width}px`, async ({ browser }) => {
+  test(`outgoing endpoints list persisted data at ${width}px`, async ({ browser }) => {
     const { context, page } = await open(browser, width, inventory => ({
       ...inventory, can_manage: true, deliveries: [],
       endpoints: [endpoint('alpha', 'Alpha receiver', true), endpoint('beta', 'Beta receiver', false)],
     }));
-    await expect(page.getByRole('region', { name: 'Outgoing webhook endpoints' })).toBeVisible();
-    const alpha = page.getByRole('row', { name: /^Alpha receiver/ });
+    const alpha = page.getByRole('article', { name: 'Alpha receiver' });
     await expect(alpha).toContainText('https://alpha.example.test/hook');
     await expect(alpha).toContainText('2 events');
-    await expect(alpha).toContainText('Never delivered');
-    await expect(alpha.locator('.ui-state')).toHaveText('enabled');
-    await expect(page.getByRole('row', { name: /^Beta receiver/ }).locator('.ui-state')).toHaveText('paused');
-    // No delivery is invented: with none recorded the table says so and the recent list is empty.
-    await expect(page.getByRole('heading', { name: 'No deliveries yet' })).toBeVisible();
-    await expect(alpha.getByRole('button', { name: 'Rotate secret' })).toBeVisible();
-    if (width === 1440) {
-      await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Events', 'Last delivery', 'State', 'Actions']);
-    }
+    // Being on is not said, and no delivery is invented where none is recorded.
+    await expect(alpha.locator('.ui-state')).toHaveCount(0);
+    await expect(page.getByRole('article', { name: 'Beta receiver' }).locator('.ui-state')).toHaveText('paused');
+    await expect(alpha.getByRole('button', { name: 'Rotate secret of Alpha receiver' })).toBeVisible();
+    await alpha.getByRole('button', { name: '2 events' }).press('Enter');
+    await expect(alpha).toContainText('An operation ended');
+    await page.getByRole('link', { name: 'Deliveries', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'No deliveries' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await context.close();
   });
 }
 
-test('a read-only operator sees the table without management actions', async ({ browser }) => {
+test('a read-only operator sees the list without management actions', async ({ browser }) => {
   const { context, page } = await open(browser, 1440, inventory => ({ ...inventory, can_manage: false, deliveries: [], endpoints: [endpoint('alpha', 'Alpha receiver', true)] }));
-  await expect(page.getByRole('row', { name: /^Alpha receiver/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Rotate secret' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '+ Add endpoint' })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'Alpha receiver' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Rotate secret/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add endpoint' })).toHaveCount(0);
   await context.close();
 });

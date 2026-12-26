@@ -264,22 +264,22 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 func TestTheDefaultWaitIsTheOwnersToSet(t *testing.T) {
 	r, _ := waitRig(t)
 	checker := r.handler.Deploys.Updates()
-	const at = "/settings/updates/wait"
-	form := url.Values{"days": {"3"}}
+	const at = "/settings/updates"
+	form := url.Values{"enabled": {"on"}, "days": {"3"}}
 	for who, headers := range map[string]map[string]string{"nobody": nil, "no CSRF": {"Cookie": r.session["Cookie"]}, "token": hostsBearer()} {
 		if w := r.do("POST", at, headers, form); w.Code < 300 {
 			t.Errorf("%s: %d", who, w.Code)
 		}
 	}
 	for _, bad := range []string{"", "-1", "31"} {
-		if w := r.post(at, url.Values{"days": {bad}}); w.Code != 400 {
+		if w := r.post(at, url.Values{"days": {bad}}); !strings.Contains(w.Body.String(), "Nothing was changed") {
 			t.Errorf("%q: %d", bad, w.Code)
 		}
 	}
-	if checker.DefaultWait() != 0 {
+	if checker.DefaultWait() != 0 || !checker.Enabled() {
 		t.Fatal("a refused request changed it")
 	}
-	if w := r.post(at, form); w.Code != 204 || checker.DefaultWait() != 3 {
+	if w := r.post(at, form); !strings.Contains(w.Body.String(), "Saved.") || checker.DefaultWait() != 3 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if body := r.do("GET", "/settings/updates", r.session, nil).Body.String(); !strings.Contains(body, `name="days" min="0" max="30" required inputmode="numeric" value="3"`) {

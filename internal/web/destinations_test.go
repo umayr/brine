@@ -141,7 +141,7 @@ func TestBackupDestinations(t *testing.T) {
 
 	// An unreadable file is never taken as none.
 	testutil.Write(t, filepath.Join(dir, destinations.File), "{")
-	if body := r.do("GET", "/settings/backup", r.session, nil).Body.String(); !strings.Contains(body, "The destinations cannot be read.") {
+	if body := r.do("GET", "/settings/backup", r.session, nil).Body.String(); !strings.Contains(body, "Destinations not readable") {
 		t.Fatal(body)
 	}
 	if w := r.post("/settings/backup/destinations", nas); w.Header().Get("HX-Redirect") != "" {
