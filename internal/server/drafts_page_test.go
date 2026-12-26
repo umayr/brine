@@ -375,13 +375,15 @@ func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
 			t.Error("no switch for", tool.Name)
 		}
 	}
-	if !strings.Contains(body, "YOUR_TOKEN") || regexp.MustCompile(`name="on" checked`).MatchString(body) {
+	if strings.Contains(body, "YOUR_TOKEN") || regexp.MustCompile(`name="on" checked`).MatchString(body) {
 		t.Error("the page is not as it is at first")
 	}
 	post(403, true, "")
 	post(403, true, "wrong")
 	state(false)
-	post(200, true, rig.password, "list_stacks")
+	if !strings.Contains(post(200, true, rig.password, "list_stacks"), "YOUR_TOKEN") {
+		t.Error("the page does not say how to connect")
+	}
 	state(true, "list_stacks")
 	if body := post(403, true, "", "list_stacks", "read_logs"); strings.Contains(body, rig.password) {
 		t.Error("the password is on the page")

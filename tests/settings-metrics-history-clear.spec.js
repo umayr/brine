@@ -34,7 +34,7 @@ const noOverflow = async page => expect(await page.evaluate(() => document.docum
 test('a year of history is reviewed, then cleared after confirmation', async ({ browser }) => {
   const { page, context } = await open(browser, '/settings/metrics-history');
   const section = page.locator('#metrics-history-clear-section');
-  await expect(section).toContainText('Clear History');
+  await expect(section).toContainText('Clear history');
   await expect(section.getByLabel('Host')).toContainText('All hosts');
   await section.getByLabel('Older than').selectOption('365');
   await section.getByRole('button', { name: 'Review' }).click();
@@ -43,7 +43,7 @@ test('a year of history is reviewed, then cleared after confirmation', async ({ 
   await expect(page).toHaveURL(/\/settings\/metrics-history\/clear\?/);
   await expect(page.locator('#metrics-history-clear-samples')).toHaveText('6');
   await expect(page.locator('#metrics-history-clear')).toContainText('to');
-  await expect(page.locator('#metrics-history-clear')).toContainText('Database size');
+  await expect(page.locator('#metrics-history-clear')).toContainText('MB');
   await expect(page.locator('#metrics-history-clear')).toContainText('does not shrink');
   const confirm = page.getByRole('button', { name: 'Delete 6 samples' });
   await expect(confirm).toBeVisible();
@@ -62,7 +62,8 @@ test('a year of history is reviewed, then cleared after confirmation', async ({ 
 
   // Recording continues: the charts still have the last week.
   await page.goto(new URL('/settings/metrics-history', base).href);
-  await expect(page.locator('#metrics-history')).toContainText('Recording');
+  await expect(page.locator('#metrics-history-size')).toContainText('MB');
+  await expect(page.getByText('Not recording')).toHaveCount(0);
   await context.close();
 });
 

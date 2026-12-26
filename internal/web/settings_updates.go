@@ -25,46 +25,33 @@ func (h *updatePages) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "settings/updates.html", data)
 }
 
-// updatesChange admits an owner's browser session to change these settings.
-func (h *updatePages) updatesChange(w http.ResponseWriter, r *http.Request) bool {
+// saveUpdates turns the background checks on or off, and sets the default wait
+// of update rules.
+func (h *updatePages) saveUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.Deploys.Updates() == nil {
+	c := h.Deploys.Updates()
+	if c == nil {
 		http.NotFound(w, r)
-		return false
+		return
 	}
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to change this.", http.StatusForbidden)
-		return false
-	}
-	return true
-}
-
-func (h *updatePages) saved(w http.ResponseWriter, err error) {
-	if err != nil {
-		log.Printf("update checks setting: %v", err)
-		http.Error(w, "The setting could not be saved.", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// settingsImageUpdates turns the background checks on or off.
-func (h *updatePages) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
-	if h.updatesChange(w, r) {
-		// A checkbox that is off sends nothing.
-		h.saved(w, h.Deploys.Updates().SetEnabled(r.PostFormValue("enabled") == "on"))
-	}
-}
-
-// settingsUpdateWait sets the default wait of update rules.
-func (h *updatePages) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
-	if !h.updatesChange(w, r) {
 		return
 	}
 	days, err := strconv.Atoi(r.PostFormValue("days"))
 	if err != nil || days < 0 || days > updates.MaxWaitDays {
-		http.Error(w, "Give a number of days from 0 to 30. Nothing was changed.", http.StatusBadRequest)
+		h.renderAlert(w, "error", "Give a number of days from 0 to 30. Nothing was changed.")
 		return
 	}
-	h.saved(w, h.Deploys.Updates().SetDefaultWait(days))
+	// A checkbox that is off sends nothing.
+	on := r.PostFormValue("enabled") == "on"
+	if err = c.SetDefaultWait(days); err == nil && on != c.Enabled() {
+		err = c.SetEnabled(on)
+	}
+	if err != nil {
+		log.Printf("update checks setting: %v", err)
+		h.renderAlert(w, "error", "The settings could not be saved.")
+		return
+	}
+	h.renderAlert(w, "success", "Saved.")
 }

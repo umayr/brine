@@ -40,33 +40,33 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   const password = dialog.getByLabel('Current password');
   await expect(page.getByLabel('Current password').filter({ visible: true })).toHaveCount(0);
   expect((await page.content()).includes(originalToken)).toBe(false);
-  const metrics = page.getByRole('region', { name: 'Metrics key' });
+  const keyLine = page.locator('#general-key-status');
   const keyStatus = async (key, path = '/metrics') => (await request.get(root + path, {
     headers: { Authorization: 'Bearer ' + key },
   })).status();
-  await expect(metrics.getByRole('status')).toHaveText('No key.');
-  await metrics.getByRole('button', { name: 'Create key' }).click();
+  await expect(keyLine).toBeEmpty();
+  await api.getByRole('button', { name: 'Create key' }).click();
   await password.fill(original);
   await dialog.getByRole('button', { name: 'Create key' }).click();
-  await expect(metrics.getByRole('status')).toHaveText('Key created.');
-  const key = await metrics.locator('.set-secret code').textContent();
+  await expect(keyLine).toHaveText('Key created.');
+  const key = await api.locator('#general-key code').textContent();
   expect(await keyStatus(key)).toBe(200);
   expect(await keyStatus(key, '/api/stacks')).toBe(403);
-  await metrics.getByRole('button', { name: 'Dismiss' }).click();
+  await api.getByRole('button', { name: 'Hide' }).click();
   expect((await page.content()).includes(key)).toBe(false);
-  await metrics.getByRole('button', { name: 'Revoke key' }).click();
+  await api.getByRole('button', { name: 'Revoke key' }).click();
   await password.fill(original);
   await dialog.getByRole('button', { name: 'Revoke key' }).click();
-  await expect(metrics.getByRole('status')).toHaveText('Key revoked.');
+  await expect(keyLine).toHaveText('Key revoked.');
   expect(await keyStatus(key)).toBe(401);
-  await metrics.getByRole('button', { name: 'Create key' }).click();
+  await api.getByRole('button', { name: 'Create key' }).click();
   await password.fill(original);
   await dialog.getByRole('button', { name: 'Create key' }).click();
-  await expect(metrics.getByRole('status')).toHaveText('Key created.');
-  const lastKey = await metrics.locator('.set-secret code').textContent();
+  await expect(keyLine).toHaveText('Key created.');
+  const lastKey = await api.locator('#general-key code').textContent();
   await page.reload();
-  await expect(metrics.getByRole('status')).toHaveText('A key is active.');
-  await expect(metrics.getByRole('button', { name: 'Replace key' })).toBeVisible();
+  await expect(keyLine).toBeEmpty();
+  await expect(api.getByRole('button', { name: 'Replace key' })).toBeVisible();
 
   const change = { action: 'regenerate', current_password: original };
   const noCSRF = await first.request.post(root + '/settings/general', { data: change });
@@ -91,8 +91,8 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
     dialog.getByRole('button', { name: 'Regenerate', exact: true }).click(),
   ]);
   expect(regenerated.headers()['cache-control']).toBe('no-store');
-  await expect(api.getByRole('status')).toContainText('Token regenerated');
-  const token = await api.locator('code').textContent();
+  await expect(page.locator('#general-api-status')).toContainText('Token regenerated');
+  const token = await api.locator('#general-token code').textContent();
   expect(await apiStatus(originalToken)).toBe(401);
   expect(await apiStatus(token)).toBe(200);
   await api.getByRole('button', { name: 'Hide', exact: true }).click();
@@ -102,13 +102,13 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
 
   await signin.getByLabel('Username').fill('updated-admin');
   await signin.getByLabel('New password', { exact: true }).fill(replacement);
-  await signin.getByLabel('Confirm new password').fill(replacement);
-  await signin.getByRole('button', { name: 'Update', exact: true }).click();
+  await signin.getByLabel('New password again').fill(replacement);
+  await signin.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toHaveAccessibleName('Update sign-in?');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(signin.getByLabel('Username')).toHaveValue('updated-admin');
   await expect(signin.getByLabel('New password', { exact: true })).toHaveValue(replacement);
-  await signin.getByRole('button', { name: 'Update', exact: true }).click();
+  await signin.getByRole('button', { name: 'Save', exact: true }).click();
   await password.fill(original);
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?/);

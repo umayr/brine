@@ -62,16 +62,16 @@ test('toast duration is controlled by the theme and messages stay plain text',as
 });
 
 test('what opens in place keeps its state when the page is drawn again, and works by keyboard',async({page})=>{
-  await page.goto(new URL('/settings',baseURL).href);
-  const sign=page.getByRole('button',{name:'Theme, help'}),help=page.locator('#theme-help');
+  await page.goto(new URL('/settings/live-updates',baseURL).href);
+  const sign=page.getByRole('button',{name:'Auto-refresh, help'}),help=page.locator('#auto-refresh-help');
   await expect(help).toBeHidden();
   await sign.click();
   await expect(sign).toHaveAttribute('aria-expanded','true');
   await expect(help).toBeVisible();
   // Live updates draw the same part again, closed as the server writes it.
   await page.evaluate(()=>{
-    const row=document.getElementById('theme-help').parentElement,again=row.cloneNode(true);
-    again.querySelector('.ui-opens').setAttribute('aria-expanded','false');again.querySelector('#theme-help').hidden=true;
+    const row=document.getElementById('auto-refresh-help').parentElement,again=row.cloneNode(true);
+    again.querySelector('.ui-opens').setAttribute('aria-expanded','false');again.querySelector('#auto-refresh-help').hidden=true;
     row.replaceWith(again);
   });
   await expect(sign).toHaveAttribute('aria-expanded','true');
@@ -86,12 +86,12 @@ test('what opens in place keeps its state when the page is drawn again, and work
 });
 
 test('an entry the browser refuses opens its own help',async({page})=>{
-  await page.goto(new URL('/settings',baseURL).href);
+  await page.goto(new URL('/settings/live-updates',baseURL).href);
   await page.evaluate(()=>{
-    document.getElementById('theme-help').parentElement.insertAdjacentHTML('beforeend','<form><input id="theme" required><button>Send</button></form>');
+    document.getElementById('auto-refresh-help').parentElement.insertAdjacentHTML('beforeend','<form><input id="auto-refresh" required><button>Send</button></form>');
   });
   await page.getByRole('button',{name:'Send'}).click();
-  await expect(page.locator('#theme-help')).toBeVisible();
+  await expect(page.locator('#auto-refresh-help')).toBeVisible();
 });
 
 test('a refused request says what failed, and why in its place',async({page})=>{

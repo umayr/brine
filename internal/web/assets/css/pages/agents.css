@@ -1,26 +1,11 @@
-/* Settings → Agents, the agent's part of the token form, and a draft's review. */
-.agent-form { max-width: var(--width-text); margin-bottom: var(--space-8); }
-.agent-tools { margin: 0; padding: 0; border: 0; min-width: 0; }
-.agent-tools legend { padding: 0; margin: var(--space-4) 0 var(--space-1); font-weight: var(--font-weight-semibold); }
-.agent-tool { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) 0; cursor: pointer; }
-.agent-tool > input { flex: none; margin-top: var(--space-1); }
-.agent-tool > span { min-width: 0; }
-.agent-tool b { display: block; font-weight: var(--font-weight-medium); }
-.agent-save { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-4); }
-.agent-save > .ui-input { max-width: 26.25rem; }
-.agent-steps { display: grid; list-style: decimal; gap: var(--space-4); margin: 0 0 var(--space-4); padding-inline-start: var(--space-4); }
-.agent-steps a, .draft-others a { text-decoration: underline; text-underline-offset: 2px; }
-.agent-copy { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
-.agent-copy > code { flex: 1; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); overflow-wrap: anywhere; }
-
-/* The stacks and choices show only while the role is Agent or Limited. */
-.agent-scope, .limit-scope { grid-column: 1 / -1; display: grid; gap: var(--space-4); }
-.token-stacks { grid-column: 1 / -1; max-height: 15rem; overflow: auto; }
-.ui-form:not(:has(#token-role option[value="propose"]:checked)) :is(.agent-scope, .agent-only),
-.ui-form:not(:has(#token-role option[value="limited"]:checked)) .limit-scope,
-.ui-form:not(:has(#token-role option:is([value="propose"], [value="limited"]):checked)) .token-stacks,
-.ui-form:has(#token-role option[value="limited"]:checked):has([name="all_stacks"]:checked) .token-stacks { display: none; }
-.limit-all, .token-days { display: flex; align-items: center; gap: var(--space-2); }
+/* The token form, and a draft's review. */
+/* What a token may do beyond its role shows only while the role is Agent or Limited. */
+.agent-only { display: block; }
+.token-form:not(:has(#token-role option[value="propose"]:checked)) :is(.agent-scope, .agent-only),
+.token-form:not(:has(#token-role option[value="limited"]:checked)) :is(.limit-scope, .limit-all),
+.token-form:not(:has(#token-role option:is([value="propose"], [value="limited"]):checked)) .token-stacks,
+.token-form:has(#token-role option[value="limited"]:checked):has([name="all_stacks"]:checked) .token-stack { display: none; }
+.draft-others a { text-decoration: underline; text-underline-offset: 2px; }
 
 .draft-page { display: grid; gap: var(--space-4); }
 .draft-page > * { min-width: 0; }
@@ -42,6 +27,4 @@
 .recipe-skip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 @media (max-width: 680px) {
   #draft-accept-check { flex-basis: 100%; margin-inline-start: 0; }
-  .agent-copy { flex-direction: column; }
-  .agent-copy > code { align-self: stretch; }
 }

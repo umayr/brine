@@ -71,7 +71,7 @@ func (h *homePages) palettePages() []palettePage {
 		palettePage{Label: "Settings", Href: "/settings", Group: "settings", Keys: []string{"g", ","}},
 	)
 	also := map[string]string{"/settings": "theme dark light accent", "/settings/registries": "registry login password", "/settings/tokens": "api key"}
-	for _, group := range settingsMenu("", true, h.Auth.OIDCEnabled(), false).Groups {
+	for _, group := range settingsMenu("", true, false).Groups {
 		for _, page := range group.Pages {
 			pages = append(pages, palettePage{Label: page.Label, Href: page.Href, Group: "settings", Also: also[page.Href]})
 		}

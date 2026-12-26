@@ -107,7 +107,6 @@ var routeRoles = map[string]Role{
 
 	// Logs.
 	"GET /activity":                              logsRole,
-	"GET /activity/{id}":                         logsRole,
 	"GET /api/containers/{id}/logs":              logsRole,
 	"GET /web/containers/{id}/logs":              logsRole,
 	"GET /web/hosts/{host}/containers/{id}/logs": logsRole,

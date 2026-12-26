@@ -1,0 +1,7 @@
+{{/* ui/flag: the row of something that only an option of Brine's start command switches on. Label, Line (the options to
+     add), optional Does (one sentence: what it brings).
+       {{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled")}} */ -}}
+{{define "ui/flag"}}{{$id := partID .Label "off"}}<div class="ui-field-row"><div class="ui-field-row-label"><span>{{.Label}}</span></div><div class="ui-field-row-control">
+{{- template "ui/opens-start" (dict "ID" $id)}}<span class="sr-only">{{.Label}}: </span><span>Off</span></button></div><div class="ui-field-row-help" id="{{$id}}" hidden>{{with .Does}}<p>{{.}}</p>{{end}}{{template "ui/start-with" .Line}}</div></div>{{end}}
+{{/* ui/start-with: the options, and where they go. */ -}}
+{{define "ui/start-with"}}<p>Add this to the end of Brine's start command, then start Brine again.</p>{{template "ui/copy" (dict "Text" . "What" "the options")}}{{end}}

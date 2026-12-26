@@ -15,6 +15,6 @@
 .ui-menu-pop > p { padding: var(--space-1) var(--space-2); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
   .ui-menu-item { min-height: 2.75rem; }
-  .ui-shell .ui-menu-pop { position: fixed; top: calc(3rem + var(--space-1)); left: var(--space-4); right: var(--space-4); }
+  .ui-shell .ui-menu-pop { position: fixed; top: calc(3rem + env(safe-area-inset-top) + var(--space-1)); left: max(var(--space-4), env(safe-area-inset-left)); right: max(var(--space-4), env(safe-area-inset-right)); }
 }
 .ui-menu-item input { accent-color: var(--accent); margin: 0; }

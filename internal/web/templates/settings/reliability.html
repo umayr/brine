@@ -1,33 +1,32 @@
 {{template "layout.html" .}}
 {{define "title"}}Reliability — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "reliability" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "reliability")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Reliability</h1></div>
-  <p class="set-lead">What Brine does by itself for an app in trouble. A stack can differ, under its Details. Nothing is done while a request is open or its outcome is unknown, after you stopped the app, or during a move. Each start and restart is in the stack's History.</p>
-  {{if not .On}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Brine starts and restarts nothing by itself. Start it with <code>--webhooks-enabled</code>.</span>{{template "ui/alert-end"}}
-  {{else if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The settings cannot be read, so Brine starts and restarts nothing by itself.</span>{{template "ui/alert-end"}}
-  {{end}}
-  {{if and .On (not .BrowserSession)}}<p class="ui-note">Sign in with a browser session to change these settings.</p>{{end}}
-  {{if .On}}<form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not .BrowserSession}} disabled{{end}}>
+  {{if not .On}}{{template "ui/flag" (dict "Label" "Starts and restarts" "Line" "--webhooks-enabled" "Does" "Brine then starts and restarts an app in trouble by itself.")}}
+  {{else}}
+  {{if not .Available}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Settings not readable" "Why" "Until they are saved again, Brine starts and restarts nothing by itself." "Role" "alert")}}{{end}}
+  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change these settings.</p>{{end}}
+  <form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not .BrowserSession}} disabled{{end}}>
     <legend class="sr-only">Reliability</legend>
-    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late.")}}
+    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
       <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-help"{{if .StartHeld}} checked{{end}}>
     {{template "ui/row-end"}}
-    {{template "ui/row" (dict "For" "rel-alert" "Label" "Alert when still waiting after" "Help" "Minutes.")}}
-      <input class="ui-input set-number" id="rel-alert" name="alert_minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.AlertMinutes}}" aria-describedby="rel-alert-help">
+    {{template "ui/row" (dict "For" "rel-alert" "Label" "Alert when still waiting after")}}
+      <input class="ui-input set-number" id="rel-alert" name="alert_minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.AlertMinutes}}" aria-describedby="rel-alert-unit"><span id="rel-alert-unit">minutes</span>
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-restart" "Label" "Restart unhealthy apps" "Help" "When a health check keeps failing.")}}
       <input type="checkbox" class="ui-switch" id="rel-restart" name="restart" aria-describedby="rel-restart-help"{{if .Restart}} checked{{end}}>
     {{template "ui/row-end"}}
-    {{template "ui/row" (dict "For" "rel-minutes" "Label" "Unhealthy for" "Help" "Minutes before the first restart.")}}
-      <input class="ui-input set-number" id="rel-minutes" name="minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.Minutes}}" aria-describedby="rel-minutes-help">
+    {{template "ui/row" (dict "For" "rel-minutes" "Label" "Unhealthy for" "Help" "Before the first restart.")}}
+      <input class="ui-input set-number" id="rel-minutes" name="minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.Minutes}}" aria-describedby="rel-minutes-unit rel-minutes-help"><span id="rel-minutes-unit">minutes</span>
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-tries" "Label" "Tries" "Help" "With longer pauses, then an alert.")}}
       <input class="ui-input set-number" id="rel-tries" name="tries" type="number" min="1" max="{{.MaxTries}}" required value="{{.Tries}}" aria-describedby="rel-tries-help">
     {{template "ui/row-end"}}
-    <div class="set-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
-    <div id="reliability-result" role="status" aria-live="polite"></div>
-  </fieldset></form>{{end}}
-  {{if .Without}}<p class="set-note" data-reliability-without>Not done on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there has no deploy access.</p>{{end}}
+    {{template "ui/save" (dict "Answer" "reliability-result")}}
+  </fieldset></form>
+  {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
+  {{end}}
 </div></div>
 {{end}}

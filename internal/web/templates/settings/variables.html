@@ -1,35 +1,39 @@
 {{template "layout.html" .}}
 {{define "title"}}Variables — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "variables" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "variables")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Variables</h1></div>
-  <p class="set-lead">Shared configuration values available to every stack.</p>
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "note")}}<span><strong>Not for secrets.</strong> Values are stored on disk and may appear in plans, diagnostics and container inspection. Do not enter passwords or tokens.</span>{{template "ui/alert-end"}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
+  {{template "ui/alert" (dict "Level" "waiting" "Text" "Not for secrets" "Why" "Values are stored on disk and may appear in plans, diagnostics and container inspection. Do not enter passwords or tokens." "Role" "note")}}
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
 
-  <section class="set-section set-vars" aria-labelledby="shared-variables-title">
-    <h2 id="shared-variables-title" class="ui-section-title">Shared variables <span class="ui-section-count">{{len .Values}} shared</span></h2>
-    <p class="set-lead">Stacks inherit these values unless they define an override.</p>
+  {{if .Values}}
+  <section aria-labelledby="shared-variables-title">
+    <h2 id="shared-variables-title" class="ui-section-title">Shared variables</h2>
     {{range $name,$value := .Values}}
-    <form method="post" action="/variables" class="set-var">
+    <form method="post" action="/variables">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$name}}">
-      <div><span class="ui-form-label">Name</span><div><code>BRINE_VAR_{{$name}}</code></div></div>
-      <label class="ui-field"><span class="ui-form-label">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{$name}}" name="value" value="{{$value}}"></label>
-      <div class="set-actions-inline"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save">Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete {{$name}}" data-confirm-title="Delete shared variable" data-confirm="Delete BRINE_VAR_{{$name}}? The value is not kept. {{index $.Losers $name}}">Delete</button></div>
+      {{template "ui/row" (dict "For" (printf "var-%s" $name) "Label" (printf "BRINE_VAR_%s" $name))}}
+        <input class="ui-input ui-mono" id="var-{{$name}}" name="value" value="{{$value}}">
+        <button class="ui-button ui-button-outline" name="action" value="save" aria-label="Save {{$name}}">Save</button>
+        <button class="ui-button ui-button-ghost" name="action" value="delete" aria-label="Delete {{$name}}" data-confirm-title="Delete shared variable" data-confirm="Delete BRINE_VAR_{{$name}}? The value is not kept. {{index $.Losers $name}}">Delete</button>
+      {{template "ui/row-end"}}
     </form>
-    {{else}}<div class="set-empty"><p>No shared variables yet.</p><p class="set-note">Add one below to make it available to your stacks.</p></div>{{end}}
+    {{end}}
   </section>
+  {{end}}
 
-  <section class="set-section" aria-labelledby="add-variable-title">
+  <section aria-labelledby="add-variable-title">
     <h2 id="add-variable-title" class="ui-section-title">Add a shared variable</h2>
-    <p class="set-lead">Use uppercase letters, numbers and underscores.</p>
-    <form method="post" action="/variables" class="set-var-add">
-      <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input ui-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN"><span class="ui-label-hint">Do not include the BRINE_VAR_ prefix.</span></label>
-      <label class="ui-field"><span class="ui-label-text">Value</span><input class="ui-input ui-mono" name="value" placeholder="example.test"></label>
-      <button class="ui-button ui-button-primary" name="action" value="save">Add variable</button>
+    <form method="post" action="/variables" id="add-variable">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="save">
+      {{template "ui/row" (dict "For" "add-variable-name" "Label" "Name" "Help" "Uppercase letters, numbers and underscores, without BRINE_VAR_. A stack file reads it with read(\"env:BRINE_VAR_APP_DOMAIN\"), and a stack's own value goes before it.")}}
+        <input class="ui-input ui-mono" id="add-variable-name" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="add-variable-name-help">
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "add-variable-value" "Label" "Value")}}
+        <input class="ui-input ui-mono" id="add-variable-value" name="value" placeholder="example.test" autocapitalize="off" autocomplete="off" spellcheck="false">
+      {{template "ui/row-end"}}
+      {{template "ui/save" (dict "Label" "Add variable")}}
     </form>
   </section>
-  <p class="set-note">Read a value in Pkl with <code>read("env:BRINE_VAR_APP_DOMAIN")</code>. Changes take effect on the next operation; re-plan before deploying.</p>
 </div></div>
 {{end}}

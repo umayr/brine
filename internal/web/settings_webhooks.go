@@ -102,7 +102,10 @@ func (h *settingsPages) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 func (h *settingsPages) webhookRoutes(r router) {
 	r.Get("/settings/webhooks", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		h.render(w, "settings/webhooks.html", h.head(r, "settings"))
+		h.render(w, "settings/webhooks.html", struct {
+			pageData
+			On bool
+		}{h.head(r, "settings"), h.Webhooks != nil})
 	})
 	r.Route("/api/webhooks", func(r chi.Router) {
 		r.Get("/", h.hooksGuard(h.hooksInventory))
@@ -244,7 +247,7 @@ func (h *settingsPages) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			expired = append(expired, t.ID)
 		}
 	}
-	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "damaged_requests": damaged, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.Webhooks.Health()})
+	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "damaged_requests": damaged, "catalog": webhooks.Catalog, "event_labels": webhooks.EventLabels(), "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.Webhooks.Health()})
 }
 func (h *settingsPages) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint

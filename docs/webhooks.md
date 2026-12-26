@@ -12,14 +12,14 @@ flags see the [flag table](../README.md#flags).
 
 ## Triggers
 
-**Incoming triggers → Create trigger**: pick a stack, target, action, and either
-leave the time blank (a signed webhook) or set **Local time** and an IANA **Time
-zone** (a schedule, which has no URL or secret). Each trigger grants that one
+**Incoming → Add trigger**: pick a stack on its target, an action, and either
+leave **Daily at** empty (a signed webhook) or set it with an IANA **Time zone**
+(a schedule, which has no address or secret). Each trigger grants that one
 action on that stack and target; to change its kind, make a new one. An optional
-**End date** makes it refuse afterwards and show in Needs attention. Disabling,
-deleting and rotating take effect at once. Deleting a stack deletes its
+**Ends** date makes it refuse afterwards and show in Needs attention. Pausing,
+removing and rotating take effect at once. Deleting a stack deletes its
 triggers; one left over from a stack that is gone says **stack deleted**, runs
-nothing and can only be deleted. There can be 100 triggers; the backup schedule
+nothing and can only be removed. There can be 100 triggers; the backup schedule
 and the update rule each stack can have do not count.
 
 Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
@@ -67,7 +67,7 @@ missed while Brine was down runs if Brine returns within the hour; after that it
 is recorded as not run. One in the hour the clocks skip in spring runs right after
 it, a repeated autumn hour runs once, and after a long outage only the newest
 missed time is recorded. A queued request not started within an hour is never sent
-later. Disabled or expired triggers record nothing. See also [stack backups](stack-backups.md),
+later. Paused or expired triggers record nothing. See also [stack backups](stack-backups.md),
 [runs](runs.md) and [updates by themselves](deploying.md#updates-by-themselves),
 which the list in Settings shows but the stack's page changes.
 
@@ -100,9 +100,9 @@ queue goes on. One that may have run stays **unknown** and holds its stack, unti
 the deploy it sent has an outcome in the stack's History or you acknowledge it
 there.
 
-Under **Incoming triggers → View all unresolved requests** (or
+Under **Incoming → Unresolved requests** (or
 `GET /api/webhooks/requests?unresolved=1`, with `cursor` from `next_cursor`), check
-the target and then acknowledge. That only releases Brine's block: it changes no
+the target and then **Release** the stack. That only releases Brine's block: it changes no
 outcome and retries nothing. Unknown records are kept until then. If Brine cannot read or write these records (full
 disk), workers retry and Needs attention says so.
 
@@ -111,7 +111,7 @@ disk), workers retry and Needs attention says so.
 Starts a stack's [auto-deploy](git.md#auto-deploy) on push from GitHub, Forgejo
 or Gitea. Needs auto-deploy on.
 
-1. **Create trigger**, choose the stack and **Git push**. Copy URL and secret.
+1. **Add trigger**, choose the stack and **Git push**. Copy address and secret.
 2. In the repository's webhook settings add them, with content type
    `application/json` and push events only.
 

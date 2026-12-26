@@ -208,6 +208,6 @@ stacks. A full disk is known from live figures or the
 by the one its engine reports (**this host** until it has), a paired host by the one
 you gave it; two alike are numbered. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
-the last 15 minutes, which follow your Live Updates setting. See
+the last 15 minutes, which follow your Live updates setting. See
 [containers across hosts](containers.md#other-hosts) for containers, images and
 consoles, and [metrics history](metrics.md#metrics-history) for longer charts.

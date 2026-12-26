@@ -33,11 +33,18 @@ async function open(browser, name, path, { theme = 'dark', width = 1440 } = {}) 
 }
 
 const rows = page => page.locator('[data-activity-row]');
+// The record under a row, once it is opened.
+const opened = async row => {
+  await row.locator('.ui-opens-row').click();
+  const record = row.locator('.ui-lines-more');
+  await expect(record).toBeVisible();
+  return record;
+};
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
 test('lists every outcome from every source with distinct states', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity');
-  await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toHaveCount(1);
   await expect(rows(page)).toHaveCount(50);
   for (const outcome of ['succeeded', 'failed', 'unknown', 'pending', 'refused']) {
     await expect(page.locator(`[data-activity-row][data-outcome="${outcome}"]`).first()).toBeVisible();
@@ -49,9 +56,13 @@ test('lists every outcome from every source with distinct states', async ({ brow
   await expect(page.locator('[data-activity-row]', { hasText: 'Stack action by webhook' })).toHaveCount(1);
   await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Stack action by webhook' })).toContainText('this host');
   await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Stack action' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
-  await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 76/ })).toBeVisible();
-  // Nothing is unavailable or off in the full fixture.
-  await expect(page.locator('[data-activity-unavailable], [data-activity-off]')).toHaveCount(0);
+  await expect(page.getByRole('navigation').filter({ hasText: '1–50 of 76' })).toBeVisible();
+  // Success is its mark, named for a screen reader; what is wrong is said.
+  await expect(page.locator('[data-outcome="succeeded"] .ui-lines-says').first()).not.toContainText('Succeeded');
+  await expect(page.locator('[data-outcome="succeeded"] .ui-mark').first()).toHaveAccessibleName('Succeeded');
+  await expect(page.locator('[data-outcome="failed"] .ui-lines-says').first()).toContainText('Failed');
+  // Nothing is unavailable in the full fixture.
+  await expect(page.locator('[data-activity-unavailable]')).toHaveCount(0);
   // Relative time with the exact time on focus.
   const time = rows(page).first().locator('time[data-relative]');
   await expect(time).toHaveText(/ago|now|just/);
@@ -70,23 +81,21 @@ test('the second page holds the older records', async ({ browser }) => {
 
 test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity');
-  await page.getByRole('link', { name: /^Unknown/ }).click();
+  await page.getByRole('link', { name: /^Not known/ }).click();
   await expect(page).toHaveURL(/outcome=unknown/);
   const n = await rows(page).count();
   expect(n).toBeGreaterThanOrEqual(3);
   for (const outcome of await rows(page).evaluateAll(list => list.map(r => r.dataset.outcome))) expect(outcome).toBe('unknown');
-  await expect(page.getByRole('link', { name: /^Unknown/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('link', { name: /^Not known/ })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByLabel('Stack').selectOption('media');
+  await page.getByLabel('Stack', { exact: true }).selectOption('media');
   await expect(page).toHaveURL(/stack=media/);
-  for (const stack of await rows(page).evaluateAll(list => list.map(r => r.cells[2].textContent.trim()))) expect(stack).toBe('media');
+  for (const stack of await rows(page).locator('.ui-lines-says > b').allTextContents()) expect(stack).toBe('media');
 
-  await page.goto(new URL('/activity', page.url()).href);
-  await page.getByLabel('Target').selectOption('this host');
-  await expect(page).toHaveURL(/target=this(\+|%20)host/);
-  // Brine's own deploys, jobs and webhooks all go by the one name.
+  // The one target there is stands in no row and has no filter.
+  await page.goto(new URL('/activity?target=this+host', page.url()).href);
+  await expect(page.getByLabel('Target', { exact: true })).toHaveCount(0);
   await expect(rows(page)).toHaveCount(50);
-  for (const target of await rows(page).evaluateAll(list => list.map(r => r.cells[3].textContent.trim()))) expect(target).toBe('this host');
   await expect(rows(page).filter({ hasText: 'Stack action by webhook' }).first()).toBeVisible();
 
   await page.goto(new URL('/activity', page.url()).href);
@@ -94,71 +103,57 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   await page.keyboard.press('/');
   await expect(filter).toBeFocused();
   await page.keyboard.type('edge-sync');
-  // Typing narrows the rows on this page at once; Enter searches every page.
-  await expect(rows(page).locator('visible=true')).toHaveCount(1);
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/q=edge-sync/);
+  // Typing searches every page, and the field keeps the focus.
   await expect(rows(page)).toHaveCount(1);
+  await expect(page).toHaveURL(/q=edge-sync/);
+  await expect(filter).toBeFocused();
   await page.getByRole('link', { name: 'Clear filters' }).click();
   await expect(rows(page)).toHaveCount(50);
   await context.close();
 });
 
-test('j/k select rows and Enter opens the detail page', async ({ browser }) => {
+test('j/k select rows and Enter opens the record in place', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity');
   await page.keyboard.press('j');
   await expect(rows(page).nth(0)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('j');
   await page.keyboard.press('k');
   await expect(rows(page).nth(0)).toHaveAttribute('aria-selected', 'true');
-  const href = await rows(page).nth(0).getAttribute('data-href');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(href.replace(/[/]/g, '\\/') + '$'));
-  await expect(page.locator('[data-activity-detail]')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(rows(page).nth(0).locator('.ui-opens-row')).toHaveAttribute('aria-expanded', 'true');
+  await expect(rows(page).nth(0).locator('.ui-lines-more')).toBeVisible();
   await expect(page).toHaveURL(/\/activity$/);
   await context.close();
 });
 
-test('detail shows every recorded field and offers no recovery control', async ({ browser }) => {
+test('a record says what is not known, every recorded field, and offers no recovery control', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?outcome=unknown&stack=media');
-  await rows(page).filter({ hasText: 'Stack action' }).first().locator('a').first().click();
-  const detail = page.locator('[data-activity-detail]');
-  await expect(detail).toContainText('Unknown');
-  await expect(detail.locator('[data-activity-fields]')).toContainText('Request ID');
+  const row = rows(page).filter({ hasText: 'Stack action' }).first();
+  await expect(row.locator('.ui-lines-says')).toContainText('Outcome not known');
+  const record = await opened(row);
+  await expect(record).toContainText('Inspect the target');
+  await expect(record.locator('[data-activity-fields]')).toContainText('Request ID');
   // No retry, replay or fence control is added here.
-  await expect(detail.locator('button, form, input[type=submit]')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'All activity for this stack' })).toHaveAttribute('href', /\/activity\?stack=media/);
+  await expect(record.locator('button, form, input[type=submit]')).toHaveCount(0);
+  await expect(record.getByRole('link', { name: 'History for this stack' })).toHaveAttribute('href', '/stacks/media?tab=history');
   await context.close();
 });
 
 test('a host deploy record shows its raw values', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?stack=homepage&outcome=failed');
-  await rows(page).filter({ hasText: 'Stack action' }).first().locator('a').first().click();
-  await expect(page.locator('[data-activity-fields]')).toContainText('Source revision');
-  await expect(page.locator('[data-activity-fields]')).toContainText('5'.repeat(64));
-  await expect(page.locator('[data-activity-fields]')).toContainText('Dill outcome');
-  await context.close();
-});
-
-test('invalid and unknown IDs are 404 and never reach a source', async ({ browser }) => {
-  const { page, context, base } = await open(browser, 'full', '/activity');
-  for (const id of ['a-123', 'x-' + '0'.repeat(32), 'a-' + '0'.repeat(32), '%2e%2e%2fsettings']) {
-    const response = await page.request.get(new URL('/activity/' + id, base).href);
-    expect(response.status(), id).toBe(404);
-  }
+  const record = await opened(rows(page).filter({ hasText: 'Stack action' }).first());
+  await expect(record).toContainText('Source revision');
+  await expect(record).toContainText('5'.repeat(64));
+  await expect(record).toContainText('Dill outcome');
   await context.close();
 });
 
 test('an unreadable source is listed as unavailable while the others render', async ({ browser }) => {
   const { page, context } = await open(browser, 'unreadable', '/activity');
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
-  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Some deploys unavailable');
+  await page.getByRole('alert').getByRole('button', { name: '1 source not readable' }).click();
+  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Some deploys: Not every deploy record');
   await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' }).first()).toBeVisible(); // the other stacks'
-
-  // A record of an unreadable source is unavailable, not missing.
-  const response = await page.request.get(new URL('/activity/d-' + '1'.repeat(32), unreadable).href);
-  expect(response.status()).toBe(503);
   await context.close();
 });
 
@@ -182,21 +177,18 @@ test('reachable from the nav, the palette and the stack page', async ({ browser 
 });
 
 for (const theme of ['dark', 'light']) {
-  test(`mobile cards at 390px in the ${theme} theme`, async ({ browser }, testInfo) => {
+  test(`mobile lines at 390px in the ${theme} theme`, async ({ browser }, testInfo) => {
     const { page, context } = await open(browser, 'full', '/activity', { theme, width: 390 });
     await expect(rows(page).first()).toBeVisible();
     await noOverflow(page);
-    // Cards label each value.
-    await expect(rows(page).first().locator('td[data-l="Outcome"]')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`activity-${theme}-390.png`) });
     await page.goto(new URL('/activity?outcome=unknown', page.url()).href);
-    await rows(page).first().locator('a').first().click();
-    await expect(page.locator('[data-activity-detail]')).toBeVisible();
+    await opened(rows(page).first());
     await noOverflow(page);
     await context.close();
   });
 
-  test(`desktop list and detail in the ${theme} theme`, async ({ browser }, testInfo) => {
+  test(`desktop list in the ${theme} theme`, async ({ browser }, testInfo) => {
     const { page, context } = await open(browser, 'full', '/activity', { theme });
     await expect(rows(page).first()).toBeVisible();
     await noOverflow(page);
@@ -213,10 +205,4 @@ test('the chord hint does not advertise Activity without sign-in', async ({ page
   await page.keyboard.press('g');
   await expect(page.locator('#chord-hint')).toContainText('hosts');
   await expect(page.locator('#chord-hint')).not.toContainText('activity');
-});
-
-test('the lede is set apart from what follows it', async ({ browser }) => {
-  const { page, context } = await open(browser, 'full', '/activity');
-  await expect(page.locator('.activity-lede')).toHaveCSS('margin-bottom', '16px');
-  await context.close();
 });

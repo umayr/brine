@@ -57,8 +57,8 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await page.screenshot({ path: testInfo.outputPath(`backups-${theme}-${label}.png`), fullPage: true });
 
     await page.goto(root + '/settings/webhooks#incoming');
-    const row = page.getByRole('table', { name: 'Incoming webhook triggers' }).or(page.getByRole('region', { name: 'Incoming webhook triggers' })).getByRole('row').filter({ hasText: 'Backup of homepage' });
-    await expect(row).toContainText('Never');
+    const row = page.getByRole('article', { name: 'Backup of homepage' });
+    await expect(row).toContainText('Daily');
     await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
     await row.getByRole('link', { name: 'Backups' }).click();
     await expect(page).toHaveURL(root + '/stacks/homepage?tab=backups');
@@ -101,12 +101,12 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(form.getByRole('status')).toContainText('must hold no password');
     await expect(form.getByRole('status')).not.toContainText('hunter2');
     await form.getByLabel('Address').fill('rest:http://nas:8000/app');
-    await form.getByText('Environment variables for restic').press('Enter');
+    await form.getByRole('button', { name: 'Environment variables for restic' }).press('Enter');
     await form.getByRole('textbox', { name: 'Variable' }).first().fill('AWS_SECRET_ACCESS_KEY');
     await form.getByRole('button', { name: 'Save destination' }).press('Enter');
     const saved = page.locator(`[data-destination="${name}"]`);
     await expect(saved).toContainText('backup-aws-secret-access-key');
-    await expect(saved).toContainText('No stack uses it.');
+    await expect(saved.locator('[data-destination-uses]')).toHaveText('');
     await fits();
     await saved.getByLabel('Change ' + name).press('Enter');
     await fits();

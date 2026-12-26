@@ -31,6 +31,7 @@
 .ui-alert .ui-button:not(.ui-button-danger, .ui-button-primary) { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
 .ui-alert[data-href] { cursor: pointer; }
 .ui-alert[aria-selected="true"] { outline: var(--border-width) solid var(--accent); }
+.ui-alert[tabindex="-1"]:focus-visible { outline: 0; }
 .ui-alerts { display: grid; gap: var(--space-1); margin: 0 0 var(--space-6); padding: 0; list-style: none; }
 .ui-alerts > .ui-alert { margin: 0; }
 .ui-note { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }

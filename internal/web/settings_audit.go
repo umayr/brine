@@ -2,12 +2,10 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -21,17 +19,6 @@ type auditRow struct {
 	audit.Entry
 	Tone, Label string
 	ISO, Exact  string
-	// ShortRevision is the revision cut to 12 characters after any "sha256:",
-	// as Git shortens a commit; the whole one is shown on hover.
-	ShortRevision string
-}
-
-func shortRevision(r string) string {
-	r = strings.TrimPrefix(r, "sha256:")
-	if len(r) > 12 {
-		r = r[:12]
-	}
-	return r
 }
 
 type auditPageData struct {
@@ -39,24 +26,12 @@ type auditPageData struct {
 	Status      audit.Status
 	Unavailable bool
 	Rows        []auditRow
-	Total       int
+	Matching    int
 	Filter      string
 	PageNo      int
 	PrevHref    string
 	NextHref    string
 	From, To    int
-	UsedLabel   string
-	MaxLabel    string
-}
-
-func humanBytes(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
 }
 
 // auditAllowed admits only the owner (browser session or owner API token). Members,
@@ -105,7 +80,7 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, audit.ErrUnavailable) {
 		data.Unavailable = true
 	} else {
-		data.Total = page.Total
+		data.Matching = page.Total
 		for _, e := range page.Entries {
 			tone, label := auditTone(e.Result)
 			// The log keeps the stable ID; only the page names it.
@@ -113,11 +88,10 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 				e.Host = h.machineName(r.Context())
 			}
 			data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
-				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC"), ShortRevision: shortRevision(e.Revision)})
+				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC")})
 		}
 	}
-	data.UsedLabel, data.MaxLabel = humanBytes(data.Status.Used), humanBytes(data.Status.Max)
-	if data.Total > 0 {
+	if data.Matching > 0 {
 		data.From = (data.PageNo-1)*auditPageSize + 1
 		data.To = data.From + len(data.Rows) - 1
 	}
@@ -137,8 +111,11 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if data.PageNo > 1 {
 		data.PrevHref = link(data.PageNo - 1)
 	}
-	if data.To < data.Total {
+	if data.To < data.Matching {
 		data.NextHref = link(data.PageNo + 1)
+	}
+	if r.Header.Get("HX-Request") != "" { // the filter, as it is typed
+		w.Header().Set("HX-Replace-Url", link(data.PageNo))
 	}
 	h.render(w, "settings/audit.html", data)
 }

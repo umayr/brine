@@ -32,7 +32,7 @@ test.afterAll(() => {
 test('a save past the limit of all variables says what the limit is', async ({ page }) => {
   await page.goto(base + '/variables');
   const add = async (name, value) => {
-    const form = page.locator('form.set-var-add');
+    const form = page.locator('#add-variable');
     await form.locator('[name=name]').fill(name);
     await form.locator('[name=value]').fill(value);
     await form.getByRole('button', { name: 'Add variable' }).click();

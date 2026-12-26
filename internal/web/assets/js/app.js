@@ -549,6 +549,7 @@ document.addEventListener('keydown', event => {
     case 'ArrowUp': if (!inWidget && moveRow(-1)) event.preventDefault(); return;
     case 'Enter': {
       if (control || !row) return;
+      if (!row.dataset.href && $('.ui-opens-row', row)) { event.preventDefault(); toggleRow(row); return; } // the line opens in place
       const href = rowHref(row);
       if (href) { event.preventDefault(); location.assign(href); }
       return;

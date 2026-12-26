@@ -1,7 +1,8 @@
 /* Settings layout: side navigation + body of label/description rows with a control. */
 .ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-6); }
 .ui-settings-body { min-width: 0; }
-.ui-settings-body > .ui-section-title:not(.ui-head + *) { margin-top: var(--space-8); }
+.ui-settings-body > :is(.ui-section-title, section):not(.ui-head + *) { margin-top: var(--space-8); }
+.ui-settings-body form > * + .ui-section-title { margin-top: var(--space-6); }
 .ui-settings-side { min-width: 0; }
 .ui-settings-nav { display: grid; gap: var(--space-6); }
 .ui-settings-group { display: grid; gap: 2px; }

@@ -1,35 +1,32 @@
 {{template "layout.html" .}}
-{{define "title"}}Clear Metrics History — Brine{{end}}
+{{define "title"}}Clear metrics history — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
-  <div class="ui-head"><h1 class="ui-head-title">Clear Metrics History</h1></div>
-  <section class="set-section" aria-labelledby="metrics-history-clear-result" id="metrics-history-clear">
-    {{with .Outcome}}
-      {{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Role" "status" "Attr" (attr "id" "metrics-history-clear-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}
-      <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
-    {{else}}
-      <h2 id="metrics-history-clear-result" class="ui-section-title">Review</h2>
-      <dl class="ui-rows">
-        <div><dt>Host</dt><dd>{{.Review.Scope}}</dd></div>
-        <div><dt>Older than</dt><dd>{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div>
-        <div><dt>Samples</dt><dd id="metrics-history-clear-samples">{{.Review.Samples}}</dd></div>
-        <div><dt>Time range</dt><dd>{{if .Review.Samples}}{{.Review.From.Format "2006-01-02 15:04 UTC"}} to {{.Review.To.Format "2006-01-02 15:04 UTC"}}{{else}}None{{end}}</dd></div>
-        <div><dt>Database size</dt><dd>{{.Review.Size}}. The file does not shrink; freed space is reused by new samples.</dd></div>
-      </dl>
-      {{if .Review.Samples}}
-        <form class="set-actions" method="post" action="/settings/metrics-history/clear">
-          <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <input type="hidden" name="host" value="{{.Review.Host}}">
-          <input type="hidden" name="days" value="{{.Review.Days}}">
-          <input type="hidden" name="before" value="{{.Review.Before.Unix}}">
-          <button class="ui-button ui-button-danger" type="submit">Delete {{.Review.Samples}} samples</button>
-          <a class="ui-button ui-button-outline" href="/settings/metrics-history">Cancel</a>
-        </form>
-      {{else}}
-        <p class="set-note">Nothing is older than that, so nothing will be deleted.</p>
-        <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
-      {{end}}
-    {{end}}
-  </section>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history")}}<div class="ui-settings-body" id="metrics-history-clear">
+  <div class="ui-head"><h1 class="ui-head-title">Clear metrics history</h1></div>
+  {{with .Outcome}}
+  {{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Role" "status" "Attr" (attr "id" "metrics-history-clear-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}
+  <a class="ui-button ui-button-outline" href="/settings/metrics-history">Back to Metrics history</a>
+  {{else}}
+  <dl class="ui-rows">
+    <div><dt>Host</dt><dd>{{.Review.Scope}}</dd></div>
+    <div><dt>Older than</dt><dd>{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div>
+    <div><dt>Samples</dt><dd id="metrics-history-clear-samples">{{.Review.Samples}}</dd></div>
+    {{if .Review.Samples}}<div><dt>Time range</dt><dd>{{.Review.From.Format "2006-01-02 15:04 UTC"}} to {{.Review.To.Format "2006-01-02 15:04 UTC"}}</dd></div>{{end}}
+    <div><dt>File</dt><dd>{{.Review.Size}}. It does not shrink: new samples use the room.</dd></div>
+  </dl>
+  {{if .Review.Samples}}
+  <form class="ui-save" method="post" action="/settings/metrics-history/clear">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="host" value="{{.Review.Host}}">
+    <input type="hidden" name="days" value="{{.Review.Days}}">
+    <input type="hidden" name="before" value="{{.Review.Before.Unix}}">
+    <button class="ui-button ui-button-danger" type="submit">Delete {{.Review.Samples}} samples</button>
+    <a class="ui-button ui-button-outline" href="/settings/metrics-history">Cancel</a>
+  </form>
+  {{else}}
+  <p>Nothing is older than that, so nothing will be deleted.</p>
+  <a class="ui-button ui-button-outline" href="/settings/metrics-history">Back to Metrics history</a>
+  {{end}}
+  {{end}}
 </div></div>
 {{end}}

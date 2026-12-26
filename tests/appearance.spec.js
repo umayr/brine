@@ -82,7 +82,7 @@ test('reset restores only appearance defaults and synchronizes open tabs', async
   const other = await page.context().newPage();
   await other.goto(url('/settings'));
   await expect(other.getByRole('radio', { name: 'Rose', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: 'Reset preferences' }).click();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
   for (const tab of [page, other]) {
     await expect(tab.locator('[data-pref="theme:system"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(tab.getByRole('radio', { name: 'Sage', exact: true })).toBeChecked();

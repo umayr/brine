@@ -1,0 +1,7 @@
+{{/* ui/save: the end of a settings form: its button, then what became of it. The page's own answer is Error or Done; the
+     answer to a form that htmx sends goes to the id Answer. Label is a word that fits better than Save. Ask (a sentence)
+     with its Title is asked first; with AskIf only where that selector finds something in the form.
+       {{template "ui/save" (dict "Error" .Error "Done" .Done)}}  {{template "ui/save" (dict "Answer" "git-result")}} */ -}}
+{{define "ui/save"}}<div class="ui-save"><button type="submit" class="ui-button ui-button-primary"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{with .AskIf}} data-confirm-if="{{.}}"{{end}}{{end}}>{{or .Label "Save"}}</button>{{if or .Answer .Error .Done}}<div class="ui-save-answer"{{with .Answer}} id="{{.}}"{{end}} role="status" aria-live="polite">{{template "ui/answer" .}}</div>{{end}}</div>{{end}}
+{{/* ui/answer: a page's own answer to a form. It takes the focus, so that it is seen and read out. */ -}}
+{{define "ui/answer"}}{{$at := attr "tabindex" "-1" "autofocus" ""}}{{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Attr" $at)}}{{end}}{{with .Done}}{{template "ui/alert" (dict "Level" "done" "Text" . "Attr" $at)}}{{end}}{{end}}

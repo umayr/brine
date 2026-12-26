@@ -404,6 +404,15 @@ func TestAlertsOfferLaterEventTypes(t *testing.T) {
 	}
 }
 
+func TestEveryEventTypeIsSaidInWords(t *testing.T) {
+	labels := EventLabels()
+	for _, typ := range Catalog {
+		if eventWords[typ] == "" || labels[typ] == "" {
+			t.Error("no words for", typ)
+		}
+	}
+}
+
 func TestAlertsSkippedSchedules(t *testing.T) {
 	ctx := context.Background()
 	s, f, now := alertService(t)

@@ -6,6 +6,10 @@
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="htmx-config" content='{"allowEval":false}'>
   <title>{{block "title" .}}Brine{{end}}</title>
+  <meta name="theme-color" content="" data-from="--surface-panel">
+  <meta name="apple-mobile-web-app-title" content="Brine">
+  <link rel="manifest" href="/static/phone/app.webmanifest">
+  <link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">
   <script src="/static/theme.js"></script>
   <link href="/static/theme.css" rel="stylesheet">
   <link href="/static/vendor/brine.css?v=cleanup-1" rel="stylesheet">
@@ -256,10 +260,11 @@
     if (opts.name) typed.focus();
   }
 
-  // A form button that deletes asks first, then submits as it was pressed.
+  // A form button that deletes asks first, then submits as it was pressed. With data-confirm-if it asks only while that
+  // selector finds something in the form.
   document.addEventListener('submit', event => {
     const button = event.submitter;
-    if (!button?.dataset.confirm) return;
+    if (!button?.dataset.confirm || (button.dataset.confirmIf && !button.form.querySelector(button.dataset.confirmIf))) return;
     if (button.dataset.confirmed) { delete button.dataset.confirmed; return; }
     event.preventDefault();
     confirmAction(button.dataset.confirmTitle, button.dataset.confirm, () => {

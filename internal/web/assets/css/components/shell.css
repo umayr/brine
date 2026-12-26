@@ -4,7 +4,7 @@
   --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-6);
   --shell-pad-x: clamp(13px, 3vw, 46px); --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
   position: sticky; top: 0; z-index: var(--z-header);
-  display: flex; align-items: center; gap: var(--shell-gap); min-height: var(--shell-h); padding: 0 var(--shell-pad-x);
+  display: flex; align-items: center; gap: var(--shell-gap); min-height: calc(var(--shell-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--shell-pad-x) 0;
   background: var(--shell-bg); border-bottom: var(--border-width) solid var(--shell-line);
 }
 .ui-shell-brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-default); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-title); }
