@@ -31,6 +31,7 @@ func (e imageRemoveEngine) ListContainers(context.Context) ([]engine.ContainerIn
 // A forced removal would take an image from under a container an update set
 // aside, so it is refused before the engine is asked.
 func TestForcedImageRemovalKeepsSetAsideImages(t *testing.T) {
+	t.Parallel()
 	eng := imageRemoveEngine{
 		containers: []engine.ContainerInfo{{Name: "demo-web.dill-previous", Stack: "demo", ImageID: "sha256:aaaaaaaaaaaabbbb"}},
 		remove:     func(string, bool) error { t.Error("removal was sent"); return nil },
@@ -49,6 +50,7 @@ func (e imageRemoveEngine) RemoveImage(_ context.Context, id string, force bool)
 }
 
 func TestImageRemoveDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_IMAGE_REMOVE_ERROR"
 	for _, tc := range []struct {
 		name, query string
@@ -97,6 +99,7 @@ func (e imageRemoveEngine) ListImages(context.Context) ([]engine.ImageInfo, erro
 // An image kept for going back is removed only when the caller says so, and
 // nothing is removed when Brine cannot tell whether it is kept.
 func TestImageRemoveRefusesKeptImages(t *testing.T) {
+	t.Parallel()
 	kept := []engine.ImageInfo{{FullID: "sha256:aaaaaaaaaaaabbbb", Tags: []string{"localhost/dill-kept/s/w:1-aaaa"}}}
 	for _, tc := range []struct {
 		name, query string
@@ -131,6 +134,7 @@ func TestImageRemoveRefusesKeptImages(t *testing.T) {
 // An image the engine will not remove because it is in use is a refusal that
 // names its users, never an unknown outcome.
 func TestImageInUseRefusal(t *testing.T) {
+	t.Parallel()
 	list := func(context.Context) ([]engine.ContainerInfo, error) {
 		return []engine.ContainerInfo{
 			{Name: "web_web", Stack: "web", ImageID: "sha256:0123456789abcdef"},
@@ -148,6 +152,7 @@ func TestImageInUseRefusal(t *testing.T) {
 }
 
 func TestImageRemoveConflictNamesUsers(t *testing.T) {
+	t.Parallel()
 	eng := imageRemoveEngine{
 		containers: []engine.ContainerInfo{{Name: "web_web", Stack: "web", ImageID: "sha256:aaaaaaaaaaaabbbb"}},
 		remove:     func(string, bool) error { return cerrdefs.ErrConflict },

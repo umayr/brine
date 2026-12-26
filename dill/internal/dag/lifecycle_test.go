@@ -51,6 +51,7 @@ func (e *concurrentFailures) StartService(_ context.Context, name string, _ *con
 	return "", e.second
 }
 func TestRunRetainsConcurrentErrors(t *testing.T) {
+	t.Parallel()
 	e := &concurrentFailures{first: errors.New("first failure"), second: errors.New("second cleanup failure")}
 	e.ready.Add(2)
 	g, _ := Build(map[string]*config.Service{"one": {PullPolicy: "never"}, "two": {PullPolicy: "never"}})
@@ -61,6 +62,7 @@ func TestRunRetainsConcurrentErrors(t *testing.T) {
 }
 
 func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
+	t.Parallel()
 	failure := errors.New("cleanup failure")
 	e := &lifecycleEngine{stopErr: failure, removeErr: failure}
 	g, _ := Build(map[string]*config.Service{"a": {PullPolicy: "never"}})

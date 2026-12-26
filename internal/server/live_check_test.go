@@ -14,6 +14,7 @@ import (
 // The check made while typing is Validate's own route: the same refusals, which
 // are recorded. An accepted one is not, so that typing does not bury the log.
 func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	testutil.Create(t, s.Stacks, "web", "saved")
 	const path = "/web/stacks/web/validate"

@@ -20,6 +20,7 @@ import (
 var v0400 string
 
 func TestDatabaseOfV0400IsReadAndWrittenAlike(t *testing.T) {
+	t.Parallel()
 	ctx, dir := context.Background(), filepath.Join(t.TempDir(), "private")
 	os.Mkdir(dir, 0700)
 	for _, name := range []string{"webhooks.lock", "webhooks.db"} {

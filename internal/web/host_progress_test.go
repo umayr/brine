@@ -12,6 +12,7 @@ import (
 // A deploy's progress is plain words, says an error once and leaves no line for
 // the bookkeeping. What Brine has no words for is shown as it came.
 func TestDeployProgressIsPlainWords(t *testing.T) {
+	t.Parallel()
 	event := func(kind, resource, name, verb, detail string) *agentapi.DeployEvent {
 		e := &agentapi.DeployEvent{Seq: 1, Kind: kind, Verb: verb, Detail: detail}
 		if resource != "" {
@@ -63,6 +64,7 @@ func TestDeployProgressIsPlainWords(t *testing.T) {
 // A failed pull is said once: in the result's sentence, not again in the
 // progress or in the image's row.
 func TestAFailedPullIsSaidOnce(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	const said = "pull access denied for example/none"
 	r.host.Outcome, r.host.Reason, r.host.Detail = "failed", "image_unavailable", "pull image: "+said

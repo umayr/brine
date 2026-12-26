@@ -57,6 +57,7 @@ func readBody(t *testing.T, w *httptest.ResponseRecorder) string {
 // pulled there, and the stack record goes only when a fresh read shows none of
 // its containers.
 func TestDeleteHostStackRemovesTheRecordWhenNothingRemains(t *testing.T) {
+	t.Parallel()
 	d := newDeleteRig(t)
 	// A container that only shares the stack's name is not the stack's.
 	d.eng.Add(engine.ContainerInfo{Name: "demo-web", Image: "nginx:1", State: "running", Status: "Up"})
@@ -79,6 +80,7 @@ func TestDeleteHostStackRemovesTheRecordWhenNothingRemains(t *testing.T) {
 
 // Each of these refusals keeps the stack and says what is unknown or remains.
 func TestDeleteHostStackRefusesWhatItCannotConfirm(t *testing.T) {
+	t.Parallel()
 	ownedBy := func(d *deleteRig) {
 		d.eng.Add(engine.ContainerInfo{Name: "demo-web", Image: "nginx:1", State: "running", Status: "Up", Stack: "demo", Labels: map[string]string{"dill.stack": "demo"}})
 	}
@@ -125,6 +127,7 @@ func TestDeleteHostStackRefusesWhatItCannotConfirm(t *testing.T) {
 // A browser session's delete needs the CSRF header: without it the record stays,
 // and with it the delete goes ahead as it does for a token.
 func TestDeleteHostStackNeedsCSRFForASession(t *testing.T) {
+	t.Parallel()
 	d := newDeleteRig(t)
 	cookie, csrf := d.session(t)
 	send := func(token string) *httptest.ResponseRecorder {
@@ -150,6 +153,7 @@ func TestDeleteHostStackNeedsCSRFForASession(t *testing.T) {
 // The stack is held from before the unresolved check until its record is gone,
 // and a stack that cannot be held is kept.
 func TestDeleteHostStackHoldsTheStack(t *testing.T) {
+	t.Parallel()
 	d := newDeleteRig(t)
 	d.fake.holdErr = context.DeadlineExceeded
 	if resp := d.remove(t, ""); resp.Code != http.StatusConflict {
@@ -167,6 +171,7 @@ func TestDeleteHostStackHoldsTheStack(t *testing.T) {
 
 // Forget deletes only the record, and only of a stack whose host cannot answer.
 func TestForgetStack(t *testing.T) {
+	t.Parallel()
 	const body = `{"forget":true,"confirm":"demo"}`
 	disconnect := func(t *testing.T, d *deleteRig) {
 		d.agnt.Stop()
@@ -229,6 +234,7 @@ func TestForgetStack(t *testing.T) {
 
 // Forget keeps the delete route's authentication and CSRF checks.
 func TestForgetStackNeedsAuthenticationAndCSRF(t *testing.T) {
+	t.Parallel()
 	d := newDeleteRig(t)
 	testutil.OK(t, d.lab.Manager().Revoke(context.Background(), d.host))
 	const body = `{"forget":true,"confirm":"demo"}`

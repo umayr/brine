@@ -94,6 +94,15 @@ func TestHealthcheckOnAWildcardTriesBothLoopbacks(t *testing.T) {
 			t.Logf("%s: %v", network, err)
 			continue
 		}
+		if network == "[::1]" { // where IPv4 has something else on this port, that answers
+			_, port, _ := net.SplitHostPort(listener.Addr().String())
+			other, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+			if err != nil {
+				listener.Close()
+				t.Skip("another program has the port on IPv4")
+			}
+			other.Close()
+		}
 		server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}}
 		server.Start()
 		_, port, _ := net.SplitHostPort(listener.Addr().String())

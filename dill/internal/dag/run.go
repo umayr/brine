@@ -94,7 +94,7 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 
 func (r *run) protected(n *node) (err error) {
 	if r.RecoverPanics {
-		defer Recover(&err)
+		defer Recover(n.name, &err)
 	}
 	return r.service(n)
 }

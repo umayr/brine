@@ -16,6 +16,7 @@ import (
 // Creating a join command and revoking a host are audited with what the owner
 // named, and the command never reaches the log.
 func TestHostChangesAreAuditedWithoutTheCommand(t *testing.T) {
+	t.Parallel()
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

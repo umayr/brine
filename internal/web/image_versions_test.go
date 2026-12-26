@@ -19,6 +19,7 @@ import (
 )
 
 func TestReleaseNotesLink(t *testing.T) {
+	t.Parallel()
 	for source, want := range map[string]string{
 		"https://github.com/grafana/grafana":               "https://github.com/grafana/grafana/releases",
 		"https://github.com/nginx/docker-nginx.git#main:x": "https://github.com/nginx/docker-nginx/releases",
@@ -73,6 +74,7 @@ func askVersion(r *deployRig, header map[string]string, stack, tag string) (int,
 }
 
 func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
+	t.Parallel()
 	recipe := "amends \"x\"\n// kept\nservices {\n  [\"web\"] {\n    " + oldImage + "\n  }\n}\n"
 	r, read := versionRig(t, func(string) string { return recipe })
 	r.host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-web", Image: webImage, State: "running", Status: "Up 1 hour", Stack: "web"}}
@@ -106,6 +108,7 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 }
 
 func TestChangeVersionSaysWhereWhenItWillNotWrite(t *testing.T) {
+	t.Parallel()
 	built := "amends \"x\"\nlocal tag = \"1\"\nimage = \"registry.example.com/team/web:\\(tag)\"\n"
 	r, read := versionRig(t, func(string) string { return built })
 	r.post("/web/stacks/web/updates", nil)
@@ -140,6 +143,7 @@ func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any)
 }
 
 func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
+	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
 	r.post("/web/stacks/web/updates", nil)
@@ -154,6 +158,7 @@ func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
 // Where the repository allows changes, the version is a pending change of the
 // stack, and its files stay as they are.
 func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
+	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
 	r.post("/web/stacks/web/updates", nil)
@@ -186,6 +191,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 }
 
 func TestChangeVersionRefusals(t *testing.T) {
+	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
 	r.post("/web/stacks/web/updates", nil)

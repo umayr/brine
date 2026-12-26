@@ -74,6 +74,7 @@ func (f *classFixture) send(r *http.Request) *httptest.ResponseRecorder {
 // API read a viewer reaches is free of the stack's source and values, and a
 // deployer's of its values.
 func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	accounts := map[auth.Role][]func(path string) *http.Request{}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {
@@ -129,6 +130,7 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 // An emergency stop goes past Dill, so it is the owner's, though stopping a
 // container is a deployer's. The refusal is in the audit log without the token.
 func TestEmergencyStopIsTheOwners(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	session := f.session(t, "sso:deployer", auth.RoleDeployer)
 	token := f.token(t, "ci", auth.RoleDeployer)
@@ -158,6 +160,7 @@ func TestEmergencyStopIsTheOwners(t *testing.T) {
 // A refused read and an unknown token are recorded by the route, never by what
 // was asked for or presented.
 func TestRefusedReadsAreAudited(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	token := f.token(t, "wall", auth.RoleViewer)
 	const wrong = auth.TokenPrefix + "not-a-real-token"

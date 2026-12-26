@@ -25,6 +25,7 @@ func (e *secretRouteEngine) StartContainer(context.Context, string) error   { e.
 func (e *secretRouteEngine) StopContainer(context.Context, string) error    { e.stops++; return nil }
 func (e *secretRouteEngine) RestartContainer(context.Context, string) error { e.restarts++; return nil }
 func TestSecretContainerRoutesDenyStartAndPlainStopAllowEmergencyStop(t *testing.T) {
+	t.Parallel()
 	e := &secretRouteEngine{info: &engine.ContainerInfo{ID: "id", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web", "dill.secret-enabled": "true"}}}
 	a := agent.NewLocalAgent(e, nil)
 	h := containerHandler{whole(t, Deps{Agent: a})}

@@ -9,6 +9,7 @@ import (
 )
 
 func TestReliabilityIsKeptPerStack(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	ctx := context.Background()
 	off := false
@@ -46,6 +47,7 @@ func TestReliabilityIsKeptPerStack(t *testing.T) {
 }
 
 func TestLateStorageIsToldOnceAndOver(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	tell := func(kept KeptApp, event, reason string) string {
 		t.Helper()

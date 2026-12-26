@@ -14,6 +14,7 @@ import (
 // Each file of the state that cannot be read is named at start; a new data
 // folder and a readable one name none.
 func TestUnreadableStateIsNamedAtStart(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	if bad := c.s.unreadableState(); len(bad) != 0 {

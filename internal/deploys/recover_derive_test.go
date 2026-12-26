@@ -33,6 +33,7 @@ func containerChange(service, verb string) *agentapi.PlannedChange {
 // rollback: previous takes that update out of account, current counts it only
 // when every container it was to replace had been.
 func TestRecoverSettlesTheDeployedRevision(t *testing.T) {
+	t.Parallel()
 	at := func(n int) time.Time { return time.Date(2026, 1, 1, n, 0, 0, 0, time.UTC) }
 	good := deployAttempt{Action: "deploy", State: attemptOK, StartedAt: at(1), FinishedAt: at(1), Record: &hostdeploy.Record{RequestID: "one"}}
 	update := func(changes ...*agentapi.PlannedChange) deployAttempt {

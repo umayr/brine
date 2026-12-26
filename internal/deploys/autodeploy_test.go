@@ -7,6 +7,7 @@ import (
 )
 
 func TestPullTimedOut(t *testing.T) {
+	t.Parallel()
 	for words, want := range map[string]bool{
 		"Get https://r.example/v2/: net/http: TLS handshake timeout": true,
 		"dial tcp 192.0.2.1:443: i/o timeout":                        true,

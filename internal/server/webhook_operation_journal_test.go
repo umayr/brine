@@ -72,6 +72,7 @@ func assertOneOperation(t *testing.T, s *Server, action, source, target string, 
 // A deploy the API sends through a paired host's agent is an operation, and
 // journals its start and its outcome as a triggered one does.
 func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
+	t.Parallel()
 	s, _, _, _ := hostAutomationRig(t)
 	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent {
@@ -82,6 +83,7 @@ func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
 
 // A deploy the API sends through Brine's own agent is an operation too.
 func TestAPIDeployOnThisMachineIsJournaled(t *testing.T) {
+	t.Parallel()
 	s, _, _, _, enable := localAgentRig(t)
 	enable()
 	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
@@ -94,6 +96,7 @@ func TestAPIDeployOnThisMachineIsJournaled(t *testing.T) {
 // A trigger that is delivered again, before or after a restart, is not a second
 // deploy, and it is journaled once.
 func TestDuplicateTriggerDoesNotDeployTwiceAfterRestart(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	if got := run(d, tr, "release-7"); got.Status != "completed" || host.appliesNow() != 1 {
@@ -113,6 +116,7 @@ func TestDuplicateTriggerDoesNotDeployTwiceAfterRestart(t *testing.T) {
 // The journal is a record, not part of the deploy: when it cannot be written,
 // the deploy is still sent and its outcome is what Dill reported.
 func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
@@ -126,6 +130,7 @@ func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
 // When Dill gives no final answer, the operation is journaled as unknown, never
 // as success or failure.
 func TestUnansweredDeployIsJournaledUnknown(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
 	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
@@ -144,6 +149,7 @@ func TestUnansweredDeployIsJournaledUnknown(t *testing.T) {
 
 // A triggered deploy already has its operation, so it is journaled once.
 func TestTriggeredDeployIsJournaledOnce(t *testing.T) {
+	t.Parallel()
 	s, d, _, tr, enable := localAgentRig(t)
 	enable()
 	if got := run(d, tr, "once"); got.Status != "completed" {
@@ -155,6 +161,7 @@ func TestTriggeredDeployIsJournaledOnce(t *testing.T) {
 // An action the journal does not name is still journaled under its own name,
 // and an action the journal cannot record does not stop the deploy.
 func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
+	t.Parallel()
 	s, _, _, _, enable := localAgentRig(t)
 	enable()
 	ctx := context.Background()
@@ -175,6 +182,7 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 
 // An update and a job run are each one operation under their own names.
 func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
+	t.Parallel()
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
 		t.Run(string(action), func(t *testing.T) {
 			s, _, host, _ := hostAutomationRig(t)
@@ -194,6 +202,7 @@ func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 }
 
 func TestSettledIsWhatTheRecordSays(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	settled := func() bool {
 		rec := records(t, s)[0]

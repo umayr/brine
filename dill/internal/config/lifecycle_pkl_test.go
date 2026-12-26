@@ -12,6 +12,7 @@ import (
 )
 
 func TestLifecycleActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -39,6 +40,7 @@ config {
 }
 
 func TestLifecycleCombinedCycle(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Services: map[string]*Service{"web": {Hooks: &LifecycleHooks{BeforeUp: []Hook{{Job: "one"}}}}, "db": {DependsOn: []string{"web"}}}, Jobs: map[string]*Job{"one": {Image: "alpine", Command: []string{"true"}, AfterJobs: []string{"two"}}, "two": {Image: "alpine", Command: []string{"true"}, DependsOn: []string{"db"}}}}
 	if err := validateLifecycle(cfg); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("expected cycle, got %v", err)
@@ -46,6 +48,7 @@ func TestLifecycleCombinedCycle(t *testing.T) {
 }
 
 func TestHookMissingJob(t *testing.T) {
+	t.Parallel()
 	var h LifecycleHooks
 	if err := decodeStrict([]byte(`{"beforeUp":[{}]}`), &h); err == nil {
 		t.Fatal("missing job accepted")
@@ -53,6 +56,7 @@ func TestHookMissingJob(t *testing.T) {
 }
 
 func TestOldBasicExampleActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -62,6 +66,7 @@ func TestOldBasicExampleActualPkl(t *testing.T) {
 }
 
 func TestJobFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

@@ -50,6 +50,7 @@ func seededAudit(t *testing.T, n int, max int64) *audit.Store {
 }
 
 func TestAuditPageDeniesEveryoneButTheOwner(t *testing.T) {
+	t.Parallel()
 	store := seededAudit(t, 2, 0)
 	router := auditPageRouter(t, store, false)
 	for _, path := range []string{"/settings/audit", "/settings/audit/export"} {
@@ -74,6 +75,7 @@ func TestAuditPageDeniesEveryoneButTheOwner(t *testing.T) {
 }
 
 func TestAuditPageRendersRowsFilterAndExport(t *testing.T) {
+	t.Parallel()
 	router := auditPageRouter(t, seededAudit(t, 3, 0), false)
 	body := auditGet(router, "/settings/audit", true).Body.String()
 	for _, want := range []string{"Audit log", `data-filter`, "stack.deploy", "auth.login", "Refused", "Accepted", `<time data-relative`, `class="exact-time"`, "/settings/audit/export", `aria-current="page">Audit log`} {
@@ -96,6 +98,7 @@ func TestAuditPageRendersRowsFilterAndExport(t *testing.T) {
 }
 
 func TestAuditPagePaginates(t *testing.T) {
+	t.Parallel()
 	store := audit.Open(t.TempDir(), audit.MaxMaxBytes)
 	for i := 0; i < auditPageSize+5; i++ {
 		store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Action: "stack.stop", Object: "web", Result: audit.ResultAccepted, Status: 200})
@@ -112,6 +115,7 @@ func TestAuditPagePaginates(t *testing.T) {
 }
 
 func TestAuditPageStates(t *testing.T) {
+	t.Parallel()
 	// Unavailable is never shown as an empty log, and export refuses.
 	broken := audit.Open(t.TempDir(), 0)
 	testutil.Write(t, broken.Path(), "garbage\n")
@@ -132,6 +136,7 @@ func TestAuditPageStates(t *testing.T) {
 }
 
 func TestAuditPageIsInThePalette(t *testing.T) {
+	t.Parallel()
 	for _, p := range (newHandler(t, Deps{})).home.palettePages() {
 		if p.Href == "/settings/audit" && p.Label == "Audit log" && p.Group == "settings" {
 			return
@@ -143,6 +148,7 @@ func TestAuditPageIsInThePalette(t *testing.T) {
 // Each entry shows its host and options, and opens to its stack and the whole
 // revision of a deploy.
 func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
+	t.Parallel()
 	store := audit.Open(t.TempDir(), 1<<20)
 	revision := "sha256:" + strings.Repeat("ab", 32)
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "bearer", Action: "container.stop", Object: "h1/abc", Host: "h1", Options: []string{"emergency"}, Result: audit.ResultAccepted, Status: 200})
@@ -166,6 +172,7 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 // The entry written before an operation runs has no answer yet: it is neither
 // an error nor an HTTP status.
 func TestAuditPageShowsAStartedOperationAsStarted(t *testing.T) {
+	t.Parallel()
 	store := audit.Open(t.TempDir(), 1<<20)
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Result: audit.ResultStarted})
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()

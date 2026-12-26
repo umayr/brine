@@ -17,6 +17,7 @@ import (
 
 // The command line against a real Brine, with a limited token.
 func TestTheCommandLineWithALimitedToken(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images = "succeeded", &agentapi.PlanImages{}
 	srv := httptest.NewServer(rig.s.router)

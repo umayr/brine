@@ -40,6 +40,7 @@ func assertNoEvaluatorDetail(t *testing.T, err error, path string) {
 }
 
 func TestDiagnosticsAbsentOnMaskedEvaluation(t *testing.T) {
+	t.Parallel()
 	path := failingConfig(t)
 
 	// Control: the unmasked path does carry diagnostics for this file.

@@ -35,6 +35,7 @@ func change(verb, kind, name string) *agentapi.PlannedChange {
 // A plan that changes nothing offers no apply, whatever its action; one with a
 // hook to run or resources to take over still does.
 func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	quiet := []*agentapi.PlannedChange{change("none", "container", "web-app")}
 	for _, action := range []hostdeploy.Action{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
@@ -58,6 +59,7 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 // A down's review says up front that the network stays, and what removes it,
 // and a network left alone is not a reason to apply.
 func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("keep", "network", "web")}})
 	if !strings.Contains(body, `data-changes="1"`) || strings.Count(body, "data-host-kept") != 1 || !strings.Contains(body, "Down keeps it. Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
@@ -102,6 +104,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 // A plan that changes nothing still waits for a second person, so its review
 // says whose it is before anyone discards it.
 func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.handler.Stacks.SetApproval("web", true, "local"))
 	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}

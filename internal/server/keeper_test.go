@@ -110,6 +110,7 @@ var (
 )
 
 func TestKeeperStartsWhatWaitedOnceItsStorageIsBack(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.waiting = []string{"db", "web"}
 	f.want(f.runs(9*time.Minute, appDown))
@@ -139,12 +140,14 @@ func TestKeeperStartsWhatWaitedOnceItsStorageIsBack(t *testing.T) {
 }
 
 func TestKeeperBacksOffFromStartsThatFail(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.waiting, f.state, f.fails = []string{"web"}, agentapi.StorageState_STORAGE_STATE_PRESENT, errors.New("no")
 	f.want(f.runs(12*time.Hour, appDown), "0 start web", "1 start web", "6 start web", "10 storage_late start_failed", "21 start web", "81 start web")
 }
 
 func TestKeeperStartsNothingItMayNot(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string]struct {
 		change func(*fakeKeeping)
 		want   []string
@@ -167,6 +170,7 @@ func TestKeeperStartsNothingItMayNot(t *testing.T) {
 }
 
 func TestKeeperTellsOfStorageThatGoesAndStopsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 	f.want(f.runs(time.Minute, appUp))
@@ -178,6 +182,7 @@ func TestKeeperTellsOfStorageThatGoesAndStopsNothing(t *testing.T) {
 
 // Its storage went since the last look, which can be a while ago.
 func TestKeeperLooksAtTheStorageOfAnAppThatTurnsUnhealthy(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.set.Restart, f.state = true, agentapi.StorageState_STORAGE_STATE_PRESENT
 	f.want(f.runs(time.Minute, appUp))
@@ -186,6 +191,7 @@ func TestKeeperLooksAtTheStorageOfAnAppThatTurnsUnhealthy(t *testing.T) {
 }
 
 func TestKeeperBacksOffFromAHostThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.lookErr = errors.New("gone")
 	f.runs(time.Hour, appDown)
@@ -195,6 +201,7 @@ func TestKeeperBacksOffFromAHostThatDoesNotAnswer(t *testing.T) {
 }
 
 func TestKeeperRestartsTheUnhealthy(t *testing.T) {
+	t.Parallel()
 	f := newFakeKeeping(t)
 	f.want(f.runs(12*time.Hour, appIll)) // off by default
 	f = newFakeKeeping(t)
@@ -214,7 +221,20 @@ func TestKeeperRestartsTheUnhealthy(t *testing.T) {
 	f.want(f.runs(16*time.Minute, appIll), "0 restart web", "15 restart web")
 }
 
+// A restart that was not sent, as others ran, is tried again at once and does
+// not wait as one that failed does.
+func TestKeeperTriesARestartItDidNotSendAgain(t *testing.T) {
+	f := newFakeKeeping(t)
+	f.set.Restart = true
+	f.want(f.runs(6*time.Minute, appIll), "5 restart web")
+	f.k.requests = keepRequests
+	f.want(f.runs(20*time.Minute, appIll))
+	f.k.requests = 0
+	f.want(f.runs(time.Minute, appIll), "0 restart web")
+}
+
 func TestKeeperRestartsNothingItMayNot(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*fakeKeeping){
 		"a request is open":   func(f *fakeKeeping) { f.held = true },
 		"it may not":          func(f *fakeKeeping) { f.may = deploys.ErrStoppedByPerson },
@@ -283,6 +303,7 @@ func (f *fakeKeeping) pair(d time.Duration, ready bool, dbStorage []string) []st
 }
 
 func TestKeeperStartsInTheOrderOfAGroup(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		ready   bool
 		storage []string

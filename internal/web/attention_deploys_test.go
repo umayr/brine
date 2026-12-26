@@ -44,6 +44,7 @@ func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.O
 // Deploy records through a paired host or Brine's own agent are in the queue
 // in Dill's words, and only when they did not end cleanly.
 func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
+	t.Parallel()
 	failed := deployAt("failed", "alpha", "up", "failed", time.Hour)
 	failed.Record.Reason = "engine_error"
 	failed.Record.Result = json.RawMessage(`{"outcome":"failed","detail":"pull access denied"}`)
@@ -81,6 +82,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 // Each stack's records are those of the host that deploys it now; reviewed
 // requests were never sent; one unreadable stack makes them all unavailable.
 func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	save := func(stack, host string, outcome hostdeploy.Outcome) {
@@ -127,6 +129,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 }
 
 func TestInterruptedUpdateAttention(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{Name: "web"}},
 		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}

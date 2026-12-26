@@ -12,6 +12,7 @@ import (
 )
 
 func TestJobEntrypointActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -42,6 +43,7 @@ func TestJobEntrypointActualPkl(t *testing.T) {
 }
 
 func TestJobEntrypoint(t *testing.T) {
+	t.Parallel()
 	job := &Job{Image: "alpine", Command: []string{"true"}}
 	cfg := &DillConfig{Jobs: map[string]*Job{"j": job}}
 	// Unset, it stays out of the serialized job, so down-hook digests are unchanged.

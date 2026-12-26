@@ -14,6 +14,7 @@ import (
 // What the samples of a host say becomes an ordinary start of the service that
 // waited, with its record in History and the audit log.
 func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	if got := run(d, tr, "first"); got.Outcome != "success" {
 		t.Fatalf("deploy: %+v", got)

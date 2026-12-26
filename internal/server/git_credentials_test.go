@@ -20,6 +20,7 @@ import (
 // Only the owner's browser session, with a CSRF token, changes Git credentials,
 // and no answer or audit entry repeats one.
 func TestGitCredentialsAreWriteOnly(t *testing.T) {
+	t.Parallel()
 	data := filepath.Join(backupTestRoot(t), "data")
 	testutil.OK(t, os.Mkdir(data, 0700))
 	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, data)

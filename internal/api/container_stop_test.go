@@ -28,6 +28,7 @@ func (e stopDiagnosticEngine) StopContainer(_ context.Context, id string) error 
 }
 
 func TestContainerStopDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_STOP_ERROR"
 	for _, tc := range []struct {
 		name   string

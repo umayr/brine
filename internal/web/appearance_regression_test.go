@@ -19,6 +19,7 @@ import (
 )
 
 func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
@@ -85,6 +86,7 @@ func (e dashboardEngine) ListContainers(context.Context) ([]engine.ContainerInfo
 }
 
 func TestDashboardAvailability(t *testing.T) {
+	t.Parallel()
 	unavailable := errors.New("private backend connection detail")
 	for _, tc := range []struct {
 		name            string
@@ -151,6 +153,7 @@ func TestDashboardAvailability(t *testing.T) {
 }
 
 func TestBuildingBlocksEscapeMetadata(t *testing.T) {
+	t.Parallel()
 	rs := testutil.Recipes(t, "")
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
