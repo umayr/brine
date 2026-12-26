@@ -234,19 +234,30 @@ func alertRequest(ctx context.Context, d savedDestination, m alertMessage) (*htt
 	return req, nil
 }
 
+// refusedWords says why an address was not connected to.
+func refusedWords(d savedDestination) string {
+	switch {
+	case d.Private:
+		return "The address did not resolve, or not to this machine or a private network."
+	case d.Kind == AlertNtfy || d.Kind == AlertWebhook || d.Kind == AlertEmail:
+		return "The address is not allowed or did not resolve. If it is on a private network, say so under Edit."
+	}
+	return "The address is not allowed or did not resolve."
+}
+
 // sendAlertRequest reports only the transport result. The error of the client
 // names the address, which may be a key, so it is never kept.
 func (s *alerts) sendAlertRequest(ctx context.Context, d savedDestination, m alertMessage) sinkResult {
+	if d.Kind == AlertEmail {
+		return s.sendMail(ctx, d, m)
+	}
 	req, e := alertRequest(ctx, d, m)
 	if e != nil {
 		return sinkResult{category: "The address is not allowed."}
 	}
-	client, refused := s.client, "The address is not allowed or did not resolve."
-	if d.Kind == AlertNtfy || d.Kind == AlertWebhook {
-		refused += " If it is on a private network, say so under Edit."
-	}
+	client, refused := s.client, refusedWords(d)
 	if d.Private {
-		client, refused = s.privateClient, "The address did not resolve, or not to this machine or a private network."
+		client = s.privateClient
 	}
 	resp, e := client.Do(req)
 	if e != nil {
