@@ -32,10 +32,10 @@ config {
    ["init"] { image = "docker.io/library/busybox:1.36"; trigger = "manual"; dependsOn { "db" }; %s }
  }
  services {
-   ["db"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
+   ["db"] { image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command = List("sleep", "300") }
    ["app"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
+     stopGracePeriod = 1.s; command = List("sleep", "300")
      dependsOn { new Dependency { service = "db" } }
      hooks { beforeUp { new { job = "init" } } }
    }

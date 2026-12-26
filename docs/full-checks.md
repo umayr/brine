@@ -26,6 +26,23 @@ has containers. It needs Linux, Go, Node, Docker, Podman, the pinned Pkl, `jq`,
 and `sudo` without a password. Without Git history it reads the last release from
 the public repository.
 
+Two settings of the machine matter:
+
+- **A mirror for Docker.** Docker Hub refuses pulls without an account after 100
+  in six hours, which fails a run. Put this in `/etc/docker/daemon.json` (add the
+  key to what is there) and restart Docker; it asks Google's public copy of
+  Docker Hub first, and Docker Hub for what that lacks. The script warns without
+  it, and sets the same up for Podman itself.
+
+  ```json
+  { "registry-mirrors": ["https://mirror.gcr.io"] }
+  ```
+
+- **A shared `/`**, which a bind mount's propagation needs. Where the system
+  leaves it private, as WSL can, share it at every boot before anything starts
+  Podman: `mount --make-rshared /`. A rootless Podman that started earlier keeps
+  `/` private until `podman system migrate` or a reboot, and the script refuses to
+  start with such a one.
 A full run takes well over an hour, most of it Dill's integration tests (on
 GitHub 27 minutes on Docker and 44 on Podman). The end-to-end cases take 15 to 20
 minutes on each engine, the image and real stacks a few each. On a busy machine

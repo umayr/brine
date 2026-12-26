@@ -41,7 +41,8 @@ step() {
   realstack-podman) DILL_TEST_ENGINE=podman DILL_TEST_TIMEOUT=2m make realstack-test ;;
   agent)
     pkl --version
-    docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
+    docker --host unix:///var/run/docker.sock image inspect docker.io/library/alpine:3.22 >/dev/null 2>&1 ||
+      docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
     local log
     log=$(mktemp)
     BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
@@ -176,6 +177,13 @@ rootless=$run/rootless/podman.sock
 # plain-HTTP registries on their port base plus 1 and plus 3.
 cat >"$run/registries.conf" <<'EOF'
 unqualified-search-registries = ["docker.io"]
+# Google's public copy of Docker Hub first, and Docker Hub when it cannot serve
+# an image: Docker Hub limits how much is pulled without an account.
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+[[registry.mirror]]
+location = "mirror.gcr.io"
 [[registry]]
 location = "localhost:23001"
 insecure = true
@@ -279,8 +287,20 @@ for e in d f r; do
   inventory "$e" | sort >"$run/before-$e"
 done
 
-# The rootful tests call "podman" themselves.
-printf '#!/bin/sh\nexec %s --remote --url unix://%s "$@"\n' "$(command -v podman)" "$rootful" >"$run/bin/podman"
+# A rootless Podman that started before / was shared keeps it private, and a
+# bind mount then cannot follow the host's.
+if [[ $used == *r* && $(podman unshare awk '$5 == "/" {print $7}' /proc/self/mountinfo) == - ]]; then
+  refuse "rootless Podman sees / as private: run 'sudo mount --make-rshared /', then 'podman system migrate'"
+fi
+if [[ $used == *d* && $(docker info --format '{{json .RegistryConfig.Mirrors}}') != *mirror.gcr.io* ]]; then
+  echo "full-checks: Docker has no mirror, so Docker Hub's pull limit can fail this run; see docs/full-checks.md" >&2
+fi
+
+# The rootful tests call "podman" themselves. Some serve a Podman of their own,
+# with storage of its own, which only the local program can.
+podman=$(command -v podman)
+printf '#!/bin/sh\ncase $1 in --root | unshare) exec %s "$@" ;; esac\nexec %s --remote --url unix://%s "$@"\n' \
+  "$podman" "$podman" "$rootful" >"$run/bin/podman"
 chmod +x "$run/bin/podman"
 
 # The end-to-end upgrade case reads the last release from Git. A copy of the
@@ -304,7 +324,7 @@ export DILL_PREBUILT=1 DILL_BINARY=$PWD/bin/dill BRINE_DISPOSABLE_ENGINE=yes
 part() {
   local name=$1
   case $name in
-  *-podman-rootful | privileged-podman | move)
+  *-podman-rootful | privileged-podman | offsite-podman | move)
     export PODMAN_SOCKET=unix://$rootful PAIRED_SOCKET=unix://$rootless E2E_PORT_BASE=23000 ;;
   *-podman-rootless | private-pull-podman)
     export PODMAN_SOCKET=unix://$rootless PAIRED_SOCKET=unix://$rootful E2E_PORT_BASE=24000 ;;

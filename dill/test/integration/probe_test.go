@@ -48,11 +48,11 @@ config {
   %s
   services {
     ["dep"] {
-      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300")
+      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; stopGracePeriod = 1.s; command = List("sleep", "300")
       %s
     }
     ["app"] {
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
       dependsOn { new Dependency { service = "dep" } }
       %s
     }

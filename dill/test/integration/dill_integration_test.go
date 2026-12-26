@@ -232,14 +232,14 @@ config {
     ["dep"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
       healthcheck { test = new NoTest {} }
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
       dependsOn { new Dependency { service = "dep" } }
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
   }
 }
@@ -732,7 +732,7 @@ config {
     ["app"] {
       image = "%s"
       pullPolicy = "never"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
   }
 }
@@ -751,7 +751,7 @@ func writePartialConfig(t *testing.T, path, root, engine, stack string, includeO
     ["other"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }`
 	}
 	body := fmt.Sprintf(`amends "%s"
@@ -763,13 +763,13 @@ config {
     ["dep"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
       dependsOn { new Dependency { service = "dep" } }
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }%s
   }
 }
@@ -967,6 +967,13 @@ func containerState(t *testing.T, engine, name string) string {
 func runEngine(t *testing.T, engine string, args ...string) string {
 	t.Helper()
 	bin := engineBinaryName(engine)
+	// The tests pull fixed tags, only to have them. One the engine has is not
+	// pulled again: a registry limits how often it is asked.
+	if args[0] == "pull" {
+		if _, err := runEngineRaw(t, engine, "image", "inspect", args[len(args)-1]); err == nil {
+			return ""
+		}
+	}
 	for try := 1; ; try++ {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = os.Environ()
