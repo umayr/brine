@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark']) {
       // The counts behind the sentence open with the keyboard.
       const counts = page.getByText('3 of 4 containers run.');
       await expect(counts).toBeHidden();
-      await page.locator('#headline-summary').focus();
+      await page.locator('.ui-head-title .ui-opens').focus();
       await page.keyboard.press('Enter');
       await expect(counts).toBeVisible();
       await page.keyboard.press('Enter');

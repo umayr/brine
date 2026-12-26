@@ -160,7 +160,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await page.waitForURL('**/stacks/homepage?accepted=1');
   const wrote = page.locator('#stack-agent-source');
   await expect(wrote).toContainText('until a person has applied its plan');
-  await expect(wrote.getByRole('button', { name: 'Plan' })).toBeVisible();
+  await expect(wrote.getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
   await expect(page.locator('#host-plan-button')).toBeFocused();
   await expect(page.getByRole('main')).toContainText('homepage-with-a-long-name');
   await fitsEverywhere(page, 'accepted');
@@ -196,7 +196,7 @@ test('What could not be checked or planned is said', async ({ page }) => {
   await page.getByRole('button', { name: 'Discard' }).click();
   const ask = page.getByRole('dialog');
   await expect(ask).toContainText('cannot be brought back');
-  await ask.getByRole('button', { name: 'Confirm' }).click();
+  await ask.getByRole('button', { name: 'Discard draft' }).click();
   await page.waitForURL('**/stacks/status');
   await expect(page.locator('#stack-drafts')).toHaveCount(0);
 

@@ -50,7 +50,8 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
   test.setTimeout(120000);
   await open(page, '/stacks/notes');
   await press(page.getByRole('tab', { name: 'Overview' }));
-  await press(page.locator('#stack-details > summary'));
+  await press(page.locator('h1 .ui-opens'));
+  await press(page.getByRole('button', { name: 'Change target' }));
   await expect(page.locator('#stack-move-link')).toBeVisible();
   await press(page.locator('#stack-move-link'));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Move notes to another host');
@@ -72,7 +73,7 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
   await expect(page.locator('#move-progress')).toContainText('of');
   await page.screenshot({ path: info.outputPath('copying.png'), fullPage: true });
   await page.goto(`${base}/stacks/notes`);
-  await expect(page.locator('main')).toContainText('Being moved to barn');
+  await expect(page.locator('main')).toContainText('Moving to barn');
   await page.goto(`${base}/stacks`);
   await expect(page.getByRole('link', { name: 'Open the move of notes' })).toBeVisible();
   await press(page.getByRole('link', { name: 'Open the move of notes' }));
@@ -109,7 +110,7 @@ test('a copy that differs waits for a person, who cancels', async ({ page }, inf
   await press(page.locator('#move-cancel'));
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('stays on cabin');
-  await press(dialog.getByRole('button', { name: 'Confirm', exact: true }));
+  await press(dialog.getByRole('button', { name: 'Cancel the move' }));
   await expect(page.locator('.move-status')).toContainText('Cancelled', { timeout: 30000 });
   await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on cabin');
 });

@@ -1,14 +1,20 @@
-/* Popover menu on <details class="ui-menu"> (e.g. column picker). Escape and outside-click
-   closing is page behaviour, not CSS. */
+/* A menu under its button: what a ui/opens in a .ui-menu opens closes again on Escape or a press outside it (opens.js).
+   Still also a <details class="ui-menu">. */
 .ui-menu { position: relative; }
 .ui-menu > summary { list-style: none; }
 .ui-menu > summary::-webkit-details-marker { display: none; }
 .ui-menu-pop {
   --menu-bg: var(--surface-overlay); --menu-line: var(--line-strong); --menu-hover: var(--surface-raised);
-  position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-menu); min-width: 12.5rem; padding: var(--space-2);
+  position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-menu); min-width: 12.5rem; max-width: calc(100vw - var(--space-8)); max-height: 70vh; overflow-y: auto; overflow-wrap: anywhere; padding: var(--space-2);
   background: var(--menu-bg); border: var(--border-width) solid var(--menu-line); border-radius: var(--radius-xl); box-shadow: var(--shadow-menu);
 }
-.ui-menu-title { padding: var(--space-1) var(--space-2) var(--space-2); color: var(--text-dim); font-size: var(--font-size-xs); }
-.ui-menu-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
-.ui-menu-item:hover { background: var(--menu-hover); }
+.ui-menu-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); color: var(--text-default); text-align: left; cursor: pointer; }
+.ui-menu-item:hover { background: var(--menu-hover); text-decoration: none; }
+.ui-menu-item[aria-current] { color: var(--accent); }
+.ui-menu-pop hr { margin: var(--space-2) 0; border-top: var(--border-width) solid var(--line-default); }
+.ui-menu-pop > p { padding: var(--space-1) var(--space-2); font-size: var(--font-size-sm); }
+@media (max-width: 680px) {
+  .ui-menu-item { min-height: 2.75rem; }
+  .ui-shell .ui-menu-pop { position: fixed; top: calc(3rem + var(--space-1)); left: var(--space-4); right: var(--space-4); }
+}
 .ui-menu-item input { accent-color: var(--accent); margin: 0; }

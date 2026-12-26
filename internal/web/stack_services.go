@@ -378,7 +378,9 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 	case "aside":
 		return "set aside", "An update was interrupted."
 	case "unknown":
-		return cmp.Or(map[bool]string{true: "state not known"}[c.State == "" || c.State == "unknown" || c.State == "unreachable"], strings.ToLower(cl.Label)), ""
+		if c.State == "" || c.State == "unknown" || c.State == "unreachable" {
+			return "state not known", ""
+		}
 	}
 	return strings.ToLower(cl.Label), ""
 }

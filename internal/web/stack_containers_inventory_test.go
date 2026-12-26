@@ -66,7 +66,7 @@ func requestStackInventory(t *testing.T, route http.Handler) string {
 
 func assertInventoryUnavailable(t *testing.T, body string) {
 	t.Helper()
-	for _, want := range []string{"role=\"alert\"", "ui-alert-unknown", "Containers not readable", "Retry","hx-get=\"/web/stacks/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry reading the containers\""} {
+	for _, want := range []string{"role=\"alert\"", "ui-alert-unknown", "Containers not readable", "Retry", "hx-get=\"/web/stacks/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry reading the containers\""} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}

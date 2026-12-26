@@ -5,13 +5,11 @@
 }
 .ui-diff-svc { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: start; padding: var(--space-2) var(--diff-pad-x); }
 .ui-diff-svc + .ui-diff-svc { border-top: var(--border-width) solid var(--line-default); }
-.ui-diff-quiet { color: var(--text-dim); }
 .ui-diff-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
 /* A block that is only a name has the whole width, or a long reference wraps in the first column. */
 .ui-diff-head:only-child { grid-column: 1 / -1; }
 .ui-diff-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .ui-diff-body { display: grid; gap: var(--space-2); min-width: 0; }
-.ui-diff-wide { grid-column: 1 / -1; }
 .ui-diff-field { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
 .ui-diff-label { color: var(--text-dim); font-size: var(--font-size-xs); padding-top: var(--space-1); overflow-wrap: anywhere; }
 .ui-diff-lines { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--font-size-sm); }
@@ -36,7 +34,6 @@
 /* Plan resource and hook rows (volumes, networks, hooks) share the service block rhythm. */
 .ui-diff-res { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--diff-pad-x); }
 .ui-diff-res + .ui-diff-res, .ui-diff-res + .ui-diff-svc, .ui-diff-svc + .ui-diff-res { border-top: var(--border-width) solid var(--line-default); }
-.ui-diff-res-name { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
 /* A script keeps its line breaks. */
 .ui-diff-commands .ui-diff-v { white-space: pre-wrap; }
 .ui-diff-commands:not([hidden]) { display: grid; gap: var(--space-2); }

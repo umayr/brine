@@ -9,7 +9,7 @@
 .variables-row + .variables-typed { margin-top: var(--space-4); }
 .variables-typed[open] { flex-basis: 100%; }
 .variables-typed > summary { width: fit-content; }
-.variables-typed > form { margin-top: var(--space-3); max-width: 40rem; }
+.variables-typed > form { margin-top: var(--space-3); max-width: var(--width-text); }
 .variables-typed p { margin: 0; }
 .variables-masked { -webkit-text-security: disc; }
 @media (max-width: 680px) {

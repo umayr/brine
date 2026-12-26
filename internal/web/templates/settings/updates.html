@@ -1,15 +1,13 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Updates — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "updates" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Updates</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Updates</h1></div>
   <p class="set-lead">How Brine looks for newer images. Each stack's <a href="/stacks">page</a> says whether it updates by itself.</p>
   {{if not .Available}}<p class="ui-note" role="status">Nothing checks for newer images on this server.</p>{{else}}
   <section class="set-section" aria-labelledby="checks-heading">
-    <h3 id="checks-heading" class="set-subhead">Checks</h3>
+    <h2 id="checks-heading" class="ui-section-title">Checks</h2>
     {{template "ui/row" (dict "For" "image-updates" "Label" "Check for newer images" "Help" "Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.")}}
       <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-help" {{if .On}}checked{{end}}{{if .Unreadable}} disabled{{end}}
         hx-post="/settings/updates/checks" hx-trigger="change" hx-swap="none"
@@ -19,7 +17,7 @@
   </section>
   {{if not .Unreadable}}
   <section class="set-section" aria-labelledby="wait-heading">
-    <h3 id="wait-heading" class="set-subhead">Updates by themselves</h3>
+    <h2 id="wait-heading" class="ui-section-title">Updates by themselves</h2>
     <form hx-post="/settings/updates/wait" hx-swap="none" hx-disabled-elt="find button"
       data-tell="wait-status" data-tell-done="Saved." data-tell-answer data-tell-lost="The setting may not be saved. Reload before relying on it.">
       {{template "ui/row" (dict "For" "wait-days" "Label" "Days a new version waits" "Help" "A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.")}}

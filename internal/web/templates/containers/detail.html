@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Container.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" .ParentHref "Label" "Containers")}}{{end}}
 
 {{define "content"}}
@@ -76,7 +75,7 @@
     {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
     <span><span class="ui-meta-l">Restarts</span>{{with restartCount .Container.RestartCount}}{{.}}{{else}}Not reported{{end}}</span>
-    <button type="button" class="ui-meta-toggle" aria-expanded="false" aria-controls="container-details" data-details-toggle>Details {{icon "chevron-down"}}</button>
+    {{template "ui/opens" (dict "ID" "container-details" "Text" "Details")}}
   </div>
   <dl id="container-details" class="ui-details" hidden>
     <div><dt>Container ID</dt><dd>{{.Container.ID}}</dd></div>
@@ -202,12 +201,6 @@ document.getElementById('container-state').addEventListener('htmx:afterSwap', ev
   if (event.detail.target === event.currentTarget && event.detail.requestConfig?.elt.matches('[data-detail-action]')) {
     document.getElementById('container-detail-uncertain').hidden = true;
   }
-});
-document.querySelector('[data-details-toggle]').addEventListener('click', event => {
-  const toggle = event.currentTarget;
-  const open = toggle.getAttribute('aria-expanded') !== 'true';
-  toggle.setAttribute('aria-expanded', String(open));
-  document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
 });
 </script>
 {{end}}

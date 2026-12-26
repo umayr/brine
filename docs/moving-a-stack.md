@@ -6,8 +6,8 @@ folders](#with-brine). What it refuses, you can move [by hand](#by-hand).
 
 ## With Brine
 
-**Details → Move to another host**, beside the target, in an owner's browser
-session. Both hosts need deploy access.
+Press the stack's name, then **Change** beside **Target**, and **Move with its
+data**, in an owner's browser session. Both hosts need deploy access.
 
 1. Choose the host and press **Review**. Brine lists what would be copied, with
    sizes, what stays behind, roughly how long the app is down, and everything that
@@ -187,7 +187,7 @@ Otherwise the app can be started or deployed in the middle of the move. Note wha
 you turn off:
 
 - **Git settings → Auto-deploy new commits**, then **Save settings** (Git stacks).
-- **Details → Updates**: **Edit**, **Turn off**.
+- The stack's name, **Change** beside **Updates**: **Turn off**.
 - **Settings → Webhooks**: disable the stack's triggers and schedules.
 - **Backups**: note the job and time, then **Remove**.
 
@@ -315,8 +315,8 @@ into a volume of a new name on B, such as `STACK_data` (write that name after
 
 ## 6. Change the target and deploy
 
-1. Open the stack, **Details → Target**, pick B, **Set target**. Nothing is moved
-   or removed.
+1. Open the stack, press its name, **Change** beside **Target**, pick B, **Set
+   target**. Nothing is moved or removed.
 2. If B's engine differs, change `engine` in the recipe. Values you typed for
    secrets must be typed again on **Variables**.
 3. Press **Plan** and read it. A review may list the volumes you copied and ask

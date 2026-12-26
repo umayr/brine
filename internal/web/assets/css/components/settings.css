@@ -1,10 +1,11 @@
 /* Settings layout: side navigation + body of label/description rows with a control. */
 .ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-6); }
-.ui-settings-body { max-width: 62.5rem; min-width: 0; }
+.ui-settings-body { min-width: 0; }
+.ui-settings-body > .ui-section-title:not(.ui-head + *) { margin-top: var(--space-8); }
 .ui-settings-side { min-width: 0; }
-.ui-settings-nav { display: flex; flex-direction: column; gap: var(--space-2); }
-.ui-settings-links { display: flex; flex-direction: column; gap: var(--space-1); }
-.ui-settings-heading { display: block; padding: 0 var(--space-2) var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-settings-nav { display: grid; gap: var(--space-6); }
+.ui-settings-group { display: grid; gap: 2px; }
+.ui-settings-heading { padding: 0 var(--space-2) var(--space-1); color: var(--text-default); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
 .ui-settings .ui-settings-toggle { display: none; }
 .ui-settings-nav a { padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); }
 .ui-settings-nav a:hover { color: var(--text-default); text-decoration: none; }
@@ -22,16 +23,14 @@
 .ui-switch:is(:checked, [aria-checked="true"]) { background: var(--sw-bg-on); border-color: var(--sw-bg-on); }
 .ui-switch:is(:checked, [aria-checked="true"])::before { transform: translateX(calc(var(--sw-w) - var(--sw-h))); background: var(--sw-knob-on); }
 .ui-switch-accent { --sw-bg-on: var(--accent); }
-.ui-switch-xs { --sw-w: 1.5rem; --sw-h: 1rem; }
 @media (max-width: 900px) {
   .ui-settings { grid-template-columns: 1fr; gap: var(--space-4); }
-  /* The menu is one button until opened; its links then wrap beside their group's name. */
+  /* The menu is one button until opened. */
   .ui-settings .ui-settings-toggle { display: inline-flex; }
   .ui-settings-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
   .ui-settings-toggle[aria-expanded="false"] + .ui-settings-nav { display: none; }
-  .ui-settings-nav { margin-top: var(--space-2); gap: var(--space-1); }
-  .ui-settings-group { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; }
-  .ui-settings-heading { padding: var(--space-2) 0; }
-  .ui-settings-links { flex-direction: row; flex-wrap: wrap; gap: var(--space-1) var(--space-1); }
-  .ui-settings-nav a { padding-block: var(--space-2); white-space: nowrap; }
+  .ui-settings-nav { margin-top: var(--space-2); gap: var(--space-4); }
+  .ui-settings-group { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+  .ui-settings-heading { grid-column: 1 / -1; }
+  .ui-settings-nav a { display: flex; align-items: center; min-height: 2.75rem; }
 }

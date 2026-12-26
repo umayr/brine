@@ -46,7 +46,7 @@ func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
 	uploads, applies := r.host.Uploads, r.host.Applies
 	r.host.Verb = "recreate"
 	body := r.drift(t, "")
-	if !strings.Contains(body, `data-drift="changed"`) || !strings.Contains(body, "Changed outside Brine") ||!strings.Contains(body, "container web-app: recreate") {
+	if !strings.Contains(body, `data-drift="changed"`) || !strings.Contains(body, "Changed outside Brine") || !strings.Contains(body, "container web-app: recreate") {
 		t.Fatalf("changed: %s", body)
 	}
 	if len(r.host.PlanReqs) != 1 || r.host.Uploads != uploads || r.host.Applies != applies {
@@ -176,7 +176,7 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 func TestDriftUnknownSaysWhy(t *testing.T) {
 	r := deployedRig(t)
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
-	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "ui-alert-unknown") ||!strings.Contains(body, "Give each secret a source") {
+	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "ui-alert-unknown") || !strings.Contains(body, "Give each secret a source") {
 		t.Errorf("refused: %s", body)
 	}
 	r.host.Refusal = nil
@@ -231,7 +231,7 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 	}
 	r.host.PlanReqs = nil
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: the last deploy has no final answer") ||len(r.host.PlanReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: the last deploy has no final answer") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("after an unknown outcome: %d plans, %s", len(r.host.PlanReqs), body)
 	}
 }
@@ -244,7 +244,7 @@ func TestDriftWhileADeployRuns(t *testing.T) {
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
 	r.host.PlanReqs = nil
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: a deploy is running") ||len(r.host.PlanReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: a deploy is running") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("during a deploy: %d plans, %s", len(r.host.PlanReqs), body)
 	}
 }

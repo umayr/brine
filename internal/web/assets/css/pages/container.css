@@ -2,8 +2,6 @@
 .cd { min-width: 0; }
 .cd-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cd .ui-meta { margin-top: var(--space-3); }
-.cd .ui-head { align-items: center; column-gap: var(--space-2); }
-.cd .ui-head-title { min-width: 0; overflow-wrap: anywhere; }
 .cd-status > #container-state:empty { display: none; }
 /* Running is only said to screen readers: its empty box takes no room in the line. */
 .cd-status > #container-state:has(> .sr-only) { position: absolute; }

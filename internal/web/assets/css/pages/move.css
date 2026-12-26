@@ -1,6 +1,6 @@
 /* Moving a stack: one column of short sections. */
 .move, .move-panel, .move-now, .move-panel > section, .move-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.move { max-width: 48rem; }
+.move { max-width: var(--width-text); }
 .move-panel, .move { gap: var(--space-4); }
 .move p, .move .ui-section-title { margin: 0; }
 .move code { overflow-wrap: anywhere; }

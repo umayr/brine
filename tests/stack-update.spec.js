@@ -71,18 +71,17 @@ for (const theme of ['dark', 'light']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
     await open(page);
-    await page.locator('#stack-details > summary').click();
-    const section = page.locator('dd', { has: page.locator('#stack-auto-deploys-now') });
-    await section.getByRole('button', { name: /if they fail/ }).click();
-    const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
-    const save = section.getByRole('button', { name: 'Save rollback setting' });
-    for (const on of [true, false]) {
+    await page.locator('h1 .ui-opens').click();
+    await page.getByRole('button', { name: 'Change updates' }).click();
+    const section = page.locator('#auto-rollback');
+    const box = section.getByRole('checkbox', { name: 'Roll back a failed automatic deploy' });
+    // It is on for a new stack, and each change is saved at once.
+    for (const on of [false, true]) {
       await box.setChecked(on);
-      await save.click();
-      await expect.poll(() => posts.length).toBe(on ? 1 : 2);
+      await expect.poll(() => posts.length).toBe(on ? 2 : 1);
       await expect(section.getByRole('status')).toHaveText('Automatic deploy setting saved');
     }
-    expect(posts).toEqual([['POST', 'auto_rollback=on', true], ['POST', '', true]]);
+    expect(posts).toEqual([['POST', '', true], ['POST', 'auto_rollback=on', true]]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await section.screenshot({ path: test.info().outputPath(`auto-rollback-${theme}.png`) });
   });

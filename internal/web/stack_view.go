@@ -29,7 +29,7 @@ type containerView struct {
 	// Restarts is the engine's restart count; empty means not reported.
 	Restarts         string
 	Ports            []string
-	Tone, Label      string // statebar/badge tone and label
+	Tone, Label      string // badge tone and label
 	Running, Problem bool
 }
 
@@ -47,7 +47,6 @@ type StackSummary struct {
 	Tone, Label string // badge tone (ok|warn|err|neutral|unknown) and text
 	Reason      string
 	Chip        string
-	Parts       []StatePart
 	Containers  []containerView
 	Problems    []containerView
 	// TopProblems is the first few Problems for the expanded summary; MoreProblems counts the rest.
@@ -75,31 +74,6 @@ func newContainerView(c engine.ContainerInfo, stack string) containerView {
 		ID: c.ID, Name: c.Name, Service: deploys.ServiceOf(c, stack), Image: c.Image, State: c.State, Status: c.Status,
 		Ports: c.Ports, Restarts: restartCount(c.RestartCount), Tone: tone, Label: label, Running: running, Problem: problem,
 	}
-}
-
-// stateParts groups containers into statebar segments in a fixed severity order.
-func stateParts(views []containerView) []StatePart {
-	order := []string{"ok", "warn", "err", "neutral", "unknown"}
-	byKey := map[string]*StatePart{}
-	var keys []string
-	for _, v := range views {
-		key := v.Tone + "/" + v.Label
-		if p, ok := byKey[key]; ok {
-			p.N++
-			continue
-		}
-		byKey[key] = &StatePart{Tone: v.Tone, Label: v.Label, N: 1}
-		keys = append(keys, key)
-	}
-	var parts []StatePart
-	for _, tone := range order {
-		for _, key := range keys {
-			if p := byKey[key]; p.Tone == tone {
-				parts = append(parts, *p)
-			}
-		}
-	}
-	return parts
 }
 
 // summarizeStack classifies one stack from the engine's container list.
@@ -138,7 +112,6 @@ func summarizeStack(stack string, containers []engine.ContainerInfo, available b
 		seen[v.Service] = len(s.Services)
 		s.Services = append(s.Services, serviceCount{v.Service, 1})
 	}
-	s.Parts = stateParts(s.Containers)
 	s.Big = s.Total > bigStackThreshold
 	switch {
 	case s.Total == 0:

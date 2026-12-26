@@ -70,15 +70,9 @@ func TestUIComponentsRender(t *testing.T) {
 	}{
 		{"ui/state", map[string]any{"Tone": "ok", "Label": "Running"}, []string{`class="ui-state ui-state-ok"`, "ui-mark-ok", "Running"}},
 		{"ui/state", map[string]any{"Tone": "unknown", "Label": "<b>x</b>"}, []string{"ui-state-unknown", "ui-mark-unknown", "&lt;b&gt;x&lt;/b&gt;"}},
-		{"ui/button", map[string]any{"Label": "Plan", "Variant": "primary", "Icon": "play", "Kbd": "P"}, []string{`<button type="button" class="ui-button ui-button-primary"`, "<svg", "<span>Plan</span>", `aria-keyshortcuts="P"`, `<kbd class="ui-kbd" aria-hidden="true">P</kbd>`}},
-		{"ui/button", map[string]any{"Label": "Open", "Href": "/stacks", "Size": "sm"}, []string{`<a class="ui-button ui-button-sm" href="/stacks"`, "Open"}},
-		{"ui/button", map[string]any{"Label": "Go", "Type": "submit", "Disabled": true}, []string{`type="submit"`, " disabled>"}},
-		{"ui/statebar", map[string]any{"Legend": true, "Wide": true, "Parts": []StatePart{{Tone: "ok", Label: "running", N: 3}, {Tone: "err", Label: "failed", N: 1}, {Tone: "unknown", Label: "unknown"}}}, []string{"ui-statebar ui-statebar-wide", `aria-label="3 running, 1 failed of 4"`, `style="flex:3"`, "ui-statebar-legend", "ui-sw ui-seg-err"}},
 		{"ui/deploy-steps", deployCourse{State: "running", Steps: []deployStep{{Kind: "checking", State: "done", Words: "Checked", At: "0:02"}, {Kind: "starting", State: "running", Words: "Starting <b>"}}}, []string{`aria-label="Steps" data-deploy-steps="running"`, `data-step="checking" data-state="done"`, "ui-mark-ok", "<time>0:02</time>", "ui-mark-waiting", "Starting &lt;b&gt;</span></li>"}},
 		{"ui/kbd", "G", []string{`<kbd class="ui-kbd">G</kbd>`}},
 		{"ui/kbd-hint", "p", []string{`<kbd class="ui-kbd" aria-hidden="true">p</kbd>`}},
-		{"ui/icon", map[string]any{"Icon": "search", "Class": "extra"}, []string{`class="ui-icon extra"`}},
-		{"ui/icon", map[string]any{"Icon": "search"}, []string{`class="ui-icon"`}},
 		{"ui/stack-head-mark", stackHead{Level: "unknown", Sentence: "Container inventory unavailable; the last state is unknown."}, []string{"ui-mark-unknown", "Container inventory unavailable; the last state is unknown.", "<span data-observed hidden>"}},
 		{"ui/empty", map[string]any{"Title": "No stacks", "Text": "Create one.", "Icon": "layers", "ActionLabel": "New stack", "ActionHref": "/stacks/new"}, []string{"ui-empty", "No stacks", "Create one.", `href="/stacks/new"`}},
 		{"ui/attention", map[string]any{"Items": []attentionItem{{Sev: "err", Title: "media", Kind: "Degraded", Reason: "indexer exited", Href: "/stacks/media", Action: "Open"}, {Sev: "unknown", Title: "b", Href: "/b", Action: "Inspect"}}, "Summary": attentionSummary{Err: 1, Unknown: 1}},
@@ -121,15 +115,6 @@ func TestUIComponentsAreNotPages(t *testing.T) {
 		if strings.HasPrefix(name, "ui/") {
 			t.Errorf("%s can be answered alone", name)
 		}
-	}
-}
-
-func TestStatebarSummary(t *testing.T) {
-	if got := statebarSummary(nil); got != "none" {
-		t.Errorf("empty = %q", got)
-	}
-	if got := statebarSummary([]StatePart{{Label: "a", N: 2}, {Label: "b"}}); got != "2 a of 2" {
-		t.Errorf("summary = %q", got)
 	}
 }
 

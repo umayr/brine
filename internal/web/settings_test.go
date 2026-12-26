@@ -25,7 +25,7 @@ func TestAppearanceSettingsRoute(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, want := range []string{
-		"Appearance — Brine", `<h2 class="ui-section-title">Appearance</h2>`, "podman",
+		"Appearance — Brine", `<h1 class="ui-head-title">Appearance</h1>`, "podman",
 		`href="/settings" aria-current="page"`,
 		`data-pref="theme:dark"`, `data-pref="density:compact"`, `class="ui-seg"`,
 		`data-reset-appearance`, `role="status"`,

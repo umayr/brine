@@ -4,14 +4,14 @@
 {{define "ui/settings-nav-reader"}}{{template "ui/settings-menu" (settingsMenu .At false false .Person)}}{{end}}
 {{/* ui/settings-menu: on a narrow screen the button opens and closes the menu. */ -}}
 {{define "ui/settings-menu"}}<div class="ui-settings-side">
-<button type="button" class="ui-button ui-settings-toggle" data-settings-menu aria-expanded="false" aria-controls="settings-nav">{{icon "chevron-right"}}Settings{{if .Current}}: {{.Current}}{{end}}</button>
+<button type="button" class="ui-button ui-settings-toggle" data-settings-menu aria-expanded="false" aria-controls="settings-nav">{{icon "chevron-right"}}Settings</button>
 <nav class="ui-settings-nav" aria-label="Settings sections" id="settings-nav">
 {{- $at := .Current}}
 {{- range .Groups}}
-  <div class="ui-settings-group"><span class="ui-settings-heading">{{.Name}}</span><div class="ui-settings-links">
+  <div class="ui-settings-group"><span class="ui-settings-heading">{{.Name}}</span>
   {{- range .Pages}}
     <a href="{{.Href}}"{{if eq .Label $at}} aria-current="page"{{end}}>{{.Label}}</a>
   {{- end}}
-  </div></div>
+  </div>
 {{- end}}
 </nav></div>{{end}}

@@ -93,7 +93,7 @@ test('A Git push trigger shows what to paste into the forge', async ({ page }) =
   await expect(page.locator('#hooks-permission')).toContainText('Git auto-deploy');
   await expect(page.getByLabel('Local time')).toBeHidden();
   await page.getByRole('button', { name: 'Review trigger' }).click();
-  await page.getByRole('button', { name: /^(Confirm|Create trigger|Save trigger)$/ }).click();
+  await page.getByRole('button', { name: 'Save trigger' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Add this webhook to your forge' })).toBeVisible();
   await expect(dialog).toContainText('/hooks/trg_');
@@ -109,7 +109,7 @@ test('A Git push trigger shows what to paste into the forge', async ({ page }) =
     await row.getByRole('button', { name: 'Edit' }).click();
     await page.getByLabel('End date', { exact: true }).fill(date);
     await page.getByRole('button', { name: 'Review trigger' }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page.getByRole('button', { name: 'Save trigger' }).click();
     await expect(row).toContainText(new RegExp(shown));
   }
 });

@@ -32,7 +32,6 @@ a.hosts-summary-link:hover > span:last-child { text-decoration: underline; }
 .hosts-values summary { cursor: pointer; color: var(--text-dim); }
 .hosts-values summary:hover { color: var(--text-default); }
 .hosts-values .ui-mini-table td { padding-block: var(--space-1); }
-.hosts-stale { color: var(--status-warn); font-size: var(--font-size-sm); }
 .ui-seg button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* dialog */

@@ -166,7 +166,7 @@ func main() {
 		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
 	}
 	if *syntheticRollback {
-		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)
+		eng.extra = append(append(eng.extra, setAsideContainers()...), rollbackContainers()...)
 	}
 	runner := dill.New()
 	runner.Engine = "docker"
@@ -338,6 +338,7 @@ func main() {
 		log.Fatal(err)
 	}
 	handler.Mount(r)
+	authn.SetPages(handler.Pages)
 	// The API's deploys are out of reach: the guard above refuses them.
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{

@@ -1,11 +1,9 @@
 {{template "layout.html" .}}
 
 {{define "title"}}API tokens — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "tokens" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "tokens" "Person" .Person)}}{{end}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">API tokens</h2>
+  <div class="ui-head"><h1 class="ui-head-title">API tokens</h1></div>
   <p class="set-lead">For your scripts. A token does what its role may do, or only what you choose for a limited one, and ends on its date.</p>
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage tokens.{{else}}Authentication is disabled, so there are no tokens.{{end}}</p>
@@ -29,13 +27,15 @@
   {{end}}
   {{if .CanMake}}
   <section class="set-section" aria-labelledby="new-token">
-    <h3 id="new-token" class="set-subhead">New token</h3>
+    <h2 id="new-token" class="ui-section-title">New token</h2>
     <form class="ui-form" method="post" action="/settings/tokens">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label for="token-name">Name</label>
+      {{template "ui/row" (dict "For" "token-name" "Label" "Name")}}
       <input class="ui-input" id="token-name" name="name" maxlength="64" pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, dots, dashes and underscores" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-      <label for="token-role">Role</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "token-role" "Label" "Role")}}
       <select class="ui-select" id="token-role" name="role"><option value="viewer">Viewer</option>{{if .CanRun}}<option value="deployer">Deployer</option>{{end}}{{if .CanOwn}}<option value="owner">Owner</option>{{end}}<option value="limited">Limited</option>{{if .CanOwn}}<option value="propose">Agent</option>{{end}}</select>
+      {{template "ui/row-end"}}
       <div class="limit-scope">
         <p class="set-note">Reaches only the stacks chosen here, through the API and the command line. It never reads secrets, variables, hosts or settings.</p>
         <fieldset class="set-checks"><legend>It may</legend>
@@ -67,14 +67,14 @@
   </section>
   {{else}}
   <section class="set-section" aria-labelledby="new-token">
-    <h3 id="new-token" class="set-subhead">New token</h3>
+    <h2 id="new-token" class="ui-section-title">New token</h2>
     <p class="set-note">Making a token needs a sign-in from the last ten minutes.</p>
     <p><a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/tokens">Sign in again</a></p>
   </section>
   {{end}}
   {{if .CanOwn}}
   <section class="set-section" aria-labelledby="token-default">
-    <h3 id="token-default" class="set-subhead">Default end</h3>
+    <h2 id="token-default" class="ui-section-title">Default end</h2>
     <form class="ui-form" method="post" action="/settings/tokens/days">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <label for="default-days">New tokens end after</label>

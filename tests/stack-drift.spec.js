@@ -23,15 +23,13 @@ test.beforeEach(async ({ context }) => { if (state) await context.addCookies(sta
 const drift = page => page.locator('#stack-drift');
 
 test.describe('drift on the stack page', () => {
-  test('a stack that still runs its last deploy says so, and Check again asks the host again', async ({ page }) => {
+  test('a stack that still runs its last deploy says nothing, and Refresh asks the host again', async ({ page }) => {
     const asked = [];
     page.on('request', r => { if (r.url().includes('/drift')) asked.push(r.url()); });
     await page.goto(base + '/stacks/observability');
     await expect(drift(page)).toHaveAttribute('data-drift', 'matches');
-    await expect(drift(page)).toContainText('matches the last deploy');
-    await expect(page.locator('#stack-drift-source')).toHaveCount(0);
-    await page.locator('#stack-details > summary').click();
-    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(drift(page)).toHaveText('');
+    await page.locator('#stack-containers-refresh').click();
     await expect.poll(() => asked.filter(u => u.includes('fresh=1')).length).toBe(1);
     await expect(drift(page)).toHaveAttribute('data-drift', 'matches');
   });
@@ -39,27 +37,32 @@ test.describe('drift on the stack page', () => {
   test('changed outside Brine names what Dill would change, beside a source change', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
     await expect(drift(page)).toHaveAttribute('data-drift', 'changed');
-    await expect(drift(page).locator('.ui-state')).toHaveText('changed outside Brine');
-    await expect(page.locator('#stack-drift-source')).toHaveText('source changed since the last deploy (files)');
-    await expect(page.locator('#stack-drift-note')).toContainText("Dill's plan of the last deploy would change: container fixture-web: recreate (image)");
-    await expect(page.locator('#stack-drift-note')).not.toContainText('example/web');
+    await expect(drift(page)).toHaveAttribute('data-source', 'changed');
+    await expect(page.locator('#panel-Overview').getByText('Changes not deployed')).toHaveCount(1);
+    const note = page.locator('#stack-drift-note');
+    await expect(note).toBeHidden();
+    await drift(page).getByRole('button', { name: 'Changed outside Brine' }).press('Enter');
+    await expect(note).toBeVisible();
+    await expect(note.getByRole('listitem')).toHaveText(['container fixture-web: recreate (image)']);
+    await expect(note).not.toContainText('example/web');
+    await expect(drift(page).getByRole('button', { name: 'Plan' })).toBeVisible();
   });
 
   test('a refused check is unknown and says what to fix', async ({ page }) => {
     await page.goto(base + '/stacks/search');
     await expect(drift(page)).toHaveAttribute('data-drift', 'unknown');
-    await expect(drift(page).locator('.ui-state')).toHaveText('drift unknown');
+    await expect(drift(page).locator('.ui-alert-unknown')).toContainText('Not compared with the last deploy');
     await expect(page.locator('#stack-drift-note')).toContainText('Give each secret a source');
     await expect(page.locator('#stack-drift-note')).toContainText('api-token (missing)');
   });
 
-  test('nothing is compared while a deploy runs or its outcome is unknown, and the line says so', async ({ page }) => {
+  test('nothing is compared while a deploy runs or its outcome is unknown, and the facts say so', async ({ page }) => {
     for (const [stack, why] of [['rollout', 'a deploy is running'], ['mailer', 'the last deploy has no final answer']]) {
       await page.goto(base + '/stacks/' + stack);
       await expect(drift(page)).toHaveAttribute('data-drift', 'unchecked');
-      await page.locator('#stack-details > summary').click();
-      await expect(drift(page).locator('.stack-drift-quiet')).toHaveText('not compared · ' + why);
-      await expect(page.locator('#stack-drift-check')).toBeVisible();
+      await expect(drift(page)).toHaveText('');
+      await page.locator('h1 .ui-opens').click();
+      await expect(page.locator('#stack-drift-fact dd')).toHaveText('No: ' + why);
     }
     // Never deployed from Brine: nothing to compare with, nothing shown.
     await page.goto(base + '/stacks/archive');
@@ -92,12 +95,9 @@ test.describe('drift on the stack page', () => {
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(base + '/stacks/homepage');
       await expect(drift(page)).toHaveAttribute('data-drift', 'changed');
-      await page.locator('#stack-details > summary').click();
+      await drift(page).getByRole('button', { name: 'Changed outside Brine' }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-      // The note sits under the badge, before the activity link, not after it.
-      const [note, link] = await Promise.all([page.locator('#stack-drift-note').boundingBox(), page.locator('#stack-activity-link').boundingBox()]);
-      expect(note.y).toBeLessThan(link.y);
-      await page.locator('#stack-details').screenshot({ path: test.info().outputPath(`drift-${theme}.png`) });
+      await page.locator('#panel-Overview').screenshot({ path: test.info().outputPath(`drift-${theme}.png`) });
     }
   });
 });
