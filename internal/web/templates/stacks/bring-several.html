@@ -12,7 +12,7 @@
     data-tell-failed="The apps could not be read. Nothing was stored.">
     <input type="hidden" name="host" value="{{.Host}}">
     {{range .Projects}}<input type="hidden" name="project" value="{{.}}"><input type="hidden" name="name" value="{{.}}">{{end}}
-    <p id="bring-several-state" class="ui-form-hint">Reading the containers…</p>
+    <p id="bring-several-state" class="ui-note">Reading the containers…</p>
   </form>
 </div>
 {{end}}
