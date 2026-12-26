@@ -86,6 +86,7 @@ var routeClasses = map[string]string{
 	"POST /web/runs/{id}/start":  "deployer",
 
 	"GET /settings/tokens":                  "owner",
+	"GET /settings/people":                  "owner",
 	"POST /settings/tokens":                 "owner",
 	"POST /settings/tokens/revoke":          "owner",
 	"GET /login":                            "public",

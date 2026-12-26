@@ -176,7 +176,7 @@ func TestSomeoneFromTheProviderIsToldWhereTheirFactorIs(t *testing.T) {
 	testutil.OK(t, f.authn.EnableFactors(f.s.Config.DataDir))
 	alice, _ := f.sso(t, "alice", "alice", "owners")
 	page := f.get("/settings/general", &alice).Body.String()
-	if !strings.Contains(page, "You signed in through your provider, which is where your second factor is.") || strings.Contains(page, "data-factor-action") {
+	if !strings.Contains(page, "Yours is at the provider you signed in through.") || strings.Contains(page, "data-factor-action") {
 		t.Error("General does not say so, or offers a change")
 	}
 	if w := f.get("/settings/second-factor", &alice); w.Code != http.StatusSeeOther {
