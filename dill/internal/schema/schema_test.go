@@ -26,6 +26,7 @@ func TestVersion(t *testing.T) {
 		}
 	}
 	// A build with no version cannot say what is newer.
+	UseRelease("Dill", "")
 	if why := unreadable("99.0.0"); why != "" {
 		t.Error(why)
 	}
