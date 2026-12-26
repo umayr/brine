@@ -1,13 +1,13 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"log"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -57,8 +57,6 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 	return nil, webhooks.ErrUnsupported
 }
 
-// Validate grants no browser identity. Source and engine checks remain the
-// runner's real gates, never a duplicate Dill planner.
 // HostStackAutomationReason is why a trigger does not act on a stack whose
 // target is no longer the trigger's. A trigger for this machine never deploys,
 // starts, stops or restarts a stack that deploys to a host (it may still sync the
@@ -66,16 +64,15 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 // moved.
 const HostStackAutomationReason = "trigger_target_changed"
 
+// Validate grants no browser identity. Source and engine checks remain the
+// runner's real gates, never a duplicate Dill planner.
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
 	if t.Action == webhooks.ActionGitPush {
 		_, err := d.pushStack(ctx, t)
 		return err
 	}
-	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
+	if d.agentTrigger(t) {
 		return d.validateHost(ctx, t)
-	}
-	if d.localAgentTrigger(t) {
-		return d.validateLocalAgent(ctx, t)
 	}
 	if t.TargetID == "" || t.TargetID != d.localTargetID() {
 		return webhooks.ErrUnsupported
@@ -98,9 +95,8 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if e != nil {
 		return e
 	}
-	if st.Host != "" && t.Action != "git-sync" {
-		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
-		return webhooks.ErrHostStack
+	if e = admitsTarget(t, st); e != nil {
+		return e
 	}
 	name, e := runner.ResolveStack(st.PklPath)
 	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
@@ -170,72 +166,96 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	}
 	return out, nil
 }
+
+// Execute acts on one request and journals it as an operation, whatever its
+// target. A push has no operation of its own.
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
 	ctx = context.WithValue(ctx, webhookRequestKey{}, request.ID)
 	if t.Action == webhooks.ActionGitPush {
 		return d.executePush(ctx, t, request)
 	}
-	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
-		return d.executeHost(ctx, t, request)
-	}
-	result := webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}
-	source := "unknown"
-	stackName := ""
-	initialStack, lookupErr := d.findStack(ctx, t.StackID)
-	if st, e := initialStack, lookupErr; e == nil {
-		stackName = st.Name
-		source = "workspace"
+	run := &webhookRun{trigger: t, result: webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}}
+	source, target := "unknown", webhooks.Resource{ID: t.TargetID, Kind: "local"}
+	st, lookupErr := d.findStack(ctx, t.StackID)
+	if lookupErr == nil {
+		run.name, source = st.Name, "workspace"
 		if st.Git != nil {
 			source = "git"
 		}
+		lookupErr = targets(t, st)
 	}
-	op, e := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: stackName, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Kind: "local"}, Action: t.Action})
-	if e != nil {
-		if errors.Is(e, webhooks.ErrCapacity) || errors.Is(e, webhooks.ErrInvalid) {
-			return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}
-		}
-		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
-	}
-	finish := func(kind string, outcome webhooks.Outcome, effects, reason string) {
-		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
-			result.Status = "unknown"
-			result.Reason = "operation_history_unavailable"
-			if result.Outcome == "" {
-				result.Outcome = "unknown"
-			}
+	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
+		target.Kind = "host"
+		if lookupErr == nil {
+			target.Name = d.s.web.HostName(st.Host)
 		}
 	}
-	// A stack that deploys to a host is never run on this machine by automation.
-	// The refusal is recorded, so it shows in Activity, and logged.
-	if lookupErr == nil && initialStack.Host != "" && t.Action != "git-sync" {
-		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, stackName, HostStackAutomationReason)
-		result.Reason = HostStackAutomationReason
-		finish("operation.rejected", "unavailable", "none", HostStackAutomationReason)
-		return result
+	var err error
+	run.op, err = d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: run.name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: t.EventAction()})
+	switch {
+	case errors.Is(err, webhooks.ErrCapacity), errors.Is(err, webhooks.ErrInvalid):
+		return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}
+	case err != nil:
+		return run.unrecorded()
+	case errors.Is(lookupErr, webhooks.ErrHostStack):
+		return run.refuse(HostStackAutomationReason)
+	case lookupErr != nil, d.Validate(ctx, t) != nil:
+		return run.refuse("admission_denied")
 	}
-	if lookupErr != nil || stackName == "" || d.Validate(ctx, t) != nil {
-		finish("operation.rejected", "unavailable", "none", "admission_denied")
-		return result
-	}
-	if t.Action != "git-sync" && op.Started(ctx) != nil {
-		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
-	}
+	// The operation is open, so neither a pull nor a deploy opens another.
 	ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
-	if t.Action == "git-sync" {
-		return d.gitSync(ctx, t, op, request, finish, &result)
+	switch {
+	case t.Action == "git-sync":
+		return d.gitSync(ctx, run)
+	case !d.agentTrigger(t):
+		// Whatever else is admitted for this machine needs Brine's own agent.
+		return run.refuse("local_deploys_off")
 	}
-	// Plan, deploy, start, stop and restart on this machine go through Brine's
-	// own agent (executeHost); they reach here only while it cannot deploy.
-	reason := "admission_denied"
-	if slices.Contains(agentActions, t.Action) {
-		reason = "local_deploys_off"
-		log.Printf("webhooks: %s on stack %q refused: stacks on Brine's own host cannot deploy", t.Action, stackName)
+	return d.executeHost(ctx, st, request, run)
+}
+
+// webhookRun is one request being acted on, with the operation it is journaled
+// as.
+type webhookRun struct {
+	trigger webhooks.Trigger
+	name    string // of the stack
+	op      *webhooks.Operation
+	result  webhooks.TriggerResult
+}
+
+// finish journals how the operation ended.
+func (r *webhookRun) finish(kind string, outcome webhooks.Outcome, effects, reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if r.op.Finish(ctx, kind, outcome, effects, reason) != nil {
+		r.result.Status, r.result.Reason = "unknown", "operation_history_unavailable"
+		r.result.Outcome = cmp.Or(r.result.Outcome, "unknown")
 	}
-	result.Reason = reason
-	finish("operation.rejected", "unavailable", "none", reason)
-	return result
+}
+
+// refuse ends a request that did nothing. The reason is journaled, so that it
+// shows in Activity, and logged.
+func (r *webhookRun) refuse(reason string) webhooks.TriggerResult {
+	left := ""
+	if r.trigger.Action == "stop" {
+		left = "; it was not stopped"
+	}
+	log.Printf("webhooks: %s on stack %q refused: %s%s", r.trigger.Action, r.name, reason, left)
+	r.result.Reason = reason
+	r.finish("operation.rejected", "unavailable", "none", reason)
+	return r.result
+}
+
+// succeed ends a request that had nothing to send.
+func (r *webhookRun) succeed() webhooks.TriggerResult {
+	r.result.Status, r.result.Outcome, r.result.Reason = "completed", "success", ""
+	r.finish("operation.completed", "success", "none", "")
+	return r.result
+}
+
+// unrecorded is a request whose operation could not be journaled.
+func (r *webhookRun) unrecorded() webhooks.TriggerResult {
+	return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: r.result.OperationID}
 }
 
 // Keep compilation tied to the existing Dill boundary; no alternative executor
@@ -261,48 +281,39 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 // gitSync pulls a stack's checkout under the stack's lock, as a plan reads it. It
 // is the same for a stack on this machine and one that deploys to a host: the
 // source lives in Brine either way.
-func (d *webhookDispatcher) gitSync(ctx context.Context, t webhooks.Trigger, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind string, outcome webhooks.Outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
-	refuse := func(reason string) webhooks.TriggerResult {
-		result.Reason = reason
-		finish("operation.rejected", "unavailable", "none", reason)
-		return *result
-	}
-	st, err := d.findStack(ctx, t.StackID)
-	if err != nil {
-		return refuse("source_unavailable")
-	}
+func (d *webhookDispatcher) gitSync(ctx context.Context, run *webhookRun) webhooks.TriggerResult {
 	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
-	unlock, err := d.s.deploys.Lock(admission, st.Name)
+	unlock, err := d.s.deploys.Lock(admission, run.name)
 	cancel()
 	if err != nil {
-		return refuse("stack_busy")
+		return run.refuse("stack_busy")
 	}
 	defer unlock()
 	// The stack and its source can change while the sync waits.
-	if d.Validate(ctx, t) != nil {
-		return refuse("admission_denied")
+	if d.Validate(ctx, run.trigger) != nil {
+		return run.refuse("admission_denied")
 	}
-	if st, err = d.findStack(ctx, t.StackID); err != nil {
-		return refuse("source_unavailable")
+	st, err := d.findStack(ctx, run.trigger.StackID)
+	if err != nil {
+		return run.refuse("source_unavailable")
 	}
 	repo, err := d.s.Stacks.RepoDir(st.Name)
 	if err != nil {
-		return refuse("source_unavailable")
+		return run.refuse("source_unavailable")
 	}
-	observed := &webhookLifecycleObserver{op: op, ctx: ctx}
+	observed := &webhookLifecycleObserver{op: run.op, ctx: ctx}
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
 	// The pull observer receives the same error through Finished and is the
 	// sole source of the journaled outcome; an unobserved return stays unknown.
 	if err := d.fetchRepository(ctx, st); err != nil {
-		result.Reason = "git_pull_failed"
-		finish("operation.rejected", "unavailable", "none", result.Reason)
-		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: result.Reason, OperationID: request.ID}
+		run.result.Outcome = "unavailable"
+		return run.refuse("git_pull_failed")
 	}
 	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.Git, d.s.Stacks, st.Name, repo, st.Git)
 	if observed.finished {
 		return observed.result
 	}
-	return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
+	return run.unrecorded()
 }
 
 // fetchRepository fetches the repository a stack was added from: the stack's

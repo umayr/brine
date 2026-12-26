@@ -77,3 +77,85 @@ func TestGitSyncTakesTheStacksLock(t *testing.T) {
 		})
 	}
 }
+
+// Why a trigger was refused is read by people, in Activity and in a request's
+// record, whichever target the trigger has and whether or not it can deploy.
+func TestRefusalReasonsOfTriggers(t *testing.T) {
+	const here, paired, elsewhere = "here", "h1", "elsewhere"
+	for name, c := range map[string]struct {
+		target string // of the trigger
+		host   string // of the stack
+		action string
+		off    bool // Brine's own agent does not run
+		recipe string
+		gone   bool // no such stack
+		git    bool // a Git stack whose remote cannot be read
+		want   string
+	}{
+		"plan, local deploys off":       {target: here, action: "plan", off: true, want: "local_deploys_off"},
+		"deploy, local deploys off":     {target: here, action: "deploy", off: true, want: "local_deploys_off"},
+		"start, local deploys off":      {target: here, action: "start", off: true, want: "local_deploys_off"},
+		"stop, local deploys off":       {target: here, action: "stop", off: true, want: "local_deploys_off"},
+		"restart, local deploys off":    {target: here, action: "restart", off: true, want: "local_deploys_off"},
+		"update, local deploys off":     {target: here, action: "update", off: true, want: "admission_denied"},
+		"backup, local deploys off":     {target: here, action: webhooks.ActionBackup, off: true, want: "admission_denied"},
+		"rule, local deploys off":       {target: here, action: webhooks.ActionAutoUpdate, off: true, want: "admission_denied"},
+		"another engine, deploys off":   {target: here, action: "deploy", off: true, recipe: "config { engine = \"podman\" }\n", want: "admission_denied"},
+		"another engine":                {target: here, action: "deploy", recipe: "config { engine = \"podman\" }\n", want: "admission_denied"},
+		"moved to a host":               {target: here, host: paired, action: "deploy", want: "trigger_target_changed"},
+		"moved to a host, deploys off":  {target: here, host: paired, action: "deploy", off: true, want: "trigger_target_changed"},
+		"moved here":                    {target: paired, action: "deploy", want: "trigger_target_changed"},
+		"moved here, sync":              {target: paired, action: "git-sync", want: "trigger_target_changed"},
+		"moved to another host":         {target: "h2", host: paired, action: "stop", want: "trigger_target_changed"},
+		"a target that is gone":         {target: elsewhere, action: "deploy", want: "admission_denied"},
+		"a target that is gone, moved":  {target: elsewhere, host: paired, action: "deploy", want: "trigger_target_changed"},
+		"a target that is gone, sync":   {target: elsewhere, action: "git-sync", want: "admission_denied"},
+		"no such stack":                 {target: here, action: "deploy", gone: true, want: "admission_denied"},
+		"no such stack, deploys off":    {target: here, action: "deploy", off: true, gone: true, want: "admission_denied"},
+		"no such stack on a host":       {target: paired, host: paired, action: "deploy", gone: true, want: "admission_denied"},
+		"sync of a workspace":           {target: here, action: "git-sync", want: "admission_denied"},
+		"sync of a workspace on a host": {target: paired, host: paired, action: "git-sync", want: "admission_denied"},
+		"sync that cannot pull":         {target: here, action: "git-sync", git: true, want: "admission_denied"},
+		"an unknown action":             {target: here, action: "teardown", want: "admission_denied"},
+		"an unknown action on a host":   {target: paired, host: paired, action: "teardown", want: "admission_denied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, host, tr := hostAutomationRig(t)
+			if c.git {
+				tr = syncedStack(t, s)
+				testutil.Write(t, filepath.Join(testutil.Repo(t, s.Stacks, "example"), "compose.pkl"), "// not committed\n")
+			}
+			testutil.OK(t, s.Stacks.SetHost("example", c.host))
+			if c.recipe != "" {
+				_, err := s.Stacks.Update("example", c.recipe)
+				testutil.OK(t, err)
+			}
+			if c.off {
+				s.Hosts.Local = nil
+			}
+			tr.Action = c.action
+			switch c.target {
+			case here:
+				tr.TargetID = d.localTargetID()
+			case elsewhere:
+				tr.TargetID = "local_of-another-engine"
+			default:
+				tr.TargetID = hostTargetID(c.target)
+			}
+			if c.gone {
+				testutil.OK(t, s.Stacks.Delete("example"))
+			}
+			got := run(d, tr, "refused")
+			if got.Status != "rejected" || got.Reason != c.want || got.OperationID != "refused" {
+				t.Fatalf("%+v, want %s", got, c.want)
+			}
+			events := journalEvents(t, s)
+			if len(events) != 1 || events[0].Type != "operation.rejected" || events[0].Effects != "none" || events[0].Reason != c.want || events[0].Outcome != "unavailable" {
+				t.Fatalf("journaled %+v, want %s", events, c.want)
+			}
+			if host.sent() != 0 {
+				t.Fatal("the host was asked")
+			}
+		})
+	}
+}
