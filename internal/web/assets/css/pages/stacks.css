@@ -247,10 +247,11 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 /* requests to a host: the line of the last one on the Overview, and the lines of History (ui/host-record) */
 .stack-record:focus { outline: 0; }
 .stack-record > .ui-alert { margin: 0; }
+.stack-record:has(> :is(.ui-alert-wrong, .ui-alert-unknown, .stack-record-row)) { --stack-record-in: var(--space-3); }
 #stack-deploy:has(> *) { margin-bottom: var(--space-1); }
 #panel-Overview:has(> #stack-deploy > *) > #stack-containers { margin-top: var(--space-4); }
 .stack-record-clock { margin-left: var(--space-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.stack-record-more:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); max-width: 60rem; padding: var(--space-3) var(--space-2) var(--space-6) calc(0.875rem + var(--space-5)); }
+.stack-record-more:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); max-width: 60rem; padding: var(--space-3) var(--space-2) var(--space-6) calc(0.875rem + var(--space-2) + var(--stack-record-in, 0px)); }
 .stack-record-more > * { margin: 0; max-width: 100%; }
 .stack-record-more > p { max-width: 72ch; }
 .stack-record-more > :is(.ui-diff, [data-host-outputs], [data-host-lines]:not([hidden])), .stack-record-more .ui-log { width: 100%; }

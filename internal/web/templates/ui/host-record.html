@@ -10,7 +10,7 @@
     {{- template "ui/alert-buttons"}}
     {{- if .CanCancel}}<button type="button" id="{{$id}}-cancel" class="ui-button ui-button-outline ui-button-sm" hx-post="{{$at}}/cancel?{{$ask}}" hx-vals='{"request":"{{.RequestID}}"}' hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Cancel</button>
     {{- else if eq .Level "unknown"}}<button type="button" id="{{$id}}-ask" class="ui-button ui-button-outline ui-button-sm" hx-get="{{$at}}/status?{{$ask}}" hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Ask again</button>
-    {{- else if and (eq .Level "wrong") .Course.Steps}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}?tab=logs" data-open-logs="">Logs</a>{{end}}
+    {{- else if and (eq .Level "wrong") .Course.Reported}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}?tab=logs" data-open-logs="">Logs</a>{{end}}
     {{- template "ui/alert-end"}}{{end}}
   <div class="stack-record-more" id="{{$id}}-more" hidden>
     {{with .Why}}<p class="stack-break" data-host-why>{{.}}</p>{{end}}
@@ -26,7 +26,7 @@
     {{- if .ReadOutput}}<div data-host-outputs hx-get="{{$at}}/status?{{$ask}}" hx-trigger="intersect once" hx-select="#{{$id}} [data-host-outputs]" hx-target="this" hx-swap="outerHTML" hx-sync="this"><p class="stack-help" role="status">Reading the last output…</p></div>
     {{- else if .Output}}<div data-host-outputs>{{range .Output}}{{if .Unavailable}}<p class="stack-help" data-host-output>The output of {{.Of}} could not be read.</p>{{else if .Lines}}<pre class="ui-log" data-host-output tabindex="0" aria-label="Last output of {{.Of}}">{{range .Lines}}{{.}}
 {{end}}</pre>{{end}}{{end}}</div>{{end}}
-    {{- if .Course.Steps}}{{template "ui/deploy-steps" .Course}}{{end}}
+    {{- if or .Course.Reported (eq .Level "running")}}{{template "ui/deploy-steps" .Course}}{{end}}
     {{- if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{end}}
     {{- if and .In .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{- with .Plan}}{{template "ui/plan-diff" .}}{{end}}

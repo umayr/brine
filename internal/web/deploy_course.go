@@ -123,6 +123,9 @@ func clock(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 }
 
+// Reported is whether the host told any step.
+func (c deployCourse) Reported() bool { return len(c.Steps) > 1 }
+
 // courseOf is the course of rec by the last answer Brine has of it.
 func courseOf(rec *hostdeploy.Record) deployCourse {
 	if rec.State == hostdeploy.StateReviewed {

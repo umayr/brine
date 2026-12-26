@@ -98,6 +98,9 @@ func fallbackText(f hostdeploy.Fallback) string {
 	return ""
 }
 
+// stillBlocked is said of a request whose outcome is not known.
+const stillBlocked = "Nothing else is deployed here until this is known."
+
 // recordView is what a page says of rec. records are those of its stack, or nil
 // when they cannot be read, which leaves what changed unsaid.
 func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.Record) *hostRecordView {
@@ -122,7 +125,6 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.RemovalNotes = RemovalNotes(rec)
 
-	const blocked = " Nothing else is deployed here until this is known."
 	v.Level, v.Words = levelWrong, outcomeWords(rec)
 	switch {
 	case rec.State == hostdeploy.StateReviewed:
@@ -131,7 +133,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.Why = "The host refuses this request from now on. It changed nothing."
 	case rec.Outcome == "" && !v.Follows:
 		v.Level, v.Blocks = levelUnknown, "The outcome of the last deploy is not known."
-		v.Why = "Brine sent the request and has no answer of the host to it. It is not sent again." + blocked
+		v.Why = "Brine sent the request and has no answer of the host to it. It is not sent again. " + stillBlocked
 		v.CanFence, v.CanCancel = true, true
 	case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
 		v.Level, v.Blocks = levelRunning, v.Course.Now().Words+". Wait for it to finish."
@@ -153,7 +155,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.Level, v.Why, v.CanAcknowledge = levelUnknown, outcomeReason(rec), !rec.Acknowledged
 		if rec.Unresolved() {
 			v.Blocks = "The outcome of the last deploy is not known."
-			v.Why += blocked
+			v.Why += " " + stillBlocked
 		}
 	default:
 		v.Why = outcomeReason(rec)
@@ -205,11 +207,17 @@ func (v *hostRecordView) readResult(rec *hostdeploy.Record) {
 func (v *hostRecordView) unanswered(rec *hostdeploy.Record, n hostNoticeData, late bool) {
 	v.Course.lose()
 	v.Level, v.Clock, v.Began, v.CanCancel = levelUnknown, "", time.Time{}, false
-	v.Why = strings.TrimSpace(n.Title + ". " + n.Text + " What is shown is the last answer Brine has.")
-	v.Words = "Connection lost, checking"
-	if late || rec.Outcome == hostdeploy.OutcomeUnknown {
+	why := strings.TrimSpace(n.Title + ". " + n.Text + " What is shown is the last answer Brine has.")
+	switch {
+	case rec.Outcome == hostdeploy.OutcomeUnknown:
+		v.Why += " " + why
+		return
+	case late:
 		v.Words = outcomeWords(rec)
+	default:
+		v.Words = "Connection lost, checking"
 	}
+	v.Why = why + " " + stillBlocked
 }
 
 // rolledBackNote says what a request with rollback left when the previous

@@ -21,14 +21,15 @@ test('stack workspace separates source, runtime and variables without hiding act
  await page.keyboard.press('Home'); await expect(tab('Overview')).toBeFocused();
  await expect(page.locator('#stack-containers')).toBeVisible();
 });
-test('Plan preserves the response while browsing and closing returns to the Overview',async({page})=>{
+test('Plan preserves the response while browsing and closing returns to where it was asked for',async({page})=>{
  await page.route('**/web/stacks/media/host/plan',route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));
  await page.goto(base+'/stacks/media');await page.locator('#host-plan-button').click();
  const tab=page.getByRole('tab',{name:'Plan',exact:true});
- await expect(tab).toBeFocused();await expect(page.locator('#plan-result')).toHaveText('Synthetic result');
+ const close=page.locator('#plan-result').getByRole('button',{name:'Close',exact:true});
+ await expect(close).toBeFocused();await expect(page.locator('#plan-result')).toContainText('Synthetic result');
  await page.getByRole('tab',{name:'Compose'}).click();await tab.click();
- await expect(page.locator('#plan-result')).toHaveText('Synthetic result');await page.getByRole('button',{name:'Close plan'}).click();
- await expect(tab).toBeHidden();await expect(page.getByRole('tab',{name:'Overview'})).toBeFocused();
+ await expect(page.locator('#plan-result')).toContainText('Synthetic result');await close.click();
+ await expect(tab).toBeHidden();await expect(page.locator('#panel-Overview')).toBeVisible();await expect(page.locator('#host-plan-button')).toBeFocused();
 });
 
 // The fixture runs without sign-in, as --no-auth does.
