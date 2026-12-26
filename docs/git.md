@@ -111,12 +111,11 @@ A stack in a folder of its repository can import `.pkl` files from the rest of i
 
 ```pkl
 // shared/web.pkl
-import "dill:schema" as dill
+import "dill:schema"
 
-function app(name: String, port: Int, inside: Int): dill.Service = new {
+function app(name: String, port: Int, inside: Int): schema.Service = new {
   image = name
-  restart = "unless-stopped"
-  ports { new { target = inside; published = port } }
+  ports { ["web"] { target = inside; published = port } }
   environment { ["TZ"] = "America/Toronto" }
 }
 ```
@@ -126,13 +125,10 @@ function app(name: String, port: Int, inside: Int): dill.Service = new {
 amends "dill:schema@0.43.0"
 import "../shared/web.pkl"
 
-config {
-  name = "blog"
-  engine = "docker"
-  services {
-    ["web"] = (web.app("ghost:6", 8080, 2368)) {
-      environment { ["url"] = "https://blog.example.com" }
-    }
+name = "blog"
+services {
+  ["web"] = (web.app("ghost:6", 8080, 2368)) {
+    environment { ["url"] = "https://blog.example.com" }
   }
 }
 ```

@@ -90,7 +90,7 @@ func TestHostApplySteps(t *testing.T) {
 		"checking done", "replacing web done", "health web failed exited 3", "returning web done")
 
 	killed, why := up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib; "+unsettled)), "out_of_memory 137"
-	if f.bin == "podman" && slices.Contains(saidSteps(killed.Steps), "health web failed exited 137") {
+	if f.env == "podman" && slices.Contains(saidSteps(killed.Steps), "health web failed exited 137") {
 		why = "exited 137" // Podman does not always notice what killed it.
 	}
 	check("out of memory", killed, host.OutcomeFailed, "dying",
