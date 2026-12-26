@@ -13,6 +13,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -865,6 +866,159 @@ func TestMoveTargetReasons(t *testing.T) {
 				t.Fatalf("%q", got)
 			}
 		})
+	}
+}
+
+// bareEngine is a moveEngine that says a container it does not have is missing.
+type bareEngine struct{ *moveEngine }
+
+func (bareEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+	return nil, orchestrator.ErrNotFound
+}
+
+func (bareEngine) PlanVolume(_ context.Context, _, _ string, d config.VolumeDeclaration) (string, error) {
+	return "create " + string(d.Ownership), nil
+}
+
+func (bareEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (bareEngine) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
+	return nil, nil
+}
+func (bareEngine) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
+	return nil, nil
+}
+
+// The new host takes only what the recipe names, as the recipe says it.
+func TestMoveTargetTakesWhatTheRecipeNames(t *testing.T) {
+	t.Parallel()
+	pkl := os.Getenv("DILL_PKL_PATH")
+	if pkl == "" {
+		if pkl, _ = exec.LookPath("pkl"); pkl == "" {
+			t.Skip("Pkl unavailable")
+		}
+	}
+	pkl, err := filepath.Abs(pkl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join("..", "dill.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One folder is in another, and one is spelled the long way.
+	recipe := `amends "dill.pkl"
+engine = "docker"
+volumes {
+  ["data"] { labels { ["kind"] = "db" } }
+  ["media"] { ownership = "external"; engineName = "media" }
+}
+services { ["web"] { image = "busybox"; restart = "no"; mounts {
+  ["/data"] { volume = "data" }
+  ["/media"] { volume = "media" }
+  ["/conf"] = new BindMount { source = "./conf" }
+  ["/inner"] = new BindMount { source = "./conf/inner" }
+  ["/files"] = new BindMount { source = "./conf/../files" }
+} } }
+`
+	if err := errors.Join(os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600),
+		os.WriteFile(filepath.Join(root, "compose.pkl"), []byte(recipe), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	old := newMoveHost(t, "old")
+	old.pkl = ValidateOptions{PklPath: pkl}
+	old.engine.add("app_data", nil)
+	old.engine.add("media", nil)
+	old.engine.files["app_data"], old.engine.files["media"] = oneFile, oneFile
+	for _, dir := range []string{"conf/inner", "files"} {
+		path := filepath.Join(old.bind, dir)
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		old.engine.files[filepath.Join(old.bind, strings.TrimSuffix(dir, "/inner"))] = oneFile
+	}
+	survey, err := old.SurveyMove(t.Context(), "app", Recipe{Root: root, Entrypoint: "compose.pkl", BindRoot: old.bind}, nil)
+	if err != nil || reasonCodes(survey.Reasons) != "" {
+		t.Fatal(reasonText(err), reasonCodes(survey.Reasons))
+	}
+	var names []string
+	for _, item := range survey.Items {
+		names = append(names, item.Name)
+	}
+	if want := []string{"app_data", "media", "conf", "files"}; !slices.Equal(names, want) {
+		t.Fatal(names)
+	}
+	size, id := uint64(1), uint32(0)
+	extra := func(kind ResourceKind, name string) func([]MoveItem) []MoveItem {
+		return func(items []MoveItem) []MoveItem {
+			return append(items, MoveItem{Kind: kind, Name: name, SizeBytes: &size, MaxID: &id})
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func([]MoveItem) []MoveItem
+		want   string // the item that stops the move
+	}{
+		"as surveyed":      {},
+		"an extra volume":  {change: extra(Volume, "other"), want: "other"},
+		"an extra folder":  {change: extra(Folder, "other"), want: "other"},
+		"changed external": {change: func(i []MoveItem) []MoveItem { i[1].External = false; return i }, want: "media"},
+		"changed labels":   {change: func(i []MoveItem) []MoveItem { i[0].Labels = map[string]string{"kind": "x"}; return i }, want: "app_data"},
+		"changed services": {change: func(i []MoveItem) []MoveItem { i[2].Services = []string{"worker"}; return i }, want: "conf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := newMoveHost(t, "new")
+			target.pkl = old.pkl
+			target.engines = func(context.Context) (orchestrator.Engine, error) { return bareEngine{target.engine}, nil }
+			source := survey
+			source.Items = slices.Clone(survey.Items)
+			if tc.change != nil {
+				source.Items = tc.change(source.Items)
+			}
+			got, err := target.CheckMoveTarget(t.Context(), "app", Recipe{Root: root, Entrypoint: "compose.pkl", BindRoot: target.bind}, source)
+			if err != nil {
+				t.Fatal(reasonText(err))
+			}
+			var stopped []string
+			for _, r := range got.Reasons {
+				if r.Code == MoveRecipeDiffers && strings.Contains(r.Detail, r.Resource.Name) {
+					stopped = append(stopped, r.Resource.Name)
+				}
+			}
+			if strings.Join(stopped, " ") != tc.want {
+				t.Fatalf("stopped for %v: %+v", stopped, got.Reasons)
+			}
+			// The folders have not arrived, which the plan reports on its own.
+			if tc.want == "" && got.Plan == nil {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+
+	// A full path in the old host's folder for the stack is outside of the new
+	// one's.
+	full := fmt.Sprintf(`amends "compose.pkl"
+services { ["web"] { mounts { ["/files"] = new BindMount { source = %q } } } }
+`, filepath.Join(old.bind, "files"))
+	if err := os.WriteFile(filepath.Join(root, "full.pkl"), []byte(full), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	survey, err = old.SurveyMove(t.Context(), "app", Recipe{Root: root, Entrypoint: "full.pkl", BindRoot: old.bind}, nil)
+	if err != nil || reasonCodes(survey.Reasons) != "" || len(survey.Items) != 4 {
+		t.Fatal(reasonText(err), survey)
+	}
+	target := newMoveHost(t, "new")
+	target.pkl = old.pkl
+	target.engines = func(context.Context) (orchestrator.Engine, error) { return bareEngine{target.engine}, nil }
+	got, err := target.CheckMoveTarget(t.Context(), "app", Recipe{Root: root, Entrypoint: "full.pkl", BindRoot: target.bind}, survey)
+	if err != nil {
+		t.Fatal(reasonText(err))
+	}
+	at := slices.IndexFunc(got.Reasons, func(r MoveReason) bool { return r.Code == MoveRecipeDiffers })
+	if at < 0 || got.Reasons[at].Resource.Name != "files" || !strings.Contains(got.Reasons[at].Remedy, "relative to the stack's folder") {
+		t.Fatalf("%+v", got.Reasons)
 	}
 }
 

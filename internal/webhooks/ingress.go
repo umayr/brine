@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -19,8 +20,15 @@ var errAdmissionSaturated = errors.Join(ErrBusy, errors.New("webhook admission s
 // ingress takes deliveries into the queue.
 type ingress struct {
 	*requests
-	admission, waiters, pushReads chan struct{}
+	admission, waiters chan struct{}
+	pushReads          pushReads
+	// BodyTimeout is how long a delivery's body may take to arrive. It is set
+	// before Ingress serves.
+	BodyTimeout time.Duration
 }
+
+// bodyTimeout is how long a delivery's body may take to arrive.
+const bodyTimeout = 5 * time.Second
 
 // Ingress is mounted outside cookie authentication on an exact /hooks/{id}
 // POST route. It performs its own mandatory HMAC authentication. No cookie,
@@ -47,14 +55,8 @@ func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 			fail(415, "expected application/json")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		body, e := io.ReadAll(r.Body)
-		if e != nil {
-			if _, ok := errors.AsType[*http.MaxBytesError](e); ok {
-				fail(413, "request body too large")
-			} else {
-				fail(400, "request body could not be read")
-			}
+		body, ok := s.readBody(w, r, 4096)
+		if !ok {
 			return
 		}
 		accepted, e := s.Accept(r.Context(), id, r.Header.Get("Brine-Timestamp"), r.Header.Get("Brine-Signature"), body, dispatcher)
@@ -65,6 +67,31 @@ func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(accepted)
 	})
+}
+
+// readBody reads a delivery's body of at most limit bytes, which has BodyTimeout
+// to arrive. When it cannot, it answers and returns false.
+func (s *ingress) readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
+	// A writer that takes no deadline, such as a test's recorder, is read
+	// without one.
+	deadline := http.NewResponseController(w)
+	_ = deadline.SetReadDeadline(time.Now().Add(s.BodyTimeout))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil {
+		// The rest of the request has no such limit. After a failure it stays,
+		// so that the server does not wait for what is left of the body.
+		_ = deadline.SetReadDeadline(time.Time{})
+		return body, true
+	}
+	code, message := 400, "request body could not be read"
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		code, message = 413, "request body too large"
+	} else if errors.Is(err, os.ErrDeadlineExceeded) {
+		code, message = 408, "the request body did not arrive in time"
+	}
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	return nil, false
 }
 
 // isPush reports whether the trigger takes a forge's push events, whose bodies

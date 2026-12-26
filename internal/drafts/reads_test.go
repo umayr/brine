@@ -1,9 +1,11 @@
 package drafts
 
 import (
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A draft is given a variable for the written forms, and for nothing that comes
@@ -156,6 +158,38 @@ func TestMarks(t *testing.T) {
 	long := Marks(map[string]string{"a.pkl": strings.Repeat("é", 500) + " read(it) " + strings.Repeat("é", 500)}, []string{"a.pkl"})
 	if len(long) != 1 || !strings.Contains(long[0].Text, "read(it)") || len(long[0].Text) > maxMarkText+10 {
 		t.Fatal(long)
+	}
+}
+
+// A recipe may be one very long line, which takes a time in step with its
+// length.
+func TestMarksOfALongLine(t *testing.T) {
+	// Each word takes well under a second, and some seconds with the race
+	// detector.
+	bound := 2 * time.Second
+	if info, ok := debug.ReadBuildInfo(); ok && slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		bound = 40 * time.Second
+	}
+	for word, kind := range map[string]string{"read ": MarkReads, "dill ": MarkName, "variable ": MarkReads} {
+		marks := func(size int) []Mark {
+			return Marks(map[string]string{"a.pkl": strings.Repeat(word, size/len(word))}, []string{"a.pkl"})
+		}
+		// The line repeats itself, so a short one has every mark of a long one.
+		want := marks(1 << 10)
+		start := time.Now()
+		got := marks(512 << 10)
+		took := time.Since(start)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %v, not %v", word, got, want)
+		}
+		head := Mark{kind, "a.pkl", 1, strings.Repeat(word, maxMarkText)[:maxMarkText] + "…"}
+		if !slices.Contains(got, head) {
+			t.Errorf("%q: no %v in %v", word, head, got)
+		}
+		t.Logf("%q took %v, bound %v", word, took, bound)
+		if took > bound {
+			t.Errorf("%q took %v", word, took)
+		}
 	}
 }
 

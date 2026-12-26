@@ -4,6 +4,8 @@ package host_test
 
 import (
 	"context"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,6 +62,51 @@ func TestPlanDraft(t *testing.T) {
 	for _, digest := range []string{"", plan.Digest, "x", strings.Repeat("0", 64)} {
 		_, err = r.h.Apply(context.Background(), host.ApplyRequest{RequestID: newID(), Request: request, Digest: digest}, nil)
 		refusedWith(t, err, host.ReasonInvalidRequest)
+	}
+}
+
+// Planning a draft leaves the host's state folder as it was. Planning the same
+// recipe otherwise notes the image it names.
+func TestPlanDraftNotesNoImage(t *testing.T) {
+	t.Parallel()
+	r := newUpRig(t, draftRecipe, nil)
+	state := func() map[string]string {
+		t.Helper()
+		files := map[string]string{}
+		if err := filepath.WalkDir(r.h.StateDirForTest(), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			files[path] = string(data)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+	noted := func() bool {
+		for path, data := range state() {
+			if strings.HasPrefix(filepath.Base(path), "images-") && strings.Contains(data, "busybox:1") {
+				return true
+			}
+		}
+		return false
+	}
+	request := r.request()
+	request.AllowPrivileged, request.Draft = true, true
+	before := state()
+	if _, err := r.h.Plan(context.Background(), request); err != nil {
+		t.Fatal(err, detailOf(err))
+	}
+	if after := state(); !maps.Equal(before, after) || noted() {
+		t.Errorf("the state folder had %v and has %v", before, after)
+	}
+	request.Draft = false
+	_, err := r.h.Plan(context.Background(), request)
+	refusedWith(t, err, host.ReasonSecretFileUnavailable)
+	if !noted() {
+		t.Errorf("the image is not noted: %v", state())
 	}
 }
 

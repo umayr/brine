@@ -620,6 +620,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 	case errors.Is(err, hostdeploy.ErrNotReviewed):
 		n.Text = sentence(err.Error()) + ". Nothing was sent now."
+	case errors.Is(err, hostdeploy.ErrFileTooLarge):
+		n.Text = sentence(err.Error()) + ", so it was not read."
 	case errors.As(err, &timeout):
 		n.Title, n.Text = planTimeoutTitles[timeout.Phase], "Nothing was planned; try again."
 	case errors.As(err, new(*hostdeploy.NotSent)):

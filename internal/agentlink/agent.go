@@ -71,6 +71,8 @@ type Agent struct {
 // OpenAgent loads the agent in dir, a private directory. A joinCode it has not
 // seen before can change the Brine it belongs to and the access it allows, so
 // running a command from Brine is always how the host's owner changes either.
+// Less access from the same Brine counts at once; anything else once that Brine
+// accepts the code.
 func OpenAgent(dir, joinCode string, logf func(format string, args ...any)) (*Agent, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("agent folder: %w", err)
@@ -100,6 +102,12 @@ func OpenAgent(dir, joinCode string, logf func(format string, args ...any)) (*Ag
 		} else if hash := sha256.Sum256(code.Secret); !bytes.Equal(hash[:], a.state.CodeHash) {
 			a.state.Next = &pairing{URL: code.Url, BrineKey: code.BrineKey, Access: code.Access, JoinSecret: code.Secret}
 			a.state.CodeHash = hash[:]
+			// Less access from the same Brine needs no answer from it.
+			if current := a.state.Current; current != nil && bytes.Equal(code.BrineKey, current.BrineKey) &&
+				current.Access == agentapi.Access_ACCESS_DEPLOY && code.Access == agentapi.Access_ACCESS_READ_ONLY {
+				current.Access = code.Access
+				logf("the new join code lowers this host to read-only, from now on")
+			}
 		}
 	}
 	if a.state.Current == nil && a.state.Next == nil {

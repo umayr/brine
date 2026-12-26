@@ -267,6 +267,12 @@ The host enforces its access level:
   environment values are sent to Brine and saved as variables. It also reads and
   writes the data of a stack that moves. **Close to root on that host.**
 
+To plan, deploy or check a stack, Brine sends its host the values of the stack's own
+variables and of **all** shared ones, also those the recipe does not read: which
+ones it reads is known only once the host evaluates it. Keep a value that not
+every host may see on the stack's own Variables tab, or make it a
+[secret](secrets.md).
+
 The container that copies a moving stack's data has no network, a read-only root
 and only the capabilities that file owners need; the old host's data is mounted
 read-only in it. The new host compares a hash of what it wrote with the old

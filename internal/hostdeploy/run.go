@@ -4,11 +4,17 @@ import (
 	"context"
 	"sync"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// maxEvents bounds what a Run keeps for pages that attach late.
-const maxEvents = 5000
+// maxEvents and maxEventBytes bound what a Run keeps for pages that attach late:
+// how many events, and their encoded size in all.
+const (
+	maxEvents     = 5000
+	maxEventBytes = 8 << 20
+)
 
 // Run follows one Apply that Brine is driving. It outlives the browser request
 // that started it, so a page can attach again and read from where it stopped.
@@ -19,6 +25,7 @@ type Run struct {
 	mu      sync.Mutex
 	events  []*agentapi.DeployEvent
 	dropped int
+	size    int // of events, encoded
 	done    bool
 	result  *agentapi.DeployResult
 	refusal *agentapi.Refusal
@@ -36,11 +43,20 @@ func (r *Run) notify() {
 func (r *Run) add(e *agentapi.DeployEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.events) >= maxEvents {
+	n := proto.Size(e)
+	// One that could never be kept takes no place in the count: the events
+	// before it stay, and a reader's position still holds.
+	if n > maxEventBytes {
+		return
+	}
+	for len(r.events) > 0 && (len(r.events) >= maxEvents || r.size+n > maxEventBytes) {
+		r.size -= proto.Size(r.events[0])
+		r.events[0] = nil // the array behind the slice would still hold it
 		r.events = r.events[1:]
 		r.dropped++
 	}
 	r.events = append(r.events, e)
+	r.size += n
 	r.notify()
 }
 

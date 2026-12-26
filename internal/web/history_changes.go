@@ -35,16 +35,20 @@ func shortDigestRef(ref string) string {
 
 func shortCommit(revision string) string { return revision[:min(7, len(revision))] }
 
+// variablesChanged is the line of changesOf that says variables differ. It is
+// always the last one.
+const variablesChanged = "Variables changed"
+
 // changesOf says, a line each, what a deploy changed. It is empty for a request
-// that is not a deploy. Variables are named, never shown.
-func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
+// that is not a deploy. variables names those that differ, for the accounts that
+// may be told: no line has a name of one, and their values are never shown.
+func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) (out, variables []string) {
 	now := deploys.ImagesOf(rec)
 	if len(now) == 0 {
-		return nil
+		return nil, nil
 	}
 	prev := deployedBefore(rec, records)
 	var was map[string]deploys.Image
-	var out []string
 	if prev != nil {
 		was = deploys.ImagesOf(prev)
 	}
@@ -89,13 +93,13 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
 		}
 		maps.DeleteFunc(changed, func(_ string, differs bool) bool { return !differs })
 		if len(changed) > 0 {
-			out = append(out, "Variables changed: "+strings.Join(slices.Sorted(maps.Keys(changed)), ", "))
+			out, variables = append(out, variablesChanged), slices.Sorted(maps.Keys(changed))
 		}
 	}
 	if prev != nil && len(out) == 0 && prev.VariablesDigest == rec.VariablesDigest {
 		out = []string{"Same images, files and variables"}
 	}
-	return out
+	return out, variables
 }
 
 // refsOf is deploys.ImageRefs of a stack, read again only when its records changed.
