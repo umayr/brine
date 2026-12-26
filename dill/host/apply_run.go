@@ -43,12 +43,7 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // holds up the operation: a callback that falls behind misses events, which
 // shows as a gap in Seq. A panic in it is recovered and logged. Apply waits
 // for the last call to return.
-func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (result Result, err error) {
-	return h.apply(ctx, request, events)
-}
-
-// apply is Apply, held back until the whole of it is there.
-func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
+func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
 	r := request.Request
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
