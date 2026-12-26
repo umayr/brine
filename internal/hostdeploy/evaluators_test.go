@@ -100,7 +100,6 @@ var evaluators = map[string]string{
 	"hostdeploy.sendDraft":        draft,
 	"dill.Runner.CheckDraft":      draft,
 	"agenthost.Service.PlanDraft": draft,
-	"pkl.evaluates":               "a text of Brine's own that names its schema, and nothing of a stack",
 
 	// What the above go through. Runner.Copy and Service.upload ask whether the
 	// source is held, so a caller that forgot to is refused.

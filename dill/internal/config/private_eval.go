@@ -24,17 +24,19 @@ func (b *privateEvalBuffer) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-func privatePklOutput(ctx context.Context, pkl, path string) ([]byte, error) {
+// privatePklOutput is what pkl prints for args. Its report is for
+// schema.Evaluate alone.
+func privatePklOutput(ctx context.Context, pkl string, args []string) (out []byte, report string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	stdout := &privateEvalBuffer{limit: privatePklOutputLimit, cancel: cancel}
 	stderr := &privateEvalBuffer{limit: privatePklDiagnosticLimit, cancel: cancel}
-	cmd := exec.CommandContext(ctx, pkl, "eval", path)
+	cmd := exec.CommandContext(ctx, pkl, args...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if cmd.Run() != nil || ctx.Err() != nil {
-		return nil, ErrSecretUnavailable
+		return nil, stderr.buffer.String(), ErrSecretUnavailable
 	}
-	return stdout.buffer.Bytes(), nil
+	return stdout.buffer.Bytes(), "", nil
 }

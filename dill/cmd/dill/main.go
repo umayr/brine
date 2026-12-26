@@ -16,8 +16,8 @@ import (
 // version is set at build time via -ldflags "-X main.version=<tag>".
 var version = "dev"
 
-// starterTemplate is written by `dill init`.
-const starterTemplate = `amends "` + schema.URI + `"
+// starterConfig is what `dill init` writes after the line that names the schema.
+const starterConfig = `
 
 config {
   name   = "myapp"
@@ -33,6 +33,8 @@ config {
 }
 `
 
+func starter() string { return `amends "` + schema.URI() + `"` + starterConfig }
+
 // usageError signals a user mistake (unknown command, bad flag) rather than a
 // system failure. main() prints it plainly to stderr without the ERRO prefix.
 type usageError struct{ msg string }
@@ -46,6 +48,7 @@ type protocolExit struct{ code int }
 func (protocolExit) Error() string { return "command failed" }
 
 func main() {
+	schema.UseRelease("Dill", version)
 	// External commands receive their arguments unchanged, including flags
 	// that Dill would otherwise interpret as global verbosity options.
 	if code, handled := runExternalCommand(os.Args[1:]); handled {

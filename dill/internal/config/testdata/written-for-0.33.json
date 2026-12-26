@@ -1,0 +1,497 @@
+{
+  "volumes": {
+    "data": {
+      "ownership": "managed",
+      "driver": "local",
+      "driverOptions": {
+        "type": "none"
+      },
+      "labels": {
+        "keep": "yes"
+      }
+    },
+    "media": {
+      "ownership": "external",
+      "name": "media-library",
+      "expect": {
+        "id": "media-disk",
+        "file": ".dill-storage"
+      }
+    }
+  },
+  "networks": [
+    {
+      "name": "back",
+      "ownership": "managed",
+      "internal": true
+    },
+    {
+      "name": "proxy",
+      "ownership": "external",
+      "engineName": "traefik"
+    }
+  ],
+  "name": "many",
+  "secrets": [
+    {
+      "name": "db-password"
+    }
+  ],
+  "engine": "docker",
+  "services": {
+    "app": {
+      "hooks": {
+        "beforeUp": [
+          {
+            "job": "migrate",
+            "onChange": "createOrReplace"
+          }
+        ],
+        "afterUp": [],
+        "beforeDown": [],
+        "afterDown": []
+      },
+      "secrets": [],
+      "image": "example/app:1",
+      "containerName": "app",
+      "restart": "on-failure",
+      "restartRetries": 5,
+      "pullPolicy": "always",
+      "environment": {
+        "LOG": "info"
+      },
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/srv/config",
+          "target": "/config",
+          "readOnly": true,
+          "propagation": "rslave"
+        },
+        {
+          "type": "volume",
+          "volume": "media",
+          "target": "/media",
+          "readOnly": false
+        },
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "noexec": true,
+          "nosuid": true,
+          "nodev": true
+        }
+      ],
+      "ports": [
+        {
+          "target": 80,
+          "published": 8080,
+          "protocol": "tcp",
+          "hostIp": "127.0.0.1"
+        },
+        {
+          "target": 53,
+          "published": 5353,
+          "protocol": "udp"
+        },
+        {
+          "target": 9000,
+          "protocol": "tcp"
+        }
+      ],
+      "labels": {
+        "traefik.enable": "true"
+      },
+      "command": [
+        "serve",
+        "--port=80"
+      ],
+      "networkMode": "",
+      "networks": [
+        {
+          "network": "default",
+          "aliases": []
+        },
+        {
+          "network": "back",
+          "aliases": []
+        },
+        {
+          "network": "proxy",
+          "aliases": []
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost"
+        ],
+        "interval": {
+          "value": 30,
+          "unit": "s"
+        },
+        "timeout": {
+          "value": 5,
+          "unit": "s"
+        },
+        "retries": 3,
+        "startPeriod": {
+          "value": 1,
+          "unit": "min"
+        }
+      },
+      "user": "1000:1000",
+      "init": true,
+      "capAdd": [
+        "NET_ADMIN"
+      ],
+      "devices": [
+        {
+          "hostPath": "/dev/dri",
+          "permissions": "rw"
+        }
+      ],
+      "gpus": null,
+      "cpuset": [
+        0,
+        "2-3"
+      ],
+      "memLimit": 536870912,
+      "memReservation": 268435456,
+      "cpus": 1.5,
+      "cpuShares": 512,
+      "pidsLimit": 200,
+      "entrypoint": [
+        "/entry"
+      ],
+      "readOnlyRootFilesystem": true,
+      "groupAdd": [
+        44,
+        "video"
+      ],
+      "platform": "linux/amd64",
+      "workingDir": "/srv",
+      "extraHosts": [
+        {
+          "hostname": "nas",
+          "address": "192.168.1.5"
+        },
+        {
+          "hostname": "host",
+          "address": "host-gateway"
+        }
+      ],
+      "logging": {
+        "driver": "json-file",
+        "maxSize": 10485760,
+        "maxFile": 3,
+        "compress": true
+      },
+      "capDrop": [
+        "MKNOD"
+      ],
+      "noNewPrivileges": true,
+      "pidMode": "",
+      "hostname": "app.example.com",
+      "stopSignal": "SIGINT",
+      "stopGracePeriod": {
+        "value": 30,
+        "unit": "s"
+      },
+      "ulimits": {
+        "nofile": {
+          "soft": 1024,
+          "hard": 65536
+        },
+        "nproc": {
+          "soft": 512,
+          "hard": 512
+        }
+      },
+      "sysctls": {
+        "net.core.somaxconn": "1024"
+      },
+      "tty": true,
+      "stdinOpen": true,
+      "shmSize": 67108864,
+      "dns": [
+        "1.1.1.1"
+      ],
+      "dnsSearch": [
+        "example.com"
+      ],
+      "dnsOptions": [
+        "ndots:1"
+      ],
+      "dependsOn": [
+        {
+          "onReplace": "restart",
+          "service": "db",
+          "condition": "started"
+        },
+        {
+          "required": false,
+          "service": "cache",
+          "condition": "ready"
+        }
+      ]
+    },
+    "cache": {
+      "hooks": null,
+      "secrets": [],
+      "image": "redis:8",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": null,
+      "labels": null,
+      "dependsOn": null,
+      "command": [
+        "redis-server",
+        "--save",
+        ""
+      ],
+      "networkMode": "",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "redis-cli ping"
+        ],
+        "interval": null,
+        "timeout": null,
+        "retries": null,
+        "startPeriod": null
+      },
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": null,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": {
+        "driver": "local",
+        "maxSize": 5242880,
+        "maxFile": null,
+        "compress": null
+      },
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    },
+    "db": {
+      "hooks": null,
+      "snapshot": {
+        "image": "postgres:17",
+        "save": [
+          "sh",
+          "-c",
+          "save"
+        ],
+        "restore": [
+          "sh",
+          "-c",
+          "restore"
+        ],
+        "pullPolicy": "missing",
+        "saveWhile": "running",
+        "keep": {
+          "count": 3,
+          "age": {
+            "value": 604800,
+            "unit": "s"
+          }
+        },
+        "timeout": {
+          "value": 600,
+          "unit": "s"
+        }
+      },
+      "secrets": [
+        {
+          "name": "db-password",
+          "target": "/run/secrets/db-password",
+          "uid": 999,
+          "gid": 999,
+          "mode": 288
+        }
+      ],
+      "image": "postgres:17",
+      "containerName": "",
+      "restart": "unless-stopped",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": {
+        "POSTGRES_PASSWORD_FILE": "/run/secrets/db-password"
+      },
+      "mounts": [
+        {
+          "type": "volume",
+          "volume": "data",
+          "target": "/var/lib/postgresql/data",
+          "readOnly": false
+        }
+      ],
+      "ports": null,
+      "labels": null,
+      "dependsOn": null,
+      "command": null,
+      "networkMode": "",
+      "networks": [
+        {
+          "network": "back",
+          "aliases": [
+            "database"
+          ]
+        }
+      ],
+      "healthcheck": null,
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": null,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": null,
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    },
+    "host": {
+      "hooks": null,
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": null,
+      "labels": null,
+      "dependsOn": null,
+      "command": null,
+      "networkMode": "host",
+      "healthcheck": {
+        "test": [
+          "NONE"
+        ],
+        "interval": null,
+        "timeout": null,
+        "retries": null,
+        "startPeriod": null
+      },
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": null,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "privileged": true,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": null,
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "host",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    }
+  },
+  "jobs": {
+    "migrate": {
+      "image": "example/app:1",
+      "command": [
+        "migrate",
+        "--all"
+      ],
+      "environment": {
+        "MODE": "once"
+      },
+      "volumes": null,
+      "user": "1000:1000",
+      "pullPolicy": "missing",
+      "dependsOn": [
+        "db"
+      ],
+      "afterJobs": null,
+      "capDrop": [
+        "ALL"
+      ],
+      "noNewPrivileges": true,
+      "timeout": {
+        "value": 300,
+        "unit": "s"
+      }
+    }
+  }
+}
+{
+  "app": "640b74c6380318705dbb87e3dea67aedd6fe2a1824e91a7a4821c7acab09079e",
+  "cache": "065eb6b6409b47b5cd4daf041bd5f989d48c182a7670ef02096fa5bd66e7e1a8",
+  "db": "811cc15f4bdaf261c1d4eac2e30044dcc09c68579f74c16f84da89534e75f3b4",
+  "host": "4b822a27717d5c0846a381d1b58eb33e17a064523e88cd910d9d9dcb6c66dbb8"
+}

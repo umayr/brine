@@ -5,7 +5,7 @@ import { Decoration, EditorView, hoverTooltip, keymap, ViewPlugin } from '@codem
 import { check } from './checks.js';
 import { button, element, opens, partId, sayLine } from './dom.js';
 import { read } from './scan.js';
-import { fileOf, modelOf, setModel } from './state.js';
+import { fileOf, model } from './state.js';
 
 // How long typing has to stop before the quick checks run.
 export const PAUSE = 700;
@@ -60,7 +60,7 @@ export function visible(state) {
 }
 
 export function runChecks(state) {
-  return check(state.doc.toString(), read(state.doc), state.field(modelOf), state.field(fileOf));
+  return check(state.doc.toString(), read(state.doc), model, state.field(fileOf));
 }
 
 function applyFix(view, problem) {
@@ -197,8 +197,7 @@ const run = ViewPlugin.fromClass(class {
     this.timer = setTimeout(() => this.view.dispatch({ effects: setQuick.of(runChecks(this.view.state)) }), wait);
   }
   update(update) {
-    const newModel = update.transactions.some(tr => tr.effects.some(e => e.is(setModel)));
-    if (update.docChanged || newModel) this.later(newModel ? 0 : PAUSE);
+    if (update.docChanged) this.later(PAUSE);
     if (update.startState.field(problemState) !== update.state.field(problemState) || update.selectionSet) {
       // After the update, so that the list can read the new state freely.
       queueMicrotask(() => render(this.view));
