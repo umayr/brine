@@ -164,7 +164,7 @@
   {{if .DataFiles}}
   <section id="panel-Files" role="tabpanel" aria-labelledby="tab-Files" tabindex="0" class="stack-section" hidden>
     <p id="stack-data-failed" class="data-failed" role="alert"></p>
-    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML settle:0ms" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
+    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
       data-tell="stack-data-failed" data-tell-busy=""
       data-tell-lost="Brine could not be reached. Try again."
       data-tell-late="The host did not answer in time. Try again."
