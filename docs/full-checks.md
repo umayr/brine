@@ -50,7 +50,7 @@ passed, 1 a failure, 2 something skipped. Logs stay in the folder it prints.
 
 - The checks that need no engine (`make build test vet`, `ci.yml`).
 - Building the released programs and running them in an empty container without
-  network. Run it alone: `scripts/full-checks.sh step release-files`.
+  network, with the schema in them compared to the published package. Run it alone: `scripts/full-checks.sh step release-files`.
 - arm64, and Dill's offline tests on macOS.
 - Ubuntu's Podman 4.9. The script adds rootful Podman integration tests, which
   the workflow does not run.

@@ -61,8 +61,9 @@ jobs:
       - name: Test and package the schema and build the programs
         run: |
           make validate
-          python3 dill/scripts/package-schema.py --version "${VERSION#v}" --output release/schema
           scripts/full-checks.sh step release-files
+          mkdir release
+          mv bin/schema release/schema
           mv bin/dist release/programs
       - name: Check the programs' version and toolchain
         run: |
