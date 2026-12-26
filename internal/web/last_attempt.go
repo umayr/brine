@@ -6,18 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
-
-// lastAttempt is the newest deploy record of a stack that did not end cleanly,
-// as the stack's page shows it.
-type lastAttempt struct {
-	Action  string
-	Tone    string // err or unknown
-	started time.Time
-	record  *hostdeploy.Record
-}
 
 // recordAction is a record's action as the pages name it, with the job's name.
 func recordAction(rec *hostdeploy.Record) string {
@@ -33,12 +25,12 @@ func recordAction(rec *hostdeploy.Record) string {
 	return string(rec.ActionName())
 }
 
-// lastHostAttempt is the newest deploy record of host for the stack that did not
+// lastHostAttempt is the newest deploy record of the host on for the stack that did not
 // end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 // A request is named until something later succeeds, and one that is still
 // unresolved stays.
-func (h *stackPages) lastHostAttempt(stack, host string) *lastAttempt {
+func (h *stackPages) lastHostAttempt(stack, on string) *hostdeploy.Record {
 	recs, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil
@@ -46,7 +38,7 @@ func (h *stackPages) lastHostAttempt(stack, host string) *lastAttempt {
 	var succeeded time.Time
 	var ended []*hostdeploy.Record
 	for _, rec := range recs {
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+		if rec.Host != on || rec.State == hostdeploy.StateReviewed {
 			continue
 		}
 		if rec.Outcome != hostdeploy.OutcomeSucceeded || rec.Fenced {
@@ -55,43 +47,79 @@ func (h *stackPages) lastHostAttempt(stack, host string) *lastAttempt {
 			succeeded = at
 		}
 	}
-	var newest *lastAttempt
+	var newest *hostdeploy.Record
 	for _, rec := range ended {
-		started := rec.Sent()
 		// What someone still has to settle stays named.
-		if !rec.Unresolved() && succeeded.After(started) {
-			continue
-		}
-		row := &lastAttempt{Action: recordAction(rec), Tone: "err", started: started, record: rec}
-		if !rec.Fenced && slices.Contains([]hostdeploy.Outcome{"", hostdeploy.OutcomeRunning, hostdeploy.OutcomeUnknown}, rec.Outcome) {
-			row.Tone = "unknown"
-		}
-		if newest == nil || row.started.After(newest.started) {
-			newest = row
+		if (rec.Unresolved() || !succeeded.After(rec.Sent())) && (newest == nil || rec.Sent().After(newest.Sent())) {
+			newest = rec
 		}
 	}
 	return newest
 }
 
-// outcomeWords is how a request that was sent ended, such as "Deploy declined",
-// in the same words on every page.
+// outcomeWords is how a request that was sent ended, such as "Deploy failed,
+// nothing changed", in the same words on every page. What follows the comma is
+// what is known to be true of the stack since.
 func outcomeWords(rec *hostdeploy.Record) string {
-	action := capitalize(actionWord(recordAction(rec)))
-	switch {
-	case rec.Fenced:
-		return action + " never ran (fenced)"
-	case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
-		return action + " has no outcome yet"
-	case rec.Outcome == hostdeploy.OutcomeUnknown:
-		return action + " outcome unknown"
-	case rec.RollbackState() == hostdeploy.RolledBack:
-		return action + " " + string(rec.Outcome) + ", previous containers restored"
-	case rec.Outcome == hostdeploy.OutcomeFailed && slices.ContainsFunc(hostdeploy.ResultOf(rec).GetResources(), func(r *agentapi.ResourceResult) bool {
-		return r.GetState() == "done" && r.GetVerb() != "pull"
-	}):
-		return action + " failed, partly done"
+	words := capitalize(actionWord(recordAction(rec)))
+	switch rec.Outcome {
+	case "", hostdeploy.OutcomeRunning, hostdeploy.OutcomeUnknown:
+		if rec.Fenced {
+			return words + " never arrived"
+		}
+		return words + " outcome not known"
+	case hostdeploy.OutcomeCancelled:
+		words += " cancelled"
+	default:
+		words += " failed"
 	}
-	return action + " " + string(rec.Outcome) // failed, declined, cancelled: Dill's word
+	if left := whatIsLeft(rec); left != "" {
+		words += ", " + left
+	}
+	return words
+}
+
+// whatIsLeft is what a request that failed or was cancelled left, or "" when the
+// host did not say enough to tell.
+func whatIsLeft(rec *hostdeploy.Record) string {
+	if rec.RollbackState() == hostdeploy.RolledBack {
+		return "rolled back"
+	}
+	if rec.Outcome == hostdeploy.OutcomeDeclined {
+		return "nothing changed"
+	}
+	course := courseOf(rec)
+	if of := course.Failed.Of; of != "" && rec.ActionName() != hostdeploy.ActionJob {
+		switch cause := host.Reason(course.Cause); {
+		case course.Failed.Kind == string(host.StepJob):
+			return "job " + of + " failed"
+		case cause == host.ReasonExited || cause == host.ReasonOutOfMemory:
+			return of + " crashed"
+		case course.Failed.Kind == string(host.StepHealth):
+			return of + " not healthy"
+		}
+	}
+	touched, done := false, false
+	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
+		if r.GetVerb() == "pull" {
+			continue
+		}
+		switch host.ResourceState(r.GetState()) {
+		case host.ResourceDone:
+			touched, done = true, true
+		case host.ResourceNotAttempted, host.ResourceKept, host.ResourceSkipped, host.ResourceNotNeeded:
+		default:
+			touched = true
+		}
+	}
+	early := []string{string(host.StepChecking), string(host.StepPulling)}
+	switch n := len(course.Steps); {
+	case done:
+		return "partly done"
+	case !touched && n > 0 && slices.Contains(early, course.Steps[n-1].Kind):
+		return "nothing changed"
+	}
+	return ""
 }
 
 // outcomeReason is why a request ended without success: what the host said of
@@ -100,7 +128,7 @@ func outcomeWords(rec *hostdeploy.Record) string {
 func outcomeReason(rec *hostdeploy.Record) string {
 	switch rec.RollbackState() {
 	case hostdeploy.RolledBack:
-		return rolledBackNote(rec)
+		return strings.TrimSpace(courseOf(rec).Reason + " " + rolledBackNote(rec))
 	case hostdeploy.RollbackUncertain:
 		return rollbackUncertainNote(rec)
 	}
@@ -113,7 +141,7 @@ func outcomeReason(rec *hostdeploy.Record) string {
 	res := hostdeploy.ResultOf(rec)
 	said := res.GetDetail()
 	for _, c := range res.GetChecks() {
-		if said == "" && c.GetStatus() == "failed" {
+		if said == "" && c.GetStatus() == string(host.CheckFail) {
 			said = checkLines([]*agentapi.PlanCheck{c})[0]
 		}
 	}

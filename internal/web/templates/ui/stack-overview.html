@@ -1,6 +1,8 @@
-{{/* The Overview of a stack, from web.stackDetailData: one line for each thing that is wrong or waits, then the
-     containers. */ -}}
-{{define "ui/stack-overview"}}{{$name := .Stack.Name}}<div id="stack-news" class="ui-alerts">
+{{/* The Overview of a stack, from web.stackDetailData: how the last deploy goes or that it did not end well
+     (host-deploy.js), one line for each other thing that is wrong or waits, then the containers. */ -}}
+{{define "ui/stack-overview"}}{{$name := .Stack.Name}}<div id="stack-deploy">{{with .Deploy}}{{template "ui/host-record" .}}{{end}}</div>
+<p id="stack-deploy-says" class="sr-only" role="status"></p>
+<div id="stack-news" class="ui-alerts">
   {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
   {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
   {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}

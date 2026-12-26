@@ -550,8 +550,10 @@ type stackDetailData struct {
 	News []stackAlert
 	// Undeployed and NotDeployed are those of stackFacts.
 	Undeployed, NotDeployed bool
-	// LastAttempt is the newest request that did not end cleanly, or nil.
-	LastAttempt *lastAttempt
+	// LastAttempt is the newest request that did not end cleanly, or nil, and
+	// Deploy what the page says of it.
+	LastAttempt *hostdeploy.Record
+	Deploy      *hostRecordView
 	// LastDeploy is who deployed last, and Sent is set once any request has
 	// been sent.
 	Sent       bool

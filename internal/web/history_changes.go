@@ -112,26 +112,6 @@ func (h *Handler) refsOf(stack string) map[[2]string]string {
 	return read.Refs
 }
 
-// taggedImage is an image ID in a plan with what names it beside it.
-func taggedImage(rec *hostdeploy.Record, ref, id string) string {
-	shown := withVersion(rec, id)
-	if ref == "" {
-		return shown
-	}
-	if v := rec.Versions[hostdeploy.ShortImageID(id)]; v != "" && strings.HasSuffix(ref, ":"+v) {
-		shown = id
-	}
-	return shortDigestRef(ref) + " · " + shown
-}
-
-// withVersion puts an image's version, where it says one, before its ID.
-func withVersion(rec *hostdeploy.Record, id string) string {
-	if v := rec.Versions[hostdeploy.ShortImageID(id)]; v != "" {
-		return v + " · " + id
-	}
-	return id
-}
-
 // goBackName is what going back to a deploy goes to: its commit, else the
 // images that differ from what runs now, else "this version": the button sits in
 // the deploy's entry, which says when that was.

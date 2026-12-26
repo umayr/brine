@@ -38,9 +38,9 @@
   </div>
 </dialog>
 {{if and .Stack.Host .CanOwn .ForgetOffered}}{{template "stack-move-host" .}}{{end}}
-{{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"><input type="hidden" name="recreate"></form>{{end}}
+{{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"><input type="hidden" name="recreate"><input type="hidden" name="job"><input type="hidden" name="retry_job"></form>{{end}}
 {{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
-  <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
+  <input type="hidden" name="action" value="job">
   <div id="host-job-choice" class="stack-job-choice" hx-get="/web/stacks/{{$name}}/jobs" hx-trigger="brine:jobs" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this"><p class="ui-label-hint" role="status">Reading the stack file's jobs…</p></div>
 </form>{{end}}
 {{end}}

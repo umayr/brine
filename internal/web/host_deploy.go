@@ -18,7 +18,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
@@ -143,57 +142,6 @@ func (h *deployPages) stackJobs(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- view models
 
-type hostField struct {
-	Name, Before, After string
-	Redacted            bool
-}
-
-type hostChange struct {
-	Verb, Kind, Name, Service string
-	External                  bool
-	// Detail is why a teardown keeps a volume or a network.
-	Detail string
-	Fields []hostField
-	// Container is the container as it is now, which only a recover's plan has.
-	Container *hostContainer
-}
-
-// hostContainer tells containers of one service apart. Image is empty and
-// Created zero when the engine did not say.
-type hostContainer struct {
-	Image, ID string
-	Created   time.Time
-}
-
-// hostCommands are the commands of one job or snapshot block that differ from
-// what the host last deployed or ran.
-type hostCommands struct {
-	Title string
-	Items []*agentapi.PlannedCommand
-}
-
-// commandsOf groups a plan's commands by whose they are.
-func commandsOf(plan *agentapi.DeployPlan) []hostCommands {
-	var out []hostCommands
-	for _, c := range plan.GetCommands().GetItems() {
-		title := "job " + c.GetJob()
-		if c.GetJob() == "" {
-			title = "snapshot of service " + c.GetService()
-		}
-		i := slices.IndexFunc(out, func(g hostCommands) bool { return g.Title == title })
-		if i < 0 {
-			i, out = len(out), append(out, hostCommands{Title: title})
-		}
-		out[i].Items = append(out[i].Items, c)
-	}
-	return out
-}
-
-type hostHook struct {
-	Phase, Job string
-	Manual     bool
-}
-
 // hostOtherVolume is a volume Dill did not make, and the Compose project that
 // labelled it, if one did.
 type hostOtherVolume struct{ Name, Project string }
@@ -208,25 +156,17 @@ type goneService struct {
 type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
-	Changes                            []hostChange
+	planDiff
 	// SavedLogins names the registries pulled from with a saved login.
 	SavedLogins []string
 	// Destination is where the stack's variables send its copies.
 	Destination *stackDestination
-	// Kept are resources the host leaves in place on purpose: those it plans
-	// as keep, and the networks of a down.
-	Kept []hostChange
-	// Commands are of jobs and snapshot blocks.
-	Commands        []hostCommands
-	CommandsLeftOut uint32
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
 	RemovesGone bool
 	// Recreates says it recreates every container, changed or not.
 	Recreates bool
-	Quiet     int
-	Hooks     []hostHook
 	TakeOver  bool
 	// Approval is set where a second person is needed.
 	Approval *approvalView
@@ -240,8 +180,6 @@ type hostReviewData struct {
 	// Volumes split by who made them: Dill, for an earlier stack, or not.
 	EarlierVolumes []string
 	OtherVolumes   []hostOtherVolume
-	CSRF           string
-	Hint           string
 	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
 	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
@@ -312,6 +250,35 @@ type hostReviewData struct {
 	DeployTriggers string
 }
 
+// Diff is what the plan changes, for ui/plan-diff.
+func (d *hostReviewData) Diff() *planDiff { return &d.planDiff }
+
+// Choices are what was asked for with this plan, as the plan form's fields: a
+// control of the review plans again with one of them changed.
+func (d *hostReviewData) Choices() map[string]string {
+	on := func(is bool) string {
+		if is {
+			return "on"
+		}
+		return ""
+	}
+	out := map[string]string{
+		"action": string(d.ActionName), "recover": string(d.Recover), "goback": d.GoBack, "job": d.Job, "retry_job": on(d.Retry),
+		"skip": d.Data.SkipList, "restore": d.Data.RestoreList, "accept": d.Data.AcceptList, "remove": d.Data.RemoveChoice,
+		"prune": on(d.RemovesGone), "recreate": on(d.Recreates),
+	}
+	if d.Deploys {
+		out["rollback"] = cmp.Or(on(d.Rollback), "off")
+	}
+	if d.DeletesData {
+		out["volumes"] = "delete"
+	}
+	if d.Pulled {
+		out["request"] = d.RequestID
+	}
+	return out
+}
+
 type hostResourceRow struct {
 	Kind, Name, Verb, State, Reason, Detail string
 }
@@ -324,7 +291,8 @@ type hostNoticeData struct {
 	// refused it for having no known exit.
 	RetryJob    string
 	Diagnostics []string
-	Detail      string
+	// Code and Detail are the host's reason and words as it gave them.
+	Code, Detail string
 	// GoBack keeps a review offered from a refusal on the same earlier version,
 	// and Remove on the same choice about expired snapshots.
 	GoBack, Remove string
@@ -339,13 +307,13 @@ type hostNoticeData struct {
 	Network *missingNetwork
 }
 
-func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewData, error) {
+func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostReviewData, error) {
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		return nil, err
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
-		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
+		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
@@ -370,64 +338,19 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
-	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.Deploys.Records(rec.Stack)
-	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
-	// tagOf is what the service's image with this ID was deployed as.
-	tagOf := func(service, id string) string {
-		short := hostdeploy.ShortImageID(id)
-		if image := planned[service]; short != "" && image.ID == short && !deploys.BareImage(image.Ref) {
-			return image.Ref
-		}
-		return refs[[2]string{service, short}]
-	}
+	d.planDiff = *h.deploys.planDiff(rec, plan, records)
 	for _, c := range plan.GetChanges() {
-		if c.GetVerb() == "none" {
-			d.Quiet++
-			continue
-		}
-		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
-		for _, f := range c.GetFields() {
-			before, after := f.GetBefore(), f.GetAfter()
-			switch f.GetName() {
-			case "image_id":
-				before = taggedImage(rec, tagOf(ch.Service, before), before)
-				after = taggedImage(rec, tagOf(ch.Service, after), after)
-			case "image":
-				if ref := tagOf(ch.Service, before); deploys.BareImage(before) && ref != "" {
-					before = taggedImage(rec, ref, hostdeploy.ShortImageID(before))
-				}
-			}
-			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: before, After: after, Redacted: f.GetRedacted()})
-		}
-		if info := c.GetContainer(); info != nil {
-			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
-			if ref := tagOf(ch.Service, info.GetImage()); deploys.BareImage(info.GetImage()) && ref != "" {
-				ch.Container.Image = ref
-			}
-			if info.GetCreated() != nil {
-				ch.Container.Created = info.GetCreated().AsTime()
-			}
-		}
 		// A deploy keeps, or with "Also remove" removes, only the containers of
 		// services that left the recipe.
-		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
-			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
+		of, verb := c.GetResource(), c.GetVerb()
+		if d.Deploys && of.GetKind() == "container" && (verb == "keep" || verb == "remove") {
+			d.Gone = append(d.Gone, goneService{Name: cmp.Or(of.GetService(), of.GetName()), Shares: c.GetServices()})
 		}
-		// keep is retained on purpose. A recover's kept containers are its choice,
-		// and are listed with the rest.
-		if ch.Verb == "keep" && d.Recover == "" {
-			d.Kept = append(d.Kept, ch)
-			continue
+		if of.GetKind() == "folder" && verb == "create" && namedLikeAFile(of.GetName()) {
+			d.FileFolders = append(d.FileFolders, of.GetName())
 		}
-		d.Changes = append(d.Changes, ch)
-		if ch.Kind == "folder" && ch.Verb == "create" && namedLikeAFile(ch.Name) {
-			d.FileFolders = append(d.FileFolders, ch.Name)
-		}
-	}
-	for _, hk := range plan.GetHooks() {
-		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
 	// A job run's checks are those of what it binds.
 	if checks := plan.GetChecks(); checks != nil && (d.Deploys || d.Job != "") {
@@ -458,27 +381,38 @@ func namedLikeAFile(name string) bool {
 	return fileExtensions[strings.ToLower(path.Ext(name))]
 }
 
-// doneWords says what a request that succeeded did.
-func doneWords(action hostdeploy.Action) string {
-	switch action {
-	case hostdeploy.ActionUpdate:
-		return "Updated."
-	case hostdeploy.ActionStart:
-		return "Started."
-	case hostdeploy.ActionStop:
-		return "Stopped."
-	case hostdeploy.ActionRestart:
-		return "Restarted."
-	case hostdeploy.ActionDown:
-		return "Taken down."
-	case hostdeploy.ActionTeardown:
-		return "Torn down."
-	case hostdeploy.ActionJob:
-		return "Job run."
-	case hostdeploy.ActionRecover:
-		return "Recovered."
+// doneWords is what a request that succeeded did.
+func doneWords(rec *hostdeploy.Record) string {
+	job, _ := rec.Job()
+	switch {
+	case len(rec.Restores()) > 0:
+		return "Data restored"
+	case len(rec.Accepts()) > 0:
+		return "Deployed, " + strings.ToLower(rec.DataAction())
+	case rec.DeletesData():
+		return "Torn down, data deleted"
+	case rec.GoBack != "":
+		return "Went back to " + earlierWhat(rec)
+	case job != "":
+		return "Ran " + job
 	}
-	return "Deployed."
+	switch rec.ActionName() {
+	case hostdeploy.ActionUpdate:
+		return "Updated"
+	case hostdeploy.ActionStart:
+		return "Started"
+	case hostdeploy.ActionStop:
+		return "Stopped"
+	case hostdeploy.ActionRestart:
+		return "Restarted"
+	case hostdeploy.ActionDown:
+		return "Taken down"
+	case hostdeploy.ActionTeardown:
+		return "Torn down"
+	case hostdeploy.ActionRecover:
+		return "Recovered " + string(rec.Recover()) + " containers"
+	}
+	return "Deployed"
 }
 
 func actionLabel(a hostdeploy.Action) string {
@@ -513,6 +447,9 @@ func (h *Handler) RefusalWords(stack string, err error) string {
 	}
 	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
 	words := []string{full(n.Text)}
+	if n.Code != "" {
+		words = append(words, "Reason reported: "+n.Code+".")
+	}
 	// Where the text points at the names below it, they are part of it.
 	if n.Detail != "" && hostdeploy.ReasonOf(err) == "bind_conflict" {
 		words = append(words, full(n.Detail))
@@ -549,7 +486,7 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 	if !ok {
 		return n
 	}
-	n.Text = "Reason: " + refused.Refusal.GetReason() + ". " + outside + "."
+	n.Text = outside + "."
 	n.Detail = ""
 	var kept []string
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -592,23 +529,22 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case held != "":
 		n.Text = sentence(held) + ". Nothing was sent."
 	case errors.As(err, &blocked):
-		n.Title = "An earlier request is not resolved"
-		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
+		n.Title = "Blocked by an earlier request"
+		n.Text = fmt.Sprintf("Request %.8s has no final answer yet. Settle it on the stack's Overview first.", blocked.Record.RequestID)
 	case errors.As(err, &refused):
-		n.Title = "The host refused the request"
-		n.Text = "Reason: " + refused.Refusal.GetReason()
-		if sentence, ok := refusalSentences[refused.Refusal.GetReason()]; ok {
-			// The reason as reported stays beside the sentence.
-			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		n.Title, n.Code = "The host refused the request", refused.Refusal.GetReason()
+		n.Text = "Reason: " + strings.ReplaceAll(n.Code, "_", " ")
+		if sentence, ok := refusalSentences[n.Code]; ok {
+			n.Text = strings.TrimSuffix(sentence+" Nothing was sent", ".")
 		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
-			n.Text += ". Nothing was changed. Move or delete the files named below on the host, then try again"
+			n.Text = "Nothing was changed. Move or delete the files the host names, then try again"
 		}
 		if refused.Refusal.GetReason() == "data_left_behind" {
 			n.Title = "Data would be left behind"
-			n.Text += ". Nothing was changed. Move the data to the new path on the host, then try again"
+			n.Text = "Nothing was changed. Move the data to the new path on the host, then try again"
 		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
@@ -625,7 +561,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Detail = ""
 		}
 		if refused.Refusal.GetBlockingRequestId() != "" {
-			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
+			n.Text += fmt.Sprintf(". Blocked by request %.8s on the host.", refused.Refusal.GetBlockingRequestId())
 		}
 		n.Recover = refused.Reason() == hostdeploy.ReasonUpdateInterrupted
 	case errors.Is(err, deploys.ErrPauseAutoDeploy):
@@ -802,7 +738,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, n)
 		return
 	}
-	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec)
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
@@ -875,6 +811,9 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		n := h.stackMessage(stack, err)
+		if planOutOfDate(err) {
+			w.Header().Set("X-Brine-Plan", "out-of-date")
+		}
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")
 		w.WriteHeader(http.StatusConflict)
 		fmt.Fprintf(w, "%s. %s\n", n.Title, n.Text)
@@ -888,6 +827,17 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, autoDeployPaused)
 	}
 	streamRun(w, r, run, 0)
+}
+
+// planOutOfDate is whether err says that a plan is no longer of what would be
+// deployed, so that only another plan helps.
+func planOutOfDate(err error) bool {
+	for _, stale := range []error{hostdeploy.ErrNotFound, hostdeploy.ErrEngineChanged, hostdeploy.ErrVariables, hostdeploy.ErrFilesChanged, hostdeploy.ErrBindingsChanged, hostdeploy.ErrNotReviewed} {
+		if errors.Is(err, stale) {
+			return true
+		}
+	}
+	return hostdeploy.ReasonOf(err) == "review_changed"
 }
 
 func (h *deployPages) hostOutput(w http.ResponseWriter, r *http.Request) {

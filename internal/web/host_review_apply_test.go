@@ -19,7 +19,7 @@ func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver
 		t.Fatal(err)
 	}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: action, TakeOver: takeOver, Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	// there is nothing to do rather than pointing at containers it does not list.
 	raw, _ := protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}})
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("c", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: hostdeploy.ActionDown, NotDeployedByBrine: true, Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, PlannedBy: "sso:bob", Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}

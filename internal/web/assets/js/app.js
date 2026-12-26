@@ -550,7 +550,7 @@ document.addEventListener('keydown', event => {
     case 'ArrowLeft': if (!inWidget && !control && row && toggleRow(row, false)) event.preventDefault(); return;
     case 'Escape': {
       if (target.closest?.('details[open]')) return;
-      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); $('#dismiss-plan').click(); return; }
+      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); document.dispatchEvent(new Event('brine:close-plan')); return; }
       if (row && expandControl(row)?.getAttribute('aria-expanded') === 'true') { toggleRow(row, false); return; }
       const parent = $('main[data-parent-href]')?.dataset.parentHref;
       if (parent) location.assign(parent);
