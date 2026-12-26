@@ -189,12 +189,3 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	g.Open = !stale && (g.Level == levelWrong || g.Level == levelUnknown)
 	return g
 }
-
-// pipState is containerSays' reading, or stale.
-func pipState(c engine.ContainerInfo, stale bool) string {
-	if stale {
-		return "stale"
-	}
-	state, _, _ := containerSays(c)
-	return state
-}
