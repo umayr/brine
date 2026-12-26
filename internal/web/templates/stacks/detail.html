@@ -498,14 +498,6 @@
     const actions = document.getElementById(button.dataset.panelActions || '');
     if (actions) actions.hidden = expanded;
   });
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-details-toggle]');
-    if (!button) return;
-    const panel = document.getElementById(button.getAttribute('aria-controls'));
-    const open = button.getAttribute('aria-expanded') !== 'true';
-    button.setAttribute('aria-expanded', String(open));
-    if (panel) panel.hidden = !open;
-  });
   document.addEventListener('click', event => {
     const pressed = selector => event.target.closest(selector);
     if (pressed('.pk-tab')) pkSwitchTab(pressed('.pk-tab'));

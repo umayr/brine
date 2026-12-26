@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}New Stack — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" "New stack" ""))}}
@@ -26,8 +25,9 @@
     data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
 
     <div class="ui-form">
-      <label for="local-stack-name">Stack name</label>
+      {{template "ui/row" (dict "For" "local-stack-name" "Label" "Stack name")}}
       <input id="local-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+      {{template "ui/row-end"}}
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
     </div>
@@ -87,13 +87,15 @@ config {
     data-tell="compose-result" data-tell-lost="Brine could not be reached. Nothing was stored."
     data-tell-failed="The file could not be converted. Nothing was stored.">
     <div class="ui-form">
-      <label for="compose-stack-name">Stack name</label>
+      {{template "ui/row" (dict "For" "compose-stack-name" "Label" "Stack name")}}
       <input id="compose-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
-      <label for="compose-text">Compose file</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "compose-text" "Label" "Compose file")}}
       <textarea id="compose-text" name="compose" class="ui-textarea ui-mono nf-compose-input" rows="12" spellcheck="false" autocomplete="off" autocapitalize="off" required></textarea>
-      <label for="compose-file">Or choose a file</label>
-      <input id="compose-file" type="file" class="ui-input" accept=".yml,.yaml,text/yaml">
-      <p id="compose-file-note" class="ui-form-hint" role="status">Up to 1 MiB. Nothing is stored or deployed until you create the stack.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "compose-file" "Label" "Or choose a file" "Help" "Up to 1 MiB. Nothing is stored or deployed until you create the stack.")}}
+      <input id="compose-file" aria-describedby="compose-file-help" type="file" class="ui-input" accept=".yml,.yaml,text/yaml">
+      {{template "ui/row-end"}}
       <span id="compose-running-label" class="ui-form-label">Is it running now?</span>
       <div class="ui-field" role="radiogroup" aria-labelledby="compose-running-label">
         <label class="ui-label nf-choice"><input type="radio" class="ui-checkbox" name="running" value="no" required><span class="ui-label-text">No, this is a new stack</span><span class="ui-label-hint">Volumes are new and start empty. Data that a Compose or Portainer stack holds is not used.</span></label>
@@ -130,20 +132,23 @@ config {
     data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
 
     <div class="ui-form">
-      <label for="git-stack-name">Stack name</label>
+      {{template "ui/row" (dict "For" "git-stack-name" "Label" "Stack name")}}
       <input id="git-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+      {{template "ui/row-end"}}
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
-      <label for="git-url">Git URL</label>
+      {{template "ui/row" (dict "For" "git-url" "Label" "Git URL")}}
       <input id="git-url" type="text" name="git_url" class="ui-input ui-mono" placeholder="https://github.com/org/infra.git" required>
-      <label for="git-branch">Branch</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-branch" "Label" "Branch")}}
       <input id="git-branch" type="text" name="git_branch" class="ui-input ui-mono" value="main">
-      <label for="git-folder">Folder</label>
-      <input id="git-folder" type="text" name="git_folder" class="ui-input ui-mono" placeholder="stacks/web-app">
-      <p class="ui-form-hint">Optional, for mono-repos.</p>
-      <label for="git-entrypoint">Entrypoint file</label>
-      <input id="git-entrypoint" type="text" name="git_entrypoint" class="ui-input ui-mono" placeholder="compose.pkl">
-      <p class="ui-form-hint">Default: compose.pkl.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-folder" "Label" "Folder" "Help" "Optional, for mono-repos.")}}
+      <input id="git-folder" aria-describedby="git-folder-help" type="text" name="git_folder" class="ui-input ui-mono" placeholder="stacks/web-app">
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-entrypoint" "Label" "Entrypoint file" "Help" "Default: compose.pkl.")}}
+      <input id="git-entrypoint" aria-describedby="git-entrypoint-help" type="text" name="git_entrypoint" class="ui-input ui-mono" placeholder="compose.pkl">
+      {{template "ui/row-end"}}
     </div>
 
     <div class="nf-options">

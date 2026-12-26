@@ -1,12 +1,10 @@
 <div class="home-body" data-home-body{{if .Reading}} data-still-reading{{end}}>
-  <header class="home-top">
-    <details class="ui-headline" id="headline">
-      <summary id="headline-summary" data-tip="Show the count behind this sentence"><h1 class="ui-headline-text">{{.Headline.Text}}</h1>{{icon "chevron-down"}}</summary>
-      <p class="ui-headline-behind">{{.Headline.Behind}}</p>
-    </details>
-    <span class="ui-grow"></span>
+  <header class="ui-head">
+    <h1 class="ui-head-title">{{template "ui/opens" (dict "ID" "headline-behind" "Text" .Headline.Text)}}</h1>
+    <span class="ui-head-spacer"></span>
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </header>
+  <p class="ui-note" id="headline-behind" hidden>{{.Headline.Behind}}</p>
 
   {{if .Alerts}}<div class="ui-alerts" role="list" aria-label="What needs you">
     {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "On" $a.On "Text" $a.Text "Since" $a.Since "At" $a.At "AtLabel" $a.AtLabel "Why" $a.Why "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}

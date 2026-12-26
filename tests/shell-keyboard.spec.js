@@ -238,7 +238,7 @@ for (const theme of ['dark', 'light']) {
     expect(Math.abs((search.y + search.height / 2) - (brand.y + brand.height / 2))).toBeLessThan(brand.height);
     expect(search.x + search.width).toBeLessThanOrEqual(390);
     expect((await header.boundingBox()).height).toBeLessThanOrEqual(50);
-    await expect(page.locator('[data-desk-theme]')).toBeHidden();
+    await expect(page.locator('.ui-shell-more')).toBeHidden();
     const nav = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox();
     expect(Math.round(nav.y + nav.height)).toBe(844);
     // Palette opens from the trigger and fits the viewport.

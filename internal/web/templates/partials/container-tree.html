@@ -1,1 +1,1 @@
-{{if or .Mine .Others}}{{template "ui/container-tree" .}}{{else}}<p class="ctr-empty"><strong>No containers found.</strong><br>The configured engine returned no containers.</p>{{end}}
+{{if or .Mine .Others}}{{template "ui/container-tree" .}}{{else}}{{template "ui/empty" (dict "Icon" "box" "Title" "No containers")}}{{end}}

@@ -124,7 +124,7 @@ function stackPollAllowed() {
     }
     // Nothing was ever shown: the loading row must not stay.
     root.querySelector('.stacks-state .ui-spinner')?.closest('.stacks-state').remove();
-    const headline = root.querySelector('.ui-headline-text');
+    const headline = root.querySelector('.ui-head-title');
     if (headline) headline.textContent = 'Could not refresh. What is shown may be old.';
   }
 

@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{if .ReadOnlyStack}}Files of{{else}}Edit{{end}} {{.Stack.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}

@@ -11,7 +11,7 @@
     background: var(--surface-bg); border-top: var(--border-width) solid var(--line-default);
   }
   .ui-app .ui-bar[hidden] { display: none; }
-  .ui-bar > :not(button, a, span), .ui-bar > .ui-grow, .ui-bar > .ui-actions-gap, .ui-bar > .ui-actions-rule { display: none; }
+  .ui-bar > :not(button, a, span), .ui-bar > .ui-grow { display: none; }
   .ui-bar-nav > a, .ui-bar-nav > button, .ui-app .ui-bar-actions > .ui-button, .ui-bar > .ui-bar-more {
     flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0; min-width: 0; min-height: 2.75rem; padding: 0 var(--space-1);
     border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-default);

@@ -1,11 +1,9 @@
 {{template "layout.html" .}}
 {{define "title"}}Webhooks — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "webhooks" "SSO" .SSO)}}<div class="ui-settings-body">
 <div class="hooks-page">
- <h2 class="ui-section-title">Webhooks</h2>
+ <div class="ui-head"><h1 class="ui-head-title">Webhooks</h1></div>
  <p class="set-lead">Keep your tools in the loop. Let trusted automation request the next step.</p>
  <noscript><p class="ui-note">Webhook management requires JavaScript. No configuration is changed by viewing this page.</p></noscript>
  <div class="hooks-topline"><p>Instance-wide configuration · Signed JSON</p><button class="ui-button ui-button-outline ui-button-sm" id="hooks-refresh" type="button">Refresh</button></div>

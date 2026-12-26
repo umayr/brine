@@ -133,7 +133,7 @@ for (const width of [1440, 390]) {
     await expect(held).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `.shots/versions-restored-${width}.png`, fullPage: true });
-    await held.getByRole('button', { name: 'Plan' }).press('Enter');
+    await held.getByRole('button', { name: 'Plan', exact: true }).press('Enter');
     await expect(page.locator('[data-host-review]')).toBeVisible();
   });
 }

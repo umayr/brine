@@ -50,6 +50,7 @@ test('the settings for all stacks are set by keyboard', async ({ page }, info) =
   });
   await restart.focus();
   await page.keyboard.press('Space');
+  await page.keyboard.press('Tab'); // the help of the next field
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Unhealthy for')).toBeFocused();
   await page.keyboard.press('ControlOrMeta+a');

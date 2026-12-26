@@ -12,7 +12,7 @@ test('Settings navigation exposes only functional browser-local appearance contr
   await expect(page.locator('.ui-shell #theme-select')).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL(url('/settings'));
-  await expect(page.getByRole('heading', { name: 'Appearance', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Appearance', level: 1 })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('group', { name: 'Accent color' }).getByRole('radio')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Security & access', exact: true })).toHaveCount(0);

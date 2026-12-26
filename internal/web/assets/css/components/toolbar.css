@@ -1,8 +1,8 @@
 /* Toolbar, filter input, chips (filter toggles), segmented control, live indicator. */
-.ui-toolbar { --tb-gap: var(--space-2); display: flex; align-items: center; gap: var(--tb-gap); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.ui-toolbar { --tb-gap: var(--space-2); display: flex; align-items: center; gap: var(--tb-gap); flex-wrap: wrap; min-height: var(--first-line); margin-bottom: var(--space-4); }
 .ui-grow { flex: 1; }
 .ui-filter {
-  --flt-h: var(--control-height-sm); --flt-line: var(--line-strong);
+  --flt-h: var(--control-height-sm); --flt-line: var(--line-control);
   display: flex; align-items: center; gap: var(--space-2); height: var(--flt-h); padding: 0 var(--space-2);
   border: var(--border-width) solid var(--flt-line); border-radius: var(--radius-control); min-width: 16.25rem; color: var(--text-dim);
 }

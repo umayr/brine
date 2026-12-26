@@ -2,7 +2,6 @@
 
 {{define "title"}}{{if .Recipe}}Edit {{.Recipe.Name}}{{else}}New building block{{end}} — Brine{{end}}
 
-{{define "header"}}{{end}}
 
 {{define "content"}}
 <script type="module">
@@ -26,12 +25,15 @@ document.addEventListener('DOMContentLoaded', () => {
   data-tell="recipe-result" data-tell-busy="Saving building block…"
   data-tell-lost="Building block save could not be confirmed. Check the list or reopen the saved building block in another tab before retrying.">
   <div class="ui-form">
-    <label for="recipe-name">Name</label>
+    {{template "ui/row" (dict "For" "recipe-name" "Label" "Name")}}
     <input id="recipe-name" type="text" name="name" class="ui-input" value="{{if .Recipe}}{{.Recipe.Name}}{{end}}" placeholder="Simple Web Service" required>
-    <label for="recipe-category">Category</label>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "recipe-category" "Label" "Category")}}
     <input id="recipe-category" type="text" name="category" class="ui-input" value="{{if .Recipe}}{{.Recipe.Category}}{{end}}" placeholder="Web, Database, Patterns...">
-    <label for="recipe-description">Description</label>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "recipe-description" "Label" "Description")}}
     <input id="recipe-description" type="text" name="description" class="ui-input" value="{{if .Recipe}}{{.Recipe.Description}}{{end}}" placeholder="Short description of what this building block does">
+    {{template "ui/row-end"}}
   </div>
 
   <div class="ui-field">

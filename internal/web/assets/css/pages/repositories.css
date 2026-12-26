@@ -8,7 +8,7 @@
 .repo .ui-table tbody tr.ui-row:hover > td { background: none; }
 .repo-pick { display: inline-flex; align-items: center; gap: var(--space-2); }
 .repo-stacks a { margin-inline-end: var(--space-2); }
-.repo-section { max-width: 42.5rem; margin-top: var(--space-4); }
+.repo-section { max-width: var(--width-text); margin-top: var(--space-4); }
 .repo-changes, .repo-check, .repo-place-stack { display: grid; gap: var(--space-2); }
 .repo-place { display: grid; gap: var(--space-4); margin-block: var(--space-4) var(--space-6); overflow-wrap: anywhere; }
 .repo-place > *, .repo-place-stack > * { margin: 0; min-width: 0; }

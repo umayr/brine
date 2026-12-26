@@ -6,7 +6,6 @@
 .dash .ui-empty { margin-bottom: var(--space-8); }
 .attention-sum span + span { margin-left: var(--space-2); }
 
-.home-top { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4); }
 .home-new { flex: none; }
 .home-tools { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-2); }
 .stacks-toolbar { align-items: center; margin-bottom: var(--space-4); }
@@ -16,10 +15,9 @@
 .home-foot a { color: var(--text-dim); }
 .home-foot-new { display: none; }
 [data-region-error]:not(:empty) { margin-bottom: var(--space-4); }
-[data-stale] .ui-headline-text { color: var(--status-unknown); }
+[data-stale] .ui-head-title { color: var(--status-unknown); }
 
 @media (max-width: 680px) {
-  .home-top { margin-bottom: var(--space-4); }
   .home-new { display: none; }
   .home-tools { margin-bottom: var(--space-2); }
   .home-foot { flex-direction: column; gap: var(--space-1); }

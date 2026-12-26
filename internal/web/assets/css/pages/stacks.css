@@ -16,32 +16,25 @@
 .stack-nowrap { white-space: nowrap; }
 .stack-host-detail td { border-top: 0; padding-top: 0; }
 .stack-strong { font-weight: var(--font-weight-semibold); }
-.stack-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .stack-contents { display: contents; }
-.stack-reason { color: var(--status-warn); }
 .stack-empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-dim); }
 
 /* list */
 .stacks-state { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-12) var(--space-4); text-align: center; color: var(--text-muted); }
 .ui-mini-table td { white-space: normal; }
 /* The disclosure chevron of the stack page's container groups. */
-.stacks-chev { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; }
-.stacks-chev:hover { background: var(--surface-raised); color: var(--text-default); }
-.stacks-chev svg { transition: transform var(--motion-fast); }
-.stacks-chev[aria-expanded="true"] svg { transform: rotate(90deg); }
 
 /* detail: the head. The mark, the name, its pips, the target and the address on one line. */
 .stack-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-3); }
 .stack-head > .ui-grow { min-width: 0; }
 .stack-head-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
-.stack-head-name .ui-head-title { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
 /* An alert below already says the problem: the alert and the service's own mark carry the colour. */
 .stack-head-quiet :is(.ui-mark, .ui-pips) { --mark-wrong: var(--text-dim); --mark-unknown: var(--text-dim); --mark-waiting: var(--text-dim); --pip-err: var(--text-dim); }
 .stack-target { display: inline-flex; gap: var(--space-2); color: inherit; }
 .stack-target span { color: var(--text-dim); }
 .stack-target b { font-weight: var(--font-weight-semibold); }
 .stack-address { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
-.stack-news { display: grid; gap: var(--space-1); max-width: 46rem; }
+.stack-news { display: grid; gap: var(--space-1); }
 .stack-news > * { margin: 0; }
 .stack-news:has(*) { margin-bottom: var(--space-3); }
 .stack-actions [aria-disabled="true"] { opacity: 0.45; cursor: default; }
@@ -69,7 +62,7 @@
 /* Refresh sits at the end of the headings' row. */
 #panel-Overview { position: relative; }
 .stack-overview-tools { position: absolute; z-index: 1; inset-block-start: calc(-1 * var(--space-1)); inset-inline-end: max(0px, 100% - 62rem); }
-.stack-services { width: 100%; max-width: 62rem; border-collapse: collapse; }
+.stack-services { width: 100%; border-collapse: collapse; }
 .stack-services th, .stack-services td { padding: var(--space-1) var(--space-3) var(--space-1) 0; text-align: left; vertical-align: middle; }
 .stack-services thead th { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .stack-services tbody tr { height: 2.25rem; }
@@ -122,7 +115,7 @@
 /* details */
 .stack-details { margin-top: var(--space-3); }
 /* A short list, label beside value. */
-.stack-details .ui-details { display: block; max-width: 46rem; padding: var(--space-2) 0 0; background: none; }
+.stack-details .ui-details { display: block; max-width: var(--width-text); padding: var(--space-2) 0 0; background: none; }
 .stack-details .ui-details > div { flex-direction: row; gap: var(--space-4); padding-block: var(--space-1); }
 .stack-details .ui-details dt { flex: 0 0 9rem; font-size: var(--font-size-sm); }
 .stack-details .ui-details dd { min-width: 0; }
@@ -139,7 +132,7 @@
 .stack-update-rule-edit > summary { list-style: none; cursor: pointer; }
 .stack-update-rule-edit > summary::-webkit-details-marker { display: none; }
 .stack-update-rule-edit[open] { flex-basis: 100%; }
-.stack-update-rule-edit form { display: grid; gap: var(--space-3); max-width: 40rem; margin-block: var(--space-2); }
+.stack-update-rule-edit form { display: grid; gap: var(--space-3); max-width: var(--width-text); margin-block: var(--space-2); }
 .stack-update-rule-edit fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .stack-update-rule-edit legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-update-rule-hours { display: flex; flex-wrap: wrap; gap: var(--space-3); }
@@ -159,8 +152,6 @@
 
 /* sections */
 .stack-section { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
-.stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.stack-section-head .ui-section-title { margin: 0; }
 
 /* panels (git source, project transfer, variables, history) */
 .stack-panel { padding: 0; overflow: hidden; }
@@ -197,7 +188,6 @@
 /* a host's notice reads top to bottom beside its symbol: title, text, then what to do */
 .stack-files { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .stack-files > li { border-top: var(--border-width) solid var(--line-default); padding: var(--space-2) 0; }
-.stack-evidence { margin: var(--space-2) 0 0; background: none; padding: var(--space-2) 0; }
 details.stack-help > summary { cursor: pointer; }
 details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (max-width: 680px) {
@@ -232,12 +222,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 .stack-plan-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-plan-head .ui-section-title { margin: 0; }
 .stack-plan-head .ui-alert-done { margin: 0; min-height: 0; }
-.stack-plan-summary { display: inline-flex; gap: var(--space-2); flex-wrap: wrap; font-family: var(--font-family-code); }
-.stack-plan-note { margin: 0; }
-.stack-plan-clear { display: flex; align-items: center; gap: var(--space-2); }
-.stack-plan-clear svg { color: var(--status-ok); }
 
-.stack-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* loading row and inline errors */
 .stack-loading { display: grid; grid-template-columns: 1rem minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); margin: 0; font-size: var(--font-size-sm); }

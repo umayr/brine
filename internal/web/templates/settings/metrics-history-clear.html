@@ -1,16 +1,14 @@
 {{template "layout.html" .}}
 {{define "title"}}Clear Metrics History — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Clear Metrics History</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Clear Metrics History</h1></div>
   <section class="set-section" aria-labelledby="metrics-history-clear-result" id="metrics-history-clear">
     {{with .Outcome}}
       {{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Role" "status" "Attr" (attr "id" "metrics-history-clear-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}
       <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
     {{else}}
-      <h3 id="metrics-history-clear-result" class="set-subhead">Review</h3>
+      <h2 id="metrics-history-clear-result" class="ui-section-title">Review</h2>
       <dl class="ui-rows">
         <div><dt>Host</dt><dd>{{.Review.Scope}}</dd></div>
         <div><dt>Older than</dt><dd>{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div>

@@ -46,13 +46,13 @@ func TestShellNavigation(t *testing.T) {
 			t.Errorf("old More menu remains: %q", gone)
 		}
 	}
-	if got := strings.Join(links(body, "Other pages"), "|"); got != "Recipes /recipes|Networks &amp; volumes /resources|Runs /runs" {
+	if got := strings.Join(links(body, "More pages"), "|"); got != "Recipes /recipes|Repositories /repositories|Networks and volumes /resources|Runs /runs" {
 		t.Errorf("overflow links %q", got)
 	}
 	for _, want := range []string{
 		`id="attention-pill"`, `data-palette-open`, `Search or run…`, `id="palette"`, `id="keys-dialog"`,
 		`<script src="/static/vendor/app.js?v=shell-3" type="module" defer>`,
-		`href="#main-content"`, `id="main-content"`, `id="toasts"`, `id="confirm-modal"`, `data-desk-theme`,
+		`href="#main-content"`, `id="main-content"`, `id="toasts"`, `id="confirm-modal"`, `data-theme-toggle`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("layout missing %q", want)
@@ -84,7 +84,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	if got := current("recipes"); got != "Recipes,Appearance" {
 		t.Errorf("recipes page current: %q", got)
 	}
-	if got := current("resources"); got != "Networks &amp; volumes,Appearance" {
+	if got := current("resources"); got != "Networks and volumes,Appearance" {
 		t.Errorf("resources page current: %q", got)
 	}
 	if got := current("runs"); got != "Runs,Appearance" {

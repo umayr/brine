@@ -35,6 +35,8 @@ Edit only `static/theme.css`:
 
 The parts for it. The comment at the top of each template says the rest.
 
+**The first line**: `<div class="ui-head">` with the `<h1 class="ui-head-title">`, a `ui-head-spacer` and the page's buttons. A list the navigation names has a hidden h1 and begins with its `ui-toolbar`. The frame gives both their place and their width; a page sets neither.
+
 **Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`.
 
 ```html
