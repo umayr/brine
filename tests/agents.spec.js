@@ -100,9 +100,9 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
   await page.keyboard.press('Tab');
   await expect(all).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(stacks).toBeHidden();
+  await expect(stacks.getByLabel('homepage')).toBeHidden();
   await page.keyboard.press('Space');
-  await expect(stacks).toBeVisible();
+  await expect(stacks.getByLabel('homepage')).toBeVisible();
   await stacks.getByLabel('homepage').focus();
   await page.keyboard.press('Space');
   await fitsEverywhere(page, 'limited');

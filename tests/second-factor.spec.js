@@ -95,7 +95,7 @@ test('one-time codes are added by keyboard, and give recovery codes', async ({},
   await looks(page, info, 'recovery');
   await page.getByRole('link', { name: 'I have saved them' }).click();
   await expect(section.getByRole('row', { name: /Phone/ })).toContainText('One-time codes');
-  await expect(section).toContainText('10 of 10 recovery codes left.');
+  await expect(section).toContainText('10 of 10 left');
   expect(await page.content()).not.toContain(secret);
 });
 

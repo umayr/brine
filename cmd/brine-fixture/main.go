@@ -230,7 +230,7 @@ func main() {
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
 				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || strings.HasPrefix(r.URL.Path, "/settings/updates/") || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
 			// The files and their versions are the fixture's own.
 			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/" + versionsStack, "POST /web/stacks/" + versionsStack + "/host/apply", "POST /stacks/" + versionsStack + "/restore", "POST /web/stacks/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
 			// Drafts and tokens are the fixture's own.

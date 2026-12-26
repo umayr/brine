@@ -109,10 +109,10 @@ test('an owner sets when a stack updates by itself, by keyboard', async ({ page 
 
 test('a rule that waits lists what waits, with Update now', async ({ page }, info) => {
   await open(page, '/settings/updates');
-  const days = page.getByLabel('Days a new version waits');
+  const days = page.getByLabel('A new version waits');
   await days.fill('3');
   await days.press('Enter');
-  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
   await page.locator('#stack-details > summary').click();
   await page.getByRole('button', { name: 'Check now' }).click();
@@ -149,7 +149,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await page.goto(`${base}/settings/updates`);
   await days.fill('0');
   await days.press('Enter');
-  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
   await page.locator('#stack-details > summary').click();
   await line.locator('summary').click();
