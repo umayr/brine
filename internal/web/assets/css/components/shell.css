@@ -1,7 +1,7 @@
 /* App shell header: brand, primary navigation, search trigger and the right-hand cluster.
    On a phone it is one line, and the navigation is the bar at the bottom. */
 .ui-shell {
-  --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-4);
+  --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-6);
   --shell-pad-x: clamp(13px, 3vw, 46px); --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
   position: sticky; top: 0; z-index: var(--z-header);
   display: flex; align-items: center; gap: var(--shell-gap); min-height: var(--shell-h); padding: 0 var(--shell-pad-x);
@@ -21,8 +21,6 @@
 .ui-shell-nav a[aria-current="page"] { color: var(--shell-link-on); border-bottom-color: var(--accent); }
 .ui-shell-more { align-self: center; }
 .ui-shell-more .ui-menu-pop { left: 0; right: auto; }
-.ui-shell-more a[aria-current="page"] { color: var(--accent); }
-.ui-shell-more .ui-menu-item:hover { text-decoration: none; }
 
 .ui-shell-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ui-shell-search {
@@ -31,12 +29,9 @@
 }
 .ui-shell-search:hover { color: var(--text-muted); border-color: var(--text-dim); }
 .ui-shell-search-label { flex: 1; text-align: left; }
-.ui-shell-signout { display: flex; margin: 0; }
-.ui-shell-signout-btn { gap: var(--space-2); }
-.ui-shell-signout-user { color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); }
-.ui-shell-theme .ui-icon-moon { display: none; }
-:root[data-theme="light"] .ui-shell-theme .ui-icon-sun { display: none; }
-:root[data-theme="light"] .ui-shell-theme .ui-icon-moon { display: inline-block; }
+.ui-shell-account { color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-shell-engine { font-size: var(--font-size-sm); }
+.ui-shell-engine .ui-menu-pop { min-width: min(20rem, calc(100vw - var(--space-8))); }
 
 /* Chord hint ("g then ..."). */
 .ui-chord {
@@ -55,7 +50,7 @@
    on the bar (ui/bar). */
 @media (max-width: 680px) {
   .ui-shell { --shell-h: 3rem; --shell-pad-x: var(--space-4); gap: var(--space-2); }
-  .ui-shell-navrow, .ui-shell-theme, .ui-shell-signout, .ui-shell-search kbd, .ui-shell-brand > span:not(.ui-shell-mark) { display: none; }
+  .ui-shell-navrow, .ui-shell-account, .ui-shell-search kbd, .ui-shell-brand > span:not(.ui-shell-mark) { display: none; }
   .ui-shell:has(.ui-shell-back) .ui-shell-brand { display: none; }
   .ui-shell-back { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: 2.75rem; margin-left: calc(-1 * var(--space-1)); padding-right: var(--space-2); color: var(--text-default); font-weight: var(--font-weight-medium); }
   .ui-shell-back:hover { text-decoration: none; }

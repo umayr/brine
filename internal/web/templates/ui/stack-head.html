@@ -41,7 +41,7 @@
     <form hx-post="/web/stacks/{{$name}}/host" hx-target="#host-target-result" hx-swap="innerHTML">
       {{template "ui/row" (dict "For" "host-target" "Label" "Deploys to")}}<select id="host-target" name="host" class="ui-select"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{template "ui/row-end"}}
       <div id="host-target-result" role="status"></div>
-      <div class="ui-dialog-actions">{{if .Movable}}<a class="ui-button ui-button-ghost ui-dialog-hint" id="stack-move-link" href="/stacks/{{$name}}/move">Move with its data</a>{{end}}<button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">Set target</button></div>
+      <div class="ui-dialog-actions">{{if .Movable}}<a class="ui-button ui-button-ghost" id="stack-move-link" href="/stacks/{{$name}}/move">Move with its data</a><span class="ui-grow"></span>{{end}}<button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">Set target</button></div>
     </form>
   </div>
 </dialog>{{end}}

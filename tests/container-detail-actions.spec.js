@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
+const confirmStop = page => page.getByRole('dialog', { name: 'Emergency stop' }).getByRole('button', { name: 'Emergency stop' }).press('Enter');
 
 test('container detail updates state and status from one action response', async ({ page }) => {
   let release, started, requests = 0;
@@ -41,6 +42,7 @@ test('container detail keeps Start off while the container runs, and on once it 
   await page.waitForTimeout(300);
   expect(starts).toBe(0);
   await actions.getByRole('button', { name: 'Stop' }).click();
+  await confirmStop(page);
   await expect(page.locator('#container-status')).toHaveText('Exited just now');
   await expect(start).not.toHaveAttribute('aria-disabled', 'true');
 });
@@ -60,6 +62,7 @@ for (const failure of ['network', 'http']) {
     await page.goto(new URL('/containers/grafana', base).href);
     const stop = page.locator('#container-detail-actions').getByRole('button', { name: 'Stop' });
     await stop.focus(); await page.keyboard.press('Enter');
+    await confirmStop(page);
     const warning = page.locator('#container-detail-uncertain');
     await expect(warning).toBeVisible();
     await expect(warning).toContainText('could not be confirmed');
@@ -69,6 +72,7 @@ for (const failure of ['network', 'http']) {
     await page.screenshot({ path: testInfo.outputPath('container-detail-uncertain.png') });
 
     await stop.click();
+    await confirmStop(page);
     await expect(stop).toBeDisabled();
     await expect(warning).toBeVisible();
     release();

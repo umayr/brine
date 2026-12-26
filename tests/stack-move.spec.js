@@ -110,7 +110,7 @@ test('a copy that differs waits for a person, who cancels', async ({ page }, inf
   await press(page.locator('#move-cancel'));
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('stays on cabin');
-  await press(dialog.getByRole('button', { name: 'Confirm', exact: true }));
+  await press(dialog.getByRole('button', { name: 'Cancel the move' }));
   await expect(page.locator('.move-status')).toContainText('Cancelled', { timeout: 30000 });
   await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on cabin');
 });

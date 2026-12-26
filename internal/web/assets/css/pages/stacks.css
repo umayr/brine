@@ -18,7 +18,6 @@
 .stack-nowrap { white-space: nowrap; }
 .stack-host-detail td { border-top: 0; padding-top: 0; }
 .stack-strong { font-weight: var(--font-weight-semibold); }
-.stack-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .stack-contents { display: contents; }
 .stack-empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-dim); }
 
@@ -27,7 +26,6 @@
 .ui-mini-table td { white-space: normal; }
 
 /* detail: the head. The mark, the name, which opens to the facts, and the address. */
-.stack-page { max-width: var(--width-page); }
 .stack-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); }
 .stack-head-name { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .stack-head-name .ui-head-title { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
@@ -39,6 +37,7 @@
 .stack-fact-grid dt, .stack-row-facts dt { color: var(--text-dim); font-size: var(--font-size-sm); }
 .stack-fact-grid .ui-opens { min-height: 0; }
 .stack-fact-grid .ui-button-link { --btn-fg: var(--text-muted); --btn-pad-x: 0; margin-left: var(--space-1); border: 0; font: inherit; vertical-align: baseline; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.stack-page .stack-fact-grid .ui-button-link { min-block-size: 0; }
 .stack-fact-grid .ui-button-link:hover { --btn-fg: var(--text-default); }
 .stack-fact-more { display: grid; gap: var(--space-1); padding-top: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-fact-more p { margin: 0; }
@@ -55,7 +54,7 @@
 @media (max-width: 680px) {
   .stack-address { min-height: 2.75rem; padding-left: var(--space-6); }
   .stack-fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
-  .stack-fact-grid :is(.ui-opens, .ui-button-link) { min-height: 2.75rem; }
+  .stack-fact-grid .ui-opens { min-height: 2.75rem; }
 }
 
 /* tabs: on a phone the last three are behind More */

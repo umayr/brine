@@ -1,13 +1,11 @@
 {{template "layout.html" .}}
 {{define "title"}}Catalogs — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "catalogs" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Catalogs</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Catalogs</h1></div>
   <p class="set-lead">Git repositories of apps, one folder each, beside the ones built into Brine. Add only those you trust.</p>
   <section class="set-section" aria-labelledby="catalogs-added">
-    <h3 id="catalogs-added" class="set-subhead">Added</h3>
+    <h2 id="catalogs-added" class="ui-section-title">Added</h2>
     {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range .Catalogs}}<article class="set-provider">
@@ -25,13 +23,14 @@
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change catalogs.</p>
   {{else}}
   <section class="set-section" aria-labelledby="catalogs-add">
-    <h3 id="catalogs-add" class="set-subhead">Add a catalog</h3>
+    <h2 id="catalogs-add" class="ui-section-title">Add a catalog</h2>
     <form class="ui-form" hx-post="/settings/catalogs" hx-target="#catalog-add-result" hx-disabled-elt="find [type=submit]">
-      <label for="catalog-url">Git URL</label>
+      {{template "ui/row" (dict "For" "catalog-url" "Label" "Git URL")}}
       <input class="ui-input ui-mono" id="catalog-url" name="url" required maxlength="2048" placeholder="https://github.com/org/apps.git" autocapitalize="off" spellcheck="false">
-      <label for="catalog-branch">Branch</label>
-      <input class="ui-input ui-mono" id="catalog-branch" name="branch" value="main" maxlength="255" autocapitalize="off" spellcheck="false">
-      <p class="ui-form-hint">A private repository uses the credential saved for its host under <a href="/settings/git">Git</a>.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "catalog-branch" "Label" "Branch" "Help" "A private repository uses the credential saved for its host under Git.")}}
+      <input class="ui-input ui-mono" id="catalog-branch" aria-describedby="catalog-branch-help" name="branch" value="main" maxlength="255" autocapitalize="off" spellcheck="false">
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Add catalog</button></div>
       <div id="catalog-add-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>

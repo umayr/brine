@@ -76,7 +76,7 @@ for (const theme of ['dark', 'light']) {
         await expect(page.locator('#plan-result')).toContainText('Rollback cannot be used with a lifecycle job');
         await expect(page.locator('[data-host-apply-button]')).toHaveCount(0);
         // The notice reads as one column: its title is not squeezed beside the text.
-        const title = await page.locator('[data-host-notice] .ui-alert-text > b').boundingBox();
+        const title = await page.locator('[data-host-notice] .ui-alert-text b').boundingBox();
         expect((await offer.boundingBox()).y).toBeGreaterThan(title.y + title.height - 1);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         // What a host says at length wraps inside the notice.

@@ -1,11 +1,9 @@
 {{template "layout.html" .}}
 
 {{define "title"}}People — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">People</h2>
+  <div class="ui-head"><h1 class="ui-head-title">People</h1></div>
   <p class="set-lead">{{if .Groups}}Roles come from your provider’s groups.{{else}}A new person has no access until you give a role.{{end}} Disable stops a person at once.</p>
   {{if not .BrowserSession}}
   <p class="ui-note">Sign in with a browser session to manage people.</p>
@@ -16,7 +14,7 @@
   {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   {{if .Confirm}}
   <section class="set-section" aria-labelledby="confirm-owner">
-    <h3 id="confirm-owner" class="set-subhead">Make {{.Confirm}} an owner</h3>
+    <h2 id="confirm-owner" class="ui-section-title">Make {{.Confirm}} an owner</h2>
     {{template "person-who" .ConfirmWho}}
     <form class="ui-form" method="post" action="/settings/people/role">
       <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Confirm}}"><input type="hidden" name="subject" value="{{.ConfirmWho.Subject}}"><input type="hidden" name="role" value="owner">

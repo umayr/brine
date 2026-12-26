@@ -1,5 +1,5 @@
 /* Settings → Agents, the agent's part of the token form, and a draft's review. */
-.agent-form { max-width: 42.5rem; margin-bottom: var(--space-8); }
+.agent-form { max-width: var(--width-text); margin-bottom: var(--space-8); }
 .agent-tools { margin: 0; padding: 0; border: 0; min-width: 0; }
 .agent-tools legend { padding: 0; margin: var(--space-4) 0 var(--space-1); font-weight: var(--font-weight-semibold); }
 .agent-tool { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) 0; cursor: pointer; }

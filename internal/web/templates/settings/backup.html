@@ -1,11 +1,9 @@
 {{template "layout.html" .}}
 {{define "title"}}Backup — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "backup" "SSO" .SSO)}}<div class="ui-settings-body">
 <div class="bak">
-  <h2 class="ui-section-title">Backup</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Backup</h1></div>
   <p class="set-lead">Snapshots of Brine's own state: stacks, history, targets and keys. Workloads, volumes and databases of your stacks are not included.</p>
   {{if not .Configured}}
   {{template "ui/empty" (dict "Title" "Backups are off" "Icon" "archive" "Text" "Start Brine with --backup-dir (an absolute private directory) and --backup-keep to enable snapshots. Add --backup-interval for a schedule; without it backups run only when started here or through the API.")}}
@@ -27,7 +25,7 @@
   </form>
   <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}{{if eq .Tone "ok"}}<div id="backup-outcome">{{template "ui/okline" (printf "%s. %s" .Title .Text)}}</div>{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Attr" (attr "id" "backup-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}{{end}}</div>
 
-  <h3 class="set-subhead">History</h3>
+  <h2 class="ui-section-title">History</h2>
   {{if .Unavailable}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>History unavailable</b>{{template "ui/alert-more"}}<span>The recorded outcomes could not be read. Snapshots may exist at the destination; none is reported here.</span><a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a>{{template "ui/alert-end"}}
   {{else if not .Rows}}
@@ -69,7 +67,7 @@
       </form>
       <div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
     </article>{{else}}<p class="set-empty">No destinations saved.</p>{{end}}
-    {{if .BrowserSession}}<h3 class="set-subhead">Add a destination</h3>{{template "destination-form" .Add}}
+    {{if .BrowserSession}}<h2 class="ui-section-title">Add a destination</h2>{{template "destination-form" .Add}}
     {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}
   {{end}}
 </section>

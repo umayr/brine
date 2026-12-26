@@ -1,6 +1,6 @@
 /* Activity list and detail. Reuses the inventory list layout (.inv). */
 .activity { min-width: 0; }
-p.activity-lede { margin: 0 0 var(--space-4); max-width: 60rem; }
+p.activity-lede { margin: 0 0 var(--space-4); max-width: var(--width-text); }
 .activity-toolbar .ui-filter { min-width: 18rem; }
 .activity-select select { height: var(--control-height-sm); max-width: 14rem; padding: 0 var(--space-2); background: var(--surface-panel); color: var(--text-default); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); }
 .activity-chips { flex-wrap: wrap; margin-bottom: var(--space-3); }

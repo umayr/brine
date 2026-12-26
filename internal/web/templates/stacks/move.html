@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Move {{.Panel.Stack}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (print "/stacks/" .Panel.Stack) "Label" .Panel.Stack)}}{{end}}
 
 {{define "content"}}
