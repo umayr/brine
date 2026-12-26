@@ -78,23 +78,28 @@ func TestBuiltinApps(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%v\n%s", err, err.(*exec.ExitError).Stderr)
 				}
-				var c struct {
-					Name     string
-					Secrets  []string
-					Services map[string]struct {
-						Image       string
-						Privileged  bool
-						Healthcheck map[string]any
+				var got struct {
+					Config struct {
+						Name     string
+						Secrets  []struct{ Name string }
+						Services map[string]struct {
+							Image       string
+							Privileged  bool
+							Healthcheck map[string]any
+						}
 					}
 				}
-				if err := json.Unmarshal(out, &c); err != nil {
+				if err := json.Unmarshal(out, &got); err != nil {
 					t.Fatal(err)
 				}
+				c := got.Config
 				if c.Name != "my-stack" {
 					t.Errorf("name %q", c.Name)
 				}
 				var secrets []string
-				secrets = append(secrets, c.Secrets...)
+				for _, s := range c.Secrets {
+					secrets = append(secrets, s.Name)
+				}
 				want := app.SecretNames()
 				slices.Sort(secrets)
 				slices.Sort(want)

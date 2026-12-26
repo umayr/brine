@@ -42,7 +42,10 @@ class Service { image: String }
 name: String = "app"
 engine: String = "docker"
 services: Mapping<String, Service> = new {}
-output { renderer = new JsonRenderer {} }
+output {
+  value = new Dynamic { config = new Dynamic { name = module.name; engine = module.engine; services = module.services } }
+  renderer = new JsonRenderer {}
+}
 `
 	givenValue = "value-given-to-app"
 	otherValue = "value-of-another-stack"
