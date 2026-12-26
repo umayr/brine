@@ -275,4 +275,5 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
   .stack-record-row { min-height: 3.5rem; }
   .stack-record-says small { flex-basis: 100%; }
   .stack-record-to { display: none; }
+  .stack-record .ui-alert-text > small { padding-bottom: var(--space-2); }
 }

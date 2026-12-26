@@ -306,7 +306,7 @@ func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow 
 		out.Health = *c.HealthStatus
 	}
 	if cv.Restarts != "0" {
-		out.Restarts = cv.Restarts
+		out.Restarts = cmp.Or(cv.Restarts, "Not reported")
 	}
 	if up, ok := strings.CutPrefix(c.Status, "Up "); ok && c.State == "running" {
 		out.Up, _, _ = strings.Cut(up, " (")

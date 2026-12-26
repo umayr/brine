@@ -56,7 +56,8 @@ test('Cancel before pulling pulls nothing', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   await page.locator('[data-host-update]').getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#plan-result')).toContainText('Nothing was pulled or recreated.');
+  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#plan-result')).toBeEmpty();
   expect(pulls).toBe(0);
 });
 

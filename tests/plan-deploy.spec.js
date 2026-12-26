@@ -187,7 +187,7 @@ test('after an apply the stack header is read again', async ({ page }) => {
   await page.goto(url);
   await page.route(url, async route => {
     const response = await route.fetch();
-    return route.fulfill({ response, body: (await response.text()).replace('<dt>Last deploy</dt>', '<dt>Last deploy, read again</dt>') });
+    return route.fulfill({ response, body: (await response.text()).replace('<dt>Deployed</dt>', '<dt>Deployed, read again</dt>') });
   });
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
