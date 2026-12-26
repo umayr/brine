@@ -191,8 +191,8 @@ func say(result importer.Result, stderr io.Writer) {
 	if len(names) > 0 {
 		fmt.Fprintf(stderr, "dill-import: the recipe reads these variables; give them with dill --env-file: %s\n", strings.Join(names, ", "))
 	}
-	if result.Quadlet.Unfinished {
-		fmt.Fprintln(stderr, "dill-import: the recipe is not complete: read the comments about secrets")
+	if len(result.Quadlet.Lacks) > 0 {
+		fmt.Fprintln(stderr, "dill-import: the recipe needs more than it makes: read its comments")
 	}
 	if len(result.Quadlet.Units) > 0 {
 		if command, ok := importer.QuadletStop(result.Quadlet.Units, result.Quadlet.Files); ok {

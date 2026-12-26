@@ -37,9 +37,10 @@ stack and those values as its variables, or nothing
 and the containers' environment shows them. Where the app can read a password
 from a file, use [secrets](secrets.md).
 
-**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
-secrets written in plain text, the variables to set on the Variables tab, what
-it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, and
+above it only what you have to act on, such as a secret in plain text or a
+variable to set. What it [left out](../dill/docs/move-from-compose.md#left-out)
+and the other notes open behind one line. If it
 cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
 **Create and plan** saves the recipe, opens the stack's page and plans it, as every
 other way to make a stack does. Where something is left to do first, such as

@@ -44,6 +44,10 @@ type composeResult struct {
 	// Fill are the variables left to set; Filled those the env files give.
 	Fill   []host.ComposeVariable
 	Filled []string
+	// Warnings are shown at once and Groups behind NotesTitle.
+	Warnings   []composeWarning
+	Groups     []composeNotes
+	NotesTitle string
 }
 
 // composeRequest reads the form the New stack page converts and creates from.
@@ -124,6 +128,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 		if h.LocalData != "" {
 			shown.LocalFolder = filepath.Join(h.LocalData, name)
 		}
+		shown.review()
 	}
 	show(shown)
 }

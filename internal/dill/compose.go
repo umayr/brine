@@ -17,6 +17,10 @@ import (
 // MaxComposeBytes is the largest Compose file Brine converts.
 const MaxComposeBytes = host.MaxComposeBytes
 
+// PodmanOnDocker is the comment of a recipe for a running Quadlet app whose
+// stack is for Docker.
+const PodmanOnDocker = "These files run under Podman, and this stack is for Docker, which does not have their volumes."
+
 // ComposeRequest is a Compose file, or Quadlet files, to make a stack's recipe
 // from.
 type ComposeRequest struct {
@@ -66,7 +70,7 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		}
 	}
 	if quadlet && r.Running && options.Engine == "docker" {
-		options.Comments = []string{"These files run under Podman, and this stack is for Docker, which does not have their volumes."}
+		options.Comments = []string{PodmanOnDocker}
 	}
 	var result host.ComposeResult
 	var err error

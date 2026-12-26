@@ -365,7 +365,7 @@ func (q *quadlet) convert(schema string) (Result, error) {
 	}
 	out.Secrets = append(out.Secrets, q.secrets...)
 	out.EnvFiles = q.envFiles
-	out.Quadlet = &Quadlet{Unfinished: q.unfinished}
+	out.Quadlet = &Quadlet{Lacks: q.lacks}
 	if q.opts.PinVolumes {
 		slices.Sort(q.pinned)
 		out.Volumes = slices.Compact(q.pinned)

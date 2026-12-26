@@ -49,11 +49,11 @@ type quadlet struct {
 	volumeKeys        map[string]string // of a .volume file or a volume's name
 	pinned            []string
 
-	envValues  map[string]map[string]string
-	envFiles   []EnvFile
-	secrets    []Secret
-	variables  map[string]string // of secrets given as environment, to the secret
-	unfinished bool
+	envValues map[string]map[string]string
+	envFiles  []EnvFile
+	secrets   []Secret
+	variables map[string]string // of secrets given as environment, to the secret
+	lacks     []string
 }
 
 // ConvertQuadlet converts a set of Quadlet files into a recipe. It reads only
@@ -980,6 +980,7 @@ func (q *quadlet) named(u *unitFile, name string, at int) string {
 	if q.opts.PinVolumes {
 		q.pinned = append(q.pinned, name)
 	} else {
+		q.lacks = append(q.lacks, "the volume "+name)
 		q.once("volume "+name, fmt.Sprintf("The volume %s is made by none of these files, so it must exist on the target: podman volume create %s.", name, name))
 	}
 	return key
@@ -1262,7 +1263,7 @@ func (q *quadlet) secretsOf(u *unitFile, s *yaml.Node) {
 					grant += "; " + id[0] + " = " + id[1]
 				}
 			}
-			q.unfinished = true
+			q.lacks = append(q.lacks, "the secret "+name+" of "+u.base)
 			if !strings.HasPrefix(target, "/run/secrets/") || path.Clean(target) != target {
 				q.once(u.name+" secret "+name, fmt.Sprintf("%s: Secret %s on line %d is left out: Dill mounts secret files only under /run/secrets/. Add it to the recipe and change where the app reads it.", u.name, name, e.line))
 				continue

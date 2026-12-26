@@ -18,32 +18,17 @@
     </ul>{{template "ui/alert-end"}}
 {{else if .Recipe}}
 {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Check before you create</b>{{template "ui/alert-more"}}
-    <ul class="nf-compose-list">
-      {{if and .Quadlet .Running}}
-        {{if .Result.Volumes}}<li>Uses the existing {{if eq (len .Result.Volumes) 1}}volume{{else}}volumes{{end}}, with the data as it is: {{range $i, $v := .Result.Volumes}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}. Check these names against the volumes on the target.</li>
-        {{else}}<li>No volume of its own to take over. Mounted folders are used where they are.</li>{{end}}
-        <li>Containers keep the names Podman gave them. The stack's own network is named <span class="ui-mono">{{.Stack}}</span>.</li>
-        <li>systemd still runs these containers. After you create the stack, its page gives the command that stops them. Run it before you plan.</li>
-      {{else if .Quadlet}}
-        <li>Volumes are new and empty, except those that none of the files makes: they must exist.</li>
-      {{else if .Running}}
-        {{if .Result.Volumes}}<li>Uses the existing {{if eq (len .Result.Volumes) 1}}volume{{else}}volumes{{end}} of project <span class="ui-mono">{{.Result.Project}}</span>, with the data as it is: {{range $i, $v := .Result.Volumes}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}. Check these names against the volumes on the target.</li>
-        {{else}}<li>The file has no named volumes of its own, so there is none to take over. Mounted folders are used where they are.</li>{{end}}
-        <li>A container without <span class="ui-mono">container_name</span> is named <span class="ui-mono">{{.Stack}}_service</span>, and the stack's own network <span class="ui-mono">{{.Stack}}</span>, not as Compose named them. Change anything that refers to the old names.</li>
-      {{else}}
-        <li>Volumes are new and empty, except those the file marks external.</li>
-      {{end}}
-      {{range .Result.Secrets}}<li>Looks like a secret, and is written in the stack file in plain text: <span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span>{{if .Line}} (line {{.Line}} of {{if $.Quadlet}}its file{{else}}the Compose file{{end}}){{end}}. To keep it out of the stack file, write <span class="ui-mono">read("env:BRINE_VAR_NAME")</span> in its place and set NAME on the Variables tab, which is not for passwords: see <span class="ui-mono">secrets</span> in the stack file reference.</li>{{end}}
-      {{if .Filled}}<li>Create also saves these variables of the stack, with the values from the env files: {{range $i, $v := .Filled}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</li>{{end}}
-      {{if .Fill}}<li>Reads these variables. After you create the stack, fill them in on the Variables tab: {{range $i, $v := .Fill}}{{if $i}}, {{end}}<span class="ui-mono">{{$v.Name}}</span>{{if not $v.Required}} (has a default){{end}}{{end}}.</li>{{end}}
-      {{if .Result.Folders}}<li>Keeps {{range $i, $f := .Result.Folders}}{{if $i}}, {{end}}<span class="ui-mono">{{$f}}</span>{{end}} in the stack's own folder on the target: {{if .LocalFolder}}<span class="ui-mono">{{.LocalFolder}}</span> on Brine's own host, {{end}}<span class="ui-mono">&lt;deploy-dir&gt;/stacks/{{.Stack}}</span> on a paired host. A missing folder is made empty. Add each file the app reads, such as a config file, to the stack's files before you deploy, or an empty folder takes its place.</li>{{end}}
-      {{range .Result.Notes}}<li>{{.}}</li>{{end}}
-      <li>Plan shows what will change. A converted stack file can behave differently from {{if .Quadlet}}Quadlet{{else}}Compose{{end}}.</li>
-    </ul>{{template "ui/alert-end"}}
+    {{with .Warnings}}<ul class="nf-compose-list" data-compose-act>
+      {{range .}}<li>{{.Text}}{{with .Names}} <span class="ui-mono">{{.}}</span>.{{end}}{{if .Secrets}} <a href="https://github.com/umayr/brine/blob/main/docs/secrets.md" rel="noreferrer noopener" target="_blank">Move {{if eq .Secrets 1}}it to a secret{{else}}them to secrets{{end}}</a>.{{end}}</li>{{end}}
+    </ul>{{end}}
+    <p class="nf-compose-more">{{template "ui/opens" (dict "ID" "compose-notes" "Text" .NotesTitle)}}</p>
+    <div id="compose-notes" hidden>
+      {{range .Groups}}{{if .Notes}}{{with .File}}<p class="nf-compose-file ui-mono">{{.}}</p>{{end}}<ul class="nf-compose-list">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
+    </div>{{template "ui/alert-end"}}
 <form class="nf-editor" {{if .Filled}}hx-post="/web/compose/stacks" hx-include="#compose-source"{{else}}hx-post="/web/stacks"{{end}} hx-target="#compose-create-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit]"
   data-tell="compose-create-result" data-tell-busy="Creating stack…"
   data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
-  {{$left := or .Running .Fill (and .Quadlet .Result.Quadlet.Unfinished)}}{{if not $left}}<input type="hidden" name="plan" value="yes">{{end}}
+  {{$left := or .Running .Fill (and .Quadlet .Result.Quadlet.Lacks)}}{{if not $left}}<input type="hidden" name="plan" value="yes">{{end}}
   <input type="hidden" name="name" value="{{.Stack}}">
   <input type="hidden" name="filename" value="compose.pkl">
   {{if .Quadlet}}{{range .Result.Quadlet.Units}}<input type="hidden" name="quadlet_unit" value="{{.}}">{{end}}{{range .Result.Quadlet.Files}}<input type="hidden" name="quadlet_file" value="{{.}}">{{end}}

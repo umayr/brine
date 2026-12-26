@@ -13,8 +13,9 @@ type Quadlet struct {
 	// they are made from, as full paths on the host. Both are set only for a
 	// stack that already runs, and are what [QuadletStop] takes.
 	Units, Files []string
-	// Unfinished says the report names something the recipe needs and lacks.
-	Unfinished bool
+	// Lacks are what the recipe needs and does not have, such as a mounted
+	// secret; a note says how to add each.
+	Lacks []string
 }
 
 // Only what needs no quoting goes into the command.

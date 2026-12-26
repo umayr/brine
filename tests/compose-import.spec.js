@@ -77,17 +77,35 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 15 of the Compose file)');
-    await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
+    // Shown at once: only what has to be acted on.
+    const act = notes.locator('[data-compose-act]');
+    await expect(act).toContainText('db · POSTGRES_PASSWORD (line 15)');
+    await expect(act).toContainText('API_TOKEN');
+    await expect(act).not.toContainText('SHOP_VERSION');
+    await expect(act.locator('li')).toHaveCount(3);
+    await expect(act.getByRole('link', { name: 'Move it to a secret' })).toHaveAttribute('href', /docs\/secrets\.md$/);
     await expect(notes).not.toContainText('synthetic-password');
-    await expect(notes).toContainText('db: profiles on line 20 is left out');
+    // The rest opens behind one line, by keyboard or click.
+    const more = notes.locator('[aria-controls="compose-notes"]');
+    const rest = notes.locator('#compose-notes');
+    await expect(more).toHaveText(/^\d+ notes on the conversion$/);
+    await expect(rest).toBeHidden();
+    if (running) await more.click();
+    else await more.press('Enter');
+    await expect(rest).toBeVisible();
+    await expect(rest).toContainText('SHOP_VERSION');
+    await expect(rest.locator('.nf-compose-file').filter({ hasText: /^db$/ })).toHaveCount(1);
+    await expect(rest).toContainText('profiles on line 20 is left out');
     if (running) {
-      await expect(notes).toContainText('with the data as it is: oldshop_dbdata');
-      await expect(notes).toContainText('written as /srv/oldshop/config');
+      await expect(act).toContainText('Compose still runs this app');
+      await expect(rest).toContainText('with the data as it is: oldshop_dbdata');
+      await expect(rest).toContainText('written as /srv/oldshop/config');
     } else {
-      await expect(notes).toContainText('Volumes are new and empty');
-      await expect(notes).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
+      await expect(act).toContainText('./config');
+      await expect(rest).toContainText('Volumes are new and empty');
+      await expect(rest).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
     }
+    expect(await fits()).toBe(true);
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toBeVisible();
     await expect(editor).toContainText(`name = "${name}"`);
@@ -161,7 +179,8 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('APP_TAG, DB_PASSWORD');
+    await notes.locator('[aria-controls="compose-notes"]').click();
+    await expect(notes.locator('#compose-notes')).toContainText('APP_TAG, DB_PASSWORD');
     await expect(result).not.toContainText('synthetic-env-value');
     await expect(env).toHaveCount(1);
     expect(await fits()).toBe(true);
@@ -221,8 +240,9 @@ for (const [label, width, theme, how] of [['chosen, wide', 1280, 'light', 'chose
 
     await form.getByRole('button', { name: 'Convert' }).press('Enter');
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('systemd-db');
-    await expect(notes).toContainText('systemd still runs these containers');
+    await expect(notes.locator('[data-compose-act]')).toContainText('systemd still runs these containers');
+    await notes.locator('[aria-controls="compose-notes"]').press('Enter');
+    await expect(notes.locator('#compose-notes')).toContainText('systemd-db');
     await expect(notes).not.toContainText('synthetic-password');
     expect(await fits()).toBe(true);
 
