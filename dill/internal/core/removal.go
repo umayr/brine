@@ -121,6 +121,11 @@ func ReviewRemoval(ctx context.Context, engine orchestrator.Engine, request Remo
 			r.States[c.ID] = status.State
 		}
 	}
+	if request.Action != RemovalStop {
+		if err := r.shareNetworks(ctx, engine); err != nil {
+			return nil, err
+		}
+	}
 	if request.Action == RemovalDown {
 		if r.Before, r.After, err = planDownHooks(ctx, engine, r.Intent, cfg); err != nil {
 			return nil, err
@@ -169,6 +174,27 @@ func ReviewRemoval(ctx context.Context, engine orchestrator.Engine, request Remo
 		}
 	}
 	return r, nil
+}
+
+// shareNetworks has each container that uses another's network go before it, as
+// the engine has them now, whether or not the recipe names either. One that is
+// not among the removal's containers stops it.
+func (r *StackRemoval) shareNetworks(ctx context.Context, engine orchestrator.Engine) error {
+	going := slices.DeleteFunc(slices.Clone(r.Intent.Resources), func(c orchestrator.OwnedResource) bool { return r.Leaves(r.States[c.ID]) })
+	consumers, err := orchestrator.ConsumersOf(ctx, engine, going)
+	if err != nil {
+		return err
+	}
+	uses := map[string]string{}
+	for _, c := range consumers {
+		if !slices.ContainsFunc(r.Intent.Resources, func(o orchestrator.OwnedResource) bool { return o.ID == c.ID }) {
+			owner := going[slices.IndexFunc(going, func(o orchestrator.OwnedResource) bool { return o.ID == c.Owner })]
+			return orchestrator.ConsumerStays(r.Stack, c, owner.Name)
+		}
+		uses[c.ID] = c.Owner
+	}
+	r.order = r.order.Share(r.Intent.Resources, uses)
+	return nil
 }
 
 // Leaves reports a container or job that rm leaves because it runs.
