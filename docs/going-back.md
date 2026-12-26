@@ -17,11 +17,11 @@ whose agent supports them.
 
 ## Rollback
 
-**Put the old containers back if this fails** is on by default on a deploy or
-update review; changing it plans again. Replaced containers are kept until every
+**Roll back if it fails, except data** is on by default on a deploy or update
+plan; changing it plans again. Replaced containers are kept until every
 selected service is ready, and put back if one fails, times out or is cancelled.
 
-- The result reads **previous containers restored**. It is not a success and the
+- The result reads **Deploy failed, rolled back**. It is not a success and the
   deployed revision does not advance. **Data is not restored.**
 - If Dill cannot tell whether all containers are back, the result is **unknown**
   and blocks the stack. On rootless Podman, an AppArmor policy that stops Podman
@@ -34,10 +34,9 @@ selected service is ready, and put back if one fails, times out or is cancelled.
 
 ### Automatic deploys
 
-Git auto-deploy, triggers and schedules follow the stack's **Put the old
-containers back if an automatic deploy fails** setting, on **Overview** under
-**Details**, beside **Automatic deploys**. Owner only. It is **on for new
-stacks**.
+Git auto-deploy, triggers and schedules follow the stack's **Roll back a failed
+automatic deploy** setting: press the stack's name, then **Change** beside
+**Updates**. Owner only. It is **on for new stacks**.
 
 - If it is on and Dill cannot roll the project back, **nothing is deployed**
   (`rollback_unsupported`). Turn it off to deploy without it.

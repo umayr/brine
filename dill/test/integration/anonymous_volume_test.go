@@ -261,7 +261,7 @@ func hostKeeps(t *testing.T, ctx context.Context, engine, root, recipe, stack, c
 		t.Fatal(err)
 	}
 	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(engine), Socket: socket, StateDir: state,
-		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()})
+		SecretsDir: "/run/dill/secrets", PklPath: pkl})
 	if err != nil {
 		t.Fatal(err)
 	}

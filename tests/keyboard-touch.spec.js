@@ -24,7 +24,7 @@ test('the way out of the editor is said beside it, and works', async ({ page }) 
 
 test('replicas are in the order of their numbers', async ({ page }) => {
   await page.goto(new URL('/containers', bigBase).href);
-  const names = page.locator('#containers-body [data-inventory-row] a', { hasText: /^worker-\d+$|-worker-\d+$/ });
+  const names = page.locator('#containers-body [data-inventory-row] .ui-lines-says b', { hasText: /^worker-\d+$|-worker-\d+$/ });
   await expect(names.first()).toBeAttached();
   const numbers = (await names.allTextContents()).map(name => Number(name.match(/\d+$/)[0]));
   expect(numbers.length).toBeGreaterThan(9);
@@ -65,11 +65,11 @@ test('after an action by keyboard the focus is on the row that was drawn again',
     const read = await route.fetch();
     const body = await read.text();
     // The first row's container is stopped: Start is all it offers.
-    await route.fulfill({ response: read, body: stopped ? body.replace(/<button[^>]*\/restart"[^>]*>Restart<\/button>/, '').replace(/\/stop"([^>]*)>Stop</, '/start"$1>Start<') : body });
+    await route.fulfill({ response: read, body: stopped ? body.replace(/<button[^>]*\/restart"[^>]*>Restart<\/button>/, '').replace(/aria-label="Stop ([^>]*)\/stop"([^>]*)>Stop</, 'aria-label="Start $1/start"$2>Start<') : body });
   });
   await page.goto(at('/stacks/observability'));
   await page.waitForLoadState('networkidle');
-  const row = page.locator('#stack-containers [data-ct-row]').first();
+  const row = page.locator('#stack-containers [data-row]').first();
   await row.getByRole('button', { name: 'Stop' }).focus();
   const button = await row.getByRole('button', { name: 'Stop' }).elementHandle();
   await page.keyboard.press('Enter');
@@ -81,7 +81,7 @@ test('after an action by keyboard the focus is on the row that was drawn again',
   answer();
   await expect(row.getByRole('button', { name: 'Start' })).toBeFocused();
   // By mouse the row does not take the focus, which would hold back the next reads.
-  await page.locator('#stack-containers [data-ct-row]').nth(1).getByRole('button', { name: 'Restart' }).click();
+  await page.locator('#stack-containers [data-row]').nth(1).getByRole('button', { name: 'Restart' }).click();
   await expect.poll(() => page.evaluate(() => document.getElementById('stack-containers').contains(document.activeElement))).toBe(false);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -92,7 +92,7 @@ test('a failed action is said even if the list was drawn again meanwhile', async
   await page.route('**/web/containers/*/stop*', async route => { await answered; return route.fulfill({ status: 409, contentType: 'text/plain', body: 'The stack is busy.' }); });
   await page.goto(at('/stacks/observability'));
   await page.waitForLoadState('networkidle');
-  const button = await page.locator('#stack-containers [data-ct-row]').first().getByRole('button', { name: 'Stop' }).elementHandle();
+  const button = await page.locator('#stack-containers [data-row]').first().getByRole('button', { name: 'Stop' }).elementHandle();
   await button.click();
   await page.evaluate(() => document.getElementById('stack-containers-refresh').click());
   await expect.poll(() => button.evaluate(el => el.isConnected)).toBe(false);

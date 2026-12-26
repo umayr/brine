@@ -1,14 +1,10 @@
 const { test, expect } = require('@playwright/test');
+const parts = require('./host-parts');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const stack = 'observability';
-const request = 'b'.repeat(32);
 
-const review = action => `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="${stack}" data-request="${request}">
-  <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${request}">
-  ${action === 'teardown' ? '<input type="text" name="confirm" aria-label="Confirm">' : ''}
-  <button type="submit" data-host-apply-button>Apply</button></form>
-  <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
+const review = action => parts.review(stack, { button: 'Apply', fields: action === 'teardown' ? '<input type="text" name="confirm" aria-label="Confirm">' : '' });
 
 // A lifecycle action of a stack on this machine is planned and reviewed first;
 // nothing is sent to the engine by the button itself, and the stack page never
@@ -50,14 +46,14 @@ for (const outcome of ['an unterminated stream', 'network loss']) {
       return route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'Synthetic progress without a terminal result\n' });
     });
     await page.route(`**/web/stacks/${stack}/host/status**`, route => route.fulfill({
-      contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Unknown</span></section>',
+      contentType: 'text/html', body: parts.record('unknown', 'Down outcome not known'),
     }));
     await page.goto(new URL(`/stacks/${stack}`, base).href);
     await page.locator('#host-down-button').click();
     await page.locator('[data-host-apply-button]').click();
-    await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText('Unknown');
-    await expect(page.locator('[data-host-final]')).not.toContainText(/Succeeded|complete/i);
-    await expect(page.locator('[data-host-apply]')).toBeHidden();
+    await expect(parts.line(page).locator('[data-host-outcome]')).toHaveText('Down outcome not known');
+    await expect(parts.line(page)).toHaveAttribute('data-level', 'unknown');
+    await expect(page.locator('[data-host-apply]')).toHaveCount(0);
     expect(applies).toBe(1);
   });
 }

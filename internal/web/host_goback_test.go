@@ -283,7 +283,7 @@ func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
 	r.host.Resources = append(r.host.Resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "image", Name: "kept-web"}, Verb: "keep", State: "kept"})
 	r.apply(t, review)
 	history := r.historyPage()
-	for _, want := range []string{"data-opens", "1 image kept"} {
+	for _, want := range []string{`data-host-kept-images>1, on purpose`} {
 		if !strings.Contains(history, want) {
 			t.Fatalf("history lacks %q: %s", want, history)
 		}

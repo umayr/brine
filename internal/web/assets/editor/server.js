@@ -27,8 +27,6 @@ export function reading(state, answer) {
       return { words: 'Checked by Dill: no problems.', well: true, found: [] };
     case 'invalid':
       return { words: 'Checked by Dill.', well: true, found: fromDill(state, answer.problems), output: answer.message };
-    case 'network':
-      return { words: 'Not checked', why: 'The file needs a download, which only Validate makes.', found: [] };
     default:
       return { words: 'Not checked', why: answer?.message || 'The request failed.', found: [], retry: true };
   }

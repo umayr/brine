@@ -95,7 +95,7 @@ func TestDashboardAvailability(t *testing.T) {
 	}{
 		{
 			name:      "empty is not unavailable",
-			want:      []string{"No stacks yet.", "0 of 0 containers run.", "data-stack-empty"},
+			want:      []string{"No stacks yet", "0 of 0 containers run.", "data-stack-empty"},
 			notWanted: []string{"Inventory unavailable", "needs you", "could not be read", "engine unavailable"},
 		},
 		{
@@ -105,18 +105,18 @@ func TestDashboardAvailability(t *testing.T) {
 		},
 		{
 			name: "stack failure is independent", stacksFail: true,
-			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
-			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read"},
+			want:      []string{"Stacks could not be read", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
+			notWanted: []string{"All fine", "No stacks yet", "data-stack-empty", "containers could not be read"},
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
-			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
-			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "ui-mark-ok"},
+			want:      []string{"Containers could not be read", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
+			notWanted: []string{"All fine", "containers run.", "Stacks could not be read", "ui-mark-ok"},
 		},
 		{
 			name: "all unavailable", stacksFail: true, containerErr: unavailable,
-			want:      []string{"Stacks could not be read.", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
-			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
+			want:      []string{"Stacks could not be read", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
+			notWanted: []string{"All fine", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

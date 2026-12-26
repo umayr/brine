@@ -158,7 +158,7 @@ func TestGroupPartialStates(t *testing.T) {
 	}
 
 	rows := group()
-	for _, want := range []string{`data-host-state="rows"`, ">2</span>", "web", "db", "read <time", `href="/hosts/` + id + `/containers/`} {
+	for _, want := range []string{`data-host-state="rows"`, ">2</span>", "web", "db", `href="/hosts/` + id + `/containers/`} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("rows: missing %q in %s", want, rows)
 		}
@@ -173,7 +173,7 @@ func TestGroupPartialStates(t *testing.T) {
 	// A later read fails: the last rows stay, dimmed, and say since when.
 	eng.SetDown(true)
 	stale := group()
-	for _, want := range []string{`data-host-state="stale"`, "Not updated since", "ui-host-group-dim", "web"} {
+	for _, want := range []string{`data-host-state="stale"`, "Not refreshed since", "ui-host-group-dim", "web"} {
 		if !strings.Contains(stale, want) {
 			t.Errorf("stale: missing %q in %s", want, stale)
 		}
@@ -183,7 +183,7 @@ func TestGroupPartialStates(t *testing.T) {
 	// The engine answers with another identity.
 	rig.handler.fleet.engines.known[id] = "eng-before"
 	changed := group()
-	if !strings.Contains(changed, `data-host-state="changed"`) || !strings.Contains(changed, "A different engine answered; reloading") || strings.Contains(changed, ">web<") || !strings.Contains(changed, "load delay") {
+	if !strings.Contains(changed, `data-host-state="changed"`) || !strings.Contains(changed, "Engine changed, reading again") || strings.Contains(changed, ">web<") || !strings.Contains(changed, "load delay") {
 		t.Errorf("changed: %s", changed)
 	}
 	if again := group(); !strings.Contains(again, `data-host-state="rows"`) {
@@ -197,7 +197,7 @@ func TestGroupPartialStates(t *testing.T) {
 	slow, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, eng2)
 	start := time.Now()
 	w := rig.get("/web/host-groups/" + slow)
-	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "didn't answer in 0 s") && !strings.Contains(w.Body.String(), "didn't answer in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `aria-label="unknown"`) {
+	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "Nothing came back in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `data-tip="Not known"`) {
 		t.Errorf("timeout: %s", w.Body)
 	}
 	if time.Since(start) > time.Second {
@@ -215,12 +215,12 @@ func TestGroupPartialStates(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	off := group()
-	for _, want := range []string{`data-host-state="disconnected"`, "<b>alpha</b> <span>is disconnected · last seen", "Containers can't be read.", `aria-label="unknown"`, ">—<"} {
+	for _, want := range []string{`data-host-state="disconnected"`, "Not connected", "Last seen", "ui-alert-unknown"} {
 		if !strings.Contains(off, want) {
 			t.Errorf("disconnected: missing %q in %s", want, off)
 		}
 	}
-	if strings.Contains(off, ">0<") || strings.Contains(off, "<table") {
+	if strings.Contains(off, "ui-host-group-count") || strings.Contains(off, "<table") {
 		t.Errorf("disconnected shows a count of 0 or rows: %s", off)
 	}
 }
@@ -229,13 +229,10 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	rig := newGroupsRig(t)
 	noEngine, _ := rig.pair("noeng", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"), func(s *hosttest.Service) { s.Description.Engine = nil })
 	w := rig.get("/web/host-groups/" + noEngine)
-	if !strings.Contains(w.Body.String(), `data-host-state="unavailable"`) || !strings.Contains(w.Body.String(), "container engine isn't answering") || strings.Contains(w.Body.String(), "<table") {
+	if !strings.Contains(w.Body.String(), `data-host-state="unavailable"`) || !strings.Contains(w.Body.String(), "Engine unavailable") || strings.Contains(w.Body.String(), "<table") {
 		t.Errorf("no engine id: %s", w.Body)
 	}
 	ro, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e3", running("web")))
-	if g := rig.get("/web/host-groups/" + ro).Body.String(); !strings.Contains(g, "Read-only") {
-		t.Errorf("read-only: %s", g)
-	}
 	if page := rig.detail(ro, hosttest.ContainerID("web")); !strings.Contains(page, "aria-disabled=\"true\"") || !strings.Contains(page, "To allow changes, open Hosts") {
 		t.Errorf("read-only page: %s", page)
 	}
@@ -253,7 +250,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	agentHandle.Stop()
 	testutil.OK(t, rig.lab.Restart())
 	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
-	if g := rig.get("/web/host-groups/" + seen).Body.String(); !strings.Contains(g, "Not seen since Brine started") || !strings.Contains(g, ">—<") {
+	if g := rig.get("/web/host-groups/" + seen).Body.String(); !strings.Contains(g, "Not seen since Brine started") || strings.Contains(g, "ui-host-group-count") {
 		t.Errorf("never seen: %s", g)
 	}
 	if w := rig.get("/web/host-groups/not-a-host"); w.Code != http.StatusNotFound {
@@ -615,11 +612,6 @@ func TestRemoteContainerDetail(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(body, "data-console-open") || strings.Contains(body, `"/web/containers/`) {
 		t.Errorf("detail: %d, a local path or console is on a remote page", w.Code)
 	}
-	// Logs sit under the status, before ports and labels.
-	logs, ports := strings.Index(body, `id="container-logs"`), strings.Index(body, `id="container-ports-heading"`)
-	if logs < 0 || ports < logs {
-		t.Errorf("detail: logs at %d, ports at %d", logs, ports)
-	}
 	managed := rig.get("/hosts/" + id + "/containers/" + db).Body.String()
 	if !strings.Contains(managed, "Emergency stop") || !strings.Contains(managed, `aria-disabled="true"`) || !strings.Contains(managed, textManaged) || strings.Contains(managed, `/restart?view=state"`) {
 		t.Errorf("managed detail: %s", managed)
@@ -674,7 +666,7 @@ func TestRemoteLogsAndMetrics(t *testing.T) {
 	}
 
 	m := rig.get("/web/hosts/" + id + "/containers/" + web + "/metrics")
-	if m.Code != http.StatusOK || !strings.Contains(m.Body.String(), "Unavailable") && !strings.Contains(m.Body.String(), "%") {
+	if m.Code != http.StatusOK || !strings.Contains(m.Body.String(), "No metrics from the engine") && !strings.Contains(m.Body.String(), "%") {
 		t.Errorf("metrics: %d %s", m.Code, m.Body)
 	}
 }

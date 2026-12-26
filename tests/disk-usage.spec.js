@@ -24,6 +24,6 @@ test('disk usage lists what can be removed and removes only what is chosen', asy
   await boxes.first().press('Space');
   await page.getByRole('button', { name: 'Remove chosen images' }).press('Enter');
   await page.locator('#confirm-modal').getByRole('button', { name: 'Remove images' }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Removal finished' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Removed', exact: true })).toBeVisible();
   await expect(page.locator('.disk-list li').filter({ hasText: 'removed' })).toHaveCount(1);
 });

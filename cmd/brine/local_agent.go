@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -167,9 +166,8 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, image
 	return deployOpener(dir, secretsDir, "", pklFolder(data), engineName, socket, pairedBindRoot(dir), true, image)
 }
 
-// localValidateOptions locates Pkl and the Pkl cache for validating and
-// formatting local stacks in Brine's process. The cache is the folder Brine's
-// own agent deploys with.
+// localValidateOptions locates Pkl for validating and formatting local stacks in
+// Brine's process.
 func localValidateOptions(dataDir string) (*host.ValidateOptions, error) {
 	data, err := filepath.Abs(dataDir)
 	if err != nil {
@@ -179,14 +177,7 @@ func localValidateOptions(dataDir string) (*host.ValidateOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache := filepath.Join(data, "local-agent", "pkl-cache")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(cache, 0o700); err != nil {
-		return nil, err
-	}
-	return &host.ValidateOptions{PklPath: pkl, PklCacheDir: cache}, nil
+	return &host.ValidateOptions{PklPath: pkl}, nil
 }
 
 // serveLocalAgent serves service in this process. open, if set, is retried

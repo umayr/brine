@@ -152,12 +152,11 @@ type HostServiceClient interface {
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
 	UploadProject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadProjectRequest, UploadProjectResponse], error)
 	// Plan changes nothing on the engine, but it evaluates the project on the
-	// host, and Pkl can read files and the network. Needs deploy.
+	// host, and Pkl can read files. Needs deploy.
 	Plan(ctx context.Context, in *PlanRequest, opts ...grpc.CallOption) (*PlanResponse, error)
-	// PlanDraft plans an up of a project nobody has accepted: without the network,
-	// in a private folder that is gone when the call ends. It stores nothing,
-	// writes no secret file, and its plan has no digest, so nothing can apply it.
-	// Needs deploy.
+	// PlanDraft plans an up of a project nobody has accepted, in a private folder
+	// that is gone when the call ends. It stores nothing, writes no secret file, and
+	// its plan has no digest, so nothing can apply it. Needs deploy.
 	PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error)
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error)
@@ -879,12 +878,11 @@ type HostServiceServer interface {
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
 	UploadProject(grpc.ClientStreamingServer[UploadProjectRequest, UploadProjectResponse]) error
 	// Plan changes nothing on the engine, but it evaluates the project on the
-	// host, and Pkl can read files and the network. Needs deploy.
+	// host, and Pkl can read files. Needs deploy.
 	Plan(context.Context, *PlanRequest) (*PlanResponse, error)
-	// PlanDraft plans an up of a project nobody has accepted: without the network,
-	// in a private folder that is gone when the call ends. It stores nothing,
-	// writes no secret file, and its plan has no digest, so nothing can apply it.
-	// Needs deploy.
+	// PlanDraft plans an up of a project nobody has accepted, in a private folder
+	// that is gone when the call ends. It stores nothing, writes no secret file, and
+	// its plan has no digest, so nothing can apply it. Needs deploy.
 	PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error

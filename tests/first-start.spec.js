@@ -53,7 +53,7 @@ test('an app is made and planned from the first page', async ({ page }) => {
   // The address holds nothing that a reload would do again.
   await expect(page).toHaveURL(`${base}/stacks/uptime-kuma?tab=plan`);
   await page.goto(`${base}/`);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('uptime-kuma is stopped.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 stopped');
 });
 
 test('an address asks for no plan by itself', async ({ page }) => {

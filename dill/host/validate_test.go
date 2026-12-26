@@ -36,7 +36,7 @@ func pklOptions(t *testing.T) host.ValidateOptions {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	return host.ValidateOptions{PklPath: pkl}
 }
 
 func project(t *testing.T, files map[string]string) string {
@@ -229,38 +229,15 @@ func TestFormat(t *testing.T) {
 	}
 }
 
-// dependency is a PklProject that another can depend on by path.
-const dependency = `amends "pkl:Project"
-package {
-  name = "dep"
-  baseUri = "package://example.com/dep"
-  version = "1.0.0"
-  packageZipUrl = "https://example.com/dep@1.0.0.zip"
-}`
-
 func TestValidateProjectStaysInsideRoot(t *testing.T) {
-	options := pklOptions(t)
 	all := project(t, map[string]string{
-		"dep/PklProject":   dependency,
-		"dep/base.pkl":     schema,
-		"app/PklProject":   "amends \"pkl:Project\"\ndependencies { [\"dep\"] = import(\"../dep/PklProject\") }",
-		"app/main.pkl":     "amends \"@dep/base.pkl\"\n" + valid,
+		"PklProject":       "amends \"pkl:Project\"",
 		"reads/PklProject": "amends \"pkl:Project\"\nlocal x = read(\"file://OUTSIDE\").text\ndependencies { [x] { uri = \"package://example.com/x@1.0.0\" } }",
 		"reads/base.pkl":   schema,
 		"reads/main.pkl":   "amends \"base.pkl\"\n" + valid,
 		"outside.txt":      "outside",
 	})
-	resolve := exec.Command(options.PklPath, "project", "resolve", "--cache-dir", options.PklCacheDir, filepath.Join(all, "app"))
-	if out, err := resolve.CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
-	}
 	variables := map[string]string{"IMAGE": "busybox"}
-	if got := validate(t, all, "app/main.pkl", variables, nil); !got.Valid {
-		t.Fatal("dependency inside Root", got)
-	}
-	if got := validate(t, filepath.Join(all, "app"), "main.pkl", variables, nil); got.Valid {
-		t.Fatal("dependency outside Root was read")
-	}
 
 	// A project that reads a file outside its root is refused.
 	file := filepath.Join(all, "reads", "PklProject")
@@ -282,7 +259,7 @@ func TestValidateProjectStaysInsideRoot(t *testing.T) {
 
 	// Nor is one that is a symlink to outside.
 	linked := project(t, map[string]string{"base.pkl": schema, "main.pkl": "amends \"base.pkl\"\n" + valid})
-	if err := os.Symlink(filepath.Join(all, "dep", "PklProject"), filepath.Join(linked, "PklProject")); err != nil {
+	if err := os.Symlink(filepath.Join(all, "PklProject"), filepath.Join(linked, "PklProject")); err != nil {
 		t.Fatal(err)
 	}
 	got = validate(t, linked, "main.pkl", variables, nil)

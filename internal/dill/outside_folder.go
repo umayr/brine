@@ -29,7 +29,7 @@ func OutsideFolder(message, folder string) (string, bool) {
 			break
 		}
 	}
-	return text + ". Only that folder is evaluated, so move the file into it and import it from there", true
+	return text + ". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository", true
 }
 
 // IsOutsideFolder reports whether message is Pkl's refusal of a file outside

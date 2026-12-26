@@ -30,8 +30,9 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await page.locator('[data-more-tab="Backups"]:visible, [role="tab"]#tab-Backups:visible').first().click();
     const panel = page.locator('[data-stack-backups]');
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
-    await expect(panel.locator('[data-backup-unproven]')).toHaveText('Not proven: no restore has been tested.');
-    await expect(panel).toContainText('No backup is scheduled.');
+    // Before a backup there is nothing to warn of.
+    await expect(panel).toContainText('No backup scheduled');
+    await expect(panel.locator('.ui-alert')).toHaveCount(0);
     await expect(panel.locator('[data-backup-now]')).toHaveCount(0);
     await fits();
 
@@ -44,14 +45,14 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await panel.getByRole('button', { name: 'Save schedule' }).click();
     await expect(panel).toContainText('Schedule saved.');
     await expect(panel.locator('[data-backup-schedule]')).toContainText('daily at 03:00 (Europe/London)');
-    await expect(panel).toContainText('No run is recorded.');
+    await expect(panel).toContainText('No run yet');
 
     await panel.locator('[data-backup-now]').click();
     await expect(panel.locator('[data-backup-last]')).toContainText('Queued');
     await expect(panel.locator('[data-backup-last] time')).toHaveText(/just now|ago/);
     await panel.locator('[data-backup-now]').click();
     await expect(panel.getByRole('alert')).toContainText('queued, running or unresolved');
-    await expect(panel.locator('[data-backup-unproven]')).toBeVisible();
+    await expect(panel.locator('[data-backup-unproven]')).toHaveCount(0);
     await fits();
     await page.screenshot({ path: testInfo.outputPath(`backups-${theme}-${label}.png`), fullPage: true });
 
@@ -65,7 +66,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await panel.getByRole('button', { name: 'Remove' }).click();
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
     await expect(panel).toContainText('Schedule removed.');
-    await expect(panel).toContainText('No backup is scheduled.');
+    await expect(panel).toContainText('No backup scheduled');
     expect(errors).toEqual([]);
   });
 }
@@ -113,12 +114,12 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
 
     await page.goto(root + '/stacks/homepage?tab=backups');
     const panel = page.locator('[data-backup-destination]');
-    await panel.getByText(`What choosing ${name} sets`).press('Enter');
+    await panel.getByText(`What ${name} sets`).press('Enter');
     await expect(panel.locator(`[data-destination-sets="${name}"]`)).toContainText('BACKUP_ADDRESS = rest:http://nas:8000/app');
     await panel.getByLabel('Destination').selectOption(name);
     await panel.getByRole('button', { name: 'Choose' }).press('Enter');
     await expect(page.locator('[data-stack-backups]')).toContainText('Press Plan to see what they change.');
-    await expect(panel.locator('[data-destination-chosen]')).toContainText(name);
+    await expect(panel.getByLabel('Destination').locator('option:checked')).toContainText(name);
     await fits();
     await page.screenshot({ path: testInfo.outputPath(`destination-chosen-${theme}-${label}.png`), fullPage: true });
 
@@ -132,7 +133,8 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(panel.locator('[data-destination-differs]')).toContainText('no longer in Settings');
     await panel.getByLabel('Destination').selectOption('');
     await panel.getByRole('button', { name: 'Choose' }).click();
-    await expect(panel).toContainText('No destination is chosen.');
+    await expect(panel).toContainText('No destinations');
+    await expect(panel.locator('[data-destination-differs]')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }

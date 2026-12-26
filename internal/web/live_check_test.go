@@ -41,7 +41,7 @@ func TestLiveCheck(t *testing.T) {
 	testutil.OK(t, os.WriteFile(bin, []byte(liveFakePkl), 0o700))
 	runner := dill.New()
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
-	runner.InProcess = &host.ValidateOptions{PklPath: bin, PklCacheDir: t.TempDir()}
+	runner.InProcess = &host.ValidateOptions{PklPath: bin}
 	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(h *Handler, values url.Values) *httptest.ResponseRecorder {
 		values.Set("live", "1")

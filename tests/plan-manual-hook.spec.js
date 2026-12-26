@@ -33,12 +33,12 @@ for (const theme of ['dark', 'light']) {
       const review = page.locator('#plan-result [data-host-review]');
       await expect(review).toBeVisible();
       await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
-      const hooks = review.getByRole('heading', { name: 'Hooks' }).locator('xpath=following-sibling::ul[1]/li');
+      const hooks = review.locator('[data-plan-hook]');
       await expect(hooks).toHaveCount(2);
       const manual = hooks.filter({ hasText: 'seed' });
-      await expect(manual).toHaveText('beforeUp · seed · manual');
+      await expect(manual).toHaveText(/^\s*run first\s*job seed\s*manual\s*$/);
       const ordinary = hooks.filter({ hasText: 'migrate' });
-      await expect(ordinary).toHaveText('beforeUp · migrate');
+      await expect(ordinary).toHaveText(/^\s*run first\s*job migrate\s*$/);
       const box = await review.boundingBox();
       expect(box.x + box.width).toBeLessThanOrEqual(size.width);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,7 +70,7 @@ const (
 
 var inventoryKinds = []string{kindContainers, kindImages, kindResources}
 
-// kindNoun is what a kind is called where it is said that it can't be read.
+// kindNoun is what a kind is called where it is said that it was not read.
 var kindNoun = map[string]string{kindContainers: "Containers", kindImages: "Images", kindResources: "Networks & volumes"}
 
 func flightKey(id, kind string) string { return id + "/" + kind }
@@ -378,7 +379,6 @@ type hostGroup struct {
 	ID, Name string
 	Local    bool
 	Kind     string // containers, images or resources
-	Noun     string // what the page lists: "Containers"
 	State    string
 	// Containers is the containers page's read, and Tree the same by stack.
 	Containers []engine.ContainerInfo
@@ -387,26 +387,44 @@ type hostGroup struct {
 	Resources  engine.ResourceInventory
 	Net        *networkList
 	Count      string // "—" when the host cannot be counted
-	ReadAt     hostStamp
-	HasReadAt  bool
 	StaleSince string
 	LastSeen   hostStamp
 	HasSeen    bool
 	Message    string
-	ReadOnly   bool
-	AccessNote string
 	Poll       bool // the first read has not been asked for yet
 	Reload     bool // ask again at once, as the engine changed
 	Href       string
 	Timeout    int
 }
 
-// Label is what the group lists, for its messages.
-func (g hostGroup) Label() string {
-	if g.Noun == "" {
-		return kindNoun[kindContainers]
+// groupNews is why a group is not what its host has now: a few words, and the
+// reason that opens behind them.
+type groupNews struct {
+	Level, Text, Why string
+	// Seen adds when the host was last seen, Retry and Open what helps.
+	Seen, Retry, Open bool
+}
+
+// News is nil for a group that was read just now, or is being read.
+func (g hostGroup) News() *groupNews {
+	what := cmp.Or(kindNoun[g.Kind], kindNoun[kindContainers])
+	switch g.State {
+	case groupRefused:
+		return &groupNews{Level: levelWrong, Text: "Refused", Why: g.Message, Open: true}
+	case groupDisconnected:
+		return &groupNews{Level: levelUnknown, Text: "Not connected", Why: cmp.Or(g.Message, what+" cannot be read until it connects."), Seen: g.HasSeen, Open: true}
+	case groupUnavailable:
+		return &groupNews{Level: levelWrong, Text: "Engine unavailable", Why: "The agent is connected, but its container engine does not answer.", Retry: true}
+	case groupTimeout:
+		return &groupNews{Level: levelUnknown, Text: "No answer", Why: fmt.Sprintf("Nothing came back in %d s.", g.Timeout), Retry: true}
+	case groupChanged:
+		return &groupNews{Level: levelRunning, Text: "Engine changed, reading again"}
+	case groupFailed:
+		return &groupNews{Level: levelUnknown, Text: what + " not readable", Why: g.Message, Retry: true}
+	case groupStale:
+		return &groupNews{Level: levelUnknown, Text: "Not refreshed since " + g.StaleSince, Why: g.Name + " did not answer the last read, so this may be out of date.", Retry: true}
 	}
-	return g.Noun
+	return nil
 }
 
 // URL is where the group reads itself.
@@ -420,19 +438,17 @@ func (g hostGroup) URL() string {
 
 // skeleton is a group before its first read.
 func (e *hostEngines) skeleton(host hosts.Host, kind string) hostGroup {
-	return hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], State: groupLoading, Count: "—", Poll: true, Timeout: int(e.timeout / time.Second)}
+	return hostGroup{ID: host.ID, Name: host.Name, Kind: kind, State: groupLoading, Count: "—", Poll: true, Timeout: int(e.timeout / time.Second)}
 }
 
 func localSkeleton(kind, name string) hostGroup {
-	return hostGroup{ID: localGroupID, Name: name, Kind: kind, Noun: kindNoun[kind], Local: true, State: groupLoading, Count: "—", Poll: true}
+	return hostGroup{ID: localGroupID, Name: name, Kind: kind, Local: true, State: groupLoading, Count: "—", Poll: true}
 }
 
 // groupOf reads one kind of a paired host's inventory and says what to show.
 func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string) hostGroup {
-	g := hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], Count: "—", Timeout: int(e.timeout / time.Second)}
+	g := hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Count: "—", Timeout: int(e.timeout / time.Second)}
 	g.LastSeen, g.HasSeen = hostStampOf(host.LastSeen)
-	access := accessOf(host)
-	g.ReadOnly = access.ReadOnly
 	why := changeRefusal(host)
 	if host.Refused != "" {
 		g.State, g.Message = groupRefused, host.Refused
@@ -475,7 +491,7 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 		if last != nil {
 			g.State = groupStale
 			e.fill(&g, host, last.val, why)
-			g.ReadAt, g.HasReadAt = hostStampOf(last.at)
+			g.Images.Why = "These may be out of date."
 			g.StaleSince = last.at.Local().Format("15:04")
 			return g
 		}
@@ -487,7 +503,6 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 	}
 	g.State = groupRows
 	e.fill(&g, host, val, why)
-	g.ReadAt, g.HasReadAt = hostStampOf(e.now())
 	return g
 }
 
@@ -518,7 +533,7 @@ func resourceCount(inv engine.ResourceInventory) string {
 
 // localGroupOf reads this host's engine for one kind of inventory.
 func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGroup {
-	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
+	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Count: "—"}
 	eng := h.Agent.Engine()
 	switch kind {
 	case kindImages:
@@ -529,7 +544,7 @@ func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGrou
 		}
 		containers, cerr := eng.ListContainers(ctx)
 		rows, unsure := imageUsers(images, containers)
-		g.Images = imageRowsData{Images: rows, UsedByUnavailable: unsure || cerr != nil}
+		g.Images = imageRowsData{Images: rows, HostName: g.Name, UsedByUnavailable: unsure || cerr != nil}
 		g.Count = fmt.Sprint(len(images))
 	case kindResources:
 		if !engine.Offers[engine.ResourceInventoryReader](eng) {
@@ -551,6 +566,5 @@ func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGrou
 		g.Containers, g.Count = rows, fmt.Sprint(len(rows))
 	}
 	g.State = groupRows
-	g.ReadAt, g.HasReadAt = hostStampOf(time.Now())
 	return g
 }

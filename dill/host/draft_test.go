@@ -91,7 +91,7 @@ config { engine = "docker"; services { ["web"] { image = read("https://127.0.0.1
 	}
 	err := draft(func(*host.Request) {})
 	refusedWith(t, err, host.ReasonEvaluationFailed)
-	if detailOf(err) != "needs the network" {
+	if !strings.Contains(detailOf(err), "A recipe is read without the network") {
 		t.Fatal(detailOf(err))
 	}
 	for name, change := range map[string]func(*host.Request){

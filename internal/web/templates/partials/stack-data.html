@@ -5,7 +5,7 @@
   <div class="data-head">
     <nav class="data-crumbs" aria-label="Path"><button type="button" hx-post="{{$post}}" hx-vals='{"kind":"","name":""}'>All</button>
       {{$last := len (slice .Crumbs 1)}}{{range $i, $c := .Crumbs}}<span aria-hidden="true">/</span>{{if eq $i $last}}<h2 aria-current="page" tabindex="-1" autofocus><bdi>{{$c.Name}}</bdi></h2>{{else}}<button type="button" name="path" value="{{$c.Path}}" hx-post="{{$post}}"><bdi>{{$c.Name}}</bdi></button>{{end}}{{end}}</nav>
-    {{if or .Listed .Viewed}}<button type="submit" class="ui-button ui-button-outline ui-button-xs" name="path" value="{{.Path}}">{{icon "download"}}<span>Download{{if .Listed}} all as .tar{{end}}</span></button>{{end}}
+    {{if or .Listed .Viewed}}<button type="submit" class="ui-button ui-button-outline ui-button-xs" name="path" value="{{.Path}}" {{template "stack-data-ask"}}>{{icon "download"}}<span>Download{{if .Listed}} all as .tar{{end}}</span></button>{{end}}
   </div>
   {{template "stack-data-problem" .}}
   {{if .Viewed}}{{if .Text}}<pre class="ui-code data-text" tabindex="0" aria-label="{{.Name}}">{{.Text}}</pre>{{else}}<p class="stack-help">This file is empty.</p>{{end}}{{end}}
@@ -19,7 +19,7 @@
         <td class="ui-cell-num">{{if eq .Kind "file"}}{{formatBytes .Size}}{{end}}</td>
         <td class="data-when"><span class="relative-time"><time data-relative datetime="{{.Modified.Format "2006-01-02T15:04:05Z07:00"}}">{{.Modified.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Modified.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
         <td class="ui-cell-act ui-cell-right">{{if eq .Kind "file"}}{{if .Viewable}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" name="path" value="{{.Path}}" hx-post="{{$post}}/view">View<span class="sr-only"> {{.Name}}</span></button>{{end}}{{end}}
-          {{if .TooLarge}}<span class="ui-cell-sub">over the limit of {{formatBytes $.Limit}}</span>{{else if or (eq .Kind "file") (eq .Kind "folder")}}<button type="submit" class="ui-button ui-button-ghost ui-button-xs" name="path" value="{{.Path}}">Download<span class="sr-only"> {{.Name}}</span></button>{{end}}</td>
+          {{if .TooLarge}}<span class="ui-cell-sub">over the limit of {{formatBytes $.Limit}}</span>{{else if or (eq .Kind "file") (eq .Kind "folder")}}<button type="submit" class="ui-button ui-button-ghost ui-button-xs" name="path" value="{{.Path}}" {{template "stack-data-ask"}}>Download<span class="sr-only"> {{.Name}}</span></button>{{end}}</td>
       </tr>{{end}}
     </tbody>
   </table>
@@ -34,6 +34,7 @@
   <li>{{if .Closed}}<span class="data-name">{{icon "folder"}}<bdi>{{.Shown}}</bdi></span>{{else}}<button type="button" class="data-name" hx-post="{{$post}}" hx-vals="{{toJSON (dict "kind" .Kind "name" .Name)}}">{{icon "folder"}}<bdi>{{.Shown}}</bdi></button>{{end}}
     <span class="ui-cell-sub">{{.Kind}}{{range $i, $m := .Mounts}}{{if $i}},{{else}} ·{{end}} <bdi>{{$m}}</bdi>{{end}}{{with .Closed}} · cannot be opened: {{.}}{{end}}</span></li>{{end}}
 </ul>
-{{else if .Listed}}<p class="stack-help">No container of this stack has a volume or a data folder. A stack that was taken down has no containers, so its data is not listed here.</p>{{end}}
+{{else if .Listed}}<p class="stack-none">No container has a volume or data folder. After a Down, data stays but is not listed.</p>{{end}}
 {{end}}
+{{define "stack-data-ask"}}data-confirm-title="Download" data-confirm="Files can hold secrets, and one that an app writes to right now can be part old and part new."{{end}}
 {{define "stack-data-problem"}}{{with .Problem}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}{{end}}

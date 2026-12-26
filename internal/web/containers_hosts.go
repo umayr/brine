@@ -22,17 +22,17 @@ import (
 // paired hosts by name. A group that has not been read yet is a skeleton, which
 // reads itself when it is on screen.
 func (h *containerPages) containerGroupsPage(w http.ResponseWriter, r *http.Request, data *containerListData) bool {
-	groups, _, ok := h.groupsPage(w, r, kindContainers)
+	groups, ok := h.groupsPage(w, r, kindContainers)
 	data.Groups = groups
 	return ok
 }
 
 // groupsPage is the skeletons of a page that lists one kind of inventory by host,
-// and the hosts that narrow it with ?host=.
-func (h *containerPages) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []scopeChoice, ok bool) {
+// of those ?host= names.
+func (h *containerPages) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, ok bool) {
 	scope, ok := h.scoped(w, r)
 	if !ok {
-		return nil, nil, false
+		return nil, false
 	}
 	names := h.hostNames(r.Context())
 	if scope.Covers(localGroupID) {
@@ -45,7 +45,7 @@ func (h *containerPages) groupsPage(w http.ResponseWriter, r *http.Request, kind
 			groups = append(groups, g)
 		}
 	}
-	return groups, scope.Choices, true
+	return groups, true
 }
 
 // containerGroup is one host's group, read now. ?kind= says what to list; it is

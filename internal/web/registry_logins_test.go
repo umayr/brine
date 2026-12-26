@@ -47,7 +47,7 @@ func TestADeployCarriesTheSavedLogin(t *testing.T) {
 				return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web"), hosttest.PullChange(dbImage, "db")}
 			}
 			review := r.post("/web/stacks/web/host/plan", nil).Body.String()
-			if strings.Contains(review, "with the saved login for registry.example.com.") != c.want {
+			if strings.Contains(review, "<dt>Saved login</dt><dd>registry.example.com</dd>") != c.want {
 				t.Errorf("review: %s", review)
 			}
 			r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
@@ -81,7 +81,7 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 	r := loginRig(t, true)
 	form := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
-	if !strings.Contains(form, "with the saved login for registry.example.com.") || strings.Contains(form, `name="registry_password"`) {
+	if !strings.Contains(form, "<dt>Saved login</dt><dd>registry.example.com</dd>") || strings.Contains(form, `name="registry_password"`) {
 		t.Errorf("the form: %s", form)
 	}
 	r.post("/web/stacks/web/host/update-pull", url.Values{})

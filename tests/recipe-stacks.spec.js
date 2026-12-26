@@ -25,6 +25,8 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
     const missing = page.getByRole('status').filter({ hasText: '1 secret missing' });
     await missing.getByRole('button', { name: '1 secret missing' }).press('Enter');
     await expect(missing).toContainText('pg-password');
+    expect(await fits()).toBe(true);
+    await page.getByRole('tab', { name: 'Compose' }).click();
     await expect(page.getByRole('button', { name: 'inputs.pkl' })).toBeVisible();
     expect(await fits()).toBe(true);
 

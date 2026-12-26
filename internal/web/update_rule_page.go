@@ -93,10 +93,39 @@ type updateRuleView struct {
 	Last    *webhooks.IncomingRequest `json:"-"`
 	LastWhy string                    `json:"-"`
 
-	Error string         `json:"-"`
-	Saved bool           `json:"-"`
-	Form  updateRuleForm `json:"-"`
+	// Unread is set when Off says that the rule cannot be read, and OOB renders
+	// the fact to replace the page's.
+	Unread bool           `json:"-"`
+	OOB    bool           `json:"-"`
+	Error  string         `json:"-"`
+	Saved  bool           `json:"-"`
+	Form   updateRuleForm `json:"-"`
 	may
+}
+
+// Line is the rule in a few words, and Level how they stand out.
+func (v updateRuleView) Line() string {
+	switch {
+	case v.Unread:
+		return "Not known"
+	case v.Rule == nil:
+		return "By hand"
+	case v.Idle != "":
+		return capitalize(stepWords(v.Rule.Steps)) + ", does nothing now"
+	case v.LastWhy != "":
+		return capitalize(stepWords(v.Rule.Steps)) + ", needs a look"
+	}
+	return capitalize(stepWords(v.Rule.Steps))
+}
+
+func (v updateRuleView) Level() string {
+	switch {
+	case v.Unread:
+		return levelUnknown
+	case v.Rule != nil && (v.Idle != "" || v.LastWhy != ""):
+		return levelWrong
+	}
+	return levelOff
 }
 
 // tagSteps is which steps a rule can make from the tag a service runs.
@@ -208,7 +237,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	t, err := h.Webhooks.UpdateRule(ctx, id)
 	refusals, readErr := h.ruleRefusals(ctx, st)
 	if err != nil || readErr != nil {
-		v.Off = "The rule cannot be read, so whether the stack updates by itself is unknown."
+		v.Off, v.Unread = "The rule cannot be read, so whether the stack updates by itself is unknown.", true
 		return v
 	}
 	v.Refusals = refusals
@@ -389,7 +418,7 @@ func (h *updatePages) renderUpdateRule(w http.ResponseWriter, problem string, v 
 	if problem != "" {
 		audit.Failed(w)
 	}
-	v.Error, v.Saved = problem, problem == ""
+	v.Error, v.Saved, v.OOB = problem, problem == "", true
 	h.render(w, "stack-update-rule", v)
 }
 

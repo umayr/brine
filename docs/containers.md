@@ -4,9 +4,11 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 
 ## Containers
 
-**Containers** lists and inspects containers, starts, stops and restarts them,
-and streams [logs](#logs). A long image reference shows its digest cut short; hover, focus or tap
-shows it whole, and copying it takes all of it.
+**Containers** lists containers by stack. A line opens with the engine's own status,
+the image, the ports and a link to the container's page, which starts, stops and
+restarts it and streams its [logs](#logs). Its name there opens the rest: networks,
+mounts, labels and ID. A long image reference shows its digest cut short; hover, focus
+or tap shows it whole, and copying it takes all of it.
 
 A container that the engine restarted and that has not yet stayed up for two
 minutes is **Restarting**, not Running, everywhere including the API. A crash
@@ -44,12 +46,12 @@ Docker, then none. After a read that failed it waits a minute.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
   unless set) before the engine kills it.
-- A container page shows live CPU (100% is one core), memory, network, health
-  and restarts. Nothing is stored. Docker counts file cache and shared memory as
+- A container page shows live CPU (100% is one core), memory and network, as far as
+  the engine reports them. Nothing is stored. Docker counts file cache and shared memory as
   memory, and Podman does not.
-- **Bring into Brine**, on the group of an app that Compose or Portainer runs,
-  [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
-  press **Review** to bring them in together.
+- **Bring in**, on the line of an app that Compose or Portainer runs,
+  [makes a stack from it](deploying.md#bring-in-a-running-app). **New stack** brings in
+  several together.
 
 ## Logs
 
@@ -76,7 +78,7 @@ Limits:
 - A line waits 300 ms for an earlier one from another container. One that comes
   later is shown where it arrives.
 - A live stream lasts 5 minutes; reload for more.
-- A stream that is cut says **disconnected** and goes on by itself, from the
+- A stream that is cut says **reconnecting** and goes on by itself, from the
   newest line of each container: after 1 second, then less often, up to every 30
   seconds. A page in the background waits until you look at it. A quiet stream
   sends a sign of life every 20 seconds, so that a proxy keeps it open.
@@ -84,7 +86,7 @@ Limits:
 
 ### Save to a file
 
-**Save to a file** on the Logs tab saves the lines shown (as filtered), or the
+**Save**, under **Options** on the Logs tab, saves the lines shown (as filtered), or the
 last 15 minutes, hour or day, or a span you give, of the services you choose.
 Each line has its UTC time, its service and its text. The last line starts with
 `#` and says whether the file is whole.
@@ -118,15 +120,15 @@ list shows the first published port.
 
 ## Images, networks and volumes
 
-**Images** lists, pulls and removes (see [Disk usage](#disk-usage)). For a private registry, open **Private
-registry credentials** in the pull dialog and give the registry host exactly as
+**Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
+no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
 
 **Networks & volumes** (under **More**) lists both, and makes and removes
-[shared networks](#shared-networks). Volumes are only shown. "Unused" is only a
-hint; there is no prune.
+[shared networks](#shared-networks). Volumes are only shown. **Probably unused** is
+only a hint; there is no prune.
 
 ## Shared networks
 
@@ -201,12 +203,11 @@ A read-only agent reports disk usage and removes nothing.
 ## Other hosts
 
 With paired hosts, **Containers**, **Images** and **Networks & volumes** group by
-host, this one first; pick one in the header. A group says what is true:
-**Disconnected** (count "—", never 0), **Engine unavailable**, **Not answering**
-(no reply in 5 seconds, with Retry), **Stale** (dimmed rows with "Not updated since HH:MM"),
-**Engine changed** and **Read-only**. A list a host could not give is
-*unavailable*, not empty; "may be incomplete" marks partial container
-attachments.
+host, this one first; pick one in the header. A group says what is wrong:
+**Not connected** or **Refused** (no count, never 0), **Engine unavailable**, **No answer**
+(no reply in 5 seconds, with Retry) and **Not refreshed since HH:MM** (dimmed rows).
+A list a host could not give is *not readable*, not empty; **Use not fully known**
+marks partial container attachments.
 
 - A host container page shows details, logs (up to 1,000 lines) and, on Docker,
   usage. **Start, Stop and Restart** work on containers Dill does not manage, where
@@ -221,10 +222,10 @@ attachments.
   confirmation.
 - Changes need a signed-in owner and are audited. The agent has the last word on
   access.
-- Each host's page links to counts (a dash means unreadable, not zero).
+- Each host's page links to counts (**not read** is not zero).
 
 Brine also reads every connected host's containers about once a minute. That
-feeds **Attention** (hosts that are refused, disconnected or without an engine,
+feeds **Needs attention** (hosts that are refused, not connected or without an engine,
 and stopped, unhealthy or restarting containers) and
 [events](webhooks.md#outgoing-events). A read is used for 10 minutes; a host
 without a current one is named, never counted as fine.

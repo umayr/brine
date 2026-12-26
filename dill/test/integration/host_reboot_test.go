@@ -42,7 +42,7 @@ func newRebooting(t *testing.T, ctx context.Context) *rebooting {
 	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if r.h, err = host.Open(ctx, host.Options{Engine: host.EngineKind(kind), Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()}); err != nil {
+	if r.h, err = host.Open(ctx, host.Options{Engine: host.EngineKind(kind), Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: pkl}); err != nil {
 		t.Fatal(err, failureDetail(err))
 	}
 	t.Cleanup(func() { r.h.Close() })

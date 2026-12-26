@@ -24,20 +24,27 @@ async function open(page, path) {
 
 test.describe.configure({ mode: 'serial' });
 
+const facts = page => page.locator('h1 .ui-opens');
+const change = page => page.getByRole('button', { name: 'Change updates' });
+
 for (const theme of ['dark', 'light']) {
   for (const width of [390, 1440]) {
     test(`an update is shown on the stack and the list (${theme}, ${width}px)`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
       await open(page, '/stacks/library');
-      await page.locator('#stack-details > summary').click();
+      await facts(page).press('Enter');
+      await change(page).press('Enter');
       const line = page.locator('#stack-updates');
       const check = line.getByRole('button', { name: 'Check now' });
       await check.focus();
       await page.keyboard.press('Enter');
-      await expect(line).toContainText('update available');
-      await expect(line).toContainText('web');
+      await expect(line).toContainText(/Newer: .*web/);
       await expect(line).toContainText('checked');
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Escape');
+      // The container's row names it, without a reload.
+      await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
       await page.goto(`${base}/stacks`);
@@ -69,40 +76,43 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
 test('an owner sets when a stack updates by itself, by keyboard', async ({ page }, info) => {
   await open(page, '/stacks/library');
   const line = page.locator('#stack-update-rule');
-  const edit = line.locator('summary');
+  const form = page.locator('#stack-update-rule-form');
+  const dialog = page.getByRole('dialog', { name: 'Updates' });
   for (const theme of ['dark', 'light']) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(value => localStorage.setItem('theme', value), theme);
       await page.reload();
-      await page.locator('#stack-details > summary').click();
-      await expect(line).toContainText('By itself: off');
-      await edit.focus();
+      await facts(page).press('Enter');
+      await expect(line).toContainText('By hand');
+      await change(page).focus();
       await page.keyboard.press('Enter');
       // Saving no step is refused and keeps the form.
-      await line.getByRole('checkbox', { name: 'Same tag' }).focus();
+      await form.getByRole('checkbox', { name: 'Same tag' }).focus();
       await page.keyboard.press('Space');
-      await line.getByRole('button', { name: 'Save' }).press('Enter');
-      await expect(line.getByRole('alert')).toContainText('Choose at least one step');
-      await expect(line.getByRole('checkbox', { name: 'Same tag' })).not.toBeChecked();
-      await expect(line.getByRole('checkbox', { name: 'Major' })).toHaveCount(0);
-      await expect(line.locator('[data-rule-tag]').filter({ hasText: 'db' })).toContainText('it has no patch step');
-      await line.getByRole('checkbox', { name: 'Patch' }).focus();
+      await form.getByRole('button', { name: 'Save' }).press('Enter');
+      await expect(form.getByRole('alert')).toContainText('Choose at least one step');
+      await expect(form.getByRole('checkbox', { name: 'Same tag' })).not.toBeChecked();
+      await expect(form.getByRole('checkbox', { name: 'Major' })).toHaveCount(0);
+      await expect(form.locator('[data-rule-tag]').filter({ hasText: 'db' })).toContainText('it has no patch step');
+      await form.getByRole('checkbox', { name: 'Patch' }).focus();
       await page.keyboard.press('Space');
-      await line.getByRole('checkbox', { name: 'Sun' }).focus();
+      await form.getByRole('checkbox', { name: 'Sun' }).focus();
       await page.keyboard.press('Space');
-      await line.getByLabel('Time zone').fill('Europe/London');
+      await form.getByLabel('Time zone').fill('Europe/London');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
-      await line.scrollIntoViewIfNeeded();
       await info.attach(`rule form ${theme} ${width}`, { body: await page.screenshot({ path: `.shots/rule-form-${theme}-${width}.png` }), contentType: 'image/png' });
-      await line.getByLabel('Time zone').press('Enter');
-      await expect(line).toContainText('By itself: patch; Mon, Tue, Wed, Thu, Fri, Sat 03:00 to 05:00 (Europe/London)');
-      await expect(edit).toBeFocused();
+      await form.getByLabel('Time zone').press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(change(page)).toBeFocused();
+      await expect(line.locator('[data-update-rule-text]')).toBeHidden();
+      await line.locator('[data-update-rule]').press('Enter');
+      await expect(line.locator('[data-update-rule-text]')).toHaveText('patch; Mon, Tue, Wed, Thu, Fri, Sat 03:00 to 05:00 (Europe/London)');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach(`rule ${theme} ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
-      await page.keyboard.press('Enter');
-      await line.getByRole('button', { name: 'Turn off' }).press('Enter');
-      await expect(line).toContainText('By itself: off');
+      await change(page).press('Enter');
+      await form.getByRole('button', { name: 'Turn off' }).press('Enter');
+      await expect(line).toContainText('By hand');
     }
   }
 });
@@ -114,21 +124,22 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await days.press('Enter');
   await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
-  await page.locator('#stack-details > summary').click();
+  await facts(page).click();
+  await change(page).click();
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.locator('#stack-versions')).toContainText('minor 16.3');
   const line = page.locator('#stack-update-rule');
-  await line.locator('summary').click();
-  await expect(line.getByLabel('Wait, in days')).toHaveAttribute('placeholder', 'as in Settings (3)');
-  await line.getByRole('checkbox', { name: 'Minor' }).check();
-  await line.getByRole('button', { name: 'Save' }).click();
+  const form = page.locator('#stack-update-rule-form');
+  await expect(form.getByLabel('Wait, in days')).toHaveAttribute('placeholder', 'as in Settings (3)');
+  await form.getByRole('checkbox', { name: 'Minor' }).check();
+  await form.getByRole('button', { name: 'Save' }).click();
   await expect(line).toContainText('waits 3 days, as in Settings');
   for (const theme of ['dark', 'light']) {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(value => localStorage.setItem('theme', value), theme);
       await page.reload();
-      await page.locator('#stack-details > summary').click();
+      await facts(page).click();
+      await line.locator('[data-update-rule]').click();
       const waiting = line.locator('[data-update-waiting]');
       await expect(waiting.filter({ hasText: '16.3' })).toContainText(/first seen .*, waits until /);
       await expect(line.getByRole('button', { name: 'Update db to 16.3 now' })).toBeVisible();
@@ -143,7 +154,8 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
     }
   }
   // The same tag's Update now is the page's Update, with its review.
-  await page.locator('#stack-details > summary').click();
+  await facts(page).click();
+  await line.locator('[data-update-rule]').click();
   await line.getByRole('button', { name: /^Update web now$|^Update db now$/ }).first().press('Enter');
   await expect(page.locator('#plan-result [data-host-update], #plan-result [data-plan-heading]').first()).toBeVisible();
   await page.goto(`${base}/settings/updates`);
@@ -151,21 +163,25 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await days.press('Enter');
   await expect(page.locator('#updates-result')).toHaveText('Saved.');
   await page.goto(`${base}/stacks/library`);
-  await page.locator('#stack-details > summary').click();
-  await line.locator('summary').click();
-  await line.getByRole('button', { name: 'Turn off' }).click();
-  await expect(line).toContainText('By itself: off');
+  await facts(page).click();
+  await change(page).click();
+  await form.getByRole('button', { name: 'Turn off' }).click();
+  await expect(line).toContainText('By hand');
 });
 
 // Changes the recipe, so it comes after what reads it.
 test('a later version is written into the recipe and planned, by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page, '/stacks/library');
-  await page.locator('#stack-details > summary').click();
+  await facts(page).click();
+  await change(page).click();
   await page.getByRole('button', { name: 'Check now' }).click();
-  const versions = page.locator('#stack-versions');
-  await expect(versions).toContainText('minor 16.3');
-  await expect(versions).toContainText('major 17.0');
+  await expect(page.locator('#stack-updates')).toContainText('checked just now');
+  await page.keyboard.press('Escape');
+  const versions = page.locator('#stack-containers [data-usage-service="db"]');
+  await versions.locator('.ui-opens-row').press('Enter');
+  await expect(versions).toContainText('16.3, minor');
+  await expect(versions).toContainText('17.0, major');
   await expect(versions.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://github.com/example/postgres/releases');
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await info.attach('versions', { body: await page.screenshot(), contentType: 'image/png' });

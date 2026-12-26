@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/umayr/brine/internal/agentapi"
 )
 
 // tempFile is a read-only view of an archive that is removed when closed.
@@ -53,7 +57,11 @@ var beforeOpen func(path string)
 // depth, is left out. Links are packed as links, and the agent refuses one that
 // points outside the project. A named file that is not a file or link is
 // refused; a named file that is gone is left out.
-func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
+//
+// modules are what the recipe imports from the rest of the repository, by their
+// path in it. With any, the archive has the folder and them where they are in the
+// repository, and says which folder is the project.
+func ArchiveDir(repo, folder string, files []string, modules map[string][]byte) (io.ReadCloser, error) {
 	base, err := os.OpenRoot(repo)
 	if err != nil {
 		return nil, err
@@ -103,6 +111,19 @@ func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	tw := tar.NewWriter(f)
+	within := ""
+	if len(modules) > 0 {
+		within = dir
+		err = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{agentapi.ArchiveFolder: dir}})
+		for _, name := range slices.Sorted(maps.Keys(modules)) {
+			err = errors.Join(err, addFile(tw, name, modules[name]))
+		}
+		if err != nil {
+			f.Close()
+			os.Remove(f.Name())
+			return nil, err
+		}
+	}
 	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if p != "." && !named[p] && !ways[p] {
 			// Not the project's: never read, so an unreadable folder or a socket
@@ -153,7 +174,7 @@ func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
 		if err != nil {
 			return err
 		}
-		h.Name = p
+		h.Name = path.Join(within, p)
 		if info.IsDir() {
 			h.Name += "/"
 		}
@@ -192,6 +213,14 @@ func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
 	return finish(f, tw)
 }
 
+func addFile(tw *tar.Writer, name string, content []byte) error {
+	err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
+	if err == nil {
+		_, err = tw.Write(content)
+	}
+	return err
+}
+
 // ArchiveFiles packs named files of a workspace, which are all at its root.
 func ArchiveFiles(names []string, read func(name string) (string, error)) (io.ReadCloser, error) {
 	f, err := os.CreateTemp("", "brine-project-*.tar")
@@ -204,10 +233,7 @@ func ArchiveFiles(names []string, read func(name string) (string, error)) (io.Re
 	for _, name := range names {
 		content, err := read(name)
 		if err == nil {
-			err = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
-		}
-		if err == nil {
-			_, err = io.WriteString(tw, content)
+			err = addFile(tw, name, []byte(content))
 		}
 		if err != nil {
 			f.Close()

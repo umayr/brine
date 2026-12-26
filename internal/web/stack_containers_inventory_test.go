@@ -66,12 +66,12 @@ func requestStackInventory(t *testing.T, route http.Handler) string {
 
 func assertInventoryUnavailable(t *testing.T, body string) {
 	t.Helper()
-	for _, want := range []string{"role=\"alert\"", "Stack container inventory is unavailable.", "Retry", "hx-get=\"/web/stacks/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry stack container inventory\""} {
+	for _, want := range []string{"role=\"alert\"", "ui-alert-unknown", "Containers not readable", "Retry", "hx-get=\"/web/stacks/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry reading the containers\""} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
 	}
-	for _, forbidden := range []string{"No containers in this stack.", inventoryDiagnostic, "<table", "synthetic.sock", "compose.pkl"} {
+	for _, forbidden := range []string{">No containers<", inventoryDiagnostic, "data-row", "synthetic.sock", "compose.pkl"} {
 		if strings.Contains(body, forbidden) {
 			t.Errorf("unavailable inventory contains %q: %s", forbidden, body)
 		}
@@ -85,8 +85,8 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 		eng  engine.Engine
 		want string
 	}{
-		{"empty", &inventoryEngine{}, "No containers in this stack."},
-		{"another stack's containers are not this stack's", &inventoryEngine{list: []engine.ContainerInfo{{ID: "zzz999", Name: "other", State: "running", Stack: "elsewhere"}}}, "No containers in this stack."},
+		{"empty", &inventoryEngine{}, ">No containers<"},
+		{"another stack's containers are not this stack's", &inventoryEngine{list: []engine.ContainerInfo{{ID: "zzz999", Name: "other", State: "running", Stack: "elsewhere"}}}, ">No containers<"},
 		{"populated", &inventoryEngine{list: []engine.ContainerInfo{running}}, "web"},
 		{"engine unavailable", &inventoryEngine{err: errors.New("cannot connect " + inventoryDiagnostic)}, ""},
 	} {
@@ -100,12 +100,12 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 				t.Fatalf("expected successful %s: %s", tc.name, body)
 			}
 			if tc.name == "populated" {
-				for _, want := range []string{"<table", "abc123", "running", "8080:80", ">Stop</button>"} {
+				for _, want := range []string{"data-row", "abc123", `aria-label="Running"`, "8080:80", ">Stop</button>"} {
 					if !strings.Contains(body, want) {
 						t.Errorf("missing %q: %s", want, body)
 					}
 				}
-				if strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "zzz999") {
+				if strings.Contains(body, ">No containers<") || strings.Contains(body, "zzz999") {
 					t.Fatal("populated inventory displayed the empty state or another stack's container")
 				}
 			}
@@ -124,7 +124,7 @@ func TestStackContainersInventoryAgentStates(t *testing.T) {
 	route := chi.NewRouter()
 	h.Timeouts = httpx.Timeouts{Default: 3 * time.Second}
 	h.Mount(route)
-	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
+	if body := requestStackInventory(t, route); !strings.Contains(body, ">No containers<") || strings.Contains(body, "unavailable") {
 		t.Fatalf("empty: %s", body)
 	}
 	dir.down = true
@@ -179,7 +179,7 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 			assertInventoryUnavailable(t, requestStackInventory(t, route))
 			testutil.OK(t, restore())
 			body := requestStackInventory(t, route)
-			if !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
+			if !strings.Contains(body, ">No containers<") || strings.Contains(body, "unavailable") {
 				t.Fatalf("inventory did not recover: %s", body)
 			}
 		})
@@ -191,7 +191,7 @@ func TestStackContainersInventoryEngineFailureRecovers(t *testing.T) {
 	route := stackInventoryRoute(t, stackInventoryFixture(t), eng)
 	assertInventoryUnavailable(t, requestStackInventory(t, route))
 	eng.err = nil
-	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
+	if body := requestStackInventory(t, route); !strings.Contains(body, ">No containers<") || strings.Contains(body, "unavailable") {
 		t.Fatalf("inventory did not recover: %s", body)
 	}
 	eng.list = []engine.ContainerInfo{{ID: "recovered123", Name: "recovered", State: "running", Stack: "demo"}}

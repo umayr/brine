@@ -1,4 +1,4 @@
-// Hosts pages: live host metrics, charts, and the dialogs that add and revoke a host.
+// Hosts pages: live host metrics, charts, and the dialogs that add and remove a host.
 //
 // Samples are kept in this page's memory only. Nothing here writes a metric, a join
 // command or a join address to storage, a URL or a log. Staleness is judged from when
@@ -43,7 +43,7 @@
     cpu: { label: 'CPU', unit: '%', max: 100, read: s => (s.cpu == null ? null : { v: s.cpu * 100 }) },
     mem: { label: 'Memory', unit: '%', max: 100, read: s => (s.memory_total > 0 && s.memory_available != null && s.memory_total != null
       ? { v: (s.memory_total - s.memory_available) / s.memory_total * 100, raw: `${bytes(s.memory_total - s.memory_available)} of ${bytes(s.memory_total)} used` } : null) },
-    disk: { label: 'Engine data disk', unit: '%', max: 100, read: s => (s.disk_total > 0 && s.disk_available != null
+    disk: { label: 'Disk', unit: '%', max: 100, read: s => (s.disk_total > 0 && s.disk_available != null
       ? { v: (s.disk_total - s.disk_available) / s.disk_total * 100, raw: `${bytes(s.disk_total - s.disk_available)} of ${bytes(s.disk_total)} used` } : null) },
     load: { label: 'Load per core', unit: '', max: 1, read: s => (s.load == null ? null : { v: s.load }) },
   };
@@ -106,22 +106,8 @@
     return out;
   }
 
-  // waiting stands in for a sparkline with nothing to draw yet: the first
-  // sample has no CPU share, which needs two.
-  function waiting() {
-    const span = document.createElement('span');
-    span.className = 'hosts-spark-wait';
-    const bar = document.createElement('span');
-    bar.className = 'ui-skeleton';
-    bar.setAttribute('aria-hidden', 'true');
-    const text = document.createElement('span');
-    text.className = 'sr-only';
-    text.textContent = 'Waiting for the next sample';
-    span.append(bar, text);
-    return span;
-  }
-
   // A list's sparkline: the recorded hour, when Brine has it, then the live samples.
+  // Without a value yet there is none.
   function sparkline(st, key, interval, now, isStale) {
     const metric = METRICS[key], w = 96, h = 22;
     const live = windowed(st, now);
@@ -129,7 +115,7 @@
     const recorded = st.recorded?.length;
     const span = recorded ? HOUR_MS : WINDOW_MS;
     const pts = [...(st.recorded || []).filter(p => p.x >= now - span && p.x < first), ...live];
-    if (!isStale && !st.dead && !pts.some(p => metric.read(p.s))) return waiting();
+    if (!isStale && !st.dead && !pts.some(p => metric.read(p.s))) return null;
     const svg = el('svg', { class: 'ui-spark', width: w, height: h, viewBox: `0 0 ${w} ${h}` });
     const xs = x => (x - (now - span)) / span * w;
     // Scaled to its own range, so the line sits on the number's midline.
@@ -173,17 +159,19 @@
   function setMeter(fig, label, reading, isStale) {
     const meter = $('[data-meter]', fig), wait = $('[data-wait]', fig);
     if (!meter) return;
-    if (wait) wait.hidden = true;
-    meter.hidden = false;
-    const text = reading ? percentText(reading.v) : '—';
-    const sentence = `${label} ${reading ? text : 'not reported'}${isStale ? ', last reported' : ''}`;
-    meter.classList.toggle('ui-meter-hot', Boolean(reading && reading.v >= 90));
+    meter.hidden = !reading;
+    wait.hidden = Boolean(reading);
+    wait.textContent = `${label} not reported`;
+    if (!reading) return;
+    const text = percentText(reading.v);
+    const sentence = `${label} ${text}${isStale ? ', last reported' : ''}`;
+    meter.classList.toggle('ui-meter-hot', reading.v >= 90);
     meter.classList.toggle('ui-meter-stale', isStale);
     $('.ui-meter-value', meter).textContent = text;
     const bar = $('.ui-meter', meter);
     bar.setAttribute('aria-label', sentence);
     bar.dataset.tip = sentence;
-    $('rect', bar).setAttribute('width', reading ? Math.min(100, Math.max(2, reading.v)) : 0);
+    $('rect', bar).setAttribute('width', Math.min(100, Math.max(2, reading.v)));
   }
 
   function drawChart(box, st, key, interval, now, isStale) {
@@ -279,7 +267,7 @@
   function valuesTable(wrap, st, key, now) {
     const metric = METRICS[key];
     const pts = windowed(st, now).slice(-12).reverse();
-    if (!pts.length) { wrap.innerHTML = ''; const p = document.createElement('p'); p.className = 'hosts-chart-hint'; p.textContent = 'No samples yet.'; wrap.append(p); return; }
+    if (!pts.length) { wrap.replaceChildren(); return; }
     const table = document.createElement('table');
     table.className = 'ui-mini-table';
     const body = document.createElement('tbody');
@@ -437,21 +425,18 @@
   }
 
   function renderHistory() {
-    for (const n of $$('[data-live-only]')) n.hidden = true;
     const notice = $('[data-chart-notice]');
     if (notice) notice.hidden = true;
     for (const card of $$('[data-chart-card]')) {
       const key = card.dataset.chartCard;
       const value = $('[data-value]', card), sub = $('[data-sub]', card), box = $('[data-chart]', card);
-      if (!history) { value.textContent = '—'; sub.textContent = ' reading…'; box.replaceChildren(); continue; }
+      if (!history) { value.textContent = ''; sub.textContent = 'reading'; box.replaceChildren(); continue; }
       const values = history.points.map(HISTORY[key]).filter(v => v != null);
       const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      value.textContent = average == null ? '—' : valueText(key, average);
-      value.title = average == null ? 'not recorded' : '';
-      sub.textContent = average == null ? ' nothing recorded' : ' average';
+      value.textContent = average == null ? '' : valueText(key, average);
+      sub.textContent = average == null ? 'not recorded' : 'average';
       drawHistory(box, key);
-      const details = $('.hosts-values', card);
-      if (details?.open) historyTable($('[data-values]', card), key);
+      historyTable($('[data-values]', card), key);
     }
   }
 
@@ -464,8 +449,7 @@
       clearTimeout(historyTimer); historyTimer = 0;
       if (range === 'live') {
         historyGeneration++;
-        for (const n of $$('[data-live-only]')) n.hidden = false;
-        for (const card of $$('[data-chart-card]')) { $('[data-chart]', card).replaceChildren(); $('[data-value]', card).textContent = '—'; $('[data-sub]', card).textContent = ''; $('[data-chart]', card).setAttribute('aria-label', `${METRICS[card.dataset.chartCard].label}, last 15 minutes. Use the left and right arrow keys to read values.`); }
+        for (const card of $$('[data-chart-card]')) { $('[data-chart]', card).replaceChildren(); $('[data-value]', card).textContent = ''; $('[data-sub]', card).textContent = ''; $('[data-chart]', card).setAttribute('aria-label', `${METRICS[card.dataset.chartCard].label}, last 15 minutes. Use the left and right arrow keys to read values.`); }
         setLive('');
       }
       render();
@@ -477,29 +461,8 @@
 
   let liveInterval = 5;
 
-  // The host's own page says when its engine disk is 90% full or more. A reading
-  // that is no longer current says so and never looks current.
-  function diskAlert(now) {
-    const alert = $('[data-disk-alert]');
-    const st = hosts.get(page.dataset.host);
-    if (!alert) return;
-    const reading = st?.anchor && !st.engineMissing ? METRICS.disk.read(st.anchor.s) : null;
-    alert.hidden = !reading || reading.v < 90;
-    if (alert.hidden) return;
-    const old = Boolean(st.dead) || stale(st, liveInterval, now);
-    const level = old ? 'unknown' : 'wrong';
-    alert.className = 'ui-alert ui-alert-' + level;
-    $('.ui-mark', alert).className = 'ui-mark ui-mark-' + level;
-    $('.ui-mark', alert).setAttribute('aria-label', old ? 'Not known' : 'Wrong');
-    $('.ui-mark', alert).dataset.tip = old ? 'Not known' : 'Wrong';
-    const text = `engine disk ${percentText(reading.v)} full${old ? `, last reported ${clock(st.lastRecv)}` : ''}`;
-    const words = $('[data-disk-text]', alert);
-    if (words.textContent !== text) words.textContent = text;
-  }
-
   function render() {
     const now = Date.now();
-    if (detail) diskAlert(now);
     if (detail && range !== 'live') renderHistory();
     else if (detail) renderDetail(now);
     else renderList(now);
@@ -508,9 +471,9 @@
   function liveNote(st, isStale) {
     const bits = [];
     if (st.dead) bits.push(st.dead);
-    else if (isStale) bits.push(`No sample since ${clock(st.lastRecv)}.`);
-    if (st.engineMissing && st.lastRecv && !st.dead) bits.push('Engine unavailable in the latest sample.');
-    return bits.join(' ');
+    else if (isStale) bits.push(`no reading since ${clock(st.lastRecv)}`);
+    if (st.engineMissing && st.lastRecv && !st.dead) bits.push('engine unavailable');
+    return bits.join(', ');
   }
 
   function renderList(now) {
@@ -536,14 +499,15 @@
       const isStale = stale(st, liveInterval, now);
       for (const cell of $$('[data-spark]', row)) {
         const line = sparkline(st, cell.dataset.spark, liveInterval, now, isStale);
-        line.classList.toggle('ui-spark-stale', isStale);
-        cell.replaceChildren(line);
+        line?.classList.toggle('ui-spark-stale', isStale);
+        cell.replaceChildren(...(line ? [line] : []));
       }
       for (const fig of $$('[data-fig]', row)) {
         const key = fig.dataset.fig;
         setMeter(fig, METRICS[key].label, key === 'disk' && st.engineMissing ? null : METRICS[key].read(st.anchor.s), isStale);
       }
-      if (note) { const text = liveNote(st, isStale); note.textContent = text; note.hidden = !text; }
+      // The words beside the name say it already where something is wrong.
+      if (note) { const text = row.dataset.level === 'ok' ? liveNote(st, isStale) : ''; note.textContent = text; note.hidden = !text; }
     }
   }
 
@@ -558,14 +522,13 @@
       const reading = metric.read(st.anchor.s);
       const value = $('[data-value]', card), sub = $('[data-sub]', card);
       const missing = !reading || (key === 'disk' && st.engineMissing);
-      value.textContent = missing ? '—' : (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2));
-      value.title = missing ? 'not reported' : '';
-      sub.textContent = isStale ? ' last reported' : '';
+      value.textContent = missing ? '' : (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2));
+      sub.textContent = missing ? 'not reported' : isStale ? 'last reported' : '';
       drawChart($('[data-chart]', card), st, key, liveInterval, now, isStale);
-      const details = $('.hosts-values', card);
-      if (details?.open) valuesTable($('[data-values]', card), st, key, now);
+      valuesTable($('[data-values]', card), st, key, now);
     }
-    for (const note of $$('[data-live-note]')) { const text = liveNote(st, isStale); note.textContent = text; note.hidden = !text; }
+    // The notice at the top says it already where the engine is gone.
+    for (const note of $$('[data-live-note]')) { const text = liveNote($('[data-host-state="engine unavailable"]') ? { ...st, engineMissing: false } : st, isStale); note.textContent = text; note.hidden = !text; }
   }
 
   // ------------------------------------------------------------ live stream
@@ -701,18 +664,11 @@
     if (!prefs().enabled || !source) openStream({ once: true });
     lastNote = null; sync();
   });
-  // The detail page has no Refresh button of its own: the same hook lives in its header.
-
   for (const event of ['visibilitychange', 'focusin', 'focusout']) document.addEventListener(event, () => queueMicrotask(sync));
   window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) sync(); });
   window.addEventListener('pagehide', () => { paused = true; closeStream(); });
   window.addEventListener('pageshow', () => { paused = false; sync(); });
   new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
-  document.addEventListener('toggle', event => {
-    const card = event.target.closest?.('[data-chart-card]');
-    if (card && event.target.open && range !== 'live' && history) { historyTable($('[data-values]', card), card.dataset.chartCard); return; }
-    if (card && event.target.open) { const st = hosts.get(page.dataset.host); if (st) valuesTable($('[data-values]', card), st, card.dataset.chartCard, Date.now()); }
-  }, true);
   redrawTimer = setInterval(render, 5000);
 
   // ------------------------------------------------------------ add and edit dialog
@@ -722,9 +678,10 @@
   if (dialog) {
     const form = $('[data-host-form]', dialog), steps = { form: $('[data-step="form"]', dialog), result: $('[data-step="result"]', dialog) };
     const errorLine = $('[data-host-error]', dialog), submit = $('[data-host-submit]', dialog);
-    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog), rootlessNote = $('[data-rootless-note]', dialog), engineSwitch = $('[data-engine-switch]', dialog);
+    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), addressOpens = $('[data-address-opens]', dialog), deployWarning = $('[data-deploy-warning]', dialog), rootlessNote = $('[data-rootless-note]', dialog), engineSwitch = $('[data-engine-switch]', dialog);
     const preview = $('[data-command]', dialog);
     const status = $('[data-result-status]', dialog), waitingText = status.textContent;
+    const openAddress = () => { if (addressOpens.getAttribute('aria-expanded') !== 'true') addressOpens.click(); };
 
     const unreachable = value => {
       try {
@@ -734,14 +691,14 @@
     };
     const refreshWarnings = () => {
       urlWarning.hidden = !unreachable(urlInput.value);
+      $('[data-address]', addressOpens).textContent = urlInput.value;
       deployWarning.hidden = form.elements.access.value !== 'deploy';
       rootlessNote.hidden = form.elements.engine.value !== 'podman-rootless';
-      // A console needs deploy access. Otherwise it is off, and a disabled box
-      // is not sent.
+      // A console needs deploy access: a disabled box is not sent.
       const consoleBox = form.elements.console;
       if (consoleBox) {
         const offered = form.elements.access.value === 'deploy';
-        consoleBox.disabled = !offered;
+        consoleBox.disabled = $('[data-console-field]', dialog).hidden = !offered;
         if (!offered) consoleBox.checked = false;
       }
       if (engineSwitch) {
@@ -754,6 +711,7 @@
     };
     urlInput.addEventListener('input', refreshWarnings);
     form.addEventListener('change', refreshWarnings);
+    urlInput.addEventListener('invalid', openAddress);
     refreshWarnings();
 
     function clearCommand() {
@@ -768,26 +726,14 @@
     // created, so a reconnect of the old agent does not count. Both times are
     // Brine's. An edit also waits for this host to be connected and showing the
     // name and access asked for.
-    const accessOf = bar => /Deploy enabled/.test(bar) ? 'deploy' : /Read-only/.test(bar) ? 'read-only' : '';
     const pageOf = async path => {
       const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
       if (!response.ok) throw new Error('unavailable');
       return new DOMParser().parseFromString(await response.text(), 'text/html');
     };
-    const applied = (doc, edit, created, name, access) => {
-      const joined = node => Date.parse(node?.dataset.joined || '') >= created;
-      if (!edit) return $$('[data-host]', doc).some(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
-      const bar = $('.ui-statusline', doc)?.textContent || '';
-      return joined($('[data-hosts-page]', doc)) && !!bar && !/Disconnected|\(last known\)/.test(bar)
-        && $('h1', doc)?.textContent.trim() === name && accessOf(bar) === access;
-    };
-    // A host on the engine Brine itself uses joins but is refused: say so, with
-    // the reason the page gives, rather than calling it paired.
-    const refusalOf = (doc, edit, created, name) => {
-      const joined = node => Date.parse(node?.dataset.joined || '') >= created;
-      const scope = edit ? doc : $$('[data-host]', doc).find(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
-      if (!scope || $(edit ? '.ui-state' : '.ui-host-word', scope)?.textContent.trim().toLowerCase() !== 'refused') return '';
-      return (edit ? $('.hosts-note-line', scope)?.textContent.trim() : scope.dataset.note) || 'Brine refused it';
+    const joinedOf = (doc, edit, created, name) => {
+      const found = edit ? [$('[data-hosts-page]', doc)] : $$('[data-host]', doc);
+      return found.find(node => Date.parse(node?.dataset.joined || '') >= created && (node.dataset.hostName || node.dataset.name) === name);
     };
     function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
@@ -795,10 +741,12 @@
         try {
           const doc = await pageOf(edit ? location.pathname : '/hosts');
           if (mine !== generation || !dialog.open) return;
-          const refused = refusalOf(doc, edit, created, name);
-          if (!refused && !applied(doc, edit, created, name, access)) return;
+          const found = joinedOf(doc, edit, created, name);
+          // A host on the engine Brine itself uses joins but is refused.
+          const refused = found?.dataset.refused;
+          if (!found || !refused && edit && !(found.hasAttribute('data-connected') && found.dataset.access === access)) return;
           clearInterval(watchTimer);
-          $('[data-result-status]', dialog).textContent = refused ? `${name} connected but was refused: ${(refused[0].toLowerCase() + refused.slice(1)).replace(/\.$/, '')}. The host's page says what to do.` : `${edit ? 'Updated' : 'Paired'} ${name}.`;
+          $('[data-result-status]', dialog).textContent = refused ? `${name} connected but was refused: ${(refused[0].toLowerCase() + refused.slice(1)).replace(/\.$/, '')}. The host's page says what to do.` : `${name} ${edit ? 'updated' : 'added'}`;
         } catch (_) { /* try again */ }
       }, 3000);
     }
@@ -813,6 +761,7 @@
       reset();
       if (!urlInput.value) urlInput.value = location.origin;
       refreshWarnings();
+      if (!urlWarning.hidden) openAddress();
       dialog.showModal();
       $('#host-name', dialog).focus();
     }
@@ -848,7 +797,7 @@
       preview.textContent = command;
       $('[data-result-name]', dialog).textContent = body.name || form.elements.name.value;
       const expires = new Date(body.expires_at).getTime();
-      $('[data-result-expiry]', dialog).textContent = `at ${clock(expires)}`;
+      $('[data-result-expiry]', dialog).textContent = `until ${clock(expires)}`;
       steps.form.hidden = true; steps.result.hidden = false;
       expiryTimer = setTimeout(() => {
         clearCommand();
@@ -873,7 +822,7 @@
     });
   }
 
-  // ------------------------------------------------------------ revoke dialog
+  // ------------------------------------------------------------ remove dialog
 
   const revoke = $('[data-revoke-dialog]');
   if (revoke) {
@@ -894,9 +843,9 @@
         });
         const body = await response.json().catch(() => ({}));
         if (response.ok && body.ok) { location.assign(body.redirect || '/'); return; }
-        BrineUI.tell(error, body.error || "Couldn't revoke the host. Check the list before trying again.");
+        BrineUI.tell(error, body.error || "Couldn't remove the host. Check the list before trying again.");
       } catch (_) {
-        BrineUI.tell(error, "Couldn't revoke the host. Check the list before trying again.");
+        BrineUI.tell(error, "Couldn't remove the host. Check the list before trying again.");
       }
       error.hidden = false; go.disabled = confirm.value !== name;
     });
@@ -905,6 +854,8 @@
   // Test hooks for the browser specs; they read state and change nothing.
   window.brineHosts = { state: () => hosts, render };
 
+  // A host with nothing live opens on what was recorded.
+  if (detail && page.dataset.hostMetrics !== 'live') $('[data-range="1h"]:not(:disabled)')?.click();
   render();
   sync();
 })();

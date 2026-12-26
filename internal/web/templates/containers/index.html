@@ -3,58 +3,30 @@
 {{define "title"}}Containers — Brine{{end}}
 
 {{define "content"}}
-{{if .Groups}}{{template "containers-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="containers">
-  <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-  <div class="ui-toolbar" data-inventory-controls="containers-body" hidden>
+  <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers</h1>
+  <div class="ui-toolbar" data-inventory-controls="{{if .Groups}}containers-groups{{else}}containers-body{{end}}">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter containers" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <div class="ui-chips" role="group" aria-label="Filter containers">
-      <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="brine" aria-pressed="false">Brine<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="other" aria-pressed="false">Other tools<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false" hidden>Problems<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false" hidden>Unknown<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false" hidden>Stopped<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="brine" aria-pressed="false" hidden>Brine<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="other" aria-pressed="false" hidden>Other tools<span class="ui-chip-count" data-chip-count></span></button>
     </div>
     <span class="ui-grow"></span>
-    <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
+    {{template "inventory-live"}}
   </div>
-  <div
-    id="containers-body" class="ctr"
-    role="region" aria-labelledby="containers-heading"
-    hx-get="/web/containers"
-    hx-trigger="load, inventory-refresh"
-    hx-swap="innerHTML"
-    data-failed-template="containers-request-error"
-  >
-    <p class="ctr-empty"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading containers…</span></p>
-  </div>
-  <p class="inv-foot" role="status" data-inventory-summary></p>
-  <template id="containers-request-error"><div class="ctr-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-end"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></div></template>
-</div>
-{{end}}
-{{end}}
-
-{{define "containers-grouped"}}
-<div class="inv" data-inventory-view="containers">
-  <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-  <div class="ui-toolbar" data-inventory-controls="containers-groups">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter containers" autocomplete="off">{{template "ui/kbd" "/"}}</label>
-    <div class="ui-chips" role="group" aria-label="Filter containers">
-      <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="brine" aria-pressed="false">Brine<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="other" aria-pressed="false">Other tools<span class="ui-chip-count" data-chip-count>0</span></button>
-    </div>
-    <span class="ui-grow"></span>
-    <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
-  </div>
-  <div id="containers-groups" class="ctr" data-groups>
+  {{if .Groups}}<div id="containers-groups" data-groups>
     {{range .Groups}}{{template "ui/host-group" .}}{{end}}
   </div>
+  {{else}}<div id="containers-body" role="region" aria-labelledby="containers-heading"
+    hx-get="/web/containers" hx-trigger="load, inventory-refresh" hx-swap="innerHTML" data-failed-template="containers-request-error">
+    {{template "ui/lines-wait" "containers"}}
+  </div>
+  <template id="containers-request-error">{{template "inventory-not-read" (dict "What" "Containers" "URL" "/web/containers" "Body" "containers-body")}}</template>{{end}}
   <p class="inv-foot" role="status" data-inventory-summary></p>
 </div>
-<script src="/static/host-containers.js" defer></script>
+{{if .Groups}}<script src="/static/host-containers.js" defer></script>{{end}}
 {{end}}

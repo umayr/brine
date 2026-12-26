@@ -26,13 +26,17 @@ const (
 // Take it under the stack's lock and release the lock before evaluating it:
 // nothing about the stack is read again, and nothing is written in its folder.
 type Copy struct {
-	runner    *Runner
-	temp      string // removed by Close
-	root      string // the copy of the folder, symlinks resolved
-	folder    string // the folder that was copied
-	file      string // the recipe's name in it
-	stack     string
-	variables map[string]string
+	runner *Runner
+	temp   string // removed by Close
+	root   string // the copy of the folder, symlinks resolved
+	// repository is the one the folder is in, if any, and top the folder that
+	// stands in for it around root.
+	repository *Repository
+	top        string
+	folder     string // the folder that was copied
+	file       string // the recipe's name in it
+	stack      string
+	variables  map[string]string
 	// partial says that some files were left out.
 	partial bool
 	memory  uint64 // host.ValidateOptions.MemoryLimit
@@ -40,8 +44,8 @@ type Copy struct {
 
 // Copy copies the folder of the recipe at pklPath, unless the stack's source is
 // held. Close removes the copy.
-func (r *Runner) Copy(pklPath string) (*Copy, error) {
-	c, err := r.copy(pklPath)
+func (r *Runner) Copy(ctx context.Context, pklPath string) (*Copy, error) {
+	c, err := r.copy(ctx, pklPath)
 	if err != nil || r.Held == nil {
 		return c, err
 	}
@@ -53,7 +57,7 @@ func (r *Runner) Copy(pklPath string) (*Copy, error) {
 	return c, nil
 }
 
-func (r *Runner) copy(pklPath string) (*Copy, error) {
+func (r *Runner) copy(ctx context.Context, pklPath string) (*Copy, error) {
 	if err := r.checkSource(pklPath); err != nil {
 		return nil, err
 	}
@@ -68,14 +72,23 @@ func (r *Runner) copy(pklPath string) (*Copy, error) {
 	if err != nil {
 		return nil, errors.New("the stack's folder cannot be read")
 	}
+	var repository *Repository
+	if r.Repository != nil {
+		if repository, err = r.Repository(ctx, stack); err != nil {
+			return nil, errNoModules
+		}
+	}
 	temp, err := os.MkdirTemp("", "brine-check-*")
 	if err != nil {
 		return nil, errors.New("the stack's files could not be copied for checking")
 	}
-	c := &Copy{runner: r, temp: temp, folder: folder, file: filepath.Base(pklPath), stack: stack, variables: variables}
-	if c.root, err = filepath.EvalSymlinks(temp); err == nil {
+	c := &Copy{runner: r, temp: temp, folder: folder, file: filepath.Base(pklPath), stack: stack, variables: variables, repository: repository}
+	if c.top, err = filepath.EvalSymlinks(temp); err == nil {
 		// Under the folder's own name, which Pkl and Dill may show.
-		c.root = filepath.Join(c.root, filepath.Base(folder))
+		c.root = filepath.Join(c.top, filepath.Base(folder))
+		if repository != nil {
+			c.root = filepath.Join(c.top, filepath.FromSlash(repository.Folder))
+		}
 		c.partial, err = copyFolder(folder, c.root)
 	}
 	if err != nil {
@@ -116,7 +129,7 @@ func copyFolder(from, to string) (partial bool, err error) {
 		return false, err
 	}
 	defer source.Close()
-	if err := os.Mkdir(to, 0o700); err != nil {
+	if err := os.MkdirAll(to, 0o700); err != nil {
 		return false, err
 	}
 	var modules, others []string
@@ -223,11 +236,12 @@ const partialNote = "\nNot every file in the stack's folder was copied for this 
 // Validate checks the copied recipe, or text in its place, and answers as
 // [Runner.Validate] does.
 func (c *Copy) Validate(ctx context.Context, text *string) error {
-	result, err := c.evaluate(ctx, text, false)
+	result, err := c.evaluate(ctx, text)
 	if err != nil {
 		return err
 	}
 	_, err = answer(result, c.folder)
+	err = c.explained(err)
 	if err == nil || !c.partial {
 		return err
 	}

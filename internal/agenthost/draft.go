@@ -85,8 +85,12 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	if err := errors.Join(os.MkdirAll(project, 0o700), os.Mkdir(empty, 0o700)); err != nil {
 		return failed
 	}
-	if _, _, err := unpack(archive, project); err != nil {
+	_, _, folder, err := unpack(archive, project)
+	if err != nil {
 		return err
+	}
+	if folder != "" {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "a draft holds nothing but the project")
 	}
 
 	recipe := host.Recipe{Root: project, Entrypoint: begin.GetEntrypoint(), Variables: begin.GetVariables()}

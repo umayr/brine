@@ -77,7 +77,7 @@ func missingHostPage(path string) string {
 
 // missingHost says that a host is not paired; back is the page without it.
 func (h *Handler) missingHost(r *http.Request, page, back string) *refusedData {
-	return &refusedData{pageData: h.head(r, page), Title: "Host not found", Why: "It is not paired, or was removed.", Back: back, BackTo: "All hosts"}
+	return &refusedData{pageData: h.head(r, page), Title: "Host not found", Why: "It was never added, or was removed.", Back: back, BackTo: "All hosts"}
 }
 
 // At is a link to one of the filtered pages that keeps the filter.

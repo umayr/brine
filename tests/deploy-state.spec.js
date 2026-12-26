@@ -33,7 +33,7 @@ const ahead = page => page.locator('#stack-ahead');
 test.describe('what the last deploy left', () => {
   test('source changed since the deploy links to Plan', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
-    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
+    await expect(ahead(page)).toContainText('Changes not deployed');
     await ahead(page).getByRole('button', { name: 'Plan' }).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#panel-Plan')).toBeVisible();
@@ -49,32 +49,41 @@ test.describe('what the last deploy left', () => {
   test('never deployed says so', async ({ page }) => {
     await page.goto(base + '/stacks/archive');
     await expect(ahead(page)).toHaveCount(0);
+    // It opens where its source is read before the first Plan.
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     await expect(page.locator('#stack-not-deployed')).toBeVisible();
     await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
   });
 
-  test('a failed deploy stays visible beside the earlier one', async ({ page }) => {
+  test('a failed deploy is one line, and the source it did not deploy is not a second', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
-    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
-    await expect(page.locator('#stack-news')).toContainText('Deploy failed');
+    const line = page.locator('#stack-deploy [data-host-record]');
+    await expect(line).toHaveAttribute('data-level', 'wrong');
+    await expect(ahead(page)).toHaveCount(0);
+    await expect(page.locator('#stack-news [data-stack-news]')).toHaveCount(0);
+    await line.getByRole('button', { name: 'Deploy failed' }).press('Enter');
+    await expect(line.locator('[data-host-why]')).toBeVisible();
   });
 });
 
 test.describe('restart counts', () => {
-  test('a container\'s page shows its count, a real zero, and says when none is reported', async ({ page }) => {
-    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', 'Not reported']]) {
+  test('a container\'s page shows its count, a real zero, and none when it is not reported', async ({ page }) => {
+    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', '']]) {
       await page.goto(base + '/containers/' + name);
-      await expect(page.locator('.ui-meta > span', { has: page.getByText('Restarts', { exact: true }) }).last()).toHaveText('Restarts' + count);
+      await page.getByRole('heading', { level: 1 }).getByRole('button').click();
+      await expect(page.locator('#container-details')).toContainText('ID');
+      const restarts = page.locator('#container-details div', { has: page.getByText('Restarts', { exact: true }) });
+      await (count ? expect(restarts.locator('dd')).toHaveText(count) : expect(restarts).toHaveCount(0));
     }
   });
 
-  test('the stack Overview tells a count, a real zero, and not-reported apart', async ({ page }) => {
-    const name = (service) => page.locator('#stack-containers').getByRole('link', { name: service, exact: true });
+  test('the stack Overview tells a count and not-reported, and leaves out a real zero', async ({ page }) => {
+    const restarts = name => page.locator(`#container-${name}-more dt`, { hasText: 'Restarts' }).locator('..').locator('dd');
     await page.goto(base + '/stacks/observability');
-    await expect(name('prometheus')).toHaveAttribute('data-tip', /Restarts: 12$/);
-    await expect(name('grafana')).toHaveAttribute('data-tip', /Restarts: 0$/);
+    await expect(restarts('prometheus')).toHaveText('12');
+    await expect(restarts('grafana')).toHaveCount(0);
     await page.goto(base + '/stacks/media');
-    await expect(name('jellyfin')).toHaveAttribute('data-tip', /Restart count not reported$/);
+    await expect(restarts('jellyfin')).toHaveText('Not reported');
   });
 
   test('attention adds the restart count to a restarting container', async ({ page }) => {
@@ -101,7 +110,7 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
     }
     await page.goto(base + '/stacks/homepage');
     await expect(ahead(page)).toBeVisible();
-    await page.locator('#stack-details > summary').click();
+    await page.locator('h1 .ui-opens').click();
     await expect(page.locator('#stack-deploy-facts')).toBeVisible();
     await noOverflow(page);
     // Stack actions stay visible on narrow screens.

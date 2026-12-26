@@ -36,4 +36,6 @@
 .ui-diff-res + .ui-diff-res, .ui-diff-res + .ui-diff-svc, .ui-diff-svc + .ui-diff-res { border-top: var(--border-width) solid var(--line-default); }
 /* A script keeps its line breaks. */
 .ui-diff-commands .ui-diff-v { white-space: pre-wrap; }
-.ui-diff-commands > summary { cursor: pointer; }
+.ui-diff-commands:not([hidden]) { display: grid; gap: var(--space-2); }
+.ui-diff-ids { color: var(--text-muted); font-family: var(--font-family-code); overflow-wrap: anywhere; }
+.ui-diff .ui-opens { justify-self: start; color: var(--text-muted); font-size: var(--font-size-sm); }

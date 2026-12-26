@@ -167,7 +167,7 @@ func main() {
 		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
 	}
 	if *syntheticRollback {
-		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)
+		eng.extra = append(append(eng.extra, setAsideContainers()...), rollbackContainers()...)
 	}
 	runner := dill.New()
 	runner.Engine = "docker"
@@ -465,7 +465,7 @@ var containers = []engine.ContainerInfo{
 	{ID: "a1111111111111111111111111111111", Name: "grafana", Image: "grafana/grafana:11.4", State: "running", Status: "Up 3 days", Ports: []string{"3000:3000"}, Stack: "observability", Labels: map[string]string{"dill.stack": "observability"}},
 	{ID: "b2222222222222222222222222222222", Name: "prometheus", Image: "prom/prometheus:v3.0", State: "running", Status: "Up 3 days", Ports: []string{"9090:9090"}, Stack: "observability", Labels: map[string]string{"dill.stack": "observability"}},
 	{ID: "c3333333333333333333333333333333", Name: "jellyfin", Image: "jellyfin/jellyfin:10.10", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "media", Labels: map[string]string{"dill.stack": "media"}},
-	{ID: "d4444444444444444444444444444444", Name: "homepage", Image: "ghcr.io/gethomepage/homepage:latest", State: "running", Status: "Up 1 day", Ports: []string{"8080:3000"}, Stack: "homepage", Labels: map[string]string{"dill.stack": "homepage"}},
+	{ID: "d4444444444444444444444444444444", Name: "homepage", Image: "ghcr.io/gethomepage/homepage:latest", ImageID: "sha256:eeeeeeeeeeeeeeee", State: "running", Status: "Up 1 day", Ports: []string{"8080:3000"}, Stack: "homepage", Labels: map[string]string{"dill.stack": "homepage"}},
 }
 
 // scenarioContainers returns the synthetic inventory for the dashboard and list
@@ -574,7 +574,7 @@ func (f *fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) 
 		return nil, fmt.Errorf("fixture engine unavailable")
 	}
 	created := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	return []engine.ImageInfo{{ID: "sha256:aaaaaaaaaaaaaaaa", Tags: []string{"grafana/grafana:11.4"}, Size: 425000000, Created: created}, {ID: "sha256:bbbbbbbbbbbbbbbb", Tags: []string{"prom/prometheus:v3.0"}, Size: 285000000, Created: created}, {ID: "sha256:cccccccccccccccc", Tags: []string{"jellyfin/jellyfin:10.10"}, Size: 510000000, Created: created}}, nil
+	return []engine.ImageInfo{{ID: "sha256:aaaaaaaaaaaaaaaa", Tags: []string{"grafana/grafana:11.4"}, Size: 425000000, Created: created}, {ID: "sha256:bbbbbbbbbbbbbbbb", Tags: []string{"prom/prometheus:v3.0"}, Size: 285000000, Created: created}, {ID: "sha256:cccccccccccccccc", Tags: []string{"jellyfin/jellyfin:10.10"}, Size: 510000000, Created: created}, {ID: "sha256:dddddddddddddddd", Tags: []string{"example/unused:1"}, Size: 42000000, Created: created}}, nil
 }
 func (*fixtureEngine) ContainerLogs(context.Context, string, bool, int) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader("2025-01-15T12:00:00Z service started\n2025-01-15T12:00:01Z ready\n")), nil

@@ -38,7 +38,7 @@ func TestConfinedProjectCannotLeaveItsRoot(t *testing.T) {
 	entry := filepath.Join(stage, "app", "compose.pkl")
 	evaluate := func(imports, image string) (*DillConfig, error) {
 		write(entry, imports+"\noutput { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image = "+image+" } }\n}\n")
-		return (&Confined{Pkl: pkl, CacheDir: filepath.Join(base, "cache"), Root: stage, Variables: map[string]string{}}).Load(context.Background(), entry)
+		return (&Confined{Pkl: pkl, Root: stage, Variables: map[string]string{}}).Load(context.Background(), entry)
 	}
 
 	cfg, err := evaluate(`import "../lib/flags.pkl"`, `if (flags.value == "inside") read("../lib/image.txt").text else "wrong"`)

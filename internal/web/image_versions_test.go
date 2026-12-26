@@ -75,14 +75,13 @@ func askVersion(r *deployRig, header map[string]string, stack, tag string) (int,
 func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	recipe := "amends \"x\"\n// kept\nservices {\n  [\"web\"] {\n    " + oldImage + "\n  }\n}\n"
 	r, read := versionRig(t, func(string) string { return recipe })
-	out := r.post("/web/stacks/web/updates", nil).Body.String()
-	for _, want := range []string{`id="stack-versions" class="stack-versions" hx-swap-oob="true"`, "9.9", "Change version", `href="https://github.com/acme/app/releases"`} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q: %s", want, out)
+	r.host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-web", Image: webImage, State: "running", Status: "Up 1 hour", Stack: "web"}}
+	r.post("/web/stacks/web/updates", nil)
+	rows := r.do("GET", "/web/stacks/web/containers", r.session, nil).Body.String()
+	for _, want := range []string{`<span class="sr-only">newer: </span><b>9.9</b>`, "Change version", `aria-label="Change web to 9.9"`, `href="https://github.com/acme/app/releases"`} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("missing %q: %s", want, rows)
 		}
-	}
-	if page := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, `aria-label="Change web to 9.9"`) || !strings.Contains(page, "Newer version") {
-		t.Fatal("the page does not offer it")
 	}
 	if api := r.do("GET", "/api/stacks/web/updates", hostsBearer(), nil).Body.String(); !strings.Contains(api, `"tag":"9.9"`) || !strings.Contains(api, `"release_notes":"https://github.com/acme/app/releases"`) {
 		t.Fatal(api)

@@ -64,7 +64,7 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 	}
 	opened, err := host.Open(t.Context(), host.Options{
 		Engine: hostKind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
-		PklPath: pkl, PklCacheDir: folders["pkl"],
+		PklPath: pkl,
 	})
 	if err != nil {
 		t.Fatal(err)

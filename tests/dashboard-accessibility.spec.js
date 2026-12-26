@@ -11,10 +11,10 @@ for (const colorScheme of ['light', 'dark']) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       // A stack that someone stopped is in the list and is no alert.
       const headline = page.getByRole('heading', { level: 1 });
-      await expect(headline).toHaveText('2 are fine, 1 stopped.');
+      await expect(headline).toHaveText('1 stopped');
       await expect(page.getByRole('list', { name: 'What needs you' })).toHaveCount(0);
       await expect(page.locator('[data-stack="media"]')).toHaveAttribute('data-level', 'off');
-      // The counts behind the sentence open with the keyboard.
+      // The counts behind the headline open with the keyboard.
       const counts = page.getByText('3 of 4 containers run.');
       await expect(counts).toBeHidden();
       await page.locator('.ui-head-title .ui-opens').focus();
@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark']) {
       await page.keyboard.press('Enter');
       // One that ended with an error is: the headline says it first, then what needs you, then the stacks.
       await page.goto(big + '/');
-      await expect(headline).toContainText(/need(s)? you\./);
+      await expect(headline).toContainText(/needs? you/);
       const attention = page.getByRole('list', { name: 'What needs you' });
       await expect(attention).toBeVisible();
       expect((await headline.boundingBox()).y).toBeLessThan((await attention.boundingBox()).y);

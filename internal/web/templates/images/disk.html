@@ -8,17 +8,17 @@
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     <h1 class="ui-head-title">Disk usage</h1>
-    {{if .HostChoices}}<form method="get" action="/images/disk" class="ui-host-select">
+    {{if .HostChoices}}<form method="get" action="/images/disk" class="disk-host">
       <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>{{end}}
     <span class="ui-head-spacer"></span>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/disk?host={{.HostID}}" hx-target="#disk-usage" hx-sync="#disk-usage:drop" hx-indicator="#disk-reading">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    <button type="button" class="ui-live" hx-get="/web/disk?host={{.HostID}}" hx-target="#disk-usage" hx-sync="#disk-usage:drop" hx-indicator="#disk-reading">{{icon "refresh-cw"}}<span>Refresh</span></button>
   </header>
-  <p id="disk-reading" class="htmx-indicator disk-note" role="status">Reading again…</p>
+  <p id="disk-reading" class="htmx-indicator disk-note" role="status">Reading</p>
   <div id="disk-usage" hx-get="/web/disk?host={{.HostID}}" hx-trigger="load" hx-swap="innerHTML" hx-sync="this:drop"
     data-tell="disk-usage" data-tell-lost="Disk usage could not be read. It is unknown.">
-    <p class="disk-note"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Reading disk usage. This can take a while.</span></p>
+    <p class="disk-note"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Reading, which can take a while</span></p>
   </div>
 </div>
 {{end}}

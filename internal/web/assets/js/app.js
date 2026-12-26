@@ -317,6 +317,12 @@ function pressOn(path, verb) {
   sessionStorage.setItem(PRESS, JSON.stringify({ path, verb, at: Date.now() }));
   location.assign(path);
 }
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a[data-press]');
+  if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  pressOn(link.pathname, link.dataset.press);
+});
 // After load, when htmx and the page's own scripts listen to the button.
 window.addEventListener('load', () => {
   let left;
@@ -553,7 +559,7 @@ document.addEventListener('keydown', event => {
     case 'ArrowLeft': if (!inWidget && !control && row && toggleRow(row, false)) event.preventDefault(); return;
     case 'Escape': {
       if (target.closest?.('details[open]')) return;
-      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); $('#dismiss-plan').click(); return; }
+      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); document.dispatchEvent(new Event('brine:close-plan')); return; }
       if (row && expandControl(row)?.getAttribute('aria-expanded') === 'true') { toggleRow(row, false); return; }
       const parent = $('main[data-parent-href]')?.dataset.parentHref;
       if (parent) location.assign(parent);

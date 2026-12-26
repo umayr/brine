@@ -404,9 +404,9 @@ func (h *editorPages) validateCopy(ctx context.Context, stack *store.Stack, file
 	var copied *dill.Copy
 	var err error
 	if text == nil {
-		copied, err = h.Agent.Dill().Copy(stack.PklPath)
+		copied, err = h.Agent.Dill().Copy(ctx, stack.PklPath)
 	} else {
-		copied, err = h.repositories.draftCopy(stack, file)
+		copied, err = h.repositories.draftCopy(ctx, stack, file)
 	}
 	release()
 	if err != nil {

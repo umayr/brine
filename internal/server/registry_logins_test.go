@@ -183,7 +183,7 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	apply := func() {
 		t.Helper()
 		review := do("POST", "/web/stacks/example/host/plan", url.Values{})
-		expect("the review", review, "with the saved login for "+registry)
+		expect("the review", review, "<dt>Saved login</dt><dd>"+registry+"</dd>")
 		id := regexp.MustCompile(`data-request="([^"]+)"`).FindStringSubmatch(review)
 		if id == nil {
 			t.Fatal("no review: ", review)

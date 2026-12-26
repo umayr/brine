@@ -34,7 +34,7 @@ func newShipRig(t *testing.T, files map[string]string) *shipRig {
 	t.Helper()
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
-	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.PklPath = pkl.PklPath
 	h, err := host.Open(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)

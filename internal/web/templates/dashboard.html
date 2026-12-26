@@ -7,10 +7,10 @@
   <p class="hosts-live" data-hosts-live role="status"></p>
   <div id="stack-region-error" data-region-error></div>
   <div id="stack-inventory" hx-get="{{.At "/web/dashboard"}}" hx-trigger="load, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
-    <div class="ui-head"><h1 class="ui-head-title">Reading your stacks…</h1></div>
-    <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading…</span></div>
+    <div class="ui-head"><h1 class="ui-head-title">Reading your stacks</h1></div>
+    {{template "ui/lines-wait" "stacks"}}
   </div>
-  <template id="stacks-request-error">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Could not refresh. What is shown may be old or missing.</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-xs" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</template>
+  <template id="stacks-request-error">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Not refreshed</b> <span>may be old or missing</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-sm" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</template>
 </div>
 <script src="/static/stack-list.js" defer></script>
 <script src="/static/hosts.js" defer></script>

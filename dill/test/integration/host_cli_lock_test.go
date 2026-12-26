@@ -242,7 +242,7 @@ func TestHostLockAgentChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(engine), Socket: hostSocket(engine), StateDir: state,
-		SecretsDir: "/run/dill/secrets", PklPath: os.Getenv("DILL_PKL_PATH"), PklCacheDir: t.TempDir()})
+		SecretsDir: "/run/dill/secrets", PklPath: os.Getenv("DILL_PKL_PATH")})
 	if err != nil {
 		t.Fatal(err, failureDetail(err))
 	}

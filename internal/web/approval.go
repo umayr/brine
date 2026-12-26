@@ -167,7 +167,7 @@ func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "No plan is waiting", Text: "It was applied, discarded or replaced. Reload to see the stack as it is."})
 		return
 	}
-	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec)
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It is stored but cannot be read back."})
 		return

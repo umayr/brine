@@ -16,7 +16,7 @@ func TestStackPageNamesTheSSHUser(t *testing.T) {
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "git@example.invalid:org/repo.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); strings.Count(page, "git@example.invalid:org/repo.git") != 2 {
+	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); strings.Count(page, "git@example.invalid:org/repo.git") != 1 {
 		t.Fatalf("the page does not name the repository as it is cloned: %s", page)
 	}
 }

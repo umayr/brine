@@ -33,7 +33,7 @@ func TestCheckDraftReachesNothing(t *testing.T) {
 	// Private folders are made beside this one, so a relative path finds it too.
 	t.Setenv("TMPDIR", outside)
 	r := New()
-	r.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	r.InProcess = &host.ValidateOptions{PklPath: pkl}
 	check := func(files map[string]string) host.Validation {
 		t.Helper()
 		files["schema.pkl"] = draftSchema

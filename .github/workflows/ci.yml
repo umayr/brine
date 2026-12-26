@@ -94,6 +94,9 @@ jobs:
 
   browser:
     name: Browser tests
+    # Not again after a merge: main takes a pull request only when it was tested
+    # on top of what main holds.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -141,7 +144,8 @@ jobs:
         # canonical ancestry, not runner HOME.
         run: bash scripts/ci-test-go.sh
 
-  # The check main requires. It fails unless every job above passed.
+  # The check main requires. It fails unless every job above passed; on main
+  # itself the browser tests do not run.
   test:
     name: Build and test
     if: always()
@@ -151,9 +155,10 @@ jobs:
       - name: Check the results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          MERGED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e --argjson merged "$MERGED" 'all(to_entries[]; .value.result == "success" or ($merged and .key == "browser" and .value.result == "skipped"))' <<< "$NEEDS"
 
   docker:
     name: Docker image

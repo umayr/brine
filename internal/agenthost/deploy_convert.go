@@ -83,11 +83,14 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 
 // recipe is Dill's recipe for a message.
 func (d *Deploying) recipe(stack string, in *agentapi.DeployRecipe) (host.Recipe, error) {
-	root, err := d.snapshotPath(stack, in.GetSnapshotId())
+	dir, root, err := d.snapshotPath(stack, in.GetSnapshotId())
 	if err != nil {
 		return host.Recipe{}, err
 	}
 	recipe := host.Recipe{Root: root, Entrypoint: in.GetEntrypoint(), Variables: in.GetVariables()}
+	if root != dir {
+		recipe.Repository = dir
+	}
 	if d.BindRoot != nil {
 		if recipe.BindRoot, err = d.BindRoot(stack); err != nil {
 			return host.Recipe{}, agentapi.NewError(agentapi.ReasonInternal, "the stack's folder for bind mounts is not available: "+err.Error())
@@ -101,7 +104,7 @@ func resourceMessage(r host.Resource) *agentapi.DeployResource {
 }
 
 func planMessage(p host.Plan) *agentapi.DeployPlan {
-	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest, UncheckedSecrets: p.UncheckedSecrets}
+	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest, UncheckedSecrets: p.UncheckedSecrets, Imports: p.Imports, ImportsUnknown: p.ImportsUnknown}
 	for _, c := range p.Changes {
 		change := &agentapi.PlannedChange{
 			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs, Detail: c.Detail,

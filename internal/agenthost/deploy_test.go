@@ -743,7 +743,7 @@ func TestUnpack(t *testing.T) {
 	}
 	for name, entries := range refused {
 		dest := t.TempDir()
-		_, _, err := unpack(bytes.NewReader(archive(t, entries...)), dest)
+		_, _, _, err := unpack(bytes.NewReader(archive(t, entries...)), dest)
 		if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -751,7 +751,7 @@ func TestUnpack(t *testing.T) {
 	// A link pointing out, and a file written through it, must not reach outside.
 	dest := t.TempDir()
 	link := outside
-	_, _, err := unpack(bytes.NewReader(archive(t, [2]string{"l", "->" + link}, [2]string{"l/secret", "changed"})), dest)
+	_, _, _, err := unpack(bytes.NewReader(archive(t, [2]string{"l", "->" + link}, [2]string{"l/secret", "changed"})), dest)
 	if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
 		t.Errorf("absolute link and a write through it: %v", err)
 	}
@@ -760,7 +760,7 @@ func TestUnpack(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = unpack(bytes.NewReader(archive(t, [2]string{"l", "->../.."}, [2]string{"l/escaped", "changed"})), dest)
+	_, _, _, err = unpack(bytes.NewReader(archive(t, [2]string{"l", "->../.."}, [2]string{"l/escaped", "changed"})), dest)
 	if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
 		t.Errorf("a write through a link out: %v", err)
 	}
@@ -772,7 +772,7 @@ func TestUnpack(t *testing.T) {
 
 	// What is fine: files, folders, links that stay inside, in any order.
 	dest = t.TempDir()
-	files, size, err := unpack(bytes.NewReader(archive(t,
+	files, size, _, err := unpack(bytes.NewReader(archive(t,
 		[2]string{"./", ""}, [2]string{"app/", ""}, [2]string{"app/main.pkl", "main"},
 		[2]string{"current", "->app"}, [2]string{"app/up", "->../current/main.pkl"}, [2]string{"deep/er/file", "x"},
 		[2]string{"dir-link", "->deep/er"},
@@ -785,6 +785,42 @@ func TestUnpack(t *testing.T) {
 	}
 	if info, err := os.Lstat(filepath.Join(dest, "app", "main.pkl")); err != nil || info.Mode().Perm() != 0o644 {
 		t.Errorf("mode: %v %v", info, err)
+	}
+}
+
+// Around the project's folder an archive holds modules and nothing else.
+func TestUnpackAroundTheProject(t *testing.T) {
+	named := func(folder string, entries ...[2]string) io.Reader {
+		var b bytes.Buffer
+		w := tar.NewWriter(&b)
+		if err := errors.Join(w.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{agentapi.ArchiveFolder: folder}}), w.Flush()); err != nil {
+			t.Fatal(err)
+		}
+		return io.MultiReader(bytes.NewReader(b.Bytes()), bytes.NewReader(archive(t, entries...)))
+	}
+	recipe, module := [2]string{"apps/blog/compose.pkl", "x"}, [2]string{"shared/web.pkl", "y"}
+	dest := t.TempDir()
+	if files, _, folder, err := unpack(named("apps/blog", module, recipe, [2]string{"apps/blog/l", "->compose.pkl"}), dest); err != nil || files != 2 || folder != "apps/blog" {
+		t.Fatal(files, folder, err)
+	}
+	for what, archive := range map[string]io.Reader{
+		"another stack's file":    named("apps/blog", recipe, [2]string{"apps/wiki/.env", "x"}),
+		"a name like the folder":  named("apps/blog", recipe, [2]string{"apps/blog-data/x", "x"}),
+		"a link":                  named("apps/blog", recipe, [2]string{"shared/web.pkl", "->../apps/blog/compose.pkl"}),
+		"a link to a module":      named("apps/blog", recipe, module, [2]string{"apps/blog/l", "->../../shared/web.pkl"}),
+		"a parent path":           named("apps/blog", recipe, [2]string{"../x.pkl", "x"}),
+		"an absolute path":        named("apps/blog", recipe, [2]string{"/etc/x.pkl", "x"}),
+		"no such folder":          named("apps/blog", module),
+		"a folder that is a file": named("shared/web.pkl", module),
+		"a folder above":          named("../blog", recipe),
+		"an absolute folder":      named("/apps/blog", recipe),
+		"a folder not plain":      named("apps//blog", recipe),
+		"the top":                 named(".", recipe),
+		"an empty folder":         named("", recipe),
+	} {
+		if _, _, _, err := unpack(archive, t.TempDir()); agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 }
 

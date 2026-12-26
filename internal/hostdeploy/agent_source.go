@@ -12,9 +12,8 @@ import (
 )
 
 // While an agent's source is held, only a signed-in person's own Plan or Apply
-// evaluates it with variables or the network. Whatever else asks for it is
-// refused, or goes without evaluating it. An apply of theirs that succeeds ends
-// the hold.
+// evaluates it with variables. Whatever else asks for it is refused, or goes
+// without evaluating it. An apply of theirs that succeeds ends the hold.
 //
 // A stack whose repository was given another address, branch or folder is held in
 // the same way, and so is one whose files were restored: ErrMovedSource and

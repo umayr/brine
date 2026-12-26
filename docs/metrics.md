@@ -36,7 +36,7 @@ records. **A missing series means unknown, not fine.** Alert on `_readable` too.
 ## Metrics
 
 All gauges. `host` is the paired host's name or `local`; duplicates get `#2`,
-`#3`. Renaming starts new series; deleted stacks, revoked hosts and their stacks
+`#3`. Renaming starts new series; deleted stacks, removed hosts and their stacks
 disappear.
 
 | Metric | Labels | Value |
@@ -131,7 +131,7 @@ recorded**, never zero.
   `GET /api/metrics-history/clear?host=&older_than_days=` to preview,
   `POST /api/metrics-history/clear` with `{"host":"","older_than_days":90}`
   (empty `host` is all).
-- A host revoked and paired again starts a new history; old samples are kept but
+- A host removed and added again starts a new history; old samples are kept but
   not shown.
 - The flags take effect at restart. Turning history off keeps the file. A custom
   `--metrics-history-dir` is then left out of Brine's backups.

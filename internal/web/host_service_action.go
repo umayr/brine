@@ -54,7 +54,7 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, stack,
 	out, err := h.Deploys.RunServices(ctx, stack, auth.Identity(r), action, []string{service})
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
-		msg := n.Title + ". " + n.Text
+		msg := strings.TrimSuffix(strings.TrimSpace(n.Title+". "+n.Text), ".") + "."
 		if !strings.Contains(n.Text, "Nothing was sent") {
 			msg += " Nothing was sent."
 		}

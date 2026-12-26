@@ -1,15 +1,6 @@
-/* Building blocks and Networks & volumes. */
-.lib-section { margin-bottom: var(--space-6); }
+/* Building blocks. */
 .ui-table + .ui-section-title { margin-top: var(--space-6); }
-.lib-scroll { overflow-x: auto; }
-.lib-scroll:focus-visible { outline-offset: -2px; }
-.lib-toolbar { margin-top: var(--space-4); }
 .lib-danger { color: var(--status-err); }
 .lib-form { max-width: var(--width-text); }
 .lib-form > .ui-field { margin-bottom: var(--space-4); }
-.lib-table tr.ui-row { cursor: default; }
-.lib-table th[scope="row"] { font-weight: var(--font-weight-medium); text-align: left; color: var(--text-default); }
-@media (max-width: 680px) {
-  .lib-table tr.ui-row > th { display: block; flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; padding: 0; border: 0; font-size: var(--font-size-base); }
-}
 .ui-table-cards .ui-cell-act { white-space: nowrap; }

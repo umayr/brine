@@ -10,3 +10,4 @@
 .disk-note { color: var(--text-dim); font-size: var(--font-size-sm); }
 .disk form .disk-note { margin-bottom: var(--space-3); }
 .disk-table th[scope="row"] { text-align: left; font-weight: var(--font-weight-normal); }
+.disk-host .ui-select { width: auto; }

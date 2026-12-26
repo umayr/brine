@@ -19,8 +19,7 @@ func amending(version string) string {
 	return `amends "package://pkg.ushd.ca/dill@` + version + `#/dill.pkl"` + "\n"
 }
 
-// confinedIn is an evaluation of the files in a folder of their own, with no
-// network and with a package cache that holds other packages as Dill's schema.
+// confinedIn is an evaluation of the files in a folder of their own.
 func confinedIn(t *testing.T, files map[string]string) *Confined {
 	t.Helper()
 	pkl, err := loader.FindPkl(context.Background())
@@ -31,22 +30,12 @@ func confinedIn(t *testing.T, files map[string]string) *Confined {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := t.TempDir()
-	for _, version := range []string{"0.32.0", "0.33.0", "0.34.0", "9.9.9"} {
-		name := "dill@" + version
-		folder := filepath.Join(cache, "package-2", "pkg.ushd.ca", name)
-		if err := errors.Join(os.MkdirAll(folder, 0o755),
-			os.WriteFile(filepath.Join(folder, name+".json"), []byte("{}"), 0o444),
-			os.WriteFile(filepath.Join(folder, name+".zip"), []byte("another package"), 0o444)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &Confined{Pkl: pkl, CacheDir: cache, Root: root, Variables: map[string]string{}, NoNetwork: true}
+	return &Confined{Pkl: pkl, Root: root, Variables: map[string]string{}}
 }
 
 func TestOwnSchemaIsUsed(t *testing.T) {

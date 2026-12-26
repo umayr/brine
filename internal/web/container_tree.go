@@ -39,24 +39,17 @@ type ctrTree struct {
 	// Host is "local" or a paired host's ID, and HostName what the pages call it.
 	Host, HostName string
 	Mine, Others   []ctrGroup
-	// Several is whether more than one app can be brought in, so that they can be
-	// ticked.
-	Several bool
 }
 
 type ctrGroup struct {
-	// Key names the group across reads, so a page keeps it open or closed.
-	Key, ID, Name string
+	// ID is the same at every read, so that the page keeps it open or closed.
+	ID, Name string
 	// Href is the stack's page; only Brine's own stacks have one.
 	Href string
 	// Bring is where to bring another tool's Compose project into Brine from.
-	Bring string
-	// Tick offers to bring it in with others, on the host HostID.
-	Tick        bool
-	HostID      string
+	Bring       string
 	Level, Mark string // Mark is the mark's sentence
 	Words       []ctrWord
-	Pips        pipsView
 	Open        bool
 	Members     []ctrMember
 }
@@ -66,9 +59,12 @@ type ctrWord struct{ Level, Text string }
 type ctrMember struct {
 	engine.ContainerInfo
 	RowID, Href string
-	// Level is the mark's kind, and Filter the state the chips filter by.
-	Level, Label, Filter string
-	Stale, Other         bool
+	// Level is the mark's kind, Words what is said of one that does not simply
+	// run, and Filter the state the chips filter by.
+	Level, Label, Words, Filter string
+	// Version is the image's tag, and Said the engine's own status.
+	Version, Said string
+	Stale, Other  bool
 	// Search is what the filter box matches.
 	Search string
 }
@@ -111,14 +107,11 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 			tree.Mine = append(tree.Mine, g)
 		}
 	}
-	for i, groups := range [][]ctrGroup{tree.Mine, tree.Others} {
+	for _, groups := range [][]ctrGroup{tree.Mine, tree.Others} {
 		slices.SortFunc(groups, func(a, b ctrGroup) int {
 			// Containers that belong to nothing come last.
 			return cmp.Or(levelRank[a.Level]-levelRank[b.Level], compareBool(a.Name == noGroupName, b.Name == noGroupName), strings.Compare(a.Name, b.Name))
 		})
-		for j := range groups {
-			groups[j].ID = fmt.Sprintf("ctr-%s-%d-%d", host, i, j)
-		}
 	}
 	return tree
 }
@@ -138,7 +131,7 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	if other {
 		kind = "other"
 	}
-	g := ctrGroup{Key: host + "/" + kind + "/" + name, Name: name, Level: levelOK}
+	g := ctrGroup{ID: partID("ctr", host, kind, name), Name: name, Level: levelOK}
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b engine.ContainerInfo) int {
 		return cmp.Or(levelRank[classifyContainer(a).Mark()]-levelRank[classifyContainer(b).Mark()], deploys.CompareNames(a.Name, b.Name))
@@ -148,23 +141,23 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range deploys.ServiceContainers(name, list) {
 		counted[c.ID] = true
 	}
-	var dots []pip
 	var words []ctrWord
 	count := map[ctrWord]int{}
 	for _, c := range list {
 		cl := classifyContainer(c)
 		m := ctrMember{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID,
-			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Stale: stale, Other: other}
+			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Said: c.Status + healthNote(c), Stale: stale, Other: other}
 		if host != localGroupID {
 			m.RowID, m.Href = "hc-"+host+"-"+c.ID, "/hosts/"+host+"/containers/"+c.ID
 		}
 		if stale {
 			m.Level, m.Label = levelUnknown, "Last reported: "+cl.Label
+		} else if cl.Class != "running" {
+			m.Words = ctrClassWords[cl.Class]
 		}
 		m.Search = strings.ToLower(strings.Join(append([]string{c.Name, c.Image, name, c.Status, cl.Label, c.ID}, c.Ports...), " "))
 		g.Members = append(g.Members, m)
 
-		dots = append(dots, pip{State: pipState(c, stale), Name: c.Name})
 		if !stale && counted[c.ID] && cl.Class != "running" {
 			w := ctrWord{Level: m.Level, Text: ctrClassWords[cl.Class]}
 			if count[w] == 0 {
@@ -176,7 +169,6 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 			}
 		}
 	}
-	g.Pips = pips(dots)
 	slices.SortStableFunc(words, func(a, b ctrWord) int { return levelRank[a.Level] - levelRank[b.Level] })
 	for _, w := range words {
 		g.Words = append(g.Words, ctrWord{w.Level, fmt.Sprintf("%d %s", count[w], w.Text)})
@@ -196,4 +188,13 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	// A group with a problem is open.
 	g.Open = !stale && (g.Level == levelWrong || g.Level == levelUnknown)
 	return g
+}
+
+// pipState is containerSays' reading, or stale.
+func pipState(c engine.ContainerInfo, stale bool) string {
+	if stale {
+		return "stale"
+	}
+	state, _, _ := containerSays(c)
+	return state
 }

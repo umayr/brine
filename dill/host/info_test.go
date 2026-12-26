@@ -17,7 +17,7 @@ func engineOptions(t *testing.T, kind host.EngineKind, socket string) host.Optio
 	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return host.Options{Engine: kind, Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
+	return host.Options{Engine: kind, Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: "/usr/bin/pkl"}
 }
 
 // An engine that became too old has a reason of its own, so that nobody waits

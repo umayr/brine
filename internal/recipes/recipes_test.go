@@ -114,7 +114,7 @@ func TestRecipesEvaluateAgainstTheBundledSchema(t *testing.T) {
 					}
 				}
 				dir := project(t, files)
-				result, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir(), Stack: name},
+				result, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, Stack: name},
 					host.Recipe{Root: dir, Entrypoint: MainFile}, nil)
 				if err != nil || !result.Valid {
 					t.Fatalf("Dill: %v %+v", err, result)

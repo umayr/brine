@@ -23,16 +23,16 @@ for (const theme of ['dark', 'light']) {
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
       await expect(table).toContainText('media');
       await chip('All').click();
-      await page.getByPlaceholder('Filter 5 stacks').fill('obs');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('obs');
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
-      await page.getByPlaceholder('Filter 5 stacks').fill('nothing-matches');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('nothing-matches');
       await expect(page.getByText('No stacks match the filter.')).toBeVisible();
     });
 
     test('a big stack says what is wrong in its row, which leads to its containers', async ({ page }) => {
       await page.goto(`${big}/stacks`);
       const row = page.locator('#stack-row-ingest');
-      await expect(row.locator('[data-stack-words]')).toContainText('crashed');
+      await expect(row.locator('[data-stack-words]')).toHaveText('2 down');
       await expect(row.getByRole('img', { name: /46 containers/ })).toBeVisible();
       await row.getByRole('link', { name: 'ingest' }).click();
       await expect(page).toHaveURL(/\/stacks\/ingest$/);
@@ -69,9 +69,8 @@ for (const theme of ['dark', 'light']) {
       await page.goto(`${down}/stacks`);
       const row = page.locator('#stack-row-homepage');
       await expect(row).toHaveAttribute('data-level', 'unknown');
-      await expect(row.locator('.ui-tv-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
-      await expect(row.locator('.ui-tv-address')).toHaveText('unknown');
-      await expect(row.locator('.ui-tv-version')).toHaveText('unknown');
+      await expect(row.locator('.ui-mark')).toHaveClass(/ui-mark-unknown/);
+      await expect(row.locator('[data-stack-words]')).toHaveText(/not (read|known)/);
       await expect(row.getByRole('img', { name: 'Running' })).toHaveCount(0);
     });
 
@@ -101,21 +100,24 @@ for (const theme of ['dark', 'light']) {
       }
     });
 
-    test('a big stack is grouped by service on the Overview, problems first and open', async ({ page }) => {
+    test('a big stack is grouped by service on the Overview, problems first and shown', async ({ page }) => {
       await page.goto(`${big}/stacks/ingest?tab=containers`);
       await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
       const inventory = page.locator('#stack-containers');
-      const worker = inventory.locator('tr[data-group="worker"]');
-      await expect(inventory.locator('tr[data-group]').first()).toHaveAttribute('data-group', 'worker');
-      await expect(worker).toHaveAttribute('aria-expanded', 'true');
-      await expect(inventory.locator('tr[data-member-of="worker"]:visible')).toHaveCount(30);
-      await expect(inventory.locator('tr[data-member-of="worker"]').first()).toContainText('exited (1)', { ignoreCase: true });
-      await expect(inventory.locator('tr[data-member-of="api"]:visible')).toHaveCount(0);
-      const toggle = worker.getByRole('button', { name: /^worker/ });
+      const worker = inventory.locator('li[data-group="worker"]');
+      const rows = worker.locator('li[data-row]:visible');
+      await expect(inventory.locator('li[data-group]').first()).toHaveAttribute('data-group', 'worker');
+      // Only the ones that need a look, until the service is opened.
+      const wrong = await worker.locator('.stack-row-wrong').count();
+      expect(wrong).toBeGreaterThan(0);
+      await expect(rows).toHaveCount(wrong);
+      await expect(rows.first().getByRole('img', { name: /crashed|wrong/i }).or(rows.first().locator('.ui-word-wrong')).first()).toBeVisible();
+      await expect(inventory.locator('li[data-group="api"] li[data-row]:visible')).toHaveCount(0);
+      const toggle = worker.getByRole('button', { name: /^worker ×/ });
       await toggle.focus();
       await page.keyboard.press('Enter');
-      await expect(inventory.locator('tr[data-member-of="worker"]:visible')).toHaveCount(0);
-      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(rows).toHaveCount(30);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(toggle).toBeFocused();
     });
 
@@ -123,7 +125,7 @@ for (const theme of ['dark', 'light']) {
       await page.goto(`${down}/stacks/homepage`);
       await expect(page.locator('#stack-state').getByRole('img')).toHaveAccessibleName(/unavailable.*unknown/i);
       await expect(page.locator('#stack-state [data-observed]')).not.toHaveAttribute('data-total');
-      await expect(page.locator('#stack-containers').getByRole('alert')).toContainText('inventory is unavailable');
+      await expect(page.locator('#stack-containers').getByRole('alert')).toContainText('Containers not readable');
     });
   });
 }

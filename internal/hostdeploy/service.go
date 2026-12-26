@@ -192,7 +192,7 @@ type Deps struct {
 	// BackupJob is the job of the stack's backup schedule, "" without one.
 	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Confined evaluates the stack's source in Brine for the secret files it asks
-	// for, with neither its variables nor the network.
+	// for, without its variables.
 	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)

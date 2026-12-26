@@ -79,9 +79,9 @@ for (const theme of ['dark', 'light']) {
         await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
         const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
-        await expect(record).toContainText('Deploy succeeded · snapshot removal unknown');
+        await expect(record).toContainText('Deployed, snapshot removal not known');
         await expect(record.locator('[data-snapshot-result]')).toHaveAttribute('data-snapshot-result', 'remove_unknown');
-        await expect(record.getByRole('button', { name: /inspected|no longer running/ })).toHaveCount(0);
+        await expect(record.getByRole('button', { name: 'Unblock this stack' })).toHaveCount(0);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await record.screenshot({ path: info.outputPath('stuck.png') });
         await page.goto(`${base}/attention`);

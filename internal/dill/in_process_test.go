@@ -122,7 +122,7 @@ func inProcessRunner(t *testing.T, pkl string) *Runner {
 	t.Helper()
 	r := New()
 	r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
-	r.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	r.InProcess = &host.ValidateOptions{PklPath: pkl}
 	return r
 }
 

@@ -52,7 +52,7 @@ func TestCheckWritesNothingInTheFolder(t *testing.T) {
 		}
 	}
 	path := filepath.Join(folder, "compose.pkl")
-	c, err := runner.Copy(path)
+	c, err := runner.Copy(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

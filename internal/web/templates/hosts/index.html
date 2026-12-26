@@ -3,28 +3,19 @@
 {{define "title"}}Hosts — Brine{{end}}
 
 {{define "content"}}
-<div class="hosts home" data-hosts-page="list">
+{{$change := and .CSRF .CanOwn}}
+<div class="hosts" data-hosts-page="list">
   <header class="ui-head">
     <div id="hosts-head" data-region><h1 id="hosts-heading" class="ui-head-title" tabindex="-1">{{.Headline}}</h1></div>
     <span class="ui-head-spacer"></span>
     <button type="button" class="ui-live" data-hosts-refresh data-tip="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
-    {{if and .CSRF .CanOwn (not .PairingOff)}}<button type="button" class="ui-button ui-button-outline" data-host-open data-palette-action="Pair a host">{{icon "plus"}}<span>Pair a host</span></button>{{end}}
+    {{if .PairingOff}}{{template "ui/opens" (dict "ID" "hosts-add-off" "Text" "Cannot add a host")}}
+    {{else if $change}}<button type="button" class="ui-button ui-button-outline" data-host-open data-palette-action="Add a host">{{icon "plus"}}<span>Add a host</span></button>{{end}}
   </header>
-
+  {{with .PairingOff}}<p class="ui-note" id="hosts-add-off" hidden>{{.}}</p>{{end}}
   <p class="hosts-live" data-hosts-live role="status"></p>
-
-  {{with .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>{{.}}</span></p>{{end}}
-  <div id="hosts-region" data-region{{if .Reading}} data-still-reading{{end}}>
-    {{if .Alerts}}<div class="ui-alerts" role="list" aria-label="What needs you">
-      {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "At" $a.At "AtLabel" $a.AtLabel "Why" $a.Why "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
-    </div>{{end}}
-    {{template "ui/host-rows" (dict "Hosts" .Hosts "Full" true "History" .History)}}
-  </div>
-  {{if and (not .Paired) (not .PairingOff)}}
-  {{if .LoopbackOnly}}<p class="ui-action-note" id="hosts-loopback">{{icon "info"}}<span>Brine listens only on this computer, so another host reaches it only through a proxy or tunnel, or after a restart with --bind.</span></p>{{end}}
-  {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Pair a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
-  {{end}}
+  <div id="hosts-region" data-region{{if .Reading}} data-still-reading{{end}}>{{template "ui/host-rows" .Hosts}}</div>
 </div>
-{{if and .CSRF .CanOwn (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}
+{{if and $change (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add" "LoopbackOnly" .LoopbackOnly)}}{{end}}
 <script src="/static/hosts.js" defer></script>
 {{end}}

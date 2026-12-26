@@ -259,7 +259,7 @@ func TestAnUnreadableMarkHolds(t *testing.T) {
 	rig.apply(rig.plan())
 	rig.s.deploys.Requests.Agents = unreadableAgents{}
 	rig.held("agent_source_unknown")
-	if page := rig.stackPage(); !strings.Contains(page, "Whether an agent wrote its source cannot be read") {
+	if page := rig.stackPage(); !strings.Contains(page, "Whether an agent wrote it cannot be read. Nothing deploys it on its own") {
 		t.Error("the page does not say so")
 	}
 	// A person still can, with the plan before them.

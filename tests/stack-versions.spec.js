@@ -45,11 +45,11 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await open(page, '/stacks/wiki');
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-review] [data-host-apply-button]').click();
-  await expect(page.locator('[data-host-review] [data-host-final]')).toContainText(/deploy|succeeded/i);
+  await expect(page.locator('#stack-deploy [data-level="done"]')).toBeVisible();
   await save(page, '\n// second ');
   await open(page);
   await expect(version(page, 3).locator('[data-version-newest]')).toBeVisible();
-  await expect(version(page, 3)).toContainText('Saved by admin');
+  await expect(version(page, 3)).toContainText(/Saved\s+newest\s+admin/);
   await expect(version(page, 3)).toContainText('1 file changed');
   await expect(version(page, 2).locator('[data-version-deployed]')).toBeVisible();
   await expect(version(page, 1)).toContainText('As Brine first kept it');
@@ -75,13 +75,13 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#panel-History')).toBeVisible();
       await shot('list');
 
-      const changes = version(page, 3).getByRole('button', { name: 'Changes of version 3' });
+      const changes = version(page, 3).getByRole('button', { name: /^Version 3/ });
       await changes.focus();
       await page.keyboard.press('Enter');
       const body = page.locator('#version-3-changes');
       await expect(body).toContainText('From version 2 to this one');
       await expect(body).toContainText('// second');
-      await version(page, 1).getByRole('button', { name: 'Changes of version 1' }).press('Enter');
+      await version(page, 1).getByRole('button', { name: /^Version 1/ }).press('Enter');
       await page.locator('#version-1-now').press('Enter');
       await expect(page.locator('#version-1-changes')).toContainText('to the files as they are now');
       await expect(page.locator('#version-1-now')).toHaveAttribute('aria-pressed', 'true');
@@ -129,6 +129,7 @@ for (const width of [1440, 390]) {
     await expect(version(page, made)).toContainText(`Version ${from} restored`);
     await expect(version(page, made).locator('[data-version-newest]')).toBeVisible();
     await expect(page.locator('#stack-host-history [data-host-record]')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     const held = page.locator('#stack-restored-source');
     await expect(held).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -160,7 +161,7 @@ test('deleting says that the history goes too', async ({ page }) => {
 
 test('a stack from Git has no versions here', async ({ page }) => {
   await open(page, '/stacks/media?tab=history');
-  await expect(page.locator('#stack-host-history')).toContainText('Requests');
+  await expect(page.locator('#stack-host-history')).toContainText('Nothing deployed yet');
   await expect(page.locator('#stack-host-history')).not.toContainText('Versions');
   await expect(page.locator('#stack-restore-button')).toHaveCount(0);
 });
