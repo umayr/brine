@@ -16,7 +16,7 @@ import (
 
 // features names what the tests are about, and the files that test it.
 // DILL_TEST_FEATURE runs the tests of one feature. The Full checks workflow runs
-// each in a job of its own, side by side.
+// each in a job of its own on each engine, side by side.
 var features = map[string][]string{
 	"deploys": {
 		"cutover", "dag_order", "dependency_conditions", "dependency_policy", "dill_integration", "host", "host_apply", "host_checks",
@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 var testFunc = regexp.MustCompile(`(?m)^func (Test\w+)\(\w+ \*testing\.T\)`)
 
 // testsOf names the tests of a feature. It fails when a file is of no feature or
-// of two, or a feature has no job, as some tests would then run nowhere.
+// of two, or a feature has no job on an engine, as some tests would then run nowhere.
 func testsOf(feature string) ([]string, error) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
@@ -103,8 +103,8 @@ func testsOf(feature string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if jobs := "feature: [" + strings.Join(names, ", ") + "]"; !strings.Contains(string(workflow), jobs) {
-		return nil, fmt.Errorf("dill.yml does not say %q, so a feature has no job", jobs)
+	if jobs := "feature: [" + strings.Join(names, ", ") + "]"; strings.Count(string(workflow), jobs) != 2 {
+		return nil, fmt.Errorf("dill.yml does not say %q for both engines, so a feature has no job", jobs)
 	}
 	return tests, nil
 }

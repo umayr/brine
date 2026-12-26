@@ -76,9 +76,17 @@ jobs:
       - run: go test -race -timeout 20m ./dill/...
 
   integration-docker:
-    name: Dill integration / Docker
+    name: Dill integration / Docker / ${{ matrix.feature }}
     needs: changes
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Those of dill/test/integration/features_test.go, which checks this list.
+        feature: [containers, deploys, failures, networks, removal, saved-data, storage]
+        include:
+          - feature: approval, image lock, off-site backups, private pulls and reboot
+            scripts: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -95,16 +103,24 @@ jobs:
       - name: Ask the Docker Hub mirror first
         run: scripts/ci-registry-mirror.sh docker
       - name: Qualify local privileged approval on rootful Docker
+        if: matrix.scripts
         run: scripts/full-checks.sh step privileged-docker
       - name: Qualify image lock across tag movement on a disposable engine
+        if: matrix.scripts
         run: scripts/full-checks.sh step image-lock
       - name: Verify explicit private digest preparation
+        if: matrix.scripts
         run: scripts/full-checks.sh step private-pull-docker
       - name: Run integration tests
+        if: ${{ !matrix.scripts }}
+        env:
+          DILL_TEST_FEATURE: ${{ matrix.feature }}
         run: scripts/full-checks.sh step integration-docker
       - name: Send backups off the machine with restic and rclone
+        if: matrix.scripts
         run: scripts/full-checks.sh step offsite-docker
       - name: Reboot Docker and Podman with storage that is late
+        if: matrix.scripts
         run: scripts/full-checks.sh step reboot
       - name: Dump Docker state on failure
         if: failure()
