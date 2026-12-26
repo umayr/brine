@@ -14,6 +14,7 @@ const (
 extends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
 import "dill:helpers" as dill
 
+hidden cacheImage: ImageReference = "redis:7"
 engine = "docker"
 services { ["web"] { environment { ["TZ"] = dill.variable("ZONE", "America/Toronto") } } }
 `
@@ -42,6 +43,13 @@ func TestStacksOfATemplate(t *testing.T) {
 	for name, want := range map[string][]string{"blog": {"ZONE"}, "alone": nil} {
 		if got, err := r.RecipeVariables(t.Context(), name); err != nil || !slices.Equal(got, want) {
 			t.Fatal(name, got, err)
+		}
+	}
+	// An image that a template names is found there, by its path in the
+	// repository, and one the stack's file names is not called shared.
+	for ref, want := range map[string][]Place{"redis:7": {{"shared/base.pkl", 5}}, "nginx:alpine": nil} {
+		if got, err := r.SharedImage(t.Context(), "blog", ref); err != nil || !slices.Equal(got, want) {
+			t.Fatal(ref, got, err)
 		}
 	}
 	both := []string{"blog", "wiki"}

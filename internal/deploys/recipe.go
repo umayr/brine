@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -27,8 +28,8 @@ type Place struct {
 }
 
 // assigns matches what stands before a string that is assigned to something,
-// such as `image = ` or `local db: String = `, and not in a line comment.
-var assigns = regexp.MustCompile(`(^|[\s{;])[A-Za-z_]\w*(\s*:\s*String\??)?\s*=\s*$`)
+// such as `image = ` or `hidden db: ImageReference = `, and not in a line comment.
+var assigns = regexp.MustCompile(`(^|[\s{;])[A-Za-z_]\w*(\s*:\s*[A-Z]\w*\??)?\s*=\s*$`)
 
 // FindImage finds where the files write the image as a whole string. one is
 // set when that is a single place where it is assigned.
@@ -65,6 +66,18 @@ func Retag(ref, tag, digest string) (string, bool) {
 		return repository + ":" + tag + "@" + digest, true
 	}
 	return repository + ":" + tag, true
+}
+
+// SharedImage finds where the files that the stack shares with others of its
+// repository write the image as a whole string, by their path there.
+func (s *Service) SharedImage(ctx context.Context, name, ref string) ([]Place, error) {
+	modules, folder, err := s.Modules(ctx, name)
+	if err != nil || folder == "" {
+		return nil, err
+	}
+	maps.DeleteFunc(modules, func(at, _ string) bool { return strings.HasPrefix(at, folder+"/") })
+	places, _ := FindImage(modules, ref)
+	return places, nil
 }
 
 // Modules are the contents of the stack's own Pkl files, each read by read.
