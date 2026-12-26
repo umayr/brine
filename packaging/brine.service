@@ -10,12 +10,12 @@ Type=simple
 User=brine
 Group=docker
 EnvironmentFile=-/etc/brine/brine.env
-ExecStart=/usr/local/bin/brine --data-dir /var/lib/brine --engine docker --webhooks-enabled
+ExecStart=/usr/local/bin/brine --data-dir /var/lib/brine --engine docker --webhooks-enabled --metrics-history-enabled --backup-dir /var/lib/brine-backups --backup-keep 7 --backup-interval 24h
 Restart=on-failure
 RestartSec=5s
 # Brine waits up to 3 minutes for deploys its own agent is running.
 TimeoutStopSec=200s
-StateDirectory=brine
+StateDirectory=brine brine-backups
 StateDirectoryMode=0700
 
 # Brine needs the Docker socket plus outbound network for git and registries.

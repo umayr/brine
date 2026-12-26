@@ -128,14 +128,16 @@ Use a version tag or digest from the
 `ghcr.io/umayr/brine`, for amd64 and arm64.
 
 ```sh
-sudo install -d -m 0700 /var/lib/brine
+sudo install -d -m 0700 /var/lib/brine /var/lib/brine-backups
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
+  -v /var/lib/brine-backups:/var/lib/brine-backups \
   ghcr.io/umayr/brine:v0.42.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
-  --webhooks-enabled
+  --webhooks-enabled --metrics-history-enabled \
+  --backup-dir /var/lib/brine-backups --backup-keep 7 --backup-interval 24h
 docker logs brine   # the generated password and API token, printed once
 ```
 
@@ -150,6 +152,11 @@ docker logs brine   # the generated password and API token, printed once
   put a TLS proxy in front and add `--secure-cookies`.
 - `--webhooks-enabled` turns on schedules, stack backups and
   [webhooks](docs/webhooks.md). Nothing acts until you make a trigger.
+- `--metrics-history-enabled` keeps a week of [host charts](docs/metrics.md#metrics-history)
+  in about 1 MB a host.
+- The `--backup-` flags keep the last seven daily
+  [snapshots of Brine](docs/control-plane-recovery.md): its stacks and keys, not
+  your apps' data. They are on the same disk, unencrypted: copy them elsewhere.
 - `--stop-timeout 200` (Compose: `stop_grace_period: 200s`) lets running deploys
   finish: Brine waits up to about 3 minutes. A deploy cut off is **unknown**.
 - The health check runs `brine healthcheck` and follows `--port` and `--bind`.
@@ -164,8 +171,9 @@ To build your own image: `docker build -t brine .` (build args `VERSION` and
 
 `/` and `/var/lib` are in RAM, so a reboot loses them. Use folders on the pool,
 at the same path inside and outside: for example `/mnt/cache/appdata/brine`
-(mount and `--data-dir`) and `/mnt/cache/appdata/brine-secrets` (mount and
-`--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent` the
+(mount and `--data-dir`), `/mnt/cache/appdata/brine-secrets` (mount and
+`--secrets-dir`) and `/mnt/cache/appdata/brine-backups` (mount and
+`--backup-dir`). In a paired host's command, move `/var/lib/brine-agent` the
 same way and add `--state-dir <folder>`; its secrets are in `deploy` inside it.
 Appdata Backup stops containers while it runs.
 
@@ -179,18 +187,20 @@ Rootless:
 ```sh
 systemctl --user enable --now podman.socket podman-restart.service
 sudo loginctl enable-linger "$USER"
-sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
+sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine /var/lib/brine-backups
 podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
+  -v /var/lib/brine-backups:/var/lib/brine-backups \
   ghcr.io/umayr/brine:v0.42.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock \
-  --webhooks-enabled
+  --webhooks-enabled --metrics-history-enabled \
+  --backup-dir /var/lib/brine-backups --backup-keep 7 --backup-interval 24h
 ```
 
 Rootful: enable `podman.socket` and `podman-restart.service` without `--user`,
-create the folder without `-o`, run with `sudo podman`, mount
+create the folders without `-o`, run with `sudo podman`, mount
 `/run/podman/podman.sock`, and create and mount `/var/lib/dill/secrets` too.
 
 Rootless Podman cannot use [secret files](docs/secrets.md).
@@ -265,34 +275,37 @@ flag or environment is changed there instead. A
 
 ## First stack
 
-1. **Stacks → New stack**: pick an app from the [catalog](docs/catalog.md), fill in
-   its short form and press **Create and plan**. Or press **Write Pkl**, **Clone
-   Git** or **Paste Compose**. A Brine without stacks asks the same on its
-   Dashboard.
+**Stacks → New stack** (the Dashboard, while there is none):
 
-   ```pkl
-   amends "dill:schema@0.43.0"
+- **An app from the list** ([catalog](docs/catalog.md)): pick it, fill its short
+  form, **Create and plan**.
+- **Paste Compose:** paste the file or files of a Compose, Portainer or
+  [Quadlet](dill/docs/move-from-quadlet.md) app, name the stack, say whether it
+  runs now, **Convert**, read the recipe, then create it. Compose `secrets` are
+  [added by hand](docs/deploying.md#secrets-in-a-compose-file).
+- **Bring in:** take over what runs on the host now.
+- **Clone Git:** take the files from a [repository](docs/git.md).
+- **Write Pkl:** name it, edit the file it starts with, **Create and plan**.
 
-   name = "my-app"
-   services {
-     ["web"] {
-       image = "nginx:alpine"
-       ports { ["web"] { target = 80; published = 8080 } }
-     }
-   }
-   ```
+```pkl
+amends "dill:schema@0.43.0"
 
-   `engine` can be left out; Brine refuses to plan one that is not the target's.
-   Keep `name` equal to the stack's name: Brine deploys under the stack's name
-   either way, but refuses a different one when the stack has secrets. Change
-   `published` if Brine is on port 8080.
+name = "my-app"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    ports { ["web"] { target = 80; published = 8081 } }
+  }
+}
+```
 
-   **Coming from Compose, Portainer or Quadlet?** Press **Paste Compose**, paste
-   the file or files and say whether the stack is running. **Bring in** lists what runs now. Brine shows the recipe and what needs
-   attention, or every line it cannot convert
-   ([details](docs/deploying.md#start-from-a-compose-file)).
-2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)
-   and [removing](docs/removing.md).
+Then read the **Plan** and press **Apply** ([deploying](docs/deploying.md)).
+
+- Brine has port 8080, so publish apps on another.
+- `name` is the stack's name, and `engine` can be left out.
+- A plan that fails a check says what to fix. After a failed deploy, press its
+  red line on **Overview** to read why.
+- **Restore** puts earlier files back; it deploys nothing.
 
 ## Data folder
 

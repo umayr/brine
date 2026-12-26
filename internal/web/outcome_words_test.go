@@ -111,3 +111,32 @@ func TestRowsFollowADeploy(t *testing.T) {
 		})
 	}
 }
+
+// A failed request offers the logs only where it left containers to read them
+// from, and a rolled back one says what the host said of the failure.
+func TestFailedRecordLogsAndRestoredReason(t *testing.T) {
+	r := newDeployRig(t)
+	view := func(steps []*agentapi.DeployStep, resources ...*agentapi.ResourceResult) *hostRecordView {
+		rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
+		rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Steps: steps, Resources: resources})
+		return r.handler.deploys.recordView(rec, nil)
+	}
+	step := func(kind, state string) *agentapi.DeployStep {
+		return &agentapi.DeployStep{Kind: kind, State: state}
+	}
+	if v := view([]*agentapi.DeployStep{step("checking", "done"), step("pulling", "failed")}); v.HasLogs {
+		t.Error("logs offered where nothing changed")
+	}
+	partly := view([]*agentapi.DeployStep{step("checking", "done"), step("replacing", "failed")},
+		result("container", "a", "done"), result("container", "b", "failed"))
+	if !partly.HasLogs {
+		t.Error("no logs for a deploy that left containers")
+	}
+	back := result("container", "web-app", "restored")
+	back.Detail = "the previous container is back: port 8092 is already in use; rolled back: web restored"
+	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
+	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Resources: []*agentapi.ResourceResult{back}})
+	if got := restoredReason(rec); got != "Port 8092 is already in use." {
+		t.Errorf("reason %q", got)
+	}
+}

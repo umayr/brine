@@ -51,8 +51,16 @@ running, and Brine shows those hosts as **Refused**, with the command to run.
 
 A recipe keeps the version its first line names, and the new Brine reads it with
 its own schema. Nothing is deployed again. When a release no longer reads an old
-version, its notes say so, and Brine names the line to change
+version, its notes say so
 ([which versions](../dill/docs/recipe.md#the-version-in-the-first-line)).
+
+**From 0.42 or older: rewrite every recipe.** 0.43 writes them another way (no
+`config { }`, ports and mounts under a name) and does not read the old one. Your
+apps keep running, but a stack cannot be planned until its recipe is rewritten
+as the [recipe reference](../dill/docs/recipe.md) shows, with `dill:schema@0.43.0`
+in its first line. Read the first plan after that. A service without `restart`
+now gets `unless-stopped`, where it had `no`: write `restart = "no"` to leave it
+as it was, or let the plan recreate it.
 
 ## Go back
 

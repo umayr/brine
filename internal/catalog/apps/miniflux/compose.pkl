@@ -25,7 +25,7 @@ services {
       ["ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
     }
     ports {
-      ["web"] { target = 8080; published = dill.variable("PORT", 8080) }
+      ["web"] { target = 8080; published = dill.variable("PORT", 8083) }
     }
     secrets {
       ["admin-password"] { uid = 65534; gid = 65534 }

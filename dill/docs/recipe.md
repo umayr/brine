@@ -57,7 +57,9 @@ Names are capital letters, digits and `_`. In Brine they are the stack's Variabl
 
 - From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
 - Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
-- Older: refused. Change it to the version the message names, then check the plan.
+- Older: refused. The recipe is written another way since that version: change the
+  first line to the version the message names, rewrite the rest as this page
+  shows, then check the plan. It should change nothing.
 
 `dill:schema` without a version works too, and means the schema of whichever Dill reads the recipe. Write the version anyway: only then can an older Dill say that the recipe was written for a newer one, instead of naming a field it does not know.
 

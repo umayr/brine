@@ -196,7 +196,9 @@ func advice(p *Problem, value *yaml.Node) string {
 			return "Move the lines to environment. Write a value as ${NAME} to set it on the Variables tab."
 		}
 		return "Name each file as a path, or as a mapping of path and required."
-	case "secrets", "configs":
+	case "secrets":
+		return "Remove it. Afterwards, declare it in the recipe and grant it to its service; its value goes in a secret file."
+	case "configs":
 		return "Remove it. Use environment values, or add secret files to the recipe afterwards."
 	case "extends", "include":
 		return "Copy the settings into this file."

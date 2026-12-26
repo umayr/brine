@@ -58,7 +58,10 @@ type hostRecordView struct {
 	Ask, Poll, Follows                  bool
 	CanCancel, CanAcknowledge, CanFence bool
 	Acknowledged, TakeOver, Retry       bool
-	Fallback, NoRollback                string
+	// HasLogs is whether a failed request left containers whose logs tell more:
+	// one that changed nothing left none of its own.
+	HasLogs              bool
+	Fallback, NoRollback string
 	// Changes is what the deploy changed; GoBackName what going back to it goes
 	// to.
 	Changes    []string
@@ -175,6 +178,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	if strings.Contains(v.Why, v.Course.Reason) {
 		v.Course.Reason = ""
 	}
+	v.HasLogs = v.Course.Reported() && whatIsLeft(rec) != "nothing changed"
 	return v
 }
 
