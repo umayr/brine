@@ -79,6 +79,10 @@ type Result struct {
 	Outcome   Outcome
 	Reason    Reason // empty when running or succeeded
 	Resources []ResourceResult
+	// Steps are what the request did, in the order it ended, and then what it
+	// is doing. A record an earlier version wrote has none, and neither has an
+	// old one.
+	Steps []Step
 	// Events is the Seq of the last event so far.
 	Events uint64
 	// Acknowledged means an operator accepted an unknown outcome.
@@ -94,7 +98,13 @@ type Result struct {
 // An operation is running from the moment it is recorded, which is before it
 // has changed anything. Records are kept for the life of the state folder.
 func (h *Host) Status(ctx context.Context, requestID string) (Result, error) {
-	return result(h.state.Lookup(ctx, requestID))
+	res, err := result(h.state.Lookup(ctx, requestID))
+	if run, ok := h.live.Load(requestID); ok && err == nil && res.Outcome == OutcomeRunning {
+		// The journal has them as they were at its last write.
+		a := run.(*applyRun)
+		a.with(func() { res.Steps = a.did.list(true) })
+	}
+	return res, err
 }
 
 // Fence records an unseen request ID as declined with [ReasonFenced], so that

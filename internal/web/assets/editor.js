@@ -106,7 +106,8 @@ function underBar(view, options) {
   versionLine(view, said);
   helpPanel(view, tools, bar, options.readOnly ? [['F1', 'help'], ['F8', 'next problem']]
     : [[suggestKey(), 'suggest'], ['F1', 'help'], ['F8', 'next problem'], [isMac() ? '⌘.' : 'Ctrl+.', 'fix'], ['Esc Tab', 'leave']]);
-  view.dom.after(bar);
+  // An answer stays right under the text, so that a late check does not push it away.
+  (options.answer || view.dom).after(bar);
 }
 
 // Lists and help stay beside the text: inside the editor's sides, and above a

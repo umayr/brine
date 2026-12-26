@@ -579,11 +579,11 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 		case state == core.SnapshotSaved:
 			r.a.done(it)
 		default:
-			r.a.fail(it, ReasonSnapshotFailed, errors.New(detail))
+			ended := ResourceFailed
 			if state == core.SnapshotUnknown {
-				it.res.State = ResourceUnknown
-				r.a.save()
+				ended = ResourceUnknown
 			}
+			r.a.failAs(it, ended, ReasonSnapshotFailed, errors.New(detail))
 		}
 	})
 	return err

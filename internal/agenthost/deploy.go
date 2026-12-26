@@ -22,6 +22,7 @@ type Deployer interface {
 	Plan(context.Context, host.Request) (host.Plan, error)
 	Apply(context.Context, host.ApplyRequest, func(host.Event)) (host.Result, error)
 	Status(context.Context, string) (host.Result, error)
+	FailedOutput(requestID string) []host.FailedOutput
 	Fence(context.Context, string) (host.Result, error)
 	Acknowledge(context.Context, string) (host.Result, error)
 	SecretRequirements(context.Context, string, host.Recipe) ([]host.SecretGrant, error)
@@ -378,6 +379,18 @@ func (s *Service) Status(ctx context.Context, in *agentapi.StatusRequest) (*agen
 		return nil, err
 	}
 	return &agentapi.StatusResponse{Answer: answer}, nil
+}
+
+func (s *Service) FailedOutput(_ context.Context, in *agentapi.FailedOutputRequest) (*agentapi.FailedOutputResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	out := &agentapi.FailedOutputResponse{}
+	for _, o := range d.Deployer.FailedOutput(in.GetRequestId()) {
+		out.Outputs = append(out.Outputs, &agentapi.FailedOutput{Resource: resourceMessage(o.Resource), Lines: o.Lines, Unavailable: o.Unavailable})
+	}
+	return out, nil
 }
 
 func (s *Service) Fence(ctx context.Context, in *agentapi.FenceRequest) (*agentapi.FenceResponse, error) {

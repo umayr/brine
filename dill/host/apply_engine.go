@@ -37,7 +37,11 @@ func (e recorded) RemoveService(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.Engine, id, "remove", func(c context.Context) error { return e.Engine.RemoveService(c, id) })
 }
 func (e recorded) RenameContainer(ctx context.Context, id, name string) error {
-	return e.a.step(ctx, e.Engine, id, "rename", func(c context.Context) error { return e.Engine.RenameContainer(c, id, name) })
+	what := "rename"
+	if _, _, aside := orchestrator.ParsePreviousName(name); !aside {
+		what = "put back"
+	}
+	return e.a.step(ctx, e.Engine, id, what, func(c context.Context) error { return e.Engine.RenameContainer(c, id, name) })
 }
 func (e recorded) StartExisting(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.Engine, id, "start", func(c context.Context) error { return e.Engine.StartExisting(c, id) })
@@ -55,7 +59,9 @@ func (e recorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResul
 	return e.a.waitJob(ctx, e.Engine, id, func() (orchestrator.JobResult, error) { return e.Engine.WaitJob(ctx, id) })
 }
 func (e recorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
-	return retried(e.a, ctx, func() (bool, error) { return e.Engine.IsReady(ctx, name, health) })
+	ready, err := retried(e.a, ctx, func() (bool, error) { return e.Engine.IsReady(ctx, name, health) })
+	e.a.waited(ctx, e.Engine, name, health, ready, err)
+	return ready, err
 }
 func (e recorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
 	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.Engine.ServiceStatus(ctx, name) })
@@ -66,6 +72,7 @@ func (e recorded) InspectConfig(ctx context.Context, name string) (*orchestrator
 
 func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, o orchestrator.PullOptions, w io.Writer) error {
 	res := &Resource{Kind: Image, Name: image}
+	a.with(func() { a.did.enter(StepPulling, *res) })
 	a.out.emit(EventResourceStarted, res, VerbPull, "", "")
 	began := time.Now()
 	err := a.signedPull(ctx, image, func(image string, login *orchestrator.Login) error {
@@ -82,6 +89,12 @@ func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image st
 			a.pulled = map[string]error{}
 		}
 		a.pulled[image] = err
+		if err == nil {
+			a.did.leave(*res, StepDone, "")
+		} else {
+			a.did.leave(Resource{}, StepDone, "") // it is not a check that failed
+			a.did.leave(*res, StepFailed, ReasonImageUnavailable)
+		}
 		it := a.byKey[key(Image, image)]
 		switch {
 		case err != nil && it != nil:
@@ -200,8 +213,16 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 			return err
 		}
 	}
+	undo := undoing(it, what, mine)
+	if undo != "" {
+		a.overdue(ctx, inner, id)
+	}
 	var started error
-	a.with(func() { started = a.start(it) })
+	a.with(func() {
+		if started = a.start(it); started == nil && undo != "" && a.did.enter(undo, it.res.Resource) && undo == StepReturning {
+			a.out.emit(EventResourceStarted, a.resource(it), VerbRestore, "", "")
+		}
+	})
 	if started != nil {
 		return started
 	}
@@ -215,6 +236,13 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 		seen, lookErr = a.look(inner, id)
 	}
 	a.with(func() {
+		if err == nil && it != nil {
+			// The rest end with more than one change.
+			switch now := a.did.in(it.res.Resource); {
+			case what == "remove" && now == StepRemoving, what == "stop" && now == StepStopping, what == "start" && (now == StepStarting || now == StepRestarting):
+				a.did.leave(it.res.Resource, StepDone, "")
+			}
+		}
 		switch {
 		case err == nil && what == "remove" && it != nil:
 			a.removed(it, id, mine)
@@ -365,6 +393,9 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 			a.known[id] = it.res.Resource.Name
 			a.created[id] = true
 			it.res.ContainerID, it.res.ImageID, it.started = id, imageID, true
+			if err == nil {
+				a.did.leave(it.res.Resource, StepDone, "")
+			}
 		}
 		switch {
 		case err != nil && errors.Is(err, errImageChanged):
@@ -454,7 +485,20 @@ func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Cont
 }
 
 func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
+	// A one-shot service is waited for like a job.
+	var res Resource
+	a.with(func() {
+		if it := a.byKey[key(JobRun, a.jobIDs[id])]; it != nil {
+			res = it.res.Resource
+		} else if it := a.byKey[key(Container, a.known[id])]; it != nil {
+			res = it.res.Resource
+			a.did.enter(StepJob, res)
+		}
+	})
 	result, err := retried(a, ctx, func() (orchestrator.JobResult, error) { return do() })
+	if err == nil && result.Known && result.ExitCode != 0 {
+		a.lastWords(ctx, inner, id, ReasonExited)
+	}
 	// A cancel stops the wait and leaves the job alone. The step is not unknown
 	// if the engine says what the container is: that is what is reported.
 	var seen string
@@ -467,6 +511,17 @@ func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id st
 	}
 	a.with(func() {
 		it := a.byKey[key(JobRun, a.jobIDs[id])]
+		if it == nil && res.Name != "" {
+			how := StepDone
+			if cancelled {
+				how = StepCancelled
+			} else if err != nil || !result.Known {
+				how = StepUnknown
+			} else if result.ExitCode != 0 {
+				how = StepFailed
+			}
+			a.did.leave(res, how, "")
+		}
 		switch {
 		case cancelled:
 			if it != nil {

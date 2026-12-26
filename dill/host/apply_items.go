@@ -120,12 +120,18 @@ var errNotJournaled = errors.New("the journal could not be written, so no change
 // makes no engine call. a.mu is held.
 func (a *applyRun) start(it *item) error {
 	fresh := it != nil && !it.begun
+	if fresh {
+		if kind := stepOf(it); kind != "" {
+			a.did.enter(kind, it.res.Resource)
+		}
+	}
 	a.begin(it)
 	if a.saveErr == nil {
 		return nil
 	}
 	if fresh {
 		it.begun = false
+		a.did.drop(it.res.Resource)
 	}
 	return errNotJournaled
 }
@@ -139,6 +145,7 @@ func (a *applyRun) done(it *item) {
 	}
 	a.begin(it)
 	it.res.State = ResourceDone
+	a.did.leave(it.res.Resource, StepDone, "")
 	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", "")
 	a.save()
 }
@@ -151,21 +158,36 @@ func (a *applyRun) keep(it *item, err error) {
 	}
 	a.begin(it)
 	it.res.State, it.res.Detail = ResourceKept, a.text(err)
+	a.did.drop(it.res.Resource)
 	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
 	a.save()
 }
 
 // fail notes the engine's answer to a step. a.mu is held.
 func (a *applyRun) fail(it *item, reason Reason, err error) {
+	a.failAs(it, ResourceFailed, reason, err)
+}
+
+// failAs is fail for a step that may be left unknown while the outcome is not.
+func (a *applyRun) failAs(it *item, state ResourceState, reason Reason, err error) {
 	if a.failure == nil {
 		a.failure = err
 	}
+	a.ended(it, state, reason, err)
+}
+
+func (a *applyRun) ended(it *item, state ResourceState, reason Reason, err error) {
 	if it == nil {
 		return
 	}
 	a.begin(it)
 	text := a.text(err)
-	it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text
+	it.res.State, it.res.Reason, it.res.Detail = state, reason, text
+	how := StepFailed
+	if state == ResourceUnknown {
+		how = StepUnknown
+	}
+	a.did.leave(it.res.Resource, how, reason)
 	a.out.emit(EventResourceFailed, a.resource(it), it.res.Verb, reason, text)
 	a.save()
 }
@@ -181,14 +203,7 @@ func (a *applyRun) unsure(it *item, reason Reason, err error) {
 		}
 	}
 	a.unknown = true
-	if it == nil {
-		return
-	}
-	a.begin(it)
-	text := a.text(err)
-	it.res.State, it.res.Reason, it.res.Detail = ResourceUnknown, reason, text
-	a.out.emit(EventResourceFailed, a.resource(it), it.res.Verb, reason, text)
-	a.save()
+	a.ended(it, ResourceUnknown, reason, err)
 }
 
 // save writes the results so far. It does nothing before the request is
@@ -198,6 +213,7 @@ func (a *applyRun) save() {
 	if !a.started || a.saveErr != nil {
 		return
 	}
+	a.pending.SetSteps(a.did.records())
 	if err := a.pending.Update(a.records(), a.out.last()); err != nil {
 		a.saveErr = err
 		if a.stop != nil {
@@ -235,6 +251,7 @@ func (a *applyRun) progress(service, status string) {
 			a.done(it)
 		case status == dag.Unchecked:
 			it.cut = true
+			a.did.leave(it.res.Resource, StepCancelled, "")
 		}
 	})
 }
@@ -245,7 +262,19 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	var started bool
 	var saveErr error
 	a.with(func() { started, saveErr = a.started, a.saveErr })
+	if err != nil && ctx.Err() == nil {
+		a.allOverdue(ctx)
+	}
 	outcome, reason, text := a.conclude(ctx, err, started, saveErr)
+	a.with(func() {
+		var back *core.RolledBackError
+		errors.As(err, &back)
+		a.endSteps(back, outcome, reason)
+		a.pending.SetSteps(a.did.records())
+	})
+	if started {
+		a.h.written.keep(a.stack, a.req.RequestID, a.wrote)
+	}
 	var records []coordination.RequestResource
 	if started {
 		a.with(func() {
