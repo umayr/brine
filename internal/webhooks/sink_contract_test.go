@@ -72,6 +72,7 @@ func (f *sinkFixture) assertStored(t *testing.T, want storedDelivery, attemptCat
 }
 
 func TestSinkResultMapping(t *testing.T) {
+	t.Parallel()
 	const took = 250 * time.Millisecond
 	rejected := func(status int, retry bool) sinkResult {
 		return sinkResult{status: status, category: "receiver_rejected", retry: retry}
@@ -129,6 +130,7 @@ func TestSinkResultMapping(t *testing.T) {
 }
 
 func TestSinkRetryExhaustion(t *testing.T) {
+	t.Parallel()
 	retry := sinkResult{status: 503, category: "receiver_rejected", retry: true}
 	want := storedDelivery{"exhausted", 1, 503, "receiver_rejected"}
 	answer := func(f *sinkFixture, during time.Duration) {
@@ -174,6 +176,7 @@ func TestSinkRetryExhaustion(t *testing.T) {
 }
 
 func TestSinkEndpointRetiredDuringDelivery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, retire := range map[string]func(*sinkFixture) error{
 		"secret rotated": func(f *sinkFixture) error {
@@ -205,6 +208,7 @@ func TestSinkEndpointRetiredDuringDelivery(t *testing.T) {
 }
 
 func TestSinkNotCalledWithoutSigningKey(t *testing.T) {
+	t.Parallel()
 	f := newSinkFixture(t)
 	// Delivery and endpoint keep matching, but neither secret can be unsealed.
 	for _, table := range []string{"endpoints", "deliveries"} {
@@ -221,6 +225,7 @@ func TestSinkNotCalledWithoutSigningKey(t *testing.T) {
 }
 
 func TestHTTPSinkValidatesDestinationAtSendTime(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("denied destination contacted")

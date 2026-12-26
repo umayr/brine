@@ -15,6 +15,7 @@ import (
 // The review of a new stack, on this machine or a paired host, names the volumes
 // of its name that hold data, and applies only with the confirmation.
 func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
@@ -38,6 +39,7 @@ func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 }
 
 func TestReviewSaysWhenVolumesAreUnknown(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Answer = nil
 	r.host.VolumesErr = errors.New("no answer")
@@ -52,6 +54,7 @@ func TestReviewSaysWhenVolumesAreUnknown(t *testing.T) {
 // The API's up, its job and its update, and Git auto-deploy, refuse rather than
 // use leftover volumes; an update pulls nothing.
 func TestAutomatedDeploysRefuseLeftoverVolumes(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) { automatedDeploysRefuse(t, target) })
 	}
@@ -81,6 +84,7 @@ func automatedDeploysRefuse(t *testing.T, target string) {
 // Planning a review again without rollback asks about the leftover volumes
 // again, and applies only with the confirmation.
 func TestReviewWithoutRollbackKeepsTheTakeOverQuestion(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Answer = nil // a plan that only creates
 	r.host.Volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}}

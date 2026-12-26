@@ -53,6 +53,7 @@ func oneTimeCode(secret []byte) string {
 // A sign-in between the password and the second factor opens nothing, and what
 // happens to the factors is in the audit log without a secret.
 func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	dir := f.s.Config.DataDir
 	testutil.OK(t, f.authn.EnableFactors(dir))
@@ -172,6 +173,7 @@ func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
 }
 
 func TestSomeoneFromTheProviderIsToldWhereTheirFactorIs(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	testutil.OK(t, f.authn.EnableFactors(f.s.Config.DataDir))
 	alice, _ := f.sso(t, "alice", "alice", "owners")

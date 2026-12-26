@@ -14,6 +14,7 @@ import (
 )
 
 func TestObservationBaselineAndDurableTransitions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "container.state_changed")
@@ -37,6 +38,7 @@ func TestObservationBaselineAndDurableTransitions(t *testing.T) {
 	}
 }
 func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	v := "running"
@@ -52,6 +54,7 @@ func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) 
 	}
 }
 func TestSamplingJoinedByClose(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	started := make(chan struct{})
 	ended := make(chan struct{})
@@ -86,6 +89,7 @@ func written(t *testing.T, s *Service) string {
 // What the workers do each second and minute writes nothing while no container
 // changes and nothing is due, whatever is set up.
 func TestIdleRoundsWriteNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
@@ -139,6 +143,7 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 // An unchanged reading outlives the retention, after which it would be taken as
 // a first one and a change since then not be told.
 func TestUnchangedReadingIsKeptPastTheRetention(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
@@ -155,6 +160,7 @@ func TestUnchangedReadingIsKeptPastTheRetention(t *testing.T) {
 }
 
 func TestObservationJournalFailureCannotAdvanceBaseline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	a, b := "running", "exited"
@@ -174,6 +180,7 @@ func TestObservationJournalFailureCannotAdvanceBaseline(t *testing.T) {
 	}
 }
 func TestObservationSurvivesFullDeliveryQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 1)
 	ep := subscribe(t, s, "container.state_changed", "operation.completed")
@@ -192,6 +199,7 @@ func TestObservationSurvivesFullDeliveryQueue(t *testing.T) {
 }
 
 func TestRetiredObservationExpiresWithoutLosingCommittedEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, s.now())
@@ -211,6 +219,7 @@ func TestRetiredObservationExpiresWithoutLosingCommittedEvent(t *testing.T) {
 }
 
 func TestCorruptObservationDoesNotBecomeEmptyBaseline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	v := "running"

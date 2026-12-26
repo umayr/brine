@@ -13,6 +13,7 @@ import (
 // After a restore that worked, the note says whose the data is and what the
 // next deploy runs, and says so too when the service did not come up.
 func TestRestoredNote(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		outcome, state, want string
 	}{

@@ -31,6 +31,7 @@ func (e *observationEngine) InspectContainer(context.Context, string) (*engine.C
 	return &engine.ContainerInfo{ID: "synthetic", State: e.state, HealthStatus: &h, HealthConfigured: &yes}, nil
 }
 func TestRuntimeSamplingPreservesReportedStateAndUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
@@ -76,6 +77,7 @@ func TestRuntimeSamplingPreservesReportedStateAndUnavailable(t *testing.T) {
 	}
 }
 func TestAggregateHealthNeverTurnsMissingOrUncheckedIntoHealthy(t *testing.T) {
+	t.Parallel()
 	running := []engine.ContainerInfo{{State: "running"}}
 	for _, h := range []webhooks.Observation{unavailable(), {Availability: "not_configured"}, reported(""), reported("future-status")} {
 		v := aggregateHealth(running, []webhooks.Observation{h})
@@ -97,6 +99,7 @@ func TestAggregateHealthNeverTurnsMissingOrUncheckedIntoHealthy(t *testing.T) {
 }
 
 func TestLocalSamplerDoesNotAttachAContainerToAPairedHostsStack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
@@ -142,6 +145,7 @@ func (e *slowEngine) InspectContainer(ctx context.Context, id string) (*engine.C
 }
 
 func TestManyContainersOfASlowEngineAreRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	slow := &slowEngine{containers: 300}
 	listed, _ := slow.ListContainers(ctx)

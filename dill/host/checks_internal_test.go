@@ -24,6 +24,7 @@ func heldPort(container, ip, protocol string) orchestrator.PublishedPort {
 }
 
 func TestPortCheck(t *testing.T) {
+	t.Parallel()
 	any8080 := wanted{service: "web", port: 8080, proto: "tcp"}
 	udp := wanted{service: "web", port: 8080, proto: "udp"}
 	v4 := wanted{service: "web", ip: "0.0.0.0", port: 8080, proto: "tcp"}
@@ -72,6 +73,7 @@ func TestPortCheck(t *testing.T) {
 // The engine holds a published port with a listener of its own, which must not
 // stop the service that publishes it from being updated.
 func TestPortChecksOfAnUpdateLeaveOutItsOwnProxy(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"web": {Ports: []json.RawMessage{json.RawMessage(`{"target":80,"published":8080}`)}},
 	}}
@@ -91,6 +93,7 @@ func TestPortChecksOfAnUpdateLeaveOutItsOwnProxy(t *testing.T) {
 }
 
 func TestReadListeners(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	header := "  sl  local_address rem_address   st\n"
 	for name, body := range map[string]string{
@@ -119,6 +122,7 @@ func TestReadListeners(t *testing.T) {
 }
 
 func TestSameHost(t *testing.T) {
+	t.Parallel()
 	if !orchestrator.SameHost("linux", "a", "6", "a", "6", false) {
 		t.Fatal("the same host")
 	}
@@ -136,6 +140,7 @@ func TestSameHost(t *testing.T) {
 }
 
 func TestBindSourceCheck(t *testing.T) {
+	t.Parallel()
 	resolved := func() string {
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -191,6 +196,7 @@ func TestBindSourceCheck(t *testing.T) {
 }
 
 func TestCheckFailureNamesWhatFailed(t *testing.T) {
+	t.Parallel()
 	checks := []Check{
 		{ID: CheckPort, Status: CheckPass, Resource: Resource{Kind: Port, Name: "0.0.0.0:80/tcp", Service: "web"}},
 		{ID: CheckBindSource, Status: CheckUnknown, Resource: Resource{Kind: Bind, Name: "/x"}},
@@ -208,6 +214,7 @@ func TestCheckFailureNamesWhatFailed(t *testing.T) {
 }
 
 func TestDataChecks(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{
 		Volumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "old_data"}},
 		Services: map[string]*config.Service{"db": {Mounts: []json.RawMessage{

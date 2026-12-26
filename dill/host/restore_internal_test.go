@@ -39,6 +39,7 @@ func restoring(t *testing.T) (*applyRun, context.Context, *markEngine) {
 // Accepting never gets past a run that may still be going, and nothing but a
 // restore or an acceptance gets past unknown data.
 func TestClearRestore(t *testing.T) {
+	t.Parallel()
 	accept := clearing{accepting: map[string]bool{"db": true}}
 	again := clearing{restoring: map[string]bool{"db": true}}
 	for name, test := range map[string]struct {
@@ -90,6 +91,7 @@ func TestClearRestore(t *testing.T) {
 
 // A marker someone removed is made up for by the note.
 func TestRestoreNoteWithoutMark(t *testing.T) {
+	t.Parallel()
 	a, ctx, _ := restoring(t)
 	engine := &markEngine{}
 	l, err := a.h.one(ctx, engine)
@@ -105,6 +107,7 @@ func TestRestoreNoteWithoutMark(t *testing.T) {
 
 // A request that ended between its note and its mark touched nothing.
 func TestRestoreNoteBeforeMark(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	records := &snapshotRecords{a: a}
 	if _, err := records.Restoring("db", "snap", ""); err != nil {
@@ -121,6 +124,7 @@ func TestRestoreNoteBeforeMark(t *testing.T) {
 // The service's container is found by its labels, whatever it is named, so a
 // restore is never run again over what it has written.
 func TestRestoredContainerByLabels(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]clearing{
 		"retry":  {restoring: map[string]bool{"db": true}},
 		"accept": {accepting: map[string]bool{"db": true}},
@@ -149,6 +153,7 @@ func TestRestoredContainerByLabels(t *testing.T) {
 // With the mark and no note, a service's container may have written since a
 // restore that succeeded: only accepting goes on. Without one, a retry may.
 func TestRestoreMarkOnly(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		container string
 		c         clearing
@@ -183,6 +188,7 @@ func TestRestoreMarkOnly(t *testing.T) {
 
 // A retry keeps the safety snapshot of the first attempt, which does not expire.
 func TestRestoreSafetyKept(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	attempt := func(request string) (*snapshotRecords, string) {
 		next := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, out: newEmitter(request, nil), byKey: map[string]*item{}, ev: a.ev,
@@ -220,6 +226,7 @@ func TestRestoreSafetyKept(t *testing.T) {
 
 // What a request is told of unknown data, by how far the restore got.
 func TestUnknownData(t *testing.T) {
+	t.Parallel()
 	base := leftover{service: "db", restore: true, snapshotID: "snap", runID: "run"}
 	base.recorded = true
 	done, created := base, base
@@ -268,6 +275,7 @@ func TestUnknownData(t *testing.T) {
 // A plan names the snapshot, its time and image, and the safety save as a step
 // of its own.
 func TestRestoreSteps(t *testing.T) {
+	t.Parallel()
 	created := time.Unix(100, 0)
 	cfg := &config.DillConfig{Services: map[string]*config.Service{"db": {Image: "a", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"dump"}}}}}
 	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindCreate}}}
@@ -306,6 +314,7 @@ func TestRestoreSteps(t *testing.T) {
 // People are shown a check's Detail and Remedy as they are: neither names a
 // field of the Go API.
 func TestChecksSayNoGoNames(t *testing.T) {
+	t.Parallel()
 	var checks []Check
 	add := func(status CheckStatus, detail, remedy string) {
 		checks = append(checks, Check{Status: status, Detail: detail, Remedy: remedy})
@@ -346,6 +355,7 @@ func TestChecksSayNoGoNames(t *testing.T) {
 // The note says the restore succeeded before the service is created, and goes
 // only once it is.
 func TestRestoreNote(t *testing.T) {
+	t.Parallel()
 	a, _, _ := restoring(t)
 	records := &snapshotRecords{a: a}
 	note := func() *restoreNote {
@@ -377,6 +387,7 @@ func TestRestoreNote(t *testing.T) {
 }
 
 func TestCheckRestore(t *testing.T) {
+	t.Parallel()
 	image := "sha256:" + strings.Repeat("a", 64)
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db":    {Image: "a", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"dump"}, Restore: []string{"load"}}},
@@ -440,6 +451,7 @@ func TestCheckRestore(t *testing.T) {
 // The safety saves are counted by themselves, and a snapshot being restored
 // stays.
 func TestExpiredDuringRestore(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	record := func(id string, age time.Duration, kind SnapshotKind) SnapshotRecord {
 		return SnapshotRecord{ID: id, Service: "db", State: SnapshotSaved, Kind: kind, Created: now.Add(-age)}

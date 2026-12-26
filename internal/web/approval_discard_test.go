@@ -11,6 +11,7 @@ import (
 
 // Another person's waiting plan goes only from a review that said whose it is.
 func TestAnothersWaitingPlanIsDiscardedOnlyKnowingWhose(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.handler.Stacks.SetApproval("web", true, "local"))
 	stack, err := r.handler.Stacks.Get("web")

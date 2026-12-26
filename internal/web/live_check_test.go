@@ -34,6 +34,7 @@ echo '{"config":{"name":"test","engine":"docker","services":{"web":{"image":"bus
 `
 
 func TestLiveCheck(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "test", "saved")
 	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))

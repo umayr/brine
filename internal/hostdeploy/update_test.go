@@ -15,6 +15,7 @@ import (
 // An update is Dill's up with every image pulled: the same plan, review and
 // apply, on this machine and on a paired host, and a success is a deploy.
 func TestUpdateIsAReviewedUpThatPulls(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{LocalHost, "h1"} {
 		t.Run(host, func(t *testing.T) {
 			f := lifecycleHost()
@@ -64,6 +65,7 @@ func TestUpdateIsAReviewedUpThatPulls(t *testing.T) {
 
 // An ordinary up never overrides the project's pull policy.
 func TestUpDoesNotPullByItself(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	if _, err := s.Plan(context.Background(), in); err != nil {
@@ -75,6 +77,7 @@ func TestUpDoesNotPullByItself(t *testing.T) {
 }
 
 func TestUpdateWithAFailedPullIsFailed(t *testing.T) {
+	t.Parallel()
 	f := lifecycleHost()
 	f.deploy.SecretFiles = false
 	s, in := setup(t, f)
@@ -99,6 +102,7 @@ func TestUpdateWithAFailedPullIsFailed(t *testing.T) {
 
 // A saved update whose request lost its pull policy is never sent.
 func TestUpdateRefusals(t *testing.T) {
+	t.Parallel()
 	s, in := setup(t, newFake())
 	rec, err := s.Plan(context.Background(), in)
 	if err != nil {
@@ -122,6 +126,7 @@ func planDigest(t *testing.T, r *Record) string {
 // A never-pull service whose image another service pulls is not listed as
 // left alone, but still counts against overriding never.
 func TestPullsOfAnImageSharedWithANeverService(t *testing.T) {
+	t.Parallel()
 	plan := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{
 		{Reference: "shared:1", Pull: "missing", Services: []string{"a"}},
 		{Reference: "shared:1", Pull: "never", Services: []string{"b"}},
@@ -134,6 +139,7 @@ func TestPullsOfAnImageSharedWithANeverService(t *testing.T) {
 }
 
 func TestPullsOfJobsAndPlatforms(t *testing.T) {
+	t.Parallel()
 	plan := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{
 		{Reference: "app:1", Platform: "linux/arm64", Pull: "missing", Services: []string{"web"}},
 		{Reference: "always:1", Pull: "always", Jobs: []string{"migrate"}},

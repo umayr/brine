@@ -192,6 +192,7 @@ func itemOf(a *applyRun, id string) ResourceResult {
 }
 
 func TestRemoveRefusal(t *testing.T) {
+	t.Parallel()
 	good := func() []SnapshotRecord {
 		return []SnapshotRecord{snap("old", 1, SnapshotExpired), snap("new", 2, SnapshotSaved)}
 	}
@@ -245,6 +246,7 @@ func TestRemoveRefusal(t *testing.T) {
 // Without the field nothing is listed, so the digest holds nothing of the
 // removals, and nothing of a recipe without a remove command changes.
 func TestPlanRemovals(t *testing.T) {
+	t.Parallel()
 	a, ctx, engine := removingRun(t, snap("a", 1, SnapshotSaved), snap("b", 2, SnapshotSaved))
 	got := planned(t, a, ctx, engine)
 	want := []RemovableSnapshot{{ID: "a", Kind: SnapshotUpdate, Created: snap("a", 1, "").Created, ImageID: "sha256:a"}}
@@ -297,6 +299,7 @@ func TestPlanRemovals(t *testing.T) {
 }
 
 func TestPlanRemovalsWhy(t *testing.T) {
+	t.Parallel()
 	a, ctx, engine := removingRun(t, snap("a", 1, SnapshotSaved), snap("b", 2, SnapshotSaved))
 	check := func(name, why string) {
 		t.Helper()
@@ -340,6 +343,7 @@ func TestPlanRemovalsWhy(t *testing.T) {
 
 // Twelve expired, and the oldest cannot be removed.
 func TestRemoveSnapshotsLimitAndRetry(t *testing.T) {
+	t.Parallel()
 	var all []SnapshotRecord
 	for i := 1; i <= 13; i++ {
 		all = append(all, snap(fmt.Sprintf("s%02d", i), i, SnapshotSaved))
@@ -391,6 +395,7 @@ func TestRemoveSnapshotsLimitAndRetry(t *testing.T) {
 
 // How each way a command can end is recorded.
 func TestRemoveSnapshotEnds(t *testing.T) {
+	t.Parallel()
 	no := errors.New("no")
 	for name, test := range map[string]struct {
 		set     func(*removingEngine)
@@ -442,6 +447,7 @@ func TestRemoveSnapshotEnds(t *testing.T) {
 
 // A cancel ends the command that runs, and no other is started.
 func TestRemoveSnapshotsCancelled(t *testing.T) {
+	t.Parallel()
 	a, ctx, engine := removingRun(t, snap("a", 1, SnapshotExpired), snap("b", 2, SnapshotExpired), snap("c", 3, SnapshotSaved))
 	ctx, cancel := context.WithCancel(ctx)
 	engine.onStart = func(string) { cancel() }
@@ -462,6 +468,7 @@ func (closableEngine) Close() error { return nil }
 // Only a deployment that succeeded removes what the plan listed: not one that
 // failed, nor one that put the previous containers back.
 func TestRemoveSnapshotsOnlyAfterSuccess(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		err  error
 		want SnapshotState
@@ -498,6 +505,7 @@ func TestRemoveSnapshotsOnlyAfterSuccess(t *testing.T) {
 
 // What a killed request leaves, and the retry after it.
 func TestRemoveSnapshotKilled(t *testing.T) {
+	t.Parallel()
 	killed := strings.Repeat("7", 32)
 	labels := map[string]string{orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db",
 		orchestrator.SnapshotOperationLabel: "remove", orchestrator.SnapshotRequestLabel: killed}
@@ -529,6 +537,7 @@ func TestRemoveSnapshotKilled(t *testing.T) {
 // What an earlier request left running is told to stop, and the snapshot is
 // removed only once its container is.
 func TestRemoveSnapshotStillRunning(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		stuck, kept bool
 		record      SnapshotState
@@ -557,6 +566,7 @@ func TestRemoveSnapshotStillRunning(t *testing.T) {
 // The mounts and environment of a block say where it saves. One saved
 // elsewhere, or with nothing noted, is not removed.
 func TestRemoveSnapshotElsewhere(t *testing.T) {
+	t.Parallel()
 	text := func(s string) []json.RawMessage { return []json.RawMessage{json.RawMessage(s)} }
 	const mounted = `{"type":"bind","source":"/backups","target":"/b"}`
 	for name, change := range map[string]func(*config.Service){
@@ -597,6 +607,7 @@ func TestRemoveSnapshotElsewhere(t *testing.T) {
 // Before a save or restore, a removal that core has seen to have ended is
 // settled to failed, whatever it had done.
 func TestRemovalStopped(t *testing.T) {
+	t.Parallel()
 	running := snap("b", 2, SnapshotRemoving)
 	running.RemoveRequestID = strings.Repeat("a", 32) // this request's
 	a, _, _ := removingRun(t, snap("a", 1, SnapshotRemoving), running, snap("c", 3, SnapshotExpired))
@@ -611,6 +622,7 @@ func TestRemovalStopped(t *testing.T) {
 // A host of v0.31.0 writes the file whole, without the fields it does not know,
 // and keeps the states.
 func TestRemovalRecordsRewrittenByAnOlderHost(t *testing.T) {
+	t.Parallel()
 	removing := snap("a", 1, SnapshotRemoving)
 	removing.RemoveRequestID = strings.Repeat("7", 32)
 	a, ctx, engine := removingRun(t, removing, snap("b", 2, SnapshotRemoved), snap("c", 3, SnapshotRemoveFailed), snap("d", 4, SnapshotSaved))
@@ -657,6 +669,7 @@ func TestRemovalRecordsRewrittenByAnOlderHost(t *testing.T) {
 }
 
 func TestCheckRemoveSnapshots(t *testing.T) {
+	t.Parallel()
 	for name, r := range map[string]Request{
 		"not up":  {Action: Down, RemoveSnapshots: true},
 		"restore": {Action: Up, RemoveSnapshots: true, Restore: map[string]string{"db": "a"}, Images: map[string]string{"db": "sha256:a"}},
@@ -674,6 +687,7 @@ func TestCheckRemoveSnapshots(t *testing.T) {
 // What an earlier removal's container left is removed again, whatever its exit
 // code: one that was told to stop can exit 0 having removed part.
 func TestRemoveSnapshotLeftContainer(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		exit int
 		ran  int

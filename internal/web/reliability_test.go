@@ -38,6 +38,7 @@ func (r *deployRig) stack(t *testing.T) *store.Stack {
 }
 
 func TestReliabilitySettings(t *testing.T) {
+	t.Parallel()
 	r, svc := reliabilityRig(t)
 	const all, own = "/settings/reliability", "/web/stacks/web/reliability"
 	ctx := t.Context()
@@ -101,6 +102,7 @@ func TestReliabilitySettings(t *testing.T) {
 }
 
 func TestReliabilityNeedsWebhooks(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	if w := r.post("/settings/reliability", url.Values{"minutes": {"5"}}); w.Code < 300 {
 		t.Errorf("all stacks: %d", w.Code)
@@ -112,6 +114,7 @@ func TestReliabilityNeedsWebhooks(t *testing.T) {
 
 // Only a person's review of a whole deploy recreates what did not change.
 func TestRecreateIsReviewed(t *testing.T) {
+	t.Parallel()
 	r, _ := reliabilityRig(t)
 	if body := r.plan(url.Values{"action": {"up"}}); strings.Contains(body, "data-host-recreates") || r.lastPlanned().GetForceRecreate() {
 		t.Fatal("recreating was on by default")
@@ -137,6 +140,7 @@ func TestRecreateIsReviewed(t *testing.T) {
 }
 
 func TestStackPageSaysWhatWaits(t *testing.T) {
+	t.Parallel()
 	r, _ := reliabilityRig(t)
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
 	since := time.Now().Add(-3 * time.Minute)

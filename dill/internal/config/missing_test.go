@@ -12,6 +12,7 @@ import (
 // An image left out is said in plain words, by the dill program and by a
 // long-lived caller alike, with no path in it.
 func TestMissingImageIsNamed(t *testing.T) {
+	t.Parallel()
 	pkl, err := loader.FindPkl(context.Background())
 	if err != nil {
 		t.Skip("no pkl:", err)

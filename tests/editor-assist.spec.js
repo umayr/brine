@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const base = () => process.env.BRINE_FIXTURE_BASE_URL;
 const shots = process.env.BRINE_SHOT_DIR;
 const HEAD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n\n';
-const service = body => `${HEAD}config {\n  name = "media"\n  engine = "docker"\n  services {\n    ["web"] {\n      ${body}\n    }\n  }\n}\n`;
+const service = body => `${HEAD}name = "media"\nengine = "docker"\nservices {\n  ["web"] {\n    ${body}\n  }\n}\n`;
 
 async function open(page, path = '/stacks/homepage/edit') {
   await page.goto(new URL(path, base()).href);
@@ -80,7 +80,8 @@ test('the arrows pick from the list, and Esc closes it', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await expect(selected(page)).toContainText('ports');
   await page.keyboard.press('Enter');
-  await expect(rows(page).filter({ hasText: 'new Port' })).toBeVisible();
+  // Then the entry of a port, by name.
+  await expect(rows(page).filter({ hasText: 'publish a port' })).toBeVisible();
 });
 
 test('moving onto an empty row opens nothing; the key asks', async ({ page }) => {
@@ -95,10 +96,69 @@ test('moving onto an empty row opens nothing; the key asks', async ({ page }) =>
 
 test('a name from the file is offered inside its quotes', async ({ page }) => {
   await open(page);
-  await draft(page, service('image = "nginx"\n      dependsOn {\n        new Dependency { service = | }\n      }'));
+  await draft(page, service('image = "nginx"\n    network {\n      service = |\n    }').replace('services {\n', 'services {\n  ["vpn"] { image = "vpn" }\n'));
   await page.keyboard.type('"');
-  await expect(rows(page)).toHaveText([/web/]);
+  await expect(rows(page)).toHaveText([/vpn/]);
 });
+
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(`a recipe is written from an empty page with completion, by keyboard (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('**/web/stacks/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
+    await open(page);
+    await draft(page, '|');
+    const key = name => page.keyboard.press(name);
+    // Types the start of a row and takes it.
+    const take = async (typed, row) => {
+      if (typed) await page.keyboard.type(typed);
+      else await expect(rows(page).first()).toBeVisible();
+      if (!(await list(page).count())) await key('Control+Space');
+      await expect(rows(page).filter({ hasText: row }).first()).toBeVisible();
+      if (!(await selected(page).count())) await key('ArrowDown');
+      while (!(await selected(page).innerText()).includes(row)) await key('ArrowDown');
+      await key('Enter');
+    };
+    const newLine = async () => { await key('Escape'); await key('End'); await key('Enter'); };
+    await key('Control+Space');
+    await take('', 'Just the outline');
+    // The name is selected first, then the cursor goes inside services.
+    await page.keyboard.type('shop');
+    await key('Tab');
+    await key('Control+Space');
+    await take('', 'a service');
+    await page.keyboard.type('web');
+    await key('Tab');
+    await page.keyboard.type('nginx:alpine');
+    await key('Tab');
+    await take('por', 'ports');
+    await take('', 'publish a port');
+    // Through the two ports, which are right as they are.
+    await page.keyboard.type('web');
+    await key('Tab');
+    await key('Tab');
+    await key('End');
+    await key('ArrowDown');
+    await newLine();
+    await take('env', 'environment');
+    await take('', 'a variable');
+    await page.keyboard.type('TOKEN');
+    await key('Tab');
+    // The value is a text: its words and then its quotes make room for a call.
+    await key('Backspace');
+    await key('Backspace');
+    await page.keyboard.type('dill.');
+    await take('req', 'required');
+    await page.keyboard.type('TOKEN');
+    await shot(page, `written-${width}`);
+    const written = await text(page);
+    expect(written).toContain('import "dill:helpers" as dill\n');
+    expect(written).toContain('["web"] {\n    image = "nginx:alpine"');
+    expect(written).toContain('["web"] { target = 80; published = 8080 }');
+    expect(written).toContain('["TOKEN"] = dill.required("TOKEN")');
+    await expect(problems(page)).toHaveCount(0);
+    expect(await fits(page)).toBe(true);
+  });
+}
 
 test('Insert block is a button beside Format, used with the keyboard alone', async ({ page }) => {
   await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture block' } }));
@@ -152,7 +212,7 @@ test('help for the setting at the cursor, by key and by hover', async ({ page })
   const panel = page.getByRole('region', { name: 'Help' });
   await expect(panel).toContainText('restart');
   await expect(panel).toContainText('"unless-stopped"');
-  await expect(panel).toContainText('Default "no"');
+  await expect(panel).toContainText('Default "unless-stopped"');
   await expect(panel.getByRole('link', { name: 'Recipe reference' })).toHaveAttribute('href', /recipe\.md#service$/);
   await shot(page, 'help-panel');
   await page.keyboard.press('Escape');
@@ -162,21 +222,19 @@ test('help for the setting at the cursor, by key and by hover', async ({ page })
   await expect(page.locator('.cm-tooltip .ed-help')).toContainText('Image to run');
 });
 
-const BROKEN = `${HEAD}config {
-  name = "media"
-  engine = "docker"
-  services {
-    ["web"] {
-      image = "nginx"
-      restrat = "always"
-      memLimit = 256
-      mounts { new VolumeMount { volume = "cache"; target = "/var/cache" } }
-      ports { new Port { target = 80; published = 8080 } }
-    }
-    ["admin"] {
-      image = "adminer"
-      ports { new Port { target = 8080; published = 8080 } }
-    }
+const BROKEN = `${HEAD}name = "media"
+engine = "docker"
+services {
+  ["web"] {
+    image = "nginx"
+    restrat = "always"
+    memLimit = 256
+    mounts { ["/var/cache"] { volume = "cache" } }
+    ports { ["web"] { target = 80; published = 8080 } }
+  }
+  ["admin"] {
+    image = "adminer"
+    ports { ["web"] { target = 8080; published = 8080 } }
   }
 }
 `;
@@ -188,7 +246,7 @@ test('problems are underlined and listed, with fixes', async ({ page }) => {
   await draft(page, BROKEN + '|');
   await expect(problems(page)).toHaveCount(4);
   await expect(page.getByRole('status').filter({ hasText: 'problems' })).toHaveText('4 problems');
-  await expect(problems(page).nth(0)).toContainText('line 9');
+  await expect(problems(page).nth(0)).toContainText('line 8');
   await expect(problems(page).nth(0)).toContainText('Did you mean restart?');
   await expect(page.locator('.cm-brine-problem')).toHaveCount(4);
   await expect(problems(page).nth(1)).toBeHidden();
@@ -201,7 +259,7 @@ test('problems are underlined and listed, with fixes', async ({ page }) => {
   await problems(page).filter({ hasText: 'already used' }).getByRole('button', { name: 'Use 8081' }).click();
   await expect(problems(page)).toHaveCount(0);
   const fixed = await text(page);
-  expect(fixed).toContain('volumes {\n    ["cache"] {}\n  }');
+  expect(fixed).toContain('volumes {\n  ["cache"] {}\n}');
   expect(fixed).toContain('published = 8081');
 });
 
@@ -254,7 +312,7 @@ test('390 px holds the list and the touch buttons', async ({ browser }) => {
   await open(page);
   await draft(page, '|' + BROKEN);
   await expect(problems(page)).toHaveCount(4);
-  await problems(page).first().getByRole('button', { name: 'line 9' }).tap();
+  await problems(page).first().getByRole('button', { name: 'line 8' }).tap();
   expect(await line(page)).toContain('restrat');
   expect(await fits(page)).toBe(true);
   await problems(page).first().scrollIntoViewIfNeeded();

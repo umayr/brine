@@ -11,6 +11,7 @@ import (
 
 // The review of an automatic plan says who changed what it reads.
 func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
+	t.Parallel()
 	stacks := testutil.Stacks(t, "")
 	testutil.Create(t, stacks, "web", "// web\n")
 	testutil.OK(t, stacks.SetApproval("web", true, "local"))
@@ -29,6 +30,7 @@ func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
 
 // What was approved keeps both names: who planned it and who sent it.
 func TestApprovedDeployNamesBothPeople(t *testing.T) {
+	t.Parallel()
 	stacks := testutil.Stacks(t, "")
 	h := newHandler(t, Deps{Stacks: stacks})
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
@@ -43,6 +45,7 @@ func TestApprovedDeployNamesBothPeople(t *testing.T) {
 }
 
 func TestTokensAreNamedInWords(t *testing.T) {
+	t.Parallel()
 	if got := personName("token:coding-agent"); got != "the token coding-agent" {
 		t.Fatal(got)
 	}

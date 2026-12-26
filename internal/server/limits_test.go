@@ -14,6 +14,7 @@ import (
 
 // A body no page or API call needs is not read to its end, whoever sends it.
 func TestRequestBodiesAreBounded(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-token"})
 	s := newServer(t, Deps{Auth: a})
 	huge := strings.Repeat("a", maxRequestBody)

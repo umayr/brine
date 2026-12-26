@@ -15,6 +15,7 @@ import (
 // A recipe that would use all memory ends at its limit, and says so; one that
 // does not is not in its way.
 func TestConfinedMemoryLimit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux keeps to the limit")
 	}

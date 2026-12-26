@@ -87,6 +87,7 @@ func TestValidateReadsOnlyTheRecipe(t *testing.T) {
 }
 
 func TestValidateIgnoresProjectSettingsAndParentProjects(t *testing.T) {
+	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "ran")
 	reader := filepath.Join(t.TempDir(), "reader")
 	if err := os.WriteFile(reader, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
@@ -115,6 +116,7 @@ func TestValidateIgnoresProjectSettingsAndParentProjects(t *testing.T) {
 }
 
 func TestValidateReplacementText(t *testing.T) {
+	t.Parallel()
 	root := project(t, map[string]string{"app/base.pkl": schema, "app/main.pkl": "amends \"base.pkl\"\n" + valid})
 	variables := map[string]string{"IMAGE": "busybox"}
 	broken := "amends \"base.pkl\"\nconfig { name = 1 }\n"
@@ -144,6 +146,7 @@ func TestValidateReplacementText(t *testing.T) {
 }
 
 func TestValidateRedactsKnownValues(t *testing.T) {
+	t.Parallel()
 	root := project(t, map[string]string{
 		"base.pkl":    schema,
 		"thrown.pkl":  "amends \"base.pkl\"\nconfig { name = throw(\"bad \" + read(\"env:TOKEN\")) }",
@@ -166,6 +169,7 @@ func TestValidateRedactsKnownValues(t *testing.T) {
 }
 
 func TestValidateRefusals(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	root := project(t, map[string]string{"base.pkl": schema, "main.pkl": "amends \"base.pkl\""})
 	outside := project(t, map[string]string{"main.pkl": schema})
@@ -227,6 +231,7 @@ func TestValidateReadsADillVariable(t *testing.T) {
 }
 
 func TestFormat(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	got, err := host.Format(context.Background(), options, "a   =  1\n")
 	if err != nil || got != "a = 1\n" {
@@ -283,6 +288,7 @@ func TestValidateProjectStaysInsideRoot(t *testing.T) {
 // A recipe with secrets says what is wrong with it, like any other. The values
 // it holds are left out.
 func TestValidateSecretRecipeSaysWhy(t *testing.T) {
+	t.Parallel()
 	schema, err := filepath.Abs("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
@@ -327,6 +333,7 @@ func TestValidateSecretRecipeSaysWhy(t *testing.T) {
 // Pkl quotes a value it refuses, escaped, and cut when it is long. None of
 // these forms may leave in the detail or the diagnostics.
 func TestValidateHidesQuotedValues(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("s3cret-Part/", 40)
 	for name, value := range map[string]string{
 		"plain":      "s3cret-value",
@@ -358,6 +365,7 @@ func TestValidateHidesQuotedValues(t *testing.T) {
 // The planted type error of the masking tests. Without secrets it is reported in
 // full; the values they plant are the variables', which never appear.
 func TestValidateMaskingFixture(t *testing.T) {
+	t.Parallel()
 	schema, err := filepath.Abs("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
@@ -377,6 +385,7 @@ func TestValidateMaskingFixture(t *testing.T) {
 // them against the request's Stack; otherwise against the recipe's name, or the
 // one dill validate derives from the entrypoint's path when there is none.
 func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
+	t.Parallel()
 	schema, err := os.ReadFile("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
@@ -419,6 +428,7 @@ func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
 
 // A BindRoot that passes its checks changes nothing else about validation.
 func TestValidateAcceptsBindRoot(t *testing.T) {
+	t.Parallel()
 	root := project(t, map[string]string{"base.pkl": schema, "app/main.pkl": "amends \"../base.pkl\"\nconfig { services { [\"web\"] { image = \"busybox\" } } }"})
 	got, err := host.Validate(context.Background(), pklOptions(t), host.Recipe{Root: root, Entrypoint: "app/main.pkl", BindRoot: t.TempDir()}, nil)
 	if err != nil || !got.Valid {

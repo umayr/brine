@@ -32,6 +32,7 @@ func pinnedEvaluation(r Request) *evaluated {
 }
 
 func TestPin(t *testing.T) {
+	t.Parallel()
 	h := &Host{kind: Docker}
 	request := Request{Action: Up, Images: map[string]string{"web": oneID, "db": "sha256:" + twoID}, JobImages: map[string]string{"first": oneID}}
 	ev := pinnedEvaluation(request)
@@ -72,6 +73,7 @@ func TestPin(t *testing.T) {
 }
 
 func TestCheckPins(t *testing.T) {
+	t.Parallel()
 	images := map[string]string{"web": oneID}
 	for name, test := range map[string]struct {
 		request Request
@@ -103,6 +105,7 @@ func (e presentImages) LocalImageID(_ context.Context, image string, _ string) (
 }
 
 func TestCheckPinned(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := &Host{kind: Podman}
 	hooks := &plan.Plan{Hooks: []plan.HookStep{{Job: "second"}}}
@@ -180,6 +183,7 @@ func keepRun(engine *keeperEngine, services ...string) *applyRun {
 // Only an image that was working is kept, a failed Apply keeps everything, a
 // rollback drops what it made and success trims to the limit.
 func TestKeptTags(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	states := map[string]orchestrator.RunState{
 		"well":       {Running: true, Health: "healthy"},
@@ -239,6 +243,7 @@ func TestKeptTags(t *testing.T) {
 // The recorded images are part of the request, which the digest covers, and a
 // request without them reads as it did.
 func TestPinsInTheRequest(t *testing.T) {
+	t.Parallel()
 	plain, err := json.Marshal(Request{Action: Up})
 	if err != nil || strings.Contains(string(plain), "Images") {
 		t.Fatal(string(plain), err)

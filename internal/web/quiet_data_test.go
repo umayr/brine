@@ -22,6 +22,7 @@ import (
 )
 
 func TestMachineNameIsNeverAWrongOne(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"nas": "nas", " nas.local ": "nas.local",
 		"": thisHost, "   ": thisHost, "0a1b2c3d4e5f": thisHost, strings.Repeat("ab", 32): thisHost,
@@ -34,6 +35,7 @@ func TestMachineNameIsNeverAWrongOne(t *testing.T) {
 }
 
 func TestHostsWithOneNameStayApart(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	got := pairedNames("nas", []hosts.Host{
 		{ID: "c", Name: "Edge", PairedAt: now.Add(2 * time.Hour)},
@@ -49,6 +51,7 @@ func TestHostsWithOneNameStayApart(t *testing.T) {
 }
 
 func TestMachineNameWhileTheEngineDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	rig.local.Down = true
 	if got := rig.handler.machineName(context.Background()); got != thisHost {
@@ -57,6 +60,7 @@ func TestMachineNameWhileTheEngineDoesNotAnswer(t *testing.T) {
 }
 
 func TestStackAddressAndVersion(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"photos.example.com":            "https://photos.example.com",
 		"http://nas:8080/app":           "http://nas:8080/app",
@@ -103,6 +107,7 @@ func stackContainer(stack, service, state, status string) engine.ContainerInfo {
 }
 
 func TestVerdictPutsTheWorstFirst(t *testing.T) {
+	t.Parallel()
 	level, words := verdict([]saying{{levelOff, "1 stopped"}, {levelWaiting, "update"}, {levelUnknown, "history not read"}, {levelWrong, "api crashed"}})
 	if level != levelWrong || words != "api crashed" {
 		t.Errorf("verdict: %s %q", level, words)
@@ -140,6 +145,7 @@ func stackRowOf(t *testing.T, page, name string) string {
 }
 
 func TestStackRowsSayWhatWasReadAndNothingElse(t *testing.T) {
+	t.Parallel()
 	rig, st := quietRig(t)
 	app := stackContainer("app", "web", "running", "Up 2 hours")
 	app.Labels[addressLabel] = "https://app.example.com"
@@ -181,6 +187,7 @@ func TestStackRowsSayWhatWasReadAndNothingElse(t *testing.T) {
 }
 
 func TestHostFilter(t *testing.T) {
+	t.Parallel()
 	rig, st := quietRig(t)
 	addStack(t, st, "here-app", "")
 	// With one host there is nothing to filter.
@@ -248,6 +255,7 @@ func (e countingEngine) ReadContainerMetrics(ctx context.Context, ref string) (e
 }
 
 func TestStackUsageReadsThatStackOnly(t *testing.T) {
+	t.Parallel()
 	eng := hosttest.NewEngine("e", stackContainer("app", "db", "running", "Up"), stackContainer("app", "db2", "exited", "Exited (1)"), stackContainer("other", "web", "running", "Up"))
 	for i := range usageContainers + 4 {
 		eng.Add(stackContainer("app", fmt.Sprintf("web%02d", i), "running", "Up"))
@@ -274,6 +282,7 @@ func TestStackUsageReadsThatStackOnly(t *testing.T) {
 }
 
 func TestUsageSumLacksNothingSilently(t *testing.T) {
+	t.Parallel()
 	cpu, mem := 2.0, uint64(1<<20)
 	web := stackContainer("app", "web", "running", "Up")
 	got := sumUsage("app", []engine.ContainerInfo{web, web}, []*engine.ContainerMetrics{{CPUPercent: &cpu, MemoryUsage: &mem}, nil})
@@ -283,6 +292,7 @@ func TestUsageSumLacksNothingSilently(t *testing.T) {
 }
 
 func TestStackUsageRoute(t *testing.T) {
+	t.Parallel()
 	rig, st := quietRig(t)
 	rig.handler.Engine = "docker"
 	rig.local.Add(stackContainer("app", "web", "running", "Up"))
@@ -333,6 +343,7 @@ func TestStackUsageRoute(t *testing.T) {
 
 // A full engine disk is one thing: wrong in the row, the queue and the header.
 func TestAFullDiskNeedsYou(t *testing.T) {
+	t.Parallel()
 	rig, _ := quietRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
 	report := func(free uint64) {
@@ -364,6 +375,7 @@ func TestAFullDiskNeedsYou(t *testing.T) {
 }
 
 func TestDashboardBodyHostLoad(t *testing.T) {
+	t.Parallel()
 	rig, _ := quietRig(t)
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
 	if w := rig.do("GET", "/web/dashboard", nil, nil); w.Code == http.StatusOK {
@@ -392,6 +404,7 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 
 // Who deployed is deploy history, which only a signed-in browser is given.
 func TestStackRowLastDeploy(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
 	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != http.StatusOK {
@@ -408,6 +421,7 @@ func TestStackRowLastDeploy(t *testing.T) {
 
 // A paired host's readings come through its agent.
 func TestStackUsageOfAPairedHost(t *testing.T) {
+	t.Parallel()
 	rig, st := quietRig(t)
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"), stackContainer("other", "db", "running", "Up"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
@@ -467,6 +481,7 @@ func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
 // Only a request that reads is answered from a shared read, and any other
 // request expires what was read before it.
 func TestSharedReadsByMethod(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete} {
 		reads := method == http.MethodGet || method == http.MethodHead
 		before := engine.Changes()
@@ -486,6 +501,7 @@ func TestSharedReadsByMethod(t *testing.T) {
 // The row and the alert read one rule: a stack that was stopped is no news,
 // and one that ended by itself with an error is, in the same words.
 func TestOneRuleForStoppedAndCrashed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status string
 		killed string // why, where that is known

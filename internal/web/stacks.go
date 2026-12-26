@@ -555,6 +555,9 @@ type stackDetailData struct {
 	// before the first one since Brine started.
 	GitAutoDeploys bool
 	GitAutoStatus  *autoStatus
+	// GitAutoNext is the commit that turning Git auto-deploy on would deploy, or
+	// empty.
+	GitAutoNext string
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool

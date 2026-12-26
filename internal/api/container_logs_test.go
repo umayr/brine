@@ -31,6 +31,7 @@ func (e logReadEngine) ContainerLogs(context.Context, string, bool, int) (io.Rea
 }
 
 func TestContainerLogTerminalDiagnostic(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		reader   io.Reader

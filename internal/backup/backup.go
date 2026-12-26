@@ -374,16 +374,8 @@ func capture(ctx context.Context, src Source, destination string) ([]Entry, erro
 	return entries, nil
 }
 
-// Take writes one verified snapshot below destination and returns its name.
-func Take(ctx context.Context, destination string, src Source) (string, error) {
-	destination, lock, err := openDestination(destination, src)
-	if err != nil {
-		return "", err
-	}
-	defer lock.Close()
-	return take(ctx, destination, src)
-}
-
+// take writes one verified snapshot below destination and returns its name. The
+// caller holds the destination's lock.
 func take(ctx context.Context, destination string, src Source) (string, error) {
 	// The destination lock proves any earlier staging directory was abandoned.
 	stale, err := filepath.Glob(filepath.Join(destination, ".partial-*"))

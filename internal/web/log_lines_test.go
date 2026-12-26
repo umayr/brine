@@ -10,6 +10,7 @@ import (
 // What a container prints cannot end a line, move the cursor or turn the text
 // around, and a line is cut at its length.
 func TestLogLinesAreCleanedAndCut(t *testing.T) {
+	t.Parallel()
 	stamp := "2026-01-02T03:04:05.5Z "
 	for name, tc := range map[string]struct{ in, want string }{
 		"colour":          {"\x1b[31mred\x1b[0m", "red"},
@@ -35,6 +36,7 @@ func TestLogLinesAreCleanedAndCut(t *testing.T) {
 }
 
 func TestLogQueueOrdersSkipsAndCounts(t *testing.T) {
+	t.Parallel()
 	var q logQueue
 	base := time.Now().Add(-time.Hour)
 	line := func(n int) logLine {

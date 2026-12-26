@@ -12,6 +12,7 @@ import (
 // owner's, whatever the text asks of it: a deployer is refused before any of it
 // is read.
 func TestRoutesThatEvaluateSentTextAreTheOwners(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	ci := f.token(t, "ci", auth.RoleDeployer)

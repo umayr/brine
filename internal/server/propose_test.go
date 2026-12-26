@@ -303,6 +303,7 @@ func draftOf(stack string, files map[string]string) map[string]any {
 
 // A draft goes from the agent to the host's plan and changes nothing on the way.
 func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
 	before := treeOf(t, filepath.Join(rig.dir, "stacks"))
@@ -406,6 +407,7 @@ func treeOf(t *testing.T, dir string) string {
 // Every way to another stack is refused alike: by its name, by a draft for it
 // and by its container, over REST and over MCP.
 func TestAnAgentReachesNoOtherStack(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
@@ -485,6 +487,7 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 
 // Logs are allowed twice: by the token, and for MCP by the tool's switch.
 func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -511,6 +514,7 @@ func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
 
 // Whatever a draft tries to reach stays out of every answer.
 func TestADraftReachesNothing(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	outside := filepath.Join(t.TempDir(), "secret")
@@ -570,6 +574,7 @@ func TestADraftReachesNothing(t *testing.T) {
 // A waiting draft is in nothing that deploys: not in the stack's source, nor in
 // what a deploy sends, nor in the list of stacks.
 func TestAWaitingDraftIsNoSource(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
 	read := func() string {
@@ -635,6 +640,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 // The log names the token, the call and the stack, and holds nothing of what was
 // sent or answered.
 func TestAgentCallsAreRecordedWithoutContents(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
@@ -677,6 +683,7 @@ func TestAgentCallsAreRecordedWithoutContents(t *testing.T) {
 }
 
 func TestAgentLimits(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	big := strings.Repeat("x", drafts.MaxBytes)

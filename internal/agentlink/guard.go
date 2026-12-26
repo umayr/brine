@@ -3,6 +3,7 @@ package agentlink
 import (
 	"context"
 	"errors"
+	"runtime/debug"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -67,11 +68,11 @@ func (g guard) check(method string) error {
 	return nil
 }
 
-// recoverPanic keeps one failed call from ending the agent. The panic's text
-// stays in the host's log, since it may hold anything.
+// recoverPanic keeps one failed call from ending the agent. The host's log says
+// where it happened, without the panic's value, which can hold configuration.
 func (g guard) recoverPanic(method string, err *error) {
 	if p := recover(); p != nil {
-		g.logf("panic in %s: %v", method, p)
+		g.logf("recovered a panic in %s: %T\n%s", method, p, debug.Stack())
 		*err = agentapi.NewError(agentapi.ReasonInternal, "the agent failed")
 	}
 }

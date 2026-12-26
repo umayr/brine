@@ -11,12 +11,14 @@ import (
 )
 
 func TestHostWatcherNeedsPairedHosts(t *testing.T) {
+	t.Parallel()
 	if (newHandler(t, Deps{})).HostWatcher(nil) != nil {
 		t.Fatal("a watcher with paired hosts off")
 	}
 }
 
 func TestAttentionShowsAProblemNoPageHasRead(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", unhealthy("sick"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -38,6 +40,7 @@ func TestAttentionShowsAProblemNoPageHasRead(t *testing.T) {
 }
 
 func TestSlowHostDoesNotBlockOthersAndIsReadOnce(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	slow := hosttest.NewEngine("es", running("s"))
 	slow.SetListDelay(time.Hour)
@@ -80,6 +83,7 @@ func TestSlowHostDoesNotBlockOthersAndIsReadOnce(t *testing.T) {
 }
 
 func TestHostWatcherReportsNoHostOfflineJustAfterStarting(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("x"))
 	eng.SetDown(true)
@@ -101,6 +105,7 @@ func TestHostWatcherReportsNoHostOfflineJustAfterStarting(t *testing.T) {
 }
 
 func TestHostWatcherRunStops(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("x")))
 	ctx, cancel := context.WithCancel(t.Context())

@@ -4,6 +4,7 @@ import "testing"
 
 // These are normalization checks, not evidence of engine or cgroup enforcement.
 func TestResourceBoundaryEquivalence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		a, b Service

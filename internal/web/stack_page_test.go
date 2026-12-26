@@ -14,6 +14,7 @@ import (
 // A host that stops answering leaves its last report, marked old. Every action
 // stays in view and none of them can send anything.
 func TestStackPageOfASilentHost(t *testing.T) {
+	t.Parallel()
 	rig, st := quietRig(t)
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
@@ -56,6 +57,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 // A stack that was never deployed says so and has nothing to update, until it
 // is deployed. A host that was not read says neither.
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	testutil.Create(t, r.store, "fresh", "amends \"x\"\n")
 	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
@@ -74,6 +76,7 @@ func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 // A request that did not succeed has the same words, and the host's own
 // sentence, in the alert, the queue and the record; only the record has the code.
 func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
+	t.Parallel()
 	resources := func(states ...string) (out []*agentapi.ResourceResult) {
 		for _, state := range states {
 			out = append(out, result("container", "web-"+state, state))
@@ -122,6 +125,7 @@ func deployLine(t *testing.T, page string) string {
 
 // A request with no final answer is told once, and a running one as running.
 func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		outcome     hostdeploy.Outcome
 		want, never string

@@ -30,6 +30,7 @@ func seedClear(t *testing.T, s *Store, now time.Time) time.Time {
 }
 
 func TestClearDeletesOnlyTheChosenRows(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	now := time.Now().UTC().Truncate(time.Second)
 	cutoff := seedClear(t, s, now)
@@ -75,6 +76,7 @@ func TestClearDeletesOnlyTheChosenRows(t *testing.T) {
 
 // A clear larger than one batch deletes every row in it and no more.
 func TestClearWorksInBatches(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	const total = clearBatch*2 + 17
@@ -102,6 +104,7 @@ func TestClearWorksInBatches(t *testing.T) {
 
 // Recording goes on after a clear, for the host that was cleared too.
 func TestRecordingContinuesAfterAClear(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	now := time.Now().UTC().Truncate(time.Second)
 	cutoff := seedClear(t, s, now)
@@ -120,6 +123,7 @@ func TestRecordingContinuesAfterAClear(t *testing.T) {
 
 // A failed clear says so and reports what it deleted before the failure.
 func TestClearFailureIsReported(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	now := time.Now().UTC().Truncate(time.Second)
 	cutoff := seedClear(t, s, now)

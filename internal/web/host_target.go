@@ -137,6 +137,9 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.stacks.autoStatusOf(stack)
+	if h.Deploys.TurnsOnWith(stack, d.GitRevision) {
+		d.GitAutoNext = d.GitRevision
+	}
 	d.HostName = h.hostName(id)
 	// If the host cannot be asked, nothing beyond Plan is offered and the page
 	// says why.
