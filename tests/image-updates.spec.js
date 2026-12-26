@@ -179,7 +179,11 @@ test('a later version is written into the recipe and planned, by keyboard', asyn
   await expect(page.locator('#stack-updates')).toContainText('checked just now');
   await page.keyboard.press('Escape');
   const versions = page.locator('#stack-containers [data-usage-service="db"]');
-  await versions.locator('.ui-opens-row').press('Enter');
+  const opener = versions.locator('.ui-opens-row');
+  await expect(async () => { // a key pressed just as the list is drawn again reaches nothing
+    if (await opener.getAttribute('aria-expanded') !== 'true') await opener.press('Enter');
+    await expect(opener).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+  }).toPass({ timeout: 10000 });
   await expect(versions).toContainText('16.3, minor');
   await expect(versions).toContainText('17.0, major');
   await expect(versions.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://github.com/example/postgres/releases');
