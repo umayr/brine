@@ -89,12 +89,22 @@ type syntheticHost struct {
 	volumes     []*agentapi.Volume
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
+	// steps are those of Apply's result, failed is what the host kept of the
+	// containers that failed, and outputReads how often it was asked for that.
+	steps       []*agentapi.DeployStep
+	failed      []*agentapi.FailedOutput
+	outputReads int
 	// images are the plan's; without them the agent is one that reports none.
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
+}
+
+func (h *syntheticHost) FailedOutput(context.Context, *agentapi.FailedOutputRequest, ...grpc.CallOption) (*agentapi.FailedOutputResponse, error) {
+	h.outputReads++
+	return &agentapi.FailedOutputResponse{Outputs: h.failed}, nil
 }
 
 func (h *syntheticHost) CheckStorage(context.Context, *agentapi.CheckStorageRequest, ...grpc.CallOption) (*agentapi.CheckStorageResponse, error) {
@@ -220,7 +230,7 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
-		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources}}})
+		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources, Steps: h.steps}}})
 	}
 	return &applyStream{msgs: msgs, gate: h.gate}, nil
 }

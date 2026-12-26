@@ -2,6 +2,7 @@ package agenthost
 
 import (
 	"github.com/umayr/brine/dill/host"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -199,6 +200,19 @@ func resultMessage(r host.Result) *agentapi.DeployResult {
 			Reason: string(item.Reason), Detail: item.Detail, ContainerId: item.ContainerID, ImageId: item.ImageID,
 			Stopped: item.Stopped, Restarted: item.Restarted,
 		})
+	}
+	for _, step := range r.Steps {
+		m := &agentapi.DeployStep{Kind: string(step.Kind), State: string(step.State), Start: timestamppb.New(step.Start), Cause: string(step.Cause)}
+		if step.Resource != (host.Resource{}) {
+			m.Resource = resourceMessage(step.Resource)
+		}
+		if !step.End.IsZero() {
+			m.End = timestamppb.New(step.End)
+		}
+		if step.ExitCode != nil {
+			m.ExitCode = proto.Int32(int32(*step.ExitCode))
+		}
+		out.Steps = append(out.Steps, m)
 	}
 	return out
 }

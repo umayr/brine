@@ -1,0 +1,4 @@
+{{/* ui/deploy-steps: what a request did and is doing, as deployCourse. The present step is the last. */ -}}
+{{define "ui/deploy-steps"}}<ol class="ui-steplist" aria-label="Steps" data-deploy-steps="{{.State}}">
+  {{range .Steps}}<li data-step="{{.Kind}}" data-state="{{.State}}">{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Words}}</span>{{with .At}}<time>{{.}}</time>{{end}}</li>
+  {{end}}</ol>{{end}}

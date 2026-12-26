@@ -364,6 +364,12 @@
 // If a caller cannot tell whether a request arrived, [Host.Status] looks it up,
 // and [Host.Fence] makes sure an ID Dill has not seen can never run.
 //
+// [Result.Steps] is what a request did and when, in the order the steps ended.
+// While Apply runs, Status has them as they are now, the present one last. The
+// journal gets them with the writes it makes anyway, so after a crash the step
+// it last knew of is [StepUnknown]. What a failed container last wrote is in no
+// record: [Host.FailedOutput] has it for a while.
+//
 // # Locks
 //
 // Apply holds one lock per stack, so different stacks can deploy at once. It

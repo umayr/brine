@@ -93,9 +93,35 @@ func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreami
 		}}})
 	}
 	return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
-		RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "failed", Reason: "health_failed",
-		Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate", State: "restored"}},
+		RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "failed", Reason: "unhealthy",
+		Resources: []*agentapi.ResourceResult{{Resource: rolledBackWeb, Verb: "recreate", State: "restored"}},
+		Steps:     rolledBackSteps(),
 	}}})
+}
+
+var rolledBackWeb = &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}
+
+func rolledBackSteps() []*agentapi.DeployStep {
+	began := time.Now().Add(-79 * time.Second)
+	step := func(kind, state string, from, to int) *agentapi.DeployStep {
+		return &agentapi.DeployStep{Kind: kind, Resource: rolledBackWeb, State: state,
+			Start: timestamppb.New(began.Add(time.Duration(from) * time.Second)), End: timestamppb.New(began.Add(time.Duration(to) * time.Second))}
+	}
+	steps := []*agentapi.DeployStep{step("checking", "done", 0, 1), step("pulling", "done", 1, 6), step("replacing", "done", 6, 14), step("health", "failed", 14, 74), step("returning", "done", 74, 79)}
+	steps[0].Resource = nil
+	steps[1].Resource = &agentapi.DeployResource{Kind: "image", Name: "example/web:2"}
+	steps[3].Cause = "unhealthy"
+	return steps
+}
+
+// FailedOutput answers what the container of a rolled back deploy last wrote.
+func (a fixtureAgent) FailedOutput(ctx context.Context, in *agentapi.FailedOutputRequest) (*agentapi.FailedOutputResponse, error) {
+	if !a.rollback {
+		return a.Service.FailedOutput(ctx, in)
+	}
+	return &agentapi.FailedOutputResponse{Outputs: []*agentapi.FailedOutput{{Resource: rolledBackWeb, Lines: []string{
+		"listening on :8080", "error: cannot open /data/app.db: schema 7 is newer than 6", "health check failed, 5 of 5",
+	}}}}, nil
 }
 
 const rollbackRefusedStack = "reports"

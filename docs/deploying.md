@@ -182,11 +182,17 @@ remove one.
   nothing is retried.
 - A request the host has no record of can be fenced with **It never arrived**:
   the host then refuses it for ever.
-- For a failed job, or a container that never became healthy, the request shows
-  the last 20 lines (4 KB at most) it wrote. Brine reads them from the host when
-  you open the request and stores them nowhere: not in history, the audit log or
-  alerts. There are none once the container is removed, as after a rollback or
-  the job's next run.
+- A request lists its steps while it runs and keeps them in **History**: what was
+  checked, pulled, saved, replaced, started, waited for and put back, and when. A
+  step whose end the host does not know says so.
+- For a job that failed, or a container that ended or never became healthy, the
+  request shows why, with the exit code, and the last 20 lines (4 KB at most) it
+  wrote. The host reads them before it removes the container, so they are there
+  after a rollback too, and leaves out the values Brine sent it and those of
+  secret files. An app can still print other private data: only those who may
+  read the stack's logs see them. The host keeps them in memory, until the
+  stack's next request or the agent's restart, and Brine nowhere: not in
+  history, the audit log or alerts.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
