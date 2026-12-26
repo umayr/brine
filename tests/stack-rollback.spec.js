@@ -47,10 +47,27 @@ for (const theme of ['dark', 'light']) {
         await expect(result).toContainText('previous containers restored');
         await expect(result.locator('[data-rolled-back]')).toContainText('not restored');
         await expect(result).not.toContainText('Succeeded');
+        // Why, what the container last wrote, and each step with its time.
+        await expect(result.locator('[data-host-cause]')).toHaveText('The health check of fixture-web failed.');
+        await expect(result.locator('pre[data-host-output]')).toContainText('schema 7 is newer than 6');
+        await expect(result.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveText(
+          [/Sent\s*0:00/, /Checked\s*0:01/, /Pulled example\/web:2\s*0:06/, /Replaced fixture-web\s*0:14/, /Fixture-web not healthy\s*1:14/, /Put fixture-web back\s*1:19/]);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         // The answer's times are relative, with the exact one on hover.
         await expect(result.locator('time[data-relative]').first()).toHaveText(/ago|just now|in /);
         await expect(result.locator('time[data-relative]').first()).toHaveAttribute('title', /\d/);
+        // History keeps the steps, and asks for the output when it is wanted.
+        await open(page, 'homepage');
+        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
+        const record = page.locator('#stack-host-history [data-host-record]').first();
+        await expect(record.getByRole('list', { name: 'Steps' })).toBeHidden();
+        await record.getByRole('button', { name: /^Details/ }).press('Enter');
+        await expect(record.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(6);
+        await expect(record).not.toContainText('schema 7');
+        await record.getByRole('button', { name: 'Last output' }).press('Enter');
+        await expect(page.locator('#stack-host-history pre[data-host-output]').first()).toContainText('schema 7 is newer than 6');
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
       });
 
       test('a refused rollback shows why and offers a review without it', async ({ page }) => {

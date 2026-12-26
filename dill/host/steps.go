@@ -213,8 +213,8 @@ func undoing(it *item, what string, mine bool) StepKind {
 	return ""
 }
 
-// waited notes what the engine said of a container that is waited for. A
-// container that was ready at once was not waited for.
+// waited notes what the engine said of a container that is waited for. One that
+// was up at once was not waited for, but that a changed one is healthy is said.
 func (a *applyRun) waited(ctx context.Context, inner orchestrator.Engine, id string, health, ready bool, err error) {
 	if err != nil && ctx.Err() != nil {
 		return // the wait is over, which says nothing of the container
@@ -232,10 +232,11 @@ func (a *applyRun) waited(ctx context.Context, inner orchestrator.Engine, id str
 		if now == StepReturning {
 			kind = now
 		}
-		if (now == kind || !ready) && a.did.enter(kind, it.res.Resource) {
+		healthy := ready && kind == StepHealth && it.res.Verb != VerbNone
+		if (!ready || healthy) && a.did.enter(kind, it.res.Resource) {
 			a.out.emit(EventResourceWaiting, a.resource(it), it.res.Verb, "", "")
 		}
-		if ready && now == kind {
+		if ready && (now == kind || healthy) {
 			a.did.leave(it.res.Resource, StepDone, "")
 			if kind == StepReturning {
 				a.out.emit(EventResourceFinished, a.resource(it), VerbRestore, "", "")

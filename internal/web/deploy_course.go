@@ -23,14 +23,16 @@ import (
 // or "" while it runs and when the end is not known.
 //
 // Reason is why it failed, in words, and "" when the host named no cause that
-// has any; Cause is the host's code for it. What the failed containers wrote is
-// hostRecordView.Output.
+// has any; Cause is the host's code for it. Wrote says that a container failed,
+// so that its last output can be asked for: it is in hostRecordView.Output of an
+// ended request that was opened by itself (/host/status), not of those in a list.
 type deployCourse struct {
 	State         string
 	Steps         []deployStep
 	Began         time.Time
 	Took          string
 	Reason, Cause string
+	Wrote         bool
 }
 
 // deployStep is one step: Words say it as State has it, such as "Replacing web"
@@ -161,6 +163,7 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 			step.At = clock(last.Sub(first))
 		}
 		c.Steps = append(c.Steps, step)
+		c.Wrote = c.Wrote || hostdeploy.EndedBadly(s)
 		if c.Cause == "" && s.GetState() == string(host.StepFailed) {
 			c.Cause, c.Reason = s.GetCause(), failedWords(s, name)
 		}

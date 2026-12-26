@@ -20,15 +20,20 @@ import (
 // and never saved in the record.
 func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	r := newDeployRig(t)
+	sent := time.Now()
 	app := &agentapi.DeployResource{Kind: "container", Name: "web-app"}
 	r.host.Failed = []*agentapi.FailedOutput{{Resource: app, Lines: []string{"boot", "<script>alert(1)</script>"}}}
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up"}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up", SentAt: &sent}
 	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "exited",
 		Steps: []*agentapi.DeployStep{hosttest.FailedStep("waiting", "container", "web-app", 3)}})
 	testutil.OK(t, r.svc.Store.Save(rec))
 	path := "/web/stacks/web/host/status?request=" + rec.RequestID
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()
+	// The reason is said once, and not that there is none.
+	if strings.Count(body, "Web-app ended with exit code 3.") != 1 || strings.Contains(body, "No reason") {
+		t.Fatalf("reason: %s", body)
+	}
 	if w.Code != 200 || !strings.Contains(body, "Last output of container web-app") || !strings.Contains(body, "boot\n&lt;script&gt;") || r.host.OutputReads != 1 {
 		t.Fatalf("%d reads=%d %s", w.Code, r.host.OutputReads, body)
 	}

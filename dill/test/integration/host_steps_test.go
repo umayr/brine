@@ -86,8 +86,10 @@ func TestHostApplySteps(t *testing.T) {
 	check("exits", up(runs("echo dying of $K; exit 3", "")), host.OutcomeFailed, "dying of [redacted]",
 		"checking done", "replacing web done", "waiting web failed exited 3", "returning web done")
 
-	check("out of memory", up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib")), host.OutcomeFailed, "dying",
-		"checking done", "replacing web done", "waiting web failed out_of_memory 137", "returning web done")
+	// Its health check is still to pass when it is killed.
+	hungry := strings.Replace(health("false"), "retries = 2", "retries = 60", 1)
+	check("out of memory", up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib; "+hungry)), host.OutcomeFailed, "dying",
+		"checking done", "replacing web done", "health web failed out_of_memory 137", "returning web done")
 
 	check("no image", up(strings.Replace(runs(stays, ""), applyImage, "127.0.0.1:1/none:1", 1)), host.OutcomeDeclined, "",
 		"checking done", "pulling failed image_unavailable")
@@ -103,5 +105,5 @@ func TestHostApplySteps(t *testing.T) {
 	lost := up(runs("exit 5", ""))
 	cut.armed.Store(false)
 	check("lost", lost, host.OutcomeUnknown, "",
-		"checking done", "replacing web done", "waiting web failed exited 5", "returning web unknown")
+		"checking done", "replacing web done", "waiting web failed exited 5", "returning web unknown engine_unavailable")
 }
