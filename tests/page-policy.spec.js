@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_ROLLBACK_BASE_URL;
 const pages = ['/', '/attention', '/activity', '/stacks', '/stacks/library', '/stacks/library?tab=compose', '/stacks/library?tab=logs',
   '/stacks/library?tab=history', '/stacks/library/edit', '/stacks/library/variables', '/stacks/new', '/containers', '/images', '/images/disk',
-  '/resources', '/recipes', '/recipes/new', '/catalog', '/hosts', '/variables', '/settings', '/settings/general',
+  '/resources', '/recipes', '/recipes/new', '/hosts', '/variables', '/settings', '/settings/general',
   '/settings/git', '/settings/registries', '/settings/updates', '/settings/backup', '/settings/webhooks', '/settings/agents', '/settings/live-updates'];
 
 test('no page asks for what its policy stops', async ({ page }) => {

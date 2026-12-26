@@ -14,7 +14,7 @@ apply and cancel; only an owner can acknowledge an unknown outcome or move a sta
 
 ## Start from a Compose file
 
-**Stacks → New stack → From Compose** takes a pasted or chosen file of up to
+**Stacks → New stack → Paste Compose** takes a pasted or chosen file of up to
 1 MiB, and the stack's name.
 
 - **Not running yet:** volumes are new and empty, except those marked
@@ -30,7 +30,7 @@ from there, such as a config file, to the stack. `${VAR}` becomes the variable
 `VAR` of the Variables tab, which is [not for passwords](stack-files.md).
 
 If the file has `env_file`, **Convert** asks for each file: paste it or choose
-it; one marked `required: false` may be left empty. **Create stack** saves the
+it; one marked `required: false` may be left empty. **Create** then saves the
 stack and those values as its variables, or nothing
 ([how they are read](../dill/docs/move-from-compose.md#env-files)).
 **Variables are not secrets**: Brine keeps them unencrypted and in its backups,
@@ -41,8 +41,10 @@ from a file, use [secrets](secrets.md).
 secrets written in plain text, the variables to set on the Variables tab, what
 it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it
 cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
-**Create stack** saves the recipe and opens the stack's page, where **Plan** is
-next. So does every other way to make a stack.
+**Create and plan** saves the recipe, opens the stack's page and plans it, as every
+other way to make a stack does. Where something is left to do first, such as
+variables to set or an old app to stop, the button is **Create stack** and the page
+says what is next.
 
 For a running stack, then back up, remove the old containers in Compose or
 Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
@@ -54,8 +56,9 @@ for the checks and the way back.
 ## Bring in a running app
 
 For an app already running under Compose or Portainer, you do not need its file.
-On **Containers**, **Bring into Brine** on the app's group opens New stack with
-the recipe written from its containers. It needs the owner, a host that allows
+**Stacks → New stack → Bring in** lists what runs, and **Bring into Brine** on an
+app's group on **Containers** does the same for that app: the recipe is written
+from its containers. It needs the owner, a host that allows
 deploys and an up-to-date agent. For [several apps](#several-apps-at-once), tick
 them and press **Review**; for [part of one](#part-of-an-app), choose its
 services on New stack.

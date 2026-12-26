@@ -1,0 +1,1 @@
+{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<ul>{{range .Problems}}<li{{with .Entry}} data-entry="{{.}}"{{end}}>{{.Words}}</li>{{end}}</ul>{{template "ui/alert-end"}}

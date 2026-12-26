@@ -1,5 +1,5 @@
 {{/* ui/compose-steps: what is left to do for a stack just made from a Compose file. */ -}}
-{{define "ui/compose-steps"}}{{if .ComposeProject}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Next: move from Compose</b>{{template "ui/alert-more"}}
+{{define "ui/compose-steps"}}{{if .ComposeProject}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-steps" "Text" "Next: move from Compose" "Open" true)}}</div><div id="compose-steps" class="ui-alert-more">
     <div>The stack was saved. Nothing was deployed. Brine does not stop, remove or take over the containers of project <span class="ui-mono">{{.ComposeProject}}</span>.</div>
     <ol class="nf-compose-list nf-compose-steps">
       <li>Back up the volumes and mounted folders.</li>

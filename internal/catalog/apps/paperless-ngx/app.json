@@ -1,4 +1,4 @@
-{"format": 1, "name": "Paperless-ngx", "about": "Scans, indexes and searches documents, with Valkey and SQLite.", "website": "https://docs.paperless-ngx.com", "inputs": [
+{"format": 1, "name": "Paperless-ngx", "icon": "file-text", "about": "Scans, indexes and searches documents, with Valkey and SQLite.", "website": "https://docs.paperless-ngx.com", "inputs": [
     {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8000", "required": true},
     {"name": "url", "label": "Address it is reached at", "type": "address", "variable": "URL", "required": false},
     {"name": "admin", "label": "Admin user name", "type": "text", "variable": "ADMIN_USERNAME", "default": "admin", "required": true},

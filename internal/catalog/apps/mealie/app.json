@@ -1,4 +1,4 @@
-{"format": 1, "name": "Mealie", "about": "Recipes and meal planning. First sign in: changeme@example.com, MyPassword. Change both.", "website": "https://mealie.io", "inputs": [
+{"format": 1, "name": "Mealie", "icon": "chef-hat", "about": "Recipes and meal planning. First sign in: changeme@example.com, MyPassword. Change both.", "website": "https://mealie.io", "inputs": [
     {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "9925", "required": true},
     {"name": "url", "label": "Address it is reached at", "type": "address", "variable": "BASE_URL", "required": false},
     {"name": "signups", "label": "Let anyone who reaches it sign up", "type": "yesno", "variable": "ALLOW_SIGNUP", "default": "false", "required": true},

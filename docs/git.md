@@ -1,6 +1,6 @@
 # Git stacks
 
-**Stacks → New stack** can clone a repository (branch, optional folder and
+**Stacks → New stack → Clone Git** can clone a repository (branch, optional folder and
 entrypoint, optionally read-only, which disables the editor and push). Git is the
 **source**; where it runs is the [target](deploying.md).
 
@@ -12,7 +12,7 @@ exists before retrying. A crash can leave a staging folder to remove by hand.
 
 ## A repository with many stacks
 
-**Stacks → New stack → Add every stack in a repository** connects a repository
+**Stacks → New stack → Clone Git → Add every stack in a repository** connects a repository
 once: address, branch, poll interval (default `5m`, minimum `1m`) and, if you
 like, one folder to look in. It uses the [credential](#private-repositories)
 saved for its host.

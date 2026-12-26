@@ -210,6 +210,14 @@ const hostRecords = (() => {
   if (waiting && asked.get('review') === 'waiting') window.addEventListener('load', () => waiting.click(), { once: true });
   // After a draft was accepted, Plan is the next step.
   if (asked.get('accepted') === '1') button.focus();
+  // "Create and plan" of New stack leads here. Only a page of Brine's own may ask for it.
+  if (asked.get('plan') === '1') {
+    const address = new URL(location.href);
+    address.searchParams.delete('plan');
+    history.replaceState(history.state, '', address);
+    const ours = document.referrer && new URL(document.referrer).origin === location.origin;
+    if (ours) window.addEventListener('load', () => { if (!button.disabled) button.click(); }, { once: true });
+  }
 
   // show puts an answer on the Plan tab. One with nothing to discard is closed.
   function show(...parts) {

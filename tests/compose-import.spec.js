@@ -37,10 +37,10 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/web/stacks') creations++; });
 
     await page.goto(new URL('/stacks/new', base).href);
-    await page.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'From Compose' }).click();
+    await page.getByRole('button', { name: 'Paste Compose' }).click();
     const form = page.locator('#compose-source');
     const result = page.locator('#compose-result');
-    await form.getByLabel('Stack name').fill(name);
+    await form.getByLabel('Name', { exact: true }).fill(name);
     const file = form.getByRole('textbox', { name: 'Compose file' });
     if (running) {
       await page.getByLabel('Or choose a file').setInputFiles({ name: 'compose.yaml', mimeType: 'text/yaml', buffer: Buffer.from(refused) });
@@ -53,11 +53,11 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     // The choice is made with the keyboard; the project is asked only if it runs.
     const project = form.getByRole('textbox', { name: 'Project name' });
     await expect(project).toBeHidden();
-    await form.getByRole('radio', { name: /No, this is a new stack/ }).focus();
+    await form.getByRole('radio', { name: 'No, it is new' }).focus();
     await page.keyboard.press('Space');
     if (running) {
       await page.keyboard.press('ArrowDown');
-      await expect(form.getByRole('radio', { name: /Yes, under Compose or Portainer/ })).toBeChecked();
+      await expect(form.getByRole('radio', { name: 'Yes, under Compose or Portainer' })).toBeChecked();
       await project.fill('oldshop');
       await folder.fill('/srv/oldshop');
     } else {
@@ -100,7 +100,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await editor.press('ControlOrMeta+Home');
     await page.keyboard.type('// Reviewed in the browser');
     await result.getByRole('button', { name: 'Create stack' }).click();
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?${running ? 'compose=oldshop&' : ''}var=API_TOKEN&var=SHOP_VERSION&secret=api-token$`));
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?${running ? 'compose=oldshop&' : ''}secret=api-token&var=API_TOKEN&var=SHOP_VERSION$`));
     await expect(page.locator('#stack-source')).toContainText('// Reviewed in the browser');
     await expect(page.getByRole('status').filter({ hasText: 'reads these variables' })).toContainText('API_TOKEN, SHOP_VERSION');
     const next = page.getByRole('status').filter({ hasText: 'Next: move from Compose' });
@@ -130,12 +130,12 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     const name = `compose-env-${width}`;
     await page.goto(new URL('/stacks/new', base).href);
-    await page.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'From Compose' }).click();
+    await page.getByRole('button', { name: 'Paste Compose' }).click();
     const form = page.locator('#compose-source');
     const result = page.locator('#compose-result');
-    await form.getByLabel('Stack name').fill(name);
+    await form.getByLabel('Name', { exact: true }).fill(name);
     await form.getByRole('textbox', { name: 'Compose file' }).fill(withEnv);
-    await form.getByRole('radio', { name: /No, this is a new stack/ }).check();
+    await form.getByRole('radio', { name: 'No, it is new' }).check();
     const convert = form.getByRole('button', { name: 'Convert' });
     await convert.click();
 
@@ -145,6 +145,7 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(mail).toBeVisible();
     await expect(form).toContainText('not a secret');
     await expect(form).toContainText('unencrypted');
+    await form.getByRole('button', { name: 'Not for passwords' }).press('Enter');
     await expect(form.getByRole('link', { name: 'secrets', exact: true })).toHaveAttribute('href', '/settings/secrets');
     await expect(result.getByRole('textbox')).toHaveCount(0);
 
@@ -165,7 +166,7 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(env).toHaveCount(1);
     expect(await fits()).toBe(true);
 
-    await result.getByRole('button', { name: 'Create stack' }).click();
+    await result.getByRole('button', { name: 'Create and plan' }).click();
     // The fixture's agent says every stack grants a secret, which this one lacks.
     await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?secret=api-token$`));
     expect(page.url()).not.toContain('synthetic');

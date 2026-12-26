@@ -1,14 +1,10 @@
-{{/* ui/catalog-input: the label and field of one catalog.Input, .Input, holding .Value. No secret's field holds one. */ -}}
-{{define "ui/catalog-input"}}{{$value := .Value}}{{with .Input}}{{$id := printf "catalog-input-%s" .Name}}
-    <label for="{{$id}}">{{.Label}}{{if not .Required}}{{if not .Generate}} (optional){{end}}{{end}}</label>
-    {{if eq .Type "choice"}}<select id="{{$id}}" name="input_{{.Name}}" class="ui-input"{{if .Required}} required{{end}}>
-      {{if not .Required}}<option value="">Not set</option>{{end}}{{range .Choices}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
+{{/* ui/catalog-input: the entry of one input of an app. Data: web.appField. No secret's entry holds a value. */ -}}
+{{define "ui/from-catalog"}}{{/* whose recipe it is, where it is not Brine's */}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "From %s, not from Brine" .) "Why" "Read the recipe before you deploy it: whoever keeps that catalog wrote it.")}}{{end}}
+{{define "ui/catalog-input"}}{{$id := .ID}}{{$name := .Name}}{{$value := .Value}}{{$help := .Help}}{{template "ui/row" (dict "For" .ID "Label" .Label "Help" .Help)}}{{with .Input}}
+    {{if or (eq .Type "choice") (eq .Type "yesno")}}<select id="{{$id}}" name="{{$name}}" class="ui-input"{{if .Required}} required{{end}}{{if $help}} aria-describedby="{{$id}}-help"{{end}}>
+      {{if not .Required}}<option value="">Not set</option>{{end}}{{if eq .Type "choice"}}{{range .Choices}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}{{else}}<option value="true"{{if eq $value "true"}} selected{{end}}>Yes</option><option value="false"{{if eq $value "false"}} selected{{end}}>No</option>{{end}}
     </select>
-    {{else if eq .Type "yesno"}}<select id="{{$id}}" name="input_{{.Name}}" class="ui-input"{{if .Required}} required{{end}}>
-      {{if not .Required}}<option value="">Not set</option>{{end}}<option value="true"{{if eq $value "true"}} selected{{end}}>Yes</option><option value="false"{{if eq $value "false"}} selected{{end}}>No</option>
-    </select>
-    {{else if eq .Type "secret"}}<input id="{{$id}}" type="password" name="input_{{.Name}}" class="ui-input" autocomplete="new-password"{{if .Generate}} aria-describedby="{{$id}}-help"{{else}} required{{end}}>
-    {{if .Generate}}<p id="{{$id}}-help" class="ui-form-hint">Leave empty and Brine makes one up. It is not shown.</p>{{end}}
-    {{else}}<input id="{{$id}}" name="input_{{.Name}}" value="{{$value}}" class="ui-input ui-mono" autocapitalize="off" spellcheck="false" autocomplete="off"{{if .Required}} required{{end}}
-      {{if eq .Type "port"}}type="number" min="1" max="65535"{{else if eq .Type "number"}}type="number" step="any"{{else if eq .Type "address"}}type="url" placeholder="https://"{{else if eq .Type "folder"}}type="text" placeholder="/srv/…"{{else}}type="text"{{end}}>
-    {{end}}{{end}}{{end}}
+    {{else}}<input id="{{$id}}" name="{{$name}}" class="ui-input{{if ne .Type "secret"}} ui-mono{{end}}"{{if and .Required (not .Generate)}} required{{end}}{{if $help}} aria-describedby="{{$id}}-help"{{end}}
+      {{if eq .Type "secret"}}type="password" autocomplete="new-password"{{else}}value="{{$value}}" autocapitalize="off" spellcheck="false" autocomplete="off"
+      {{if eq .Type "port"}}type="number" min="1" max="65535" title="A port from 1 to 65535"{{else if eq .Type "number"}}type="number" step="any"{{else if eq .Type "address"}}type="url" placeholder="https://"{{else if eq .Type "folder"}}type="text" placeholder="/srv/…"{{else}}type="text"{{end}}{{end}}>
+    {{end}}{{end}}{{template "ui/row-end"}}{{end}}

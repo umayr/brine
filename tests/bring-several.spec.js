@@ -56,7 +56,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
     test('several apps are ticked, reviewed and made by keyboard', async ({ page }) => {
       await open(page, '/containers');
       const review = page.getByRole('button', { name: /^Review/ });
-      await expect(review).toBeDisabled();
+      await expect(review).toBeHidden();
       for (const app of ['blog', 'lab', 'media', 'shop']) await page.getByRole('checkbox', { name: `Choose ${app}` }).press('Space');
       await expect(review).toHaveText('Review 4');
       // A read of the list does not untick them.
@@ -77,7 +77,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(shop).toContainText('POSTGRES_PASSWORD');
       await expect(page.locator('body')).not.toContainText('synthetic-fixture-password');
       await expect(shop.locator('pre')).toBeHidden();
-      await shop.locator('summary').press('Enter');
+      await shop.getByRole('button', { name: 'compose.pkl' }).press('Enter');
       await expect(shop.locator('pre')).toContainText('name = "shop"');
       // What Settings hold is offered here.
       await expect(page.getByLabel('Update by itself')).toBeChecked();

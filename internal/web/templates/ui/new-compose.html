@@ -1,0 +1,33 @@
+{{/* ui/new-compose: a Compose file, converted before anything is made. Its answer is partials/compose-result. */ -}}
+{{define "ui/new-compose"}}<form id="compose-source" class="ui-stacked" data-entries hx-post="/web/compose" hx-target="#compose-result" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="find [type=submit]"
+  data-tell="compose-result" data-tell-lost="Brine could not be reached. Nothing was stored."
+  data-tell-failed="The file could not be converted. Nothing was stored.">
+  {{template "ui/row" (dict "For" "compose-text" "Label" "Compose file")}}
+    <textarea id="compose-text" name="compose" class="ui-textarea ui-mono nf-compose-input" rows="10" spellcheck="false" autocomplete="off" autocapitalize="off" required></textarea>
+    <input id="compose-file" type="file" class="ui-input" accept=".yml,.yaml,text/yaml" aria-label="Or choose a file">
+    <p id="compose-file-note" class="ui-label-hint" role="status"></p>
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" "compose-stack-name" "Label" "Name")}}
+    <input id="compose-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" autocapitalize="off" autocomplete="off">
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" "compose-running" "Label" "Does it run now?" "Group" true "Help" "If it runs, the stack uses its volumes by their real names, with the data as it is. If not, volumes are new and empty: data that a Compose or Portainer stack holds is not used.")}}
+    <div class="new-choices" role="radiogroup" aria-labelledby="compose-running-label" aria-describedby="compose-running-help">
+      <label class="stack-check"><input id="compose-running-no" type="radio" class="ui-checkbox" name="running" value="no" required><span>No, it is new</span></label>
+      <label class="stack-check"><input id="compose-running-yes" type="radio" class="ui-checkbox" name="running" value="yes"><span>Yes, under Compose or Portainer</span></label>
+    </div>
+  {{template "ui/row-end"}}
+  <div data-compose-project hidden>
+    {{template "ui/row" (dict "For" "compose-project" "Label" "Project name" "Help" "The Compose project, or the Portainer stack's name. Empty: the name in the file, or else the stack's.")}}
+      <input id="compose-project" type="text" name="project" class="ui-input ui-mono" maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" aria-describedby="compose-project-help">
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "compose-folder" "Label" "Compose folder on the host" "Help" "Needed only if the file mounts relative paths such as ./data: the full path of the folder the Compose file is in. A wrong folder starts the app on empty data.")}}
+      <input id="compose-folder" type="text" name="folder" class="ui-input ui-mono" maxlength="1024" placeholder="/srv/my-app" autocapitalize="off" spellcheck="false" aria-describedby="compose-folder-help">
+    {{template "ui/row-end"}}
+  </div>
+  <div id="compose-env" class="nf-compose-envs" hidden>
+    {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-env-why" "Text" "Not for passwords")}}{{template "ui/alert-more" "compose-env-why"}}<p>Each value becomes a variable of the stack, not a secret. Brine keeps variables unencrypted in its data folder and its backups, and shows them to anyone who can sign in or has the API token. On the target they are in the containers' environment, which anyone who can use the engine can read. For a password the app can read from a file, use <a href="/settings/secrets">secrets</a>.</p>{{template "ui/alert-end"}}
+    <div id="compose-env-boxes"></div>
+  </div>
+  <button type="submit" class="ui-button ui-button-primary">Convert</button>
+</form>
+<div id="compose-result" class="nf-compose-result" aria-live="polite"></div>{{end}}

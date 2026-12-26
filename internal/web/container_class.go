@@ -2,7 +2,8 @@ package web
 
 import (
 	"strconv"
-	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
@@ -28,7 +29,8 @@ func capitalize(s string) string {
 	if s == "" {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(first)) + s[size:]
 }
 
 var containerClasses = map[string]containerClassification{

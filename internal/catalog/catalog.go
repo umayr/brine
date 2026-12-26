@@ -84,10 +84,13 @@ type Input struct {
 // App is one app of a catalog.
 type App struct {
 	// ID is the app's folder.
-	ID      string  `json:"id"`
-	Format  int     `json:"format"`
-	Name    string  `json:"name"`
-	About   string  `json:"about"`
+	ID     string `json:"id"`
+	Format int    `json:"format"`
+	Name   string `json:"name"`
+	About  string `json:"about"`
+	// Icon names one of Brine's own icons. It is only looked up, never fetched;
+	// an app with none, or one Brine does not have, shows its first letter.
+	Icon    string  `json:"icon,omitempty"`
 	Website string  `json:"website,omitempty"`
 	Inputs  []Input `json:"inputs"`
 	Recipe  string  `json:"-"`
@@ -212,6 +215,9 @@ var inputName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 func (a App) check() error {
 	if a.Name == "" || !shown(a.Name, maxName) || !shown(a.About, maxAbout) {
 		return fmt.Errorf("name (up to %d characters) and about (up to %d) must be one line", maxName, maxAbout)
+	}
+	if a.Icon != "" && !inputName.MatchString(a.Icon) {
+		return errors.New("icon must be the name of one of Brine's icons, such as film")
 	}
 	if a.Website != "" && (!shown(a.Website, maxAbout) || !webAddress(a.Website)) {
 		return errors.New("website must be an http or https address")
@@ -356,14 +362,19 @@ func (a App) SecretNames() []string {
 	return names
 }
 
+// Problem is what is wrong with the value of one input.
+type Problem struct{ Input, Label, Why string }
+
+func (p Problem) String() string { return p.Label + ": " + p.Why }
+
 // Answer checks a submitted form and returns the variables of a stack for an
 // engine of "docker" or "podman", and its secrets. Every refused value is
 // reported, and no problem repeats a value. With secrets false none is read or
 // made up.
-func (a App) Answer(engine string, value func(input string) string, secrets bool) (Answers, []string) {
+func (a App) Answer(engine string, value func(input string) string, secrets bool) (Answers, []Problem) {
 	out := Answers{Variables: map[string]string{EngineVariable: engine}}
-	var problems []string
-	refuse := func(in Input, why string) { problems = append(problems, in.Label+": "+why) }
+	var problems []Problem
+	refuse := func(in Input, why string) { problems = append(problems, Problem{in.Name, in.Label, why}) }
 	for _, in := range a.Inputs {
 		if in.Secret != "" {
 			secret := Secret{Name: in.Secret}
