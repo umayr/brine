@@ -130,11 +130,12 @@ func webAddress(flag, text string) (*url.URL, error) {
 	return u, nil
 }
 
-// readClientSecret reads the client secret from a private file of the account
-// Brine runs as. Its value is never part of an error.
-func readClientSecret(path string) (string, error) {
+// ReadSecretFile reads a secret, such as the client secret, from a private file
+// of the account Brine runs as. option is what named the file, and its value is
+// never part of an error.
+func ReadSecretFile(option, path string) (string, error) {
 	refused := func(why string) (string, error) {
-		return "", fmt.Errorf("--oidc-client-secret-file %s %s", path, why)
+		return "", fmt.Errorf("%s %s %s", option, path, why)
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -210,7 +211,7 @@ func (a *Authenticator) EnableOIDC(cfg OIDCConfig) error {
 	if cfg.GroupsClaim == "" {
 		cfg.GroupsClaim = "groups"
 	}
-	secret, err := readClientSecret(cfg.ClientSecretFile)
+	secret, err := ReadSecretFile("--oidc-client-secret-file", cfg.ClientSecretFile)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/distribution/reference"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 const (
@@ -45,7 +46,7 @@ func repository(ref string) string {
 func (c *Checker) DefaultWait() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.st.WaitDays
+	return settingsfile.Or(c.file.WaitDays, c.st.WaitDays)
 }
 
 var ErrWait = errors.New("the wait is between 0 and 30 days")

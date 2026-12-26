@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 const (
@@ -43,11 +44,14 @@ type Settings struct {
 }
 
 // SettingsFile keeps Settings in a data directory.
-type SettingsFile struct{ path string }
+type SettingsFile struct {
+	path string
+	file settingsfile.Git // read in place of what is saved
+}
 
 // OpenSettings returns the settings of dataDir. Nothing is created until a save.
 func OpenSettings(dataDir string) *SettingsFile {
-	return &SettingsFile{filepath.Join(dataDir, SettingsName)}
+	return &SettingsFile{path: filepath.Join(dataDir, SettingsName)}
 }
 
 // Read is the zero Settings before the first save. A file that cannot be read is
@@ -56,6 +60,14 @@ func (f *SettingsFile) Read() (Settings, error) {
 	if f == nil {
 		return Settings{}, nil
 	}
+	s, err := f.saved()
+	if err != nil {
+		return Settings{}, err
+	}
+	return over(s, f.file), nil
+}
+
+func (f *SettingsFile) saved() (Settings, error) {
 	list, err := ownerfile.Read[Settings](f.path)
 	if err != nil || len(list) > 1 {
 		return Settings{}, errors.New("the Git settings cannot be read")
@@ -68,9 +80,21 @@ func (f *SettingsFile) Read() (Settings, error) {
 
 // Save checks and keeps s. Its hosts are as they were typed.
 func (f *SettingsFile) Save(s Settings) error {
+	saved, _ := f.saved() // what cannot be read is replaced
+	s, err := check(keepSaved(s, saved, f.file))
+	if err != nil {
+		return err
+	}
+	if ownerfile.Write(f.path, []Settings{s}) != nil {
+		return errors.New("the Git settings could not be saved")
+	}
+	return nil
+}
+
+func check(s Settings) (Settings, error) {
 	s.PollInterval = strings.TrimSpace(s.PollInterval)
 	if err := CheckInterval(s.PollInterval); err != nil {
-		return err
+		return s, err
 	}
 	var hosts []string
 	for _, typed := range s.SubmoduleHosts {
@@ -80,20 +104,17 @@ func (f *SettingsFile) Save(s Settings) error {
 			host, err = gitcred.Host(host, gitcred.HTTPS)
 		}
 		if err != nil {
-			return err
+			return s, err
 		}
 		if !slices.Contains(hosts, host) {
 			hosts = append(hosts, host)
 		}
 	}
 	if len(hosts) > maxSubmoduleHosts {
-		return errors.New("too many hosts")
+		return s, errors.New("too many hosts")
 	}
 	s.SubmoduleHosts = hosts
-	if ownerfile.Write(f.path, []Settings{s}) != nil {
-		return errors.New("the Git settings could not be saved")
-	}
-	return nil
+	return s, nil
 }
 
 // New is how often a new repository or Git stack is fetched, and whether with its

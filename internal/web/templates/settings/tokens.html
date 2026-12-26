@@ -76,9 +76,9 @@
     <form method="post" action="/settings/tokens/days">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       {{template "ui/row" (dict "For" "default-days" "Label" "New tokens end after")}}
-      <input class="ui-input set-number" id="default-days" name="days" type="number" min="1" max="365" value="{{.Days}}" required aria-describedby="default-days-unit"> <span id="default-days-unit">days</span>
+      <input class="ui-input set-number" id="default-days" name="days" type="number" min="1" max="365" value="{{.Days}}" required aria-describedby="default-days-unit"{{if .File.Tokens.EndAfter}} disabled{{end}}> <span id="default-days-unit">days</span>{{if .File.Tokens.EndAfter}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict)}}
+      {{if not .File.Tokens.EndAfter}}{{template "ui/save" (dict)}}{{end}}
     </form>
   </section>
   {{end}}

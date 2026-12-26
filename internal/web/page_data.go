@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/target"
 )
 
@@ -20,6 +21,8 @@ type pageData struct {
 	// SSO is set where people can sign in through a provider, and Person where
 	// one did to see this page.
 	SSO, Person bool
+	// File is what the settings file names, which cannot be changed here.
+	File *settingsfile.File
 	// Scope is the host filter of the filtered pages (see host_scope.go).
 	Scope hostScope
 	may
@@ -34,7 +37,7 @@ func (h *Handler) head(r *http.Request, page string) pageData {
 	d := pageData{
 		Page: page, RuntimeEngine: cmp.Or(h.Engine, "docker"), EngineState: h.ownEngineState(r.Context()), Target: h.Agent.Dill().TargetIdentity(),
 		CSRF: h.Auth.CSRFFor(r), User: h.Auth.User(r), AuthEnabled: h.Auth.Enabled(),
-		SSO: h.Auth.OIDCEnabled(), Person: h.Auth.Person(r) != "", may: mayOf(r),
+		SSO: h.Auth.OIDCEnabled(), Person: h.Auth.Person(r) != "", may: mayOf(r), File: h.File,
 	}
 	if s, known := h.scopeOf(r); known {
 		d.Scope = s
