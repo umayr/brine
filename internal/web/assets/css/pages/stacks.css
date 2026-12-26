@@ -38,7 +38,7 @@
 .stack-fact-grid :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
 .stack-fact-grid dt, .stack-row-facts dt { color: var(--text-dim); font-size: var(--font-size-sm); }
 .stack-fact-grid .ui-opens { min-height: 0; }
-.stack-fact-grid .ui-button-link { --btn-fg: var(--text-muted); --btn-pad-x: 0; margin-left: var(--space-1); font-weight: var(--font-weight-normal); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.stack-fact-grid .ui-button-link { --btn-fg: var(--text-muted); --btn-pad-x: 0; margin-left: var(--space-1); border: 0; font: inherit; vertical-align: baseline; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .stack-fact-grid .ui-button-link:hover { --btn-fg: var(--text-default); }
 .stack-fact-more { display: grid; gap: var(--space-1); padding-top: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-fact-more p { margin: 0; }
@@ -79,6 +79,10 @@
 
 /* overview: one line for each container, which opens to the rest */
 #panel-Overview { gap: 0; }
+/* Notices come from three places and stand as one list, clear of the containers. */
+#stack-news { margin: 0; }
+#stack-news:has(> *), #panel-Overview > div > .ui-alert:last-child, #stack-container-action-result { margin-bottom: var(--space-1); }
+#panel-Overview:has(> :not(#stack-containers, #stack-usage) > .ui-alert, > .ui-alert:not([hidden])) > #stack-containers { margin-top: var(--space-4); }
 .stack-rows { margin: 0; padding: 0; list-style: none; }
 .stack-row, .stack-rows-head { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) 4.5rem 5.5rem 12.25rem; align-items: center; column-gap: var(--space-3); }
 .stack-row { --row-height: 2.75rem; margin-bottom: 2px; border-radius: var(--radius-control); }
@@ -111,6 +115,8 @@
 .stack-row-facts dd { margin: 0; overflow-wrap: anywhere; }
 .stack-row-facts form { display: inline; }
 .stack-row-phone { display: none; }
+/* Where the containers or their host cannot be read, that is why there are no figures. */
+#panel-Overview:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
 /* One that is wrong lies on its tint, and its first button stands out. */
 .stack-row-wrong { margin-left: calc(-1 * var(--space-2)); padding-left: var(--space-2); background: var(--alert-wrong-tint); }
 .stack-row-wrong .ui-button-outline { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }

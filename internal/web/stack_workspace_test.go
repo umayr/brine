@@ -32,7 +32,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
 	// A mismatched engine disables Plan with its own visible-to-assistive-tech reason.
 	html := render(&stackDetailData{Stack: stack, EngineAlignment: engineAlignment{Blocked: true}})
-	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Plan is unavailable: update config.engine before planning.") {
+	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Unavailable: update config.engine to match the runtime engine first.") {
 		t.Fatal("the engine reason is not linked to Plan")
 	}
 	if html := render(&stackDetailData{Stack: stack}); strings.Contains(html, "engine-disabled-reason") {
@@ -71,7 +71,7 @@ func TestStackPageHidesGitURLCredentials(t *testing.T) {
 	if e := templates["stacks/detail.html"].Execute(&out, data); e != nil {
 		t.Fatal(e)
 	}
-	if html := out.String(); strings.Count(html, "https://example.invalid/repo.git") != 3 || strings.Contains(html, "synthetic-") {
+	if html := out.String(); strings.Count(html, "https://example.invalid/repo.git") != 2 || strings.Contains(html, "synthetic-") {
 		t.Fatal("the page shows a user or password of the Git URL")
 	}
 }

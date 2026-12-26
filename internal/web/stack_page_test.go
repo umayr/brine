@@ -95,8 +95,8 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
 			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)
-			news, _, _ = strings.Cut(news, `id="stack-service-news"`)
-			if !strings.Contains(news, "<span>"+tc.words+". "+why+"</span>") || strings.Contains(news, "engine_error") {
+			news, _, _ = strings.Cut(news, `id="stack-host-news"`)
+			if !strings.Contains(news, "<span>"+tc.words+"</span>") || !strings.Contains(news, "<p>"+why) || strings.Contains(news, "engine_error") {
 				t.Errorf("stack page: %s", news)
 			}
 			if queue := r.page("/attention"); !strings.Contains(queue, "<span>"+tc.words+"</span>") || !strings.Contains(queue, why) || strings.Contains(queue, "engine_error") {
@@ -116,8 +116,8 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		want, never string
 		age         time.Duration
 	}{
-		{hostdeploy.OutcomeUnknown, "has no final answer</span>", "Last deploy", time.Minute},
-		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},
+		{hostdeploy.OutcomeUnknown, "has no final answer.", "ui-alert-wrong", time.Minute},
+		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
@@ -125,7 +125,7 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		testutil.OK(t, r.svc.Store.Save(rec))
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 		_, news, _ := strings.Cut(page, `id="stack-news"`)
-		news, _, _ = strings.Cut(news, `id="stack-service-news"`)
+		news, _, _ = strings.Cut(news, `id="stack-host-news"`)
 		if n := strings.Count(news, "data-stack-news"); n != 1 || !strings.Contains(news, tc.want) || strings.Contains(news, tc.never) || strings.Contains(news, "Open History") || !strings.Contains(news, "data-relative") {
 			t.Errorf("%s: %d alerts: %s", tc.outcome, n, news)
 		}

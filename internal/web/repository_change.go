@@ -369,17 +369,17 @@ func (h *repositoryPages) changeAlert(st *store.Stack) *stackAlert {
 	if errors.Is(err, repos.ErrNoChange) {
 		return nil
 	}
-	a := &stackAlert{Level: levelWaiting, ID: "stack-change", Text: "Pending change, not in the repository yet", At: c.At,
+	a := &stackAlert{Level: levelWaiting, ID: "stack-change", Text: "Change not pushed", At: c.At,
 		Why: "Plans and deploys use the repository's files until it is pushed."}
 	switch {
 	case err != nil:
-		a.Level, a.Text = levelUnknown, sentence(err.Error())
+		a.Level, a.Text, a.Why = levelUnknown, "Pending change not readable", sentence(err.Error())
 	case c.Taken:
-		a.Text = "Its change is pushed, but could not be fetched yet"
+		a.Text, a.Why = "Pushed, not fetched yet", "Plans and deploys use the repository's files until the change is fetched."
 	case c.Sent != "":
-		a.Level, a.Text = levelUnknown, "Whether its pushed change arrived is not known"
+		a.Level, a.Text, a.Why = levelUnknown, "Push outcome not known", "Whether the pushed change arrived is not known. "+a.Why
 	case c.Lost:
-		a.Level, a.Text = levelWrong, "The push of its change did not arrive"
+		a.Level, a.Text = levelWrong, "Push did not arrive"
 	}
 	return a
 }

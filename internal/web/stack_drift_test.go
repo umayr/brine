@@ -46,7 +46,7 @@ func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
 	uploads, applies := r.host.Uploads, r.host.Applies
 	r.host.Verb = "recreate"
 	body := r.drift(t, "")
-	if !strings.Contains(body, `data-drift="changed"`) || !strings.Contains(body, "changed outside Brine") || !strings.Contains(body, "container web-app: recreate") {
+	if !strings.Contains(body, `data-drift="changed"`) || !strings.Contains(body, "Changed outside Brine") ||!strings.Contains(body, "container web-app: recreate") {
 		t.Fatalf("changed: %s", body)
 	}
 	if len(r.host.PlanReqs) != 1 || r.host.Uploads != uploads || r.host.Applies != applies {
@@ -56,18 +56,18 @@ func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
 	if req.GetRecipe().GetSnapshotId() != "snap" || req.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_UP {
 		t.Fatalf("planned %v", req)
 	}
-	if strings.Contains(body, "source changed") {
+	if !strings.Contains(body, `data-source="same"`) {
 		t.Fatalf("the source did not change: %s", body)
 	}
 
-	// A check is reused for a while; Check again plans again.
+	// A check is reused for a while; Refresh plans again.
 	r.drift(t, "")
 	if len(r.host.PlanReqs) != 1 {
 		t.Fatalf("not reused: %d plans", len(r.host.PlanReqs))
 	}
 	for _, verb := range []string{"none", "keep", "pull"} {
 		r.host.Verb = verb
-		if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="matches"`) || !strings.Contains(body, "matches the last deploy") {
+		if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="matches"`) || strings.Contains(body, "ui-alert") {
 			t.Errorf("%s: %s", verb, body)
 		}
 	}
@@ -79,7 +79,7 @@ func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 	r.host.Verb = "none"
 	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"y\"\n"))
 	body := r.drift(t, "")
-	if !strings.Contains(body, "source changed since the last deploy (files)") || !strings.Contains(body, `data-drift="matches"`) {
+	if !strings.Contains(body, `data-source="changed"`) || !strings.Contains(body, `data-drift="matches"`) {
 		t.Fatalf("source: %s", body)
 	}
 }
@@ -176,12 +176,12 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 func TestDriftUnknownSaysWhy(t *testing.T) {
 	r := deployedRig(t)
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
-	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "drift unknown") || !strings.Contains(body, "Give each secret a source") {
+	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "ui-alert-unknown") ||!strings.Contains(body, "Give each secret a source") {
 		t.Errorf("refused: %s", body)
 	}
 	r.host.Refusal = nil
 	r.host.PlanErr = agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist for this stack")
-	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · the last deploy&#39;s files are no longer on the host") {
+	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: the last deploy&#39;s files are no longer on the host") {
 		t.Errorf("snapshot gone: %s", body)
 	}
 	r.host.PlanErr = nil
@@ -196,7 +196,7 @@ func TestDriftNeedsADeploy(t *testing.T) {
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.do("GET", "/web/stacks/web/drift", r.session, nil).Body.String()
-	if !strings.Contains(body, `data-drift=""`) || len(r.host.PlanReqs) != 0 || strings.Contains(body, "Check again") {
+	if !strings.Contains(body, `data-drift=""`) || len(r.host.PlanReqs) != 0 || strings.Contains(body, "ui-alert") || strings.Contains(body, "Compared") {
 		t.Fatalf("never deployed: %s", body)
 	}
 }
@@ -231,13 +231,12 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 	}
 	r.host.PlanReqs = nil
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · the last deploy has no final answer") || !strings.Contains(body, "Check again") || len(r.host.PlanReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: the last deploy has no final answer") ||len(r.host.PlanReqs) != 0 {
 		t.Fatalf("after an unknown outcome: %d plans, %s", len(r.host.PlanReqs), body)
 	}
 }
 
-// While a deploy runs the line stays, says so and keeps Check again, without
-// asking the host.
+// While a deploy runs nothing is compared, and the host is not asked.
 func TestDriftWhileADeployRuns(t *testing.T) {
 	r := deployedRig(t)
 	r.host.Outcome = "running"
@@ -245,7 +244,7 @@ func TestDriftWhileADeployRuns(t *testing.T) {
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
 	r.host.PlanReqs = nil
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · a deploy is running") || !strings.Contains(body, "Check again") || len(r.host.PlanReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: a deploy is running") ||len(r.host.PlanReqs) != 0 {
 		t.Fatalf("during a deploy: %d plans, %s", len(r.host.PlanReqs), body)
 	}
 }
@@ -265,7 +264,7 @@ func TestDriftAfterABrineStop(t *testing.T) {
 	r.host.PlanReqs = nil
 	r.host.Verb = "start"
 	body := r.drift(t, "") // not fresh: the cached match is stale now
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · stopped through Brine") || len(r.host.PlanReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: stopped through Brine") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("after a stop: %d plans, %s", len(r.host.PlanReqs), body)
 	}
 }
@@ -297,8 +296,9 @@ func TestDriftCheckCutOffIsNotKept(t *testing.T) {
 	}
 }
 
-// "not compared" says why in the same line: a variable added since the deploy
-// is enough, whether or not a file reads it.
+// What is not compared says why in the same line: a variable added since the
+// deploy is enough, whether or not a file reads it. The Variables tab offers
+// the plan.
 func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	r := newDeployRig(t)
 	vars, err := configvars.New(t.TempDir(), r.store)
@@ -314,7 +314,8 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
 	testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil))
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, "not compared · variables changed, and the earlier values are not kept") || strings.Contains(body, "synthetic-value") {
+	_, ahead, _ := strings.Cut(body, `id="stack-variables-ahead"`)
+	if !strings.Contains(body, "<dd>No: variables changed, and the earlier values are not kept") || !strings.Contains(ahead, "/web/stacks/web/host/plan") || strings.Contains(body, "synthetic-value") {
 		t.Fatalf("after adding a variable: %s", body)
 	}
 }

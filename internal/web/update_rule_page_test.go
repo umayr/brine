@@ -38,7 +38,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		r.router.ServeHTTP(w, req)
 		return w
 	}
-	const at, off = "/web/stacks/web/update-rule", "<span data-update-rule>off</span>"
+	const at, off = "/web/stacks/web/update-rule", "<span data-update-rule>By hand</span>"
 	form := url.Values{"steps": {"same", "minor"}, "days": {"mon", "sat"}, "from": {"23:00"}, "until": {"02:00"}, "zone": {"Europe/London"}}
 	asJSON := `{"steps":["patch"],"days":["sun"],"from":"01:00","until":"02:00","zone":"UTC"}`
 
@@ -79,7 +79,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 	}
 	d.refuse = false
 	major := url.Values{"steps": {"major"}, "days": {"mon"}, "from": {"01:00"}, "until": {"02:00"}, "zone": {"UTC"}}
-	if w := r.post(at, major); !strings.Contains(w.Body.String(), "Choose at least one step") || !strings.Contains(w.Body.String(), `class="stack-update-rule-edit" open`) {
+	if w := r.post(at, major); !strings.Contains(w.Body.String(), "Choose at least one step") || strings.Contains(w.Body.String(), "data-saved") {
 		t.Errorf("major: %s", w.Body.String())
 	}
 	if rows, _ := svc.Triggers(context.Background()); len(rows) != 0 {
@@ -170,7 +170,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
 		t.Fatalf("%+v", v.Tags)
 	}
-	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, "What each tag can take:") || !strings.Contains(body, v.Tags[0].Text()) {
+	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, "What its tags can take") || !strings.Contains(body, v.Tags[0].Text()) {
 		t.Error("the form does not say what the tags can take")
 	}
 	idle := func(tags ...tagSteps) string {

@@ -62,7 +62,12 @@ window.pkSwitchTab = function (btn) {
     if (!event.detail.successful) return;
     // A saved setting closes the dialog it was changed in; the line behind it says what holds now.
     const saved = event.detail.target?.isConnected ? event.detail.target : document.getElementById(event.detail.target?.id);
-    if (saved?.matches('[data-saved]')) saved.closest('dialog')?.close();
+    const dialog = saved?.matches('[data-saved]') && saved.closest('dialog');
+    if (dialog) {
+      dialog.close();
+      // The save drew the button that opened it again.
+      document.querySelector(`[data-dialog-open="${dialog.id}"]`)?.focus();
+    }
     // What a check found stands in the rows of the containers.
     if (event.detail.elt.matches('#stack-updates-check')) document.getElementById('stack-containers-refresh').click();
   });

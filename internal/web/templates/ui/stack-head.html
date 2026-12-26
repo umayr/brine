@@ -24,6 +24,7 @@
   {{if .Stack.Entrypoint}}{{if ne .Stack.Entrypoint "compose.pkl"}}<div><dt>Entrypoint</dt><dd class="stack-mono">{{.Stack.Entrypoint}}</dd></div>{{end}}{{end}}
   {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>Newer recipe <a href="/stacks/{{$name}}/recipe" aria-label="Review the newer recipe">Review</a></dd></div>{{end}}
   {{if .Drift}}<div id="stack-drift-fact"></div>{{end}}
+  <div id="stack-saved"><dt>Saved</dt><dd>{{template "ui/time" (stamp .Stack.UpdatedAt)}}</dd></div>
   <div><dt>Created</dt><dd>{{template "ui/time" (stamp .Stack.CreatedAt)}}</dd></div>
   <div><dt>Activity</dt><dd><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link" aria-label="All activity for this stack">All</a></dd></div>
 </dl>

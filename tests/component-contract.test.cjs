@@ -203,6 +203,15 @@ test('what a Git remote says is no end of a push', () => {
   assert.deepEqual(stream.status, { error: false, done: false });
 });
 
+// The push of the stack page (stack-push.js), run against the elements of context.
+async function pushStack(context) {
+  const source = read('internal/web/static/stack-push.js');
+  Object.assign(context, {name: 'test', byId: context.document.getElementById, holdStackActions: () => () => {}});
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function setActionStatus('), source.lastIndexOf('})();')), context);
+  await context.pushStack('{}');
+}
+
 test('streamed Git push reports interrupted streams as unknown, and the stack index deploys nothing itself', async () => {
   const ui = require('../internal/web/static/ui.js');
   for (const scenario of ['eof', 'read-error', 'fetch-error', 'error-marker', 'done-marker']) {
@@ -216,13 +225,10 @@ test('streamed Git push reports interrupted streams as unknown, and the stack in
         return {done: true};
       }})}};
     };
-    const detail = read('internal/web/templates/stacks/detail.html');
-    const script = detail.slice(detail.indexOf('async function pushStack('), detail.indexOf('</script>', detail.indexOf('async function pushStack(')));
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
     const context = {document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
     elements['action-status'].firstElementChild = {}; elements['action-status'].lastElementChild = {};
-    vm.createContext(context); vm.runInContext(script, context);
-    await context.pushStack('test', '{}');
+    await pushStack(context);
     assert.equal(elements['action-status'].lastElementChild.textContent, expected, `detail ${scenario}`);
     assert.equal(elements['action-status'].firstElementChild.className, 'ui-mark ui-mark-' + (expected === 'complete' ? 'ok' : expected === 'failed' ? 'wrong' : 'unknown'), `detail ${scenario}`);
     if (expected === 'unknown') assert.match(elements['action-log'].textContent, /Inspect the local repository and remote branch before retrying/);
@@ -345,11 +351,9 @@ test('layout loads theme tokens before the bundled stylesheet', () => {
 });
 
 test('git actions refresh revision state and streamed push failure remains failed', async () => {
-  const template = read('internal/web/templates/stacks/detail.html');
-  assert.match(template, /closest\('\[data-git-refresh\]'\)\) htmx\.trigger\(document\.body, 'git-refresh'\)/);
-  assert.match(template, /id="git-state-values"/);
+  assert.match(read('internal/web/static/stack-page.js'), /closest\('\[data-git-refresh\]'\)\) htmx\.trigger\(document\.body, 'git-refresh'\)/);
+  assert.match(read('internal/web/templates/stacks/detail.html'), /id="git-state-values"/);
   assert.match(read('internal/web/static/stack-workspace.js'), /addEventListener\('git-refresh'/);
-  const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));
   for (const [marker, expected] of [['[brine:error] push failed', 'failed'], ['[brine:done] git push complete', 'complete']]) {
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
     const events = []; let readCount = 0;
@@ -361,8 +365,7 @@ test('git actions refresh revision state and streamed push failure remains faile
       BrineUI: require('../internal/web/static/ui.js'), brineHeaders: headers => headers,
       showToast() {}, TextDecoder, Date,
     };
-    vm.createContext(context); vm.runInContext(script, context);
-    await context.pushStack('test', '{}');
+    await pushStack(context);
     assert.equal(elements['action-status'].lastElementChild.textContent, expected);
     assert.equal(elements['action-status'].lastElementChild.className, 'ui-word ui-word-' + (expected === 'complete' ? 'ok' : 'wrong'));
     assert.ok(events.includes('git-refresh'));
@@ -576,11 +579,9 @@ test('a script that finds the session gone goes to sign-in and back', async () =
 });
 
 test('Down and Teardown have icons of their own', () => {
-  const page = read('internal/web/templates/stacks/detail.html');
-  const icons = label => new Set([...page.matchAll(new RegExp(`\\{\\{icon "([a-z0-9-]+)"\\}\\}<span>${label}</span>`, 'g'))].map(m => m[1]));
-  const down = icons('Down');
-  assert.equal(down.size, 1);
-  for (const icon of icons('Teardown')) assert.ok(!down.has(icon), icon);
+  const page = read('internal/web/templates/ui/stack-actions.html');
+  const icon = label => page.match(new RegExp(`"Label" "${label}" "Icon" "([a-z0-9-]+)"`))[1];
+  assert.notEqual(icon('Down'), icon('Teardown'));
 });
 
 test('row actions are not faded: a faded Remove falls below the text contrast', () => {
@@ -593,7 +594,7 @@ test('a summary gets the same focus ring as every other control', () => {
 });
 
 test('Restart does not look like Restore: it turns the other way', () => {
-  for (const file of ['stacks/detail.html', 'containers/detail.html']) assert.doesNotMatch(read(`internal/web/templates/${file}`), /icon "rotate-ccw"/, file);
+  for (const file of ['ui/stack-actions.html', 'ui/stack-containers.html', 'containers/detail.html']) assert.doesNotMatch(read(`internal/web/templates/${file}`), /icon "rotate-ccw"/, file);
 });
 
 test('every question is asked in Brine\'s own dialog', () => {

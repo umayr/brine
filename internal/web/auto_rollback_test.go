@@ -45,7 +45,7 @@ func TestOnlyTheOwnersSessionSetsAutoRollback(t *testing.T) {
 		t.Fatal("a new stack does not roll back")
 	}
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "Put the old containers back if an automatic deploy fails") {
+	if !strings.Contains(page, `hx-post="`+path+`"`) {
 		t.Fatal("the owner is not offered the setting")
 	}
 	if w := r.post(path, url.Values{}); w.Code != http.StatusOK || on() {
