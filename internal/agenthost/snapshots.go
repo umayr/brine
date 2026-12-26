@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/durable"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -550,7 +551,7 @@ func writeJSON(name string, v any) error {
 		return err
 	}
 	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+	if err = errors.Join(err, durable.Sync(f), f.Close()); err == nil {
 		err = os.Rename(tmp, name)
 	}
 	if err != nil {
@@ -561,7 +562,7 @@ func writeJSON(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(dir.Sync(), dir.Close())
+	return errors.Join(durable.Sync(dir), dir.Close())
 }
 
 // errDamagedState is a stack's record of its snapshots that was read and is not

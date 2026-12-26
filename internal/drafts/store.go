@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/umayr/brine/internal/durable"
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
@@ -324,7 +325,7 @@ func (s *Store) sync() error {
 		return ErrUnavailable
 	}
 	defer dir.Close()
-	if dir.Sync() != nil {
+	if durable.Sync(dir) != nil {
 		return ErrUnavailable
 	}
 	return nil

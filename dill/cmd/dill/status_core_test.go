@@ -112,7 +112,7 @@ func TestStatusTextReturnsSummaryWriteFailure(t *testing.T) {
 	}{{"summary", 1}, {"inspection count", 2}, {"separator", 3}} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &failOnceStatusWriter{failAt: tc.failAt, err: want}
-			err := renderStatusText(w, out)
+			err := renderStatusText(w, out, false)
 			if !errors.Is(err, want) || w.writes != tc.failAt {
 				t.Fatalf("wanted summary error and no further writes; got err=%v writes=%d, output=%q", err, w.writes, w.String())
 			}

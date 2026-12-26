@@ -37,6 +37,7 @@ const (
 	AlertPushover = "pushover"
 	AlertDiscord  = "discord"
 	AlertSlack    = "slack"
+	AlertEmail    = "email"
 	AlertWebhook  = "webhook"
 )
 
@@ -153,12 +154,15 @@ type AlertDestination struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
-	// Address is shown for ntfy and webhook. The others' addresses are keys.
+	// Address is shown for ntfy, webhook and e-mail, where it is the mail server.
+	// The others' addresses are keys.
 	Address string `json:"address,omitempty"`
 	// Private says the owner allowed this address on this machine or a private
 	// network, also over plain HTTP. Nothing is then sent anywhere else.
-	Private bool     `json:"private,omitempty"`
-	Kinds   []string `json:"kinds"`
+	Private bool `json:"private,omitempty"`
+	// Mail is the rest of an e-mail destination, and nil for every other.
+	Mail  *AlertMail `json:"mail,omitempty"`
+	Kinds []string   `json:"kinds"`
 	// Stacks, by identity, and Groups limit what is told to what is of one of
 	// them. With neither, everything chosen is told.
 	Stacks []string `json:"stacks,omitempty"`
@@ -175,18 +179,20 @@ type AlertDestination struct {
 	Waiting  int       `json:"waiting"`
 }
 
-var alertLabels = map[string]string{AlertNtfy: "ntfy", AlertPushover: "Pushover", AlertDiscord: "Discord", AlertSlack: "Slack", AlertWebhook: "Webhook"}
+var alertLabels = map[string]string{AlertNtfy: "ntfy", AlertPushover: "Pushover", AlertDiscord: "Discord", AlertSlack: "Slack", AlertEmail: "E-mail", AlertWebhook: "Webhook"}
 
 // AlertLabel is a kind of destination's name.
 func AlertLabel(kind string) string { return alertLabels[kind] }
 
 // AlertInput is what the owner sends. Address is the topic or endpoint URL,
 // the webhook URL of Discord and Slack, or the Pushover user key. Key is the
-// ntfy or webhook access token (optional) or the Pushover API token. When
+// ntfy or webhook access token (optional) or the Pushover API token. For e-mail
+// they are the mail server and the password, and Mail holds the rest. When
 // editing, an empty Address or Key keeps what is saved.
 type AlertInput struct {
 	ID, Name, Kind, Address, Key, Origin string
-	Private                              bool // ntfy and webhook only
+	Private                              bool // ntfy, webhook and e-mail only
+	Mail                                 MailInput
 	Kinds                                []string
 	Stacks, Groups                       []string
 }
@@ -229,10 +235,17 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 		return d, secret, AlertInvalid("The name is too long.")
 	}
 	address, key := strings.TrimSpace(in.Address), strings.TrimSpace(in.Key)
-	if !printable(address, 2048) || !printable(key, 512) {
+	// A mail password may hold spaces, and is checked by applyMail.
+	if !printable(address, 2048) || d.Kind != AlertEmail && !printable(key, 512) {
 		return d, secret, AlertInvalid("The address and key may not contain spaces.")
 	}
 	switch d.Kind {
+	case AlertEmail:
+		var e error
+		if d.Mail, secret, e = in.applyMail(old, secret, address); e != nil {
+			return d, secret, e
+		}
+		d.Private = in.Private
 	case AlertPushover:
 		if address != "" {
 			secret.User = address
@@ -260,7 +273,7 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 		}
 	}
 	d.Address = ""
-	if d.Kind == AlertNtfy || d.Kind == AlertWebhook {
+	if d.Kind == AlertNtfy || d.Kind == AlertWebhook || d.Kind == AlertEmail {
 		d.Address = secret.URL
 	}
 	d.Kinds = []string{}
@@ -356,7 +369,7 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 	for _, d := range rows {
 		var c alertConfig
 		parsed := json.Unmarshal(d.config, &c) == nil
-		sound := parsed && destinationID.MatchString(d.id) && c.ID == d.id && alertLabels[c.Kind] != "" && d.attempts >= 0 && d.nextAt >= 0 && d.failed >= 0
+		sound := parsed && destinationID.MatchString(d.id) && c.ID == d.id && alertLabels[c.Kind] != "" && (c.Kind != AlertEmail || c.Mail != nil) && d.attempts >= 0 && d.nextAt >= 0 && d.failed >= 0
 		if sound {
 			plain, e := s.unseal(d.sealed)
 			sound = e == nil && json.Unmarshal(plain, &d.secret) == nil

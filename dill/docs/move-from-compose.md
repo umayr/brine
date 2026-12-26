@@ -29,7 +29,7 @@ If the import fails, it lists every problem it can find with its line. Edit a co
 The output can contain plaintext values from the Compose file: protect it.
 
 1. Add `name = "shop"` inside `config`, unless it is already there (it is only copied from a top-level `name:`). Without it, Dill derives a name from the file path.
-2. Add `engine = "docker"` if the stack runs on Docker. The default is Podman.
+2. Add `engine = "docker"` or `engine = "podman"` if the host has both. Without it, Dill takes [the one that answers](commands.md#which-engine-dill-talks-to).
 3. If something outside the stack refers to a container by name (`shop-web-1`), set `containerName`; Dill's default is `shop_web`.
 4. If other stacks join Compose's `shop_default` network, know that Dill's stack network is named `shop`. Declare a network with `engineName = "shop_default"` (external once it exists) and attach it.
 5. Move secrets to [secret files](secrets.md) later, not during the move.

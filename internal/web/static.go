@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strconv"
@@ -17,6 +18,13 @@ import (
 
 //go:embed static
 var staticFS embed.FS
+
+// A phone takes the manifest only under its own type, which not every system knows.
+func init() {
+	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
+		panic(err)
+	}
+}
 
 // asset is an embedded file as it is served: its bytes, gzip's when those are
 // smaller, and a tag that changes when the content does.

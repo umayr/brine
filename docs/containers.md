@@ -257,3 +257,6 @@ what, is recorded.
 Both are under **Settings** and stored in your browser. **Appearance**: theme,
 accent, table density. **Live updates**: polling of the visible inventory, on by
 default every 5 seconds (5, 10, 30, 60 or manual).
+
+Brine can be added to a phone's home screen and then opens full screen; Android
+offers that over HTTPS only. It needs Brine reachable and sends no notifications.
