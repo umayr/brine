@@ -75,13 +75,13 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#panel-History')).toBeVisible();
       await shot('list');
 
-      const changes = version(page, 3).getByRole('button', { name: 'Changes of version 3' });
+      const changes = version(page, 3).getByRole('button', { name: /^Version 3/ });
       await changes.focus();
       await page.keyboard.press('Enter');
       const body = page.locator('#version-3-changes');
       await expect(body).toContainText('From version 2 to this one');
       await expect(body).toContainText('// second');
-      await version(page, 1).getByRole('button', { name: 'Changes of version 1' }).press('Enter');
+      await version(page, 1).getByRole('button', { name: /^Version 1/ }).press('Enter');
       await page.locator('#version-1-now').press('Enter');
       await expect(page.locator('#version-1-changes')).toContainText('to the files as they are now');
       await expect(page.locator('#version-1-now')).toHaveAttribute('aria-pressed', 'true');
