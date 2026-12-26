@@ -94,6 +94,7 @@ GET /settings/audit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/audit/export	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/backup	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/catalogs	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/export	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/files	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/general	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/git	owner	-	PUT:405 PATCH:405 DELETE:405

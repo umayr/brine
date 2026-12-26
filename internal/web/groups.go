@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -58,7 +59,7 @@ func groupStatus(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, groups.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, groups.ErrChanged):
+	case errors.Is(err, groups.ErrChanged), errors.Is(err, settingsfile.ErrSet):
 		return http.StatusConflict
 	}
 	return http.StatusServiceUnavailable

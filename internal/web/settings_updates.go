@@ -38,14 +38,30 @@ func (h *updatePages) saveUpdates(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign in with a browser session to change this.", http.StatusForbidden)
 		return
 	}
-	days, err := strconv.Atoi(r.PostFormValue("days"))
+	if err := r.ParseForm(); err != nil {
+		h.renderAlert(w, "error", "The form could not be read. Nothing was changed.")
+		return
+	}
+	file := h.File.Updates
+	if file.Check != nil && r.PostForm.Has("enabled") || file.WaitDays != nil && r.PostForm.Has("days") {
+		h.renderAlert(w, "error", setByFile)
+		return
+	}
+	// What the file names is not written over what is saved.
+	days, err := c.DefaultWait(), error(nil)
+	if file.WaitDays == nil {
+		days, err = strconv.Atoi(r.PostFormValue("days"))
+	}
 	if err != nil || days < 0 || days > updates.MaxWaitDays {
 		h.renderAlert(w, "error", "Give a number of days from 0 to 30. Nothing was changed.")
 		return
 	}
 	// A checkbox that is off sends nothing.
 	on := r.PostFormValue("enabled") == "on"
-	if err = c.SetDefaultWait(days); err == nil && on != c.Enabled() {
+	if file.WaitDays == nil {
+		err = c.SetDefaultWait(days)
+	}
+	if err == nil && file.Check == nil && on != c.Enabled() {
 		err = c.SetEnabled(on)
 	}
 	if err != nil {

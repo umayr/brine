@@ -87,7 +87,7 @@ func Open(cfg Config) (*Service, error) {
 	s.triggers = &triggers{d}
 	s.requests = &requests{database: d, journal: s.journal}
 	s.ingress = &ingress{requests: s.requests, admission: make(chan struct{}, 1), waiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads)}
-	s.apps = &apps{database: d, outbox: s.outbox}
+	s.apps = &apps{database: d, outbox: s.outbox, file: cfg.Reliability}
 	s.sampler.sample = cfg.Sample
 	s.delivery.pause, s.incoming.pause = time.Second, time.Second
 	ctx := context.Background()

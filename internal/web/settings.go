@@ -10,6 +10,7 @@ func (h *settingsPages) routes(r router) {
 	r.short.Get("/settings/live-updates", h.settingsLiveUpdates)
 	r.short.Get("/settings/logs", h.settingsLogs)
 	r.short.Get("/settings/general", h.settingsGeneral)
+	r.short.Get("/settings/export", h.exportSettings)
 	r.short.Post("/settings/general", h.settingsCredentials)
 	r.short.Get("/settings/git", h.settingsGit)
 	r.short.Post("/settings/git", h.gitSave)

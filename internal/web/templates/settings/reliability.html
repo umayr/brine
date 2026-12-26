@@ -10,19 +10,19 @@
   <form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not .BrowserSession}} disabled{{end}}>
     <legend class="sr-only">Reliability</legend>
     {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
-      <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-help"{{if .StartHeld}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-help"{{if .StartHeld}} checked{{end}}{{if .File.Reliability.StartWhenStorageIsBack}} disabled{{end}}>{{if .File.Reliability.StartWhenStorageIsBack}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-alert" "Label" "Alert when still waiting after")}}
-      <input class="ui-input set-number" id="rel-alert" name="alert_minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.AlertMinutes}}" aria-describedby="rel-alert-unit"><span id="rel-alert-unit">minutes</span>
+      <input class="ui-input set-number" id="rel-alert" name="alert_minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.AlertMinutes}}" aria-describedby="rel-alert-unit"{{if .File.Reliability.AlertAfter}} disabled{{end}}><span id="rel-alert-unit">minutes</span>{{if .File.Reliability.AlertAfter}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-restart" "Label" "Restart unhealthy apps" "Help" "When a health check keeps failing.")}}
-      <input type="checkbox" class="ui-switch" id="rel-restart" name="restart" aria-describedby="rel-restart-help"{{if .Restart}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="rel-restart" name="restart" aria-describedby="rel-restart-help"{{if .Restart}} checked{{end}}{{if .File.Reliability.RestartUnhealthy}} disabled{{end}}>{{if .File.Reliability.RestartUnhealthy}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-minutes" "Label" "Unhealthy for" "Help" "Before the first restart.")}}
-      <input class="ui-input set-number" id="rel-minutes" name="minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.Minutes}}" aria-describedby="rel-minutes-unit rel-minutes-help"><span id="rel-minutes-unit">minutes</span>
+      <input class="ui-input set-number" id="rel-minutes" name="minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.Minutes}}" aria-describedby="rel-minutes-unit rel-minutes-help"{{if .File.Reliability.UnhealthyFor}} disabled{{end}}><span id="rel-minutes-unit">minutes</span>{{if .File.Reliability.UnhealthyFor}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-tries" "Label" "Tries" "Help" "With longer pauses, then an alert.")}}
-      <input class="ui-input set-number" id="rel-tries" name="tries" type="number" min="1" max="{{.MaxTries}}" required value="{{.Tries}}" aria-describedby="rel-tries-help">
+      <input class="ui-input set-number" id="rel-tries" name="tries" type="number" min="1" max="{{.MaxTries}}" required value="{{.Tries}}" aria-describedby="rel-tries-help"{{if .File.Reliability.Tries}} disabled{{end}}>{{if .File.Reliability.Tries}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/save" (dict "Answer" "reliability-result")}}
   </fieldset></form>
