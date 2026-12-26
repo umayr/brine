@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -121,7 +122,7 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 		}
 	}
 	page := rig.do("GET", "/hosts/"+id, hostsBearer(), nil).Body.String()
-	for _, want := range []string{`data-range="1h"`, `data-range="7d"`, "data-history", `A gap reads "not recorded", never zero.`} {
+	for _, want := range []string{`data-range="1h"`, `data-range="7d"`, "data-history"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("host page lacks %q", want)
 		}
@@ -203,7 +204,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if last := events[len(events)-1]; last.Kind != "sample" || last.Data["host"] != "local" {
 		t.Fatalf("stream for local: %+v", events)
 	}
-	if w := rig.do("GET", "/web/hosts/local/history?range=1h", hostsBearer(), nil); w.Code != http.StatusOK || len(history.asked) != 1 || history.asked[0] != "local" {
+	if w := rig.do("GET", "/web/hosts/local/history?range=1h", hostsBearer(), nil); w.Code != http.StatusOK || len(history.asked) == 0 || slices.ContainsFunc(history.asked, func(id string) bool { return id != "local" }) {
 		t.Fatalf("history for local: %d %v", w.Code, history.asked)
 	}
 

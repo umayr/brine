@@ -140,7 +140,6 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		}
 		item.Sev, item.Kind, item.Reason = attentionErr, outcomeWords(r), outcomeReason(r)
 	}
-	item.Reason += " Sent by " + r.Actor + " to " + d.HostName + "."
 	return item, true
 }
 
@@ -277,6 +276,7 @@ func buildAttention(in attentionInput) []attentionItem {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
+			item.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
 			add(item)
 			in.toldJobs[key] = true
 		}

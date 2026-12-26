@@ -142,7 +142,7 @@ test('containers: chips keep a problem container reachable and the filter is the
   await expect(page.getByRole('searchbox', { name: 'Search containers' })).toBeFocused();
 });
 
-test('inventory row heights, state marks, and the stacks' columns', async ({ page }) => {
+test('inventory row heights, state marks and stack columns', async ({ page }) => {
   await page.goto(`${base}/containers`);
   const rows = page.locator('#containers-body [data-inventory-row]');
   await expect(rows).toHaveCount(4);

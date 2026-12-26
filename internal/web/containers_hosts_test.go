@@ -197,7 +197,7 @@ func TestGroupPartialStates(t *testing.T) {
 	slow, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, eng2)
 	start := time.Now()
 	w := rig.get("/web/host-groups/" + slow)
-	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "Nothing came back in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `aria-label="unknown"`) {
+	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "Nothing came back in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `data-tip="Not known"`) {
 		t.Errorf("timeout: %s", w.Body)
 	}
 	if time.Since(start) > time.Second {

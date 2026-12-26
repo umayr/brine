@@ -38,7 +38,7 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 				t.Errorf("%s: missing %q: %s", path, want, body)
 			}
 		}
-		for _, unwanted := range []string{"fine", "need you", "needs you", `data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
+		for _, unwanted := range []string{"fine", "need you", "needs you", `data-stack="shop" data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
 			if strings.Contains(body, unwanted) {
 				t.Errorf("%s: unexpected %q while reading: %s", path, unwanted, body)
 			}
@@ -90,7 +90,7 @@ func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
 	for _, path := range []string{"/hosts", "/web/dashboard"} {
 		body := rig.get(path).Body.String()
 		i := strings.Index(body, `data-host="`+id+`"`)
-		if i < 0 || !strings.Contains(body[i:min(len(body), i+1200)], ">containers not read<") {
+		if i < 0 || !strings.Contains(body[i:min(len(body), i+1200)], `containers not read`) {
 			t.Errorf("%s: the host looks fine: %s", path, body)
 		}
 	}

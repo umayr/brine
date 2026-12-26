@@ -2,5 +2,5 @@
 {{define "ui/host-summary"}}{{$q := printf "?host=%s" .ID}}<a href="/containers{{$q}}">Containers{{template "host-count" .Containers}}</a>
 <a href="/images{{$q}}">Images{{template "host-count" .Images}}</a>
 <a href="/resources{{$q}}">Networks{{template "host-count" .Networks}}</a>
-<a href="/resources{{$q}}#volumes">Volumes{{template "host-count" .Volumes}}</a>{{end}}
+<a href="/resources{{$q}}#volumes-{{.ID}}">Volumes{{template "host-count" .Volumes}}</a>{{end}}
 {{define "host-count"}}{{if eq . "not read"}} <span class="ui-word ui-word-unknown">{{.}}</span>{{else if .}} <b>{{.}}</b>{{end}}{{end}}

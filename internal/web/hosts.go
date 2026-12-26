@@ -344,7 +344,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 		case err != nil:
 			v.says(levelWrong, "engine unavailable", h.Deploys.LocalOff())
 		default:
-			v.says(levelOK, "", "")
+			v.says(levelOK, "", h.Deploys.LocalOff())
 		}
 	}
 	if !v.EngineKnown && !v.EngineDown {

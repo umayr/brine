@@ -81,7 +81,7 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 				{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
 			}},
-			want: []string{"err:media:indexer was killed, +1"},
+			want: []string{"err:media:2 down"},
 		},
 		{
 			name: "a kill is wrong unless it was the end of a stop",
@@ -220,7 +220,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 		t.Fatalf("items %v", summarize(items))
 	}
 	got := items[0]
-	if got.Reason != "indexer: Exited (137) 18 minutes ago; cache: Restarting. 1 of 3 running" || got.Meta != "" || got.Since != "18 minutes ago" || got.Href != "/stacks/media" || got.Action != "Open" {
+	if got.Reason != "indexer: Exited (137) 18 minutes ago. cache: Restarting. 1 of 3 running." || got.Meta != "" || got.Since != "" || got.Href != "/stacks/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
 	}
 }

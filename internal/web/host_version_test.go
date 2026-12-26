@@ -25,7 +25,7 @@ func TestAnAgentOfAnotherVersionIsSaidEverywhere(t *testing.T) {
 			addStack(t, st, name, id)
 		}
 		note := "Agent " + agentVersion + ", Brine v0.42.0"
-		hasAll(t, "Hosts", rig.get("/hosts").Body.String(), note)
+		hasAll(t, "Hosts", rig.get("/hosts").Body.String(), ">refused<", "Brine "+agentVersion+" and this Brine is v0.42.0")
 		page := rig.get("/hosts/" + id).Body.String()
 		hasAll(t, "the host", page, note[:len("Agent ")-1], agentVersion, "v0.42.0", "data-host-upgrade", "It stays paired and its apps keep running")
 		hasNone(t, "the host", page, "BRINE_JOIN")

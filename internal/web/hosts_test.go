@@ -288,7 +288,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 				}
 			}
 		case "unseen":
-			if !strings.Contains(body, "not seen since Brine started") || !strings.Contains(body, "<dt>Added</dt>") || strings.Contains(body, "<dt>Access</dt>") || strings.Contains(body, "—") {
+			if !strings.Contains(body, "not seen since Brine started") || !strings.Contains(body, "<dt>Added</dt>") || strings.Contains(body, "<dt>Access</dt>") || strings.Contains(body, ">—<") {
 				t.Error("unseen detail wrong")
 			}
 		case "no-engine":

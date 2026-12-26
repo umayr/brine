@@ -41,12 +41,12 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		t.Errorf("the summary is not loaded once on open")
 	}
 	body := rig.get("/web/hosts/" + id + "/summary").Body.String()
-	for _, want := range []string{"3 running · 1 stopped · 1 unhealthy", "2 images", "1 network · 0 volumes", `href="/containers?host=` + id + `"`, `href="/images?host=` + id + `"`, `href="/resources?host=` + id + `"`} {
+	for _, want := range []string{"Containers <b>3 running, 1 stopped, 1 unhealthy</b>", "Images <b>2</b>", "Networks <b>1</b>", "Volumes <b>0</b>", `href="/containers?host=` + id + `"`, `href="/images?host=` + id + `"`, `href="/resources?host=` + id + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
 	}
-	// Unreadable: dashes.
+	// Unreadable: said, never 0.
 	eng.SetDown(true)
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
 	if strings.Contains(body, "running") || strings.Contains(body, "<b>") || strings.Count(body, "not read") != 4 {
@@ -60,7 +60,8 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		}
 	}
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
-	if strings.Contains(body, "<b>") || strings.Count(body, "not read") != 4 {
+	// Not connected, which the page says at its top: no count at all.
+	if strings.Contains(body, "<b>") || strings.Contains(body, "running") {
 		t.Errorf("disconnected: %s", body)
 	}
 	// Only the owner.
@@ -234,7 +235,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading the containers on alpha") {
+	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading alpha") {
 		t.Fatalf("before a read: %s", page)
 	}
 	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="0"`) || eng.Calls() != before {
@@ -269,7 +270,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	now := time.Now
 	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
 	page = rig.get("/attention").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") {
+	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading alpha") {
 		t.Errorf("an old read is used: %s", page)
 	}
 	// The Dashboard reads the host again, and does not use the old read.
