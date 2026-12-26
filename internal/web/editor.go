@@ -450,6 +450,7 @@ func (h *editorPages) renderValidationFailure(w http.ResponseWriter, err error, 
 		}
 	}
 	if len(problems) == 0 {
+		audit.Failed(w)
 		problems = []foundProblem{{Message: firstLine(output)}}
 	}
 	h.render(w, "validation-failed", map[string]any{"Problems": problems, "Output": output})
