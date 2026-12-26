@@ -1,15 +1,16 @@
 # Alerts
 
 **Settings → Alerts** sends a short message when something needs you: to
-[ntfy](https://ntfy.sh), Pushover, Discord, Slack or a plain webhook. Alerts
-need `--webhooks-enabled`; changing destinations needs a browser session, and
-`GET /api/alerts` lists them without their keys.
+[ntfy](https://ntfy.sh), Pushover, Discord, Slack, [e-mail](#e-mail) or a plain
+webhook. Alerts need `--webhooks-enabled`; changing destinations needs a browser
+session, and `GET /api/alerts` lists them without their keys.
 
 | Kind | Address | Key |
 |---|---|---|
 | ntfy | topic address | access token, optional |
 | Pushover | user key | API token |
 | Discord, Slack | incoming webhook URL | none |
+| E-mail | mail server | password, with a user name; both optional |
 | Webhook | your URL | bearer token, optional |
 
 A webhook gets `{title, message, link, alerts: [{kind, stack, host, message, link}]}`.
@@ -27,6 +28,32 @@ host's address. Webhook endpoints have no such choice.
 [Gotify](https://gotify.net) takes the plain webhook: address
 `http://HOST:PORT/message`, and an application token as the access token. Give that
 application a default priority in Gotify: with 0, a phone shows nothing.
+
+## E-mail
+
+Brine hands the message to a mail server of yours. Enter the server, the user name
+and password if it asks for them, the address to send from and up to 20 to send
+to, with commas between. The subject is the message's title and the body is its
+text and link, as plain text.
+
+Under **Connection**:
+
+- **Encryption**: STARTTLS (the default) or TLS from the start. The server's
+  certificate has to be valid for the name you entered. **None** is only for a
+  server on this machine or a private network that asks for no sign-in: a
+  password goes unencrypted only to `localhost`, `127.0.0.1` or `::1`.
+- **Port**: empty is 587 with STARTTLS, 465 with TLS and 25 with none.
+- **On this machine or a private network**: the choice described above, for a
+  mail server at home. A self-signed certificate is still refused, unless the
+  system Brine runs on trusts it.
+
+Sign-in uses `AUTH PLAIN`; a server that offers only other ways cannot be used.
+A saved password is not shown again, and is dropped when the server, port or
+encryption changes. The server's answers are never shown: a failure says that it
+cannot be reached, that the certificate, sign-in, sender, recipient or message
+was refused, or that it did not answer in time. A temporary refusal (`4xx`) is
+tried again, a final one (`5xx`) is not. If some recipients are refused, the
+others get the message once and the destination says so.
 
 ## What is told
 
@@ -55,7 +82,7 @@ links to the page at the address you used when you saved the destination.
   minutes later.
 - Alerts that come within 30 seconds are one message.
 - A failed send is tried up to 8 times over about an hour, also across
-  restarts. A refusal (most `4xx`) is not tried again. The destination shows the
+  restarts. A refusal (most `4xx`; [for e-mail](#e-mail), `5xx`) is not tried again. The destination shows the
   last failure here and in Needs attention. It never affects a deploy.
 
 A destination whose saved data cannot be read is skipped and shown here and in
@@ -103,7 +130,7 @@ broken or restarted, and **Needs attention** says so.
 
 ## Keys
 
-Keys, and the Discord and Slack addresses, are never shown again. They are
+Keys, mail passwords, and the Discord and Slack addresses, are never shown again. They are
 encrypted in `<data-dir>/webhooks`, files 0600, with the encryption key beside
 them. As with saved Git tokens, **a backup of Brine holds them**, so keep
 backups private and revoke the keys if one leaks.

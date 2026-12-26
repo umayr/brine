@@ -3,12 +3,14 @@ package webhooks
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"maps"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -26,14 +28,20 @@ type outbox struct {
 	stranded atomic.Bool // a send's result was not saved
 }
 
+type dialFunc func(context.Context, string, string) (net.Conn, error)
+
 // senders send deliveries and alerts beside the worker.
 type senders struct {
 	client        *http.Client
 	privateClient *http.Client // for alert destinations on a private network
-	sendMu        sync.Mutex
-	sending       map[string]bool // endpoints and alert destinations being sent to
-	sends         sync.WaitGroup
-	sent          chan struct{} // told when a send ended
+	// The same two networks, for mail. mailRoots is nil for the system's, and
+	// only package tests set it.
+	mailDial, privateMailDial dialFunc
+	mailRoots                 *x509.CertPool
+	sendMu                    sync.Mutex
+	sending                   map[string]bool // endpoints and alert destinations being sent to
+	sends                     sync.WaitGroup
+	sent                      chan struct{} // told when a send ended
 }
 
 // beside runs send for the endpoint or alert destination to, beside the worker
