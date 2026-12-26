@@ -23,3 +23,6 @@ func over(s Settings, file settingsfile.Agents) Settings {
 	}
 	return s
 }
+
+// DefaultTools are those on where nothing is saved.
+func DefaultTools() []string { return slices.Sorted(slices.Values(defaultSettings().Tools)) }

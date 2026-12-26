@@ -174,6 +174,8 @@ type AlertDestination struct {
 	Origin string `json:"-"`
 	// FromFile says the settings file has the destination.
 	FromFile bool `json:"from_file,omitempty"`
+	// HasKey says a key or password is saved for it.
+	HasKey bool `json:"-"`
 	// Error says why the last message was not delivered, and is empty once
 	// one was.
 	Error string `json:"error,omitempty"`
@@ -383,6 +385,7 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 		if sound {
 			d.AlertDestination = c.AlertDestination
 			d.Origin, d.Error = c.Origin, d.reason
+			d.HasKey = d.secret.Key != ""
 			if d.failed > 0 {
 				d.FailedAt = time.UnixMilli(d.failed).UTC()
 			}

@@ -115,3 +115,6 @@ func (s *alerts) FixAlerts(ctx context.Context, file []AlertInput) (name string,
 	s.fileNames = names
 	return "", err
 }
+
+// DefaultReliability is the setting where nothing is saved.
+func DefaultReliability() Reliability { return reliabilityDefaults() }

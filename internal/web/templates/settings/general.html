@@ -79,9 +79,9 @@
     {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved range not readable" "Why" "New networks take what the engine picks until you save the range again." "Role" "status")}}{{end}}
     <form hx-post="/settings/general/network-range" hx-target="#network-range-status" hx-swap="innerHTML">
       {{template "ui/row" (dict "For" "network-range" "Label" "Addresses for new networks" "Help" "A new network with no subnet of its own takes a free /24 from this range. Empty: the engine picks.")}}
-      <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off" aria-describedby="network-range-help">
+      <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off" aria-describedby="network-range-help"{{if $.File.Networks.Range}} disabled{{end}}>{{if $.File.Networks.Range}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Label" "Save range" "Answer" "network-range-status")}}
+      {{if not $.File.Networks.Range}}{{template "ui/save" (dict "Label" "Save range" "Answer" "network-range-status")}}{{end}}
     </form>
   </section>
 {{end}}
@@ -94,6 +94,18 @@
       {{template "ui/bring-start" .}}
       {{template "ui/save" (dict "Answer" "brought-in-status")}}
     </form>
+  </section>
+{{end}}
+{{if .BrowserSession}}
+  <section aria-labelledby="settings-file-heading" id="settings-file">
+    <h2 id="settings-file-heading" class="ui-section-title">Settings file</h2>
+    {{with .File.Path}}<p>Brine was started with <code class="stack-break">{{.}}</code>. What it names cannot be changed here.</p>{{end}}
+    {{with .File.Options}}<dl class="ui-rows">{{range $option, $line := .}}
+      <div data-option="{{$option}}"><dt><code>{{$option}}</code></dt><dd>{{if $line}}Set by the command line, which wins over the file{{else}}{{template "ui/by-file"}}{{end}}</dd></div>{{end}}
+    </dl>{{end}}
+    {{template "ui/row" (dict "For" "settings-export" "Group" true "Label" "Export" "Help" "The present settings as a file that brine --settings reads. Secrets are not in it.")}}
+      <a class="ui-button ui-button-outline" id="settings-export" href="/settings/export" download="brine.pkl">Export</a>
+    {{template "ui/row-end"}}
   </section>
 {{end}}
 </div></div>

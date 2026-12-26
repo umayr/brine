@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -166,4 +167,35 @@ func alertInput(name string, a settingsfile.Alert) (webhooks.AlertInput, error) 
 		}
 	}
 	return in, err
+}
+
+// startedSettings is what Brine's options have of the settings file, which an
+// export writes.
+func startedSettings(cfg *config.Config) (f settingsfile.File) {
+	on := func(is bool) *bool {
+		if !is {
+			return nil
+		}
+		return &is
+	}
+	text := func(is string) *string {
+		if is == "" {
+			return nil
+		}
+		return &is
+	}
+	f.Metrics, f.Webhooks, f.Console = on(cfg.Metrics), on(cfg.WebhooksEnabled), on(cfg.Console)
+	f.MetricsHistory.Enabled = on(cfg.MetricsHistoryEnabled)
+	f.Backup.Folder = text(cfg.BackupDir)
+	if cfg.BackupInterval > 0 {
+		every := settingsfile.Seconds(cfg.BackupInterval.Seconds())
+		f.Backup.Every = &every
+	}
+	if cfg.BackupKeep > 0 {
+		f.Backup.Keep = &cfg.BackupKeep
+	}
+	o := cfg.OIDC
+	f.SignIn = settingsfile.SignIn{PublicURL: text(o.PublicURL), Issuer: text(o.Issuer), ClientID: text(o.ClientID), ClientSecretFile: text(o.ClientSecretFile),
+		OwnerGroup: text(o.OwnerGroup), DeployerGroup: text(o.DeployerGroup), ViewerGroup: text(o.ViewerGroup), GroupsClaim: text(o.GroupsClaim)}
+	return f
 }

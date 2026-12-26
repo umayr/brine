@@ -177,6 +177,7 @@ func (s *Server) route() error {
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
 		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: cfg.Metrics,
+		File: s.Settings, Started: startedSettings(cfg),
 	}
 	if s.Hosts.Local != nil {
 		if abs, err := filepath.Abs(cfg.DataDir); err == nil {

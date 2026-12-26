@@ -250,6 +250,12 @@ func (f *File) Mistake(section, entry string, err error) error {
 	return fmt.Errorf("%s: %s[%q]: %w", at, section, entry, err)
 }
 
+// HasDestination says that the file has the destination for stacks of name.
+func (f *File) HasDestination(name string) bool {
+	_, ok := f.Destinations[name]
+	return ok
+}
+
 // ErrSet refuses a change to what the file sets.
 var ErrSet = errors.New("set by the settings file: change it there")
 

@@ -9,12 +9,12 @@
   {{else}}
   <form hx-post="/settings/updates" hx-target="#updates-result" hx-disabled-elt="find button[type=submit]">
     {{template "ui/row" (dict "For" "image-updates" "Label" "Check for newer images" "Help" "Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.")}}
-      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-help"{{if .On}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-help"{{if .On}} checked{{end}}{{if .File.Updates.Check}} disabled{{end}}>{{if .File.Updates.Check}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "wait-days" "Label" "A new version waits" "Help" "A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.")}}
-      <input class="ui-input set-number" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-unit wait-days-help"><span id="wait-days-unit">days</span>
+      <input class="ui-input set-number" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-unit wait-days-help"{{if .File.Updates.WaitDays}} disabled{{end}}><span id="wait-days-unit">days</span>{{if .File.Updates.WaitDays}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
-    {{template "ui/save" (dict "Answer" "updates-result")}}
+    {{if not (and .File.Updates.Check .File.Updates.WaitDays)}}{{template "ui/save" (dict "Answer" "updates-result")}}{{end}}
   </form>
   {{end}}
 </div></div>
