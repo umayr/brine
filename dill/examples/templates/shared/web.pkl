@@ -16,10 +16,9 @@ engine = "docker"
 services {
   ["web"] {
     image = appImage
-    restart = "unless-stopped"
     ports {
       ["web"] { target = inside; published = dill.variable("PORT", 8080) }
     }
-    environment { ["TZ"] = "America/Toronto" }
+    environment { ["TZ"] = "Etc/UTC" }
   }
 }
