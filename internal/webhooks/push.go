@@ -7,9 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,8 +20,43 @@ const ActionGitPush = "git-push"
 // maxPushBody bounds a push event. Forges send every commit with its file names.
 const maxPushBody = 10 << 20
 
-// maxPushReads is how many push bodies are held at once.
-const maxPushReads = 4
+// maxPushReads is how many push bodies are held at once, and maxTriggerReads
+// how many of them one trigger's.
+const (
+	maxPushReads    = 8
+	maxTriggerReads = 2
+)
+
+// pushReads counts the push bodies held, in all and by trigger. A trigger that
+// holds none has no entry.
+type pushReads struct {
+	mu        sync.Mutex
+	total     int
+	byTrigger map[string]int
+}
+
+// take gives the trigger a place, or reports that there is none. release frees
+// it.
+func (p *pushReads) take(id string) (release func(), ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.total >= maxPushReads || p.byTrigger[id] >= maxTriggerReads {
+		return nil, false
+	}
+	if p.byTrigger == nil {
+		p.byTrigger = map[string]int{}
+	}
+	p.total++
+	p.byTrigger[id]++
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.total--
+		if p.byTrigger[id]--; p.byTrigger[id] == 0 {
+			delete(p.byTrigger, id)
+		}
+	}, true
+}
 
 // Push is what a push event says it changed: a branch of a repository, known by
 // each of the addresses the forge gives it.
@@ -94,21 +129,15 @@ func (s *ingress) servePush(w http.ResponseWriter, r *http.Request, id string, d
 		reply(415, map[string]string{"error": "set the webhook's content type to application/json"})
 		return
 	}
-	select {
-	case s.pushReads <- struct{}{}:
-		defer func() { <-s.pushReads }()
-	default:
+	release, ok := s.pushReads.take(id)
+	if !ok {
 		w.Header().Set("Retry-After", "10")
 		reply(429, map[string]string{"error": "webhook admission busy; redeliver later"})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPushBody))
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			reply(413, map[string]string{"error": "request body too large"})
-		} else {
-			reply(400, map[string]string{"error": "request body could not be read"})
-		}
+	defer release()
+	body, ok := s.readBody(w, r, maxPushBody)
+	if !ok {
 		return
 	}
 	event := firstHeader(r.Header, "X-Forgejo-Event", "X-Gitea-Event", "X-GitHub-Event")
