@@ -151,6 +151,10 @@ func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 		if run.Reason == string(hostdeploy.ReasonDataUnknown) {
 			run.Note = h.DataUnknownNote(out.Record.Stack)
 		}
+		// A deploy that failed on the way says why, as the stack page does.
+		if out.Record.Outcome == hostdeploy.OutcomeFailed && run.Note == "" && len(run.Checks) == 0 {
+			run.Note = web.OutcomeReason(out.Record)
+		}
 		// Otherwise a decline says what the host did: its reason and its words.
 		if out.Record.Outcome == hostdeploy.OutcomeDeclined && run.Note == "" && len(run.Checks) == 0 && out.Record.Reason != "" {
 			run.Note = "Nothing was changed. The host said: " + string(out.Record.Reason)

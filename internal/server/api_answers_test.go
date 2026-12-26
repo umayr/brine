@@ -275,6 +275,9 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 			}
 		}, []string{"POST /api/stacks/paired/up", `POST /api/stacks/paired/job {"job":"seed"}`, "POST /api/stacks/paired/plan",
 			`POST /api/stacks/paired/apply {"request":"$last"}`, "GET /api/stacks/paired/requests/$last", restart, halt, removeLocal}},
+		{"failed, with only the host's words", func(h *answerHost) {
+			h.Outcome, h.Reason, h.Detail = "failed", "execution_failed", "synthetic detail"
+		}, []string{"POST /api/stacks/paired/up"}},
 		{"a check failed", func(h *answerHost) {
 			h.Outcome, h.Reason = "declined", "check_failed"
 			h.ResultChecks = []*agentapi.PlanCheck{{Id: "ports", Status: "failed", Detail: "synthetic detail", Remedy: "synthetic remedy",
