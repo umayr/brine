@@ -168,8 +168,8 @@ test('reachable from the nav, the palette and the stack page', async ({ browser 
   await page.locator('#stack-details > summary').click();
   await page.locator('#stack-activity-link').click();
   await expect(page).toHaveURL(/\/activity\?stack=media$/);
-  await page.getByRole('button', { name: 'Other pages' }).or(page.locator('summary[aria-label="Other pages"]')).first().click();
-  await expect(page.getByRole('navigation', { name: 'Other pages' }).getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'More pages' }).getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
   await page.goto(new URL('/', page.url()).href);
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('#palette-input').fill('activity');

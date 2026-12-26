@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Change of {{.Stack.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
 
 {{define "change-ways"}}{{if not .Error}}<a class="ui-button ui-button-outline" href="/stacks/{{.Stack.Name}}/edit">Edit</a>{{end}}

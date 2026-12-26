@@ -32,7 +32,7 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000 
 // The alerts of the Dashboard and of the Needs attention page. alpha's containers
 // are in no stack of Brine's, so they stand under Other containers.
 const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert, .other-containers .ui-alert';
-const item = (page, title, kind) => page.locator(alerts, { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
+const item = (page, title, kind) => page.locator(alerts, { has: page.locator('.ui-alert-text b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
 
 test('Attention reads the paired hosts once when opened and tells a host from its containers', async ({ browser }) => {
   const { page, context, go } = await open(browser, '/attention');
@@ -58,7 +58,7 @@ test('Attention reads the paired hosts once when opened and tells a host from it
   await expect(page.locator('[data-unread]')).toHaveCount(0);
   await expect(page.locator('#attention-count')).toHaveText(String(await page.locator('.attention-needs .ui-alert').count()));
   // The remote container opens on its host.
-  await expect(item(page, 'api', 'Unhealthy').locator('.ui-alert-text > b a')).toHaveAttribute('href', /^\/hosts\/[0-9a-f]+\/containers\//);
+  await expect(item(page, 'api', 'Unhealthy').locator('.ui-alert-text b a')).toHaveAttribute('href', /^\/hosts\/[0-9a-f]+\/containers\//);
   expect(reads).toHaveLength(1);
   await context.close();
 });

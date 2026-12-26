@@ -1,11 +1,9 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Appearance — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "appearance" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "appearance" "Person" .Person)}}{{end}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Appearance</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Appearance</h1></div>
   <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
   <noscript><p class="ui-note">Appearance controls require JavaScript. No server settings are changed by this page.</p></noscript>
   {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}<span>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</span>{{template "ui/alert-end"}}

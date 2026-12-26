@@ -106,7 +106,7 @@
   function secret(key, trigger, identity = '', push = false) {
     show(
       push ? 'Add this webhook to your forge' : 'Save this signing secret',
-      `<p>Integration: <strong>${esc(identity)}</strong></p><p>${push ? 'This secret is shown only now.' : 'This key is shown only now. Store it securely at the receiver. Brine signs with the UTF-8 bytes of this exact text, not hex-decoded bytes.'}</p><label class="hooks-field"><span>Signing secret</span><input id="hooks-secret" type="password" readonly autocomplete="off" value="${esc(key)}"></label>${action('Reveal', 'reveal')}${trigger ? `<p class="hooks-note">Trigger URL: <code>${esc(hookURL(trigger))}</code><br>${push ? esc(forgeHelp) : 'POST signed JSON <code>{"id":"your-unique-request-id"}</code>.'} Acceptance is not execution success.</p>` : ''}<p class="hooks-note">Retired keys and old queued deliveries are cancelled. Already admitted in-flight requests may finish.</p>${action('Done', 'close')}`,
+      `<p>Integration: <strong>${esc(identity)}</strong></p><p>${push ? 'This secret is shown only now.' : 'This key is shown only now. Store it securely at the receiver. Brine signs with the UTF-8 bytes of this exact text, not hex-decoded bytes.'}</p><label class="hooks-field"><span>Signing secret</span><input id="hooks-secret" type="password" readonly autocomplete="off" value="${esc(key)}"></label>${action('Reveal', 'reveal')}${trigger ? `<p class="ui-note">Trigger URL: <code>${esc(hookURL(trigger))}</code><br>${push ? esc(forgeHelp) : 'POST signed JSON <code>{"id":"your-unique-request-id"}</code>.'} Acceptance is not execution success.</p>` : ''}<p class="ui-note">Retired keys and old queued deliveries are cancelled. Already admitted in-flight requests may finish.</p>${action('Done', 'close')}`,
     );
   }
   function savedSecret(key, trigger, destination, identity, push = false) {
@@ -167,7 +167,7 @@
       available = false;
       status.textContent = e.message;
       view.innerHTML =
-        '<section class="hooks-empty"><h2>Webhook configuration unavailable</h2><p>Unavailable is not empty. Existing endpoints or requests may still exist. Refresh before recreating configuration or repeating an action.</p>' +
+        '<section class="ui-empty"><h2 class="ui-empty-title">Webhook configuration unavailable</h2><p>Unavailable is not empty. Existing endpoints or requests may still exist. Refresh before recreating configuration or repeating an action.</p>' +
         action('Try again', 'refresh') +
         '<p><a href="#unresolved">View unresolved requests independently</a></p></section>';
     } finally {
@@ -193,7 +193,7 @@
     return `<div class="hooks-heading"><div><h2>${title}</h2><p>${text}</p></div>${button}</div>`;
   }
   function empty(title, text) {
-    return `<section class="hooks-empty"><h2>${title}</h2><p>${text}</p></section>`;
+    return `<section class="ui-empty"><h2 class="ui-empty-title">${title}</h2><p>${text}</p></section>`;
   }
   function render() {
     if (!available || !data) return;
@@ -216,7 +216,7 @@
       }
       view.innerHTML =
         heading('One vocabulary for every integration', 'Version 1 · Events preserve reported outcomes, including unknown.') +
-        '<div class="hooks-note">A source Restore is not deployment or data recovery. Connectivity is Brine’s observation, not workload health. Runtime events require an authoritative transition observation.</div><div class="hooks-catalog">' +
+        '<div class="ui-note">A source Restore is not deployment or data recovery. Connectivity is Brine’s observation, not workload health. Runtime events require an authoritative transition observation.</div><div class="hooks-catalog">' +
         [...groups].map(([name, events]) => `<section><h3>${esc(name)}</h3>${events.map(e => `<code>${esc(e)}</code>`).join('')}</section>`).join('') +
         '</div>';
       return;
@@ -233,7 +233,7 @@
           'Each trigger grants one action on one stack and execution target.',
           manage ? action('+ Create trigger', 'new-trigger', '', true) : '',
         ) +
-        '<div class="hooks-note"><strong>These URLs grant permission to request an action.</strong><br>HMAC authentication, replay protection, and existing admission apply. Accepted does not mean executed. Unknown outcomes keep the binding blocked until inspected.</div>' +
+        '<div class="ui-note"><strong>These URLs grant permission to request an action.</strong><br>HMAC authentication, replay protection, and existing admission apply. Accepted does not mean executed. Unknown outcomes keep the binding blocked until inspected.</div>' +
         (data.triggers.length
           ? triggerTable(manage)
           : empty('No incoming triggers', 'Create an explicitly scoped integration. No action is exposed automatically.')) +
@@ -271,7 +271,7 @@
   }
   function damagedNote(n) {
     return n
-      ? `<p class="hooks-note" role="status">${n === 1 ? '1 damaged request record was' : `${n} damaged request records were`} set aside. ${n === 1 ? 'It' : 'They'} will not run.</p>`
+      ? `<p class="ui-note" role="status">${n === 1 ? '1 damaged request record was' : `${n} damaged request records were`} set aside. ${n === 1 ? 'It' : 'They'} will not run.</p>`
       : '';
   }
   function stackGone(t) {
@@ -325,7 +325,7 @@
     view.innerHTML =
       '<a class="hooks-back" href="#outgoing">← Outgoing notifications</a>' +
       heading(ep ? 'Edit endpoint' : 'Add endpoint', 'Send only the lifecycle metadata this receiver needs.') +
-      `<div class="hooks-form-layout"><form id="hooks-form" data-kind="endpoint" data-id="${esc(id || '')}"><section class="hooks-form-section"><h3>Destination</h3>${field('Name', 'name', ep?.name, 'required maxlength="100"')}${field('Destination URL', 'url', ep?.url, 'required type="url" pattern="https://.*"', 'HTTPS only. No embedded credentials or query-string tokens. Private receivers need explicit operator configuration.')}</section><section class="hooks-form-section"><h3>Scope</h3><label class="hooks-field"><span>Stacks</span><select name="scope"><option value="all">All stacks, including future stacks</option><option value="selected" ${ep?.stacks.length ? 'selected' : ''}>Selected stack identities only</option></select></label><div class="hooks-checks" id="hooks-stack-selection" ${ep?.stacks.length ? '' : 'hidden'}>${stacks.map(s => `<label><input type="checkbox" name="stack" value="${esc(s.stack_id)}" ${ep?.stacks.includes(s.stack_id) ? 'checked' : ''}>${esc(s.stack_name)}</label>`).join('') || '<p>No stack identities are available.</p>'}</div></section><section class="hooks-form-section"><h3>Events</h3><div class="hooks-checks">${data.catalog.map(e => `<label><input type="checkbox" name="event" value="${esc(e)}" ${ep?.events.includes(e) ? 'checked' : ''}>${esc(e)}</label>`).join('')}</div></section><section class="hooks-form-section"><h3>Signing & delivery</h3><p class="hooks-hint">A unique HMAC key is shown after creation. URL changes generate a new key and cancel old queued payloads. Redelivery never reruns an operation.</p><p class="hooks-check-row"><label><input type="checkbox" name="enabled" ${!ep || ep.enabled ? 'checked' : ''}> Enable endpoint</label></p></section><div id="hooks-form-error" role="alert"></div><div class="hooks-form-footer"><a href="#outgoing" class="ui-button ui-button-ghost">Cancel</a><button class="ui-button ui-button-primary" type="submit">Save endpoint</button></div></form><aside class="hooks-aside"><h3>Independent of execution</h3><p>Events are queued durably and delivered at least once. Receivers should deduplicate by event ID.</p><div class="hooks-note">Delivery failure does not mean deployment failure. Unknown remains unknown.</div><p>Signing secrets never appear in delivery history or GET responses.</p></aside></div>`;
+      `<div class="hooks-form-layout"><form id="hooks-form" data-kind="endpoint" data-id="${esc(id || '')}"><section class="hooks-form-section"><h3>Destination</h3>${field('Name', 'name', ep?.name, 'required maxlength="100"')}${field('Destination URL', 'url', ep?.url, 'required type="url" pattern="https://.*"', 'HTTPS only. No embedded credentials or query-string tokens. Private receivers need explicit operator configuration.')}</section><section class="hooks-form-section"><h3>Scope</h3><label class="hooks-field"><span>Stacks</span><select name="scope"><option value="all">All stacks, including future stacks</option><option value="selected" ${ep?.stacks.length ? 'selected' : ''}>Selected stack identities only</option></select></label><div class="hooks-checks" id="hooks-stack-selection" ${ep?.stacks.length ? '' : 'hidden'}>${stacks.map(s => `<label><input type="checkbox" name="stack" value="${esc(s.stack_id)}" ${ep?.stacks.includes(s.stack_id) ? 'checked' : ''}>${esc(s.stack_name)}</label>`).join('') || '<p>No stack identities are available.</p>'}</div></section><section class="hooks-form-section"><h3>Events</h3><div class="hooks-checks">${data.catalog.map(e => `<label><input type="checkbox" name="event" value="${esc(e)}" ${ep?.events.includes(e) ? 'checked' : ''}>${esc(e)}</label>`).join('')}</div></section><section class="hooks-form-section"><h3>Signing & delivery</h3><p class="hooks-hint">A unique HMAC key is shown after creation. URL changes generate a new key and cancel old queued payloads. Redelivery never reruns an operation.</p><p class="hooks-check-row"><label><input type="checkbox" name="enabled" ${!ep || ep.enabled ? 'checked' : ''}> Enable endpoint</label></p></section><div id="hooks-form-error" role="alert"></div><div class="hooks-form-footer"><a href="#outgoing" class="ui-button ui-button-ghost">Cancel</a><button class="ui-button ui-button-primary" type="submit">Save endpoint</button></div></form><aside class="hooks-aside"><h3>Independent of execution</h3><p>Events are queued durably and delivered at least once. Receivers should deduplicate by event ID.</p><div class="ui-note">Delivery failure does not mean deployment failure. Unknown remains unknown.</div><p>Signing secrets never appear in delivery history or GET responses.</p></aside></div>`;
     view.querySelector('[name=scope]').onchange = e => ($('#hooks-stack-selection').hidden = e.target.value !== 'selected');
     $('#hooks-form').onsubmit = submitForm;
     syncPendingForm();
@@ -349,9 +349,9 @@
       '<a class="hooks-back" href="#incoming">← Incoming triggers</a>' +
       heading(t ? 'Edit trigger' : 'Create trigger', 'Grant one action, not unrestricted API access.') +
       (data.options_partial
-        ? '<p class="hooks-note" role="status">Some target choices are unavailable. Only verified eligible choices are shown; refresh before assuming an omitted target has no capability.</p>'
+        ? '<p class="ui-note" role="status">Some target choices are unavailable. Only verified eligible choices are shown; refresh before assuming an omitted target has no capability.</p>'
         : '') +
-      `<div class="hooks-form-layout"><form id="hooks-form" data-kind="trigger" data-id="${esc(id || '')}"><section class="hooks-form-section"><h3>Identity & permission</h3>${field('Name', 'name', t?.name, 'required maxlength="100"')}<label class="hooks-field"><span id="hooks-binding-label">Stack / execution target</span><select required name="binding" id="hooks-binding" aria-labelledby="hooks-binding-label" ${options ? '' : 'disabled'}>${options || `<option>${data.options_available ? 'No eligible binding is available' : 'Target choices unavailable'}</option>`}</select><small>Choices use stable stack and target identities, not names alone.</small></label><label class="hooks-field"><span id="hooks-action-label">Allowed action</span><select required name="action" id="hooks-action" aria-labelledby="hooks-action-label"></select></label><div class="hooks-note" id="hooks-permission"></div></section><section class="hooks-form-section"><h3>Authentication & limits</h3><p class="hooks-hint">HMAC-SHA256 · Timestamp validation · Durable idempotency</p>${field('Requests per minute', 'limit', t?.requests_per_minute || 5, 'type="number" min="1" max="60" required')}${!t || t.schedule ? `<fieldset><legend>Daily schedule</legend>${field('Local time', 'schedule_at', t?.schedule?.at || '', 'type="time" ' + (t ? 'required' : ''), 'Set a time to run daily instead of accepting signed HTTP requests. No catch-up after downtime.')}${field('Time zone', 'schedule_zone', t?.schedule?.zone || 'UTC', 'maxlength="100"', 'Use an IANA zone such as Europe/London.')}</fieldset>` : ''}${field('End date', 'expiry', t?.expires_at ? new Date(t.expires_at).toISOString().slice(0, 16) : '', 'type="datetime-local"', 'In UTC. Leave empty for no end date.')}<label><input type="checkbox" name="enabled" ${!t || t.enabled ? 'checked' : ''}> Enable trigger</label></section><div id="hooks-form-error" role="alert"></div><div class="hooks-form-footer"><a href="#incoming" class="ui-button ui-button-ghost">Cancel</a><button type="submit" aria-describedby="hooks-form-error" class="ui-button ui-button-primary" ${options ? '' : 'disabled'}>Review trigger</button></div></form><aside class="hooks-aside"><h3>Acceptance ≠ execution</h3><p>Admission, source protection, target capabilities, and approval rules still apply. A request can wait for review or be rejected.</p><div class="hooks-note">No shell commands, secret mutations, target overrides, Restore, destructive teardown, or approval bypass.</div></aside></div>`;
+      `<div class="hooks-form-layout"><form id="hooks-form" data-kind="trigger" data-id="${esc(id || '')}"><section class="hooks-form-section"><h3>Identity & permission</h3>${field('Name', 'name', t?.name, 'required maxlength="100"')}<label class="hooks-field"><span id="hooks-binding-label">Stack / execution target</span><select required name="binding" id="hooks-binding" aria-labelledby="hooks-binding-label" ${options ? '' : 'disabled'}>${options || `<option>${data.options_available ? 'No eligible binding is available' : 'Target choices unavailable'}</option>`}</select><small>Choices use stable stack and target identities, not names alone.</small></label><label class="hooks-field"><span id="hooks-action-label">Allowed action</span><select required name="action" id="hooks-action" aria-labelledby="hooks-action-label"></select></label><div class="ui-note" id="hooks-permission"></div></section><section class="hooks-form-section"><h3>Authentication & limits</h3><p class="hooks-hint">HMAC-SHA256 · Timestamp validation · Durable idempotency</p>${field('Requests per minute', 'limit', t?.requests_per_minute || 5, 'type="number" min="1" max="60" required')}${!t || t.schedule ? `<fieldset><legend>Daily schedule</legend>${field('Local time', 'schedule_at', t?.schedule?.at || '', 'type="time" ' + (t ? 'required' : ''), 'Set a time to run daily instead of accepting signed HTTP requests. No catch-up after downtime.')}${field('Time zone', 'schedule_zone', t?.schedule?.zone || 'UTC', 'maxlength="100"', 'Use an IANA zone such as Europe/London.')}</fieldset>` : ''}${field('End date', 'expiry', t?.expires_at ? new Date(t.expires_at).toISOString().slice(0, 16) : '', 'type="datetime-local"', 'In UTC. Leave empty for no end date.')}<label><input type="checkbox" name="enabled" ${!t || t.enabled ? 'checked' : ''}> Enable trigger</label></section><div id="hooks-form-error" role="alert"></div><div class="hooks-form-footer"><a href="#incoming" class="ui-button ui-button-ghost">Cancel</a><button type="submit" aria-describedby="hooks-form-error" class="ui-button ui-button-primary" ${options ? '' : 'disabled'}>Review trigger</button></div></form><aside class="hooks-aside"><h3>Acceptance ≠ execution</h3><p>Admission, source protection, target capabilities, and approval rules still apply. A request can wait for review or be rejected.</p><div class="ui-note">No shell commands, secret mutations, target overrides, Restore, destructive teardown, or approval bypass.</div></aside></div>`;
     const update = () => {
       const selected = $('#hooks-action').value || t?.action;
       const binding = $('#hooks-binding').value,
@@ -430,7 +430,7 @@
   function confirm(title, message, run, inspection = false) {
     show(
       title,
-      `<p>${esc(message)}</p>${inspection ? '<p class="hooks-note">Inspect the exact target operation and confirm that no conflicting execution remains. This only releases Brine’s block; it does not restore data, retry, approve, or change the reported outcome.</p><label><input type="checkbox" id="hooks-inspected"> I independently inspected the target and confirmed it is safe to release this binding.</label>' : ''}<div class="hooks-form-footer">${action('Cancel', 'close')}<button type="button" id="hooks-confirm" class="ui-button ui-button-primary" ${inspection ? 'disabled' : ''}>Confirm</button></div>`,
+      `<p>${esc(message)}</p>${inspection ? '<p class="ui-note">Inspect the exact target operation and confirm that no conflicting execution remains. This only releases Brine’s block; it does not restore data, retry, approve, or change the reported outcome.</p><label><input type="checkbox" id="hooks-inspected"> I independently inspected the target and confirmed it is safe to release this binding.</label>' : ''}<div class="hooks-form-footer">${action('Cancel', 'close')}<button type="button" id="hooks-confirm" class="ui-button ui-button-primary" ${inspection ? 'disabled' : ''}>${esc(title)}</button></div>`,
     );
     if (inspection) $('#hooks-inspected').onchange = e => ($('#hooks-confirm').disabled = !e.target.checked);
     $('#hooks-confirm').onclick = () => {
@@ -463,7 +463,7 @@
         });
       if (old && old.url !== value.url)
         confirm(
-          'Change destination?',
+          'Change destination',
           'This cancels old pending deliveries and generates a new signing key. Already in-flight deliveries may finish at the old destination.',
           save,
         );
@@ -487,7 +487,7 @@
         enabled: d.has('enabled'),
       };
       confirm(
-        'Review trigger permission',
+        'Save trigger',
         $('#hooks-permission').textContent +
           (value.schedule
             ? ` Run daily at ${value.schedule.at} (${value.schedule.zone}). No incoming URL. Changes cancel queued requests.`
@@ -510,7 +510,7 @@
       if (!dialog.open || generation !== dialogGeneration) return;
       show(
         'Delivery details',
-        `<dl><div><dt>Event</dt><dd>${esc(d.event.type)}</dd></div><div><dt>Delivery</dt><dd>${badge(d.status)}</dd></div><div><dt>Reported outcome</dt><dd>${esc(d.event.outcome || 'Not reported')}</dd></div><div><dt>Source / Target</dt><dd>${esc(d.event.source.kind || 'Unavailable')} / ${esc(d.event.target.name || d.event.target.id || 'Unavailable')}</dd></div></dl><div class="hooks-note">The receiver’s HTTP response does not establish the lifecycle outcome. Unknown execution is never automatically retried.</div><ul class="hooks-timeline">${result.attempts.map(a => `<li>Attempt ${a.number} · ${a.http_status ? 'HTTP ' + a.http_status : esc(a.error_category)}<small>${esc(new Date(a.at).toLocaleString())} · ${a.duration_ms} ms</small></li>`).join('') || '<li>No attempts yet</li>'}</ul><details><summary>Sanitized payload</summary><pre>${esc(JSON.stringify(d.event, null, 2))}</pre></details>${data.can_manage ? action('Redeliver', 'redeliver', id) : ''}`,
+        `<dl><div><dt>Event</dt><dd>${esc(d.event.type)}</dd></div><div><dt>Delivery</dt><dd>${badge(d.status)}</dd></div><div><dt>Reported outcome</dt><dd>${esc(d.event.outcome || 'Not reported')}</dd></div><div><dt>Source / Target</dt><dd>${esc(d.event.source.kind || 'Unavailable')} / ${esc(d.event.target.name || d.event.target.id || 'Unavailable')}</dd></div></dl><div class="ui-note">The receiver’s HTTP response does not establish the lifecycle outcome. Unknown execution is never automatically retried.</div><ul class="hooks-timeline">${result.attempts.map(a => `<li>Attempt ${a.number} · ${a.http_status ? 'HTTP ' + a.http_status : esc(a.error_category)}<small>${esc(new Date(a.at).toLocaleString())} · ${a.duration_ms} ms</small></li>`).join('') || '<li>No attempts yet</li>'}</ul><details><summary>Sanitized payload</summary><pre>${esc(JSON.stringify(d.event, null, 2))}</pre></details>${data.can_manage ? action('Redeliver', 'redeliver', id) : ''}`,
       );
     } catch (e) {
       if (!dialog.open || generation !== dialogGeneration) return;
@@ -540,7 +540,7 @@
     }
     if (a === 'delivery') delivery(id);
     if (a === 'test')
-      confirm('Send test event?', `Queue a synthetic webhook.test event for ${ep?.name}. This performs a real delivery, but no lifecycle operation.`, () =>
+      confirm('Send test event', `Queue a synthetic webhook.test event for ${ep?.name}. This performs a real delivery, but no lifecycle operation.`, () =>
         mutate('/endpoints/' + id + '/test', 'POST', {}, () => {
           location.hash = 'deliveries';
           status.textContent = 'Test event queued. Inspect its delivery result; acceptance is not delivery success.';
@@ -548,40 +548,40 @@
       );
     if (a === 'redeliver')
       confirm(
-        'Redeliver this event?',
+        'Redeliver event',
         'The receiver may already have processed it. This creates another attempt with the same event ID and never reruns an operation.',
         () => mutate('/deliveries/' + id + '/redeliver', 'POST', {}),
       );
     if (a === 'toggle-endpoint' && ep) mutate('/endpoints/' + id, 'PUT', { ...ep, enabled: !ep.enabled });
     if (a === 'toggle-trigger' && t)
       confirm(
-        t.enabled ? 'Disable trigger?' : 'Enable trigger?',
+        t.enabled ? 'Disable trigger' : 'Enable trigger',
         'Existing admission applies. Disabling cancels queued requests; already admitted actions may finish.',
         () => mutate('/triggers/' + id, 'PUT', { ...t, enabled: !t.enabled }),
       );
     if (a === 'rotate-endpoint' && ep)
       confirm(
-        'Rotate signing secret?',
+        'Rotate signing secret',
         'Old queued deliveries are cancelled. Update the receiver with the new key. Already in-flight requests may finish.',
         () => mutate('/endpoints/' + id + '/rotate', 'POST', { version: ep.version }, r => secret(r.secret, null, ep.name)),
       );
     if (a === 'rotate-trigger' && t)
-      confirm('Rotate trigger secret?', 'The old key stops accepting requests and queued grants are cancelled. Already admitted actions may finish.', () =>
+      confirm('Rotate trigger secret', 'The old key stops accepting requests and queued grants are cancelled. Already admitted actions may finish.', () =>
         mutate('/triggers/' + id + '/rotate', 'POST', { version: t.version }, r => secret(r.secret, id, t.name, t.action === 'git-push')),
       );
     if (a === 'delete-endpoint' && ep)
-      confirm('Delete endpoint?', `Stop future delivery to ${ep.name} and cancel queued payloads. History remains until retention expires.`, () =>
+      confirm('Delete endpoint', `Stop future delivery to ${ep.name} and cancel queued payloads. History remains until retention expires.`, () =>
         mutate('/endpoints/' + id, 'DELETE', { version: ep.version }),
       );
     if (a === 'delete-trigger' && t)
-      confirm('Delete trigger?', `Revoke ${t.name} and cancel queued requests. Admitted or uncertain execution is not undone.`, () =>
+      confirm('Delete trigger', `Revoke ${t.name} and cancel queued requests. Admitted or uncertain execution is not undone.`, () =>
         mutate('/triggers/' + id, 'DELETE', { version: t.version }),
       );
     if (a === 'resolve') {
       const r = (route().startsWith('unresolved') ? unresolvedRows : data.requests).find(r => r.id === id);
       if (r)
         confirm(
-          'Review target inspection',
+          'Release this binding',
           `Inspect Brine request ${r.id} (caller ID ${r.idempotency_key}), stack ${r.binding?.stack_id || 'UNAVAILABLE'}, target ${r.binding?.target_id || 'UNAVAILABLE'}, action ${r.binding?.action || 'UNAVAILABLE'}, operation ${r.operation_id || 'NOT REPORTED'}. State: ${r.status}; reported outcome: ${r.outcome || 'unavailable'}.`,
           () => mutate('/requests/' + id + '/resolve', 'POST', { expected_updated: r.updated_at, inspected: true }),
           true,

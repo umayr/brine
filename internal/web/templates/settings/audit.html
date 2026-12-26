@@ -1,10 +1,8 @@
 {{template "layout.html" .}}
 {{define "title"}}Audit log — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "audit" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Audit log</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Audit log</h1></div>
   <p class="set-lead">Every state-changing request is recorded: who, what, on which object and the HTTP outcome. Request bodies, values and secrets are never recorded. “Accepted” means the request was accepted, not that the operation succeeded; check the operation's own result.</p>
   {{if .Unavailable}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Audit log unavailable.</b> <span>{{.Status.Reason}} It is not empty; its state is unknown. Operations are not blocked, but they may not be recorded. Inspect the audit directory on the host; nothing was deleted.</span>{{template "ui/alert-end"}}

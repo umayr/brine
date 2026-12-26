@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}New Stack — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "New stack" ""))}}
@@ -13,8 +12,9 @@
   data-tell-failed="The project could not be read. Nothing was stored.">
   <input type="hidden" name="host" value="{{.Host}}">
   <input type="hidden" name="project" value="{{.Project}}">
-  <label for="bring-name">Stack name</label>
+  {{template "ui/row" (dict "For" "bring-name" "Label" "Stack name")}}
   <input id="bring-name" type="text" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+  {{template "ui/row-end"}}
   <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">{{icon "refresh-cw"}}<span>Read again</span></button></div>
 </form>
 <div id="bring-result" class="nf-compose-result" aria-live="polite"><p class="ui-form-hint">Reading the containers…</p></div>

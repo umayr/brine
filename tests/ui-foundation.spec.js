@@ -12,7 +12,6 @@ const sampler = `
   <span class="ui-mark ui-mark-unknown" id="s-mark-unknown"></span>
   <span class="ui-word ui-word-wrong" id="s-word-wrong">Failed</span>
   <span class="ui-status ui-status-warning" id="s-status-warn">Warn</span>
-  <span class="ui-statebar" id="s-statebar"><span class="ui-seg-ok" style="flex:3"></span><span class="ui-seg-err" style="flex:1"></span></span>
   <kbd class="ui-kbd" id="s-kbd">G</kbd>
   <table class="ui-table" id="s-table"><tbody><tr class="ui-row" aria-selected="true"><td id="s-cell">homepage</td></tr></tbody></table>
   <div class="ui-tabs" role="tablist"><button role="tab" aria-selected="true" id="s-tab">Compose</button></div>
@@ -70,7 +69,6 @@ for (const theme of ['dark', 'light']) {
       expect(await mark('#s-mark-unknown')).toBe(await resolve(page, 'background', 'var(--status-unknown)'));
       expect(await computed(page, '#s-word-wrong', 'color')).toBe(await resolve(page, 'color', 'var(--status-err)'));
       expect(await computed(page, '#s-status-warn', 'color')).toBe(await resolve(page, 'color', 'var(--status-warn)'));
-      expect(await computed(page, '#s-statebar > .ui-seg-ok', 'backgroundColor')).toBe(await resolve(page, 'background', 'var(--status-ok)'));
       expect(await computed(page, '#s-kbd', 'borderBottomWidth')).toBe('2px');
       expect(await computed(page, '#s-cell', 'boxShadow')).toContain(await resolve(page, 'color', 'var(--accent)'));
       expect(await computed(page, '#s-tab', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));

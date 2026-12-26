@@ -201,7 +201,7 @@ A read-only agent reports disk usage and removes nothing.
 ## Other hosts
 
 With paired hosts, **Containers**, **Images** and **Networks & volumes** group by
-host, this one first; pick one in the host selector. A group says what is true:
+host, this one first; pick one in the header. A group says what is true:
 **Disconnected** (count "—", never 0), **Engine unavailable**, **Not answering**
 (no reply in 5 seconds, with Retry), **Stale** (dimmed rows with "Not updated since HH:MM"),
 **Engine changed** and **Read-only**. A list a host could not give is

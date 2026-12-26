@@ -1,7 +1,9 @@
 // What opens in place (ui/opens): a button names the element it opens. What a person opened or closed stays so when
 // live updates draw either of them again, by the element's ID.
 
+const OPENS = '.ui-opens, [data-opens]'; // the second for a button that shows another sign
 const chosen = new Map();
+const openerOf = id => [...document.querySelectorAll(OPENS)].find(button => button.getAttribute('aria-controls') === id);
 
 function show(button, open) {
   button.setAttribute('aria-expanded', String(open));
@@ -15,13 +17,18 @@ export function toggle(button, open = button.getAttribute('aria-expanded') !== '
 }
 
 document.addEventListener('click', event => {
-  const button = event.target.closest?.('.ui-opens');
+  const button = event.target.closest?.(OPENS);
   if (button) toggle(button);
+  // A menu closes when anything outside it is pressed.
+  for (const menu of document.querySelectorAll('.ui-menu-pop[id]:not([hidden])')) {
+    const opener = openerOf(menu.id);
+    if (opener && opener !== button && !menu.contains(event.target)) toggle(opener, false);
+  }
 });
 
 // Where the browser refuses an entry, the entry's help opens by itself.
 document.addEventListener('invalid', event => {
-  const button = event.target.id && document.querySelector(`.ui-opens[aria-controls="${CSS.escape(event.target.id)}-help"]`);
+  const button = event.target.id && openerOf(event.target.id + '-help');
   if (button) toggle(button, true);
 }, true);
 
@@ -29,7 +36,7 @@ document.addEventListener('invalid', event => {
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest?.('input, textarea, select, .cm-editor')) return;
   for (let at = event.target; at instanceof Element; at = at.parentElement) {
-    const button = at.matches('.ui-opens') ? at : at.id && document.querySelector(`.ui-opens[aria-controls="${CSS.escape(at.id)}"]`);
+    const button = at.matches(OPENS) ? at : at.id && openerOf(at.id);
     if (!button || button.getAttribute('aria-expanded') !== 'true') continue;
     event.preventDefault();
     toggle(button, false);
@@ -42,7 +49,7 @@ document.addEventListener('keydown', event => {
 new MutationObserver(changes => {
   if (!chosen.size || !changes.some(change => change.addedNodes.length)) return;
   for (const [id, open] of chosen) {
-    const button = document.querySelector(`.ui-opens[aria-controls="${CSS.escape(id)}"]`);
+    const button = openerOf(id);
     if (button) show(button, open);
   }
 }).observe(document.body, { childList: true, subtree: true });

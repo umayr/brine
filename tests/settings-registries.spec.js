@@ -19,6 +19,7 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
     await page.keyboard.type(address);
     await page.keyboard.press('Tab');
     await page.keyboard.type(user);
+    await page.keyboard.press('Tab'); // the help of the next field
     await page.keyboard.press('Tab');
     await page.keyboard.type(secret);
   };

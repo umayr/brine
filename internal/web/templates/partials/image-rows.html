@@ -15,5 +15,5 @@
   </td>
 </tr>
 {{else}}
-<tr><td colspan="5" class="ui-table-empty"><strong>No images found.</strong><br>The configured engine returned no images. Pull an image to add one.</td></tr>
+<tr><td colspan="5" class="ui-table-empty">{{template "ui/empty" (dict "Icon" "layers" "Title" "No images")}}</td></tr>
 {{end}}

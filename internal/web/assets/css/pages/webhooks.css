@@ -19,17 +19,12 @@
 .hooks-row-actions { text-align: right; width: 16rem; }
 .hooks-row-actions .hooks-actions { justify-content: flex-end; }
 .hooks-actions a { font-size: var(--font-size-sm); }
-.hooks-note { padding: var(--space-3) var(--space-4); background: var(--surface-panel); border-left: var(--border-emphasis) solid var(--status-info); border-radius: var(--radius-control); font-size: var(--font-size-sm); color: var(--text-muted); line-height: 1.7; margin: var(--space-4) 0; }
-.hooks-note strong { font-weight: var(--font-weight-medium); color: var(--text-default); }
 .hooks-scroll { max-width: 100%; overflow: auto; }
 .hooks-scroll:focus-visible { outline-offset: -2px; }
 .hooks-cards th, .hooks-cards td { vertical-align: top; }
 .hooks-cards .ui-cell-sub { display: block; margin-top: var(--space-1); }
 .hooks-text { border: 0; background: none; padding: 0; text-align: left; color: var(--accent); cursor: pointer; overflow-wrap: anywhere; }
 .hooks-time { font-size: var(--font-size-sm); color: var(--text-muted); text-decoration: underline dotted; }
-.hooks-empty { padding: var(--space-8) var(--space-4); text-align: center; border: var(--border-width) dashed var(--line-strong); border-radius: var(--radius-xl); color: var(--text-muted); }
-.hooks-empty h2 { margin: 0 0 var(--space-2); color: var(--text-default); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
-.hooks-empty p { max-width: 33rem; margin: var(--space-2) auto var(--space-4); }
 .hooks-form-layout { display: grid; grid-template-columns: minmax(0, 45rem) minmax(12rem, 1fr); gap: clamp(var(--space-6), 5vw, var(--space-12)); }
 .hooks-form-section { padding: var(--space-4) 0; border-top: var(--border-width) solid var(--line-default); }
 .hooks-form-section h3, .hooks-catalog h3 { margin: 0 0 var(--space-3); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
@@ -37,7 +32,7 @@
 .hooks-field > span { display: block; margin-bottom: var(--space-2); color: var(--text-muted); }
 .hooks-field input:not([type=checkbox]), .hooks-field select { width: 100%; min-height: var(--control-height); background: var(--surface-bg); color: var(--text-default); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
 .hooks-field small { display: block; color: var(--text-dim); font-size: var(--font-size-sm); margin-top: var(--space-2); }
-.hooks-checks, .hooks-columns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.hooks-checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .hooks-checks label { display: flex; align-items: flex-start; gap: var(--space-2); overflow-wrap: anywhere; font-size: var(--font-size-sm); }
 .hooks-checks input { flex-shrink: 0; accent-color: var(--accent); }
 .hooks-form-footer { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-4); }
@@ -64,7 +59,7 @@
 .hooks-page :is(button, a):focus-visible, .hooks-dialog :focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--space-1); }
 .hooks-page [hidden], .hooks-dialog [hidden] { display: none !important; }
 @media (max-width: 760px) {
-  .hooks-form-layout, .hooks-catalog, .hooks-checks, .hooks-columns, .hooks-dialog dl { grid-template-columns: 1fr; }
+  .hooks-form-layout, .hooks-catalog, .hooks-checks, .hooks-dialog dl { grid-template-columns: 1fr; }
   .hooks-heading > .ui-button { width: 100%; }
   .hooks-aside { order: -1; }
   .hooks-page .ui-button { white-space: normal; }

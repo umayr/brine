@@ -29,13 +29,13 @@ test('one tooltip: keyboard focus shows it at once, Escape closes it and nothing
   await expect(tip).toHaveCount(0);
 });
 
-test('on a touch screen a tap on a mark shows its reason and does not open the row', async ({ browser }) => {
+test('on a touch screen a tap on the words of a notice opens the reason, not the row', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await page.goto(fixtures.urls.busy + '/');
   const alert = page.getByRole('list', { name: 'What needs you' }).locator('.ui-alert').first();
-  await alert.locator('.ui-mark').tap();
-  await expect(page.getByRole('tooltip')).toContainText('Exited');
+  await alert.locator('.ui-opens').tap();
+  await expect(alert.locator('.ui-alert-more')).toContainText('Exited');
   await expect(page).toHaveURL(fixtures.urls.busy + '/');
   await context.close();
 });

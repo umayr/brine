@@ -64,7 +64,7 @@ func (h *Handler) scoped(w http.ResponseWriter, r *http.Request) (hostScope, boo
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	h.render(w, "hosts/missing.html", &missingHostData{pageData: h.head(r, missingHostPage(r.URL.Path)), Back: r.URL.Path})
+	h.render(w, "refused.html", h.missingHost(r, missingHostPage(r.URL.Path), r.URL.Path))
 	return s, false
 }
 
@@ -75,10 +75,9 @@ func missingHostPage(path string) string {
 	return "dashboard"
 }
 
-type missingHostData struct {
-	pageData
-	// Back is the page without the filter.
-	Back string
+// missingHost says that a host is not paired; back is the page without it.
+func (h *Handler) missingHost(r *http.Request, page, back string) *refusedData {
+	return &refusedData{pageData: h.head(r, page), Title: "Host not found", Why: "It is not paired, or was removed.", Back: back, BackTo: "All hosts"}
 }
 
 // At is a link to one of the filtered pages that keeps the filter.
@@ -101,10 +100,7 @@ func (p pageData) Scoped(id string) string {
 	return path + "?host=" + url.QueryEscape(id)
 }
 
-// HostCount is how many hosts the filter offers.
-func (p pageData) HostCount() int { return max(len(p.Scope.Choices)-1, 0) }
-
-// ShowsEngine is whether the line about Brine's own engine is about what the
+// ShowsEngine is whether a word about Brine's own engine is about what the
 // page shows: no other host is shown beside it.
 func (p pageData) ShowsEngine() bool {
 	return len(p.Scope.Choices) == 0 || p.Scope.ID == hostdeploy.LocalHost
