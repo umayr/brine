@@ -61,8 +61,8 @@ test('Building blocks and Networks & volumes filter their rows', async ({ page }
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 
   await page.goto(url('/resources'));
-  await page.getByRole('searchbox', { name: 'Filter networks and volumes' }).fill('fixture-unused');
-  await expect(page.locator('#resources-tables [data-row]').filter({ visible: true })).toHaveCount(1);
+  await page.locator('[data-inventory-view=resources] [data-inventory-search]').fill('fixture-unused');
+  await expect(page.locator('#resources-lists [data-row]').filter({ visible: true })).toHaveCount(1);
 });
 
 for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['resources', '/resources']]) {
