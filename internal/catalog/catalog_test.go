@@ -39,7 +39,7 @@ func TestBuiltinApps(t *testing.T) {
 	for _, app := range Builtin() {
 		for _, all := range []bool{false, true} {
 			t.Run(app.ID+map[bool]string{false: "/required", true: "/all"}[all], func(t *testing.T) {
-				answers, problems := app.Answer(func(name string) string {
+				answers, problems := app.Answer("podman", func(name string) string {
 					i := slices.IndexFunc(app.Inputs, func(in Input) bool { return in.Name == name })
 					in := app.Inputs[i]
 					switch {
