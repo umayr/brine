@@ -1112,25 +1112,32 @@ services {{
 
 
 # Name, function. The order is the order they start in: the slowest first.
-CASES = {
-    "git": git,
-    "rule": rule,
-    "upgrade": upgrade,
-    "failed-restore": failed_restore,
-    "killed-restore": killed_restore,
-    "paired": paired,
-    "shared": shared,
-    "move": move,
-    "recipes": recipes,
-    "remade": remade,
-    "remove": remove,
-    "snapshot": snapshot,
-    "goback": goback,
-    "job": job,
-    "backup": backup,
-    "recover": recover,
-    "rollback": rollback,
-    "runs": runs,
-    "update": update,
-    "deploy": deploy,
+# What the cases are about. A workflow runs each feature in a job of its own; more
+# cases at once on one engine take as long, and start to fail for want of processors.
+FEATURES = {
+    "deploys": {
+        "git": git,
+        "rule": rule,
+        "remade": remade,
+        "upgrade": upgrade,
+        "recipes": recipes,
+        "job": job,
+        "runs": runs,
+        "paired": paired,
+        "update": update,
+        "deploy": deploy,
+    },
+    "data": {
+        "failed-restore": failed_restore,
+        "move": move,
+        "remove": remove,
+        "shared": shared,
+        "killed-restore": killed_restore,
+        "goback": goback,
+        "snapshot": snapshot,
+        "backup": backup,
+        "recover": recover,
+        "rollback": rollback,
+    },
 }
+CASES = {name: case for cases in FEATURES.values() for name, case in cases.items()}
