@@ -50,7 +50,7 @@ metricsHistory: MetricsHistory
 /// Serve GET /metrics for Prometheus, as `--metrics` does.
 metrics: Boolean?
 
-/// Turn on webhooks, alerts and reliability, as `--webhooks-enabled` does.
+/// Webhooks, alerts and reliability on or off, as `--webhooks-enabled` says.
 webhooks: Boolean?
 
 /// Let the owner open a shell in the containers on Brine's own host, as `--console` does.
@@ -180,11 +180,14 @@ class SecretReference {
 }
 
 class Backup {
+  /// Back up every so often and keep the snapshots.
+  enabled: Boolean?
+
   /// Absolute private folder for the snapshots, as `--backup-dir` names it.
   folder: AbsolutePath?
 
-  /// How often a snapshot is made, as `--backup-interval` says.
-  every: Duration(this >= 1.min)?
+  /// How often a snapshot is made, as `--backup-interval` says. `0.s`: only by hand.
+  every: Duration(this == 0.s || this >= 1.min)?
 
   /// Snapshots kept, as `--backup-keep` says.
   keep: Int(isPositive)?
