@@ -23,6 +23,7 @@ func (endless) Read(p []byte) (int, error) {
 
 // A body is not read without end into memory.
 func TestAPIRefusesAnEndlessBody(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "a")
 	r := chi.NewRouter()

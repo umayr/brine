@@ -22,6 +22,7 @@ import (
 // deletes exactly the reviewed rows, keeps recording, and reports failure as
 // failure. History off is a 404.
 func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
+	t.Parallel()
 	const password, apiToken = "test-only-password", "test-only-token"
 	const hostA, hostB = "aa00aa00aa00aa00", "bb00bb00bb00bb00"
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: password, APIToken: apiToken})

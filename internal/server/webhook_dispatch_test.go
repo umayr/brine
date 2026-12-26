@@ -52,6 +52,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	return newServer(t, d), st, runner, host
 }
 func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -102,6 +103,7 @@ func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
 	}
 }
 func TestDispatcherDeniesChangedBindings(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
@@ -130,6 +132,7 @@ func TestDispatcherDeniesChangedBindings(t *testing.T) {
 	}
 }
 func TestDispatcherSupportsLocalActions(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"deploy", "start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			s, st, _, logPath := dispatcherServer(t)

@@ -11,6 +11,7 @@ import (
 
 // Rollback, the recover choice and the container facts cross the protocol.
 func TestRollbackAndRecoverReachDill(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	created := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	fake.changes = []host.Change{{Resource: host.Resource{Kind: host.Container, Name: "app-web"}, Verb: host.VerbRestore,

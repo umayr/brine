@@ -88,6 +88,7 @@ func (hn *backupHarness) do(method, path, mode string, token bool) *httptest.Res
 var backupNow = time.Now().UTC()
 
 func TestBackupPageUnconfigured(t *testing.T) {
+	t.Parallel()
 	hn := newBackupHarness(t, nil)
 	body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
 	for _, want := range []string{">Off<", "Brine only, not your apps' data.", "--backup-dir", "--backup-keep", "--backup-interval", `aria-current="page">Backup`} {
@@ -106,6 +107,7 @@ func TestBackupPageUnconfigured(t *testing.T) {
 }
 
 func TestBackupPageStates(t *testing.T) {
+	t.Parallel()
 	good := backup.Record{At: backupNow.Add(-time.Hour), Trigger: "schedule", Result: backup.Succeeded, Snapshot: "brine-snap-new"}
 	older := backup.Record{At: backupNow.Add(-26 * time.Hour), Trigger: "manual", Result: backup.Failed, Reason: "destination is not writable"}
 	settings := BackupSettings{Destination: "/srv/backups", Keep: 3, Interval: 24 * time.Hour}
@@ -154,6 +156,7 @@ func TestBackupPageStates(t *testing.T) {
 }
 
 func TestBackupRunDenialAndOutcomes(t *testing.T) {
+	t.Parallel()
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}}
 	hn := newBackupHarness(t, fake)
 	for _, tc := range []struct {
@@ -204,6 +207,7 @@ func TestBackupRunDenialAndOutcomes(t *testing.T) {
 }
 
 func TestBackupAttention(t *testing.T) {
+	t.Parallel()
 	day := 24 * time.Hour
 	rec := func(ago time.Duration, trigger, result string) backup.Record {
 		return backup.Record{At: attentionNow.Add(-ago), Trigger: trigger, Result: result, Reason: "synthetic reason"}
@@ -261,6 +265,7 @@ func (hn *backupHarness) post(mode string, csrf bool, htmx bool, h *Handler) *ht
 // A snapshot can run for a long time. It must not hold the session's submission
 // lease, or logout and every other submission would hang until it ends.
 func TestBackupRunDoesNotBlockLogout(t *testing.T) {
+	t.Parallel()
 	fake := &blockingBackup{fakeBackup: fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Succeeded, Snapshot: "s"}},
 		entered: make(chan struct{}), release: make(chan struct{})}
 	hn := newBackupHarness(t, fake)
@@ -302,6 +307,7 @@ func (b *blockingBackup) Run(trigger string) (backup.Record, error) {
 }
 
 func TestBackupRunNonHTMXRedirectsWithOneShotOutcome(t *testing.T) {
+	t.Parallel()
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Failed, Reason: "disk full"}}
 	hn := newBackupHarness(t, fake)
 	w := hn.post("cookie", true, false, nil)
@@ -345,6 +351,7 @@ func TestBackupRunNonHTMXRedirectsWithOneShotOutcome(t *testing.T) {
 }
 
 func TestBackupRunMoreDenials(t *testing.T) {
+	t.Parallel()
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Succeeded}}
 	hn := newBackupHarness(t, fake)
 	// A forged scoped-key token is not admitted and starts nothing.
@@ -372,6 +379,7 @@ func TestBackupRunMoreDenials(t *testing.T) {
 }
 
 func TestBackupNoAuthModeCannotRun(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{NoAuth: true})
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}}
 	h := newHandler(t, Deps{Auth: authn})
@@ -396,6 +404,7 @@ func TestBackupNoAuthModeCannotRun(t *testing.T) {
 }
 
 func TestScheduleLabelDropsZeroUnits(t *testing.T) {
+	t.Parallel()
 	for interval, want := range map[time.Duration]string{time.Minute: "Every 1m", 90 * time.Minute: "Every 1h30m", 45 * time.Second: "Every 45s"} {
 		if got := scheduleLabel(interval); got != want {
 			t.Errorf("%s: %q, want %q", interval, got, want)

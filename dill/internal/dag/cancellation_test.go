@@ -100,6 +100,7 @@ func (e *cancelReadyEngine) RemoveService(ctx context.Context, id string) error 
 }
 
 func TestRunCancellationRacingReadinessPreservesCleanupFailure(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cleanupErr := errors.New("remove denied")
@@ -118,6 +119,7 @@ func TestRunCancellationRacingReadinessPreservesCleanupFailure(t *testing.T) {
 }
 
 func TestRunCancellationAfterFinalReadinessCleansUp(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cleanupErr := errors.New("remove denied")
@@ -161,6 +163,7 @@ func (e *cancelPullEngine) StartService(ctx context.Context, name string, svc *c
 
 // Images are resolved before anything starts, so a canceled pull changes nothing.
 func TestCancelDuringPullStartsNothing(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e := &cancelPullEngine{cancellationEngine: &cancellationEngine{goodReady: make(chan struct{})}, cancel: cancel}
@@ -178,6 +181,7 @@ func TestCancelDuringPullStartsNothing(t *testing.T) {
 }
 
 func TestRunCancellationAndIndependentRollback(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"timeout", "parent cancellation", "sibling failure"} {
 		t.Run(mode, func(t *testing.T) {
 			engine := &cancellationEngine{goodReady: make(chan struct{}), requestStarted: make(chan struct{}), requestCanceled: make(chan struct{})}
@@ -245,6 +249,7 @@ func (readFailsWhenCanceled) IsReady(ctx context.Context, _ string, _ bool) (boo
 }
 
 func TestReadinessCanceledByAnotherFailureIsNotTheEngineAway(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancelCause(context.Background())
 	cancel(orchestrator.ErrConditionFailed)
 	err := waitReady(ctx, readFailsWhenCanceled{}, "id", true, "web", func(string) {})

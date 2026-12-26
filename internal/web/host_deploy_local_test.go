@@ -46,6 +46,7 @@ func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 // A local stack plans, applies and reads its status through Brine's own agent,
 // with the review host stacks use, and nothing asks a paired host.
 func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
+	t.Parallel()
 	r, dir := newLocalDeployRig(t)
 	w := r.post("/web/stacks/web/host/plan", nil)
 	review := w.Body.String()
@@ -82,6 +83,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 // The stack page offers the reviewed actions for a local stack; delete stays on
 // the dill program.
 func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'"} {
@@ -109,6 +111,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 // disabled with the reason, no other runner is offered, and the host routes say
 // so without reaching any agent.
 func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	disabled := func(id string) bool {
@@ -138,6 +141,7 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 // take-over, and the automation the API's up and down use runs both without a
 // person, as the dill program did.
 func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.host.Verb = "recreate"
 	r.host.Existing = []*agentapi.Container{{Stack: "web"}}
@@ -165,6 +169,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 // The stack's status line names the newer of a failed deploy through Brine's
 // own agent and an older one.
 func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	// Both are later than the stack was made; earlier ones would be another
 	// stack's.
@@ -202,6 +207,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 // A stack whose entrypoint is gone from its files is refused before anything
 // is uploaded, with the reason, rather than sending an empty project.
 func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	stack, err := r.store.Get("web")
 	if err != nil {
@@ -222,6 +228,7 @@ func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
 // reason, and each action's state answer carries whether it runs now, so Start
 // follows it without a reload.
 func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	id := strings.Repeat("d", 64)
 	r.local.Add(engine.ContainerInfo{ID: id, Name: "plain", Image: "nginx:1", State: "running", Status: "Up 1 hour"})
@@ -251,6 +258,7 @@ func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
 // Deleting a local stack leaves the folder of its bound files and data, and the
 // confirmation names it.
 func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

@@ -21,6 +21,7 @@ func darwinCredentialACL(t *testing.T, path, entry string) {
 }
 
 func TestCredentialDarwinACLBoundary(t *testing.T) {
+	t.Parallel()
 	const inheritance = "everyone allow read,write,execute,delete,add_file,add_subdirectory,delete_child,file_inherit,directory_inherit"
 	for _, kind := range []string{"state-inheritance", "parent-grant", "file-grant", "deny-only"} {
 		t.Run(kind, func(t *testing.T) {
@@ -102,6 +103,7 @@ func TestCredentialDarwinACLBoundary(t *testing.T) {
 }
 
 func TestCredentialDarwinACLParserFailsClosed(t *testing.T) {
+	t.Parallel()
 	// Native packed kauth_filesec layout, independent of the runtime producer.
 	blob := make([]byte, 12+44+24)
 	put := binary.LittleEndian.PutUint32

@@ -7,6 +7,7 @@ import (
 )
 
 func TestClassifyContainer(t *testing.T) {
+	t.Parallel()
 	unhealthy, healthy := "unhealthy", "healthy"
 	for _, tc := range []struct {
 		name                      string
@@ -42,6 +43,7 @@ func TestClassifyContainer(t *testing.T) {
 }
 
 func TestContainerHealthNeverImpliesHealthy(t *testing.T) {
+	t.Parallel()
 	no := false
 	healthy := "healthy"
 	for want, c := range map[string]engine.ContainerInfo{

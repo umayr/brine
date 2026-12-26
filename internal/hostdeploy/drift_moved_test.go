@@ -9,6 +9,7 @@ import (
 // A tag that moved, by an update of Brine's or on the host, under a container
 // that still runs what was deployed, is not a change made outside Brine.
 func TestTagMoved(t *testing.T) {
+	t.Parallel()
 	const old, pulled, other = "sha256:aaaaaaaaaaaa1111", "sha256:bbbbbbbbbbbb2222", "cccccccccccc"
 	record := func(action Action, image string) *Record {
 		return &Record{Action: action, Result: []byte(`{"resources":[{"resource":{"kind":"container","service":"web"},"imageId":"` + image + `"}]}`)}

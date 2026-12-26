@@ -9,6 +9,7 @@ import (
 )
 
 func TestProcessFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -64,6 +65,7 @@ func TestProcessFieldsActualPkl(t *testing.T) {
 }
 
 func TestProcessFieldsRejectedByPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -126,6 +128,7 @@ func TestProcessFieldsRejectedByPkl(t *testing.T) {
 }
 
 func TestGroupIDJSON(t *testing.T) {
+	t.Parallel()
 	var g []GroupID
 	if err := json.Unmarshal([]byte(`[65532,"video",0,"app$"]`), &g); err != nil || !slices.Equal(g, []GroupID{"65532", "video", "0", "app$"}) {
 		t.Fatalf("%v %v", g, err)
@@ -142,6 +145,7 @@ func TestGroupIDJSON(t *testing.T) {
 }
 
 func TestValidateProcessFields(t *testing.T) {
+	t.Parallel()
 	size, zero, big, one := int64(1<<20), int64(0), 1001, 1
 	yes := true
 	for name, tc := range map[string]struct {
@@ -180,6 +184,7 @@ func TestValidateProcessFields(t *testing.T) {
 }
 
 func TestTmpfsMountNormalization(t *testing.T) {
+	t.Parallel()
 	mounts := func(raw string) ([]VolumeMount, error) {
 		return NormalizeVolumes([]json.RawMessage{json.RawMessage(raw)}, "")
 	}
@@ -216,6 +221,7 @@ func TestTmpfsMountNormalization(t *testing.T) {
 }
 
 func TestParseTmpfsOptionsAndSize(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int64{"1": 1, "64k": 64 << 10, "64K": 64 << 10, "64m": 64 << 20, "2g": 2 << 30, "65536": 65536} {
 		if got, ok := ParseTmpfsSize(in); !ok || got != want {
 			t.Errorf("%q: %d %v", in, got, ok)
@@ -237,6 +243,7 @@ func TestParseTmpfsOptionsAndSize(t *testing.T) {
 }
 
 func TestExtraHostNormalization(t *testing.T) {
+	t.Parallel()
 	h := ExtraHost{Hostname: "DB.Example.COM", Address: "2001:0DB8:0:0:0:0:0:1"}
 	if h.Entry() != "db.example.com:2001:db8::1" {
 		t.Fatal(h.Entry())
@@ -264,6 +271,7 @@ func hashOf(t *testing.T, svc *Service) string {
 }
 
 func TestProcessFieldsHash(t *testing.T) {
+	t.Parallel()
 	size, one := int64(1<<20), 1
 	base := func() *Service {
 		return &Service{Image: "app:1", BaseDir: "/b", Mounts: []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/tmp"}`)}}
@@ -326,6 +334,7 @@ func TestProcessFieldsHash(t *testing.T) {
 }
 
 func TestSplitPlatform(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string][3]string{"linux/amd64": {"linux", "amd64", ""}, "linux/arm/v7": {"linux", "arm", "v7"}} {
 		o, a, v := SplitPlatform(in)
 		if [3]string{o, a, v} != want {
@@ -340,6 +349,7 @@ func TestSplitPlatform(t *testing.T) {
 }
 
 func TestLoggingOptions(t *testing.T) {
+	t.Parallel()
 	size, files, off, on := int64(10<<20), 3, false, true
 	got := Logging{Driver: "json-file", MaxSize: &size, MaxFile: &files, Compress: &on}.Options()
 	if got["max-size"] != "10485760" || got["max-file"] != "3" || got["compress"] != "true" || len(got) != 3 {

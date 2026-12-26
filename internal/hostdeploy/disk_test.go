@@ -137,6 +137,7 @@ func look(t *testing.T, s *Service) *DiskUsage {
 }
 
 func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
+	t.Parallel()
 	s, agent, _ := diskRig(t)
 	usage := look(t, s)
 	ours, others := usage.Removable()
@@ -168,6 +169,7 @@ func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
 
 // Records whose stack Brine cannot find say nothing about what may go.
 func TestDiskOffersNothingWithoutARecordsStack(t *testing.T) {
+	t.Parallel()
 	s, _, _ := diskRig(t)
 	s.Known = func(string) (time.Time, error) { return time.Time{}, store.ErrStackNotFound }
 	usage := look(t, s)
@@ -178,6 +180,7 @@ func TestDiskOffersNothingWithoutARecordsStack(t *testing.T) {
 
 // What must be kept is read again before each image.
 func TestDiskRemovalStops(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		set func(*Service, *diskAgent)
 		why string
@@ -216,6 +219,7 @@ func TestDiskRemovalStops(t *testing.T) {
 
 // A review is of one host, serves once and ends.
 func TestDiskReview(t *testing.T) {
+	t.Parallel()
 	s, agent, _ := diskRig(t)
 	gone := func(host, review string) {
 		t.Helper()
@@ -241,6 +245,7 @@ func TestDiskReview(t *testing.T) {
 }
 
 func TestDiskRemovalRefuses(t *testing.T) {
+	t.Parallel()
 	broken := func(dir string) {
 		testutil.Write(t, filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), "{")
 	}

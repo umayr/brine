@@ -12,6 +12,7 @@ func bindService(mount string) *Service {
 }
 
 func TestBindPropagationNormalization(t *testing.T) {
+	t.Parallel()
 	for _, p := range BindPropagations {
 		vms, err := NormalizeVolumes([]json.RawMessage{json.RawMessage(`{"type":"bind","source":"/a","target":"/b","propagation":"` + p + `"}`)}, "/b")
 		if err != nil || vms[0].Propagation != p || vms[0].EffectivePropagation() != p {
@@ -40,6 +41,7 @@ func TestBindPropagationNormalization(t *testing.T) {
 // The golden hash was computed before propagation and hostname existed, so it
 // proves existing services keep their hash.
 func TestPropagationAndHostnameHashStability(t *testing.T) {
+	t.Parallel()
 	const golden = "44293b1f969a77c5d4596e3c95ce200d5af23e16ef6f9a97dbca4a198fdf4437"
 	base := `{"type":"bind","source":"/srv/data","target":"/data","readOnly":true}`
 	if got := hashOf(t, bindService(base)); got != golden {
@@ -76,6 +78,7 @@ func TestPropagationAndHostnameHashStability(t *testing.T) {
 }
 
 func TestValidateHostname(t *testing.T) {
+	t.Parallel()
 	label := strings.Repeat("a", 63)
 	for _, tc := range []struct {
 		name string
@@ -108,6 +111,7 @@ func TestValidateHostname(t *testing.T) {
 }
 
 func TestPropagationAndHostnameActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

@@ -15,6 +15,7 @@ import (
 // An unknown outcome that was acknowledged is named until something later
 // succeeds. One that is still unresolved stays.
 func TestLastAttemptUnknownOutcome(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		acknowledged, later, named bool
 	}{
@@ -43,6 +44,7 @@ func TestLastAttemptUnknownOutcome(t *testing.T) {
 
 // History names Start fresh by its own name, not as data used as it is.
 func TestStartFreshHasItsOwnName(t *testing.T) {
+	t.Parallel()
 	for want, skipped := range map[string][]string{
 		"Start fresh":                       {"db", "web"},
 		"Use data as it is":                 nil,
@@ -65,6 +67,7 @@ func TestStartFreshHasItsOwnName(t *testing.T) {
 
 // An image ID reads the same whether or not the engine writes "sha256:".
 func TestShortImageIsOneFormat(t *testing.T) {
+	t.Parallel()
 	const digest = "b7c873bd97bdc9046fc0000000000000000000000000000000000000000000ab"
 	for _, id := range []string{digest, "sha256:" + digest} {
 		if got := shortImage(id); got != "b7c873bd97bd" {

@@ -68,6 +68,7 @@ func reviewed(t *testing.T, r *deployRig) int {
 // that pulls nothing, and applies that plan, for a paired host's stack and one
 // on this machine alike.
 func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
@@ -125,6 +126,7 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 }
 
 func TestUpdateWithNoChangeSaysUpToDate(t *testing.T) {
+	t.Parallel()
 	// A paired stack Brine did not deploy would ask to be taken over, so this
 	// one is Brine's own.
 	r, _ := updateRig(t, "local", hosttest.Unchanged())
@@ -137,6 +139,7 @@ func TestUpdateWithNoChangeSaysUpToDate(t *testing.T) {
 // A pull that fails or ends without an answer stops the update before the plan
 // and names the image, even when an earlier image was pulled.
 func TestUpdateStopsAtAFailedPull(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, says string
 		lines      []string
@@ -219,6 +222,7 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 
 // An update leaves a service with pull policy never as it is.
 func TestUpdateLeavesANeverPolicy(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.Images[1].Pull = "never"
 	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
@@ -232,6 +236,7 @@ func TestUpdateLeavesANeverPolicy(t *testing.T) {
 }
 
 func TestUpdatePullsTheServicesPlatform(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Images[0].Platform = "linux/arm64"
 	r.host.Images[1].Pull = "never"
@@ -244,6 +249,7 @@ func TestUpdatePullsTheServicesPlatform(t *testing.T) {
 // What the API's two calls run: the pull saves a plan, and only that update is
 // applied by its ID.
 func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
@@ -283,6 +289,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 
 // A stop for Brine's own reasons is not reported as a failed call to the host.
 func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
 		if n := h.deploys.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
@@ -294,6 +301,7 @@ func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 // A failed deploy leaves its containers, so the next plan can find nothing to
 // change while they are not ready. That is not up to date, and can be applied.
 func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for _, action := range []string{"up", "update"} {
 			t.Run(target+"/"+action, func(t *testing.T) {
@@ -346,6 +354,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 // part of the answer nor ends its own line, and an image name that is none is
 // not pulled.
 func TestAHostsWordsStayProgress(t *testing.T) {
+	t.Parallel()
 	const said = "\n[brine] html\n<img src=x>"
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage("registry.example.com/web:1"+said, "web")}

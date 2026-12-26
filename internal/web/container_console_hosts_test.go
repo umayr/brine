@@ -210,6 +210,7 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 // TestHostConsoleResizes sends the browser's size frames through Brine and the
 // agent to the shell.
 func TestHostConsoleResizes(t *testing.T) {
+	t.Parallel()
 	attach := func(r *hostConsoleRig, id, want string) (*websocket.Conn, context.Context) {
 		code, ticket := r.launch(r.client, r.path(id), r.origin, r.csrf)
 		if code != 200 {
@@ -263,6 +264,7 @@ func TestHostConsoleResizes(t *testing.T) {
 }
 
 func TestHostConsoleRefusals(t *testing.T) {
+	t.Parallel()
 	box := consoleBox("box")
 	socket := socketBox()
 	stopped := consoleBox("stopped")
@@ -339,6 +341,7 @@ func TestHostConsoleRefusals(t *testing.T) {
 }
 
 func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
+	t.Parallel()
 	box := consoleBox("box")
 	detail := func(r *hostConsoleRig) string {
 		return string(mustGet(t, r.client, r.server.URL+"/hosts/"+r.host+"/containers/"+box.ID))
@@ -413,6 +416,7 @@ func mustGet(t *testing.T, c *http.Client, u string) []byte {
 // Each machine has one switch: a host's permission does not turn consoles on
 // for Brine's own machine.
 func TestHostConsoleDoesNotTurnOnBrinesOwn(t *testing.T) {
+	t.Parallel()
 	box := consoleBox("box")
 	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
 	if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code != 200 {
@@ -426,6 +430,7 @@ func TestHostConsoleDoesNotTurnOnBrinesOwn(t *testing.T) {
 // Whoever sees a console end may start the next one at once: the slot is free
 // before the refusal or the close reaches them, not when the handler returns.
 func TestHostConsoleSlotIsFreeWhenARefusalReachesTheBrowser(t *testing.T) {
+	t.Parallel()
 	plain := socketBox()
 	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, plain)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

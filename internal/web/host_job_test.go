@@ -15,6 +15,7 @@ import (
 // planned, reviewed and applied like any request, on this machine and on a
 // paired host. A retry is offered only after the refusal that calls for it.
 func TestStackPageRunsAJob(t *testing.T) {
+	t.Parallel()
 	for _, local := range []bool{true, false} {
 		var r *deployRig
 		if local {
@@ -87,6 +88,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 // A job is in the stack's records under its own name, and is never a deploy:
 // it does not undo a stop, or hide a deploy that failed.
 func TestAJobIsNotADeploy(t *testing.T) {
+	t.Parallel()
 	job := func(outcome hostdeploy.Outcome, ago time.Duration) *hostdeploy.Record {
 		rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionJob, outcome, "workspace", hosttest.RevID(9), ago, "")
 		rec.Request = []byte(`{"action":"DEPLOY_ACTION_JOB","jobName":"seed"}`)

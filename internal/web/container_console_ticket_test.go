@@ -9,6 +9,7 @@ import (
 )
 
 func TestConsoleLaunchGateMismatchesAndReuse(t *testing.T) {
+	t.Parallel()
 	var g consoleLaunchGate
 	now := time.Unix(100, 0)
 	ticket, ok := g.issue("container", "session", now)
@@ -59,6 +60,7 @@ func TestConsoleLaunchGateMismatchesAndReuse(t *testing.T) {
 }
 
 func TestConsoleLaunchGateConcurrentClaim(t *testing.T) {
+	t.Parallel()
 	var g consoleLaunchGate
 	now := time.Unix(100, 0)
 	ticket, ok := g.issue("container", "session", now)
@@ -92,6 +94,7 @@ func TestConsoleLaunchGateConcurrentClaim(t *testing.T) {
 }
 
 func TestConsoleLaunchGateExpiry(t *testing.T) {
+	t.Parallel()
 	var g consoleLaunchGate
 	now := time.Unix(100, 0)
 	ticket, ok := g.issue("container", "session", now)
@@ -119,6 +122,7 @@ func TestConsoleLaunchGateExpiry(t *testing.T) {
 // A ticket dies with the session that was given it: signed out, disabled or
 // lowered. It no longer holds the gate either.
 func TestConsoleTicketDiesWithItsSession(t *testing.T) {
+	t.Parallel()
 	var g consoleLaunchGate
 	now := time.Now()
 	session, end := context.WithCancel(context.Background())

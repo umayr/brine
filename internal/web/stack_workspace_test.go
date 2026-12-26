@@ -10,6 +10,7 @@ import (
 )
 
 func TestEndpointLabels(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ socket, label string }{{"/run/docker.sock", "Local"}, {"tcp://example.invalid:2376", "Network endpoint"}, {"", "Unconfirmed"}} {
 		if got := target.Configured("docker", tc.socket).Location(); got != tc.label {
 			t.Fatalf("selector %q: %s", tc.socket, got)
@@ -18,6 +19,7 @@ func TestEndpointLabels(t *testing.T) {
 }
 
 func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +43,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 }
 
 func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +64,7 @@ func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
 }
 
 func TestStackPageHidesGitURLCredentials(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)

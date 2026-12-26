@@ -20,6 +20,7 @@ func (f *classFixture) post(p principal, path string, form url.Values) *http.Req
 // Turning a second person on and off is an owner's act from a page, turning it
 // off asks for the password, and a protected stack cannot be deleted.
 func TestSecondPersonSetting(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	approval := func() (on bool, by string) {
 		t.Helper()

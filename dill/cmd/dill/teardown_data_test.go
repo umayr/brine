@@ -147,6 +147,7 @@ func (e dryEngine) Identity(ctx context.Context) (string, string, uint32, error)
 
 // The warning about a volume stands beside its name.
 func TestOwnedSummaryShowsTheWarning(t *testing.T) {
+	t.Parallel()
 	got := ownedSummary([]orchestrator.Owned{{Kind: "volume", Name: "data", Note: "may hold this stack's stored snapshots"}})
 	if len(got) != 1 || !strings.Contains(got[0], "data") || !strings.Contains(got[0], "(may hold this stack's stored snapshots)") {
 		t.Fatalf("%q", got)

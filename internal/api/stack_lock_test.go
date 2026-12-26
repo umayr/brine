@@ -15,6 +15,7 @@ import (
 )
 
 func TestStackUpdateSharesDeploymentLock(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()

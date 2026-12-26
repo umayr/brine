@@ -62,6 +62,7 @@ func newServiceRig(t *testing.T, access agentapi.Access) *serviceRig {
 // host's agent for its one service, planned and applied as the stack's own
 // actions are. The emergency stop still goes to the engine, and nothing else does.
 func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	for container, verb := range map[string]string{r.web: "restart", r.old: "start"} {
 		detail := r.detail(r.id, container)
@@ -98,6 +99,7 @@ func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
 // What the agent refuses, or Brine cannot place on this host, leaves the
 // container Dill's, and nothing is sent.
 func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		prepare func(*serviceRig)
 		code    int
@@ -142,6 +144,7 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 // Only the owner's browser session, on a host with deploy access that is
 // connected, may run a service action; a denied request sends nothing.
 func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
+	t.Parallel()
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	path := action(r.id, r.web, "restart")
 	for name, header := range map[string]map[string]string{"an API token": hostsBearer(), "nobody": nil} {
@@ -169,6 +172,7 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 // answer says so, whatever the container reads as now, and no success notice is
 // sent.
 func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
+	t.Parallel()
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	r.deploy.NoResult = true
 	w := r.post(action(r.id, r.web, "restart"), nil)
@@ -192,6 +196,7 @@ func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 
 // A service action that did not succeed is not shown as one.
 func TestManagedContainerOnAHostSaysWhenItDidNotSucceed(t *testing.T) {
+	t.Parallel()
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	r.deploy.Outcome = "failed"
 	w := r.post(action(r.id, r.web, "restart"), nil)

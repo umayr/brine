@@ -24,6 +24,7 @@ import (
 )
 
 func TestGitPushOptionsRejectInvalidBodiesWithoutInvokingGit(t *testing.T) {
+	t.Parallel()
 	router, calls := newGitPushOptionsRouter(t, false)
 	for _, tc := range []struct{ name, body string }{
 		{"truncated", "{"},
@@ -55,6 +56,7 @@ func TestGitPushOptionsRejectInvalidBodiesWithoutInvokingGit(t *testing.T) {
 }
 
 func TestGitPushOptionsPreserveAuthorizationAndDefaults(t *testing.T) {
+	t.Parallel()
 	const defaultMessage = "chore: update stack via brine"
 	for _, tc := range []struct {
 		name, body       string

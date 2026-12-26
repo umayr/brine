@@ -8,6 +8,7 @@ import (
 )
 
 func TestStorageMarkerMounts(t *testing.T) {
+	t.Parallel()
 	const good = `{"id":"nas-photos","file":".dill-storage"}`
 	for name, c := range map[string]struct{ mount, want string }{
 		"bind":             {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":` + good + `}`, ""},
@@ -35,6 +36,7 @@ func TestStorageMarkerMounts(t *testing.T) {
 }
 
 func TestExpectedStorage(t *testing.T) {
+	t.Parallel()
 	marker := &StorageMarker{ID: "a", File: ".dill-storage"}
 	service := func(expect bool) *Service {
 		s := &Service{Image: "app", Environment: map[string]string{"K": "v"}, Privileged: true,
@@ -74,6 +76,7 @@ func TestExpectedStorage(t *testing.T) {
 }
 
 func TestHoldStorage(t *testing.T) {
+	t.Parallel()
 	bind := func(source string) json.RawMessage {
 		return json.RawMessage(`{"type":"bind","source":"` + source + `","target":"/data","expect":{"id":"a","file":"m"}}`)
 	}
@@ -129,6 +132,7 @@ func TestHoldStorage(t *testing.T) {
 }
 
 func TestStorageProbe(t *testing.T) {
+	t.Parallel()
 	for kind, source := range map[string]string{"bind": "/mnt/nas", "volume": "photos"} {
 		probe, err := StorageProbe(kind, source, "m", "sha256:1")
 		if err != nil {

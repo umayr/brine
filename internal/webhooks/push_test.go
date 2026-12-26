@@ -44,6 +44,7 @@ func (d *deferredPush) Deferred(_ context.Context, t Trigger) { d.owed = append(
 
 // A delivery refused as busy is told to the dispatcher, which owes it a pass.
 func TestBusyPushIsDeferred(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	trigger, _, err := s.SaveTrigger(ctx, Trigger{Name: "push", StackID: "demo", TargetID: "local", Action: ActionGitPush, Enabled: true})

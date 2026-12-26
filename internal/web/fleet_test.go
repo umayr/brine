@@ -29,6 +29,7 @@ func stopped(name string) engine.ContainerInfo {
 }
 
 func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("a"), running("b"), stopped("c"), unhealthy("d"))
 	eng.AddImage(image("nginx:1", 1<<20))
@@ -71,6 +72,7 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 }
 
 func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	ea := hosttest.NewEngine("ea", running("a1"), running("a2"))
 	ea.AddImage(image("nginx:1", 1<<20))
@@ -123,6 +125,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 }
 
 func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	e1, e2 := hosttest.NewEngine("e1", running("x")), hosttest.NewEngine("e2", running("y"))
 	e1.AddImage(image("nginx:1", 1<<20))
@@ -142,6 +145,7 @@ func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
 }
 
 func TestDashboardIsUnchangedWithoutPairedHostsOrForNonOwners(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	page := rig.get("/web/dashboard").Body.String()
 	if strings.Contains(page, "hosts answer") || strings.Count(page, `data-host-metrics=`) != 1 || strings.Contains(page, "not counted") {
@@ -158,6 +162,7 @@ func TestDashboardIsUnchangedWithoutPairedHostsOrForNonOwners(t *testing.T) {
 }
 
 func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	var before paletteResponse
 	_ = json.Unmarshal(rig.get("/web/palette").Body.Bytes(), &before)
@@ -188,6 +193,7 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 // The palette lists a paired host's containers as Brine read them last, and asks
 // no host itself.
 func TestPaletteKnowsPairedHosts(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -208,6 +214,7 @@ func TestPaletteKnowsPairedHosts(t *testing.T) {
 }
 
 func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("x"))
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -223,6 +230,7 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 // a read older than attentionHostFresh, or of an engine since replaced, is no
 // read: the host is named as not read, never fine.
 func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	ours := unhealthy("shop-db")
 	ours.Stack = "shop"
@@ -283,6 +291,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 // A host Brine could not use, could not reach or could not read is its own
 // item, never a container problem and never fine.
 func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	desc := &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:x"}}
 	exited := engine.ContainerInfo{ID: "c2", Name: "shop-db", Stack: "shop", State: "exited", Status: "Exited (1) 1 minute ago"}
@@ -339,6 +348,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 // A read is used only for the engine the host has now: an engine unknown when
 // it was read, or unknown now, is not guessed to be the same.
 func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
+	t.Parallel()
 	e := newHostEngines(nil)
 	host := func(engineID string) hosts.Host {
 		h := hosts.Host{ID: "h"}
@@ -360,6 +370,7 @@ func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
 
 // Revoking a host drops what Brine read of it, the failures too.
 func TestRevokeForgetsAHostsReads(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
 	rig.get("/web/attention/hosts")
@@ -423,6 +434,7 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 // A recent read of another engine, or of an engine not known then, is not
 // reused.
 func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("x"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
