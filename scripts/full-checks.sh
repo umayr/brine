@@ -279,6 +279,12 @@ for e in d f r; do
   inventory "$e" | sort >"$run/before-$e"
 done
 
+# A rootless Podman that started before / was shared keeps it private, and a
+# bind mount then cannot follow the host's.
+if [[ $used == *r* && $(podman unshare awk '$5 == "/" {print $7}' /proc/self/mountinfo) == - ]]; then
+  refuse "rootless Podman sees / as private: run 'sudo mount --make-rshared /', then 'podman system migrate'"
+fi
+
 # The rootful tests call "podman" themselves. Some serve a Podman of their own,
 # with storage of its own, which only the local program can.
 podman=$(command -v podman)

@@ -26,6 +26,13 @@ has containers. It needs Linux, Go, Node, Docker, Podman, the pinned Pkl, `jq`,
 and `sudo` without a password. Without Git history it reads the last release from
 the public repository.
 
+One setting of the machine matters:
+
+- **A shared `/`**, which a bind mount's propagation needs. Where the system
+  leaves it private, as WSL can, share it at every boot before anything starts
+  Podman: `mount --make-rshared /`. A rootless Podman that started earlier keeps
+  `/` private until `podman system migrate` or a reboot, and the script refuses to
+  start with such a one.
 A full run takes well over an hour, most of it Dill's integration tests (on
 GitHub 27 minutes on Docker and 44 on Podman). The end-to-end cases take 15 to 20
 minutes on each engine, the image and real stacks a few each. On a busy machine
