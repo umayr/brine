@@ -12,6 +12,19 @@ function show(button, open) {
 export function toggle(button, open = button.getAttribute('aria-expanded') !== 'true') {
   chosen.set(button.getAttribute('aria-controls'), open);
   show(button, open);
+  // Of the buttons with the same data-opens-one, one is open at a time.
+  const one = open && button.dataset.opensOne;
+  if (!one) return;
+  for (const other of document.querySelectorAll(`[data-opens-one="${CSS.escape(one)}"][aria-expanded="true"]`)) if (other !== button) toggle(other, false);
+}
+
+// Opens every closed part that an element is in.
+export function reveal(element) {
+  for (let at = element.closest('[hidden][id]'); at; at = at.parentElement.closest('[hidden][id]')) {
+    const button = document.querySelector(`.ui-opens[aria-controls="${CSS.escape(at.id)}"]`);
+    if (!button) return;
+    toggle(button, true);
+  }
 }
 
 document.addEventListener('click', event => {

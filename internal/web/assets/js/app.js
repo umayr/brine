@@ -7,6 +7,7 @@ import './bar.js';
 import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';
+import './entries.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -62,6 +63,7 @@ function rowHref(row) {
 }
 
 function expandControl(row) {
+  if (row?.matches('.ui-opens')) return row;
   if (!row?.hasAttribute('data-expand-target')) return row && $('.ui-opens-row', row);
   return row.hasAttribute('aria-expanded') ? row : $('[aria-expanded]', row);
 }
@@ -71,7 +73,7 @@ function toggleRow(row, force) {
   if (!control) return false;
   const next = force ?? control.getAttribute('aria-expanded') !== 'true';
   if (control.getAttribute('aria-expanded') === String(next)) return true;
-  if (control.matches('.ui-opens')) { toggle(control, next); return true; }
+  if (control.matches('.ui-opens')) { control.click(); return true; }
   control.setAttribute('aria-expanded', String(next));
   const target = row.dataset.expandTarget && document.getElementById(row.dataset.expandTarget);
   if (target) target.hidden = !next;
