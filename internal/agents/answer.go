@@ -58,10 +58,7 @@ func checkAnswer(c checked) *CheckAnswer {
 		out.Asks = append(out.Asks, Asks{string(n.Kind), n.Workload, n.Value})
 	}
 	var notes []string
-	switch {
-	case c.NeedsNetwork:
-		notes = append(notes, "The recipe needs something from the network, which a draft never gets: a package this Brine has not downloaded, or an https: read. Import what the stack's files already import, or ask a person.")
-	case len(c.notGiven) > 0:
+	if len(c.notGiven) > 0 {
 		notes = append(notes, "A draft is given only the variables the stack's saved files already read by a plain name. A person can still accept it and set the others.")
 	}
 	if c.standIns {

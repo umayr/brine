@@ -213,7 +213,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		folders[name] = filepath.Join(short, name)
 		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
-	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl, PklCacheDir: folders["pkl"]})
+	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl})
 	if err != nil {
 		t.Fatal(err)
 	}

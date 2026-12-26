@@ -338,11 +338,7 @@ func (h *accountPages) draftFindings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Findings = found
-	switch {
-	case found.Valid:
-	case found.NeedsNetwork:
-		data.Unchecked = "the stack file needs something from the network"
-	default:
+	if !found.Valid {
 		data.Unchecked = "the stack file is not valid"
 	}
 	for _, n := range found.Asks {

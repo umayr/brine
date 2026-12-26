@@ -49,7 +49,7 @@ func moveSideOf(t *testing.T, ctx context.Context, env, bind, state string) *mov
 	s.pull(moveImage)
 	s.pull(applyImage)
 	s.h, err = host.Open(ctx, host.Options{Engine: host.EngineKind(kind), Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets",
-		PklPath: pkl, PklCacheDir: t.TempDir(), MoveImage: func(context.Context) (string, error) { return moveImage, nil }})
+		PklPath: pkl, MoveImage: func(context.Context) (string, error) { return moveImage, nil }})
 	if err != nil {
 		t.Fatal(kind, err, failureDetail(err))
 	}

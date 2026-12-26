@@ -35,12 +35,12 @@ func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
 // The project is the file's own folder, the one Brine uploads to an agent, and
 // evaluation is confined to it as an agent's is: an import from outside the
 // folder fails here although the dill program allows it.
-func (c *Copy) evaluate(ctx context.Context, text *string, noNetwork bool) (host.Validation, error) {
+func (c *Copy) evaluate(ctx context.Context, text *string) (host.Validation, error) {
 	recipe := host.Recipe{Root: c.root, Entrypoint: c.file, Variables: c.variables}
 	// Container names are checked against the name Brine deploys the stack
 	// as, which the dill program gets from -p.
 	options := *c.runner.InProcess
-	options.Stack, options.NoNetwork, options.MemoryLimit = c.stack, noNetwork, c.memory
+	options.Stack, options.MemoryLimit = c.stack, c.memory
 	result, err := host.Validate(ctx, options, recipe, text)
 	if err != nil {
 		return result, inFolder(err, c.root, c.folder)

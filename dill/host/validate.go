@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -27,19 +26,13 @@ type Diagnostic struct {
 	Message string // see the package documentation on detail text
 }
 
-// ValidateOptions locates Pkl, and both paths are required. Stack, if
-// set, is the name the recipe is deployed as, as [Request].Stack is for Plan:
+// ValidateOptions locates Pkl, which is required. Stack, if set, is the name the recipe is deployed as, as [Request].Stack is for Plan:
 // container names are then checked against it, as Plan and dill validate -p
 // check them. Empty means the recipe's own name, or the one derived from the
 // entrypoint's path, as dill validate does without -p.
 type ValidateOptions struct {
-	PklPath     string
-	PklCacheDir string
-	Stack       string
-	// NoNetwork refuses every https: read and import, and with them the
-	// download of a package that is not in PklCacheDir yet. A recipe that needs
-	// one is reported with NeedsNetwork and was not checked.
-	NoNetwork bool
+	PklPath string
+	Stack   string
 	// MemoryLimit, when set, is how many bytes of data evaluating the recipe may
 	// use; one that needs more is invalid. Only Linux keeps to it, and it does not
 	// stop one large allocation, which can take over 2 GB for a moment before
@@ -62,9 +55,6 @@ type Validation struct {
 	Diagnostics []Diagnostic
 	// Jobs are the names of a valid recipe's jobs, sorted.
 	Jobs []string
-	// NeedsNetwork says that the recipe could not be evaluated without the
-	// network, which NoNetwork refused: nothing is known about it either way.
-	NeedsNetwork bool
 	// Needs are what a valid recipe asks of the host and the engine, sorted.
 	Needs []Need
 	// Secrets are the files a valid recipe's services need, as
@@ -75,7 +65,7 @@ type Validation struct {
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
-// does. It needs no engine, takes no lock and writes no state, so it does not
+// does, without the network. It needs no engine, takes no lock and writes no state, so it does not
 // check what only an engine can.
 //
 // A non-nil entrypointText is evaluated in place of the entrypoint file's
@@ -137,8 +127,6 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 		return Validation{}, contextError(ctx)
 	case errors.Is(err, config.ErrSecretUnavailable):
 		return Validation{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}, nil
-	case errors.As(err, &evaluation) && evaluator.NoNetwork && refusedNetwork(evaluation.Error()):
-		return Validation{Reason: ReasonEvaluationFailed, Detail: "needs the network", NeedsNetwork: true}, nil
 	case errors.As(err, &evaluation):
 		return Validation{
 			Reason:      ReasonEvaluationFailed,
@@ -150,12 +138,6 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 	}
 	return Validation{}, &Error{Reason: ReasonInternal, Detail: detail(err.Error(), values)}
 }
-
-// refusedNetwork reports whether Pkl stopped at its allowlist on an https:
-// address.
-var refusedNetworkPattern = regexp.MustCompile("Refusing to (?:load module|read resource) `https:")
-
-func refusedNetwork(message string) bool { return refusedNetworkPattern.MatchString(message) }
 
 // Format returns text formatted as Pkl source. It reads no file.
 func Format(ctx context.Context, options ValidateOptions, text string) (string, error) {
@@ -175,10 +157,8 @@ func Format(ctx context.Context, options ValidateOptions, text string) (string, 
 }
 
 func (o ValidateOptions) check() error {
-	for _, path := range []string{o.PklPath, o.PklCacheDir} {
-		if !cleanAbsolute(path) {
-			return &Error{Reason: ReasonInvalidRequest, Detail: "PklPath and PklCacheDir must be clean absolute paths"}
-		}
+	if !cleanAbsolute(o.PklPath) {
+		return &Error{Reason: ReasonInvalidRequest, Detail: "PklPath must be a clean absolute path"}
 	}
 	return nil
 }
@@ -218,8 +198,7 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 	if inside, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(inside) {
 		return refuse("Entrypoint leads outside Root")
 	}
-	confined := &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}
-	confined.NoNetwork, confined.MemoryLimit = options.NoNetwork, options.MemoryLimit
+	confined := &config.Confined{Pkl: options.PklPath, Root: root, Variables: recipe.Variables, MemoryLimit: options.MemoryLimit}
 	if recipe.BindRoot != "" {
 		if !cleanAbsolute(recipe.BindRoot) {
 			return refuse("BindRoot must be a clean absolute path")

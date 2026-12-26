@@ -25,8 +25,7 @@ const (
 // is a field: nothing comes from the process environment, the user's Pkl
 // settings or the working directory.
 type Confined struct {
-	Pkl      string // absolute path of the binary
-	CacheDir string // of every package but Dill's schema
+	Pkl string // absolute path of the binary
 	// Root is the project directory, with symlinks resolved. Nothing outside it
 	// can be read or imported.
 	Root      string
@@ -37,10 +36,6 @@ type Confined struct {
 	// BindBase, when set, is the directory relative bind sources resolve
 	// against, in place of the loaded file's own directory.
 	BindBase string
-	// NoNetwork keeps the evaluation off the network: it may not load or read an
-	// https: address, which is also how Pkl downloads a package it does not have
-	// yet. Packages already in CacheDir still load.
-	NoNetwork bool
 	// MemoryLimit, when set, is how many bytes the evaluation may use. Only
 	// Linux keeps to it.
 	MemoryLimit uint64
@@ -49,15 +44,16 @@ type Confined struct {
 	Output []byte
 }
 
-// network is what evalCommand allows besides, for an evaluation that may use it.
-const network = "https:,"
-
-// evalCommand starts a pkl eval with a package cache and Pkl's own allowlists, of
-// which https: and the packages are the caller's to add as allowed.
-func evalCommand(cache, allowed string) []string {
-	return []string{"eval", "--cache-dir", cache,
-		"--allowed-modules", "pkl:,repl:,file:,modulepath:," + allowed,
-		"--allowed-resources", "env:,prop:,modulepath:,file:," + allowed}
+// offline are the options of every Pkl that reads a recipe: it loads files, and
+// of all packages only Dill's schema, from the cache. The proxy, where nothing
+// listens, is in case an address is ever reached anyway.
+func offline(cache, schema string) []string {
+	modules, resources := "pkl:,repl:,file:,modulepath:", "env:,prop:,modulepath:,file:"
+	if schema != "" { // to Pkl an empty pattern is every address
+		modules, resources = modules+","+schema, resources+","+schema
+	}
+	return []string{"--cache-dir", cache, "--http-proxy", "http://127.0.0.1:1",
+		"--allowed-modules", modules, "--allowed-resources", resources}
 }
 
 // Load is the package's Load, evaluating as c says. The path must be inside
@@ -133,20 +129,15 @@ func (c *Confined) run(cmd *exec.Cmd) error {
 
 func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 	args := []string{"--settings", "pkl:settings", "--root-dir", c.Root, "--omit-project-settings"}
-	allowed := network
-	if c.NoNetwork {
-		// The proxy, where nothing listens, is in case one is ever reached anyway.
-		allowed, args = "", append(args, "--http-proxy", "http://127.0.0.1:1")
-	}
 	if project := c.project(filepath.Dir(path)); project != "" {
 		args = append(args, "--project-dir", project)
 	} else {
 		args = append(args, "--no-project")
 	}
 	var stdout, stderr *limitedBuffer
-	report, err := schema.Evaluate(c.CacheDir, path, func(cache, packages string) (string, error) {
+	report, err := schema.Evaluate(path, func(cache, packages string) (string, error) {
 		var cmd *exec.Cmd
-		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(evalCommand(cache, allowed+packages), args, []string{path})...)
+		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat([]string{"eval"}, offline(cache, packages), args, []string{path})...)
 		err := c.run(cmd)
 		return stderr.String(), err
 	})

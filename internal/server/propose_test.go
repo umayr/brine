@@ -151,7 +151,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 	}
 	runner := dill.New()
 	runner.Variables = variables
-	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
 	cfg := config.Default()
 	cfg.DataDir = rig.dir
 	container := func(id, name, stack string) *agentapi.Container {

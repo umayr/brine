@@ -27,7 +27,7 @@ config {
 `
 
 // While a stack is held nothing evaluates its source but for the secret files it
-// needs, and that with neither the network nor a variable's value.
+// needs, and that without a variable's value, or the network like any.
 func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

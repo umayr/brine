@@ -34,7 +34,7 @@ config { services { ["web"] { image = "busybox"; ports { new { target = 80; publ
 	})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, engine.Socket)
-	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.PklPath = pkl.PklPath
 	h, err := host.Open(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)

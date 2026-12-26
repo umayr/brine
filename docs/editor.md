@@ -26,9 +26,7 @@ The editor checks names, values, units, references and missing settings itself.
 On the stack's entrypoint, **Dill also checks** after a pause in typing, once
 those checks are clean. It never checks a file you have only opened.
 
-- That check has **no network access**: `https:` reads and imports are refused,
-  and so is downloading a package Pkl has not cached. It then says **Not
-  checked**: press **Validate**, which can reach the network.
+- It has no network, [like every other reading of a recipe](../dill/docs/recipe.md#what-a-recipe-may-reach).
 - It evaluates a private copy of the stack's folder, takes at most 5 seconds and
   runs one at a time. After one that takes more than 2 seconds, it stops for
   that page.
@@ -38,4 +36,4 @@ those checks are clean. It never checks a file you have only opened.
 
 Suggestions, help and checks come from the schema inside Brine, whatever
 [version the first line names](../dill/docs/recipe.md#the-version-in-the-first-line).
-In a file that amends a package from elsewhere no name is marked as unknown.
+In a file that amends a module of your own no name is marked as unknown.

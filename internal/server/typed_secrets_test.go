@@ -453,7 +453,7 @@ config {
 }
 `
 	testutil.OK(t, errors.Join(f.st.MarkAgentSource("example", before), f.st.WriteFile("example", "dill.pkl", string(schema)), f.st.WriteFile("example", st.EffectiveEntrypoint(), recipe)))
-	f.runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	f.runner.InProcess = &host.ValidateOptions{PklPath: pkl}
 	f.log(t)
 
 	f.s.rewriteSecrets(t.Context())

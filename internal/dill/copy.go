@@ -223,7 +223,7 @@ const partialNote = "\nNot every file in the stack's folder was copied for this 
 // Validate checks the copied recipe, or text in its place, and answers as
 // [Runner.Validate] does.
 func (c *Copy) Validate(ctx context.Context, text *string) error {
-	result, err := c.evaluate(ctx, text, false)
+	result, err := c.evaluate(ctx, text)
 	if err != nil {
 		return err
 	}

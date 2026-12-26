@@ -116,7 +116,7 @@ func TestPlanDraftLeavesNothingBehind(t *testing.T) {
 func TestPlanDraftRefusals(t *testing.T) {
 	c, fake, service, snapshots := deploying(t)
 	d := &draftDeployer{fakeDeployer: fake, plan: func(host.Request) (host.Plan, error) {
-		return host.Plan{}, &host.Error{Reason: host.ReasonEvaluationFailed, Detail: "needs the network"}
+		return host.Plan{}, &host.Error{Reason: host.ReasonEvaluationFailed, Detail: "no such file"}
 	}}
 	enable := func(change func(*Deploying)) {
 		out := &Deploying{Deployer: d, Snapshots: snapshots}
@@ -128,7 +128,7 @@ func TestPlanDraftRefusals(t *testing.T) {
 	sum := sha256.Sum256(data)
 	begin := &agentapi.PlanDraftBegin{Stack: "app", Entrypoint: "compose.pkl"}
 	answer, err := sendDraft(t, c, begin, data, sum[:])
-	if err != nil || answer.GetRefusal().GetDetail() != "needs the network" {
+	if err != nil || answer.GetRefusal().GetDetail() != "no such file" {
 		t.Fatal(answer, err)
 	}
 	reason := func(want agentapi.Reason, begin *agentapi.PlanDraftBegin, data, sum []byte) {

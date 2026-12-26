@@ -95,7 +95,7 @@ config {
 			t.Fatal(err)
 		}
 		if h, err = host.Open(ctx, host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
-			SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()}); err != nil {
+			SecretsDir: "/run/dill/secrets", PklPath: pkl}); err != nil {
 			t.Fatal(err)
 		}
 		forgetMarker(t, env.engine, state)

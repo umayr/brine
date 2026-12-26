@@ -127,7 +127,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	recipe := *request.Recipe
 	options := h.pkl
 	if request.Draft {
-		options.NoNetwork, options.MemoryLimit = true, DraftMemoryLimit
+		options.MemoryLimit = DraftMemoryLimit
 	}
 	evaluator, path, err := prepare(options, recipe)
 	if err != nil {

@@ -37,13 +37,12 @@ var (
 // every version it names, and returns Pkl's report with a version that cannot be
 // read told in plain words.
 //
-// Pkl uses what its package cache holds unchecked and downloads the rest, so
-// each evaluation gets a cache of its own, in which the schema is written anew
-// and everything else is shared's. run gives Pkl that folder as --cache-dir, and
-// packages in its --allowed-modules and --allowed-resources, so that no other
-// version is loaded.
-func Evaluate(shared, path string, run func(cache, packages string) (report string, err error)) (string, error) {
-	c, err := newCache(shared)
+// Pkl uses what its package cache holds unchecked, so each evaluation gets a
+// cache of its own, with nothing but the schema in it. run gives Pkl that folder
+// as --cache-dir, and packages in its --allowed-modules and --allowed-resources,
+// so that no other package is loaded.
+func Evaluate(path string, run func(cache, packages string) (report string, err error)) (string, error) {
+	c, err := newCache()
 	if err != nil {
 		return "", fmt.Errorf("Pkl's package cache: %w", err)
 	}
@@ -61,8 +60,6 @@ func Evaluate(shared, path string, run func(cache, packages string) (report stri
 		}
 		m := refused.FindStringSubmatch(report)
 		if err == nil || m == nil || slices.Contains(c.versions, m[1]) || runs == maxRuns {
-			c.keep(layout)
-			c.keep(filepath.Join(layout, host))
 			return report, err
 		}
 		if why := unreadable(m[1]); why != "" {
@@ -76,59 +73,20 @@ func Evaluate(shared, path string, run func(cache, packages string) (report stri
 
 // cache is a package cache for one evaluation.
 type cache struct {
-	dir, shared string
-	versions    []string // of the schema, in it
+	dir      string
+	versions []string // of the schema, in it
 }
 
-func newCache(shared string) (*cache, error) {
-	// Beside the shared packages, so that a new one can be moved there.
-	_ = os.MkdirAll(shared, 0o755)
-	dir, err := os.MkdirTemp(shared, "dill-*")
-	if err != nil {
-		dir, err = os.MkdirTemp("", "dill-*")
-	}
+func newCache() (*cache, error) {
+	dir, err := os.MkdirTemp("", "dill-pkl-*")
 	if err != nil {
 		return nil, err
 	}
-	c := &cache{dir: dir, shared: shared}
-	if err = os.MkdirAll(filepath.Join(dir, layout, host), 0o700); err == nil {
-		err = errors.Join(c.link(layout), c.link(filepath.Join(layout, host)))
-	}
-	if err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, layout, host), 0o700); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	return c, nil
-}
-
-// own reports whether an entry of the cache is not shared: the schema, and the
-// folder it is in.
-func own(name string) bool { return name == host || strings.HasPrefix(name, "dill@") }
-
-// link puts what a folder of the shared cache holds into this one.
-func (c *cache) link(folder string) error {
-	entries, _ := os.ReadDir(filepath.Join(c.shared, folder)) // none is an empty cache
-	for _, entry := range entries {
-		if own(entry.Name()) {
-			continue
-		}
-		if err := os.Symlink(filepath.Join(c.shared, folder, entry.Name()), filepath.Join(c.dir, folder, entry.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// keep moves what Pkl downloaded into a folder of this cache to the shared one.
-// What cannot be moved is downloaded again next time.
-func (c *cache) keep(folder string) {
-	entries, _ := os.ReadDir(filepath.Join(c.dir, folder))
-	for _, entry := range entries {
-		if entry.IsDir() && !own(entry.Name()) { // a link is no directory
-			_ = os.MkdirAll(filepath.Join(c.shared, folder), 0o755)
-			_ = os.Rename(filepath.Join(c.dir, folder, entry.Name()), filepath.Join(c.shared, folder, entry.Name()))
-		}
-	}
+	return &cache{dir: dir}, nil
 }
 
 // add writes the schema into the cache as a version, unless it cannot stand in
@@ -158,14 +116,13 @@ func (c *cache) add(version string) error {
 		os.WriteFile(filepath.Join(folder, name+".zip"), archive, 0o600))
 }
 
-// allowed is the patterns of the packages Pkl may load: every other one, and the
-// schema as the versions in the cache.
+// allowed is the pattern of the packages Pkl may load: the schema, as the
+// versions in the cache.
 func (c *cache) allowed() string {
-	const other = `(?:project)?package:(?!//pkg\.ushd\.ca/dill@)`
 	if len(c.versions) == 0 {
-		return other
+		return ""
 	}
-	return other + `,(?:project)?package://pkg\.ushd\.ca/dill@(?:` + strings.ReplaceAll(strings.Join(c.versions, "|"), ".", `\.`) + `)(?:::[^#]*)?(?:#|$)`
+	return `(?:project)?package://pkg\.ushd\.ca/dill@(?:` + strings.ReplaceAll(strings.Join(c.versions, "|"), ".", `\.`) + `)(?:::[^#]*)?(?:#|$)`
 }
 
 // archived is the schema as the zip of a package.

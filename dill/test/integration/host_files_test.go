@@ -81,7 +81,7 @@ config { engine = "` + env.engine + `"; services { ["app"] {
 		t.Fatal(err)
 	}
 	options := host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets",
-		PklPath: pkl, PklCacheDir: t.TempDir(), MoveImage: func(context.Context) (string, error) { return image, nil }}
+		PklPath: pkl, MoveImage: func(context.Context) (string, error) { return image, nil }}
 	h, err := host.Open(ctx, options)
 	if err != nil {
 		t.Fatal(err, failureDetail(err))

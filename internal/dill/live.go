@@ -22,9 +22,6 @@ type Verdict string
 const (
 	VerdictClean   Verdict = "clean"
 	VerdictInvalid Verdict = "invalid"
-	// VerdictNeedsNetwork: the recipe loads something that only Validate may
-	// fetch.
-	VerdictNeedsNetwork Verdict = "network"
 	// VerdictUnchecked: the check could not run.
 	VerdictUnchecked Verdict = "unchecked"
 )
@@ -72,8 +69,7 @@ func (t *turns) take(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// CheckLive checks text in place of the copied recipe, without the network and
-// within LiveLimit. Ending ctx stops it, Pkl included.
+// CheckLive checks text in place of the copied recipe, within LiveLimit. Ending ctx stops it, Pkl included.
 func (c *Copy) CheckLive(ctx context.Context, text string) (checked Checked, err error) {
 	release, err := c.runner.live.take(ctx)
 	if err != nil {
@@ -84,7 +80,7 @@ func (c *Copy) CheckLive(ctx context.Context, text string) (checked Checked, err
 	defer func() { checked.Took = time.Since(started) }()
 	limited, cancel := context.WithTimeout(ctx, LiveLimit)
 	defer cancel()
-	result, err := c.evaluate(limited, &text, true)
+	result, err := c.evaluate(limited, &text)
 	switch {
 	case ctx.Err() != nil:
 		return Checked{}, ErrSuperseded
@@ -92,8 +88,6 @@ func (c *Copy) CheckLive(ctx context.Context, text string) (checked Checked, err
 		return Checked{Verdict: VerdictUnchecked, Message: "Dill did not answer within " + LiveLimit.String() + "."}, nil
 	case err != nil:
 		return Checked{Verdict: VerdictUnchecked, Message: err.Error()}, nil
-	case result.NeedsNetwork:
-		return Checked{Verdict: VerdictNeedsNetwork}, nil
 	}
 	if _, err = answer(result, c.folder); err == nil {
 		return Checked{Verdict: VerdictClean}, nil

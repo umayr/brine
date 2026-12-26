@@ -27,8 +27,8 @@ type liveAnswer struct {
 
 // stackLiveCheck answers the check the editor makes by itself while the
 // entrypoint is being written. It comes on Validate's route, behind the same
-// checks, and Dill runs it without the network. The caller holds the stack's
-// lock; release lets it go once the files are copied.
+// checks. The caller holds the stack's lock; release lets it go once the files
+// are copied.
 func (h *editorPages) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
 	if h.readOnly(stack) {
 		http.Error(w, "This stack is read-only", http.StatusForbidden)

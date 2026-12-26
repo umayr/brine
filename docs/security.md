@@ -104,7 +104,7 @@ agent; they are sent marked as data.
 - **A draft** is kept in `<data-dir>/drafts`, apart from the stack. Deploys,
   auto-deploy, triggers and backups never see it. It ends after 14 days, or with
   its stack.
-- **Checking and planning one** uses a private copy and no network, reads no file
+- **Checking and planning one** uses a private copy, reads no file
   outside that copy, writes no secret file and changes nothing. It takes at most 45
   seconds. It is given only the variables that the stack's saved files have as
   `read("env:BRINE_VAR_NAME")` or `read?(…)`, in a comment too; others are named,
@@ -127,8 +127,7 @@ agent; they are sent marked as data.
   person](deploying.md#needs-a-second-person), whoever made the token and whoever
   accepted both count as authors.
 - **After Accept the stack is held: only a signed-in person's own Plan or Apply
-  evaluates its source with variables or the network.** A recipe can send a variable
-  to an address when it is merely evaluated. So schedules, triggers, auto-deploy,
+  evaluates its source with variables.** Nobody has seen its plan yet. So schedules, triggers, auto-deploy,
   [runs](runs.md), backups, jobs and every call of the API are refused (`agent_source_not_planned`),
   a plan and a stop too: **a scheduled stop then leaves the app running**. The pages
   say "Not checked" and list no jobs. The page's own **Update** and a single
@@ -141,8 +140,7 @@ agent; they are sent marked as data.
     it. They find the containers by their labels and read none of the source, so no
     hooks run.
   - **Secret files:** a typed value has to be on the host before you can plan, so Brine
-    looks up which files the source asks for, without the network and with made-up
-    variables. After a restart a host gets the files of the last deploy.
+    looks up which files the source asks for, with made-up variables. After a restart a host gets the files of the last deploy.
   - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). A
     stack that got other files with [another address of its
     repository](git.md#another-address-branch-or-folder) is held the same way

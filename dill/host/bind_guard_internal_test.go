@@ -128,7 +128,7 @@ config { services { ["web"] { image = "busybox"
 		}
 	}
 	bindRoot := t.TempDir()
-	options := ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	options := ValidateOptions{PklPath: pkl}
 	for _, test := range []struct {
 		bindRoot string
 		want     map[string]string

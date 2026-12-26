@@ -21,7 +21,7 @@ type Runner struct {
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
 	// Held, when set, says why nothing may evaluate the stack's source with its
-	// variables or the network, or nil. Set at startup.
+	// variables, or nil. Set at startup.
 	Held func(stack string) error
 
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
@@ -104,7 +104,7 @@ func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
 		return nil, err
 	}
 	defer c.Close()
-	result, err := c.evaluate(ctx, nil, false)
+	result, err := c.evaluate(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -112,8 +112,7 @@ func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
 }
 
 // ConfinedSecrets are the secret files the services of the .pkl file need, as
-// far as it says without the network and with stand-ins for its variables. So
-// it may be asked of source that is held.
+// far as it says with stand-ins for its variables. So it may be asked of source that is held.
 func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.SecretGrant, error) {
 	c, err := r.copy(pklPath)
 	if err != nil {
@@ -124,7 +123,7 @@ func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.Se
 		c.variables[name] = configvars.StandIn(name, value)
 	}
 	c.memory = host.DraftMemoryLimit
-	result, err := c.evaluate(ctx, nil, true)
+	result, err := c.evaluate(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
