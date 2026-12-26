@@ -337,7 +337,7 @@ func TestComposeEnvFilesPage(t *testing.T) {
 		t.Errorf("a recipe before every file had its box:\n%s", body)
 	}
 	_, body = f.post("/web/compose", envForm(composeEnv))
-	contains(t, body, `hx-post="/web/compose/stacks"`, `>DB_PASSWORD</span>, <span class="ui-mono">TAG</span>, <span class="ui-mono">TZ</span>, <span class="ui-mono">WORKER_DB_PASSWORD</span>.`, `name="compose_var" value="OWN"`, "BRINE_VAR_WORKER_DB_PASSWORD")
+	contains(t, body, `hx-post="/web/compose/stacks"`, `>DB_PASSWORD</span>, <span class="ui-mono">TAG</span>, <span class="ui-mono">TZ</span>, <span class="ui-mono">WORKER_DB_PASSWORD</span>.`, `name="compose_var" value="OWN"`, "DILL_VAR_WORKER_DB_PASSWORD")
 	if strings.Contains(body, "sentinel") || strings.Contains(body, `name="compose_var" value="TAG"`) {
 		t.Errorf("review:\n%s", body)
 	}

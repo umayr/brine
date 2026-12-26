@@ -2,45 +2,14 @@ package importer
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestConvertAndEvaluate(t *testing.T) {
-	pkl := os.Getenv("PKL")
-	if pkl == "" {
-		pkl = "pkl"
-	}
-	pkl, err := exec.LookPath(pkl)
-	if err != nil {
-		if os.Getenv("PKL") != "" {
-			t.Fatal(err)
-		}
-		t.Skip("pinned pkl not installed; set PKL")
-	}
-	pin, err := os.ReadFile(filepath.Join("..", "loader", "pkl-toolchain.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var toolchain struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(pin, &toolchain); err != nil || toolchain.Version == "" {
-		t.Fatalf("invalid Pkl toolchain pin: %v", err)
-	}
-	version, err := exec.Command(pkl, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(version), "Pkl "+toolchain.Version+" ") {
-		if os.Getenv("PKL") != "" {
-			t.Fatalf("PKL must match pinned version %s: %s (%v)", toolchain.Version, version, err)
-		}
-		t.Skipf("pkl is not pinned version %s; set PKL", toolchain.Version)
-	}
+	pkl := pinnedPkl(t)
 	schema, err := filepath.Abs(filepath.Join("..", "..", "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,19 +60,16 @@ func TestConvertAndEvaluate(t *testing.T) {
 volumes:
   db: {external: true, name: existing-db}
 `
-	out, err := Convert(strings.NewReader(input), schema)
+	out, err := Convert(t, strings.NewReader(input), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := Convert(strings.NewReader(input), schema)
+	again, err := Convert(t, strings.NewReader(input), schema)
 	if err != nil || !bytes.Equal(out, again) {
 		t.Fatalf("not deterministic: %v", err)
 	}
-	file := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(file, out, 0600); err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := exec.CommandContext(context.Background(), pkl, "eval", file, "-f", "json").CombinedOutput()
+	file := writeRecipe(t, out)
+	encoded, err := evalWith(t, pkl, file)
 	if err != nil {
 		t.Fatalf("pkl eval: %v\n%s\n%s", err, encoded, out)
 	}
@@ -111,7 +77,7 @@ volumes:
 		Config struct {
 			Volumes  map[string]struct{ Ownership, Name string }
 			Services map[string]struct {
-				NetworkOwner        string
+				Network             struct{ Service string }
 				Entrypoint, Command []string
 				User, Restart       string
 				RestartRetries      int
@@ -163,7 +129,7 @@ volumes:
 		t.Fatalf("incorrect resource fields: %+v", l)
 	}
 	worker := result.Config.Services["worker"]
-	if worker.NetworkOwner != "router" {
+	if worker.Network.Service != "router" {
 		t.Fatalf("network owner lost: %+v", worker)
 	}
 	if len(s.DependsOn) != 2 || s.DependsOn[0].Service != "seed" || s.DependsOn[0].Condition != "completed" || s.DependsOn[1].Service != "worker" || s.DependsOn[1].Condition != "healthy" || len(worker.DependsOn) != 1 || worker.DependsOn[0].Condition != "started" || worker.Healthcheck == nil || strings.Join(worker.Healthcheck.Test, " ") != "CMD echo ok" || worker.Healthcheck.Retries != 2 {
@@ -198,7 +164,7 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		"multiple documents":      "services: {a: {image: nginx}}\n---\nservices: {b: {image: redis}}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, err := Convert(strings.NewReader(input), "dill.pkl")
+			out, err := Convert(t, strings.NewReader(input), "dill.pkl")
 			if err == nil || out != nil {
 				t.Fatalf("accepted: %s", out)
 			}
@@ -208,8 +174,8 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 
 // The check may come from the image, which only a deployment can inspect.
 func TestHealthyDependencyWithoutDeclaredCheckImports(t *testing.T) {
-	out, err := Convert(strings.NewReader("services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}"), "dill.pkl")
-	if err != nil || !strings.Contains(string(out), `new Dependency { service = "b"; condition = "healthy" }`) {
+	out, err := Convert(t, strings.NewReader("services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}"), "dill.pkl")
+	if err != nil || !strings.Contains(string(out), `["b"] { condition = "healthy" }`) {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
 }
@@ -222,7 +188,7 @@ func TestDiagnosticsDoNotIncludeInput(t *testing.T) {
 		"services: {a: {image: nginx, depends_on: {secret_value: {condition: service_healthy}}}}",
 		"services: {a: {image: nginx, volumes: [{type: volume, source: secret_value, target: /data}]}}",
 	} {
-		out, err := Convert(strings.NewReader(input), "dill.pkl")
+		out, err := Convert(t, strings.NewReader(input), "dill.pkl")
 		if err == nil || out != nil || strings.Contains(err.Error(), "secret_value") {
 			t.Fatalf("diagnostic leaked input or returned partial output: %v", err)
 		}
@@ -230,15 +196,10 @@ func TestDiagnosticsDoNotIncludeInput(t *testing.T) {
 }
 
 func TestBoundedInputAndSchema(t *testing.T) {
-	if _, err := Convert(strings.NewReader(strings.Repeat("x", MaxInputBytes+1)), "dill.pkl"); err == nil {
+	if _, err := Convert(t, strings.NewReader(strings.Repeat("x", MaxInputBytes+1)), "dill.pkl"); err == nil {
 		t.Fatal("oversized input accepted")
 	}
-	if _, err := Convert(strings.NewReader("services: {a: {image: nginx}}"), "bad\nname"); err == nil {
+	if _, err := Convert(t, strings.NewReader("services: {a: {image: nginx}}"), "bad\nname"); err == nil {
 		t.Fatal("invalid schema accepted")
 	}
-}
-
-// Convert is ConvertWithOptions without any.
-func Convert(r io.Reader, schema string) ([]byte, error) {
-	return ConvertWithOptions(r, schema, Options{})
 }

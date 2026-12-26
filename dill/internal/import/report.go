@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
@@ -132,49 +133,103 @@ func keyLines(node *yaml.Node) map[string]int {
 	return lines
 }
 
-// findVariables lists what the fields that interpolate read.
+// findVariables lists what the fields that interpolate read, by the names the
+// Compose file has.
 func findVariables(services map[string]service) []Variable {
 	required := map[string]bool{}
-	var walk func([]tmplPart)
-	walk = func(parts []tmplPart) {
-		for _, p := range parts {
-			if p.name != "" {
-				required[p.name] = required[p.name] || p.op == "" || strings.HasSuffix(p.op, "?")
-			}
-			walk(p.arg)
-		}
-	}
-	for _, s := range services {
-		values := []string{s.image, s.fields.user}
-		values = append(append(values, s.fields.command...), s.fields.entrypoint...)
-		for _, v := range s.env {
-			values = append(values, v)
-		}
-		for _, p := range s.ports {
-			values = append(values, p.host, p.published, p.target)
-		}
-		for _, m := range s.mounts {
-			if m.variable {
-				values = append(values, m.source)
-			}
-		}
-		for _, v := range s.fields.labels {
-			values = append(values, v)
-		}
-		if s.health != nil {
-			values = append(values, s.health.test...)
-		}
-		for _, v := range values {
-			if parts, err := parseTemplate(v); err == nil {
-				walk(parts)
-			}
-		}
-	}
+	eachVariable(services, func(p tmplPart, nested, address bool) {
+		required[p.name] = required[p.name] || strings.HasSuffix(p.op, "?") || p.op == "" && !nested && !address
+	})
 	out := make([]Variable, 0, len(required))
 	for name, r := range required {
 		out = append(out, Variable{Name: name, Required: r})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// emptyVariables are those for which Compose, and the recipe, take an empty
+// value otherwise than an unset one.
+func emptyVariables(services map[string]service) map[string]bool {
+	out := map[string]bool{}
+	eachVariable(services, func(p tmplPart, nested, address bool) {
+		if p.op == "-" || p.op == "+" || !address && (p.op == "?" || p.op == "" && !nested) {
+			out[p.name] = true
+		}
+	})
+	return out
+}
+
+// eachVariable calls visit for each variable the fields that interpolate read.
+// nested says it is in the default or alternative of another, and address that
+// it stands alone for the host address of a port.
+func eachVariable(services map[string]service, visit func(p tmplPart, nested, address bool)) {
+	var walk func(parts []tmplPart, nested, address bool)
+	walk = func(parts []tmplPart, nested, address bool) {
+		for _, p := range parts {
+			if p.name != "" {
+				visit(p, nested, address)
+			}
+			walk(p.arg, true, false)
+		}
+	}
+	read := func(address bool, values ...string) {
+		for _, v := range values {
+			if parts, err := parseTemplate(v); err == nil {
+				walk(parts, false, address && anyAddress(parts))
+			}
+		}
+	}
+	for _, s := range services {
+		read(false, s.image, s.fields.user)
+		read(false, s.fields.command...)
+		read(false, s.fields.entrypoint...)
+		for _, v := range s.env {
+			read(false, v)
+		}
+		for _, p := range s.ports {
+			read(true, p.host)
+			read(false, p.published, p.target)
+		}
+		for _, m := range s.mounts {
+			if m.variable {
+				read(false, m.source)
+			}
+		}
+		for _, v := range s.fields.labels {
+			read(false, v)
+		}
+		if s.health != nil {
+			read(false, s.health.test...)
+		}
+	}
+}
+
+// recipeVariable is a name dill:helpers takes.
+var recipeVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// spellVariables gives each variable of the Compose file its name in the
+// recipe: its own where dill:helpers takes it, else one in capital letters that
+// no other has.
+func spellVariables(found []Variable) map[string]string {
+	out, taken := map[string]string{}, map[string]bool{}
+	for _, v := range found {
+		if recipeVariable.MatchString(v.Name) {
+			out[v.Name], taken[v.Name] = v.Name, true
+		}
+	}
+	for _, v := range found {
+		if out[v.Name] != "" {
+			continue
+		}
+		name := variableFor(v.Name)
+		for n := 2; taken[name]; n++ {
+			suffix := fmt.Sprintf("_%d", n)
+			name = variableFor(v.Name)
+			name = name[:min(len(name), maxVariableName-len(suffix))] + suffix
+		}
+		out[v.Name], taken[name] = name, true
+	}
 	return out
 }
 

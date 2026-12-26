@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,7 +16,7 @@ func TestRuntimeFieldsRender(t *testing.T) {
 		{"stop_signal: usr1", `stopSignal = "SIGUSR1"`},
 		{"stop_grace_period: 1m30s", "stopGracePeriod = 90.s"},
 		{"stop_grace_period: 0s", "stopGracePeriod = 0.s"},
-		{"ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 100}", "[\"nofile\"] = new Ulimit { soft = 1024; hard = 2048 }\n        [\"nproc\"] = 100"},
+		{"ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 100}", "[\"nofile\"] = new Ulimit { soft = 1024; hard = 2048 }\n      [\"nproc\"] = 100"},
 		{"ulimits: {memlock: -1}", `["memlock"] = -1`},
 		{"sysctls: {net.core.somaxconn: 1024}", `["net.core.somaxconn"] = "1024"`},
 		{"sysctls: ['kernel.sem=250 32000 100 128']", `["kernel.sem"] = "250 32000 100 128"`},
@@ -32,7 +31,7 @@ func TestRuntimeFieldsRender(t *testing.T) {
 		out, err := convertService(t, "    "+tc.body+"\n")
 		if err != nil {
 			t.Errorf("%s: %v", tc.body, err)
-		} else if !strings.Contains(out, tc.want) {
+		} else if !has(out, tc.want) {
 			t.Errorf("%s: missing %q in\n%s", tc.body, tc.want, out)
 		}
 	}
@@ -63,7 +62,7 @@ func TestRuntimeFieldsEvaluate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(strings.NewReader(`services:
+	out, err := Convert(t, strings.NewReader(`services:
   a:
     image: nginx
     stop_signal: SIGQUIT
@@ -80,10 +79,7 @@ func TestRuntimeFieldsEvaluate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

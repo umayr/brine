@@ -53,7 +53,7 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		return none, errors.New("A Compose project name has lowercase letters, digits, - and _, and starts with a letter or digit.")
 	}
 	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running,
-		VariablePrefix: configvars.Prefix, EnvFiles: files}
+		EnvFiles: files}
 	if r.Running {
 		options.Project = r.Project
 		if options.ProjectDir = strings.TrimSpace(r.Folder); len(options.ProjectDir) > 1 {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ func report(t *testing.T, input string, opts Options) (Result, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ConvertReport(strings.NewReader(input), schema, opts)
+	return convertChecked(t, strings.NewReader(input), schema, opts)
 }
 
 // The texts are those `docker compose config` of compose-go v2.18.0 prints.
@@ -124,10 +123,7 @@ func TestRelativeBinds(t *testing.T) {
 // mountSource evaluates a recipe with one mount and returns its source.
 func mountSource(t *testing.T, pkl, recipe string, env ...string) (string, string) {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "recipe.pkl")
-	if err := os.WriteFile(file, []byte(recipe), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	file := writeRecipe(t, []byte(recipe))
 	out, err := evalWith(t, pkl, file, env...)
 	if err != nil {
 		return "", string(out)
@@ -159,12 +155,12 @@ func TestVariableMountSources(t *testing.T) {
 		{running, "${D:-./config}", "", "/srv/app/config", ""},
 		{running, "./config/${D}", "a", "/srv/app/config/a", ""},
 		{running, "${D}", "/mnt/x", "/mnt/x", ""},
-		{Options{}, "${D}", "media", "", "must be a path"},
-		{Options{}, "${D}", "", "", "must be a path"},
+		{Options{}, "${D}", "media", "", "must start with"},
+		{Options{}, "${D}", "", "", "must start with"},
 		{Options{}, "${D}/tv", "/a/..", "", ".."},
 		{Options{}, "./c/${D}", "../../etc", "", ".."},
 		{unknown, "${D}", "./x", "", "full path"},
-		{Options{}, "${D:?set D}", "", "", "set D"},
+		{Options{}, "${D:?set D}", "", "", "must start with"},
 	} {
 		out, err := report(t, mountsCompose(c.source), c.opts)
 		if err != nil {
@@ -177,13 +173,13 @@ func TestVariableMountSources(t *testing.T) {
 		}
 	}
 	for _, source := range []string{"${D}", "${D}/x"} {
-		out, err := report(t, mountsCompose(source), Options{VariablePrefix: "BRINE_VAR_"})
+		out, err := report(t, mountsCompose(source), Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, failure := mountSource(t, pkl, string(out.Pkl), "BRINE_VAR_D=/mnt")
+		got, failure := mountSource(t, pkl, string(out.Pkl), "D=/mnt")
 		if !strings.HasPrefix(got, "/mnt") || len(out.Variables) != 1 || out.Variables[0].Name != "D" {
-			t.Errorf("prefixed %s: %q %s %v", source, got, failure, out.Variables)
+			t.Errorf("%s: %q %s %v", source, got, failure, out.Variables)
 		}
 	}
 }
@@ -194,10 +190,7 @@ func TestVariablePorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(t.TempDir(), "recipe.pkl")
-	if err := os.WriteFile(file, out.Pkl, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	file := writeRecipe(t, out.Pkl)
 	type port struct {
 		Target, Published int
 		HostIP            *string `json:"hostIp"`
@@ -302,14 +295,11 @@ func TestDisabledHealthcheck(t *testing.T) {
 	pkl := pinnedPkl(t)
 	for _, check := range []string{"{disable: true}", "{test: [NONE]}", "{disable: true, test: [CMD, x], interval: 5s}"} {
 		out, err := report(t, "services:\n  a:\n    image: a\n    healthcheck: "+check+"\n", Options{Engine: "podman", Name: "s"})
-		if err != nil || !strings.Contains(string(out.Pkl), "test = new NoTest {}") || strings.Contains(string(out.Pkl), "interval") {
+		if err != nil || !strings.Contains(string(out.Pkl), "healthcheck = false") || strings.Contains(string(out.Pkl), "interval") {
 			t.Errorf("%s: %v\n%s", check, err, out.Pkl)
 			continue
 		}
-		file := filepath.Join(t.TempDir(), "recipe.pkl")
-		if err := os.WriteFile(file, out.Pkl, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		file := writeRecipe(t, out.Pkl)
 		if raw, err := evalWith(t, pkl, file); err != nil {
 			t.Errorf("%s: %s", check, raw)
 		}

@@ -9,7 +9,7 @@ import (
 // generated recipe. A line break in it ends the comment, and what follows is
 // Pkl: a mount the Compose file does not show where a reader looks for mounts.
 func TestComposeTextCannotLeaveAComment(t *testing.T) {
-	const planted = `new BindMount { source = "/"; target = "/planted"; readOnly = false }`
+	const planted = `["/planted"] = new BindMount { source = "/" }`
 	for name, c := range map[string]struct {
 		compose string
 		opts    Options
@@ -23,7 +23,7 @@ func TestComposeTextCannotLeaveAComment(t *testing.T) {
 			Options{PinVolumes: true, Project: "p", ProjectDir: "/srv/app"},
 		},
 	} {
-		out, err := ConvertWithOptions(strings.NewReader(c.compose), "dill:schema", c.opts)
+		out, err := convertWith(t, strings.NewReader(c.compose), "dill:schema", c.opts)
 		if err != nil {
 			t.Logf("%s: refused: %v", name, err)
 			continue
@@ -42,9 +42,11 @@ func TestComposeTextCannotLeaveAComment(t *testing.T) {
 
 // Whatever reaches a comment stays on its line.
 func TestACommentHoldsNoControlCharacters(t *testing.T) {
-	var b strings.Builder
-	writeComment(&b, "  ", "%s", "a\nb\r\tc\u0085d")
-	if b.String() != "  // abcd\n" {
-		t.Fatalf("%q", b.String())
+	entry := setString("image", "a")
+	entry.note("%s", "a\nb\r\tc\u0085d")
+	var p printer
+	p.line(2, entry)
+	if got := p.String(); got != "  // abcd\n  image = \"a\"\n" {
+		t.Fatalf("%q", got)
 	}
 }

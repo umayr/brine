@@ -11,7 +11,7 @@ func TestConvertRestartRetries(t *testing.T) {
 		"on-failure:0": {`restart = "on-failure"`, "restartRetries = 0\n"},
 		"on-failure":   {`restart = "on-failure"`},
 	} {
-		out, err := Convert(strings.NewReader("services: {a: {image: nginx, restart: '"+policy+"'}}"), "dill.pkl")
+		out, err := Convert(t, strings.NewReader("services: {a: {image: nginx, restart: '"+policy+"'}}"), "dill.pkl")
 		if err != nil {
 			t.Fatalf("%s: %v", policy, err)
 		}

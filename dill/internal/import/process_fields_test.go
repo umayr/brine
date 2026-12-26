@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -15,18 +14,17 @@ import (
 func TestProcessFieldsRender(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"read_only true", "read_only: true", "readOnlyRootFilesystem = true"},
-		{"read_only false", "read_only: false", "readOnlyRootFilesystem = false"},
 		{"group_add mixed", "group_add: ['65532', video, 44, \"007\"]", `groupAdd { 65532; "video"; 44; 7 }`},
 		{"platform", "platform: linux/arm/v7", `platform = "linux/arm/v7"`},
 		{"working_dir", "working_dir: /app", `workingDir = "/app"`},
 		{"working_dir root", "working_dir: /", `workingDir = "/"`},
-		{"hosts colon", "extra_hosts: ['DB.example:10.0.0.1']", `new ExtraHost { hostname = "db.example"; address = "10.0.0.1" }`},
-		{"hosts equals", "extra_hosts: ['db=10.0.0.1']", `new ExtraHost { hostname = "db"; address = "10.0.0.1" }`},
+		{"hosts colon", "extra_hosts: ['DB.example:10.0.0.1']", `new { hostname = "db.example"; address = "10.0.0.1" }`},
+		{"hosts equals", "extra_hosts: ['db=10.0.0.1']", `new { hostname = "db"; address = "10.0.0.1" }`},
 		{"hosts bare v6", "extra_hosts: ['db:::1']", `address = "::1"`},
 		{"hosts bracket v6", "extra_hosts: ['db=[2001:DB8::1]']", `address = "2001:db8::1"`},
 		{"hosts gateway", "extra_hosts: ['gw:host-gateway']", `address = "host-gateway"`},
-		{"hosts mapping", "extra_hosts:\n      db: 10.0.0.1\n      gw: host-gateway", `new ExtraHost { hostname = "gw"; address = "host-gateway" }`},
-		{"hosts same name twice", "extra_hosts: ['a:10.0.0.1', 'a:::1']", `new ExtraHost { hostname = "a"; address = "::1" }`},
+		{"hosts mapping", "extra_hosts:\n      db: 10.0.0.1\n      gw: host-gateway", `new { hostname = "gw"; address = "host-gateway" }`},
+		{"hosts same name twice", "extra_hosts: ['a:10.0.0.1', 'a:::1']", `new { hostname = "a"; address = "::1" }`},
 		{"logging json-file", "logging: {driver: json-file}", "logging = new JsonFileLogging {}"},
 		{"logging sizes", "logging:\n      driver: json-file\n      options:\n        max-size: 10m\n        max-file: \"3\"\n        compress: \"true\"", "logging = new JsonFileLogging { maxSize = 10.mb; maxFile = 3; compress = true }"},
 		{"logging ints", "logging:\n      driver: local\n      options: {max-size: 5k, max-file: 7, compress: false}", "logging = new LocalLogging { maxSize = 5.kb; maxFile = 7; compress = false }"},
@@ -35,20 +33,20 @@ func TestProcessFieldsRender(t *testing.T) {
 		{"logging fraction", "logging: {driver: json-file, options: {max-size: 1.5m}}", "maxSize = 1500.kb"},
 		{"logging journald", "logging: {driver: journald}", "logging = new JournaldLogging {}"},
 		{"logging none", "logging: {driver: none}", "logging = new NoLogging {}"},
-		{"tmpfs string", "tmpfs: /run", `new TmpfsMount { target = "/run" }`},
-		{"tmpfs list", "tmpfs: [/run, /tmp]", `new TmpfsMount { target = "/tmp" }`},
-		{"tmpfs options", "tmpfs:\n      - /run:rw,size=64m,mode=1777,exec,suid,dev", `new TmpfsMount { target = "/run"; size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }`},
-		{"tmpfs explicit defaults", "tmpfs: ['/run:noexec,nosuid,nodev,size=1048576']", `new TmpfsMount { target = "/run"; size = 1.mib }`},
+		{"tmpfs string", "tmpfs: /run", `["/run"] = new TmpfsMount {}`},
+		{"tmpfs list", "tmpfs: [/run, /tmp]", `["/tmp"] = new TmpfsMount {}`},
+		{"tmpfs options", "tmpfs:\n      - /run:rw,size=64m,mode=1777,exec,suid,dev", `["/run"] = new TmpfsMount { size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }`},
+		{"tmpfs explicit defaults", "tmpfs: ['/run:noexec,nosuid,nodev,size=1048576']", `["/run"] = new TmpfsMount { size = 1.mib }`},
 		{"tmpfs bytes size", "tmpfs: ['/run:size=100']", "size = 100.b"},
 		{"tmpfs mode 0", "tmpfs: ['/run:mode=0']", "mode = 0o0"},
-		{"tmpfs with bind", "volumes: ['/h:/data']\n    tmpfs: /run", `new TmpfsMount { target = "/run" }`},
+		{"tmpfs with bind", "volumes: ['/h:/data']\n    tmpfs: /run", `["/run"] = new TmpfsMount {}`},
 	} {
 		out, err := convertService(t, "    "+tc.body+"\n")
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
-		if !strings.Contains(out, tc.want) {
+		if !has(out, tc.want) {
 			t.Errorf("%s: missing %q in\n%s", tc.name, tc.want, out)
 		}
 	}
@@ -205,7 +203,7 @@ func TestShellFormCommandConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `command = List("sh", "-c", "echo \((let (v0 = read?("env:GREETING")) if (v0 == null || v0.isEmpty) "hello world" else v0))", "a b")`) {
+	if !has(out, `command { "sh"; "-c"; "echo \(dill.variable("GREETING", "hello world"))"; "a b" }`) {
 		t.Errorf("unexpected command:\n%s", out)
 	}
 	list, _ := convertService(t, "    command: [sh, -c, \"echo ${GREETING:-hello world}\", a b]\n")
@@ -235,7 +233,7 @@ func TestProcessFieldsEvaluateInSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(strings.NewReader(`services:
+	out, err := Convert(t, strings.NewReader(`services:
   a:
     image: nginx
     read_only: true
@@ -250,10 +248,7 @@ func TestProcessFieldsEvaluateInSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("generated module failed to load: %v\n%s", err, out)

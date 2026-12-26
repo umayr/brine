@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -115,44 +114,44 @@ func (h *importedHealthcheck) runtimeConfig() *config.HealthCheck {
 	return &config.HealthCheck{Test: test, Interval: duration(h.interval), Timeout: duration(h.timeout), StartPeriod: duration(h.startPeriod), Retries: h.retries}
 }
 
-func (h *importedHealthcheck) render(b *strings.Builder, service string) {
+// lines writes the health check. A time Compose says nothing about is null, so
+// that the image's or the engine's applies, as with Compose, and not Dill's.
+func (h *importedHealthcheck) lines(r *recipe, service string) []line {
 	if h == nil {
-		return
+		return nil
 	}
 	if h.disabled {
+		off := set("healthcheck", atom("false"))
 		if h.ignored {
-			writeComment(b, "      ", "%s: the health check is off, so its other settings are left out.", service)
+			off.note("%s: the health check is off, so its other settings are left out.", service)
 		}
-		b.WriteString("      healthcheck {\n        test = new NoTest {}\n      }\n")
-		return
+		return []line{off}
 	}
-	b.WriteString("      healthcheck {\n")
-	switch h.test[0] {
-	case "CMD-SHELL":
-		fmt.Fprintf(b, "        test = new ShellTest { script = %s }\n", pklValue(h.test[1]))
-	default:
-		b.WriteString("        test = new ExecTest { argv { ")
-		for i, arg := range h.test[1:] {
-			if i > 0 {
-				b.WriteString("; ")
-			}
-			b.WriteString(pklValue(arg))
+	out := open("healthcheck")
+	if h.test[0] == "CMD-SHELL" {
+		out.body = append(out.body, set("test", r.value(h.test[1])))
+	} else {
+		test := short("test")
+		for _, arg := range h.test[1:] {
+			test.body = append(test.body, item(r.value(arg)))
 		}
-		b.WriteString(" } }\n")
+		out.body = append(out.body, test)
 	}
-	if h.interval != 0 {
-		fmt.Fprintf(b, "        interval = %s\n", pklDuration(h.interval))
+	add := func(name string, given bool, value string) {
+		if !given {
+			value = "null"
+		}
+		out.body = append(out.body, set(name, atom(value)))
 	}
-	if h.timeout != 0 {
-		fmt.Fprintf(b, "        timeout = %s\n", pklDuration(h.timeout))
-	}
-	if h.startPeriod != 0 {
-		fmt.Fprintf(b, "        startPeriod = %s\n", pklDuration(h.startPeriod))
-	}
+	add("interval", h.interval != 0, pklDuration(h.interval))
+	add("timeout", h.timeout != 0, pklDuration(h.timeout))
+	retries := ""
 	if h.retries != nil {
-		fmt.Fprintf(b, "        retries = %d\n", *h.retries)
+		retries = strconv.Itoa(*h.retries)
 	}
-	b.WriteString("      }\n")
+	add("retries", h.retries != nil, retries)
+	add("startPeriod", h.startPeriod != 0, pklDuration(h.startPeriod))
+	return []line{out}
 }
 
 // pklDuration writes d as a person would: in the largest unit it is whole in.

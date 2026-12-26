@@ -78,9 +78,6 @@ type Options struct {
 	// stack that already runs (PinVolumes): its relative bind mounts are written
 	// as paths in it. Without it they are a problem, never a guess.
 	ProjectDir string
-	// VariablePrefix is put before the name of each variable the recipe reads
-	// from the environment, for a caller that provides them under such names.
-	VariablePrefix string
 	// EnvFiles holds the text of the files env_file names, by [EnvFile.Name],
 	// for a caller that stores variables: their values are then not written into
 	// the recipe but returned in [Result.Values]. Nil refuses env_file.
@@ -91,6 +88,10 @@ type Options struct {
 	Environment map[string]map[string]string
 	// Comments are written above the recipe's services, so Result.Notes has them.
 	Comments []string
+
+	// grants are the secrets mounted into each service, by name. Compose's own
+	// are not converted: they are for the Quadlet reader.
+	grants map[string][]grant
 }
 
 // ComposeProjectName matches the names Compose accepts for a project.
@@ -277,7 +278,8 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	if len(c.found) > 0 {
 		return failed()
 	}
-	values, secrets, err := useValues(order, services, envRefs, read, opts.Environment)
+	names := spellVariables(findVariables(services))
+	values, secrets, err := useValues(order, services, names, envRefs, read, opts.Environment)
 	if err != nil {
 		return none, err
 	}
@@ -285,14 +287,20 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return none, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	recipe := render(recipeHead{schema, stack, opts.Engine, extensions, append(notes, opts.Comments...)}, place, services, declarations, networks, pinned)
-	if opts.VariablePrefix != "" {
-		// Only the recipe's own expressions hold an unescaped quote like this.
-		for _, read := range []string{`read("env:`, `read?("env:`} {
-			recipe = bytes.ReplaceAll(recipe, []byte(read), []byte(read+opts.VariablePrefix))
+	notes = append(notes, opts.Comments...)
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if names[name] != name {
+			notes = append(notes, fmt.Sprintf("The variable %s of the Compose file is %s here", name, names[name]))
 		}
 	}
-	out := Result{Pkl: recipe, Variables: findVariables(services), Folders: relativeFolders(services), Project: project,
+	text := render(recipeHead{schema, stack, opts.Engine, extensions, notes}, &recipe{place: place, names: names},
+		services, declarations, networks, pinned, opts.grants)
+	variables := findVariables(services)
+	for i, v := range variables {
+		variables[i].Name = cmp.Or(names[v.Name], v.Name)
+	}
+	slices.SortFunc(variables, func(a, b Variable) int { return strings.Compare(a.Name, b.Name) })
+	out := Result{Pkl: text, Variables: variables, Folders: relativeFolders(services), Project: project,
 		EnvFiles: listEnvFiles(envRefs), Values: values}
 	out.Notes, out.Volumes = comments(out.Pkl), pinnedNames(pinned, declarations)
 	for _, name := range slices.Sorted(maps.Keys(services)) {
@@ -805,19 +813,6 @@ func parseLongBind(v *yaml.Node, place bindPlace) (mount, error) {
 	return out, nil
 }
 
-// writeComment writes one comment line of the recipe. It is the only place text
-// of the Compose file goes into a comment: without control characters, none of
-// it can end the line and be read as Pkl.
-func writeComment(b *strings.Builder, indent, format string, args ...any) {
-	text := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, fmt.Sprintf(format, args...))
-	b.WriteString(indent + "// " + text + "\n")
-}
-
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
 
 type recipeHead struct {
@@ -826,140 +821,187 @@ type recipeHead struct {
 	comments              []string
 }
 
-func render(head recipeHead, place bindPlace, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
-	var b strings.Builder
-	schema, stack, engine := head.schema, head.stack, head.engine
-	fmt.Fprintf(&b, "amends %s\n\nconfig {\n", pklString(schema))
+// render writes the recipe: what has a name is an entry under it, and what Dill
+// does by itself is left out.
+func render(head recipeHead, r *recipe, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote, grants map[string][]grant) []byte {
+	var body []line
+	if head.stack != "" {
+		body = append(body, setString("name", head.stack))
+	}
+	if head.engine != "" {
+		body = append(body, setString("engine", head.engine))
+	}
+	var secrets []string
+	for _, granted := range grants {
+		for _, g := range granted {
+			secrets = append(secrets, g.name)
+		}
+	}
+	if slices.Sort(secrets); len(secrets) > 0 {
+		body = append(body, list("secrets", slices.Compact(secrets)))
+	}
+	section := open("services")
 	if head.extensions {
-		b.WriteString("  // The x- blocks of the Compose file are left out. What services took from them is written out.\n")
-	}
-	if stack != "" {
-		fmt.Fprintf(&b, "  name = %s\n", pklString(stack))
-	}
-	if engine != "" {
-		fmt.Fprintf(&b, "  engine = %s\n", pklString(engine))
+		section.note("The x- blocks of the Compose file are left out. What services took from them is written out.")
 	}
 	for _, comment := range head.comments {
 		// Each is one note: it ends with a full stop, as comments() expects.
-		writeComment(&b, "  ", "%s.", strings.TrimSuffix(comment, "."))
+		section.note("%s.", strings.TrimSuffix(comment, "."))
 	}
-	b.WriteString("  services {\n")
-	names := make([]string, 0, len(services))
-	for n := range services {
-		names = append(names, n)
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		section.body = append(section.body, r.service(name, services[name], declarations, grants[name]))
 	}
-	sort.Strings(names)
-	for _, name := range names {
-		s := services[name]
-		fmt.Fprintf(&b, "    [%s] {\n", pklString(name))
-		for _, note := range s.notes {
-			writeComment(&b, "      ", "%s: %s", name, note)
-		}
-		fmt.Fprintf(&b, "      image = %s\n", pklValue(s.image))
-		if s.containerName != "" {
-			fmt.Fprintf(&b, "      containerName = %s\n", pklString(s.containerName))
-		}
-		if len(s.deps) > 0 {
-			b.WriteString("      dependsOn {\n")
-			for _, edge := range s.deps {
-				if edge.restart {
-					b.WriteString("        // Compose restart: true also restarts this service on `docker compose restart` of\n" +
-						"        // the dependency; Dill only acts when up replaces the dependency.\n")
-				}
-				fmt.Fprintf(&b, "        new Dependency { service = %s; condition = %s", pklString(edge.service), pklString(string(edge.condition)))
-				if edge.policy.Optional {
-					b.WriteString("; required = false")
-				}
-				if edge.policy.OnReplace != "" {
-					fmt.Fprintf(&b, "; onReplace = %s", pklString(edge.policy.OnReplace))
-				}
-				b.WriteString(" }\n")
-			}
-			b.WriteString("      }\n")
-		}
-		s.health.render(&b, name)
-		for _, key := range slices.Sorted(maps.Keys(s.rewrittenLabels)) {
-			if s.rewrittenLabels[key] {
-				rewrittenNote(&b, name, "label "+key)
-			}
-		}
-		s.fields.render(&b)
-		renderNetworkAttachments(&b, s.networks)
-		if s.networkMode != "" {
-			fmt.Fprintf(&b, "      networkMode = %s\n", pklString(s.networkMode))
-		}
-		if s.networkOwner != "" {
-			fmt.Fprintf(&b, "      networkOwner = %s\n", pklString(s.networkOwner))
-		}
-		if len(s.env) > 0 {
-			b.WriteString("      environment {\n")
-			keys := make([]string, 0, len(s.env))
-			for k := range s.env {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				if s.rewrittenEnv[k] {
-					rewrittenNote(&b, name, "environment "+k)
-				}
-				if variable := s.renamed[k]; variable != "" {
-					writeComment(&b, "        ", "%s: %s reads the variable %s.", name, k, variable)
-				}
-				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklValue(s.env[k]))
-			}
-			b.WriteString("      }\n")
-		}
-		if len(s.ports) > 0 {
-			b.WriteString("      ports {\n")
-			for _, p := range s.ports {
-				p.render(&b)
-			}
-			b.WriteString("      }\n")
-		}
-		if len(s.mounts) > 0 {
-			b.WriteString("      mounts {\n")
-			for _, m := range s.mounts {
-				if m.tmpfs != nil {
-					renderTmpfsMount(&b, m.target, *m.tmpfs)
-					continue
-				}
-				if m.note != "" {
-					writeComment(&b, "        ", "%s: %s", name, m.note)
-				}
-				if _, ok := declarations[m.source]; ok {
-					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
-				} else {
-					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s%s }\n", place.sourcePkl(m), pklString(m.target), m.readOnly,
-						optionPkl("propagation", m.propagation), optionPkl("relabel", m.relabel))
-				}
-			}
-			b.WriteString("      }\n")
-		}
-		b.WriteString("    }\n")
+	body = append(body, section)
+	if len(networks) > 0 {
+		body = append(body, networkLines(networks))
 	}
-	b.WriteString("  }\n")
-	renderNetworkDeclarations(&b, networks)
 	if len(declarations) > 0 {
-		b.WriteString("  volumes {\n")
-		volumeNames := make([]string, 0, len(declarations))
-		for n := range declarations {
-			volumeNames = append(volumeNames, n)
-		}
-		sort.Strings(volumeNames)
-		for _, n := range volumeNames {
-			d := declarations[n]
-			if note, ok := pinned[n]; ok {
-				note.render(&b)
+		volumes := open("volumes")
+		for _, name := range slices.Sorted(maps.Keys(declarations)) {
+			volume := volumeLine(name, declarations[name])
+			if note, ok := pinned[name]; ok {
+				note.add(&volume)
 			}
-			renderVolume(&b, n, d)
+			volumes.body = append(volumes.body, volume)
 		}
-		b.WriteString("  }\n")
+		body = append(body, volumes)
 	}
-	b.WriteString("}\n")
-	return []byte(b.String())
+
+	var p printer
+	p.put(0, "amends "+pklString(head.schema))
+	p.WriteByte('\n')
+	declared := r.declarations()
+	if r.helped {
+		p.put(0, "import \"dill:helpers\" as dill")
+		p.WriteByte('\n')
+	}
+	for _, d := range declared {
+		p.put(0, d)
+		p.WriteByte('\n')
+	}
+	for _, l := range body {
+		p.line(0, l)
+	}
+	return []byte(p.String())
 }
 
-func rewrittenNote(b *strings.Builder, service, what string) {
+func (r *recipe) service(name string, s service, declarations map[string]config.VolumeDeclaration, grants []grant) line {
+	out := open(key(name))
+	add := func(l ...line) { out.body = append(out.body, l...) }
+	image := set("image", r.value(s.image))
+	for _, note := range s.notes {
+		image.note("%s: %s", name, note)
+	}
+	add(image)
+	if s.containerName != "" {
+		add(setString("containerName", s.containerName))
+	}
+	add(restartLines(s.fields.restart, s.fields.restartRetries)...)
+	if len(s.deps) > 0 {
+		add(dependencyLines(s.deps))
+	}
+	add(s.fields.lines(r)...)
+	if len(s.networks) > 0 {
+		add(attachmentLines(s.networks))
+	}
+	if s.networkMode != "" {
+		add(setString("network", s.networkMode))
+	}
+	if s.networkOwner != "" {
+		add(short("network", setString("service", s.networkOwner)))
+	}
+	if len(s.env) > 0 {
+		environment := open("environment")
+		for _, k := range slices.Sorted(maps.Keys(s.env)) {
+			entry := set(key(k), r.value(s.env[k]))
+			if s.rewrittenEnv[k] {
+				rewrittenNote(&entry, name, "environment "+k)
+			}
+			if variable := s.renamed[k]; variable != "" {
+				entry.note("%s: %s reads the variable %s.", name, k, variable)
+			}
+			environment.body = append(environment.body, entry)
+		}
+		add(environment)
+	}
+	if len(s.ports) > 0 {
+		ports, names := open("ports"), portNames(s.ports)
+		for i, p := range s.ports {
+			ports.body = append(ports.body, p.line(r, names[i]))
+		}
+		add(ports)
+	}
+	if len(s.mounts) > 0 {
+		mounts := open("mounts")
+		for _, m := range s.mounts {
+			entry := r.mount(m, declarations)
+			if m.note != "" {
+				entry.note("%s: %s", name, m.note)
+			}
+			mounts.body = append(mounts.body, entry)
+		}
+		add(mounts)
+	}
+	if len(grants) > 0 {
+		secrets := open("secrets")
+		for _, g := range grants {
+			secrets.body = append(secrets.body, g.line())
+		}
+		add(secrets)
+	}
+	add(s.health.lines(r, name)...)
+	if len(s.fields.labels) > 0 {
+		labels := open("labels")
+		for _, k := range slices.Sorted(maps.Keys(s.fields.labels)) {
+			entry := set(key(k), r.value(s.fields.labels[k]))
+			if s.fields.rewritten[k] {
+				rewrittenNote(&entry, name, "label "+k)
+			}
+			labels.body = append(labels.body, entry)
+		}
+		add(labels)
+	}
+	return out
+}
+
+// restartLines writes the restart policy. Compose does not restart what says
+// nothing, where Dill does.
+func restartLines(policy string, retries *int) []line {
+	var out []line
+	if policy != "unless-stopped" {
+		out = append(out, setString("restart", cmp.Or(policy, "no")))
+	}
+	if retries != nil {
+		out = append(out, set("restartRetries", atom(strconv.Itoa(*retries))))
+	}
+	return out
+}
+
+// grant is a secret mounted into a service as a file. Its target is empty where
+// it is /run/secrets/<name>, and its mode 0 where it is read by its owner only.
+type grant struct {
+	name, target   string
+	uid, gid, mode int
+}
+
+func (g grant) line() line {
+	out := short(key(g.name))
+	if g.target != "" && g.target != "/run/secrets/"+g.name {
+		out.body = append(out.body, setString("target", g.target))
+	}
+	if g.uid != 0 {
+		out.body = append(out.body, set("uid", atom(strconv.Itoa(g.uid))))
+	}
+	if g.gid != 0 {
+		out.body = append(out.body, set("gid", atom(strconv.Itoa(g.gid))))
+	}
+	if g.mode != 0 && g.mode != 0o400 {
+		out.body = append(out.body, set("mode", atom(fmt.Sprintf("0o%o", g.mode))))
+	}
+	return out
+}
+
+func rewrittenNote(l *line, service, what string) {
 	// The key is from the file, so it may not end the comment's line.
 	what = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -967,23 +1009,19 @@ func rewrittenNote(b *strings.Builder, service, what string) {
 		}
 		return r
 	}, what)
-	writeComment(b, "        ", "%s %s: Compose passes this number or true/false written differently than the file, as here.", service, what)
+	l.note("%s %s: Compose passes this number or true/false written differently than the file, as here.", service, what)
 }
 
-func renderVolume(b *strings.Builder, key string, d config.VolumeDeclaration) {
-	if d.Ownership == config.VolumeManaged && d.Name == "" && d.Driver == "" && len(d.DriverOptions)+len(d.Labels) == 0 {
-		fmt.Fprintf(b, "    [%s] {}\n", pklString(key))
-		return
-	}
-	fmt.Fprintf(b, "    [%s] {\n", pklString(key))
+func volumeLine(name string, d config.VolumeDeclaration) line {
+	out := short(key(name))
 	if d.Ownership == config.VolumeExternal {
-		b.WriteString("      ownership = \"external\"\n")
+		out.body = append(out.body, setString("ownership", "external"))
 	}
 	if d.Name != "" {
-		fmt.Fprintf(b, "      name = %s\n", pklString(d.Name))
+		out.body = append(out.body, setString("engineName", d.Name))
 	}
 	if d.Driver != "" {
-		fmt.Fprintf(b, "      driver = %s\n", pklString(d.Driver))
+		out.body = append(out.body, setString("driver", d.Driver))
 	}
 	for _, m := range []struct {
 		name string
@@ -992,16 +1030,11 @@ func renderVolume(b *strings.Builder, key string, d config.VolumeDeclaration) {
 		if len(m.vals) == 0 {
 			continue
 		}
-		fmt.Fprintf(b, "      %s {\n", m.name)
-		keys := make([]string, 0, len(m.vals))
-		for k := range m.vals {
-			keys = append(keys, k)
+		entries := open(m.name)
+		for _, k := range slices.Sorted(maps.Keys(m.vals)) {
+			entries.body = append(entries.body, setString(key(k), m.vals[k]))
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(b, "        [%s] = %s\n", pklString(k), pklString(m.vals[k]))
-		}
-		b.WriteString("      }\n")
+		out.body = append(out.body, entries)
 	}
-	b.WriteString("    }\n")
+	return out
 }

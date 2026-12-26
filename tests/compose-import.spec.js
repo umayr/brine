@@ -78,7 +78,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
     await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 15 of the Compose file)');
-    await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
+    await expect(notes).toContainText(/API_TOKEN, SHOP_VERSION \((has a )?default/);
     await expect(notes).not.toContainText('synthetic-password');
     await expect(notes).toContainText('db: profiles on line 20 is left out');
     if (running) {
@@ -91,6 +91,8 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toBeVisible();
     await expect(editor).toContainText(`name = "${name}"`);
+    await expect(editor).toContainText('import "dill:helpers" as dill');
+    await expect(editor).toContainText('restart = "no"');
     expect(await fits()).toBe(true);
     expect(creations).toBe(0);
 

@@ -7,10 +7,10 @@ import (
 
 func TestPropagationAndHostnameRender(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"short ro,rslave", "volumes: ['/:/host:ro,rslave']", `new BindMount { source = "/"; target = "/host"; readOnly = true; propagation = "rslave" }`},
-		{"short rslave", "volumes: ['/a:/b:rslave']", `readOnly = false; propagation = "rslave" }`},
+		{"short ro,rslave", "volumes: ['/:/host:ro,rslave']", `["/host"] = new BindMount { source = "/"; readOnly = true; propagation = "rslave" }`},
+		{"short rslave", "volumes: ['/a:/b:rslave']", `source = "/a"; propagation = "rslave" }`},
 		{"short rslave,ro", "volumes: ['/a:/b:rslave,ro']", `readOnly = true; propagation = "rslave" }`},
-		{"short rw,shared", "volumes: ['/a:/b:rw,shared']", `readOnly = false; propagation = "shared" }`},
+		{"short rw,shared", "volumes: ['/a:/b:rw,shared']", `source = "/a"; propagation = "shared" }`},
 		{"short rprivate", "volumes: ['/a:/b:rprivate']", `propagation = "rprivate"`},
 		{"long form", "volumes:\n      - {type: bind, source: /a, target: /b, read_only: true, bind: {create_host_path: false, propagation: rshared}}", `readOnly = true; propagation = "rshared" }`},
 		{"hostname", "hostname: web-1.lan", `hostname = "web-1.lan"`},
@@ -21,7 +21,7 @@ func TestPropagationAndHostnameRender(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
-		if !strings.Contains(out, tc.want) {
+		if !has(out, tc.want) {
 			t.Errorf("%s: missing %q in\n%s", tc.name, tc.want, out)
 		}
 	}

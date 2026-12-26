@@ -3,9 +3,7 @@ package importer
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +22,7 @@ func TestPortForms(t *testing.T) {
 		`{target: 80}`:      {"target = 80; published = 0"},
 		`{target: 80, published: "8080", host_ip: 127.0.0.1, protocol: udp, mode: host, name: web, app_protocol: http}`: {`target = 80; published = 8080; hostIp = "127.0.0.1"; protocol = "udp"`},
 		`{target: 80, published: 8080}`:       {"target = 80; published = 8080"},
-		`{target: 80, published: "${P:-80}"}`: {"target = 80; published = (let"},
+		`{target: 80, published: "${P:-80}"}`: {`target = 80; published = dill.variable("P", 80)`},
 	} {
 		out, err := convertService(t, "    ports:\n      - "+written+"\n")
 		if err != nil {
@@ -32,11 +30,11 @@ func TestPortForms(t *testing.T) {
 			continue
 		}
 		for _, w := range want {
-			if !strings.Contains(out, "new Port { "+w) {
+			if !has(out, "{ "+w+" }") {
 				t.Errorf("%s: want %s\n%s", written, w, out)
 			}
 		}
-		if n := strings.Count(out, "new Port"); n != len(want) {
+		if n := strings.Count(out, "target = "); n != len(want) {
 			t.Errorf("%s: %d ports, want %d", written, n, len(want))
 		}
 	}
@@ -58,7 +56,7 @@ func TestUnsetEnvironmentIsAVariable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(out.Variables) != 1 || out.Variables[0].Name != "API_KEY" || !strings.Contains(string(out.Pkl), `["API_KEY"] = read("env:API_KEY")`) {
+		if len(out.Variables) != 1 || out.Variables[0].Name != "API_KEY" || !strings.Contains(string(out.Pkl), `["API_KEY"] = dill.required("API_KEY")`) {
 			t.Errorf("%q: %+v\n%s", body, out.Variables, out.Pkl)
 		}
 	}
@@ -137,10 +135,7 @@ networks:
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out.Pkl, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out.Pkl)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.Pkl)

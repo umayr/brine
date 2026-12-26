@@ -44,7 +44,7 @@ func TestImportPinVolumesFlags(t *testing.T) {
 	compose := "services: {web: {image: nginx, volumes: ['data:/d']}}\nvolumes: {data: {}}\n"
 	var out, stderr bytes.Buffer
 	if code := run([]string{"compose", "--pin-volumes", "--compose-project", "shop", "-"}, strings.NewReader(compose), &out, &stderr); code != 0 ||
-		!strings.Contains(out.String(), `name = "shop_data"`) || !strings.Contains(out.String(), `ownership = "external"`) || stderr.Len() != 0 {
+		!strings.Contains(out.String(), `engineName = "shop_data"`) || !strings.Contains(out.String(), `ownership = "external"`) || stderr.Len() != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	for _, tc := range []struct{ args []string }{
