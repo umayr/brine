@@ -247,6 +247,9 @@ type Engine interface {
 	// Returns ErrNotFound (unwrappable via errors.Is) when the container does not exist.
 	InspectConfig(ctx context.Context, name string) (*LiveConfig, error)
 
+	// NetworkConsumers lists every container that uses another's network.
+	NetworkConsumers(context.Context) ([]NetworkConsumer, error)
+
 	// ListStack returns the names of all containers bearing both
 	// dill.managed=true and dill.stack=stackName labels.
 	ListStack(ctx context.Context, stackName string) ([]string, error)

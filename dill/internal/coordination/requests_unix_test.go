@@ -429,14 +429,12 @@ func TestRequestJournalIsTrimmed(t *testing.T) {
 			t.Fatalf("%d lost its resources", n)
 		}
 	}
-	// What has been trimmed is marked, so that it is not read again.
+	// What has been trimmed is retired: it has no file of its own to be read
+	// again.
 	for _, n := range []int{1, 2, 3, 4} {
-		info, err := os.Stat(filepath.Join(dir, recordName(id(n))))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if spent := info.ModTime().UnixNano() == 0; spent != (n <= 2) {
-			t.Fatalf("%d is marked: %v", n, spent)
+		_, err := os.Stat(filepath.Join(dir, recordName(id(n))))
+		if retired := errors.Is(err, os.ErrNotExist); retired != (n <= 2) || err != nil && !retired {
+			t.Fatalf("%d is retired: %v %v", n, retired, err)
 		}
 	}
 	// Its lock goes with it, and only then.
@@ -452,18 +450,57 @@ func TestRequestJournalIsTrimmed(t *testing.T) {
 	if _, _, err := s.Admit(context.Background(), id(1), "other print", "engine", "web", "up"); !errors.Is(err, ErrRequestReused) {
 		t.Fatal(err)
 	}
-	// Looking made the lock again, and an earlier version left one beside each
-	// marked record: the next request removes it.
-	if !locked(1) {
-		t.Fatal("the repeated ID was not locked")
+	if r, err := s.Fence(context.Background(), id(1)); err != nil || r.Outcome != OutcomeSucceeded {
+		t.Fatal("a retired request was fenced", r, err)
 	}
-	finish(102, "web", OutcomeSucceeded)
 	if locked(1) {
-		t.Fatal("the lock of a marked record stays")
+		t.Fatal("looking at a retired request left a lock")
 	}
 }
 
-// A marked record that is not finished keeps its lock: it says that the request
+// Every retired request is still on record, whatever shares its file, and a
+// damaged file is never read as absent.
+func TestRetiredRequests(t *testing.T) {
+	ctx := context.Background()
+	dir := stateDir(t)
+	s := requestState(t, dir)
+	ids := []string{"ab" + strings.Repeat("0", 30), "ab" + strings.Repeat("1", 30), "cd" + strings.Repeat("0", 30)}
+	for _, id := range ids {
+		p := admit(t, s, id, "web")
+		start(t, p)
+		if _, err := p.Finish(OutcomeFailed, "", nil, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range ids {
+		if _, err := os.Stat(filepath.Join(dir, recordName(id))); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("not retired", err)
+		}
+		if r := lookup(t, s, id); r.Outcome != OutcomeFailed {
+			t.Fatal(r)
+		}
+	}
+	// The last one started is retired, and its stack is not blocked by it.
+	next := admit(t, s, requestB, "web")
+	if err := next.Lock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next.Close()
+	if stacklock.ExistsAt(s.dir, s.requestKey(ids[2])) {
+		t.Fatal("locking the stack left a lock")
+	}
+	if err := os.WriteFile(filepath.Join(dir, retiredName(ids[0])), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lookup(ctx, ids[0]); !errors.Is(err, ErrRequestState) {
+		t.Fatal(err)
+	}
+	if p, _, err := s.Admit(ctx, ids[1], "print", "engine", "web", "up"); p != nil || !errors.Is(err, ErrRequestState) {
+		t.Fatal("ran beside a damaged file", err)
+	}
+}
+
+// An old record that is not finished keeps its lock: it says that the request
 // is still running.
 func TestTrimKeepsTheLockOfALiveRequest(t *testing.T) {
 	t.Parallel()

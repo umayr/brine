@@ -267,9 +267,7 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	}
 	outcome, reason, text := a.conclude(ctx, err, started, saveErr)
 	a.with(func() {
-		var back *core.RolledBackError
-		errors.As(err, &back)
-		a.endSteps(back, outcome, reason)
+		a.endSteps(restoredServices(err), outcome, reason)
 		a.pending.SetSteps(a.did.records())
 	})
 	if started {
@@ -445,10 +443,7 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 			}
 		}
 	}
-	var back *core.RolledBackError
-	if errors.As(err, &back) {
-		a.restored(back.Services, text)
-	}
+	a.restored(restoredServices(err), text)
 	for _, it := range a.items {
 		res := it.res.Resource
 		if note := a.notes[res.Service]; note != "" && res.Kind == Container && it.res.Detail == "" &&
@@ -456,6 +451,20 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 			it.res.Detail = note
 		}
 	}
+}
+
+// restoredServices are those whose previous containers a failed update put
+// back, all of them or some.
+func restoredServices(err error) []string {
+	var back *core.RolledBackError
+	var incomplete *core.RollbackError
+	switch {
+	case errors.As(err, &back):
+		return back.Services
+	case errors.As(err, &incomplete):
+		return incomplete.Restored
+	}
+	return nil
 }
 
 // restored notes the services whose previous containers are back. What was
