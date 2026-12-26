@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 // MetadataObserver journals the registration commit, never source bytes. It is
@@ -102,7 +104,7 @@ func (s *FSStore) ObserveMetadata(name string) (*Stack, bool, error) {
 	var stat unix.Stat_t
 	e = unix.Fstatat(root, name, &stat, unix.AT_SYMLINK_NOFOLLOW)
 	if os.IsNotExist(e) {
-		if e = unix.Fsync(root); e != nil {
+		if e = durable.Fsync(root); e != nil {
 			return nil, false, e
 		}
 		return nil, false, nil
@@ -119,10 +121,10 @@ func (s *FSStore) ObserveMetadata(name string) (*Stack, bool, error) {
 		return nil, false, e
 	}
 	defer unix.Close(child)
-	if e = unix.Fsync(child); e != nil {
+	if e = durable.Fsync(child); e != nil {
 		return nil, false, e
 	}
-	if e = unix.Fsync(root); e != nil {
+	if e = durable.Fsync(root); e != nil {
 		return nil, false, e
 	}
 	return st, true, nil
@@ -132,7 +134,7 @@ func (s *FSStore) syncMetadataDirectory(fd int) error {
 	if s.metadataSync != nil {
 		return s.metadataSync(fd)
 	}
-	return unix.Fsync(fd)
+	return durable.Fsync(fd)
 }
 
 func (s *FSStore) syncInventory() error {
