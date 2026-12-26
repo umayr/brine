@@ -144,7 +144,7 @@ func (p *readOnlyProbe) ListComposeContainers(context.Context, string) ([]orches
 // Engine method must be classified as a read or be recorded by the probe.
 func TestProbeCoversEveryMutator(t *testing.T) {
 	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "ImageHealthTest": true, "IsReady": true, "ServiceStatus": true, "Logs": true,
-		"InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "ListStackNetworks": true, "Close": true,
+		"InspectConfig": true, "ListStack": true, "ListStacks": true, "NetworkConsumers": true, "ListStackVolumes": true, "ListStackNetworks": true, "Close": true,
 		"TaggedImages": true, "RunState": true, "ImageUser": true, "WaitJob": true, "InspectJob": true, "ListJobs": true,
 		"StateMarkers": true, "Identity": true, "HostIdentity": true, "EngineName": true, "CLIEndpoint": true, "DiagnosticVersion": true,
 		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
