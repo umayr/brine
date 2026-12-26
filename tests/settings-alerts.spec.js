@@ -83,8 +83,9 @@ test('An e-mail destination keeps its connection folded and its password unshown
 
   await page.locator('#alert-new-kind').focus();
   await page.keyboard.press('e');
-  await expect(add.locator('#alert-new-address')).toBeVisible();
+  // The other kinds have an address too, so wait for what only e-mail has.
   const connection = add.locator('[aria-controls="alert-new-connection"]');
+  await expect(connection).toBeVisible();
   await expect(add.locator('#alert-new-connection')).toBeHidden();
   // Nothing listens there, so a test never leaves this machine.
   await add.locator('#alert-new-address').fill('127.0.0.1');
