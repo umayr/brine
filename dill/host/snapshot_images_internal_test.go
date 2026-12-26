@@ -193,6 +193,39 @@ func TestSnapshotImageTidy(t *testing.T) {
 	}
 }
 
+// The tags of saves that are over go after any request that succeeded, also one
+// that saves nothing, keeps no replaced images and changed nothing. A refused
+// request removes none.
+func TestSnapshotImageTidyWithoutSaves(t *testing.T) {
+	for name, test := range map[string]struct {
+		err  error
+		left int
+	}{"succeeded": {nil, 0}, "refused": {errors.New("refused"), 1}} {
+		t.Run(name, func(t *testing.T) {
+			a, ctx := leftoverRun(t)
+			engine := &taggingEngine{}
+			a.engine = engine
+			a.h.engines = func(context.Context) (orchestrator.Engine, error) { return closable{engine}, nil }
+			a.ev.cfg.Services["db"].Snapshot = nil
+			id := strings.Repeat("5", 32)
+			if err := (&snapshotRecords{a: a}).change(func(f *snapshotFile) {
+				f.Records = []SnapshotRecord{{ID: id, Service: "db", State: SnapshotRemoved}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			engine.tags = []orchestrator.TaggedImage{{Ref: snapshotTag(id), ID: "one"}}
+			a.tidyKept(ctx, test.err)
+			if got := engine.refs(); len(got) != test.left {
+				t.Fatal("left:", got)
+			}
+		})
+	}
+}
+
+type closable struct{ *taggingEngine }
+
+func (closable) Close() error { return nil }
+
 // oneImage has the image one under every name.
 type oneImage struct{ *taggingEngine }
 

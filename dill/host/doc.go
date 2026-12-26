@@ -145,7 +145,7 @@
 // the engine succeeds, and its Detail says that it cannot be restored. A save
 // that is unknown keeps its tag. The tag is removed, never forced, when the
 // save fails or the snapshot expires; one left behind goes after a later
-// successful Up of the stack. A tag Dill has no record of, as after the state
+// successful Up, Stop, Down or Teardown of the stack. A tag Dill has no record of, as after the state
 // folder is lost, is never removed. An expired snapshot can still be restored
 // only while its image is on the engine by other means.
 //

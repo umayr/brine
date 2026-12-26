@@ -5,6 +5,7 @@ package integration
 import (
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -695,4 +696,39 @@ func TestHostApplyDownHookFails(t *testing.T) {
 	// Its hooks would run again on any down, and the job still fails: remove the
 	// container by hand, so that the test's cleanup finds no hooks.
 	t.Cleanup(func() { runEngine(t, f.env, "rm", "-f", web) })
+}
+
+// An Up removes what a job that left the recipe ran, when it succeeded. A failed
+// one stays for its log, and a job the recipe has keeps its container.
+func TestHostApplyForgetsJobsThatLeftTheRecipe(t *testing.T) {
+	f := newApplyFixture(t)
+	job := func(name, command string) string {
+		return `["` + name + `"] { image = "` + applyImage + `"; command = List("` + command + `"); trigger = "manual" }`
+	}
+	services := map[string]string{"web": sleeper("")}
+	f.recipeWith("jobs {\n"+job("stays", "true")+"\n"+job("gone", "true")+"\n"+job("bad", "false")+"\n}", services)
+	f.up(t)
+	for _, name := range []string{"stays", "gone", "bad"} {
+		request := f.jobRequest(name)
+		res, err := f.apply(request, f.plan(request))
+		if res.Outcome == "" || (res.Outcome == host.OutcomeSucceeded) != (name != "bad") {
+			t.Fatal(name, err, res)
+		}
+	}
+	left := func() []string {
+		var jobs []string
+		for _, name := range strings.Fields(runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}")) {
+			jobs = append(jobs, runEngine(t, f.env, "inspect", "--format", `{{index .Config.Labels "dill.job-name"}}`, name))
+		}
+		slices.Sort(jobs)
+		return jobs
+	}
+	if got := left(); !slices.Equal(got, []string{"bad", "gone", "stays"}) {
+		t.Fatal("jobs:", got)
+	}
+	f.recipeWith("jobs {\n"+job("stays", "true")+"\n}", services)
+	f.up(t)
+	if got := left(); !slices.Equal(got, []string{"bad", "stays"}) {
+		t.Fatal("left:", got)
+	}
 }

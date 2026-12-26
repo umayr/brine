@@ -476,6 +476,44 @@ func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision str
 	return record, nil
 }
 
+// forgetJobs removes, after a deployment of the whole stack, the containers of
+// jobs the recipe no longer has that ran and succeeded: nothing reads those. A
+// job it has keeps its container, which is its record, and one that did not
+// succeed stays for its log. It is best effort: what cannot be read stays.
+func (d *deployment) forgetJobs(ctx context.Context) error {
+	if len(d.Services) > 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, jobStopTimeout)
+	defer cancel()
+	left, err := orchestrator.StackJobs(ctx, d.engine, d.Stack)
+	if err != nil {
+		logger.Warn("old job containers were not looked at", "err", err)
+		return nil
+	}
+	r := jobRun{engine: d.engine, stack: d.Stack}
+	for _, c := range left {
+		state, err := d.engine.InspectJob(ctx, c.Name)
+		if err != nil {
+			continue
+		}
+		job := state.Labels[orchestrator.JobNameLabel]
+		if d.cfg.Jobs[job] != nil || c.Name != jobContainerName(d.Stack, job) {
+			continue // the recipe's, or not a job's container
+		}
+		// Without the job's own exit codes only zero is success.
+		last, err := r.read(ctx, job, &config.Job{}, "")
+		if err != nil || last.outcome != jobSucceeded {
+			continue
+		}
+		// Not forced: the engine refuses one that has been started again.
+		if err := d.engine.RemoveJob(ctx, last.id); err != nil {
+			logger.Warn("an old job container was not removed", "name", c.Name, "err", err)
+		}
+	}
+	return nil
+}
+
 // blocked reports why a new attempt must not start.
 func (r *jobRun) blocked(n string, last jobRecord, retry bool) error {
 	name := jobContainerName(r.stack, n)
