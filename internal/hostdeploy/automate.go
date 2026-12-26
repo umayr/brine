@@ -20,7 +20,7 @@ type AutomateResult struct {
 
 // ErrReviewReplaced means the plan Automate made was removed before it was sent,
 // because someone planned the stack in between. Nothing was sent.
-var ErrReviewReplaced = NewNotSent("the review was replaced before it was sent")
+var ErrReviewReplaced = Named("review_replaced", NewNotSent("the review was replaced before it was sent"))
 
 // Automate does what a person does on the review page, without the person:
 // it plans, applies the plan it just made and waits for the answer. It goes

@@ -88,11 +88,11 @@ const (
 )
 
 // ErrNotFound means there is no such record.
-var ErrNotFound = errors.New("deploy record not found")
+var ErrNotFound = NamedForAPI("review_replaced", errors.New("deploy record not found"))
 
 // ErrUnreadable means saved deploy state cannot be read. It blocks deploying:
 // missing or unreadable state never enables a mutation.
-var ErrUnreadable = errors.New("saved host deploy state is unreadable")
+var ErrUnreadable = Named("deploy_state_unreadable", errors.New("saved host deploy state is unreadable"))
 
 // UnreadableError names the files of a stack's records that cannot be read. It
 // is ErrUnreadable; the records that can be read are returned beside it.
