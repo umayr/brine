@@ -215,7 +215,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		}
 		return nil
 	}
-	out, err := retryHostBusy(runCtx, hostBusyPause, func() (hostdeploy.AutomateResult, error) {
+	out, err := askAgain(runCtx, hostPause, func() (hostdeploy.AutomateResult, error) {
 		switch t.Action {
 		case webhooks.ActionBackup:
 			// A backup is a job run: it has no update to roll back.
@@ -274,15 +274,24 @@ func triggerActor(t webhooks.Trigger) string {
 	return "webhook: " + t.Name
 }
 
-// hostBusyPause is between tries at a host that is taking two other uploads.
-const hostBusyPause = 10 * time.Second
+// hostPause is between tries at a host that is taking two other uploads or is not
+// ready, and notReadyTries how often one that is not ready is asked: its engine
+// may only have been slow to answer, or it may be down.
+const (
+	hostPause     = 10 * time.Second
+	notReadyTries = 12
+)
 
-// retryHostBusy tries send again while the host refuses the upload for being
-// busy, until ctx ends. Such a refusal sends nothing.
-func retryHostBusy(ctx context.Context, pause time.Duration, send func() (hostdeploy.AutomateResult, error)) (hostdeploy.AutomateResult, error) {
-	for {
+// askAgain tries send again while the host is busy, until ctx ends, and for a
+// while when it is not ready. Neither refusal sends anything.
+func askAgain(ctx context.Context, pause time.Duration, send func() (hostdeploy.AutomateResult, error)) (hostdeploy.AutomateResult, error) {
+	for notReady := 0; ; {
 		out, err := send()
-		if out.Sent || !errors.Is(err, hostdeploy.ErrHostBusy) {
+		if errors.Is(err, hostdeploy.ErrNotReady) {
+			notReady++
+		}
+		again := errors.Is(err, hostdeploy.ErrHostBusy) || errors.Is(err, hostdeploy.ErrNotReady) && notReady < notReadyTries
+		if out.Sent || !again {
 			return out, err
 		}
 		select {
