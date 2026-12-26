@@ -57,9 +57,8 @@ for (const theme of ['dark', 'light']) {
         await expect(result.locator('time[data-relative]').first()).toHaveText(/ago|just now|in /);
         await expect(result.locator('time[data-relative]').first()).toHaveAttribute('title', /\d/);
         // History keeps the steps, and asks for the output when it is wanted.
-        await open(page, 'homepage');
-        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
-        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
+        await page.goto(`${base}/stacks/homepage?tab=history`);
+        await page.waitForLoadState('networkidle'); // htmx minds a new button only once it settled
         const record = page.locator('#stack-host-history [data-host-record]').first();
         await expect(record.getByRole('list', { name: 'Steps' })).toBeHidden();
         await record.getByRole('button', { name: /^Details/ }).press('Enter');
