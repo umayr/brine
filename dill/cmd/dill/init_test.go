@@ -22,7 +22,7 @@ func TestInitWritesARecipeThatWorksAnywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amends := `amends "` + schema.URI + `"`
+	amends := `amends "` + schema.URI() + `"`
 	if !strings.HasPrefix(string(written), amends+"\n") {
 		t.Fatalf("starter file does not amend the published package:\n%s", written)
 	}
