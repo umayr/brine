@@ -70,6 +70,10 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
+	taken, err := takeEngine(ctx, cfg, opts)
+	if err != nil {
+		return err
+	}
 	engine, err := openEngine(ctx, cfg, opts)
 	if err != nil {
 		return fmt.Errorf("initialising engine: %w", err)
@@ -81,6 +85,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	if err != nil {
 		return fmt.Errorf("computing plan: %w", err)
 	}
+	result.Engine = taken
 
 	// Without --prune, up keeps the containers of omitted services: name them,
 	// without counting them as changes.

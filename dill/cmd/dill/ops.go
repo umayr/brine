@@ -42,6 +42,10 @@ func runStatus(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	sn := resolveStackNameWithOptions(cfg, opts)
+	taken, err := takeEngine(ctx, cfg, opts)
+	if err != nil {
+		return err
+	}
 	engine, err := openEngine(ctx, cfg, opts)
 	if err != nil {
 		return err
@@ -58,10 +62,14 @@ func runStatus(ctx context.Context, opts commandOptions, args []string) error {
 		return enc.Encode(out)
 	}
 
-	return renderStatusText(os.Stdout, out)
+	return renderStatusText(os.Stdout, out, taken != "")
 }
 
-func renderStatusText(dst io.Writer, out core.StatusResult) error {
+func renderStatusText(dst io.Writer, out core.StatusResult, taken bool) error {
+	engine := out.Engine
+	if taken {
+		engine += " (the recipe names none)"
+	}
 	var running, notRunning, inspectionFailed int
 	for _, cs := range out.Containers {
 		switch cs.State {
@@ -74,7 +82,7 @@ func renderStatusText(dst io.Writer, out core.StatusResult) error {
 		}
 	}
 	if _, err := fmt.Fprintf(dst, "Stack: %s\nEngine: %s\nConfig: %s\nServices: %d\nContainers: %d running, %d not running",
-		out.Stack, out.Engine, out.ConfigFile, out.Services, running, notRunning); err != nil {
+		out.Stack, engine, out.ConfigFile, out.Services, running, notRunning); err != nil {
 		return err
 	}
 	if inspectionFailed > 0 {
@@ -145,12 +153,10 @@ func runDoctor(ctx context.Context, opts commandOptions, args []string) error {
 			engine.Close()
 		}
 	} else {
-		engineName := opts.Engine
-		if engineName == "" {
-			engineName = "podman"
-		}
-		engine, err := newEngine(ctx, engineName, opts, nil)
-		add("engine", err, engineName)
+		// Without the recipe, whatever still names the stack.
+		stack := &labelStack{Name: opts.StackName, Engine: opts.Engine}
+		engine, err := stack.open(ctx, opts)
+		add("engine", err, stack.Engine)
 		if err == nil {
 			engine.Close()
 		}
@@ -216,11 +222,7 @@ func runStacks(ctx context.Context, opts commandOptions, args []string) error {
 	if err := ensureNoArgs(fs.Args(), "stacks"); err != nil {
 		return err
 	}
-	engineName := opts.Engine
-	if engineName == "" {
-		engineName = "podman"
-	}
-	engine, err := newEngine(ctx, engineName, opts, nil)
+	engine, err := (&labelStack{Engine: opts.Engine}).open(ctx, opts)
 	if err != nil {
 		return err
 	}

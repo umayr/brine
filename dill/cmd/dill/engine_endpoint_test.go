@@ -87,6 +87,9 @@ func TestEngineEntrypointsShareSocketSelection(t *testing.T) {
 		endpoints = append(endpoints, endpoint)
 		return nil, stopped
 	}
+	oldAt := engineAt
+	defer func() { engineAt = oldAt }()
+	engineAt = func(context.Context, string) (string, string, error) { return "docker", "", nil }
 	t.Setenv("DILL_ENGINE_SOCKET", "/environment.sock")
 	commands := [][]string{
 		{"up"}, {"down"}, {"teardown", "--yes"}, {"stop"}, {"start"}, {"restart"},

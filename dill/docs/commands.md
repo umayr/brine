@@ -14,7 +14,7 @@ Most commands also accept the first five after the command name.
 |---|---|---|
 | `-f PATH` | `compose.pkl` | Recipe file. `-` is refused |
 | `-p NAME` | recipe's `name` | Stack name |
-| `--engine podman\|docker` | recipe's `engine` | |
+| `--engine podman\|docker` | recipe's `engine` | [Without either](#which-engine-dill-talks-to), the one that answers |
 | `--engine-socket PATH` | [see below](#which-engine-dill-talks-to) | Absolute path or `unix:///path` |
 | `--env-file PATH` | none | Load `KEY=value` lines; the process environment wins |
 | `--timeout DUR` | `5m` | How long to wait for readiness. A pull has the longer of this and 1 h |
@@ -42,7 +42,7 @@ Most commands also accept the first five after the command name.
 
 - **Pruning is opt-in.** `up` keeps containers of services you removed from the recipe; `plan` names them. Check `plan --prune` before `up --prune`. Orphans are removed before the services start, and a later failure does not bring them back. A partial `up` prunes nothing else.
 - `teardown --force` removes the recipe's image tags even if other tags name the image. Images a container uses stay. [What teardown deletes](data.md#delete-a-stacks-data).
-- `down`, `stop` and `rm` without service names work from container labels if the recipe does not load: pass `-p` and `--engine`.
+- `down`, `stop` and `rm` without service names work from container labels if the recipe does not load: pass `-p`, and `--engine` if Dill cannot tell.
 
 ## Inspect
 
@@ -50,7 +50,7 @@ Most commands also accept the first five after the command name.
 |---|---|---|
 | `ps` | `--all`, `--format` | Containers; `--all` adds missing services |
 | `status` | `--format` | Stack summary |
-| `stacks`, `ls` | `--engine`, `--format` | All Dill stacks. No recipe, so pass `--engine docker` for Docker |
+| `stacks`, `ls` | `--engine`, `--format` | All Dill stacks on one engine; pass `--engine` where both Docker and Podman answer |
 | `logs [service]` | `--follow`, `-n`/`--tail N`, `--since`, `--timestamps`, `--no-prefix` | |
 | `wait [service…]` | `--timeout` | Block until ready |
 | `port SERVICE [PORT]` | `--format` | Published ports |
@@ -59,7 +59,7 @@ Most commands also accept the first five after the command name.
 | `cp SERVICE:PATH HOST` or `cp HOST SERVICE:PATH` | | Copy files |
 | `images`, `volumes` | `--format` | Images in the recipe; volumes the stack owns |
 | `doctor` | `--format` | Check Pkl, recipe and engine; exit 1 on a failed check |
-| `caps` | `--engine`, `--format json` | [Engine limits](capabilities.md), no host contact |
+| `caps` | `--engine` (podman), `--format json` | [Engine limits](capabilities.md), no host contact |
 | `diagnostics` | `--output FILE.tar.gz`, `--include-logs SERVICE`, `--since` | [Support bundle](#diagnostics-bundle) |
 
 `exec`, `top` and `cp` need the engine's CLI and act only on containers the stack owns. `-f` is always the recipe file, so follow logs with `--follow`. `--format` takes `text` (default) or `json`; see [machine output](machine-output.md).
@@ -84,7 +84,17 @@ Most commands also accept the first five after the command name.
 
 ## Which engine Dill talks to
 
-Engine type: `--engine`, then the recipe's `engine`, then Podman. Socket, first match:
+Docker or Podman, first match:
+
+1. `--engine`
+2. The recipe's `engine`
+3. With an explicit socket (`--engine-socket`, `DILL_ENGINE_SOCKET`): the one that answers there
+4. The one that answers on this machine
+5. If both answer: the one that already has something of the stack, be it a container, a volume or a network
+
+If neither or both have something of it, Dill refuses: write `engine = "…"` in the recipe. If none answers, the error names the addresses that were tried. Only an address where nothing listens counts as no engine: after any other failure, such as `permission denied`, the engine may be there and have the stack, so Dill refuses too. `plan`, `up --dry-run` and `status` say which one was taken. `validate`, `config`, `fmt` and the other commands that need no engine look for none.
+
+Socket, first match:
 
 1. `--engine-socket`
 2. `DILL_ENGINE_SOCKET` (an `--env-file` can set it)

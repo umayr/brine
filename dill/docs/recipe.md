@@ -134,7 +134,7 @@ A `PklProject` beside the recipe may name Dill's schema (`import "@dill/dill.pkl
 | Property | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | Name | adjective-animal derived from the file path | Stack name. Set it: moving the file changes a derived name. Not `bridge`, `default`, `host` or `none` ([why](networks.md#rules)) |
-| `engine` | `"podman"`, `"docker"` | `"podman"` | |
+| `engine` | `"podman"`, `"docker"` | [the one that answers](commands.md#which-engine-dill-talks-to) | Write it where both run |
 | `services` | Mapping of `Service` | required | |
 | `volumes` | Mapping of `Volume` | empty | Every mounted named volume must be declared |
 | `networks` | Listing of `Network` | empty | |

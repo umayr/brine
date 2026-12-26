@@ -26,7 +26,7 @@ amends "dill:schema@0.43.0"
 
 config {
   name = "web"
-  engine = "docker"   // default: podman
+  engine = "docker"   // or podman; default: the one that answers
   services {
     ["web"] {
       image = "nginx:alpine"

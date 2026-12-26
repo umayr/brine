@@ -119,7 +119,11 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		return engine, nil
 	}
-	err := core.Deploy(ctx, cfg, core.DeployOptions{
+	taken, err := takeEngine(ctx, cfg, opts)
+	if err != nil {
+		return err
+	}
+	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
@@ -127,6 +131,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
 		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {
+				p.Engine = taken
 				plan.Render(p, opts.output())
 			}
 		}},
