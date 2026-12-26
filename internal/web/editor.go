@@ -22,6 +22,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -81,6 +82,8 @@ type stackEditorData struct {
 	// VariableNames are the stack's configuration variables, offered inside
 	// read("env:…"). Names only.
 	VariableNames []string
+	// TemplateSettings are what the templates of the open file declare.
+	TemplateSettings []pkl.Setting
 }
 
 func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +189,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
 		VariableNames:      h.variableNames(name),
+		TemplateSettings:   h.templateSettings(r.Context(), name, activeFile),
 	})
 }
 
@@ -195,6 +199,21 @@ func entrypointFirst(files []string, entrypoint string) []string {
 		files = slices.Insert(slices.Delete(files, at, at+1), 0, entrypoint)
 	}
 	return files
+}
+
+// templateSettings are those of the templates of file, or none when the stack's
+// files cannot be read: the editor then offers less.
+func (h *editorPages) templateSettings(ctx context.Context, stack, file string) []pkl.Setting {
+	modules, folder, err := h.Deploys.Modules(ctx, stack)
+	if err != nil {
+		return nil
+	}
+	return pkl.TemplateSettings(path.Join(folder, file), func(name string) (string, error) {
+		if text, ok := modules[name]; ok {
+			return text, nil
+		}
+		return "", fs.ErrNotExist
+	})
 }
 
 // variableNames are a stack's variable names, or none when they cannot be read.

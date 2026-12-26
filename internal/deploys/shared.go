@@ -97,45 +97,57 @@ func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error
 	return slices.Sorted(maps.Keys(shared)), nil
 }
 
-// RecipeVariables names, without their prefix, the variables that the stack's
-// Pkl files read, and the modules its recipe imports from its repository, such
-// as a template. Nothing is evaluated.
-func (s *Service) RecipeVariables(ctx context.Context, name string) ([]string, error) {
+// Modules are the Pkl files of the stack's folder, and those that its recipe
+// imports from its repository, such as a template: each by its path from the top
+// of the repository. folder is the stack's there. Nothing is evaluated.
+func (s *Service) Modules(ctx context.Context, name string) (modules map[string]string, folder string, err error) {
 	stack, err := s.stacks.Get(name)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	files, err := s.stacks.SourceFiles(name)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var names []string
-	read := func(text string) {
-		found, _ := pkl.Variables(text)
-		names = append(names, found...)
+	if stack.Git != nil {
+		folder = stack.Git.Folder
 	}
+	modules = map[string]string{}
 	for _, file := range files {
 		if path.Ext(file) != ".pkl" {
 			continue
 		}
-		text, err := s.stacks.ReadSourceFile(name, file)
-		if err != nil {
-			return nil, err
+		if modules[path.Join(folder, file)], err = s.stacks.ReadSourceFile(name, file); err != nil {
+			return nil, "", err
 		}
-		read(text)
 	}
 	if stack.Git != nil {
 		repo, err := s.stacks.RepoDir(name)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		shared, _, err := s.shared(ctx, stack, repo, files)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		for _, text := range shared {
-			read(string(text))
+		for at, text := range shared {
+			modules[at] = string(text)
 		}
+	}
+	return modules, folder, nil
+}
+
+// RecipeVariables names, without their prefix, the variables that the stack's
+// Modules read.
+func (s *Service) RecipeVariables(ctx context.Context, name string) ([]string, error) {
+	modules, _, err := s.Modules(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, text := range modules {
+		found, _ := pkl.Variables(text)
+		names = append(names, found...)
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil

@@ -174,6 +174,13 @@ export function completionSource(context) {
   const result = list => list.length ? { from, options: list, validFor: word ? /^[\w]*$/ : undefined } : null;
 
   if (t.cls === 'module') {
+    // What the file's templates declare.
+    if (options.template?.length) {
+      const own = options.template.filter(s => !block.set.has(s.name) || block.set.get(s.name).keyTok.from === typed).map(s =>
+        snippetOption(/^(String|ImageReference)\b/.test(s.type) ? `${s.name} = "\${}"` : `${s.name} = \${}`,
+          { label: s.name, type: 'property', detail: s.type, help: s.doc, section: { name: 'Template', rank: 0 }, boost: 80 }));
+      return result([...own, ...blocks]);
+    }
     if (!state.doc.toString().trim() || !word && context.explicit && state.doc.length === 0) {
       return result(starts(options.schema).map(([label, detail, text], i) => snippetOption(text, { label, detail, type: 'class', boost: 9 - i })));
     }

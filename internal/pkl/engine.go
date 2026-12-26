@@ -97,9 +97,20 @@ const maxParents = 8
 // the repository; it follows no link and nothing is evaluated.
 func AmendsDill(name string, read func(string) (string, error)) bool {
 	src, err := read(name)
-	for step := 0; err == nil && step <= maxParents; step++ {
+	if err != nil {
+		return false
+	}
+	match := parentPattern.FindStringSubmatch(stripComments(src))
+	return match != nil && match[1] == "amends" && builtOnDill(name, src, read, func(string) {})
+}
+
+// builtOnDill follows what the module src at name is built on, through local
+// files, and reports whether that ends at Dill's schema. It gives each of those
+// files to visit, the nearest first.
+func builtOnDill(name, src string, read func(string) (string, error), visit func(string)) bool {
+	for range maxParents + 1 {
 		match := parentPattern.FindStringSubmatch(stripComments(src))
-		if match == nil || step == 0 && match[1] != "amends" {
+		if match == nil {
 			return false
 		}
 		target := match[2]
@@ -114,7 +125,11 @@ func AmendsDill(name string, read func(string) (string, error)) bool {
 		if name = path.Join(path.Dir(name), target); !fs.ValidPath(name) {
 			return false
 		}
-		src, err = read(name)
+		var err error
+		if src, err = read(name); err != nil {
+			return false
+		}
+		visit(src)
 	}
 	return false
 }
