@@ -1,9 +1,9 @@
 # Other hosts
 
 A host runs `brine agent` from the Brine image. The agent connects out to Brine,
-so the host needs no open port. It answers reads about its host, starts, stops
-and restarts containers, pulls and removes images and, with deploy access,
-[deploys stacks](deploying.md).
+so the host needs no open port. It answers reads about its host. Only with deploy
+access it also starts, stops and restarts containers, pulls and removes images
+and [deploys stacks](deploying.md).
 
 ## Before you pair
 
