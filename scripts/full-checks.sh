@@ -279,8 +279,11 @@ for e in d f r; do
   inventory "$e" | sort >"$run/before-$e"
 done
 
-# The rootful tests call "podman" themselves.
-printf '#!/bin/sh\nexec %s --remote --url unix://%s "$@"\n' "$(command -v podman)" "$rootful" >"$run/bin/podman"
+# The rootful tests call "podman" themselves. Some serve a Podman of their own,
+# with storage of its own, which only the local program can.
+podman=$(command -v podman)
+printf '#!/bin/sh\ncase $1 in --root | unshare) exec %s "$@" ;; esac\nexec %s --remote --url unix://%s "$@"\n' \
+  "$podman" "$podman" "$rootful" >"$run/bin/podman"
 chmod +x "$run/bin/podman"
 
 # The end-to-end upgrade case reads the last release from Git. A copy of the
