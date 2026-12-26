@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -94,6 +95,12 @@ func (s *Server) applyAlerts() error {
 	if err == nil {
 		return nil
 	}
+	// A file without alerts asks nothing of what cannot be read: the start goes
+	// on, and the Alerts page says so.
+	if len(list) == 0 {
+		log.Printf("alert destinations of an earlier settings file may remain: %v", err)
+		return nil
+	}
 	if name == "" {
 		return fmt.Errorf("%s: alerts: %w", f.Path, err)
 	}
@@ -111,6 +118,9 @@ func (s *Server) applyAlerts() error {
 // with its secrets read from the files it names.
 func alertInput(name string, a settingsfile.Alert) (webhooks.AlertInput, error) {
 	in := webhooks.AlertInput{Name: name, Kind: a.Kind, Private: a.Private}
+	if strings.TrimSpace(name) != name {
+		return in, errors.New("a name has no spaces around it")
+	}
 	// Which fields are of which kinds. One of another kind is a mistake.
 	for _, field := range []struct {
 		name  string

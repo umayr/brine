@@ -1,11 +1,23 @@
 package git
 
-import "github.com/umayr/brine/internal/settingsfile"
+import (
+	"strings"
+
+	"github.com/umayr/brine/internal/settingsfile"
+)
 
 // over is s with what the settings file names in its place.
 func over(s Settings, file settingsfile.Git) Settings {
 	if file.PollInterval != nil {
-		s.PollInterval = file.PollInterval.Duration().String()
+		// As a person types it: 10m rather than 10m0s.
+		every := file.PollInterval.Duration().String()
+		if strings.HasSuffix(every, "m0s") {
+			every = strings.TrimSuffix(every, "0s")
+		}
+		if strings.HasSuffix(every, "h0m") {
+			every = strings.TrimSuffix(every, "0m")
+		}
+		s.PollInterval = every
 	}
 	s.Submodules = settingsfile.Or(file.Submodules, s.Submodules)
 	s.SubmoduleHosts = settingsfile.Or(file.SubmoduleHosts, s.SubmoduleHosts)
