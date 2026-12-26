@@ -113,15 +113,16 @@ func startEngineAgent(t *testing.T, dir, code string, service *engineHost) (stop
 	return stop
 }
 
-func ownManager(t *testing.T, own OwnEngine) (*Manager, *testLog, string) {
+// ownManager is a manager beside own, of the version given, when one is.
+func ownManager(t *testing.T, own OwnEngine, version ...string) (*Manager, *testLog, string) {
 	t.Helper()
 	log := &testLog{t: t}
-	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
+	m, err := Open(t.TempDir(), Options{Image: "example/brine:test", Version: strings.Join(version, ""), Logf: log.logf,
+		OwnEngine: func(context.Context) (OwnEngine, error) { return own, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	m.SetOwnEngine(func(context.Context) (OwnEngine, error) { return own, nil })
 	ts := httptest.NewServer(&swapServer{h: m})
 	t.Cleanup(ts.Close)
 	return m, log, ts.URL
@@ -307,14 +308,13 @@ func TestAnUndecidedHostIsAskedAgainSoon(t *testing.T) {
 func TestAHostIsNotUsedWhileBrinesOwnEngineCannotBeRead(t *testing.T) {
 	t.Parallel()
 	log := &testLog{t: t}
-	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
+	m, err := Open(t.TempDir(), Options{Image: "example/brine:test", Logf: log.logf, OwnEngine: func(context.Context) (OwnEngine, error) {
+		return OwnEngine{}, errors.New("synthetic: engine not answering")
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	m.SetOwnEngine(func(context.Context) (OwnEngine, error) {
-		return OwnEngine{}, errors.New("synthetic: engine not answering")
-	})
 	ts := httptest.NewServer(&swapServer{h: m})
 	t.Cleanup(ts.Close)
 	service := &engineHost{describe: describing(docker, "docker:OTHER", "elsewhere"), inspect: func(string) error { panic("inspected") }}

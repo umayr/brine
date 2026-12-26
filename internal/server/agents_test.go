@@ -30,7 +30,7 @@ func agentsServer(t *testing.T, cfg *config.Config) (*Server, *hosts.Manager) {
 
 func openPaired(t *testing.T, dir string) *hosts.Manager {
 	t.Helper()
-	paired, err := hosts.Open(dir, "example/brine:test", t.Logf)
+	paired, err := hosts.Open(dir, hosts.Options{Image: "example/brine:test", Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}

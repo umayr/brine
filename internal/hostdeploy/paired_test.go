@@ -71,7 +71,7 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 	}
 	t.Cleanup(func() { _ = opened.Close() })
 
-	manager, err := hosts.Open(t.TempDir(), "image", t.Logf)
+	manager, err := hosts.Open(t.TempDir(), hosts.Options{Image: "image", Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -319,17 +319,13 @@ func serve(cfg *config.Config) error {
 	// Paired hosts. An agent has no account and Brine's own sign-in is what
 	// guards adding one, so there are none without it.
 	if !cfg.NoAuth {
-		paired, err := openHosts(cfg)
+		paired, err := openHosts(cfg, own)
 		if err != nil {
 			return err
 		}
 		defer paired.Close()
 		// Agents' connections outlive HTTP shutdown unless they are closed.
 		defer context.AfterFunc(ctx, paired.Close)()
-		// A host on the engine Brine itself uses is refused.
-		if own != nil {
-			paired.SetOwnEngine(own.OwnEngine)
-		}
 		d.Hosts.Paired, d.Pairing, d.Links = paired, paired, paired
 		if agentImage(cfg) == "" {
 			d.PairingOff = "This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull."
@@ -386,13 +382,18 @@ func publishedImage() string {
 }
 
 // openHosts opens the paired hosts. They are kept below the data directory, so
-// that Brine's backups include them and the key that agents know Brine by.
-func openHosts(cfg *config.Config) (*hosts.Manager, error) {
-	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
+// that Brine's backups include them and the key that agents know Brine by. A
+// host on the engine that own, Brine's own agent, serves is refused; own is nil
+// where that agent did not start.
+func openHosts(cfg *config.Config, own *localAgent) (*hosts.Manager, error) {
+	o := hosts.Options{Image: agentImage(cfg), Version: version, Logf: log.Printf}
+	if own != nil {
+		o.OwnEngine = own.OwnEngine
+	}
+	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), o)
 	if err != nil {
 		return nil, fmt.Errorf("open paired hosts: %w. %s", err, config.StateAdvice)
 	}
-	paired.SetBrineVersion(version)
 	return paired, nil
 }
 
