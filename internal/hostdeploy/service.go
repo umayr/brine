@@ -17,35 +17,35 @@ import (
 
 // Errors that the pages show in their own words.
 var (
-	ErrNotDeployable = NewWorded("host_not_deployable", "this host cannot deploy right now")
+	ErrNotDeployable = Named("host_not_deployable", errors.New("this host cannot deploy right now"))
 	// ErrNotReady is ErrNotDeployable where asking again can be answered
 	// otherwise: the agent may deploy, and has not said yet what it can. It
 	// has just started, or its engine did not answer in time.
-	ErrNotReady error = alsoError{NewWorded("host_not_ready", "this host cannot deploy right now: it is not ready yet"), ErrNotDeployable}
+	ErrNotReady error = alsoError{Named("host_not_ready", errors.New("this host cannot deploy right now: it is not ready yet")), ErrNotDeployable}
 	// ErrHostBusy is an upload refused because the agent takes only two at once.
-	ErrHostBusy      = NewNotSent("host_busy", "the host is busy with other uploads; try again")
-	ErrEngineChanged = NewNotSent("engine_changed", "the host's engine is not the one that was reviewed")
-	ErrVariables     = NewNotSent("", "the variables changed since the review")
+	ErrHostBusy      = Named("host_busy", NewNotSent("the host is busy with other uploads; try again"))
+	ErrEngineChanged = Named("engine_changed", NewNotSent("the host's engine is not the one that was reviewed"))
+	ErrVariables     = NewNotSent("the variables changed since the review")
 	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
 	// Brine never deployed to the host: a stack's name can match containers
 	// someone brought up by hand, and both remove them, so a person reads the
 	// review first.
-	ErrNotDeployedByBrine = NewNotSent("not_deployed_by_brine", "this stack was not deployed by Brine; removing it needs a person to review it")
-	ErrNeedsTakeOver      = NewNotSent("take_over_needs_review", "this stack was not deployed by Brine; confirm taking it over")
-	ErrTakeOverLabel      = NewNotSent("broker_stack", "the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
-	ErrNotReviewed        = ForAPI(NewWorded("review_replaced", "the request was already sent or no longer exists"))
+	ErrNotDeployedByBrine = Named("not_deployed_by_brine", NewNotSent("this stack was not deployed by Brine; removing it needs a person to review it"))
+	ErrNeedsTakeOver      = Named("take_over_needs_review", NewNotSent("this stack was not deployed by Brine; confirm taking it over"))
+	ErrTakeOverLabel      = Named("broker_stack", NewNotSent("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported"))
+	ErrNotReviewed        = NamedForAPI("review_replaced", errors.New("the request was already sent or no longer exists"))
 	// ErrActionUnavailable refuses an action Brine does not know.
-	ErrActionUnavailable = NewNotSent("", "there is no such action")
+	ErrActionUnavailable = NewNotSent("there is no such action")
 	// ErrConfirmStack refuses a teardown, restore or other change of data without
 	// the stack's exact name typed. It is checked here, on the server, for every caller.
-	ErrConfirmStack = NewNotSent("confirmation_mismatch", "the stack's exact name must be typed to confirm this")
+	ErrConfirmStack = Named("confirmation_mismatch", NewNotSent("the stack's exact name must be typed to confirm this"))
 	// ErrServices refuses services on an action that takes the whole stack.
-	ErrServices = NewNotSent("", "only start, stop and restart can be limited to services")
+	ErrServices = NewNotSent("only start, stop and restart can be limited to services")
 	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
-	ErrStackGone = NewNotSent("", "the stack is no longer in Brine")
+	ErrStackGone = NewNotSent("the stack is no longer in Brine")
 	// ErrJobName refuses a job without a name, or a job name or retry on another
 	// action.
-	ErrJobName = NewNotSent("", "running a job needs the job's name, which no other action takes")
+	ErrJobName = NewNotSent("running a job needs the job's name, which no other action takes")
 )
 
 var protoActions = map[Action]agentapi.DeployAction{
@@ -135,8 +135,8 @@ func (e *Refused) Error() string {
 	return "the host refused the request: " + string(e.Reason())
 }
 
-// Is answers WordOf.
-func (e *Refused) Is(target error) bool { return tells(target, "plan_refused", false) }
+// Word is for WordOf.
+func (e *Refused) Word(bool) string { return "plan_refused" }
 
 // ReasonOf is Dill's code for the refusal err is, or "".
 func ReasonOf(err error) Reason {

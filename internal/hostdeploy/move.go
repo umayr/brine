@@ -11,9 +11,9 @@ import (
 
 var (
 	// ErrStackMoving refuses a request for a stack that is being moved.
-	ErrStackMoving = NewNotSent("stack_moving", "the stack is being moved to another host, and nothing else is done with it until that has ended; open its move")
+	ErrStackMoving = Named("stack_moving", NewNotSent("the stack is being moved to another host, and nothing else is done with it until that has ended; open its move"))
 	// ErrMoveUnread refuses it while the record of its move cannot be read.
-	ErrMoveUnread = NewNotSent("move_unreadable", "whether the stack is being moved cannot be read, so nothing is done with it")
+	ErrMoveUnread = Named("move_unreadable", NewNotSent("whether the stack is being moved cannot be read, so nothing is done with it"))
 )
 
 type moveKey struct{}

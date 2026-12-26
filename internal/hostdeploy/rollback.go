@@ -29,12 +29,12 @@ var protoChoices = map[RecoverChoice]agentapi.RecoverChoice{
 var (
 	// ErrRollbackRefused marks Dill's refusal to roll back this recipe, for a
 	// deploy no one is there to review without.
-	ErrRollbackRefused = NewNotSent("rollback_unsupported", "the host cannot roll back this deploy")
-	ErrRollbackAction  = NewNotSent("", "only a deploy or an update can roll back")
-	ErrRecoverChoice   = NewNotSent("", "recovery needs a choice of the previous or the current containers, which no other action takes")
+	ErrRollbackRefused = Named("rollback_unsupported", NewNotSent("the host cannot roll back this deploy"))
+	ErrRollbackAction  = NewNotSent("only a deploy or an update can roll back")
+	ErrRecoverChoice   = NewNotSent("recovery needs a choice of the previous or the current containers, which no other action takes")
 	// ErrNothingToRecover is a recover whose plan is empty, asked for with no one
 	// to read the review.
-	ErrNothingToRecover = NewNotSent("nothing_to_recover", "no interrupted update left anything to settle")
+	ErrNothingToRecover = Named("nothing_to_recover", NewNotSent("no interrupted update left anything to settle"))
 )
 
 func (r *Record) request() *agentapi.DeployRequest {

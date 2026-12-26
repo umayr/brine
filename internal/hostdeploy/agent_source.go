@@ -22,17 +22,15 @@ import (
 // ErrMovedSource and ErrRestoredSource are ErrAgentSource for a stack that is not
 // held for an agent's draft.
 var (
-	ErrMovedSource error = alsoError{NewNotSent("repository_moved",
-		"this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan"), ErrAgentSource}
-	ErrRestoredSource error = alsoError{NewNotSent("source_restored",
-		"an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan"), ErrAgentSource}
+	ErrMovedSource    error = alsoError{Named("repository_moved", NewNotSent("this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan")), ErrAgentSource}
+	ErrRestoredSource error = alsoError{Named("source_restored", NewNotSent("an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan")), ErrAgentSource}
 )
 
 var (
 	// ErrAgentSource refuses automation, runs and tokens. Nothing was sent.
-	ErrAgentSource = NewNotSent("agent_source_not_planned", "an agent wrote this stack's source, and nobody has applied a plan of it yet; open the stack and press Plan")
+	ErrAgentSource = Named("agent_source_not_planned", NewNotSent("an agent wrote this stack's source, and nobody has applied a plan of it yet; open the stack and press Plan"))
 	// ErrAgentSourceUnknown refuses them while the mark cannot be read.
-	ErrAgentSourceUnknown = NewNotSent("agent_source_unknown", "whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own")
+	ErrAgentSourceUnknown = Named("agent_source_unknown", NewNotSent("whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own"))
 )
 
 // AgentSources is what the service asks of the stack store.

@@ -710,7 +710,7 @@ func (e *FallbackError) Error() string {
 }
 
 // Unwrap says that nothing was sent.
-func (e *FallbackError) Unwrap() error { return NewNotSent("", e.Error()) }
+func (e *FallbackError) Unwrap() error { return NewNotSent(e.Error()) }
 
 // PlanAnswerTimeout bounds each wait in a Plan for an answer: the stack's lock,
 // the local checks that read the engine, and each call to the host.

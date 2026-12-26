@@ -20,7 +20,7 @@ type AutomateResult struct {
 
 // ErrReviewReplaced means the plan Automate made was removed before it was sent,
 // because someone planned the stack in between. Nothing was sent.
-var ErrReviewReplaced = NewNotSent("review_replaced", "the review was replaced before it was sent")
+var ErrReviewReplaced = Named("review_replaced", NewNotSent("the review was replaced before it was sent"))
 
 // Automate does what a person does on the review page, without the person:
 // it plans, applies the plan it just made and waits for the answer. It goes
@@ -237,7 +237,7 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 
 // ErrNothingToUpdate means an update that was to skip when nothing is newer
 // found nothing to change, and sent nothing.
-var ErrNothingToUpdate = NewNotSent("", "nothing newer to update")
+var ErrNothingToUpdate = NewNotSent("nothing newer to update")
 
 // unchanged reports a plan that certainly changes nothing: its images were
 // pulled first, and the last deploy left nothing to settle.

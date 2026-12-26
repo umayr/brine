@@ -134,11 +134,8 @@ func errorCases() map[string]error {
 		"deploys.errNeverDeployed":    errNeverDeployed,
 		"deploys.errUnresolved":       errUnresolved,
 
-		"hostdeploy.NotSent":   hostdeploy.NewNotSent("", "a refusal of no name"),
-		"hostdeploy.Worded":    hostdeploy.NewWorded("", "an error of no name"),
-		"hostdeploy.alsoError": hostdeploy.ErrNotReady,
-		// Never returned: WordOf looks for it.
-		"hostdeploy.wordSought":                 nil,
+		"hostdeploy.NotSent":                    hostdeploy.NewNotSent("a refusal of no name"),
+		"hostdeploy.alsoError":                  hostdeploy.ErrNotReady,
 		"hostdeploy.BlockedError":               &hostdeploy.BlockedError{Record: &hostdeploy.Record{Stack: "web", RequestID: "0123456789abcdef"}},
 		"hostdeploy.Refused":                    refused(""),
 		"hostdeploy.Refused/data_unknown":       refused("data_unknown"),
@@ -301,7 +298,6 @@ var wordsByError = map[string]errorWords{
 	"hostdeploy.GoBackError":                {"deploy_refused", "cannot_go_back: its files are gone", hostNoticeData{Tone: "warn", Title: "Cannot go back to this version", Text: "Its files are gone. Nothing was sent."}},
 	"hostdeploy.NotCheckedError":            {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: variables changed. Nothing is known about it from here."}},
 	"hostdeploy.NotSent":                    {"deploy_refused", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "A refusal of no name. Nothing was sent."}},
-	"hostdeploy.Worded":                     {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: an error of no name. Nothing is known about it from here."}},
 	"hostdeploy.alsoError":                  {"host_not_ready", "host_not_ready: try again", hostNoticeData{Tone: "unknown", Title: "This host is not ready to deploy yet", Text: "Its agent has not yet said that it can. It may still be starting, or its engine did not answer in time. Nothing was sent; try again."}},
 	"hostdeploy.Refused":                    {"plan_refused", "", hostNoticeData{Tone: "warn", Title: "The host refused the request", Text: "Reason: ", Detail: "the detail"}},
 	"hostdeploy.Refused/bind_conflict":      {"plan_refused", "", hostNoticeData{Tone: "warn", Title: "Files on the host would be overwritten", Text: "Nothing was changed. Move or delete the files the host names, then try again", Code: "bind_conflict", Detail: "the detail"}},
