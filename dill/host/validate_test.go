@@ -194,7 +194,9 @@ func TestValidateRefusals(t *testing.T) {
 		"symlink":       {recipe: host.Recipe{Root: root, Entrypoint: "link.pkl"}, reason: host.ReasonInvalidRequest},
 		"relative root": {recipe: host.Recipe{Root: ".", Entrypoint: "main.pkl"}, reason: host.ReasonInvalidRequest},
 		"reserved":      {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", Variables: map[string]string{"DILL_X": "1"}}, reason: host.ReasonInvalidRequest},
-		"cancelled":     {ctx: cancelled, recipe: host.Recipe{Root: root, Entrypoint: "main.pkl"}, reason: host.ReasonCancelled},
+		// Only the whole prefix is a variable's.
+		"reserved, near a variable": {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", Variables: map[string]string{"DILL_VARIABLE": "1"}}, reason: host.ReasonInvalidRequest},
+		"cancelled":                 {ctx: cancelled, recipe: host.Recipe{Root: root, Entrypoint: "main.pkl"}, reason: host.ReasonCancelled},
 		// BindRoot names an existing directory only its owner can write.
 		"relative bind root":   {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: "binds"}, reason: host.ReasonInvalidRequest},
 		"unclean bind root":    {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: binds + "/"}, reason: host.ReasonInvalidRequest},
@@ -211,6 +213,16 @@ func TestValidateRefusals(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Reason != test.reason {
 			t.Error(name, err)
 		}
+	}
+}
+
+func TestValidateReadsADillVariable(t *testing.T) {
+	root := project(t, map[string]string{
+		"base.pkl": schema,
+		"main.pkl": "amends \"base.pkl\"\nconfig { services { [\"web\"] { image = read(\"env:DILL_VAR_IMAGE\") } } }",
+	})
+	if got := validate(t, root, "main.pkl", map[string]string{"DILL_VAR_IMAGE": "busybox"}, nil); !got.Valid {
+		t.Fatal(got.Reason, got.Detail)
 	}
 }
 

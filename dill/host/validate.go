@@ -198,7 +198,9 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 		return nil, "", err
 	}
 	for name, value := range recipe.Variables {
-		if name == "" || strings.HasPrefix(name, "DILL_") || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
+		// DILL_VAR_ names are the ones dill:helpers reads; the rest are Dill's own.
+		reserved := strings.HasPrefix(name, "DILL_") && !strings.HasPrefix(name, "DILL_VAR_")
+		if name == "" || reserved || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
 			return refuse("Variables has a name or value that is not allowed")
 		}
 	}
