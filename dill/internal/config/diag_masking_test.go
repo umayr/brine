@@ -23,7 +23,7 @@ func failingConfig(t *testing.T) string {
 func writeConfig(t *testing.T, schema, service string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "compose.pkl")
-	src := "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { name = \"s\"; services { [\"a\"] { " + service + " } } }\n"
+	src := "amends \"" + filepath.ToSlash(schema) + "\"\nname = \"s\"; services { [\"a\"] { " + service + " } }\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestDiagnosticsAbsentOnMaskedEvaluation(t *testing.T) {
 		assertNoEvaluatorDetail(t, err, path)
 
 		schema, _ := filepath.Abs("../../dill.pkl")
-		_, err = LoadForImageLock(context.Background(), writeConfig(t, schema, `image = "x"; dependsOn { new { service = "private-name" } }`))
+		_, err = LoadForImageLock(context.Background(), writeConfig(t, schema, `image = "x"; dependsOn { ["private-name"] {} }`))
 		var invalid *InvalidError
 		if !errors.As(err, &invalid) || err.Error() != "Invalid configuration." {
 			t.Fatalf("invalid configuration: %v", err)

@@ -1,0 +1,133 @@
+amends "dill:schema@0.43.0"
+
+name = "many"
+engine = "docker"
+volumes {
+  ["data"] { driver = "local"; driverOptions { ["type"] = "none" }; labels { ["keep"] = "yes" } }
+  ["media"] { ownership = "external"; engineName = "media-library"; expect { id = "media-disk" } }
+}
+networks {
+  ["back"] { internal = true }
+  ["proxy"] { ownership = "external"; engineName = "traefik" }
+}
+secrets { "db-password" }
+jobs {
+  ["migrate"] {
+    image = "example/app:1"
+    command { "migrate"; "--all" }
+    user = "1000:1000"
+    capDrop { "ALL" }
+    noNewPrivileges = true
+    environment { ["MODE"] = "once" }
+    dependsOn { "db" }
+    timeout = 5.min
+  }
+}
+services {
+  ["db"] {
+    image = "postgres:17"
+    environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
+    secrets {
+      ["db-password"] {
+        uid = 999
+        gid = 999
+        mode = 0o440
+      }
+    }
+    mounts { ["/var/lib/postgresql/data"] { volume = "data" } }
+    networks { ["back"] { aliases { "database" } } }
+    snapshot = new ContainerSnapshot {
+      image = "postgres:17"
+      save { "sh"; "-c"; "save" }
+      restore { "sh"; "-c"; "restore" }
+      saveWhile = "running"
+      timeout = 10.min
+      keep { count = 3; age = 7.d }
+    }
+  }
+  ["app"] {
+    image = "example/app:1"
+    containerName = "app"
+    restart = "on-failure"
+    restartRetries = 5
+    pullPolicy = "always"
+    environment { ["LOG"] = "info" }
+    labels { ["traefik.enable"] = "true" }
+    mounts {
+      ["/config"] = new BindMount {
+        source = "/srv/config"
+        readOnly = true
+        propagation = "rslave"
+      }
+      ["/media"] { volume = "media" }
+      ["/tmp"] = new TmpfsMount {}
+    }
+    ports {
+      ["web"] { target = 80; published = 8080; hostIp = "127.0.0.1" }
+      ["dns"] { target = 53; published = 5353; protocol = "udp" }
+      ["port-9000"] { target = 9000 }
+    }
+    hooks { beforeUp { ["migrate"] {} } }
+    dependsOn {
+      ["db"] { condition = "started"; onReplace = "restart" }
+      ["cache"] { required = false }
+    }
+    entrypoint { "/entry" }
+    command { "serve"; "--port=80" }
+    hostname = "app.example.com"
+    networks { ["default"] {}; ["back"] {}; ["proxy"] {} }
+    healthcheck {
+      test { "curl"; "-f"; "http://localhost" }
+      interval = 30.s
+      timeout = 5.s
+      retries = 3
+      startPeriod = 1.min
+    }
+    user = "1000:1000"
+    init = true
+    capAdd { "NET_ADMIN" }
+    capDrop { "MKNOD" }
+    noNewPrivileges = true
+    devices { new { hostPath = "/dev/dri"; permissions = "rw" } }
+    cpuset { 0; new CpuRange { first = 2; last = 3 } }
+    memLimit = 512.mib
+    memReservation = 256.mib
+    cpus = 1.5
+    cpuShares = 512
+    pidsLimit = 200
+    readOnlyRootFilesystem = true
+    groupAdd { 44; "video" }
+    platform = "linux/amd64"
+    workingDir = "/srv"
+    extraHosts {
+      new { hostname = "nas"; address = "192.168.1.5" }
+      new { hostname = "host"; address = "host-gateway" }
+    }
+    stopSignal = "SIGINT"
+    stopGracePeriod = 30.s
+    ulimits { ["nofile"] = new Ulimit { soft = 1024; hard = 65536 }; ["nproc"] = 512 }
+    sysctls { ["net.core.somaxconn"] = "1024" }
+    tty = true
+    stdinOpen = true
+    shmSize = 64.mib
+    dns { "1.1.1.1" }
+    dnsSearch { "example.com" }
+    dnsOptions { "ndots:1" }
+    logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }
+  }
+  ["cache"] {
+    image = "redis:8"
+    restart = "no"
+    command { "redis-server"; "--save"; "" }
+    healthcheck { test = "redis-cli ping"; interval = null; timeout = null; retries = null; startPeriod = null }
+    logging = new LocalLogging { maxSize = 5.mib }
+  }
+  ["host"] {
+    image = "busybox"
+    restart = "no"
+    network = "host"
+    pidMode = "host"
+    privileged = true
+    healthcheck = false
+  }
+}

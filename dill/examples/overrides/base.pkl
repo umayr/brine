@@ -1,16 +1,15 @@
 amends "../../dill.pkl"
 
-config {
-  engine = "podman"
-  volumes {
-    ["db-data"] {}
-  }
-  services {
-    ["database"] {
-      image = "postgres:15"
-      mounts {
-        new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" }
-      }
+engine = "podman"
+volumes {
+  ["db-data"] {}
+}
+services {
+  ["database"] {
+    image = "postgres:15"
+    restart = "no"
+    mounts {
+      ["/var/lib/postgresql/data"] { volume = "db-data" }
     }
   }
 }

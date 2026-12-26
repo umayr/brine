@@ -18,26 +18,24 @@ local password = read?("env:REDIS_PASSWORD") ?? "redispass"
 
 // Shared healthcheck — closes over `password` from the enclosing scope.
 local function redisHealthCheck(port: Int) = new HealthCheck {
-  test = new ExecTest { argv { "redis-cli"; "-p"; "\(port)"; "-a"; password; "ping" } }
+  test { "redis-cli"; "-p"; "\(port)"; "-a"; password; "ping" }
+  startPeriod = null
   interval = 5.s
   timeout = 3.s
-  retries = 5
 }
 
 // The primary node. Replicas connect to it by the Docker service name.
 local primary = new Service {
   image = "redis:7-alpine"
-  restart = "unless-stopped"
-  command =
-    List(
-      "redis-server",
-      "--requirepass",
-      password,
-      "--port",
-      "\(primaryPort)",
-    )
+  command {
+    "redis-server"
+    "--requirepass"
+    password
+    "--port"
+    "\(primaryPort)"
+  }
   ports {
-    new Port { target = primaryPort; published = primaryPort }
+    ["redis"] { target = primaryPort; published = primaryPort }
   }
   healthcheck = redisHealthCheck(primaryPort)
   labels {
@@ -50,25 +48,23 @@ local primary = new Service {
 // Each replica connects back to the primary over the Docker network.
 local function replica(n: Int) = new Service {
   image = "redis:7-alpine"
-  restart = "unless-stopped"
   dependsOn {
-    new Dependency { service = "redis-primary" }
+    ["redis-primary"] {}
   }
-  command =
-    List(
-      "redis-server",
-      "--requirepass",
-      password,
-      "--masterauth",
-      password,
-      "--replicaof",
-      "redis-primary",
-      "\(primaryPort)",
-      "--port",
-      "\(baseReplicaPort + n - 1)",
-    )
+  command {
+    "redis-server"
+    "--requirepass"
+    password
+    "--masterauth"
+    password
+    "--replicaof"
+    "redis-primary"
+    "\(primaryPort)"
+    "--port"
+    "\(baseReplicaPort + n - 1)"
+  }
   ports {
-    new Port { target = baseReplicaPort + n - 1; published = baseReplicaPort + n - 1 }
+    ["redis"] { target = baseReplicaPort + n - 1; published = baseReplicaPort + n - 1 }
   }
   healthcheck = redisHealthCheck(baseReplicaPort + n - 1)
   labels {
@@ -78,14 +74,12 @@ local function replica(n: Int) = new Service {
   }
 }
 
-config {
-  name = "redis-cluster"
-  engine = "docker"
+name = "redis-cluster"
+engine = "docker"
 
-  services {
-    ["redis-primary"] = primary
-    for (n in IntSeq(1, replicaCount)) {
-      ["redis-replica-\(n)"] = replica(n)
-    }
+services {
+  ["redis-primary"] = primary
+  for (n in IntSeq(1, replicaCount)) {
+    ["redis-replica-\(n)"] = replica(n)
   }
 }

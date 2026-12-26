@@ -37,7 +37,7 @@ func TestConfinedMemoryLimit(t *testing.T) {
 		return err
 	}
 	recipe := func(image string) string {
-		return "output { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image = " + image + " } }\n}\n"
+		return "output { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image =  " + image + " } }\n}\n"
 	}
 	if err := load(recipe(`"busybox"`)); err != nil {
 		t.Fatal(err)

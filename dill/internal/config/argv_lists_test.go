@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Every argument list takes both List("a") and a listing, { "a" }.
+// Every argument list is a listing, { "a" } or new { "a" }.
 func TestArgumentListsActualPkl(t *testing.T) {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
@@ -21,17 +21,17 @@ func TestArgumentListsActualPkl(t *testing.T) {
 		t.Fatal(err)
 	}
 	load := func(job, service string) (*DillConfig, error) {
-		source := fmt.Sprintf("amends \"file://%s\"\nconfig {\n  volumes { [\"d\"] {} }\n  jobs { [\"j\"] { image = \"alpine\"\n%s\n } }\n  services { [\"web\"] { image = \"nginx\"\n%s\n } }\n}\n", schema, job, service)
+		source := fmt.Sprintf("amends \"file://%s\"\nvolumes { [\"d\"] {} }\njobs { [\"j\"] { image = \"alpine\"\n%s\n } }\nservices { [\"web\"] { image = \"nginx\"\nrestart = \"no\"\n%s\n } }\n", schema, job, service)
 		path := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
 		return Load(context.Background(), path)
 	}
-	for form, list := range map[string]string{"List": `= List("a", "b")`, "braces": `{ "a"; "b" }`, "new": `= new { "a"; "b" }`} {
+	for form, list := range map[string]string{"braces": `{ "a"; "b" }`, "new": `= new { "a"; "b" }`} {
 		cfg, err := load(
 			"command "+list+"\nentrypoint "+list,
-			"command "+list+"\nentrypoint "+list+"\nhealthcheck { test = new ExecTest { argv "+list+" } }\nsnapshot { image = \"alpine\"; save "+list+"; restore "+list+"; remove "+list+"; keep { count = 1 }; mounts { new VolumeMount { volume = \"d\"; target = \"/d\" } } }",
+			"command "+list+"\nentrypoint "+list+"\nhealthcheck { test "+list+" }\nsnapshot { image = \"alpine\"; save "+list+"; restore "+list+"; remove "+list+"; keep { count = 1 }; mounts { [\"/d\"] { volume = \"d\" } } }",
 		)
 		if err != nil {
 			t.Fatalf("%s: %v", form, err)
@@ -51,7 +51,7 @@ func TestArgumentListsActualPkl(t *testing.T) {
 			t.Errorf("%s argv: %q %v", form, test, err)
 		}
 	}
-	for _, bad := range []string{`command = List()`, `command = new {}`, `command { " " }`, `command = "a"`} {
+	for _, bad := range []string{`command = List("a")`, `command = new {}`, `command { " " }`, `command = "a"`} {
 		if _, err := load(bad, ""); err == nil {
 			t.Errorf("%s accepted", bad)
 		}

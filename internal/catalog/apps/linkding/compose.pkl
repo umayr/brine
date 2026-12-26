@@ -1,39 +1,33 @@
-amends "dill:schema@0.35.0"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  secrets {
-    new { name = "admin-password" }
-  }
-  services {
-    ["linkding"] {
-      image = "docker.io/sissbruecker/linkding:1.47.0"
-      restart = "unless-stopped"
-      // Linkding takes the password only from its environment, so it is read into it here.
-      command = List("sh", "-c", #"LD_SUPERUSER_PASSWORD="$(cat /run/secrets/admin-password)" && export LD_SUPERUSER_PASSWORD && exec ./bootstrap.sh"#)
-      environment {
-        ["LD_SUPERUSER_NAME"] = read?("env:BRINE_VAR_ADMIN_USERNAME") ?? "admin"
-      }
-      ports {
-        new Port { target = 9090; published = (read?("env:BRINE_VAR_PORT") ?? "9090").toInt() }
-      }
-      mounts {
-        new VolumeMount { volume = "data"; target = "/etc/linkding/data" }
-      }
-      secrets {
-        new SecretGrant { name = "admin-password"; target = "/run/secrets/admin-password" }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("curl", "-fsS", "http://127.0.0.1:9090/health") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+import "dill:helpers" as dill
+
+name = "my-app"
+secrets {
+  "admin-password"
+}
+services {
+  ["linkding"] {
+    image = "docker.io/sissbruecker/linkding:1.47.0"
+    // Linkding takes the password only from its environment, so it is read into it here.
+    command { "sh"; "-c"; #"LD_SUPERUSER_PASSWORD="$(cat /run/secrets/admin-password)" && export LD_SUPERUSER_PASSWORD && exec ./bootstrap.sh"# }
+    environment {
+      ["LD_SUPERUSER_NAME"] = dill.variable("ADMIN_USERNAME", "admin")
+    }
+    ports {
+      ["web"] { target = 9090; published = dill.variable("PORT", 9090) }
+    }
+    mounts {
+      ["/etc/linkding/data"] { volume = "data" }
+    }
+    secrets {
+      ["admin-password"] {}
+    }
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:9090/health" }
     }
   }
-  volumes {
-    ["data"] {}
-  }
+}
+volumes {
+  ["data"] {}
 }

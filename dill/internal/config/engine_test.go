@@ -11,7 +11,7 @@ import (
 // it deploys is the same as with the engine named: no stack changes for it.
 func TestEngineMayBeLeftOut(t *testing.T) {
 	asRelease(t, "v0.43.0")
-	const text = "config { name = \"app\"; ENGINE services { [\"web\"] { image = \"busybox\"; memLimit = 64.mib; ports { new Port { target = 80 } } } } }\n"
+	const text = "name = \"app\"; ENGINE services { [\"web\"] { image = \"busybox\"; memLimit = 64.mib; ports { [\"web\"] { target = 80 } } } }\n"
 	var hashes []string
 	for line, want := range map[string]string{"": "", `engine = "podman";`: "podman", `engine = "docker";`: "docker"} {
 		c := confinedIn(t, map[string]string{"compose.pkl": short("0.43.0") + strings.Replace(text, "ENGINE", line, 1)})

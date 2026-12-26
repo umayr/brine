@@ -1,34 +1,28 @@
-amends "dill:schema@0.35.0"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  services {
-    ["jellyfin"] {
-      image = "docker.io/jellyfin/jellyfin:12.4"
-      restart = "unless-stopped"
-      environment {
-        ["TZ"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
-      }
-      ports {
-        new Port { target = 8096; published = (read?("env:BRINE_VAR_PORT") ?? "8096").toInt() }
-      }
-      mounts {
-        new VolumeMount { volume = "config"; target = "/config" }
-        new VolumeMount { volume = "cache"; target = "/cache" }
-        new BindMount { source = read("env:BRINE_VAR_MEDIA"); target = "/media"; readOnly = true }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("curl", "-fsS", "http://127.0.0.1:8096/health") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+import "dill:helpers" as dill
+
+name = "my-app"
+services {
+  ["jellyfin"] {
+    image = "docker.io/jellyfin/jellyfin:12.4"
+    environment {
+      ["TZ"] = dill.variable("TZ", "UTC")
+    }
+    ports {
+      ["web"] { target = 8096; published = dill.variable("PORT", 8096) }
+    }
+    mounts {
+      ["/config"] { volume = "config" }
+      ["/cache"] { volume = "cache" }
+      ["/media"] = new BindMount { source = dill.required("MEDIA"); readOnly = true }
+    }
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:8096/health" }
     }
   }
-  volumes {
-    ["config"] {}
-    ["cache"] {}
-  }
+}
+volumes {
+  ["config"] {}
+  ["cache"] {}
 }

@@ -172,7 +172,7 @@ func TestNetworksActualPkl(t *testing.T) {
 	}
 	load := func(body string) (*DillConfig, error) {
 		path := filepath.Join(t.TempDir(), "compose.pkl")
-		src := fmt.Sprintf("amends \"file://%s\"\nconfig {\n%s\n}\n", schema, body)
+		src := fmt.Sprintf("amends \"file://%s\"\n%s\n", schema, body)
 		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -180,18 +180,19 @@ func TestNetworksActualPkl(t *testing.T) {
 	}
 	cfg, err := load(`
   networks {
-    new Network { name = "back" }
-    new Network { name = "shared"; ownership = "external"; engineName = "lab-shared" }
+    ["back"] {}
+    ["shared"] { ownership = "external"; engineName = "lab-shared" }
   }
   services {
     ["web"] {
       image = "nginx"
-      networks = new Listing {
-        new NetworkAttachment { network = "back"; aliases { "db"; "primary" } }
-        new NetworkAttachment { network = "shared" }
+      restart = "no"
+      networks {
+        ["back"] { aliases { "db"; "primary" } }
+        ["shared"] {}
       }
     }
-    ["legacy"] { image = "nginx" }
+    ["legacy"] { image = "nginx"; restart = "no" }
   }`)
 	if err != nil {
 		t.Fatal(err)
@@ -204,16 +205,16 @@ func TestNetworksActualPkl(t *testing.T) {
 		t.Fatal("legacy service gained attachments")
 	}
 	for name, tc := range map[string]struct{ body, want string }{
-		"unknown ref": {`networks { new Network { name = "a" } }
-  services { ["web"] { image = "x"; networks = new Listing { new NetworkAttachment { network = "b" } } } }`, `unknown network "b"`},
-		"duplicate decl": {`networks { new Network { name = "a" }; new Network { name = "a" } }
-  services { ["web"] { image = "x" } }`, `duplicate network declaration "a"`},
-		"bad driver": {`networks { new Network { name = "a"; driver = "macvlan" } }
-  services { ["web"] { image = "x" } }`, `"macvlan"`},
-		"with mode": {`networks { new Network { name = "a" } }
-  services { ["web"] { image = "x"; networkMode = "host"; networks = new Listing { new NetworkAttachment { network = "a" } } } }`, `cannot be combined`},
-		"bad ownership": {`networks { new Network { name = "a"; ownership = "other" } }
-  services { ["web"] { image = "x" } }`, `ownership`},
+		"unknown ref": {`networks { ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no"; networks { ["b"] {} } } }`, `unknown network "b"`},
+		"duplicate decl": {`networks { ["a"] {}; ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no" } }`, "Duplicate definition of member `\"a\"`"},
+		"bad driver": {`networks { ["a"] { driver = "macvlan" } }
+  services { ["web"] { image = "x"; restart = "no" } }`, `"macvlan"`},
+		"with mode": {`networks { ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no"; network = "host"; networks { ["a"] {} } } }`, `cannot be combined`},
+		"bad ownership": {`networks { ["a"] { ownership = "other" } }
+  services { ["web"] { image = "x"; restart = "no" } }`, `ownership`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := load(tc.body)

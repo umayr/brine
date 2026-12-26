@@ -74,7 +74,7 @@ func TestJobSecurityFieldsActualPkl(t *testing.T) {
 		t.Fatal(err)
 	}
 	load := func(job string) (*DillConfig, error) {
-		source := fmt.Sprintf("amends \"file://%s\"\nconfig {\n  jobs { [\"j\"] { image = \"alpine\"; command = List(\"true\")\n%s\n } }\n  services { [\"web\"] { image = \"nginx\" } }\n}\n", schema, job)
+		source := fmt.Sprintf("amends \"file://%s\"\njobs { [\"j\"] { image = \"alpine\"; command { \"true\" }\n%s\n } }\nservices { [\"web\"] { image = \"nginx\"; restart = \"no\" } }\n", schema, job)
 		path := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 			t.Fatal(err)

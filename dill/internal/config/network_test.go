@@ -33,7 +33,7 @@ func TestRecipeIsReadWithoutTheNetwork(t *testing.T) {
 	}()
 	address := listener.Addr().String()
 	service := func(image string) string {
-		return "config { name = \"app\"; engine = \"docker\"; services { [\"web\"] { image = " + image + " } } }\n"
+		return "name = \"app\"; engine = \"docker\"; services { [\"web\"] { image = " + image + " } }\n"
 	}
 	recipe := amending("0.43.0")
 	const project = "amends \"pkl:Project\"\n"

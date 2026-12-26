@@ -24,8 +24,8 @@ func TestProcessFieldsActualPkl(t *testing.T) {
     }
     logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }
     mounts {
-      new TmpfsMount { target = "/run"; size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }
-      new TmpfsMount { target = "/tmp" }
+      ["/run"] = new TmpfsMount { size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }
+      ["/tmp"] = new TmpfsMount {}
     }`)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestProcessFieldsActualPkl(t *testing.T) {
 	for _, body := range []string{`platform = "linux/amd64"`, `platform = "linux/riscv64"`, `workingDir = "/"`, `groupAdd { 4294967295 }`, `readOnlyRootFilesystem = false`,
 		`extraHosts { new { hostname = "a"; address = "192.168.1.1" } }`,
 		`extraHosts { new { hostname = "a-1.b-2.example"; address = "2001:db8::1" } }`,
-		`mounts { new TmpfsMount { target = "/x"; mode = 0 } }`, `mounts { new TmpfsMount { target = "/x"; mode = 0o7777; size = 1.b } }`} {
+		`mounts { ["/x"] = new TmpfsMount { mode = 0 } }`, `mounts { ["/x"] = new TmpfsMount { mode = 0o7777; size = 1.b } }`} {
 		if _, err := pklService(t, body); err != nil {
 			t.Errorf("accepted value rejected: %s: %v", body, err)
 		}
@@ -110,12 +110,12 @@ func TestProcessFieldsRejectedByPkl(t *testing.T) {
 		"logging journald opt":  `logging = new JournaldLogging { maxSize = 1.mib }`,
 		"logging none opt":      `logging = new NoLogging { compress = true }`,
 		"logging old mapping":   `logging = new Dynamic { driver = "json-file" }`,
-		"tmpfs size zero":       `mounts { new TmpfsMount { target = "/x"; size = 0.b } }`,
-		"tmpfs size string":     `mounts { new TmpfsMount { target = "/x"; size = "64m" } }`,
-		"tmpfs mode negative":   `mounts { new TmpfsMount { target = "/x"; mode = -1 } }`,
-		"tmpfs mode big":        `mounts { new TmpfsMount { target = "/x"; mode = 0o10000 } }`,
-		"tmpfs noexec string":   `mounts { new TmpfsMount { target = "/x"; noexec = "yes" } }`,
-		"bind tmpfs size":       `mounts { new BindMount { source = "/h"; target = "/x"; size = 1.mib } }`,
+		"tmpfs size zero":       `mounts { ["/x"] = new TmpfsMount { size = 0.b } }`,
+		"tmpfs size string":     `mounts { ["/x"] = new TmpfsMount { size = "64m" } }`,
+		"tmpfs mode negative":   `mounts { ["/x"] = new TmpfsMount { mode = -1 } }`,
+		"tmpfs mode big":        `mounts { ["/x"] = new TmpfsMount { mode = 0o10000 } }`,
+		"tmpfs noexec string":   `mounts { ["/x"] = new TmpfsMount { noexec = "yes" } }`,
+		"bind tmpfs size":       `mounts { ["/x"] = new BindMount { source = "/h"; size = 1.mib } }`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := pklService(t, body); err == nil {

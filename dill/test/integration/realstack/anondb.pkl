@@ -3,24 +3,23 @@ amends "dill.pkl"
 local stack = read("env:RS_STACK")
 local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
 local busybox = "docker.io/library/busybox:1.36"
-local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
 
 // The image declares VOLUME /var/lib/postgresql/data and nothing is mounted there.
-config {
-  name = stack
-  engine = stackEngine
-  services {
-    ["db"] {
-      image = "docker.io/library/postgres:17-alpine"
-      environment { ["POSTGRES_PASSWORD"] = "synthetic-only" }
-      // A replacement that exits as soon as it starts.
-      when (read?("env:RS_BROKEN") != null) { command = List("/nonexistent") }
-      healthcheck {
-        test = new ExecTest { argv { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" } }
-        interval = 1.s
-        timeout = 3.s
-        retries = 60
-      }
+name = stack
+engine = stackEngine
+services {
+  ["db"] {
+    image = "docker.io/library/postgres:17-alpine"
+    restart = "no"
+    environment { ["POSTGRES_PASSWORD"] = "synthetic-only" }
+    // A replacement that exits as soon as it starts.
+    when (read?("env:RS_BROKEN") != null) { command = new Listing { "/nonexistent" } }
+    healthcheck {
+      test { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" }
+      startPeriod = null
+      interval = 1.s
+      timeout = 3.s
+      retries = 60
     }
   }
 }

@@ -1,0 +1,127 @@
+// The fields that every-field.pkl does not use.
+amends "dill:schema@0.43.0"
+
+name = "rest"
+networks {
+  ["lan"] {
+    driver = "macvlan"; parent = "eth0"; mode = "bridge"
+    ipv4 { subnet = "192.168.7.0/24"; gateway = "192.168.7.1"; ipRange = "192.168.7.128/25" }
+    ipv6 { subnet = "fd00:7::/64"; gateway = "fd00:7::1" }
+  }
+  ["vlan"] {
+    driver = "ipvlan"; parent = "eth0.20"; mode = "l2"
+    ipv4 { subnet = "10.20.0.0/16"; gateway = "10.20.0.1" }
+  }
+  ["plain"] { driver = "bridge"; engineName = "rest-plain" }
+}
+volumes { ["state"] {} }
+secrets { "token" }
+jobs {
+  ["first"] {
+    image = "busybox"
+    command { "true" }
+    pullPolicy = "never"
+  }
+  ["after"] {
+    image = "busybox"
+    command { "true" }
+    noNewPrivileges = true
+    capDrop { "ALL" }
+    user = "1:1"
+    timeout = 30.s
+    dependsOn { "owner" }
+    environment { ["Z"] = "26"; ["A"] = "1" }
+    secrets { ["token"] { gid = 7 } }
+    mounts {
+      ["/state"] { volume = "state"; readOnly = true }
+      ["/in"] = new BindMount { source = "/srv/in"; readOnly = true; propagation = "rslave"; expect { id = "in" } }
+      ["/tmp"] = new TmpfsMount { size = 4.mib; mode = 0o700 }
+    }
+  }
+  ["second"] {
+    image = "busybox"
+    entrypoint { "sh"; "-c" }
+    command { "echo"; "" }
+    afterJobs { "first" }
+    trigger = "manual"
+    attempts = 3
+    successExitCodes = new { 2 }
+    environment { ["B"] = "2"; ["A"] = "1" }
+    secrets { ["token"] {} }
+    mounts {
+      ["/scratch"] = new TmpfsMount { size = 8.mib }
+      ["/data"] = new BindMount { source = "./data"; readOnly = true }
+      ["/state"] { volume = "state"; readOnly = true }
+    }
+  }
+}
+services {
+  ["owner"] {
+    image = "busybox"
+    restart = "always"
+    ports {
+      ["port-5000"] { target = 5000; published = 0; protocol = "sctp"; hostIp = "::1" }
+      ["web"] { target = 80; published = 8080 }
+    }
+    healthcheck = false
+    snapshot = new ContainerSnapshot {
+      image = "busybox"
+      user = "1000"
+      pullPolicy = "always"
+      environment { ["WHERE"] = "there" }
+      secrets { ["token"] { target = "/run/secrets/key"; uid = 5; gid = 6; mode = 0o440 } }
+      mounts { ["/state"] { volume = "state" } }
+      save { "save" }
+      restore { "restore" }
+      remove { "remove"; "" }
+      keep { age = 2.d }
+    }
+  }
+  ["bridged"] {
+    image = "busybox"
+    restart = "no"
+    network = "bridge"
+    ports { ["https"] { target = 443; published = 8443; hostIp = "127.0.0.1" } }
+  }
+  ["guest"] {
+    image = "busybox"
+    restart = "no"
+    network { service = "owner" }
+    dependsOn { ["owner"] { onReplace = "recreate" } }
+    gpus { "0"; "1" }
+    cpuset { new CpuRange { first = 0; last = 1 }; 4 }
+  }
+  ["hooked"] {
+    image = "busybox"
+    restart = "no"
+    hooks {
+      beforeUp { ["second"] {}; ["first"] { onChange = "create" } }
+      afterUp { ["after"] { onChange = "replace" }; ["first"] {} }
+      beforeDown { "after"; "first" }
+      afterDown { "first" }
+    }
+    networks {
+      ["lan"] { ipv4Address = "192.168.7.10"; ipv6Address = "fd00:7::10"; macAddress = "02:42:ac:11:00:02" }
+      ["vlan"] { ipv4Address = "10.20.0.5" }
+      ["plain"] {}
+    }
+    healthcheck { test { "true" }; interval = null; timeout = null; retries = null; startPeriod = null }
+    logging = new JournaldLogging {}
+    gpus = "all"
+    mounts {
+      ["/shared"] = new BindMount { source = "../shared"; relabel = "private"; owner { uid = 10; gid = 11 } }
+      ["/marked"] = new BindMount { source = "/srv/marked"; relabel = "shared"; expect { id = "disk"; file = ".mark" } }
+      ["/run"] = new TmpfsMount { mode = 0o1777; noexec = false; nosuid = false; nodev = false }
+    }
+    stopGracePeriod = 0.s
+  }
+  ["quiet"] {
+    image = "busybox"
+    restart = "no"
+    network = "none"
+    logging = new NoLogging {}
+    gpus = 2
+    command { "sh"; "-c"; "" }
+    healthcheck { test = "true"; interval = null; retries = null; startPeriod = null; timeout = 2.min }
+  }
+}
