@@ -62,7 +62,7 @@ func (p *PodmanEngine) NetworkConsumers(ctx context.Context) ([]NetworkConsumer,
 		if len(c.Names) > 0 {
 			name = c.Names[0]
 		}
-		data, err := containers.Inspect(p.operationContext(ctx), c.ID, nil)
+		data, err := p.inspectListed(ctx, c.ID)
 		if podmanNotFound(err) {
 			continue
 		}
