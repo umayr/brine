@@ -89,7 +89,7 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
   }
   const links = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link');
   await expect(links).toHaveCount(0);
-  const toggle = page.getByRole('button', { name: 'Settings: Appearance' });
+  const toggle = page.getByRole('button', { name: 'Settings', exact: true });
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(links).toHaveCount(20);

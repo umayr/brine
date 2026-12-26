@@ -74,7 +74,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.getByRole('link', { name }).press('Enter');
     await page.locator('summary', { hasText: 'Edit run' }).press('Enter');
     await page.getByRole('button', { name: 'Delete run' }).press('Enter');
-    await page.locator('#confirm-modal').getByRole('button', { name: 'Confirm' }).press('Enter');
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Delete run' }).press('Enter');
     await expect(page).toHaveURL(new URL('/runs', base).href);
     await expect(page.getByRole('link', { name })).toHaveCount(0);
     await context.close();

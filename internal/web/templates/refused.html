@@ -1,0 +1,10 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Title}} — Brine{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" .Back "Label" .BackTo)}}{{end}}
+
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">{{.Title}}</h1></div>
+{{with .Why}}<p class="ui-note">{{.}}</p>{{end}}
+<a class="ui-button ui-button-outline" href="{{.Back}}">{{.BackTo}}</a>
+{{end}}

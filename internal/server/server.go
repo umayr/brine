@@ -212,6 +212,7 @@ func (s *Server) route() error {
 	r.Use(authn.Middleware)
 	r.Use(audit.Throttle)
 	r.Use(web.SharedReads)
+	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
 	authn.SetStacks(func(name string) (time.Time, error) {

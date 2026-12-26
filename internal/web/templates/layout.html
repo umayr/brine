@@ -23,7 +23,7 @@
   <header class="ui-shell">
     {{block "back" .}}{{end}}
     <a href="{{.At "/"}}" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
-    <div class="ui-shell-hosts">{{template "ui/host-switch" .}}</div>
+    {{template "ui/host-switch" .}}
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
@@ -33,59 +33,36 @@
         <a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
-      <details class="ui-menu ui-shell-more" data-shell-more>
-        <summary class="ui-button ui-button-ghost ui-button-icon" aria-label="Other pages" title="Other pages">{{icon "ellipsis"}}</summary>
-        <nav class="ui-menu-pop" aria-label="Other pages">
-          {{if .AuthEnabled}}<a class="ui-menu-item" href="/activity" title="Activity (g y)" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
-          {{if .CanOwn}}<a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Building blocks</a>{{end}}
-          <a class="ui-menu-item" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
-          <a class="ui-menu-item" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
+      <div class="ui-menu ui-shell-more">
+        <button type="button" class="ui-button ui-button-ghost ui-button-icon" data-opens aria-expanded="false" aria-controls="shell-more" aria-label="More">{{icon "ellipsis"}}</button>
+        <nav class="ui-menu-pop" aria-label="More pages" id="shell-more" hidden>
+          {{template "ui/more-pages" (dict "Of" . "Class" "ui-menu-item")}}
+          <hr>
+          <button type="button" class="ui-menu-item" data-theme-toggle>Light or dark</button>
         </nav>
-      </details>
+      </div>
     </div>
     <div class="ui-shell-right">
+      {{if and .ShowsEngine (ne .EngineState.Tone "ok")}}<div class="ui-menu ui-shell-engine">
+        {{template "ui/opens-start" (dict "ID" "shell-engine")}}{{template "ui/mark" (dict "Kind" (markKind .EngineState.Tone) "Label" .EngineState.Label)}}<span>{{.RuntimeEngine}}</span></button>
+        <div class="ui-menu-pop" id="shell-engine" hidden><p>{{.EngineState.Why}}</p><p>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p></div>
+      </div>{{end}}
       <a id="attention-pill" class="ui-count" href="/" data-count="0" hidden></a>
       <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
         {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
       </button>
-      <button type="button" class="ui-button ui-button-ghost ui-button-icon ui-shell-theme" data-desk-theme aria-label="Toggle color scheme" title="Toggle color scheme">{{icon "sun" "ui-icon-sun"}}{{icon "moon" "ui-icon-moon"}}</button>
-      {{if .AuthEnabled}}
-      <form method="post" action="/logout" class="ui-shell-signout">
-        <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <button type="submit" class="ui-button ui-button-ghost ui-button-sm ui-shell-signout-btn" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
-          {{icon "log-out"}}
-          <span>Sign out</span>
-          <span class="ui-shell-signout-user">· {{.User}}</span>
-        </button>
-      </form>
-      {{end}}
+      {{if .AuthEnabled}}<div class="ui-menu ui-shell-account">
+        {{template "ui/opens-start" (dict "ID" "shell-account")}}<span><span class="sr-only">Account </span>{{.User}}</span></button>
+        <form method="post" action="/logout" class="ui-menu-pop" id="shell-account" hidden>
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <button type="submit" class="ui-menu-item">Sign out</button>
+        </form>
+      </div>{{end}}
     </div>
   </header>
-  <div class="ui-app-col">
-    <header class="ui-app-context" data-engine="{{.EngineState.Tone}}">
-      <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
-      <div class="ui-app-target">
-        {{if .ShowsEngine}}
-        <details class="runtime-details">
-          <summary class="runtime-summary">
-            <span class="runtime-label">ENGINE</span>
-            <span class="ui-app-engine">{{.RuntimeEngine}}</span>
-            {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}
-          </summary>
-          <div class="runtime-details-body">
-            <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
-          </div>
-        </details>
-        {{end}}
-        {{block "header-actions" .}}{{end}}
-      </div>
-      {{template "ui/host-switch" .}}
-    </header>
-
-    <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
-      {{block "content" .}}{{end}}
-    </main>
-  </div>
+  <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
+    {{block "content" .}}{{end}}
+  </main>
   {{template "ui/bar" .}}
 </div>
 
@@ -140,6 +117,7 @@
       <div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>
       <div class="ui-keys-row"><span>Images</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>
       <div class="ui-keys-row"><span>Hosts</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>
+      {{if .AuthEnabled}}<div class="ui-keys-row"><span>Activity</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "y"}}</span></div>{{end}}
       <div class="ui-keys-row"><span>Settings</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" ","}}</span></div>
       <h4 class="ui-keys-group">Lists</h4>
       <div class="ui-keys-row"><span>Next / previous row</span><span>{{template "ui/kbd" "j"}}{{template "ui/kbd" "k"}}</span></div>
@@ -196,28 +174,6 @@
     document.addEventListener('htmx:load', event => formatTimes(event.detail.elt));
     document.addEventListener('DOMContentLoaded', () => formatTimes(document));
   })();
-
-  const themeButton = document.querySelector('[data-desk-theme]');
-  function labelTheme() {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    themeButton.setAttribute('aria-label', 'Switch to ' + next + ' mode');
-    themeButton.title = 'Switch to ' + next + ' mode';
-  }
-  labelTheme();
-  window.addEventListener('brine:theme', labelTheme);
-  themeButton.addEventListener('click', () =>
-    setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
-
-  const more = document.querySelector('[data-shell-more]');
-  more.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && more.open) {
-      more.open = false;
-      more.querySelector('summary').focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (more.open && !more.contains(event.target)) more.open = false;
-  });
 
   // Attach the CSRF token to every HTMX request and expose a helper for fetch().
   function csrfToken() {

@@ -350,6 +350,7 @@ func main() {
 		log.Fatal(err)
 	}
 	handler.Mount(r)
+	authn.SetPages(handler.Pages)
 	// The API's deploys are out of reach: the guard above refuses them.
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{

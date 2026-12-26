@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{if .First}}Dashboard{{else}}New stack{{end}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{if not .First}}{{template "ui/back" (dict "Href" "/stacks" "Label" "Stacks")}}{{end}}{{end}}
 
 {{define "content"}}

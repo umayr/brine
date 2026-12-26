@@ -20,7 +20,6 @@
 @import "./components/opens.css" layer(components);
 @import "./components/alert.css" layer(components);
 @import "./components/count.css" layer(components);
-@import "./components/statebar.css" layer(components);
 @import "./components/table.css" layer(components);
 @import "./components/tabs.css" layer(components);
 @import "./components/toolbar.css" layer(components);
@@ -40,7 +39,6 @@
 @import "./components/skeleton.css" layer(components);
 @import "./components/host-group.css" layer(components);
 @import "./components/settings.css" layer(components);
-@import "./components/headline.css" layer(components);
 @import "./components/host-rows.css" layer(components);
 @import "./components/stacks.css" layer(components);
 @import "./components/host-switch.css" layer(components);

@@ -26,7 +26,7 @@ type pageData struct {
 }
 
 // engineState is this machine's engine as the header shows it.
-type engineState struct{ Tone, Label string }
+type engineState struct{ Tone, Label, Why string }
 
 // head is the common data of a page, for the person who asked for it. The menu
 // marks the entry that page names.

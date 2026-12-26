@@ -52,7 +52,7 @@ test('Git working tree shows a concise state with the raw detail in a disclosure
 test('the settings menu opens on phones without clipping', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/settings', base).href);
-  await page.getByRole('button', { name: 'Settings: Appearance' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   for (const link of await nav.getByRole('link').all()) {
     const box = await link.boundingBox();
@@ -87,7 +87,7 @@ test('stack editor, new stack and snippets pages have a level-one heading', asyn
 test.describe('authenticated shell', () => {
   test.skip(!authBase || !password, 'Requires a disposable authenticated fixture');
   for (const width of [390, 1440]) {
-    test(`sign-out button says Sign out at ${width}px`, async ({ page }) => {
+    test(`Sign out is in the menu of the name at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(new URL('/login', authBase).href);
       await page.locator('input[name="user"]').fill('admin');
@@ -102,10 +102,12 @@ test.describe('authenticated shell', () => {
         await expect(sheet).toContainText('Signed in as admin');
         return;
       }
-      const button = page.getByRole('button', { name: 'Sign out admin' });
-      await expect(button).toBeInViewport();
-      await expect(button).toContainText('Sign out');
-      await expect(button).toContainText('admin');
+      const out = page.getByRole('button', { name: 'Sign out' });
+      await expect(out).toBeHidden();
+      await page.getByRole('button', { name: 'Account admin' }).press('Enter');
+      await expect(out).toBeInViewport();
+      await page.mouse.click(600, 600);
+      await expect(out).toBeHidden();
     });
   }
 });

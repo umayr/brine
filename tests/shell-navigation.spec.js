@@ -33,7 +33,7 @@ test('mobile More sheet lists Building blocks and Networks and volumes and close
   await page.goto(base + '/recipes');
   const more = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' });
   await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Other pages' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'More pages' })).toHaveCount(0);
   const sheet = page.getByRole('dialog', { name: 'More pages' });
   await expect(sheet).toBeHidden();
   await more.focus();

@@ -11,7 +11,7 @@
 .variables-typed { min-width: 0; }
 .variables-typed[open] { flex-basis: 100%; }
 .variables-typed > summary { width: fit-content; }
-.variables-typed > form { margin-top: var(--space-3); max-width: 40rem; }
+.variables-typed > form { margin-top: var(--space-3); max-width: var(--width-text); }
 .variables-typed p { margin: 0; }
 .variables-masked { -webkit-text-security: disc; }
 .variables-empty { padding: var(--space-4) var(--space-6); border-top: var(--border-width) solid var(--line-default); font-size: var(--font-size-sm); }

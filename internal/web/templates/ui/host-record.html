@@ -13,7 +13,7 @@
     <span class="ui-grow"></span>
     <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
     {{if .Compact}}{{if .CanGoBack}}{{template "ui/host-go-back" .}}{{end}}
-    <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-details-toggle aria-expanded="false" aria-controls="host-details-{{.RequestID}}">Details<span class="sr-only"> of request {{printf "%.8s" .RequestID}}</span></button>{{end}}
+    <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-opens aria-expanded="false" aria-controls="host-details-{{.RequestID}}">Details<span class="sr-only"> of request {{printf "%.8s" .RequestID}}</span></button>{{end}}
   </div>
   {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span data-host-unanswered>{{if eq .Course.State "checking"}}<b>Connection lost, checking.</b> {{.Unavailable}}{{else}}Status unavailable just now: {{.Unavailable}} What is shown is the last answer Brine saved.{{end}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Cancelling}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Cancel was requested. The host may still be running; this page keeps reading its record.</span>{{template "ui/alert-end"}}{{end}}

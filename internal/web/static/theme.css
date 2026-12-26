@@ -146,7 +146,6 @@
 
   /* text */
   --text-default: var(--n-9);
-  --text-strong: var(--n-10);
   --text-muted: var(--n-8);
   --text-dim: var(--n-7);
   --text-on-accent: var(--n-on-accent);
@@ -161,7 +160,6 @@
   /* accent and focus */
   --accent: var(--pal-accent);
   --accent-fill: color-mix(in srgb, var(--pal-accent) 10%, transparent);
-  --accent-line: color-mix(in srgb, var(--pal-accent) 45%, transparent);
   --focus-ring: var(--pal-accent);
   --focus-width: 2px;
   --focus-offset: 3px;
@@ -195,7 +193,6 @@
   --symbol-unknown: url("/static/icons/circle-help.svg");
   --symbol-run: url("/static/icons/circle-play.svg");
   --mix-hover: 60%;
-  --mix-tint: 4%;
   --mix-wash: 9%;
 
   /* code */
@@ -224,7 +221,6 @@
   --font-size-base: 0.875rem;
   --font-size-lg: 1rem;
   --font-size-xl: 1.375rem;
-  --font-size-2xl: 1.625rem;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -258,13 +254,11 @@
   --control-height-xs: 1.75rem;
   --control-padding-x: var(--space-3);
   --control-hover-mix: 88%;
-  --icon-size: 1.125rem;
   --icon-size-sm: 0.875rem;
   --icon-stroke: 1.6;
 
   /* motion */
   --motion-fast: 120ms;
-  --motion-base: 200ms;
   --motion-skeleton: 1400ms;
   --ease-standard: ease;
   --spinner-duration: 900ms;
@@ -278,12 +272,12 @@
   --z-palette: 70;
 
   /* shadows */
-  --shadow-panel: 0 0 var(--pal-shadow-none);
   --shadow-menu: 0 12px 30px var(--pal-shadow);
   --shadow-dialog: 0 24px 80px var(--pal-shadow-strong);
   --shadow-toast: 0 12px 40px var(--pal-shadow);
 
   /* layout: two widths, both from the left edge */
+  --first-line: 2.25rem; /* the title or toolbar a page begins with */
   --width-page: 70rem; /* lists, tables, notices, tabs */
   --width-text: 42.5rem; /* forms and reading */
   --table-padding-x: var(--space-4);

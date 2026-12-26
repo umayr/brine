@@ -43,6 +43,7 @@ type fixtureAgent struct {
 	*agenthost.Service
 	access   func() agentapi.Access
 	rollback bool // also reports recover, and rollback with it
+	down     bool // cannot reach its engine
 	// written are the secret files "written" since the start, by name. Nothing
 	// is stored: the values are dropped.
 	written *sync.Map
@@ -62,8 +63,12 @@ func (a fixtureAgent) WriteSecret(_ context.Context, r *agentapi.WriteSecretRequ
 }
 
 func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	info := &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}
+	if a.down {
+		info = nil
+	}
 	return &agentapi.DescribeResponse{
-		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
+		Engine: info,
 		Deploy: &agentapi.DeployInfo{SecretFiles: true},
 		Access: a.access(),
 	}, nil
@@ -295,7 +300,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		return nil, nil, err
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	host := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	host := fixtureAgent{rollback: rollback, down: eng.scenario == "unavailable", written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	if eng.networks != nil {
 		// A removal waits for no deploy, which needs a deployer to ask.
 		host.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})

@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Bring in {{len .Projects}} — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "Bring in" ""))}}
