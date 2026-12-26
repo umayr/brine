@@ -8,7 +8,7 @@
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
-COPY scripts/build-icons.mjs scripts/build-app-icons.mjs ./scripts/
+COPY scripts/build-icons.mjs ./scripts/build-icons.mjs
 # The icon build scans templates, UI scripts and Go fragments, not just assets.
 COPY internal/web ./internal/web
 COPY internal/auth ./internal/auth

@@ -38,11 +38,11 @@ func TestBrineCanBeAddedToAHomeScreen(t *testing.T) {
 		Display  string `json:"display"`
 		Icons    []struct{ Src, Sizes, Purpose string }
 	}
-	testutil.OK(t, json.Unmarshal(get("/static/vendor/app.webmanifest", "", "application/manifest+json").Body.Bytes(), &manifest))
+	testutil.OK(t, json.Unmarshal(get("/static/phone/app.webmanifest", "", "application/manifest+json").Body.Bytes(), &manifest))
 	if manifest.StartURL != "/" || manifest.Display != "standalone" {
 		t.Fatalf("manifest: %+v", manifest)
 	}
-	sizes := map[string]string{"/static/vendor/apple-touch-icon.png": "180x180"}
+	sizes := map[string]string{"/static/phone/apple-touch-icon.png": "180x180"}
 	masked := false
 	for _, icon := range manifest.Icons {
 		sizes[icon.Src] = icon.Sizes
@@ -63,8 +63,8 @@ func TestBrineCanBeAddedToAHomeScreen(t *testing.T) {
 		head, _, _ := strings.Cut(get(path, token, "text/html").Body.String(), "</head>")
 		for _, want := range []string{
 			`viewport-fit=cover`, `<meta name="theme-color"`,
-			`<link rel="manifest" href="/static/vendor/app.webmanifest">`,
-			`<link rel="apple-touch-icon" href="/static/vendor/apple-touch-icon.png">`,
+			`<link rel="manifest" href="/static/phone/app.webmanifest">`,
+			`<link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">`,
 		} {
 			if !strings.Contains(head, want) {
 				t.Errorf("%s: the head lacks %s", path, want)
