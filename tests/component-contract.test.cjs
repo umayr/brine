@@ -432,19 +432,20 @@ test('container log EventSource closes when it ends and goes on after it was los
       window: { addEventListener() {}, brineLogPrefs: { read: () => ({ tail: '100', times: 'local', wrap: true }) } },
       BrineUI: require('../internal/web/static/ui.js'), URL, location: { href: 'http://brine.test/' },
     });
-    return { status: elements['log-status'], stream: sources[0], sources, waits, document };
+    return { status: elements['log-status'], follow: elements['follow-toggle'], stream: sources[0], sources, waits, document };
   }
   const said = status => status.lastElementChild.textContent;
   const marked = status => status.firstElementChild.className;
   {
-    const { status, stream, waits } = harness();
+    const { status, stream, waits, follow } = harness();
     assert.equal(said(status), 'connecting');
     assert.match(stream.url, /tail=100&follow=1$/);
     stream.onopen();
     assert.equal(said(status), 'live');
     assert.equal(marked(status), 'ui-mark ui-mark-ok');
     stream.listeners.done({ data: '' });
-    assert.equal(said(status), 'ended — reload to follow');
+    assert.equal(said(status), 'ended');
+    assert.equal(follow.checked, false);
     assert.equal(marked(status), 'ui-mark ui-mark-off');
     assert.equal(stream.closed, true);
     assert.equal(waits.length, 0);
@@ -453,14 +454,14 @@ test('container log EventSource closes when it ends and goes on after it was los
     const { status, stream, sources, waits, document } = harness();
     stream.onopen();
     cut(stream);
-    assert.equal(said(status), 'disconnected — trying again');
+    assert.equal(said(status), 'reconnecting');
     assert.equal(marked(status), 'ui-mark ui-mark-unknown');
     assert.equal(stream.closed, true);
     // Refused again and again, it asks less and less often, and never forgets that it is away.
     for (let i = 0; i < 6; i++) {
       waits.at(-1).run();
       sources.at(-1).onerror();
-      assert.equal(said(status), 'disconnected — trying again');
+      assert.equal(said(status), 'reconnecting');
     }
     assert.deepEqual(waits.map(w => w.wait), [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
     waits.at(-1).run();
