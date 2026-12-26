@@ -128,10 +128,12 @@ type DeployHost struct {
 	// Did are those of Apply's result, and Failed what the host kept of the
 	// containers that failed; OutputErr, when set, is the error of asking for it,
 	// and OutputReads how often it was asked.
-	Did          []*agentapi.DeployStep
-	Failed       []*agentapi.FailedOutput
-	OutputErr    error
-	OutputReads  int
+	Did         []*agentapi.DeployStep
+	Failed      []*agentapi.FailedOutput
+	OutputErr   error
+	OutputReads int
+	// StatusErr is a host that cannot be asked about a request.
+	StatusErr    error
 	ApplyRefusal *agentapi.Refusal
 	// volumes are the host's volumes; VolumesErr, when set, is the listing's error.
 	Volumes    []*agentapi.Volume
@@ -318,7 +320,7 @@ func (d *DeployHost) SecretRequirements(context.Context, *agentapi.SecretRequire
 }
 
 func (d *DeployHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
-	return &agentapi.StatusResponse{Answer: d.Answered}, nil
+	return &agentapi.StatusResponse{Answer: d.Answered}, d.StatusErr
 }
 
 type DeployDir struct {

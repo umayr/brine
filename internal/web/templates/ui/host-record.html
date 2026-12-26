@@ -15,7 +15,7 @@
     {{if .Compact}}{{if .CanGoBack}}{{template "ui/host-go-back" .}}{{end}}
     <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-details-toggle aria-expanded="false" aria-controls="host-details-{{.RequestID}}">Details<span class="sr-only"> of request {{printf "%.8s" .RequestID}}</span></button>{{end}}
   </div>
-  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Status unavailable just now: {{.Unavailable}} What is shown is the last answer Brine saved.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span data-host-unanswered>{{if eq .Course.State "checking"}}<b>Connection lost, checking.</b> {{else}}Status unavailable just now: {{end}}{{.Unavailable}} What is shown is the last answer Brine saved.</span>{{template "ui/alert-close"}}{{end}}
   {{if .Cancelling}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Cancel was requested. The host may still be running; this page keeps reading its record.</span>{{template "ui/alert-close"}}{{end}}
   {{if .Restored}}{{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-host-restored" ""))}}<span class="stack-break">{{.Restored}}</span>{{template "ui/alert-close"}}{{end}}
   {{range .SaveNotes}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-host-save-note" ""))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-close"}}{{end}}

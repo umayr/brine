@@ -54,6 +54,35 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	}
 }
 
+// A host that cannot be asked while a deploy runs is a lost connection and not
+// an unknown outcome: the page keeps asking, and shows what it knew last.
+func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
+	r := newDeployRig(t)
+	now := time.Now()
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
+	testutil.OK(t, r.svc.Store.Save(rec))
+	running := &agentapi.DeployResult{RequestId: rec.RequestID, Outcome: "running", Steps: []*agentapi.DeployStep{
+		{Kind: "replacing", State: "running", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}, Start: timestamppb.New(now)}}}
+	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: running}}
+	path := "/web/stacks/web/host/status?request=" + rec.RequestID
+	read := func() string { return r.do("GET", path, r.session, nil).Body.String() }
+	if body := read(); !strings.Contains(body, "<span>Replacing web</span>") || strings.Contains(body, "data-host-unanswered") || !strings.Contains(body, `hx-trigger="every 3s"`) {
+		t.Fatalf("running: %s", body)
+	}
+	r.host.StatusErr = errors.New("away")
+	body := read()
+	for _, want := range []string{"Connection lost, checking.", `data-deploy-steps="checking"`, "Replacing web, outcome not known", `hx-trigger="every 3s"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in %s", want, body)
+		}
+	}
+	// Then the host's own answer.
+	r.host.StatusErr, running.Outcome, running.Steps[0].State = nil, "unknown", "unknown"
+	if body := read(); strings.Contains(body, "Connection lost") || !strings.Contains(body, `data-deploy-steps="unknown"`) {
+		t.Fatalf("unknown: %s", body)
+	}
+}
+
 // said is a course as "words state at".
 func said(c deployCourse) (out []string) {
 	for _, s := range c.Steps {
@@ -99,7 +128,7 @@ func TestCourseOfARequest(t *testing.T) {
 	}
 	// A host that cannot be asked: the step may be over, and nothing says so.
 	running.lose()
-	check("lost", running, "checking", "", "Replacing web", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web [unknown]")
+	check("lost", running, "checking", "", "Replacing web, outcome not known", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web, outcome not known [unknown]")
 
 	check("done", course("succeeded", step("checking", "done", 0, 2), step("health", "done", 2, 61)), "done", "1:01", "",
 		"Sent [done] 0:00", "Checked [done] 0:02", "Web healthy [done] 1:01")

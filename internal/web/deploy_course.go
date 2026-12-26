@@ -201,6 +201,7 @@ func (c *deployCourse) lose() {
 		c.State = "checking"
 		if now.State == string(host.StepRunning) {
 			now.State = string(host.StepUnknown)
+			now.Words += ", outcome not known"
 		}
 	}
 }
