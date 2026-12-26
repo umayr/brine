@@ -56,24 +56,19 @@ each in the recipe and grant it to its service. A name takes lowercase letters,
 digits and `-`, so `api_key` becomes `api-key`.
 
 ```pkl
-config {
-  secrets {
-    new { name = "api-key" }
-  }
-  services {
-    ["web"] {
-      secrets {
-        new SecretGrant { name = "api-key"; target = "/run/secrets/api-key" }
-      }
-    }
+services {
+  ["web"] {
+    secrets { ["api-key"] {} }
   }
 }
+secrets { "api-key" }
 ```
 
-Type the value on the stack's **Variables** tab, under **Secrets**: press the
-name, then **Type value**. Plan refuses until it is there. An app that reads
-another path, or runs as another user, needs `target`, `uid` and `gid` to
-match ([secrets](secrets.md)).
+Add those lines inside what the recipe already has. Type the value on the
+stack's **Variables** tab, under **Secrets**: press the name, then **Type
+value**. Plan refuses until it is there. The app reads `/run/secrets/api-key`; an
+app that reads another path, or runs as another user, needs `target`, `uid` or
+`gid` ([secrets](secrets.md)).
 
 ### A stack that runs
 

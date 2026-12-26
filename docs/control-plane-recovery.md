@@ -34,6 +34,9 @@ and `history.json` in the backup folder (newest 100) say why.
 3. Move each `<target>/<role>` folder back to **its original path** (`sources` in
    `manifest.json`). If webhooks lived in the data folder, move
    `<target>/webhooks` back into it.
+   **The snapshot does not hold `local-agent/stacks`**, what your apps keep in
+   [relative binds](stack-files.md#relative-bind-mounts). If the folder you set
+   aside has it, move it into the restored data folder before you start.
 4. Start the same Brine version. Check sign-in and that stacks and history read.
 5. **Before deploying, check on the engine what actually runs.** Containers are
    not rolled back, only Brine's records and its agent's Dill journal. A stack
@@ -44,6 +47,34 @@ and `history.json` in the backup folder (newest 100) say why.
 
 **Restore onto one machine only.** The identity key travels with the snapshot, so
 two Brines from one would share an identity and journal.
+
+### In a container
+
+For the [README's](../README.md#docker) Docker command, with your version and
+snapshot (with Podman, `podman` for `docker`):
+
+```sh
+docker stop brine
+sudo mv /var/lib/brine /var/lib/brine-damaged
+sudo install -d -m 0700 /var/lib/brine-drill
+docker run --rm --entrypoint brine \
+  -v /var/lib/brine-backups:/var/lib/brine-backups \
+  -v /var/lib/brine-drill:/var/lib/brine-drill \
+  ghcr.io/umayr/brine:v0.42.0 \
+  --restore-drill /var/lib/brine-backups/brine-20260101T000000.000000000Z \
+  --restore-drill-dir /var/lib/brine-drill
+```
+
+Only if it exits without an error:
+
+```sh
+sudo mv /var/lib/brine-drill/data /var/lib/brine
+sudo rmdir /var/lib/brine-drill
+# Your apps' data, if there is any:
+sudo test ! -d /var/lib/brine-damaged/local-agent/stacks ||
+  sudo mv /var/lib/brine-damaged/local-agent/stacks /var/lib/brine/local-agent/
+docker start brine
+```
 
 ## Restore drill
 
