@@ -1,4 +1,5 @@
 const { defineConfig } = require('@playwright/test');
+const { neededServers } = require('./tests/helpers/needed-servers.cjs');
 const { testPort, testURL } = require('./tests/helpers/ports.cjs');
 
 // Ports are BRINE_TEST_PORT_BASE (default 18000) plus the offset given here, so
@@ -52,7 +53,7 @@ const hosts = (flags, offset) => server(['go run ./cmd/brine-fixture-hosts', fla
 module.exports = defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.js',
-  webServer: [
+  webServer: neededServers([
     fixture('--synthetic-big-stack', 87, ''),
     fixture('--synthetic-local-deploys', 94, ''),
     fixture('--auth --synthetic-local-deploys', 95),
@@ -95,7 +96,7 @@ module.exports = defineConfig({
       fixture('--synthetic-webhooks', 98),
       fixture('--auth', 83),
     ] : []),
-  ],
+  ], process.argv.slice(2), testPort(0)),
   use: {
     browserName: 'chromium',
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH

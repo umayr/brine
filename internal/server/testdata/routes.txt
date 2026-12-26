@@ -129,7 +129,6 @@ GET /web/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/containers/{id}/metrics	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/dashboard	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/disk	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
-GET /web/editor/schema	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/host-groups/{host}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/stream	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/containers/{id}/console	owner	-	PUT:405 PATCH:405 DELETE:405

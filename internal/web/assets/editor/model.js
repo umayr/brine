@@ -5,14 +5,16 @@ const imported = /^\s*import\s+"[^"]*dill\.pkl"(?:\s+as\s+([A-Za-z_]\w*))?/gm;
 const bare = t => (t || '').replace(/\?$/, '');
 
 // What the file is built on. A file that amends another file gets settings and
-// names from it, so nothing written there can be called missing.
+// names from it, so nothing written there can be called missing. A foreign one is
+// built on a schema that may not be Dill's, so none of its names is called unknown.
 export function baseOf(text) {
   const base = amends.exec(text)?.[1];
   const aliases = new Set([...text.matchAll(imported)].map(m => m[1] || 'dill'));
-  return { base, stack: !!base, whole: !!base && /(^|\/)dill\.pkl$/.test(base), aliases };
+  const foreign = /^(package:|https:|@).*dill\.pkl$/.test(base) && !base.startsWith('package://pkg.ushd.ca/dill@');
+  return { base, stack: !!base, foreign, whole: !!base && /(^|\/)dill\.pkl$/.test(base), aliases };
 }
 
-export function createModel(data, { strict = true } = {}) {
+export function createModel(data) {
   const classes = data.classes || {}, aliases = data.aliases || {};
   const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const propsOf = cls => has(classes, cls) ? classes[cls].props : {};
@@ -92,7 +94,7 @@ export function createModel(data, { strict = true } = {}) {
     return words[e] || (classesOf(type).length ? 'block' : 'text');
   }
 
-  return { strict, classes, has: cls => has(classes, cls), propsOf, propOf, expand, literals, container, classesOf, typeOf, required, label };
+  return { classes, has: cls => has(classes, cls), propsOf, propOf, expand, literals, container, classesOf, typeOf, required, label };
 }
 
 // Names written in the file itself.

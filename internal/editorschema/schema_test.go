@@ -1,14 +1,14 @@
+// Package editorschema holds schema.json, the data that the stack editor's
+// suggestions, help and quick checks work from. reflect.pkl makes it of
+// dill/dill.pkl, and the editor bundle holds it.
 package editorschema
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"flag"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 )
 
@@ -22,11 +22,9 @@ func TestBuiltSchemaMatchesDill(t *testing.T) {
 			t.Skip("Pkl unavailable")
 		}
 	}
-	module, err := filepath.Abs("../../dill/dill.pkl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := Reflect(context.Background(), pkl, t.TempDir(), (&url.URL{Scheme: "file", Path: module}).String())
+	cmd := exec.Command(pkl, "eval", "--no-project", "reflect.pkl")
+	cmd.Stderr = os.Stderr
+	got, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +34,11 @@ func TestBuiltSchemaMatchesDill(t *testing.T) {
 		}
 		return
 	}
-	if !bytes.Equal(got, Built) {
+	built, err := os.ReadFile("schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, built) {
 		t.Fatal("schema.json is stale: run `make schema` and `npm run build:web`, and commit both")
 	}
 }
@@ -51,7 +53,11 @@ func TestEverySettingIsDocumented(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal(Built, &schema); err != nil {
+	built, err := os.ReadFile("schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(built, &schema); err != nil {
 		t.Fatal(err)
 	}
 	if len(schema.Classes) == 0 {

@@ -7,7 +7,7 @@ import data from '../internal/editorschema/schema.json' with { type: 'json' };
 import { completionSource, config, nextStep } from '../internal/web/assets/editor/complete.js';
 import { createModel } from '../internal/web/assets/editor/model.js';
 import { scan } from '../internal/web/assets/editor/scan.js';
-import { fragment, schemaState } from '../internal/web/assets/editor/state.js';
+import { fileOf, fragment } from '../internal/web/assets/editor/state.js';
 import { BLOCKS, COMMON, COMPOSE, ENTRY, PROPERTY, starts, template } from '../internal/web/assets/editor/words.js';
 
 const schema = 'package://pkg.ushd.ca/dill@0.32.0#/dill.pkl';
@@ -17,7 +17,7 @@ const head = `amends "${schema}"\n\n`;
 function at(marked, { explicit = false, isFragment = false, variables = [] } = {}) {
   const pos = marked.indexOf('|');
   assert.ok(pos >= 0, 'no cursor');
-  const state = EditorState.create({ doc: marked.replace('|', ''), extensions: [schemaState, fragment.of(isFragment), config.of({ schema, variables, snippets: [] })] });
+  const state = EditorState.create({ doc: marked.replace('|', ''), extensions: [fileOf, fragment.of(isFragment), config.of({ schema, variables, snippets: [] })] });
   return { state, pos, result: completionSource(new CompletionContext(state, pos, explicit)) };
 }
 const labels = (marked, options) => at(marked, options).result?.options.map(o => o.label) ?? [];

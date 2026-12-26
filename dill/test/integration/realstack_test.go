@@ -1382,8 +1382,8 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		s.vars["RS_ONE_NETWORK"] = "yes"
 	}
 
-	// The released binary reads the recipe with its own published schema, the
-	// current build with the checkout's, at the same path.
+	// The released binary reads the recipe with its published schema, the
+	// current build with the one inside it. The recipe does not change.
 	recipe := filepath.Join(s.dir, "upgrade.pkl")
 	body, err := os.ReadFile(recipe)
 	if err != nil {
@@ -1394,13 +1394,9 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	if !bytes.Contains(body, []byte(local)) {
 		t.Fatalf("upgrade.pkl does not say %s", local)
 	}
-	write := func(body []byte) {
-		t.Helper()
-		if err := os.WriteFile(recipe, body, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(recipe, bytes.Replace(body, []byte(local), []byte(published), 1), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	write(bytes.Replace(body, []byte(local), []byte(published), 1))
 	s.runner = released
 	s.engineRun("pull", "docker.io/library/postgres:17-alpine")
 	s.migrateUp()
@@ -1418,7 +1414,6 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		s.eventually("published port", func() error { _, err := httpBody(port); return err })
 	}
 
-	write(body)
 	s.runner = current
 	s.expectPlan(nil)
 	s.up()

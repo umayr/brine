@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/umayr/brine/dill/host"
-	"github.com/umayr/brine/internal/editorschema"
 )
 
 // fakePkl stands in for the pkl program, so that validation runs through Dill's
@@ -16,13 +15,6 @@ import (
 const fakePkl = `#!/bin/sh
 for last; do :; done
 if [ "$1" = format ]; then cat; exit 0; fi
-# Reading a published schema: every version but 9.x answers with this build's.
-case "$last" in
-*/reflect.pkl)
-	if grep -q 'dill@9\.' "$last"; then exit 1; fi
-	cat "$0.schema"
-	exit 0
-esac
 case "$last" in
 */homepage/compose.pkl)
 	if [ -f "$0.jobs" ]; then
@@ -52,9 +44,6 @@ exit 1
 func fixtureValidateOptions(dir string, withJobs bool) (*host.ValidateOptions, error) {
 	bin := filepath.Join(dir, "fixture-pkl")
 	if err := os.WriteFile(bin, []byte(fakePkl), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(bin+".schema", editorschema.Built, 0o600); err != nil {
 		return nil, err
 	}
 	if withJobs {

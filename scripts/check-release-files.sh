@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # Inside a container with no network and nothing but the released programs:
 #   check-release-files.sh ARCH VERSION PKL_VERSION
-# Both evaluate a recipe that needs no package, with the Pkl inside them.
+# Both evaluate a recipe with the Pkl and the schema inside them, which has to be
+# the published one, in /schema.
 set -euo pipefail
 arch=$1 version=$2 pkl=$3
 cp "/dist/dill-linux-$arch" /usr/local/bin/dill
 cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
-recipe='output { renderer = new JsonRenderer {} }
-config = new Dynamic { name = "alone"; engine = "docker"; services = new Mapping { ["app"] = new Dynamic { image = "busybox" } } }'
+uri=$(brine --print-schema)
+same=true
+for file in /schema/*.pkl; do
+  same+=" && read(\"${uri%#*}#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
+done
+recipe="amends \"$uri\"
+config { name = \"alone\"; engine = \"docker\"; services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } } }"
 printf '%s\n' "$recipe" >/tmp/compose.pkl
 
 test "$(dill version)" = "$version"
