@@ -35,7 +35,7 @@ type mailFixture struct {
 	roots          *x509.CertPool
 	port           int
 
-	mu       sync.Mutex
+	mu       sync.Mutex // held to change the above too, once it listens
 	messages []string
 	rcpts    [][]string
 	said     []string
@@ -65,6 +65,9 @@ func newMailServer(t *testing.T, mode string) *mailFixture {
 
 func (f *mailFixture) serve(conn net.Conn) {
 	defer conn.Close()
+	f.mu.Lock() // what the test has set by now
+	answers := f.answers
+	f.mu.Unlock()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	config := &tls.Config{Certificates: []tls.Certificate{f.certificate}}
 	encrypted := false
@@ -73,7 +76,7 @@ func (f *mailFixture) serve(conn net.Conn) {
 	}
 	text := textproto.NewConn(conn)
 	say := func(verb, usual string) bool {
-		if a := f.answers[verb]; a != "" {
+		if a := answers[verb]; a != "" {
 			usual = a
 		}
 		_ = text.PrintfLine("%s", usual)
@@ -130,7 +133,7 @@ func (f *mailFixture) serve(conn net.Conn) {
 			}
 		case "RCPT":
 			to := rest[strings.Index(rest, "<")+1 : strings.Index(rest, ">")]
-			if a := f.answers[to]; a != "" {
+			if a := answers[to]; a != "" {
 				_ = text.PrintfLine("%s", a)
 				continue
 			}
@@ -165,6 +168,8 @@ func (f *mailFixture) got() (messages []string, rcpts [][]string, said []string)
 }
 
 func (f *mailFixture) input() AlertInput {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return AlertInput{Kind: AlertEmail, Address: "127.0.0.1", Private: true, Key: f.password,
 		Mail: MailInput{Port: strconv.Itoa(f.port), Encryption: f.mode, User: f.user, From: "brine@example.com", To: "a@example.com, b@example.org"}}
 }
@@ -280,7 +285,9 @@ func TestMailFailuresAreSaidInFixedWords(t *testing.T) {
 			f.user, f.password = "brine", password
 			s, _ := mailService(t, f)
 			in := f.input()
+			f.mu.Lock()
 			tc.setup(f, s, &in)
+			f.mu.Unlock()
 			d := addDestination(t, s, in)
 			saved, e := s.alertDestination(context.Background(), d.ID)
 			testutil.OK(t, e)
