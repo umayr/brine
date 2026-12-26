@@ -32,7 +32,7 @@ func runInit(opts commandOptions, args []string) error {
 	if _, err := os.Stat(opts.ConfigFile); err == nil {
 		return fmt.Errorf("%s already exists", opts.ConfigFile)
 	}
-	if err := os.WriteFile(opts.ConfigFile, []byte(starterTemplate), 0644); err != nil {
+	if err := os.WriteFile(opts.ConfigFile, []byte(starter()), 0644); err != nil {
 		return fmt.Errorf("writing %s: %w", opts.ConfigFile, err)
 	}
 	if !opts.Quiet {

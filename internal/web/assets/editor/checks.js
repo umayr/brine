@@ -60,7 +60,7 @@ export function check(text, info, model, file) {
     for (const [name, { keyTok, value }] of block.set) {
       const p = model.propOf(t.cls, name);
       if (!p) {
-        if (!model.strict || keyTok.t !== 'id') continue;
+        if (file.foreign || keyTok.t !== 'id') continue;
         const theirs = COMPOSE[t.cls]?.[name]?.[0];
         const near = theirs || closest(name, Object.keys(props));
         add(keyTok.from, keyTok.to, theirs ? `Compose's ${name} is ${theirs} here.` : `${t.cls} has no “${name}”.${near ? ` Did you mean ${near}?` : ''}`, near && fix(`Change to ${near}`, keyTok.from, keyTok.to, near));
@@ -71,7 +71,7 @@ export function check(text, info, model, file) {
       const v = value[0];
       if (v.t === 'str' && (!v.closed || v.computed)) continue;
       const e = model.expand(p.type), literals = model.literals(p.type);
-      if (literals && v.t === 'str' && model.strict && !literals.includes(v.value)) {
+      if (literals && v.t === 'str' && !file.foreign && !literals.includes(v.value)) {
         const near = closest(v.value, literals);
         const some = literals.length > 6 ? '' : ` Use ${literals.join(', ')}.`;
         add(v.from, v.to, `“${v.value}” is not a ${name} value.${some}`, near && fix(`Change to "${near}"`, v.from, v.to, `"${near}"`));

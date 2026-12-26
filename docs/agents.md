@@ -199,9 +199,9 @@ a stack that does not exist yet add `"new":true`. Then give the person the
   warning, and without the right to values the first three also stop your plan.
 - **A plan is not a deploy.** After the person accepts, nothing deploys, plans or
   stops the stack on its own until their Apply on the stack's page has succeeded.
-- **Checks have no network.** A package Brine has not downloaded cannot be used: keep
-  the stack's own `amends` line. For a new stack Brine gets the schema of its own
-  version, so name that one.
+- **Checks have no network.** Dill's schema is inside Brine and needs none; another
+  package that Brine has not downloaded cannot be used. Keep the stack's own `amends`
+  line, and give a new stack the one that the guide names.
 - `409`: the files changed, so read the stack again. `429`: wait, then try again.
 
 **With another token.** [The API](api.md) takes `Authorization: Bearer <token>`. The

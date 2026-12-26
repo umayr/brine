@@ -13,7 +13,7 @@ after you opened it, Save says so and lets you load the new one or save over it.
   Dill's names. On a computer, Enter onto an empty row lists what usually comes
   next with nothing picked, so Enter again is a blank line.
 - **Help** on a name by pointing at it, or for the setting at the cursor with
-  `F1` or **Help**, which also lists the keys and the file's schema version.
+  `F1` or **Help**, which also lists the keys.
 - **Insert block** adds a saved [building block](recipes.md).
 - **Problems** are underlined. The first is named under the editor and opens to
   the others and Dill's own output. Press one, or `F8` for the next, to go to
@@ -36,9 +36,6 @@ those checks are clean. It never checks a file you have only opened.
 - Checks as you type are not in the [audit log](audit-log.md). Refused ones and
   **Validate** are.
 
-## Schema versions
-
-Help follows the version the file amends. Brine reads the published package of
-another version once, with its own Pkl. If it cannot, or the file amends a
-package from elsewhere, it uses its own schema, marks no name as unknown and says
-so under the editor.
+Suggestions, help and checks come from the schema inside Brine, whatever
+[version the first line names](../dill/docs/recipe.md#the-version-in-the-first-line).
+In a file that amends a package from elsewhere no name is marked as unknown.

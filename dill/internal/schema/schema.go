@@ -1,9 +1,70 @@
-// Package schema names the published version of Dill's schema.
+// Package schema is Dill's schema: which versions of it a recipe may be written
+// for, and the package cache that gives Pkl the one inside this program for each.
 package schema
 
-// Published is the newest published version of the schema. Set it to the new
-// version after a release: a test of Brine fails until then.
-const Published = "0.42.0"
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
 
-// URI is the published schema a new recipe amends.
-const URI = "package://pkg.ushd.ca/dill@" + Published + "#/dill.pkl"
+// Oldest is the oldest version of the schema that this one stands in for. Raise
+// it when the schema changes in a way that is not an addition, and say so in the
+// release notes.
+const Oldest = "0.33.0"
+
+const address = "package://pkg.ushd.ca/dill@"
+
+// program is what the user upgrades, and release its version, which is empty in
+// a build that has none.
+var program, release = "Dill", ""
+
+var releaseVersion = regexp.MustCompile(`^v([0-9]+\.[0-9]+\.[0-9]+)`)
+
+// UseRelease says which program this is and its version, as git describe gives
+// it. Call it once, at the start. A build after a release goes by that release;
+// one without a version reads every recipe since Oldest.
+func UseRelease(name, version string) {
+	program, release = name, ""
+	if m := releaseVersion.FindStringSubmatch(version); m != nil && !older(m[1], Oldest) {
+		release = m[1]
+	}
+}
+
+// Version is the version that new recipes are written for.
+func Version() string {
+	if release == "" {
+		return Oldest
+	}
+	return release
+}
+
+// URI is the schema that new recipes amend.
+func URI() string { return address + Version() + "#/dill.pkl" }
+
+// unreadable says why a recipe written for version cannot be read, or nothing.
+func unreadable(version string) string {
+	switch {
+	case older(version, Oldest):
+		return fmt.Sprintf("Written for Dill %s. This one reads %s and later: change the first line to dill@%s and check the plan.", short(version), short(Oldest), Version())
+	case release != "" && older(release, version):
+		return fmt.Sprintf("Written for Dill %s. This is %s: upgrade %s.", short(version), short(release), program)
+	}
+	return ""
+}
+
+func short(version string) string { return strings.TrimSuffix(version, ".0") }
+
+// older reports whether version a is below b. Both are three numbers.
+func older(a, b string) bool {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range x {
+		m, _ := strconv.Atoi(x[i])
+		n, _ := strconv.Atoi(y[i])
+		if m != n {
+			return m < n
+		}
+	}
+	return false
+}

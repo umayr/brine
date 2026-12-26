@@ -19,6 +19,18 @@ config {
 
 Unknown properties and duplicate keys are errors. Your module may have extra top-level properties (for variables), and Pkl loops and `read("env:NAME")` work. Omitted optional properties leave the engine or image default. Removing a property from a deployed service recreates its container. [`dill.pkl`](../dill.pkl) is the source of this page.
 
+## The version in the first line
+
+`dill@0.42.0` says which version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; the package is never downloaded or taken from Pkl's cache, so this works without a network.
+
+- From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
+- Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
+- Older: refused. Change the first line to the version it names, then check the plan.
+
+New settings work with an old first line, but only in a Dill that has them: raise the version when you use one. Other packages that a recipe imports, `https:` imports and reads still need the network, or Pkl's cache for packages.
+
+Dill gives Pkl its own list of what may be loaded, so `allowedModules`, `allowedResources`, `moduleCacheDir` and external readers in a `PklProject` have no effect. The package is still published for editors and for `pkl` without Dill.
+
 ## Value formats
 
 | Type | Format |

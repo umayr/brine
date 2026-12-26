@@ -394,7 +394,7 @@ func TestInitReportsConfirmationWriteErrorAfterCreation(t *testing.T) {
 			path := t.TempDir() + "/compose.pkl"
 			err := runInit(commandOptions{ConfigFile: path}, tc.args)
 			got, readErr := os.ReadFile(path)
-			if readErr != nil || string(got) != starterTemplate {
+			if readErr != nil || string(got) != starter() {
 				t.Fatalf("starter file not created as expected: read error=%v, init error=%v", readErr, err)
 			}
 			if tc.args != nil {

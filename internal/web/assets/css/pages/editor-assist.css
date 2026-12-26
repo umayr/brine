@@ -47,8 +47,6 @@
 .ed-helppanel[hidden] { display: none; }
 .ed-helppanel .ed-help { max-width: 46rem; }
 .ed-keys { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--font-size-xs); }
-.ed-schema { margin: 0; padding: 0 var(--space-3) var(--space-2); color: var(--text-muted); font-size: var(--font-size-xs); }
-.ed-schema:empty { display: none; }
 
 /* The first problem, and the others that it opens. */
 .ed-problems { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
