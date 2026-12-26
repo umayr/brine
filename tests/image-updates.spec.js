@@ -175,6 +175,7 @@ test('a later version is written into the recipe and planned, by keyboard', asyn
   await open(page, '/stacks/library');
   await facts(page).click();
   await change(page).click();
+  await expect(page.locator('#stack-updates .exact-time')).toBeHidden();
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.locator('#stack-updates')).toContainText('checked just now');
   await page.keyboard.press('Escape');
