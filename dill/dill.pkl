@@ -1071,8 +1071,9 @@ class DillConfig {
   jobs: Mapping<ResourceName, Job> = new {}
   /// The containers of the stack, by service name.
   services: Mapping<ResourceName, Service>(fixedAddressesFit(this, networks))
-  /// Specify the container engine to use for this deployment
-  engine: "podman" | "docker" = "podman"
+  /// The engine the stack runs on. Omitted: the one the host has, or of two the
+  /// one that has the stack.
+  engine: ("podman" | "docker")?
 }
 
 config: DillConfig
