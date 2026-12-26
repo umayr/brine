@@ -29,6 +29,7 @@ config { engine = "docker"
 // A whole-stack Up ships the binds of every job; one with Services those of the
 // jobs their hooks reach. A job's file never restarts anything.
 func TestShipBindsOfJobs(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/seed/a": "A", "app/first/b": "B", "app/report/c": "C"})
 	r.write(r.root, "app/main.pkl", shipJobRecipe)
 	for name, tc := range map[string]struct {
@@ -60,6 +61,7 @@ func TestShipBindsOfJobs(t *testing.T) {
 // A job run says which folders it binds, so that a caller can tell whether the
 // engine sees them. A missing one does not fail: it declines nothing.
 func TestJobPlanChecksItsBinds(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/report/c": "C"})
 	r.write(r.root, "app/main.pkl", shipJobRecipe)
 	request := r.request()

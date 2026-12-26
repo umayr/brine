@@ -87,6 +87,7 @@ func wantReason(t *testing.T, err error, reason agentapi.Reason) {
 }
 
 func TestEngineDownAndBack(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t)
 	ctx := t.Context()
 	fake.Set(func(f *enginefake.Engine) { f.Down = true })
@@ -124,6 +125,7 @@ func TestEngineDownAndBack(t *testing.T) {
 // An engine that is too old is not used: Describe says why, with both versions,
 // and so does every other answer.
 func TestAnOldEngineIsRefused(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t)
 	fake.Set(func(f *enginefake.Engine) { f.API = "1.44" })
 	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
@@ -151,6 +153,7 @@ func TestAnOldEngineIsRefused(t *testing.T) {
 // Brine gives up on Describe after 10 seconds, so a hung engine must not take
 // that long to be reported.
 func TestHungEngineIsStillDescribed(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t)
 	fake.Set(func(f *enginefake.Engine) { f.Hung = true })
 	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
@@ -162,6 +165,7 @@ func TestHungEngineIsStillDescribed(t *testing.T) {
 }
 
 func TestReplacedEngineHasANewID(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t)
 	first, err := c.ListContainers(t.Context(), &agentapi.ListContainersRequest{})
 	if err != nil {
@@ -181,6 +185,7 @@ func TestReplacedEngineHasANewID(t *testing.T) {
 // The file is Dill's host/testdata/engine_identity.json: both sides follow one
 // rule for engine_id.
 func TestEngineIdentityGoldenValues(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/engine_identity.json")
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +212,7 @@ func TestEngineIdentityGoldenValues(t *testing.T) {
 
 // Podman's own API gives the user; its Docker-compatible ID is random and unused.
 func TestPodmanEngineID(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
 	id := func(rootless bool, uid uint32) string {
 		fake.Set(func(f *enginefake.Engine) { f.Rootless, f.UID, f.ID = rootless, uid, "random-"+time.Now().String() })
@@ -237,6 +243,7 @@ func TestPodmanEngineID(t *testing.T) {
 }
 
 func TestEnvironmentValuesAreNeverSent(t *testing.T) {
+	t.Parallel()
 	c, _, _ := connect(t)
 	inspected, err := c.InspectContainer(t.Context(), &agentapi.InspectContainerRequest{Id: containerID})
 	if err != nil {
@@ -254,6 +261,7 @@ func TestEnvironmentValuesAreNeverSent(t *testing.T) {
 }
 
 func TestStatsResourcesAndImages(t *testing.T) {
+	t.Parallel()
 	c, _, _ := connect(t)
 	stats, err := c.GetContainerStats(t.Context(), &agentapi.GetContainerStatsRequest{ContainerId: containerID})
 	if err != nil || stats.GetCpuPercent() != 40 || stats.GetMemoryUsageBytes() != 1024 || stats.GetNetworkSentBytes() != 7 || stats.SampledAt == nil {
@@ -275,6 +283,7 @@ func TestStatsResourcesAndImages(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
+	t.Parallel()
 	c, fake, service := connect(t)
 	for _, tail := range []uint32{0, maxLogTail + 1} {
 		stream, err := c.StreamContainerLogs(t.Context(), &agentapi.StreamContainerLogsRequest{ContainerId: containerID, Tail: tail})
@@ -300,6 +309,7 @@ func TestLimits(t *testing.T) {
 }
 
 func TestCancelledLogStreamStops(t *testing.T) {
+	t.Parallel()
 	c, fake, service := connect(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	stream, err := c.StreamContainerLogs(ctx, &agentapi.StreamContainerLogsRequest{ContainerId: containerID, Tail: 10, Follow: true})
@@ -323,6 +333,7 @@ func TestCancelledLogStreamStops(t *testing.T) {
 }
 
 func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
+	t.Parallel()
 	proc := t.TempDir()
 	write := func(name, text string) {
 		if err := os.WriteFile(filepath.Join(proc, name), []byte(text), 0o600); err != nil {
@@ -388,6 +399,7 @@ func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
 }
 
 func TestStartAndRestartLeaveDillContainersAlone(t *testing.T) {
+	t.Parallel()
 	c, fake, service := connect(t)
 	change := func(id string, what agentapi.ContainerChange) error {
 		_, err := c.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: id, Change: what})
@@ -435,6 +447,7 @@ func (e *slowStop) StopContainer(ctx context.Context, _ string) error {
 }
 
 func TestAStopIsGivenTheContainersOwnGrace(t *testing.T) {
+	t.Parallel()
 	fake := &slowStop{}
 	_, err := (&Service{Engine: fake}).ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: agentapi.ContainerChange_CONTAINER_CHANGE_STOP})
 	if err != nil || time.Until(fake.until) < time.Hour {
@@ -443,6 +456,7 @@ func TestAStopIsGivenTheContainersOwnGrace(t *testing.T) {
 }
 
 func TestPull(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t)
 	pull := func(request *agentapi.PullImageRequest) (string, error) {
 		stream, err := c.PullImage(t.Context(), request)
@@ -495,6 +509,7 @@ func TestPull(t *testing.T) {
 
 // /proc inside LXC can show the physical machine instead of the host.
 func TestHostFiguresThatAreNotTheHostsStayUnset(t *testing.T) {
+	t.Parallel()
 	proc := t.TempDir()
 	for name, text := range map[string]string{"stat": "cpu  1 0 0 1\ncpu0 1 0 0 1\n", "meminfo": "MemTotal: 67108864 kB\nMemAvailable: 1024 kB\n", "loadavg": "1.00 1 1 1/1 1\n"} {
 		if err := os.WriteFile(filepath.Join(proc, name), []byte(text), 0o600); err != nil {
@@ -525,6 +540,7 @@ func TestHostFiguresThatAreNotTheHostsStayUnset(t *testing.T) {
 }
 
 func TestTheAgentDoesNotStopItself(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t, func(s *Service) { s.Self = containerID })
 	for _, what := range []agentapi.ContainerChange{agentapi.ContainerChange_CONTAINER_CHANGE_STOP, agentapi.ContainerChange_CONTAINER_CHANGE_RESTART} {
 		_, err := c.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: what})
@@ -536,6 +552,7 @@ func TestTheAgentDoesNotStopItself(t *testing.T) {
 }
 
 func TestOwnContainerID(t *testing.T) {
+	t.Parallel()
 	id, volume := strings.Repeat("e", 64), strings.Repeat("f", 64)
 	for name, c := range map[string]struct{ mountinfo, want string }{
 		"docker":        {"1 2 0:1 /var/lib/docker/containers/" + id + "/resolv.conf /etc/resolv.conf rw - ext4 /dev/a rw", id},
@@ -556,6 +573,7 @@ func TestOwnContainerID(t *testing.T) {
 
 // Forced removal on Podman would take the containers with the image.
 func TestPodmanNeverRemovesContainersWithAnImage(t *testing.T) {
+	t.Parallel()
 	c, _, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
 	_, err := c.RemoveImage(t.Context(), &agentapi.RemoveImageRequest{Id: imageID, Force: true})
 	wantReason(t, err, agentapi.ReasonBusy)
@@ -567,6 +585,7 @@ func TestPodmanNeverRemovesContainersWithAnImage(t *testing.T) {
 // Podman answers a refused pull with 200 and an error record in the stream, as
 // Docker can; the agent says so in the same way for both.
 func TestPullErrorRecordIsTheSameOnPodman(t *testing.T) {
+	t.Parallel()
 	c, fake, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
 	fake.Set(func(f *enginefake.Engine) {
 		f.Pull = `{"status":"Trying to pull"}` + "\n" + `{"error":"` + planted + `"}`
@@ -594,6 +613,7 @@ func TestPullErrorRecordIsTheSameOnPodman(t *testing.T) {
 // credentials, on both engines. Its text never reaches Brine. An answer that
 // says nothing about the request (a 500) stays unknown.
 func TestPullRefusedByTheEngineIsKnown(t *testing.T) {
+	t.Parallel()
 	credentials := &agentapi.RegistryCredentials{Registry: "registry.example.com", Username: "u", Password: planted}
 	for kindName, kind := range map[string]agentapi.EngineKind{"docker": agentapi.EngineKind_ENGINE_KIND_DOCKER, "podman": agentapi.EngineKind_ENGINE_KIND_PODMAN} {
 		for _, status := range []int{401, 403, 400} {

@@ -86,6 +86,7 @@ func TestSchemaVersionsThatAreRefused(t *testing.T) {
 // recreated, because Dill was upgraded. The expected result is what 0.33.0 made
 // of the recipe: correct the schema when this fails, not the file.
 func TestOldRecipeMeansTheSame(t *testing.T) {
+	t.Parallel()
 	recipe, err := os.ReadFile("testdata/written-for-0.33.pkl")
 	if err != nil {
 		t.Fatal(err)

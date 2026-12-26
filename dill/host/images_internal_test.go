@@ -43,6 +43,7 @@ func stateDir(t *testing.T) string {
 }
 
 func TestHoldImages(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	id := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
@@ -120,6 +121,7 @@ func TestHoldImages(t *testing.T) {
 // What the recipes of a stack name is kept, the images of snapshot commands and
 // jobs too; a stack with containers and no note is not known.
 func TestKeptImagesOfRecipes(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dir := stateDir(t)
@@ -165,6 +167,7 @@ func TestKeptImagesOfRecipes(t *testing.T) {
 // A removal gives way to an operation that waits, and the operation gets the
 // lock when the one image is done.
 func TestRemovalGivesWay(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	state := openState(t, ctx, stateDir(t))

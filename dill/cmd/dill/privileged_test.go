@@ -10,6 +10,7 @@ import (
 )
 
 func TestPrivilegeDeniedBeforeOpen(t *testing.T) {
+	t.Parallel()
 	cfg := testConfig()
 	for _, svc := range cfg.Services {
 		svc.Privileged = true
@@ -26,6 +27,7 @@ func TestPrivilegeDeniedBeforeOpen(t *testing.T) {
 }
 
 func TestDangerousCapabilityDeniedBeforeOpen(t *testing.T) {
+	t.Parallel()
 	for _, c := range []string{"SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "BPF", "PERFMON", "MAC_ADMIN", "DAC_READ_SEARCH"} {
 		cfg := testConfig()
 		for _, svc := range cfg.Services {
@@ -44,6 +46,7 @@ func TestDangerousCapabilityDeniedBeforeOpen(t *testing.T) {
 }
 
 func TestHostPidModeDeniedBeforeOpen(t *testing.T) {
+	t.Parallel()
 	cfg := testConfig()
 	for _, svc := range cfg.Services {
 		svc.PidMode = "host"
@@ -60,6 +63,7 @@ func TestHostPidModeDeniedBeforeOpen(t *testing.T) {
 }
 
 func TestCapDropAndNoNewPrivilegesNeedNoPrivilege(t *testing.T) {
+	t.Parallel()
 	svc := &config.Service{CapDrop: []string{"ALL"}, NoNewPrivileges: true}
 	if svc.RequiresPrivilege() {
 		t.Fatal("reducing privileges must not need --allow-privileged")

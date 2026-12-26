@@ -6,6 +6,7 @@ import (
 )
 
 func TestDescribePlanPort(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ field, value, want string }{
 		{"port.80/tcp", "80", "Container port 80 / TCP; no host binding reported"},
 		{"port.80/tcp", "3001->80", "Default host interface · host port 3001 → container port 80 / TCP"},
@@ -31,6 +32,7 @@ func TestDescribePlanPort(t *testing.T) {
 }
 
 func TestDescribePlanPortNeverGuessesUnknownInput(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"", "80:90->80", "1->80->90", "-1->80", "0->80", "1-2->80"} {
 		if got := describePlanPort("port.80/tcp", value); !strings.HasPrefix(got, "Unrecognized port value:") {
 			t.Errorf("%q unexpectedly interpreted as %q", value, got)

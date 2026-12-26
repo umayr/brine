@@ -12,6 +12,7 @@ import (
 // A delete holds the stack's lock: no request starts until it lets go, and one
 // for a stack that is then gone is neither sent nor planned.
 func TestNothingStartsForAStackBeingDeleted(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	var gone error
@@ -50,6 +51,7 @@ func TestNothingStartsForAStackBeingDeleted(t *testing.T) {
 // Records outlive a deleted stack. A new stack of the same name is not taken
 // for deployed by them, and a review of the old one is not applied to it.
 func TestANewStackEarnsNoTrustFromADeletedOne(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.containers = []*agentapi.Container{{Stack: "web"}}
 	s, in := setup(t, f)

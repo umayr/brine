@@ -20,6 +20,7 @@ import (
 // Every app of Brine's own has an icon Brine has. Another's may only name one:
 // anything else shows the app's first letter.
 func TestAppIcons(t *testing.T) {
+	t.Parallel()
 	for _, app := range catalog.Builtin() {
 		if newAppTile(app.Name, "", app.Icon, "").Icon == "" {
 			t.Errorf("%s: no icon %q", app.ID, app.Icon)
@@ -38,6 +39,7 @@ func TestAppIcons(t *testing.T) {
 }
 
 func TestEngineHelpTellsTheCasesApart(t *testing.T) {
+	t.Parallel()
 	dial := func(err error) error { return os.NewSyscallError("connect", err) }
 	for _, tc := range []struct {
 		name, kind       string
@@ -63,6 +65,7 @@ func TestEngineHelpTellsTheCasesApart(t *testing.T) {
 
 // With no stacks the Dashboard asks what to run.
 func TestFirstStart(t *testing.T) {
+	t.Parallel()
 	r := recipeRig(t)
 	const question = "What do you want to run?"
 	if strings.Contains(r.page("/"), question) {
@@ -80,6 +83,7 @@ func TestFirstStart(t *testing.T) {
 // Without its engine the first page says what to do about it, already open, and
 // nothing of what the engine's client answered.
 func TestNoEngine(t *testing.T) {
+	t.Parallel()
 	const private = "private backend connection detail"
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(dashboardEngine{containerErr: errors.New(private)}, dill.New())})
 	for path, show := range map[string]http.HandlerFunc{"/": h.home.dashboard, "/stacks/new": h.stacks.stackNew} {
@@ -95,6 +99,7 @@ func TestNoEngine(t *testing.T) {
 
 // Another's catalog may label its inputs as it likes.
 func TestAppFormNamesWhatItKeepsClosed(t *testing.T) {
+	t.Parallel()
 	var form appForm
 	for _, label := range []string{"Port", "SMTP host", ", odd", "Élan", "É"} {
 		form.More = append(form.More, newAppField("app", catalog.Input{Name: "x", Label: label}, ""))

@@ -27,6 +27,7 @@ func lastID(d Deployed) string {
 }
 
 func TestDeriveDeployed(t *testing.T) {
+	t.Parallel()
 	const pending = 15 * time.Minute
 	tests := []struct {
 		name     string
@@ -61,6 +62,7 @@ func TestDeriveDeployed(t *testing.T) {
 }
 
 func TestDeriveDeployedFlags(t *testing.T) {
+	t.Parallel()
 	const pending = 15 * time.Minute
 	got := deriveDeployed([]deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Minute), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, derivedAt, pending)
 	if !got.InProgress || got.InProgressAction != "deploy" || lastID(got) != "a" {
@@ -83,6 +85,7 @@ func TestDeriveDeployedFlags(t *testing.T) {
 // A failure before any change keeps the earlier marker; one that changed the
 // target, partly or wholly, does not, because the target no longer matches it.
 func TestDeriveDeployedUsesReportedEffects(t *testing.T) {
+	t.Parallel()
 	prior := derivedAttempt("deploy", attemptOK, "b", 2*time.Hour)
 	failed := func(effects string) deployAttempt {
 		a := derivedAttempt("deploy", attemptError, "a", time.Hour)

@@ -38,6 +38,7 @@ func signedIn(t *testing.T, role auth.Role) context.Context {
 // What destroys, overrides or takes over is the owner's, though planning and
 // applying are a deployer's.
 func TestDeployerCannotAskForOwnerActs(t *testing.T) {
+	t.Parallel()
 	deployer := signedIn(t, auth.RoleDeployer)
 	for name, ask := range map[string]func(*PlanInput){
 		"teardown":          func(in *PlanInput) { in.Action = ActionTeardown },

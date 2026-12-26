@@ -16,6 +16,7 @@ import (
 )
 
 func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "empty", "")
 	router := chi.NewRouter()
@@ -38,6 +39,7 @@ func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
 }
 
 func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	st := testutil.Stacks(t, root)
 	const legacyPkl = "// synthetic legacy entrypoint\n"

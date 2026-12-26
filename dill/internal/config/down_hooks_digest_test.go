@@ -3,6 +3,7 @@ package config
 import "testing"
 
 func TestDownHookDigest(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Services: map[string]*Service{"web": {Hooks: &LifecycleHooks{BeforeDown: []Hook{{Job: "backup"}}}}}, Jobs: map[string]*Job{"backup": {Image: "backup", AfterJobs: []string{"prepare"}}, "prepare": {Image: "prepare"}}}
 	a, err := DownHookDigest(cfg, "web")
 	if err != nil || a == "" {

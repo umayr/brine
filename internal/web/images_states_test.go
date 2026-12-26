@@ -31,6 +31,7 @@ func (e imageListEngine) ListImages(context.Context) ([]engine.ImageInfo, error)
 }
 
 func TestImageRowsHandlerStates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		engine imageListEngine
@@ -51,6 +52,7 @@ func TestImageRowsHandlerStates(t *testing.T) {
 }
 
 func TestImageInventoryStates(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +78,7 @@ func TestImageInventoryStates(t *testing.T) {
 }
 
 func TestImageRowsUsedBy(t *testing.T) {
+	t.Parallel()
 	images := []engine.ImageInfo{
 		{ID: "sha256:aaa", Tags: []string{"example/app:1", "example/app:latest"}, Created: time.Unix(0, 0)},
 		{ID: "sha256:bbb", Tags: []string{"example/idle:1"}, Created: time.Unix(0, 0)},

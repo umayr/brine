@@ -11,6 +11,7 @@ import (
 // A request left open, as a restart leaves it, is settled from the host's
 // record with no page opened and nothing sent again.
 func TestOpenRequestsAreSettledByAsking(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
 	out, err := s.deploys.Run(t.Context(), "example", "ui: test", "up", "", nil)
@@ -45,6 +46,7 @@ func TestOpenRequestsAreSettledByAsking(t *testing.T) {
 // Brine refuses the agent for its version, and is settled once the agent is
 // upgraded too.
 func TestARequestOpenAcrossAnUpgradeWaitsForTheAgent(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
 	if out, err := s.deploys.Run(t.Context(), "example", "ui: test", "up", "", nil); err != nil || !out.Sent || out.Record.Final() {

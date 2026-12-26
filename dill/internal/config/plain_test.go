@@ -7,6 +7,7 @@ import (
 )
 
 func TestPlainReport(t *testing.T) {
+	t.Parallel()
 	const report = "–– Pkl Error ––\nType constraint `restart == \"on-failure\"` violated.\nValue: 3\n\n" +
 		"    restart == \"on-failure\"\n    │       │\n    \"no\"    false\n\n" +
 		"878 | restartRetries: Int(isBetween(0, 2147483647), restart == \"on-failure\")?\n      ^^^\n" +

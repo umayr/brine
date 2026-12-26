@@ -89,6 +89,7 @@ func (rig *peopleRig) document() string {
 }
 
 func TestPersonalTokens(t *testing.T) {
+	t.Parallel()
 	rig := newPeopleRig(t)
 	secret, err := rig.create("ci", RoleOwner, time.Hour)
 	if err != nil || !strings.HasPrefix(secret, TokenPrefix) {
@@ -133,6 +134,7 @@ func TestPersonalTokens(t *testing.T) {
 }
 
 func TestOpenStreamsEndWithTheirToken(t *testing.T) {
+	t.Parallel()
 	rig := newPeopleRig(t)
 	open := func(secret string) (ended chan error) {
 		started := make(chan struct{})
@@ -199,6 +201,7 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 // A document that cannot be read accepts no personal token and is left as it
 // is. The owner's password and API token go on working.
 func TestDamagedPeopleDocument(t *testing.T) {
+	t.Parallel()
 	for name, damage := range map[string]func(path, good string) error{
 		"not JSON":      func(p, _ string) error { return os.WriteFile(p, []byte("{"), 0600) },
 		"unknown field": func(p, _ string) error { return os.WriteFile(p, []byte(`{"tokens":[],"groups":[]}`), 0600) },

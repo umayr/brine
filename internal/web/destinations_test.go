@@ -36,6 +36,7 @@ func destinationValues(name, kind, address, connection string, variables ...stri
 }
 
 func TestBackupDestinations(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	dir := t.TempDir()
 	places := destinations.Open(dir)

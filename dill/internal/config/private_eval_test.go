@@ -10,6 +10,7 @@ import (
 )
 
 func TestPrivateEvalBufferBounds(t *testing.T) {
+	t.Parallel()
 	canceled := false
 	b := &privateEvalBuffer{limit: 4, cancel: func() { canceled = true }}
 	if n, err := b.Write([]byte("meta")); n != 4 || err != nil {
@@ -20,6 +21,7 @@ func TestPrivateEvalBufferBounds(t *testing.T) {
 	}
 }
 func TestPrivatePklOutputLimitsAndCancellation(t *testing.T) {
+	t.Parallel()
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("synthetic shell fixture requires POSIX host")
 	}

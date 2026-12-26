@@ -17,6 +17,7 @@ import (
 // A failed job's answer ends with the last lines it wrote, which Brine reads
 // from the host for that answer and keeps nowhere.
 func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.outcome, host.reason = "failed", "job_failed"
 	seed := &agentapi.DeployResource{Kind: "job", Name: "seed"}

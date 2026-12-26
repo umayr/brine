@@ -12,6 +12,7 @@ import (
 // A secret file has the status its host reports, and unknown when the host
 // cannot be asked.
 func TestSecretStatusComesFromTheHost(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	st := r.stack(t)
 	st.Host = "h1"

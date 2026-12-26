@@ -9,6 +9,7 @@ import (
 // The ways on over unknown data leave out a restore whose image is gone, and
 // say so.
 func TestUnknownDataOffersNoRestoreWithoutItsImage(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.host.EngineImages = []string{"sha256:old"} // the safety copy's is sha256:new
 	r.plan(nil)
@@ -26,6 +27,7 @@ func TestUnknownDataOffersNoRestoreWithoutItsImage(t *testing.T) {
 // A snapshot whose image the host no longer has is not offered for restore, and
 // an expired one only while its image is read as there.
 func TestSnapshotWithoutItsImageIsNotOffered(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			for _, c := range []struct {

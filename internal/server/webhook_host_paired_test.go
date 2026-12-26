@@ -39,6 +39,7 @@ import (
 // BRINE_DEPLOY_TEST_DILL_DIR to a folder with a copy of dill.pkl. It deploys
 // alpine:3.22 under stacks named b4d-<random> and removes what it made.
 func TestPairedWebhookDeploys(t *testing.T) {
+	t.Parallel()
 	address := os.Getenv("BRINE_DEPLOY_TEST_HOST")
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")

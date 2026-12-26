@@ -10,6 +10,7 @@ import (
 
 // A scheduled run is called that, and one that sent a deploy is listed once.
 func TestActivityNamesAScheduledRunOnce(t *testing.T) {
+	t.Parallel()
 	deploy := deployAt("web", "this machine", "up", "succeeded", time.Hour).Record
 	deploy.Actor = "schedule: nightly"
 	schedule := webhooks.Trigger{Name: "nightly", Action: "deploy", Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}

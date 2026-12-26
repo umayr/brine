@@ -220,6 +220,7 @@ func ecKey(t *testing.T, curve elliptic.Curve) *ecdsa.PrivateKey {
 }
 
 func TestOneTimeCodesFollowTheStandard(t *testing.T) {
+	t.Parallel()
 	// RFC 6238, appendix B, cut to six digits.
 	secret := []byte("12345678901234567890")
 	for at, want := range map[int64]string{59: "287082", 1111111109: "081804", 1111111111: "050471", 1234567890: "005924", 2000000000: "279037", 20000000000: "353130"} {
@@ -240,6 +241,7 @@ func TestOneTimeCodesFollowTheStandard(t *testing.T) {
 }
 
 func TestAPasskeyProvesOnlyWhatItSigned(t *testing.T) {
+	t.Parallel()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +297,7 @@ func TestAPasskeyProvesOnlyWhatItSigned(t *testing.T) {
 }
 
 func TestTheFirstFactorIsAddedProvedAndAskedFor(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	mine, other := f.session(), f.session()
 
@@ -355,6 +358,7 @@ func TestTheFirstFactorIsAddedProvedAndAskedFor(t *testing.T) {
 }
 
 func TestAPasskeyIsAddedAndSignsIn(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	mine := f.session()
 	p := newPasskey(t, ecKey(t, elliptic.P256()))
@@ -404,6 +408,7 @@ func TestAPasskeyIsAddedAndSignsIn(t *testing.T) {
 }
 
 func TestAPasskeyBelongsToThePublicAddress(t *testing.T) {
+	t.Parallel()
 	a := &Authenticator{}
 	if err := a.SetPublicURL("https://Brine.example.com"); err != nil {
 		t.Fatal(err)
@@ -425,6 +430,7 @@ func TestAPasskeyBelongsToThePublicAddress(t *testing.T) {
 }
 
 func TestChangesToTheFactorsAskForOne(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	mine := f.session()
 	secret, recovery := f.codes(mine)
@@ -456,6 +462,7 @@ func TestChangesToTheFactorsAskForOne(t *testing.T) {
 
 // Only a browser session of the local login changes the factors.
 func TestOthersCannotChangeTheFactors(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	f.a.tokenHash = hashToken("owner-token")
 	body := `{"action":"require","password":"` + factorPassword + `"}`
@@ -499,6 +506,7 @@ func TestOthersCannotChangeTheFactors(t *testing.T) {
 }
 
 func TestTheLocalLoginMustHaveOne(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	mine := f.session()
 	if out := f.must(mine, FactorChange{Action: RequireFactor, Password: factorPassword}); !out.SignedOut {
@@ -532,6 +540,7 @@ func TestTheLocalLoginMustHaveOne(t *testing.T) {
 }
 
 func TestTriesAtTheFactorAreLimited(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	secret, recovery := f.codes(f.session())
 	wrong := url.Values{"code": {"000000"}}
@@ -578,6 +587,7 @@ func TestTriesAtTheFactorAreLimited(t *testing.T) {
 }
 
 func TestAPendingSignInEnds(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	secret, _ := f.codes(f.session())
 	late := f.waiting("192.0.2.1")
@@ -603,6 +613,7 @@ func TestAPendingSignInEnds(t *testing.T) {
 
 // What a failed factor says to the audit log, which is never the code.
 func TestAFailedFactorNamesItsKind(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	f.codes(f.session())
 	cookie := f.waiting("192.0.2.1")
@@ -619,6 +630,7 @@ func TestAFailedFactorNamesItsKind(t *testing.T) {
 }
 
 func TestUnreadableFactorsLetNobodyInByPassword(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	f.codes(f.session())
 	path := filepath.Join(f.dir, factorsFile)
@@ -653,6 +665,7 @@ func TestUnreadableFactorsLetNobodyInByPassword(t *testing.T) {
 
 // A folder that keeps no secrets has never kept factors, and goes on without.
 func TestAFolderThatCannotKeepFactors(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	if err := os.Chmod(f.dir, 0755); err != nil {
 		t.Fatal(err)
@@ -668,6 +681,7 @@ func TestAFolderThatCannotKeepFactors(t *testing.T) {
 }
 
 func TestRemovingStoredFactorsKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	f := newFactorTest(t)
 	if found, _, err := RemoveStoredFactors(f.dir); found || err != nil {
 		t.Fatal("removed what was not there", err)
@@ -688,6 +702,7 @@ func TestRemovingStoredFactorsKeepsTheRest(t *testing.T) {
 }
 
 func TestTheQRCodeMatchesAnotherEncoder(t *testing.T) {
+	t.Parallel()
 	want, err := os.ReadFile("testdata/qr.txt")
 	if err != nil {
 		t.Fatal(err)

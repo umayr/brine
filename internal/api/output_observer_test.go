@@ -12,6 +12,7 @@ type deadlineRecorder struct{ *httptest.ResponseRecorder }
 
 func (w *deadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
 func TestOutputObserverDeliveryAndJoin(t *testing.T) {
+	t.Parallel()
 	w := &deadlineRecorder{httptest.NewRecorder()}
 	o, err := newOutputObserver(w)
 	if err != nil {
@@ -31,6 +32,7 @@ func TestOutputObserverDeliveryAndJoin(t *testing.T) {
 	}
 }
 func TestOutputObserverOverflowIsNotOperationFailure(t *testing.T) {
+	t.Parallel()
 	w := &deadlineRecorder{httptest.NewRecorder()}
 	o, err := newOutputObserver(w)
 	if err != nil {
@@ -47,6 +49,7 @@ func TestOutputObserverOverflowIsNotOperationFailure(t *testing.T) {
 	}
 }
 func TestOutputObserverRejectsUnboundedWriter(t *testing.T) {
+	t.Parallel()
 	if _, err := newOutputObserver(httptest.NewRecorder()); err == nil {
 		t.Fatal("unsupported deadlines accepted")
 	}

@@ -17,6 +17,7 @@ import (
 // records, while a paired host keeps both. Broker and secret labels are refused
 // on a local stack on every deploy.
 func TestLocalStackIsBrinesOwn(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.plan.GetPlan().Changes = []*agentapi.PlannedChange{{Verb: "recreate"}}
 	s, in := setup(t, f)
@@ -41,6 +42,7 @@ func TestLocalStackIsBrinesOwn(t *testing.T) {
 // Secret files a local stack deploys through its own agent are the local
 // target's, the same records the dill program kept.
 func TestLocalSecretsUseTheLocalTarget(t *testing.T) {
+	t.Parallel()
 	if got := secretTarget(LocalHost); got != secretfiles.LocalTarget {
 		t.Fatalf("local: %q", got)
 	}
@@ -74,6 +76,7 @@ func TestLocalSecretsUseTheLocalTarget(t *testing.T) {
 
 // A deploy keeps the revision it was made from and says when it was sent.
 func TestRecordKeepsTheRevisionAndWhenItWasSent(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rev := strings.Repeat("a", 64)

@@ -55,6 +55,7 @@ func (d *crashMarkerDispatcher) Execute(ctx context.Context, trigger Trigger, r 
 	return TriggerResult{Status: "unknown", Outcome: "unknown", OperationID: r.ID}
 }
 func TestIncomingWorkerHardCrashDoesNotReplay(t *testing.T) {
+	t.Parallel()
 	if root := os.Getenv("BRINE_TEST_QUEUE_CRASH_ROOT"); root != "" {
 		s, e := OpenExisting(Config{Directory: filepath.Join(root, "state"), EncryptionKey: bytes.Repeat([]byte{1}, 32)})
 		if e != nil {

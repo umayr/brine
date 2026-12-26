@@ -37,6 +37,7 @@ func (rig *proposeRig) refusedWith(why, token, path string, body any) {
 }
 
 func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images, rig.host.existing = "succeeded", &agentapi.PlanImages{}, nil
 	reads, plans, deploys := rig.limited("r", auth.RightRead, "app"), rig.limited("p", auth.RightPlan, "app"), rig.limited("d", auth.RightDeploy, "app")
@@ -73,6 +74,10 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	rig.host.gate = gate
 	third := plan()
 	w := rig.do(deploys, "POST", apply, third)
+	// The answer does not wait for the host to have been sent the request.
+	for end := time.Now().Add(10 * time.Second); rig.host.appliesNow() == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	if w.Code != http.StatusAccepted || rig.host.appliesNow() != 1 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -111,6 +116,7 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 
 // An answer that was lost is asked for, and never called a failure.
 func TestALostAnswerIsUnconfirmedUntilTheHostSays(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.existing = "", nil
 	token := rig.limited("d", auth.RightDeploy, "app")

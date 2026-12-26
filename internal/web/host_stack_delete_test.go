@@ -11,6 +11,7 @@ import (
 // dialogs say what Brine checks and what stays on the host, and do not say that
 // the target must be set back first.
 func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	detail := r.do("GET", "/stacks/web", r.session, nil).Body.String()

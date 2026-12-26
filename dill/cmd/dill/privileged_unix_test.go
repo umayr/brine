@@ -12,6 +12,7 @@ import (
 )
 
 func TestLocalPrivilegedEngineEvidence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		engine, info string
 		allow        bool

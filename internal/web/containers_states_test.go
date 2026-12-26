@@ -36,6 +36,7 @@ func (e containerActionEngine) InspectContainer(context.Context, string) (*engin
 }
 
 func TestContainerActionFailuresAreUnconfirmedAndRedacted(t *testing.T) {
+	t.Parallel()
 	private := errors.New("private engine detail")
 	for _, inspectFailure := range []bool{false, true} {
 		eng := containerActionEngine{actionErr: private}
@@ -54,6 +55,7 @@ func TestContainerActionFailuresAreUnconfirmedAndRedacted(t *testing.T) {
 }
 
 func TestContainerActionRendersRequestedView(t *testing.T) {
+	t.Parallel()
 	eng := containerActionEngine{container: &engine.ContainerInfo{ID: "abc", Name: "example", State: "running", Status: "Up <1 second"}}
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	for _, tc := range []struct {
@@ -79,6 +81,7 @@ func TestContainerActionRendersRequestedView(t *testing.T) {
 }
 
 func TestContainerRowsHandlerStates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		engine containerListEngine

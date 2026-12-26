@@ -11,6 +11,7 @@ import (
 )
 
 func TestHelpIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"up", "--help"}, {"validate", "-h"}} {
 		if err := run(args); err != nil {
 			t.Errorf("%q: %v", args, err)

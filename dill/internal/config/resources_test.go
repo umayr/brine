@@ -9,6 +9,7 @@ func i64(v int64) *int64     { return &v }
 func f64(v float64) *float64 { return &v }
 
 func TestNormalizeResources(t *testing.T) {
+	t.Parallel()
 	shares, pids := 512, 100
 	got, err := NormalizeResources(&Service{MemLimit: i64(512 << 20), MemReservation: i64(128 << 20), CPUs: f64(0.123456789), CPUShares: &shares, PidsLimit: &pids})
 	want := ResourceLimits{Memory: 512 << 20, MemoryReservation: 128 << 20, NanoCPUs: 123450000, CPUShares: 512, PidsLimit: 100}
@@ -28,6 +29,7 @@ func TestNormalizeResources(t *testing.T) {
 
 // The quota is rounded down to 0.00001 cores without float error.
 func TestNanoCPUsRounding(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		cpus float64
 		want int64
@@ -45,6 +47,7 @@ func TestNanoCPUsRounding(t *testing.T) {
 }
 
 func TestValidateRuntimeResources(t *testing.T) {
+	t.Parallel()
 	s := func(v int) *int { return &v }
 	cases := []struct {
 		name  string
