@@ -21,7 +21,7 @@ import (
 func withSwitches(t *testing.T, change func(*config.Config)) *classFixture {
 	t.Helper()
 	cfg := config.Default()
-	cfg.DataDir, cfg.Given = filepath.Join(t.TempDir(), "data"), map[string]bool{}
+	cfg.DataDir, cfg.Given = filepath.Join(backupTestRoot(t), "data"), map[string]bool{}
 	testutil.OK(t, os.Mkdir(cfg.DataDir, 0o700))
 	if change != nil {
 		change(cfg)
