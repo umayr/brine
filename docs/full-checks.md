@@ -47,9 +47,9 @@ A full run takes well over an hour, most of it Dill's integration tests (on
 GitHub 27 minutes on Docker and 44 on Podman). The end-to-end cases take 15 to 20
 minutes on each engine, the image and real stacks a few each. On a busy machine
 all of it takes longer and some tests run out of time: run those again alone.
-`DILL_TEST_RUN` narrows the integration tests, to run them in pieces:
-`DILL_TEST_RUN='^TestHost'` and `DILL_TEST_RUN='^Test([^H]|H[^o])'` are about
-half each.
+`DILL_TEST_FEATURE=networks` runs the integration tests of one feature, as GitHub
+does on Podman with a job for each; `dill/test/integration/features_test.go` names
+the features and their files. `DILL_TEST_RUN` takes the names of tests.
 
 It starts its own two Podman services and Docker context and removes them. The
 three engines run side by side; a part holds its engines for itself, as some
