@@ -88,13 +88,13 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   for (const outcome of await rows(page).evaluateAll(list => list.map(r => r.dataset.outcome))) expect(outcome).toBe('unknown');
   await expect(page.getByRole('link', { name: /^Not known/ })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByLabel('Stack').selectOption('media');
+  await page.getByLabel('Stack', { exact: true }).selectOption('media');
   await expect(page).toHaveURL(/stack=media/);
   for (const stack of await rows(page).locator('.ui-lines-says > b').allTextContents()) expect(stack).toBe('media');
 
   // The one target there is stands in no row and has no filter.
   await page.goto(new URL('/activity?target=this+host', page.url()).href);
-  await expect(page.getByLabel('Target')).toHaveCount(0);
+  await expect(page.getByLabel('Target', { exact: true })).toHaveCount(0);
   await expect(rows(page)).toHaveCount(50);
   await expect(rows(page).filter({ hasText: 'Stack action by webhook' }).first()).toBeVisible();
 
@@ -152,7 +152,7 @@ test('an unreadable source is listed as unavailable while the others render', as
   const { page, context } = await open(browser, 'unreadable', '/activity');
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
   await page.getByRole('alert').getByRole('button', { name: '1 source not readable' }).click();
-  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Some deploys unavailable');
+  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Some deploys: Not every deploy record');
   await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' }).first()).toBeVisible(); // the other stacks'
   await context.close();
 });

@@ -92,6 +92,7 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
   await page.keyboard.press('Tab');
   await page.getByLabel('Role').selectOption({ label: 'Limited' });
   await expect(page.getByText('from Git: reads only').first()).toBeHidden();
+  await page.keyboard.press('Tab'); // from the help of the role to the role
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: /Read what is running/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');

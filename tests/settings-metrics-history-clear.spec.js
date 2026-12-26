@@ -62,7 +62,8 @@ test('a year of history is reviewed, then cleared after confirmation', async ({ 
 
   // Recording continues: the charts still have the last week.
   await page.goto(new URL('/settings/metrics-history', base).href);
-  await expect(page.locator('#metrics-history')).toContainText('Recording');
+  await expect(page.locator('#metrics-history-size')).toContainText('MB');
+  await expect(page.getByText('Not recording')).toHaveCount(0);
   await context.close();
 });
 

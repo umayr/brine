@@ -54,7 +54,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.getByRole('button', { name: 'Run these steps' }).press('Enter');
     await expect(latest.getByText('Stopped')).toBeVisible({ timeout: 10000 });
     const steps = latest.locator('.runs-step');
-    await expect(steps.nth(0)).toContainText('Succeeded');
+    await expect(steps.nth(0).getByRole('img', { name: 'Succeeded' })).toBeVisible();
     await expect(steps.nth(1)).toContainText('Failed');
     await expect(steps.nth(2)).toContainText('Not run');
 

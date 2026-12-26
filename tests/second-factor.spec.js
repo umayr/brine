@@ -62,7 +62,7 @@ test('one-time codes are added by keyboard, and give recovery codes', async ({},
   await signIn(page);
   await expect(page).toHaveURL(`${base}/settings/general`);
   const section = page.getByRole('region', { name: 'Second factor' });
-  await expect(section).toContainText('None. The password alone signs in.');
+  await expect(section.getByRole('table')).toHaveCount(0);
   await looks(page, info, 'none');
   await section.getByRole('link', { name: 'Add a factor' }).click();
 

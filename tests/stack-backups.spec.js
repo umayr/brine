@@ -100,7 +100,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(form.getByRole('status')).toContainText('must hold no password');
     await expect(form.getByRole('status')).not.toContainText('hunter2');
     await form.getByLabel('Address').fill('rest:http://nas:8000/app');
-    await form.getByText('Environment variables for restic').press('Enter');
+    await form.getByRole('button', { name: 'Environment variables for restic' }).press('Enter');
     await form.getByRole('textbox', { name: 'Variable' }).first().fill('AWS_SECRET_ACCESS_KEY');
     await form.getByRole('button', { name: 'Save destination' }).press('Enter');
     const saved = page.locator(`[data-destination="${name}"]`);

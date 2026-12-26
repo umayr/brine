@@ -24,8 +24,6 @@ import (
 
 var activityNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 
-func hexOf(c string, n int) string { return strings.Repeat(c, n) }
-
 func TestActivityWebhookRecords(t *testing.T) {
 	req := func(id string, status webhooks.RequestStatus, outcome webhooks.Outcome) webhooks.IncomingRequest {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,

@@ -28,7 +28,7 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
   await https.getByLabel('Username', { exact: true }).fill('bot');
   await https.getByLabel('Token', { exact: true }).fill(token);
   await https.getByRole('button', { name: 'Save token' }).click();
-  const saved = page.getByRole('region', { name: 'Saved' });
+  const saved = page.getByRole('region', { name: 'Credentials' });
   await expect(saved).toContainText('HTTPS token');
   expect(await page.content()).not.toContain(token);
 

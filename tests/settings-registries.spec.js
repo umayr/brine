@@ -9,7 +9,7 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL('**/settings/registries');
-  const saved = page.getByRole('region', { name: 'Saved' });
+  const saved = page.getByRole('region', { name: 'Logins' });
   await expect(saved).toHaveCount(0);
 
   const type = async (address, user) => {
