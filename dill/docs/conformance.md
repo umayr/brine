@@ -17,6 +17,7 @@ DILL_TEST_ENGINE=docker make realstack-test    # whole stacks; DILL_REALSTACK=fu
 | Variable | Meaning |
 |---|---|
 | `DILL_BINARY` | Test an existing build (absolute path) |
+| `DILL_TEST_FEATURE` | The tests of one feature, such as `networks` |
 | `DILL_TEST_RUN` | `-run` filter through `make` |
 | `DILL_TEST_TIMEOUT` | Command timeout in fixtures |
 | `DILL_TEST_SUITE_TIMEOUT` | Whole suite, default 75m |

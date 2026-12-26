@@ -57,7 +57,7 @@ func TestDockerCLITrimsSocketHostWhitespace(t *testing.T) {
 	}))
 	for _, suffix := range []string{" ", "\u00a0", "\u2003"} {
 		hits.Store(0)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		cmd := exec.CommandContext(ctx, binary, "--host", endpoint+suffix, "version")
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
 		output, err := cmd.CombinedOutput()

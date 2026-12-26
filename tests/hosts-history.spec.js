@@ -35,7 +35,8 @@ const noOverflow = async page => expect(await page.evaluate(() => document.docum
 
 // Hovers the CPU chart at a share of the plot's width, left to right.
 async function hoverAt(page, share) {
-  const box = await card(page, 'cpu').locator('[data-chart] svg').boundingBox();
+  let box = null; // none while the chart is drawn again
+  await expect.poll(async () => { box = await card(page, 'cpu').locator('[data-chart] svg').boundingBox(); return box; }).not.toBeNull();
   const left = 38, right = 8;
   await page.mouse.move(box.x + left + (box.width - left - right) * share, box.y + box.height / 2);
   return card(page, 'cpu').locator('.ui-chart-tip');

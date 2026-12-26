@@ -166,7 +166,11 @@
       if (!detail) return;
       detail.hidden = !show;
     }
-    document.addEventListener('focusin', event => reveal(event, true));
+    // A dialog that opens puts the focus on the first thing in it, and a time there would cover what is below.
+    document.addEventListener('focusin', event => {
+      const dialog = event.target.closest?.('dialog');
+      if (!dialog || dialog.contains(event.relatedTarget)) reveal(event, true);
+    });
     document.addEventListener('focusout', event => reveal(event, false));
     document.addEventListener('click', event => {
       if (event.target.matches?.(timeSelector) && sibling(event.target)) event.target.focus({ preventScroll: true });

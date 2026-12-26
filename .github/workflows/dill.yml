@@ -76,9 +76,13 @@ jobs:
       - run: go test -race -timeout 20m ./dill/...
 
   integration-docker:
-    name: Dill integration / Docker
+    name: Dill integration / Docker / ${{ matrix.part }}
     needs: changes
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [features, scripts]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -95,16 +99,22 @@ jobs:
       - name: Ask the Docker Hub mirror first
         run: scripts/ci-registry-mirror.sh docker
       - name: Qualify local privileged approval on rootful Docker
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step privileged-docker
       - name: Qualify image lock across tag movement on a disposable engine
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step image-lock
       - name: Verify explicit private digest preparation
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step private-pull-docker
       - name: Run integration tests
+        if: matrix.part == 'features'
         run: scripts/full-checks.sh step integration-docker
       - name: Send backups off the machine with restic and rclone
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step offsite-docker
       - name: Reboot Docker and Podman with storage that is late
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step reboot
       - name: Dump Docker state on failure
         if: failure()
@@ -117,9 +127,13 @@ jobs:
           docker network ls || true
 
   integration-podman:
-    name: Dill integration / Podman
+    name: Dill integration / Podman / ${{ matrix.part }}
     needs: changes
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [features, scripts]
     # Keep the verified rootless baseline explicit. Ubuntu 26.04 / Podman 5.7
     # currently fails network-process cleanup with permission denied, including
     # direct podman rm. Do not suppress lifecycle errors to accommodate it.
@@ -140,10 +154,13 @@ jobs:
       - name: Ask the Docker Hub mirror first
         run: scripts/ci-registry-mirror.sh podman
       - name: Qualify local privileged approval on rootful Podman
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step privileged-podman
       - name: Send backups off the machine with restic and rclone
+        if: matrix.part == 'scripts'
         run: scripts/full-checks.sh step offsite-podman
       - name: Start Podman API socket
+        if: matrix.part == 'scripts'
         run: |
           rm -f /tmp/dill-podman.sock
           podman system service --time=0 unix:///tmp/dill-podman.sock &
@@ -154,13 +171,13 @@ jobs:
           echo "Podman socket did not appear" >&2
           exit 1
       - name: Verify explicit private digest preparation
+        if: matrix.part == 'scripts'
         env:
           PODMAN_SOCKET: unix:///tmp/dill-podman.sock
         run: scripts/full-checks.sh step private-pull-podman
       - name: Run integration tests
-        env:
-          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
-        run: scripts/full-checks.sh step integration-podman
+        if: matrix.part == 'features'
+        run: scripts/podman-features.sh
       - name: Dump Podman state on failure
         if: failure()
         run: |
