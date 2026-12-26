@@ -124,9 +124,9 @@ func TestChooseEngine(t *testing.T) {
 		want, refused  string
 		exit           int
 	}{
+		// The other has no socket, and this one nothing of the stack.
 		"only Docker":                {docker: "docker", want: "docker"},
 		"only Podman":                {podman: "podman", want: "podman"},
-		"Podman stopped":             {docker: "docker", podman: "stopped", want: "docker"},
 		"Podman at Docker's address": {docker: "podman", podman: "podman", want: "podman"},
 		"Docker has it":              {docker: "docker", podman: "podman", holds: map[string]string{"docker": "web"}, want: "docker"},
 		"Podman has a volume":        {docker: "docker", podman: "podman", holds: map[string]string{"podman": "volume"}, want: "podman"},
@@ -137,7 +137,12 @@ func TestChooseEngine(t *testing.T) {
 		"both have it":                     {docker: "docker", podman: "podman", holds: map[string]string{"docker": "web", "podman": "volume"}, refused: "both have something of stack app: write engine =", exit: 2},
 		"both, no stack":                   {docker: "docker", podman: "podman", noStack: true, refused: "pass --engine docker or --engine podman", exit: 2},
 		"a list fails":                     {docker: "docker", podman: "podman", holds: map[string]string{"docker": "web", "podman": "error"}, refused: "whether podman has stack app is unknown: the list was cut short", exit: 1},
-		"none":                             {podman: "stopped", refused: "none answers. Tried unix:///tmp/dill-engines-", exit: 1},
+		"none":                             {refused: "none answers. Tried unix:///tmp/dill-engines-", exit: 1},
+		"Podman stopped":                   {docker: "docker", podman: "stopped", refused: "podman does not answer, so what it has is unknown: unix:///tmp/dill-engines-", exit: 1},
+		"Docker stopped":                   {docker: "stopped", podman: "podman", refused: "docker does not answer, so what it has is unknown: unix:///tmp/dill-engines-", exit: 1},
+		"Podman stopped, Docker has it":    {docker: "docker", podman: "stopped", holds: map[string]string{"docker": "web"}, refused: `start it, or write engine = "docker" or engine = "podman"`, exit: 1},
+		"Podman stopped, no Docker":        {podman: "stopped", refused: "podman does not answer", exit: 1},
+		"Podman stopped, no stack":         {docker: "docker", podman: "stopped", noStack: true, refused: "or pass --engine", exit: 1},
 		"Docker fails":                     {docker: "broken", podman: "podman", refused: "whether docker is here is unknown", exit: 1},
 		"Docker is old":                    {docker: "old", podman: "podman", refused: "is too old", exit: 1},
 		"Podman is mute":                   {docker: "docker", podman: "mute", refused: "did not say which version it is", exit: 1},

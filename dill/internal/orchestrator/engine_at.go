@@ -11,9 +11,13 @@ import (
 	"github.com/docker/docker/client"
 )
 
-// ErrNoEngine is an address where no engine is: there is no socket, or nothing
-// listens on it. Every other failure leaves open whether one is there.
-var ErrNoEngine = errors.New("no engine is there")
+var (
+	// ErrNoEngine is an address without a socket, where no engine is. Every other
+	// failure leaves open whether one is there.
+	ErrNoEngine = errors.New("no engine is there")
+	// ErrEngineStopped is an address that refuses the connection.
+	ErrEngineStopped = errors.New("the connection is refused, so the engine there is stopped")
+)
 
 // EngineAt asks which engine answers at endpoint, or where Docker's environment
 // says when that is empty: "docker" or "podman". Podman has Docker's API too, and
@@ -43,8 +47,10 @@ func EngineAt(ctx context.Context, endpoint string) (kind, address string, err e
 	}
 	response, err := cli.HTTPClient().Do(request)
 	switch {
-	case errors.Is(err, syscall.ENOENT), errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ENOENT):
 		return "", address, fmt.Errorf("%s: %w", address, ErrNoEngine)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "", address, fmt.Errorf("%s: %w", address, ErrEngineStopped)
 	case err != nil:
 		return "", address, fmt.Errorf("%s: %w", address, err)
 	}

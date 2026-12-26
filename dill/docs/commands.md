@@ -92,7 +92,7 @@ Docker or Podman, first match:
 4. The one that answers on this machine
 5. If both answer: the one that already has something of the stack, be it a container, a volume or a network
 
-If neither or both have something of it, Dill refuses: write `engine = "…"` in the recipe. If none answers, the error names the addresses that were tried. Only an address where nothing listens counts as no engine: after any other failure, such as `permission denied`, the engine may be there and have the stack, so Dill refuses too. `plan`, `up --dry-run` and `status` say which one was taken. `validate`, `config`, `fmt` and the other commands that need no engine look for none.
+If neither or both have something of it, Dill refuses: write `engine = "…"` in the recipe. If none answers, the error names the addresses that were tried. Only an address without a socket counts as no engine. One that refuses the connection is a stopped engine, and it, like one that fails in another way (`permission denied`), may have the stack: Dill refuses, and says which one does not answer. `plan`, `up --dry-run` and `status` say which one was taken. `validate`, `config`, `fmt` and the other commands that need no engine look for none.
 
 Socket, first match:
 

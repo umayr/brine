@@ -24,8 +24,8 @@ const nameTheEngine = `write engine = "docker" or engine = "podman" in the recip
 // this machine, else the only one that has something of the stack. The stack is
 // empty for a command that is about none.
 //
-// An engine is absent only when nothing listens at its address. With any other
-// failure it may be there and have the stack, so nothing is chosen.
+// An engine is absent only where there is no socket. With any other failure, also
+// that of a stopped engine, it may have the stack, so nothing is chosen.
 func chooseEngine(ctx context.Context, stack string, opts commandOptions) (string, error) {
 	endpoint, err := localEngineSocket(opts)
 	if err != nil {
@@ -55,6 +55,8 @@ func chooseEngine(ctx context.Context, stack string, opts commandOptions) (strin
 		switch {
 		case errors.Is(err, orchestrator.ErrNoEngine):
 			tried = append(tried, address)
+		case errors.Is(err, orchestrator.ErrEngineStopped):
+			return "", fmt.Errorf("no engine is named, and %s does not answer, so what it has is unknown: %w: start it, or %s", kind, err, nameTheEngine)
 		case err != nil:
 			return "", fmt.Errorf("no engine is named, and whether %s is here is unknown: %w: %s", kind, err, nameTheEngine)
 		case found != kind: // Podman at Docker's address, which Podman is also asked for at its own
