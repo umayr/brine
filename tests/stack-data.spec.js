@@ -33,6 +33,12 @@ async function fitsEverywhere(name) {
 const files = () => page.locator('#stack-data');
 const here = () => page.getByRole('navigation', { name: 'Path' }).locator('[aria-current]');
 const folder = name => files().locator('button.data-name', { hasText: name });
+// Opening files to owners is asked first: the dialog says who can read them.
+const agree = async page => {
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText('Files can hold secrets');
+  await ask.getByRole('button', { name: "Open stacks' files" }).click();
+};
 const row = name => files().getByRole('row', { name });
 
 test('Files are off until an owner opens them for a host, with the password', async () => {
@@ -46,18 +52,20 @@ test('Files are off until an owner opens them for a host, with the password', as
   await page.keyboard.press('Space');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  const host = page.getByRole('group', { name: 'Hosts' }).getByRole('checkbox');
+  const host = page.locator('input[name="host"]');
   await expect(host).toBeFocused();
   await expect(host).not.toBeChecked();
   await page.keyboard.press('Space');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toContainText('Nothing was changed');
+  await agree(page);
+  await expect(page.getByRole('main').getByRole('status')).toContainText('Nothing was changed');
   await expect(on).not.toBeChecked();
 
   await on.check();
   await host.check();
   await page.getByLabel(/password/i).fill(password);
   await page.keyboard.press('Enter');
+  await agree(page);
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(host).toBeChecked();
   await fitsEverywhere('settings');

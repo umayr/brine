@@ -105,7 +105,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await form.getByRole('button', { name: 'Save destination' }).press('Enter');
     const saved = page.locator(`[data-destination="${name}"]`);
     await expect(saved).toContainText('backup-aws-secret-access-key');
-    await expect(saved).toContainText('No stack uses it.');
+    await expect(saved.locator('[data-destination-uses]')).toHaveText('');
     await fits();
     await saved.getByLabel('Change ' + name).press('Enter');
     await fits();
