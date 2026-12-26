@@ -28,6 +28,7 @@
 .nf-result:empty { display: none; }
 .nf-result .ui-alert-more > p { white-space: pre-wrap; }
 #new-file-modal .ui-seg { margin: var(--space-3) 0 var(--space-4); }
+#upload-file-form .ui-field + .ui-field { margin-top: var(--space-3); }
 .nf-poll { width: 8rem; }
 /* Four sources do not fit one row on a narrow screen. */
 #source-selector .ui-seg { flex-wrap: wrap; }
