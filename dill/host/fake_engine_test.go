@@ -27,6 +27,7 @@ type fakeEngine struct {
 	// mounts: name to volume.
 	stopped  map[string]string
 	networks map[string]map[string]string // name: labels
+	ipam     map[string]json.RawMessage   // of the networks an up made
 	deleted  []string
 	// beforeCreate runs, once, as a volume create arrives: what another program
 	// did between this one's inspect and its create.
@@ -192,7 +193,7 @@ func (f *fakeEngine) serveNetwork(w http.ResponseWriter, r *http.Request, reply 
 		if libpod {
 			return map[string]any{"name": name, "id": "id-" + name, "driver": "bridge", "labels": f.networks[name]}
 		}
-		return map[string]any{"Name": name, "Id": "id-" + name, "Driver": "bridge", "Labels": f.networks[name]}
+		return map[string]any{"Name": name, "Id": "id-" + name, "Driver": "bridge", "Labels": f.networks[name], "IPAM": f.ipam[name]}
 	}
 	switch {
 	case (name == "" || name == "json") && r.Method == http.MethodGet:
