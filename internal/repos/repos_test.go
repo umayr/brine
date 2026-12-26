@@ -3,6 +3,7 @@ package repos
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,6 +173,43 @@ func TestConnectNamesTheWrongField(t *testing.T) {
 	}
 	if list, err := r.s.List(); err != nil || len(list) != 0 {
 		t.Fatalf("something was stored: %v %v", list, err)
+	}
+}
+
+// A recipe may reach Dill's schema through templates of the repository.
+func TestSearchFollowsTemplates(t *testing.T) {
+	template := "open module web\nextends \"dill:schema\"\n"
+	amends := func(target string) string { return "amends \"" + target + "\"\nname = \"web\"\n" }
+	files := map[string]string{
+		"shared/web.pkl":       template,
+		"shared/more/main.pkl": "open module more extends \"../web.pkl\"\n",
+		"shared/loop.pkl":      amends("loop.pkl"),
+		"apps/one/compose.pkl": amends("../../shared/web.pkl"),
+		"apps/two/compose.pkl": amends("../../shared/more/main.pkl"),
+		"apps/out/compose.pkl": amends("../../../dill.pkl.d/web.pkl"),
+		"apps/top/compose.pkl": amends("/shared/web.pkl"),
+		"apps/gone/main.pkl":   amends("../nothing.pkl"),
+		"apps/loop/main.pkl":   amends("../../shared/loop.pkl"),
+		"apps/link/main.pkl":   amends("../../shared/link.pkl"),
+		"apps/dir/main.pkl":    amends("../../linked/web.pkl"),
+		"apps/long/main.pkl":   amends("../../chain/1.pkl"),
+	}
+	for i := 1; i <= 9; i++ {
+		files[fmt.Sprintf("chain/%d.pkl", i)] = fmt.Sprintf("open module c\nextends \"%d.pkl\"\n", i+1)
+	}
+	files["chain/10.pkl"] = template
+	r := newRig(t, files)
+	for link, to := range map[string]string{"shared/link.pkl": "web.pkl", "linked": "shared"} {
+		if err := os.Symlink(to, filepath.Join(r.origin, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.git("add", "-A")
+	r.git("commit", "-qm", "links")
+
+	want := []Folder{{"apps/one", "compose.pkl"}, {"apps/two", "compose.pkl"}}
+	if found := r.connect().Found; !slices.Equal(found, want) {
+		t.Fatalf("got %v", found)
 	}
 }
 

@@ -11,6 +11,7 @@ Start with the [README](../README.md).
 - [Networks](networks.md): declared networks and shared namespaces
 - [Secret files](secrets.md)
 - [Move from Compose](move-from-compose.md): import, check, switch and roll back
+- [Move Quadlet units](move-from-quadlet.md): the same for `.container` files
 - [Failures and what to do](lifecycle-failures.md): failed updates, rollback, unknown outcomes
 - [Docker and Podman differences](capabilities.md): rejected features, rootless limits, cancellation
 - [Machine output](machine-output.md): JSON and exit codes for scripts

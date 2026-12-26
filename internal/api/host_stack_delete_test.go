@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -46,7 +49,27 @@ func (d *deleteRig) remove(t *testing.T, body string) *httptest.ResponseRecorder
 	return d.do("DELETE", "/api/stacks/demo", body, true)
 }
 
-var errTest = errors.New("synthetic records failure")
+// hold has a request for the stack in the making, until release or the test ends.
+func (d *deleteRig) hold(t *testing.T) (release func()) {
+	t.Helper()
+	unlock, err := d.fake.service.Hold(context.Background(), "demo")
+	testutil.OK(t, err)
+	release = sync.OnceFunc(unlock)
+	t.Cleanup(release)
+	return release
+}
+
+// removeWithin is remove by a caller who waits no longer than ctx allows.
+func (d *deleteRig) removeWithin(ctx context.Context, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, "DELETE", "/api/stacks/demo", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+hostsAPIToken)
+	w := httptest.NewRecorder()
+	d.router.ServeHTTP(w, req)
+	return w
+}
+
+var errTest = errors.New("synthetic failure")
 
 func readBody(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
@@ -71,10 +94,8 @@ func TestDeleteHostStackRemovesTheRecordWhenNothingRemains(t *testing.T) {
 	if got := strings.Join(d.eng.Changes(), ","); got != "" {
 		t.Errorf("the host was changed: %s", got)
 	}
-	for _, call := range d.fake.calls {
-		if strings.HasPrefix(call, "remove:") || strings.HasPrefix(call, "run") {
-			t.Errorf("a host action ran: %s", call)
-		}
+	if d.fake.Applies != 0 {
+		t.Errorf("a host action ran: %v", d.fake.calls)
 	}
 }
 
@@ -90,8 +111,8 @@ func TestDeleteHostStackRefusesWhatItCannotConfirm(t *testing.T) {
 		setup      func(*testing.T, *deleteRig)
 	}{
 		{"containers remain", "containers remain on alpha", http.StatusConflict, func(t *testing.T, d *deleteRig) { ownedBy(d) }},
-		{"unresolved request", "is not resolved yet", http.StatusConflict, func(t *testing.T, d *deleteRig) { d.fake.unresolved = true }},
-		{"records unreadable", "could not be read", http.StatusInternalServerError, func(t *testing.T, d *deleteRig) { d.fake.unresolvedErr = errTest }},
+		{"unresolved request", "is not resolved yet", http.StatusConflict, func(t *testing.T, d *deleteRig) { d.fake.unanswered(t, "demo", d.host) }},
+		{"records unreadable", "could not be read", http.StatusInternalServerError, func(t *testing.T, d *deleteRig) { d.fake.unreadable(t, "demo") }},
 		{"disconnected", "is not connected", http.StatusServiceUnavailable, func(t *testing.T, d *deleteRig) {
 			d.agnt.Stop()
 			waitDisconnected(t, d.hostsAPIRig, d.host)
@@ -155,17 +176,28 @@ func TestDeleteHostStackNeedsCSRFForASession(t *testing.T) {
 func TestDeleteHostStackHoldsTheStack(t *testing.T) {
 	t.Parallel()
 	d := newDeleteRig(t)
-	d.fake.holdErr = context.DeadlineExceeded
-	if resp := d.remove(t, ""); resp.Code != http.StatusConflict {
+	release := d.hold(t)
+	d.fake.unreadable(t, "demo")
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	// It says that it cannot hold the stack, not what its records hold.
+	if resp := d.removeWithin(ctx, ""); resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "being planned or sent") {
 		t.Fatalf("status %d %s", resp.Code, resp.Body)
 	}
 	d.stillThere(t)
-	d.fake.holdErr, d.fake.calls = nil, nil
+	release()
+
+	d = newDeleteRig(t)
+	held := false
+	d.api.OnDeleted = func(context.Context, *store.Stack) error {
+		held = d.fake.held("demo")
+		return nil
+	}
 	if resp := d.remove(t, ""); resp.Code != http.StatusNoContent {
 		t.Fatalf("status %d %s", resp.Code, resp.Body)
 	}
-	if got := strings.Join(d.fake.calls, ","); got != "hold:demo,unresolved:demo,release:demo" {
-		t.Errorf("calls: %s", got)
+	if !held || d.fake.held("demo") {
+		t.Errorf("held while removed: %v, held after: %v", held, d.fake.held("demo"))
 	}
 }
 
@@ -189,20 +221,20 @@ func TestForgetStack(t *testing.T) {
 		{"revoked", body, "", http.StatusNoContent, revoke},
 		{"revoked with an unresolved request", body, "", http.StatusNoContent, func(t *testing.T, d *deleteRig) {
 			revoke(t, d)
-			d.fake.unresolved = true
+			d.fake.unanswered(t, "demo", d.host)
 		}},
 		{"connected", body, "use Delete", http.StatusConflict, func(*testing.T, *deleteRig) {}},
 		{"disconnected with an unresolved request", body, "Revoke the host first", http.StatusConflict, func(t *testing.T, d *deleteRig) {
 			disconnect(t, d)
-			d.fake.unresolved = true
+			d.fake.unanswered(t, "demo", d.host)
 		}},
 		{"records unreadable", body, "could not be read", http.StatusInternalServerError, func(t *testing.T, d *deleteRig) {
 			revoke(t, d)
-			d.fake.unresolvedErr = errTest
+			d.fake.unreadable(t, "demo")
 		}},
 		{"held", body, "being planned or sent", http.StatusConflict, func(t *testing.T, d *deleteRig) {
 			revoke(t, d)
-			d.fake.holdErr = context.DeadlineExceeded
+			d.hold(t)
 		}},
 		{"no name", `{"forget":true}`, "name exactly", http.StatusBadRequest, revoke},
 		{"wrong name", `{"forget":true,"confirm":"Demo"}`, "name exactly", http.StatusBadRequest, revoke},
@@ -214,7 +246,9 @@ func TestForgetStack(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDeleteRig(t)
 			tc.setup(t, d)
-			resp := d.remove(t, tc.body)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			resp := d.removeWithin(ctx, tc.body)
 			if resp.Code != tc.status || !strings.Contains(resp.Body.String(), tc.says) {
 				t.Fatalf("status %d, want %d: %s", resp.Code, tc.status, resp.Body)
 			}

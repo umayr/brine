@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -20,17 +19,17 @@ func TestSecurityFieldsRender(t *testing.T) {
 		{"no-new-privileges true", "security_opt: ['no-new-privileges:true']", "noNewPrivileges = true"},
 		{"pid host", "pid: host", `pidMode = "host"`},
 		{"bind trailing slash", "volumes: ['/var/lib/docker/:/var/lib/docker:ro']", `source = "/var/lib/docker"`},
-		{"bind target trailing slash", "volumes: ['/srv/a:/data/']", `target = "/data"`},
+		{"bind target trailing slash", "volumes: ['/srv/a:/data/']", `["/data"] =`},
 		{"bind root", "volumes: ['/:/host:ro']", `source = "/"`},
 		{"bind long form trailing slash", "volumes:\n      - {type: bind, source: /srv/a/, target: /data/, bind: {create_host_path: false}}", `source = "/srv/a"`},
-		{"entrypoint without command", "entrypoint: [/bin/run, --flag]", `entrypoint = List("/bin/run", "--flag")`},
+		{"entrypoint without command", "entrypoint: [/bin/run, --flag]", `entrypoint { "/bin/run"; "--flag" }`},
 	} {
 		out, err := convertService(t, "    "+tc.body+"\n")
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
-		if !strings.Contains(out, tc.want) {
+		if !has(out, tc.want) {
 			t.Errorf("%s: missing %q in\n%s", tc.name, tc.want, out)
 		}
 	}
@@ -70,7 +69,7 @@ func TestSecurityFieldsEvaluateInSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(strings.NewReader(`services:
+	out, err := Convert(t, strings.NewReader(`services:
   a:
     image: nginx
     cap_drop: [ALL]
@@ -83,10 +82,7 @@ func TestSecurityFieldsEvaluateInSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("generated module failed to load: %v\n%s", err, out)

@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -43,20 +42,20 @@ func schemaPath(t *testing.T) string {
 }
 
 func TestConvertNetworksRoundTrip(t *testing.T) {
-	out, err := Convert(strings.NewReader(networksInput), schemaPath(t))
+	out, err := Convert(t, strings.NewReader(networksInput), schemaPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, _ := Convert(strings.NewReader(networksInput), schemaPath(t))
+	again, _ := Convert(t, strings.NewReader(networksInput), schemaPath(t))
 	if string(out) != string(again) {
 		t.Fatal("output is not deterministic")
 	}
 	for _, want := range []string{
-		`new Network { name = "back" }`,
-		`new Network { name = "shared"; ownership = "external"; engineName = "lab-shared" }`,
-		`new Network { name = "mgmt"; driver = "bridge" }`,
-		`new NetworkAttachment { network = "back"; aliases { "db"; "primary" } }`,
-		`new NetworkAttachment { network = "shared" }`,
+		`["back"] {}`,
+		`["shared"] { ownership = "external"; engineName = "lab-shared" }`,
+		`["mgmt"] { driver = "bridge" }`,
+		`["back"] { aliases { "db"; "primary" } }`,
+		`["shared"] {}`,
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -65,10 +64,7 @@ func TestConvertNetworksRoundTrip(t *testing.T) {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable; skipping evaluation of generated module")
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("generated module failed to load: %v\n%s", err, out)
@@ -99,7 +95,7 @@ func TestConvertNetworksRoundTrip(t *testing.T) {
 }
 
 func TestConvertNetworksWithoutDeclarationsKeepsLegacyOutput(t *testing.T) {
-	out, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n"), "dill.pkl")
+	out, err := Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n"), "dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +149,7 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 		"interpolated name":      svc + "networks:\n  back:\n    external: true\n    name: ${NET}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, err := Convert(strings.NewReader(input), "dill.pkl")
+			out, err := Convert(t, strings.NewReader(input), "dill.pkl")
 			if err == nil || out != nil {
 				t.Fatalf("accepted:\n%s", input)
 			}
@@ -166,16 +162,16 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 
 func TestConvertNetworkModes(t *testing.T) {
 	for _, mode := range []string{"host", "none"} {
-		out, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: "+mode+"\n"), "dill.pkl")
-		if err != nil || !strings.Contains(string(out), `networkMode = "`+mode+`"`) || strings.Contains(string(out), "networkOwner") {
+		out, err := Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: "+mode+"\n"), "dill.pkl")
+		if err != nil || !strings.Contains(string(out), `network = "`+mode+`"`) || strings.Contains(string(out), "service =") {
 			t.Fatalf("%s: %v\n%s", mode, err, out)
 		}
 	}
-	_, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: host\n    ports: ['80:80']\n"), "dill.pkl")
+	_, err := Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: host\n    ports: ['80:80']\n"), "dill.pkl")
 	if err == nil || !strings.Contains(err.Error(), "ports cannot be published with network_mode host") {
 		t.Fatalf("host with ports: %v", err)
 	}
-	_, err = Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: none\n    networks: [default]\n"), "dill.pkl")
+	_, err = Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: none\n    networks: [default]\n"), "dill.pkl")
 	if err == nil || !strings.Contains(err.Error(), "networks cannot be combined with network_mode none") {
 		t.Fatalf("none with networks: %v", err)
 	}
@@ -200,36 +196,33 @@ networks:
   renamed:
     name: other
 `
-	out, err := Convert(strings.NewReader(input), schemaPath(t))
+	out, err := Convert(t, strings.NewReader(input), schemaPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`new Network { name = "back"; internal = true }`,
-		`new Network { name = "authelia"; engineName = "authelia" }`,
-		`new Network { name = "renamed"; engineName = "other" }`,
-		`new NetworkAttachment { network = "default" }`,
-		`new NetworkAttachment { network = "default"; aliases { "gateway" } }`,
+		`["back"] { internal = true }`,
+		`["authelia"] { engineName = "authelia" }`,
+		`["renamed"] { engineName = "other" }`,
+		`["default"] {}`,
+		`["default"] { aliases { "gateway" } }`,
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(string(out), `new Network { name = "default"`) {
+	if strings.Contains(string(out), `["default"] { internal`) {
 		t.Errorf("default network emitted as a declaration:\n%s", out)
 	}
 	for _, empty := range []string{"networks:\n  default: {}\n", "networks:\n  default: null\n"} {
-		if _, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    networks: [default]\n"+empty), "dill.pkl"); err != nil {
+		if _, err := Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n    networks: [default]\n"+empty), "dill.pkl"); err != nil {
 			t.Errorf("%q: %v", empty, err)
 		}
 	}
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable; skipping evaluation of generated module")
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("generated module failed to load: %v\n%s", err, out)
@@ -241,7 +234,7 @@ networks:
 }
 
 func TestConvertNetworkAddressing(t *testing.T) {
-	out, err := Convert(strings.NewReader(`services:
+	out, err := Convert(t, strings.NewReader(`services:
   a:
     image: nginx
     networks:
@@ -265,7 +258,7 @@ networks:
 		`ipv6 { subnet = "fd00:1::/64"; gateway = "fd00:1::fe" }`,
 		`ipv4Address = "10.0.0.5"; ipv6Address = "fd00:1::5"; macAddress = "02:42:ac:11:00:02"`,
 	} {
-		if !strings.Contains(string(out), want) {
+		if !has(string(out), want) {
 			t.Errorf("missing %s in\n%s", want, out)
 		}
 	}

@@ -109,7 +109,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 	own, containers, d, kind, schema := rig.own, rig.containers, rig.described, rig.kind, rig.schema
 
 	stack := fmt.Sprintf("b5a-%d", time.Now().UnixNano()%1_000_000)
-	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", kind)
+	main := fmt.Sprintf("amends \"dill.pkl\"\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    command { \"sleep\"; \"3600\" }\n  }\n}\n", kind)
 	files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
 	svc := ownService(t, own)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: "local", Actor: "owner", Entrypoint: "main.pkl",
@@ -149,7 +149,7 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 	stack := fmt.Sprintf("b5a-bind-%d", time.Now().UnixNano()%1_000_000)
 	t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
 	root := filepath.Join(rig.data, "local-agent", "stacks", stack)
-	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" }; new BindMount { source = \"./app.conf\"; target = \"/app.conf\" } }\n    }\n  }\n}\n", rig.kind)
+	main := fmt.Sprintf("amends \"dill.pkl\"\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    command { \"sleep\"; \"3600\" }\n    mounts { [\"/data\"] = new BindMount { source = \"./data\" }; [\"/app.conf\"] = new BindMount { source = \"./app.conf\" } }\n  }\n}\n", rig.kind)
 	svc := ownService(t, rig.own)
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()

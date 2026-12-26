@@ -91,7 +91,7 @@ func usage(fs *flag.FlagSet) {
 			fmt.Fprintf(os.Stderr, "  %-13s %s\n", c.name, c.does)
 		}
 	}
-	fmt.Fprint(os.Stderr, "  import        Convert a Compose file with dill-import, if it is on PATH\n\nFlags:\n")
+	fmt.Fprint(os.Stderr, "  import        Convert Compose or Quadlet files with dill-import, if it is on PATH\n\nFlags:\n")
 	printFlags(fs)
 	fmt.Fprint(os.Stderr, "  -v/-vv/-vvv/-vvvv\n    \tVerbosity level\n")
 }

@@ -17,6 +17,6 @@ func FuzzConvert(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, compose []byte) {
-		_, _ = Convert(bytes.NewReader(compose), "package://example.invalid/dill@0.0.0#/dill.pkl")
+		_, _ = ConvertWithOptions(bytes.NewReader(compose), "package://example.invalid/dill@0.0.0#/dill.pkl", Options{})
 	})
 }

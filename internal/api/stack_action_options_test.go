@@ -123,7 +123,7 @@ func TestTeardownRequiresExactStackConfirmationBeforeAdmission(t *testing.T) {
 	}
 }
 
-const stackActionTestRecipe = "config { engine = \"docker\" }\n"
+const stackActionTestRecipe = "engine = \"docker\"\n"
 
 func newStackActionTestStore(t *testing.T) *store.FSStore {
 	t.Helper()

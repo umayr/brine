@@ -5,7 +5,7 @@ To stop, tear down or delete a stack, see [removing stacks](removing.md).
 Every action on a stack is planned on the target, reviewed, then sent once. The
 **target** is Brine's own host or a [paired host](hosts.md) (under the stack's name);
 it is separate from the **source**, a workspace or [Git](git.md). The target
-needs deploy access, and `config.engine` must match its engine (not checked for a
+needs deploy access, and `engine` must match its engine (not checked for a
 host that has not reported its engine since Brine started). Brine never falls
 back to running `dill` or to its own host.
 
@@ -27,7 +27,9 @@ apply and cancel; only an owner can acknowledge an unknown outcome or move a sta
 A new stack keeps relative paths, in its
 [own folder](stack-files.md#relative-bind-mounts); add the files the app reads
 from there, such as a config file, to the stack. `${VAR}` becomes the variable
-`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md). Where
+the file says nothing, the recipe says what Compose means:
+[what converts differently](../dill/docs/move-from-compose.md#what-converts-differently).
 
 If the file has `env_file`, **Convert** asks for each file: paste it or choose
 it; one marked `required: false` may be left empty. **Create** then saves the
@@ -37,9 +39,10 @@ stack and those values as its variables, or nothing
 and the containers' environment shows them. Where the app can read a password
 from a file, use [secrets](secrets.md).
 
-**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
-secrets written in plain text, the variables to set on the Variables tab, what
-it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, and
+above it only what you have to act on, such as a secret in plain text or a
+variable to set. What it [left out](../dill/docs/move-from-compose.md#left-out)
+and the other notes open behind one line. If it
 cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
 **Create and plan** saves the recipe, opens the stack's page and plans it, as every
 other way to make a stack does. Where something is left to do first, such as
@@ -52,6 +55,12 @@ remove or adopt them. Plan fails while a Compose container of the same service
 still writes to a volume or folder of the stack. If the app then starts empty,
 the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
+
+**Quadlet files** go in the same box: choose or drop the `.container`, `.volume`,
+`.network` and `.pod` files together. For a running app, give the folder they are
+in on the target. The new stack's page gives the command that stops the units;
+run it on the host before you plan
+([Move Quadlet units](../dill/docs/move-from-quadlet.md)).
 
 ## Bring in a running app
 
@@ -73,6 +82,9 @@ services on New stack.
   both: **Create stack** is still offered.
 - A recipe holds no file from the app's folder. A mounted folder stays where it
   is on the host.
+- A container that a systemd unit runs cannot be brought in while it runs under
+  that unit; Brine gives the command that disables it. Quadlet containers are not
+  listed: [paste their files](#start-from-a-compose-file).
 
 Creating the stack changes nothing on the host. Then:
 

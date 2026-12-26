@@ -12,7 +12,7 @@ func TestLocalEngineAdmissionMatrixIsNotRuntimeQualification(t *testing.T) {
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
 			s, fs, _, _ := dispatcherServerOn(t, engine)
-			if _, e := fs.Update("example", "config { engine = \""+engine+"\" }\n"); e != nil {
+			if _, e := fs.Update("example", "engine = \""+engine+"\"\n"); e != nil {
 				t.Fatal(e)
 			}
 			st, _ := fs.Get("example")

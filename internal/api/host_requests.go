@@ -3,11 +3,13 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -58,14 +60,29 @@ func (h *stackHandler) planUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	plan, refused, words := h.Deploys.PlanUp(r.WithContext(ctx), stack.Name, auth.Identity(r))
-	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), refusalText("plan was refused", refused, words, "No operation was started."))
+	if !h.Deploys.Ready() {
+		refuse(w, "plan", "host_not_deployable", "", noOperation)
 		return
 	}
-	writeJSON(w, http.StatusOK, plan)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
+	defer cancel()
+	review, err := h.Deploys.PlanStep(ctx, stack.Name, apiActor(r), hostdeploy.ActionUp)
+	if err != nil {
+		h.refuseFor(w, "plan", stack.Name, noOperation, err)
+		return
+	}
+	rec := review.Record
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		refuse(w, "plan", "plan_refused", "", noOperation)
+		return
+	}
+	out := HostPlan{RequestID: rec.RequestID, Rollback: rec.Rollback(), Plan: planShown(ctx, rec.Plan, plan)}
+	if deploys.NothingToDo(plan) && !review.Unsettled {
+		h.Deploys.Discard(stack.Name, rec.RequestID)
+		out.RequestID, out.UpToDate = "", true
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // sendPlan sends the plan that planUp or updatePull saved and answers once it is
@@ -84,28 +101,86 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	sent, refused, words := h.Deploys.SendPlan(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request)
-	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), refusalText("apply was refused", refused, words, "No operation was started."))
+	if !h.Deploys.Ready() {
+		refuse(w, "apply", "host_not_deployable", "", noOperation)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, sent)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
+	defer cancel()
+	out, err := h.Deploys.SendPlanned(ctx, stack.Name, apiActor(r), body.Request)
+	if err != nil && !out.Sent {
+		h.refuseFor(w, "apply", stack.Name, noOperation, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, h.requestShown(out.Record))
 }
+
+// listedRequests is how many requests of a stack the API lists.
+const listedRequests = 20
 
 func (h *stackHandler) requests(w http.ResponseWriter, r *http.Request) {
-	h.readRequests(w, r, func(stack string) (any, error) { return h.Deploys.Requests(r, stack) })
+	h.readRequests(w, r, func(stack string) (any, error) {
+		records, err := h.sentRequests(r, stack)
+		out := []HostRequest{}
+		for _, rec := range records {
+			// A plan that was not sent is its maker's, who has its ID.
+			if rec.State != hostdeploy.StateReviewed && len(out) < listedRequests {
+				out = append(out, h.requestShown(rec))
+			}
+		}
+		return out, err
+	})
 }
 
+// request asks the host once about a request that Brine is not following and
+// that has no outcome yet.
 func (h *stackHandler) request(w http.ResponseWriter, r *http.Request) {
 	h.readRequests(w, r, func(stack string) (any, error) {
-		one, err := h.Deploys.Request(r, stack, chi.URLParam(r, "id"))
-		if one == nil {
+		records, err := h.sentRequests(r, stack)
+		if err != nil {
 			return nil, err
 		}
-		return one, err
+		id := chi.URLParam(r, "id")
+		at := slices.IndexFunc(records, func(rec *hostdeploy.Record) bool { return rec.RequestID == id })
+		if at < 0 {
+			return nil, nil
+		}
+		rec := records[at]
+		out := h.requestShown(rec)
+		if out.State == RequestEnded {
+			told := h.told(r.Context(), hostdeploy.AutomateResult{Record: rec})
+			out.Note, out.Jobs, out.Snapshots, out.Checks, out.Output = told.Note, jobsRun(rec), told.Snapshots, told.Checks, told.Output
+		}
+		return out, nil
 	})
+}
+
+// sentRequests are the requests of the stack as it is now, newest first, and not
+// those of an earlier one of its name.
+func (h *stackHandler) sentRequests(r *http.Request, stack string) ([]*hostdeploy.Record, error) {
+	st, err := h.Stacks.Get(stack)
+	if err != nil {
+		return nil, err
+	}
+	requests := h.Deploys.Requests
+	requests.SettleOpen(r.Context(), stack, st.CreatedAt)
+	return requests.Store.ListSince(stack, st.CreatedAt)
+}
+
+func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {
+	out := HostRequest{ID: rec.RequestID, Action: string(rec.ActionName()), Actor: rec.Actor, PlannedAt: rec.CreatedAt, SentAt: rec.SentAt}
+	switch {
+	case rec.State == hostdeploy.StateReviewed:
+		out.State = RequestPlanned
+	case rec.Final() || rec.Fenced || rec.HostGone:
+		out.State = RequestEnded
+		out.Outcome, out.Reason = outcomeTold(hostdeploy.AutomateResult{Record: rec})
+	case rec.Outcome == hostdeploy.OutcomeRunning || h.Deploys.Requests.Follow(rec.Stack, rec.RequestID) != nil:
+		out.State = RequestRunning
+	default:
+		out.State = RequestUnconfirmed
+	}
+	return out
 }
 
 // readRequests answers what read finds. It takes no lock: a request that runs

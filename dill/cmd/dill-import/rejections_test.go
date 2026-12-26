@@ -72,17 +72,17 @@ func TestImportRejectsUnrepresentableSemantics(t *testing.T) {
 // them is part of the contract.
 func TestImportAcceptsRepresentableNeighbours(t *testing.T) {
 	for _, tc := range []struct{ name, input, want string }{
-		{"VPN sidecar namespace", "services:\n  vpn: {image: v, cap_add: [NET_ADMIN], ports: ['8080:80']}\n  app: {image: a, network_mode: 'service:vpn'}\n", `networkOwner = "vpn"`},
-		{"namespace consumer waiting for a healthy owner", "services:\n  vpn: {image: v, healthcheck: {test: [CMD, 'true']}}\n  app:\n    image: a\n    network_mode: service:vpn\n    depends_on:\n      vpn: {condition: service_healthy}\n", `networkOwner = "vpn"`},
-		{"extra_hosts on the namespace owner", "services:\n  vpn: {image: v, extra_hosts: ['db:10.0.0.1']}\n  app: {image: a, network_mode: 'service:vpn', cap_add: [NET_ADMIN]}\n", `networkOwner = "vpn"`},
+		{"VPN sidecar namespace", "services:\n  vpn: {image: v, cap_add: [NET_ADMIN], ports: ['8080:80']}\n  app: {image: a, network_mode: 'service:vpn'}\n", `network { service = "vpn" }`},
+		{"namespace consumer waiting for a healthy owner", "services:\n  vpn: {image: v, healthcheck: {test: [CMD, 'true']}}\n  app:\n    image: a\n    network_mode: service:vpn\n    depends_on:\n      vpn: {condition: service_healthy}\n", `network { service = "vpn" }`},
+		{"extra_hosts on the namespace owner", "services:\n  vpn: {image: v, extra_hosts: ['db:10.0.0.1']}\n  app: {image: a, network_mode: 'service:vpn', cap_add: [NET_ADMIN]}\n", `network { service = "vpn" }`},
 		{"completion gate on a one-shot job", "services:\n  job: {image: j, restart: 'no'}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", "completed"},
 		{"completion gate on a job with the Compose default restart", "services:\n  job: {image: j}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", "completed"},
 		{"optional dependency", "services:\n  db: {image: d}\n  app:\n    image: a\n    depends_on:\n      db: {condition: service_started, required: false}\n", "required = false"},
-		{"entrypoint without a command", "services:\n  app: {image: a, entrypoint: [run]}\n", `entrypoint = List("run")`},
+		{"entrypoint without a command", "services:\n  app: {image: a, entrypoint: [run]}\n", `entrypoint { "run" }`},
 		{"service of a profile", "services:\n  app: {image: a, profiles: [debug]}\n", "app: profiles on line 2 is left out"},
-		{"shell-form entrypoint", "services:\n  app: {image: a, entrypoint: /bin/sh -c run}\n", `entrypoint = List("/bin/sh", "-c", "run")`},
+		{"shell-form entrypoint", "services:\n  app: {image: a, entrypoint: /bin/sh -c run}\n", `entrypoint { "/bin/sh"; "-c"; "run" }`},
 		{"shell-form command", "services:\n  app: {image: a, command: echo 'a b'}\n", `"a b"`},
-		{"quoted variable in a shell-form command", "services:\n  app: {image: a, command: 'sleep \"${DELAY}\"'}\n", `read("env:DELAY")`},
+		{"quoted variable in a shell-form command", "services:\n  app: {image: a, command: 'sleep \"${DELAY}\"'}\n", `dill.required("DELAY")`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, stderr bytes.Buffer

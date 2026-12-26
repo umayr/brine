@@ -1,14 +1,19 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/pkl"
 )
 
 var errVariableSession = errors.New("session unavailable")
@@ -26,13 +31,39 @@ type stackVariableRow struct {
 	Local, HasShared         bool
 }
 
+// offeredVariable is one that the stack's recipe reads and nobody has set.
+type offeredVariable struct {
+	Name, Default string
+	HasDefault    bool
+}
+
+// offeredVariables are those of the Pkl files that set does not have, with the
+// values the files write out for them.
+func offeredVariables(files map[string]string, set func(name string) bool) []offeredVariable {
+	var all strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		all.WriteString(files[name] + "\n")
+	}
+	names, _ := pkl.Variables(all.String())
+	defaults := pkl.Defaults(all.String())
+	var out []offeredVariable
+	for _, name := range names {
+		if configvars.ValidName(name) && !set(name) {
+			value, has := defaults[name]
+			out = append(out, offeredVariable{name, value, has})
+		}
+	}
+	return out
+}
+
 type stackVariablesData struct {
 	Rows        []stackVariableRow
+	Offered     []offeredVariable
 	Unavailable bool
 	Error       string
 }
 
-func (h *secretPages) stackVariables(name, message string) stackVariablesData {
+func (h *secretPages) stackVariables(ctx context.Context, name, message string) stackVariablesData {
 	data := stackVariablesData{Error: message}
 	shared, local, err := h.Agent.Dill().Variables.Snapshot(name)
 	if err != nil {
@@ -53,6 +84,14 @@ func (h *secretPages) stackVariables(name, message string) stackVariablesData {
 			value = sharedValue
 		}
 		data.Rows = append(data.Rows, stackVariableRow{Name: name, Value: value, SharedValue: sharedValue, Local: localValue, HasShared: hasShared})
+	}
+	// Files that cannot be read offer nothing; what is set is shown all the same.
+	// A template's reads are the stack's own.
+	if files, _, _ := h.Deploys.RepositoryModules(ctx, name, h.Stacks.ReadEditorFile); files != nil {
+		data.Offered = offeredVariables(files, func(name string) bool {
+			_, set := names[name]
+			return set
+		})
 	}
 	sort.Slice(data.Rows, func(i, j int) bool {
 		if data.Rows[i].Local != data.Rows[j].Local {

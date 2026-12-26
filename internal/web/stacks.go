@@ -195,13 +195,14 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
 	}
 	if role.CanOwn() {
-		detail.Variables = h.secrets.stackVariables(name, variableError)
+		detail.Variables = h.secrets.stackVariables(r.Context(), name, variableError)
 		detail.ManagedSecrets = true
 		// A stack from Git can only be refused it, so it is not told.
 		detail.NewerRecipe = stack.Git == nil && h.catalog.recipeOf(stack).State == recipeNewer
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
+	detail.QuadletStop = quadletStop(r)
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
 	h.deploys.addHostTarget(r.Context(), detail, stack)
 	detail.LocalName = h.machineName(r.Context())
@@ -467,6 +468,9 @@ type stackDetailData struct {
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string
 	ComposeVariables []string
+	// QuadletStop is set for a stack just made from Quadlet files whose units
+	// still run: the command for the host that stops them.
+	QuadletStop string
 	// BroughtProject is set for a stack just made from a running project, and
 	// BroughtServices names the services when it was a part of it.
 	BroughtProject, BroughtServices string

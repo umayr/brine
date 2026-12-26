@@ -19,17 +19,17 @@ import (
 func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
 	t.Parallel()
 	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "config {}")
+	testutil.Create(t, st, "demo", "")
 	var runs atomic.Int32
 	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	fake.onRun = func(r *http.Request) {
+	host := newDeployRig(t, st)
+	host.onPlan = func(ctx context.Context) {
 		runs.Add(1)
 		close(started)
 		<-release
-		finished <- r.Context().Err()
+		finished <- ctx.Err()
 	}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Minute, Deploys: fake})}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Minute, Deploys: host.service})}
 	router := chi.NewRouter()
 	router.Post("/stacks/{name}/up", func(w http.ResponseWriter, r *http.Request) {
 		h.lifecycle(w, r, "up")

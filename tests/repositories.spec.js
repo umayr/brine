@@ -8,7 +8,7 @@ const { testPort, testURL } = require('./helpers/ports.cjs');
 // A real Brine, without sign-in or an engine, over a repository made here.
 const root = path.resolve(__dirname, '..');
 const base = testURL(119);
-const recipe = 'amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"\n\nconfig {\n  name = "web"\n}\n';
+const recipe = 'amends "dill:schema@0.43.0"\n\nname = "web"\n';
 let dir, origin, brine;
 
 function git(...args) {

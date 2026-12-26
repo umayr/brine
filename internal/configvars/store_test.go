@@ -18,7 +18,7 @@ func fixture(t *testing.T) (*Store, *store.FSStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = stacks.Create("app", "config {}"); err != nil {
+	if _, err = stacks.Create("app", ""); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(dir, stacks)
@@ -56,7 +56,7 @@ func TestEffectiveAndPersistence(t *testing.T) {
 	if err != nil || got["DILL_VAR_DOMAIN"] != "shared" {
 		t.Fatalf("override removal %v %v", got, err)
 	}
-	if _, err := stacks.Create("other", "config {}"); err != nil {
+	if _, err := stacks.Create("other", ""); err != nil {
 		t.Fatal(err)
 	}
 	other, err := s.Effective("other")
@@ -69,7 +69,7 @@ func TestEffectiveAndPersistence(t *testing.T) {
 	if err := stacks.Delete("app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stacks.Create("app", "config {}"); err != nil {
+	if _, err := stacks.Create("app", ""); err != nil {
 		t.Fatal(err)
 	}
 	vals, err = s.Values("app")

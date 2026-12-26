@@ -1,10 +1,8 @@
 package importer
 
 import (
-	"fmt"
 	"net/netip"
 	"sort"
-	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"gopkg.in/yaml.v3"
@@ -260,51 +258,38 @@ func (s service) configNetworks() []config.NetworkAttachment {
 	return out
 }
 
-func renderNetworkAttachments(b *strings.Builder, atts []attachment) {
-	if len(atts) == 0 {
-		return
-	}
-	b.WriteString("      networks = new Listing {\n")
+func attachmentLines(atts []attachment) line {
+	out := open("networks")
 	for _, a := range atts {
-		fmt.Fprintf(b, "        new NetworkAttachment { network = %s", pklString(a.network))
+		entry := short(key(a.network))
 		if len(a.aliases) > 0 {
-			b.WriteString("; aliases { ")
-			for i, alias := range a.aliases {
-				if i > 0 {
-					b.WriteString("; ")
-				}
-				b.WriteString(pklString(alias))
-			}
-			b.WriteString(" }")
+			entry.body = append(entry.body, list("aliases", a.aliases))
 		}
 		for _, f := range [][2]string{{"ipv4Address", a.ipv4}, {"ipv6Address", a.ipv6}, {"macAddress", a.mac}} {
 			if f[1] != "" {
-				fmt.Fprintf(b, "; %s = %s", f[0], pklString(f[1]))
+				entry.body = append(entry.body, setString(f[0], f[1]))
 			}
 		}
-		b.WriteString(" }\n")
+		out.body = append(out.body, entry)
 	}
-	b.WriteString("      }\n")
+	return out
 }
 
-func renderNetworkDeclarations(b *strings.Builder, nets []config.NetworkDeclaration) {
-	if len(nets) == 0 {
-		return
-	}
-	b.WriteString("  networks {\n")
+func networkLines(nets []config.NetworkDeclaration) line {
+	out := open("networks")
 	for _, d := range nets {
-		fmt.Fprintf(b, "    new Network { name = %s", pklString(d.Name))
+		entry := short(key(d.Name))
 		if d.IsExternal() {
-			b.WriteString("; ownership = \"external\"")
+			entry.body = append(entry.body, setString("ownership", "external"))
 		}
 		if d.Internal {
-			b.WriteString("; internal = true")
+			entry.body = append(entry.body, set("internal", atom("true")))
 		}
 		if d.EngineName != "" {
-			fmt.Fprintf(b, "; engineName = %s", pklString(d.EngineName))
+			entry.body = append(entry.body, setString("engineName", d.EngineName))
 		}
 		if d.Driver != "" {
-			fmt.Fprintf(b, "; driver = %s", pklString(d.Driver))
+			entry.body = append(entry.body, setString("driver", d.Driver))
 		}
 		for _, f := range []struct {
 			name string
@@ -313,13 +298,13 @@ func renderNetworkDeclarations(b *strings.Builder, nets []config.NetworkDeclarat
 			if f.s == nil {
 				continue
 			}
-			fmt.Fprintf(b, "; %s { subnet = %s; gateway = %s", f.name, pklString(f.s.Subnet), pklString(f.s.Gateway))
+			subnet := short(f.name, setString("subnet", f.s.Subnet), setString("gateway", f.s.Gateway))
 			if f.s.IPRange != "" {
-				fmt.Fprintf(b, "; ipRange = %s", pklString(f.s.IPRange))
+				subnet.body = append(subnet.body, setString("ipRange", f.s.IPRange))
 			}
-			b.WriteString(" }")
+			entry.body = append(entry.body, subnet)
 		}
-		b.WriteString(" }\n")
+		out.body = append(out.body, entry)
 	}
-	b.WriteString("  }\n")
+	return out
 }

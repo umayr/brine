@@ -161,7 +161,7 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 	f := secretsServer(t)
 	captureLog(t)
 	f.bind(t)
-	if _, err := f.st.Create("other", "config { engine = \"docker\" }\n"); err != nil {
+	if _, err := f.st.Create("other", "engine = \"docker\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	cookie, csrf := secretsLogin(t, f.s)

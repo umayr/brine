@@ -33,7 +33,7 @@ type hostsAPIRig struct {
 	local  *hosttest.Engine
 	api    *API
 	authn  *auth.Authenticator
-	fake   *fakeHostStacks
+	fake   *deployRig
 }
 
 func newHostsAPIRig(t *testing.T, enable bool) *hostsAPIRig {
@@ -49,7 +49,6 @@ func newHostsAPIRigWithStore(t *testing.T) *hostsAPIRig {
 
 func newHostsAPIRigWith(t *testing.T, enable bool, stacks *store.FSStore) *hostsAPIRig {
 	t.Helper()
-	fake := &fakeHostStacks{}
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsAPIToken})
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
@@ -60,7 +59,11 @@ func newHostsAPIRigWith(t *testing.T, enable bool, stacks *store.FSStore) *hosts
 	local.AddImage(engine.ImageInfo{Tags: []string{"local:1"}})
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
-	d := Deps{Agent: agent.NewLocalAgent(local, nil), Stacks: stacks, Deploys: fake, Timeouts: httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, DeployTimeout: 10 * time.Second}
+	if stacks == nil {
+		stacks = testutil.Stacks(t, "")
+	}
+	fake := newDeployRig(t, stacks)
+	d := Deps{Agent: agent.NewLocalAgent(local, nil), Stacks: stacks, Deploys: fake.service, Timeouts: httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, DeployTimeout: 10 * time.Second}
 	if enable {
 		d.Paired = lab.Manager()
 	}

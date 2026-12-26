@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -44,19 +43,17 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 		}
 		bot.Stacks = append(bot.Stacks, auth.BoundStack{Name: name, Made: st.CreatedAt})
 	}
-	recipe := func(name, services string) string {
-		return strings.Replace(fixturePkl(name), "\n}\n", "\n"+services+"}\n", 1)
-	}
+	recipe := func(name, more string) string { return fixturePkl(name) + more }
 	for _, in := range []agents.Input{
-		{Stack: "homepage", Files: map[string]string{"compose.pkl": recipe("homepage", "  // An earlier try.\n")}},
+		{Stack: "homepage", Files: map[string]string{"compose.pkl": recipe("homepage", "// An earlier try.\n")}},
 		{Stack: "homepage", Note: "Moves the page to version 2, which needs the engine's socket to list containers.\nI have not run it.",
 			Files: map[string]string{
-				"compose.pkl": recipe("homepage", "  local page = \"links\"\n  local links = read(\"\\(page).yaml\").text\n  services {\n    [\"web\"] {\n      image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n      ports { \"8080:80\" }\n      volumes { \"/var/run/docker.sock:/var/run/docker.sock:ro\" }\n    }\n  }\n"),
+				"compose.pkl": recipe("homepage", "local page = \"links\"\nlocal links = read(\"\\(page).yaml\").text\nservices {\n  [\"web\"] {\n    image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n    ports { [\"web\"] { target = 80; published = 8080 } }\n    mounts { [\"/var/run/docker.sock\"] = new BindMount { source = \"/var/run/docker.sock\"; readOnly = true } }\n  }\n}\n"),
 				"links.yaml":  "- Synthetic:\n    href: https://example.test\n",
 			}},
-		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n  local token = read(\"env:BRINE_VAR_\" + \"TOKEN\")\n")}},
-		{Stack: "journal", New: true, Files: map[string]string{"compose.pkl": recipe("journal", "  services { [\"web\"] { image = \"example/journal:1\" } }\n")}},
-		{Stack: "wiki", New: true, Files: map[string]string{"compose.pkl": recipe("wiki", "  services { [\"web\"] { image = \"example/wiki:1\" } }\n")}},
+		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "// not valid\nlocal token = read(\"env:DILL_VAR_\" + \"TOKEN\")\n")}},
+		{Stack: "journal", New: true, Files: map[string]string{"compose.pkl": recipe("journal", "services { [\"web\"] { image = \"example/journal:1\" } }\n")}},
+		{Stack: "wiki", New: true, Files: map[string]string{"compose.pkl": recipe("wiki", "services { [\"web\"] { image = \"example/wiki:1\" } }\n")}},
 	} {
 		if _, err := service.SaveDraft(context.Background(), bot, "", in, ""); err != nil {
 			return fmt.Errorf("seed a draft of %s: %w", in.Stack, err)

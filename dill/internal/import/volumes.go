@@ -341,14 +341,6 @@ func (m *mount) setRelabel(label string) {
 	m.note = strings.TrimSpace(m.note + " " + m.source + " belongs to the system, so it gets no new SELinux label: that can stop the host from working. On a host with SELinux, the app may not be able to read it.")
 }
 
-// optionPkl renders an optional text property of a BindMount.
-func optionPkl(name, p string) string {
-	if p == "" {
-		return ""
-	}
-	return "; " + name + " = " + pklString(p)
-}
-
 // pinNote records how a managed Compose volume was turned into an external
 // reference, for the comment rendered above its declaration.
 type pinNote struct {
@@ -356,10 +348,10 @@ type pinNote struct {
 	dropped []string
 }
 
-func (n pinNote) render(b *strings.Builder) {
-	writeComment(b, "    ", "Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.", n.engine)
+func (n pinNote) add(volume *line) {
+	volume.note("Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.", n.engine)
 	if len(n.dropped) > 0 {
-		writeComment(b, "    ", "Compose settings dropped because external volumes cannot set them: %s.", strings.Join(n.dropped, ", "))
+		volume.note("Compose settings dropped because external volumes cannot set them: %s.", strings.Join(n.dropped, ", "))
 	}
 }
 

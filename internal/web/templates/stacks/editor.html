@@ -148,6 +148,7 @@ const view = createBrinePklEditor(ta, {
   plain: {{.PlainFile}},
   answer: document.getElementById('edit-result'),
   variables: {{toJSON .VariableNames}},
+  template: {{toJSON .TemplateSettings}},
   schema: '{{dillSchema}}',
   // Dill's check while typing: the entrypoint only, which is what it evaluates.
   {{if and (not .NestedFile) (not .PlainFile) (eq .ActiveFile .Stack.Entrypoint)}}check: { url: '/web/stacks/{{.Stack.Name}}/validate', file: '{{.ActiveFile}}' },{{end}}

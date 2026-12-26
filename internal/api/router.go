@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
@@ -33,8 +34,12 @@ type Deps struct {
 	// Engine is the engine of this machine, which a converted recipe names.
 	Engine string
 	// Deploys runs the stacks, and Disk removes the images they left.
-	Deploys HostStacks
+	Deploys *deploys.Service
 	Disk    DiskUsage
+	// Words is what the stack page says of err, a refusal of the stack, and
+	// DataUnknownNote what it says of the stack's unknown data.
+	Words           func(stack string, err error) string
+	DataUnknownNote func(stack string) string
 	// LocalOff says why stacks on this machine cannot deploy, one sentence without
 	// its full stop; "" where they can.
 	LocalOff string
@@ -68,7 +73,7 @@ func New(d Deps) (*API, error) {
 		missing bool
 	}{
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Versions", d.Versions == nil},
-		{"Deploys", d.Deploys == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
+		{"Deploys", d.Deploys == nil}, {"Words", d.Words == nil}, {"DataUnknownNote", d.DataUnknownNote == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
 		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
 		{"Marked", d.Marked == nil},
 	} {

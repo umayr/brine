@@ -77,20 +77,40 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 15 of the Compose file)');
-    await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
+    // Shown at once: only what has to be acted on.
+    const act = notes.locator('[data-compose-act]');
+    await expect(act).toContainText('db · POSTGRES_PASSWORD (line 15)');
+    await expect(act).toContainText('API_TOKEN');
+    await expect(act).not.toContainText('SHOP_VERSION');
+    await expect(act.locator('li')).toHaveCount(3);
+    await expect(act.getByRole('link', { name: 'Move it to a secret' })).toHaveAttribute('href', /docs\/secrets\.md$/);
     await expect(notes).not.toContainText('synthetic-password');
-    await expect(notes).toContainText('db: profiles on line 20 is left out');
+    // The rest opens behind one line, by keyboard or click.
+    const more = notes.locator('[aria-controls="compose-notes"]');
+    const rest = notes.locator('#compose-notes');
+    await expect(more).toHaveText(/^\d+ notes on the conversion$/);
+    await expect(rest).toBeHidden();
+    if (running) await more.click();
+    else await more.press('Enter');
+    await expect(rest).toBeVisible();
+    await expect(rest).toContainText('SHOP_VERSION');
+    await expect(rest.locator('.nf-compose-file').filter({ hasText: /^db$/ })).toHaveCount(1);
+    await expect(rest).toContainText('profiles on line 20 is left out');
     if (running) {
-      await expect(notes).toContainText('with the data as it is: oldshop_dbdata');
-      await expect(notes).toContainText('written as /srv/oldshop/config');
+      await expect(act).toContainText('Compose still runs this app');
+      await expect(rest).toContainText('with the data as it is: oldshop_dbdata');
+      await expect(rest).toContainText('written as /srv/oldshop/config');
     } else {
-      await expect(notes).toContainText('Volumes are new and empty');
-      await expect(notes).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
+      await expect(act).toContainText('./config');
+      await expect(rest).toContainText('Volumes are new and empty');
+      await expect(rest).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
     }
+    expect(await fits()).toBe(true);
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toBeVisible();
     await expect(editor).toContainText(`name = "${name}"`);
+    await expect(editor).toContainText('import "dill:helpers" as dill');
+    await expect(editor).toContainText('restart = "no"');
     expect(await fits()).toBe(true);
     expect(creations).toBe(0);
 
@@ -161,7 +181,8 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('APP_TAG, DB_PASSWORD');
+    await notes.locator('[aria-controls="compose-notes"]').click();
+    await expect(notes.locator('#compose-notes')).toContainText('APP_TAG, DB_PASSWORD');
     await expect(result).not.toContainText('synthetic-env-value');
     await expect(env).toHaveCount(1);
     expect(await fits()).toBe(true);
@@ -175,5 +196,64 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     if (await more.isVisible()) await more.click();
     await page.locator('[data-more-tab="Variables"]:visible, #tab-Variables:visible').first().click();
     await expect(page.locator('input[value="synthetic-env-value"]')).toBeVisible();
+  });
+}
+
+const quadlet = [
+  { name: 'db.container', text: '[Container]\nImage=postgres:16\nVolume=db.volume:/var/lib/postgresql/data\nEnvironment=POSTGRES_PASSWORD=synthetic-password\n' },
+  { name: 'db.volume', text: '[Volume]\n' },
+];
+
+for (const [label, width, theme, how] of [['chosen, wide', 1280, 'light', 'chosen'], ['dropped, narrow, dark', 390, 'dark', 'dropped']]) {
+  test(`a stack is created from Quadlet files that systemd runs: ${label}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: theme });
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const name = `quadlet-${how}`;
+    await page.goto(new URL('/stacks/new', base).href);
+    await page.getByRole('button', { name: 'Paste Compose' }).click();
+    const form = page.locator('#compose-source');
+    const result = page.locator('#compose-result');
+    await form.getByLabel('Name', { exact: true }).fill(name);
+    const folder = form.locator('#compose-quadlet-folder');
+    await expect(folder).toBeHidden();
+
+    if (how === 'chosen') {
+      await page.locator('#compose-file').setInputFiles(quadlet.map(f => ({ name: f.name, mimeType: 'text/plain', buffer: Buffer.from(f.text) })));
+    } else {
+      const transfer = await page.evaluateHandle(files => {
+        const out = new DataTransfer();
+        for (const f of files) out.items.add(new File([f.text], f.name));
+        return out;
+      }, quadlet);
+      await page.locator('#compose-text').dispatchEvent('drop', { dataTransfer: transfer });
+    }
+    await expect(page.locator('#compose-text')).toHaveValue(/# db\.container\n[^]*# db\.volume\n/);
+    // The text says it is Quadlet, and the form asks what that needs.
+    await expect(form.locator('label[for="compose-text"]')).toHaveText('Quadlet files');
+    await form.locator('#compose-running-no').focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(form.locator('#compose-running-yes')).toBeChecked();
+    await expect(form).toContainText('Yes, under systemd');
+    await expect(form.locator('#compose-project')).toBeHidden();
+    await folder.fill('/etc/containers/systemd');
+    expect(await fits()).toBe(true);
+
+    await form.getByRole('button', { name: 'Convert' }).press('Enter');
+    const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
+    await expect(notes.locator('[data-compose-act]')).toContainText('systemd still runs these containers');
+    await notes.locator('[aria-controls="compose-notes"]').press('Enter');
+    await expect(notes.locator('#compose-notes')).toContainText('systemd-db');
+    await expect(notes).not.toContainText('synthetic-password');
+    expect(await fits()).toBe(true);
+
+    await result.locator('[data-create-submit]').click();
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?`));
+    expect(page.url()).not.toContain('synthetic');
+    const next = page.getByRole('status').filter({ hasText: 'Next: move from Quadlet' });
+    await expect(next).toContainText('sudo systemctl stop db.service');
+    await expect(next).toContainText('/etc/containers/systemd/db.container');
+    expect(await fits()).toBe(true);
   });
 }

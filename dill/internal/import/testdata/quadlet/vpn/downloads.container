@@ -1,0 +1,14 @@
+[Unit]
+Requires=gluetun.container
+After=gluetun.container
+
+[Container]
+Image=docker.io/linuxserver/qbittorrent:5.0.0
+Network=gluetun.container
+Volume=qbit-config:/config
+Mount=type=bind,source=/srv/downloads,destination=/downloads
+Exec=--webui-port=8080 --profile "/config/my profile"
+StopTimeout=60
+
+[Service]
+Restart=always

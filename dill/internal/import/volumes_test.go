@@ -146,11 +146,11 @@ services:
 `
 
 func TestConvertNameContainerNameVolumes(t *testing.T) {
-	out, err := Convert(strings.NewReader(homelabCompose), "dill.pkl")
+	out, err := Convert(t, strings.NewReader(homelabCompose), "dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`name = "apollo-monitoring"`, `containerName = "grafana"`, `["grafana-data"] {}`, `["blocky-cache"] {}`, `ownership = "external"`, `name = "infisical-agent-apollo-auth"`} {
+	for _, want := range []string{`name = "apollo-monitoring"`, `containerName = "grafana"`, `["grafana-data"] {}`, `["blocky-cache"] {}`, `ownership = "external"`, `engineName = "infisical-agent-apollo-auth"`} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("missing %q in\n%s", want, out)
 		}
@@ -180,20 +180,20 @@ func TestConvertNameContainerNameRejected(t *testing.T) {
 		"external with driver":   fmtSvc(svc, "") + "volumes: {v: {external: true, driver: local}}\n",
 		"dill label":             fmtSvc(svc, "") + "volumes: {v: {labels: {dill.x: y}}}\n",
 	} {
-		out, err := Convert(strings.NewReader(in), "dill.pkl")
+		out, err := Convert(t, strings.NewReader(in), "dill.pkl")
 		if err == nil || out != nil {
 			t.Fatalf("%s: accepted:\n%s", name, out)
 		}
 	}
-	_, err := Convert(strings.NewReader("name: $P\nservices: {a: {image: nginx}}\n"), "dill.pkl")
+	_, err := Convert(t, strings.NewReader("name: $P\nservices: {a: {image: nginx}}\n"), "dill.pkl")
 	if err == nil || !strings.Contains(err.Error(), "line 1") {
 		t.Fatalf("name error lacks line: %v", err)
 	}
-	_, err = Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    container_name: $C\n"), "dill.pkl")
+	_, err = Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n    container_name: $C\n"), "dill.pkl")
 	if err == nil || !strings.Contains(err.Error(), "line 4") {
 		t.Fatalf("container_name error lacks line: %v", err)
 	}
-	_, err = Convert(strings.NewReader("services: {a: {image: nginx}}\nvolumes:\n  v: {external: true, labels: {a: b}}\n"), "dill.pkl")
+	_, err = Convert(t, strings.NewReader("services: {a: {image: nginx}}\nvolumes:\n  v: {external: true, labels: {a: b}}\n"), "dill.pkl")
 	if err == nil || !strings.Contains(err.Error(), "line 3") {
 		t.Fatalf("volume error lacks line: %v", err)
 	}

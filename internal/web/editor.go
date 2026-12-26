@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -82,6 +84,8 @@ type stackEditorData struct {
 	// VariableNames are the stack's configuration variables, offered inside
 	// dill.variable("…"). Names only.
 	VariableNames []string
+	// TemplateSettings are what the templates of the open file declare.
+	TemplateSettings []pkl.Setting
 }
 
 func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +191,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
 		VariableNames:      h.variableNames(name),
+		TemplateSettings:   h.templateSettings(r.Context(), name, activeFile),
 	})
 }
 
@@ -196,6 +201,18 @@ func entrypointFirst(files []string, entrypoint string) []string {
 		files = slices.Insert(slices.Delete(files, at, at+1), 0, entrypoint)
 	}
 	return files
+}
+
+// templateSettings are those of the templates of file, or none when the stack's
+// files cannot be read: the editor then offers less.
+func (h *editorPages) templateSettings(ctx context.Context, stack, file string) []pkl.Setting {
+	modules, folder, _ := h.Deploys.RepositoryModules(ctx, stack, h.editorReadFile)
+	return pkl.TemplateSettings(path.Join(folder, file), func(name string) (string, error) {
+		if text, ok := modules[name]; ok {
+			return text, nil
+		}
+		return "", fs.ErrNotExist
+	})
 }
 
 // variableNames are a stack's variable names, as a recipe asks dill:helpers for
@@ -375,7 +392,36 @@ func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
 		h.renderValidationFailure(w, err, filepath.Base(file))
 		return
 	}
-	h.renderAlert(w, "success", "No problems")
+	edited := r.FormValue("active_file")
+	h.renderValid(r.Context(), w, name, cmp.Or(edited, filepath.Base(stack.PklPath)), content[0])
+}
+
+// renderValid says that the stack's files have no problems, and names the
+// variables they read that are not set. edited, when named, holds content in
+// place of the saved file.
+func (h *editorPages) renderValid(ctx context.Context, w http.ResponseWriter, stack, edited, content string) {
+	said := "No problems"
+	files, folder, _ := h.Deploys.RepositoryModules(ctx, stack, h.editorReadFile)
+	set, setErr := h.Agent.Dill().Variables.Effective(stack)
+	if files != nil && setErr == nil {
+		if edited != "" {
+			files[path.Join(folder, edited)] = content
+		}
+		var unset []string
+		for _, v := range offeredVariables(files, func(name string) bool {
+			_, ok := set[pkl.VariablePrefix+name]
+			return ok
+		}) {
+			if v.HasDefault {
+				v.Name += " (default " + cmp.Or(v.Default, "empty") + ")"
+			}
+			unset = append(unset, v.Name)
+		}
+		if len(unset) > 0 {
+			said += ". Variables read and not set: " + strings.Join(unset, ", ") + "."
+		}
+	}
+	h.renderAlert(w, "success", said)
 }
 
 // stackValidateSaved checks what is saved, and reads nothing the request
@@ -400,7 +446,7 @@ func (h *editorPages) validateSaved(w http.ResponseWriter, r *http.Request, stac
 		h.renderValidationFailure(w, err, "")
 		return
 	}
-	h.renderAlert(w, "success", "No problems")
+	h.renderValid(r.Context(), w, stack.Name, "", "")
 }
 
 // validateCopy checks a private copy of the stack's folder, releasing the

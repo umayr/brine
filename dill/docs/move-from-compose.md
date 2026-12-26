@@ -1,6 +1,6 @@
 # Move a Compose stack to Dill
 
-Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
+Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
 
 In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
 
@@ -10,7 +10,7 @@ With the command line, you need `dill` and `dill-import` on a machine with acces
 
 - The Compose file, saved as `compose.yaml`. In Portainer, copy it from the stack's editor.
 - The project name it was deployed under (Portainer: the stack name). Here `shop`.
-- Its variables, in an `env` file of `KEY=value` lines. Dill does not read Compose's `.env` on its own. Keep this file private.
+- Its variables, in an `env` file. The recipe reads Compose's `${KEY}` as the [variable](recipe.md#variables) `KEY`, which `dill` takes from `DILL_VAR_KEY`: write each line as `DILL_VAR_KEY=value`, with `KEY` in capitals. Dill does not read Compose's `.env` on its own. Keep this file private.
 
 ## 2. Import
 
@@ -21,6 +21,8 @@ dill-import compose --compose-project shop --pin-volumes compose.yaml > compose.
 If the file mounts relative paths such as `./data`, add `--project-dir /full/path/of/that/folder`: the folder the Compose file is in, on the engine's host. Its data is there, so they are written as paths in it. Without the flag they are refused.
 
 `--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the newest published schema package).
+
+The recipe is written in the usual [form](recipe.md), with what Compose means where Dill's defaults differ: `restart = "no"` for a service without `restart`, and `null` for the health check times the file leaves out, so the image's or engine's own apply.
 
 If the import fails, it lists every problem it can find with its line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
 
@@ -84,28 +86,28 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 
 ## Interpolation
 
-`${VAR}` becomes Pkl that reads the environment at deploy time; values are not written into the file. It works in `image`, `environment` and label values, `user`, `command` and `entrypoint` items, `healthcheck.test`, and in:
+`${VAR}` becomes a [variable](recipe.md#variables), read at deploy time; values are not written into the file. It works in `image`, `environment` and label values, `user`, `command` and `entrypoint` items, `healthcheck.test`, and in:
 
-- **Ports:** a whole host port, container port or host address, such as `"${PORT:-8080}:80"`. The port must be a number.
+- **Ports:** a whole host port, container port or host address, such as `"${PORT:-8080}:80"`. The port must be a number, written `dill.variable("PORT", 8080)`.
 - **Mount sources:** `${DIR}:/data`, `${DIR:-./config}/app:/config` or `./config/${NAME}:/config`. The result must be a path starting with `/` or `./`, without `..`. Compose would take a bare word as a volume name; here it is an error.
 
-In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads it with [`dill:helpers`](recipe.md#variables)), so the name must be one the tab takes: capital letters, digits and `_`. That tab is not for passwords: move those to [secret files](secrets.md).
+A variable's name is capital letters, digits and `_`. Another name is spelled that way (`db_host` becomes `DB_HOST`), and the recipe says so. In Brine these are the Variables tab, which is not for passwords: move those to [secret files](secrets.md).
 
-| Compose | If unset | If empty |
-|---|---|---|
-| `${V}`, `$V` | **error** (Compose would use empty) | empty |
-| `${V:?msg}` | error `msg` | error `msg` |
-| `${V?msg}` | error `msg` | empty |
-| `${V:-d}` | `d` | `d` |
-| `${V-d}` | `d` | empty |
-| `${V:+a}` | empty | empty |
-| `${V+a}` | empty | `a` |
+| Compose | In the recipe | If unset | If empty |
+|---|---|---|---|
+| `${V}`, `$V` | `dill.required("V")` | **error** (Compose would use empty) | empty |
+| `${V:?msg}`, `${V?msg}` | `dill.required("V")` | **error**, without `msg` | empty (Compose refuses `:?`) |
+| `${V:-d}`, `${V-d}` | `dill.variable("V", "d")` | `d` | empty (Compose uses `d` with `:-`, as a mount source still does) |
+| `${V:+a}` | a local function | empty | empty |
+| `${V+a}` | a local function | empty | `a` |
 
-`$$` is a literal `$`. Nesting goes four levels. `:?` messages are written into the file, so keep secrets out. Containers carry the resolved values, so `inspect` shows them. `plan` redacts environment values but shows command arguments and labels.
+`$$` is a literal `$`. Nesting goes four levels. Containers carry the resolved values, so `inspect` shows them. `plan` redacts environment values but shows command arguments and labels.
 
 ## Env files
 
 Brine's **From Compose** asks for each file `env_file` names; `dill-import` does not read them. Each name stays the service's environment key and reads a variable of the stack; no value is written into the recipe. As in Compose, `environment` wins over `env_file`, a later file over an earlier one, and only `.env` also fills in `${...}`. A variable is named after the key in capitals. Where that name already holds another value, or is one the Compose file reads and `.env` does not set, it is named after the service too, and the recipe says so.
+
+A key with an empty value is left unset, unless the recipe takes empty and unset differently.
 
 Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quoted, with `#` comments; double quotes take `\\`, `\"`, `\n`, `\r` and `\t`. What Compose might read differently is refused with its line: a `$` outside single quotes, a value over several lines, a name without `=`, other escapes. `format` is not supported.
 
@@ -113,6 +115,8 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 
 | Compose | Dill |
 |---|---|
+| No `restart` | `restart = "no"`: Dill's default is `unless-stopped` |
+| Health check times left out | `null`, so the image's or engine's apply, not Dill's 15s, 10s, 5 and 60s |
 | `depends_on` list or `service_started` | `started` |
 | `service_healthy`, `service_completed_successfully` | `healthy`, `completed` |
 | `restart: true` on a dependency | `onReplace = "restart"`, acted on only when `up` replaces the dependency |
@@ -127,8 +131,8 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 | `healthcheck.disable: true`, `test: ["NONE"]` | `healthcheck = false` |
 | Relative bind, new stack | Kept relative to the recipe. A missing folder is made empty, so put a file the app reads there first |
 | Relative bind, running stack | An absolute path under `--project-dir` |
-| `~/data` as a bind source | `${HOME_FOLDER}/data`: set `HOME_FOLDER` to that folder's full path on the target |
-| `KEY` or `KEY:` without a value in `environment` | `${KEY}`, a variable of the stack |
+| `~/data` as a bind source | The variable `HOME_FOLDER` and `/data`: set it to that folder's full path on the target |
+| `KEY` or `KEY:` without a value in `environment` | The variable `KEY` |
 | A port without a host port | `published = 0`: the engine picks a free port |
 | Port ranges, up to 100 ports | One `Port` each |
 | Long-form ports | The same `Port`; `name`, `mode` and `app_protocol` do nothing here and are dropped |
@@ -181,5 +185,6 @@ The import fails on any of these, because leaving them out could lose data or ch
 | `$` in mount targets and options, limits, durations, `restart`, names or keys | Literal values |
 | `depends_on` entries without `condition` (mapping form) | Add it |
 | `pid` other than `host` | Remove |
+| `${V+…}` or `${V:+…}` holding a `${W?…}` | Give `W` a default, or write it by hand |
 
 The input must be one YAML document of at most 1 MiB. Conversion does not prove the same runtime behavior: read the plan.

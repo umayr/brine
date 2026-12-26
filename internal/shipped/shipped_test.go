@@ -65,6 +65,7 @@ func TestShippedRecipesEvaluate(t *testing.T) {
 	}
 	// The examples amend Dill's schema by its path, so Dill's folder is the root.
 	each("../../dill", "examples/*/*.pkl", 11)
+	each("../../dill", "examples/templates/*/compose.pkl", 2)
 	each("../catalog", "apps/*/compose.pkl", 12)
 
 	for _, r := range recipes.All() {

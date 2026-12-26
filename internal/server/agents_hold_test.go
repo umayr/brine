@@ -439,7 +439,7 @@ func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 		}
 	}()
 
-	recipe := proposeRecipe(`read("https://` + ln.Addr().String() + `/" + read("env:BRINE_VAR_IMAGE")).text`)
+	recipe := proposeRecipe(`read("https://` + ln.Addr().String() + `/" + read("env:DILL_VAR_IMAGE")).text`)
 	ways := map[string]func() *httptest.ResponseRecorder{
 		"a token's validate": func() *httptest.ResponseRecorder {
 			return rig.do(rig.api, "GET", "/api/stacks/app/validate", nil)

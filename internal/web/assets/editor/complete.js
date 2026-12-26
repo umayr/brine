@@ -230,7 +230,11 @@ export function completionSource(context) {
   if (!block.parent && !file.fragment && !state.doc.toString().trim()) {
     return result(starts(options.schema).map(([label, detail, text], i) => snippetOption(text, { label, detail, type: 'class', boost: 9 - i })));
   }
-  if (t.cls) return result([...settings(model, file, t.cls, block, typed, word), ...blocks]);
+  // What the file's templates declare, at its top.
+  const own = block.parent || file.fragment ? [] : (options.template || []).filter(s => !block.set.has(s.name) || block.set.get(s.name).keyTok.from === typed).map(s =>
+    snippetOption(/^(String|ImageReference)\b/.test(s.type) ? `${s.name} = "\${}"` : `${s.name} = \${}`,
+      { label: s.name, type: 'property', detail: s.type, help: s.doc, section: { name: 'Template', rank: 0 }, boost: 80 }));
+  if (t.cls) return result([...own, ...settings(model, file, t.cls, block, typed, word), ...blocks]);
   if (t.list) {
     const written = new Set(block.items.map(i => i.value?.[0]?.value));
     const words = listed ? named(listed) : model.choices(t.list.of);

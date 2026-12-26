@@ -87,6 +87,8 @@ type syntheticHost struct {
 	// evaluate it.
 	unevaluable bool
 	volumes     []*agentapi.Volume
+	// checks are the plan's.
+	checks *agentapi.PlanChecks
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
 	// steps are those of Apply's result, failed is what the host kept of the
@@ -216,7 +218,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {
@@ -506,7 +508,7 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
-	if _, err := s.Stacks.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
+	if _, err := s.Stacks.Update("example", "amends \"x\"\nengine = \"docker\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	got := run(d, tr, "one")

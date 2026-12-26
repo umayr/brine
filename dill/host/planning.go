@@ -46,34 +46,36 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	if err := checkShip(request); err != nil {
 		return Plan{}, err
 	}
-	if removes(request.Action) {
-		prepared, err := h.prepareRemoval(ctx, request)
-		if err != nil {
-			return Plan{}, err
-		}
-		return prepared.plan, nil
+	plan, _, known := actionSteps(request.Action)
+	if !known {
+		return Plan{}, errUnknownAction()
 	}
-	if request.Action == Recover {
-		prepared, err := h.prepareRecover(ctx, request)
-		if err != nil {
-			return Plan{}, err
-		}
-		return prepared.plan, nil
+	return plan(h, ctx, request)
+}
+
+func errUnknownAction() error {
+	return &Error{Reason: ReasonUnsupported, Detail: "this version knows up, stop, down, rm, teardown, start, restart, job and recover only"}
+}
+
+// actionSteps is what plans an action and what applies it. It is the one list of
+// the actions there are: none is a default, and an empty one is not known.
+func actionSteps(action Action) (plan func(*Host, context.Context, Request) (Plan, error), apply func(*applyRun, context.Context) (Result, error), known bool) {
+	switch action {
+	case Up:
+		return (*Host).planUp, (*applyRun).runUp, true
+	case Stop, Down, Remove, Teardown:
+		return (*Host).planRemoval, (*applyRun).runRemoval, true
+	case Start, Restart:
+		return (*Host).planStart, (*applyRun).runStart, true
+	case Job:
+		return (*Host).planJob, (*applyRun).runJob, true
+	case Recover:
+		return (*Host).planRecover, (*applyRun).runRecover, true
 	}
-	if request.Action == Job {
-		prepared, err := h.prepareJob(ctx, request)
-		if err != nil {
-			return Plan{}, err
-		}
-		return prepared.plan, nil
-	}
-	if starts(request.Action) {
-		prepared, err := h.prepareStart(ctx, request)
-		if err != nil {
-			return Plan{}, err
-		}
-		return prepared.plan, nil
-	}
+	return nil, nil, false
+}
+
+func (h *Host) planUp(ctx context.Context, request Request) (Plan, error) {
 	prepared, err := h.prepareUp(ctx, request)
 	if err != nil {
 		return Plan{}, err
@@ -81,6 +83,38 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	// The plan stands without the list: it only tells where the recipe comes from.
 	prepared.plan.Imports, err = Imports(ctx, h.evaluation(request), *request.Recipe)
 	prepared.plan.ImportsUnknown = err != nil
+	return prepared.plan, nil
+}
+
+func (h *Host) planRemoval(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareRemoval(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+func (h *Host) planStart(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareStart(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+func (h *Host) planJob(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareJob(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+func (h *Host) planRecover(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareRecover(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
 	return prepared.plan, nil
 }
 

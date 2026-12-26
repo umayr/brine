@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -44,6 +45,17 @@ func refusedStep(step runs.Step, reason string) runs.Step {
 	return step.As(runs.Refused, reason)
 }
 
+// refusalWords is what the API and a run say of err, in the stack page's words.
+// A refusal over secret files is named in full by its reason, so nothing is
+// added to it.
+func (s *Server) refusalWords(stack string, err error) string {
+	var secret *secretfiles.Error
+	if errors.As(err, &secret) {
+		return ""
+	}
+	return s.web.RefusalWords(stack, err)
+}
+
 func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	switch {
 	case errors.Is(err, hostdeploy.ErrFilesChanged):
@@ -54,7 +66,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 		return refusedStep(step, "review_replaced")
 	}
 	reason := r.s.deploys.ReasonInFull(err)
-	step.Words = apiRefusalWords(r.s.web, step.Stack, err)
+	step.Words = r.s.refusalWords(step.Stack, err)
 	return refusedStep(step, reason)
 }
 
@@ -134,7 +146,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	if err != nil {
 		return refusedStep(step, "plan_refused")
 	}
-	if action == runs.Update && review.Record.PulledFirst() && nothingToDo(plan) && !review.Unsettled {
+	if action == runs.Update && review.Record.PulledFirst() && deploys.NothingToDo(plan) && !review.Unsettled {
 		r.s.deploys.Discard(st.Name, review.Record.RequestID)
 		return step.As(runs.UpToDate, "")
 	}

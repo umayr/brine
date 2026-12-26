@@ -217,7 +217,7 @@ func TestDataChecks(t *testing.T) {
 	t.Parallel()
 	cfg := &config.DillConfig{
 		Volumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "old_data"}},
-		Services: map[string]*config.Service{"db": {Mounts: []json.RawMessage{
+		Services: map[string]*config.Service{"db": {ContainerName: "kept", Mounts: []json.RawMessage{
 			json.RawMessage(`{"type":"volume","volume":"data","target":"/var/lib/data"}`),
 			json.RawMessage(`{"type":"bind","source":"/srv/old/conf","target":"/conf"}`),
 			json.RawMessage(`{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"}`),
@@ -226,6 +226,9 @@ func TestDataChecks(t *testing.T) {
 	starts := []Change{{Verb: VerbCreate, Resource: Resource{Kind: Container, Name: "new-db", Service: "db"}}}
 	running := func(service, kind, name, source string, readOnly bool) orchestrator.ComposeMount {
 		return orchestrator.ComposeMount{Container: "old-db-1", Project: "old", Service: service, Type: kind, Name: name, Source: source, ReadOnly: readOnly}
+	}
+	unit := func(name, container string) orchestrator.ComposeMount {
+		return orchestrator.ComposeMount{Container: container, Unit: name + ".service", Service: name, Type: "volume", Name: "old_data"}
 	}
 	for name, test := range map[string]struct {
 		changes []Change
@@ -242,6 +245,9 @@ func TestDataChecks(t *testing.T) {
 		"renamed, only read there":   {starts, running("database", "volume", "old_data", "", true), "", ""},
 		"folder of another service":  {starts, running("database", "bind", "", "/srv/old/conf", false), "", ""},
 		"only read there":            {starts, running("db", "volume", "old_data", "", true), "", ""},
+		"unit of the same name":      {starts, unit("db", "systemd-db"), "old_data", CheckFail},
+		"unit of the kept container": {starts, unit("database", "kept"), "old_data", CheckFail},
+		"unit of another service":    {starts, unit("database", "other"), "old_data", CheckUnknown},
 		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), "", ""},
 		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), "", ""},
 	} {

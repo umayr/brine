@@ -18,8 +18,8 @@ import (
 
 // Restore puts one snapshot back. pause turns Git auto-deploy off before
 // anything is sent.
-func (s *Service) Restore(ctx context.Context, name, by, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}})
+func (s *Service) Restore(ctx context.Context, name, by, service, snapshot, confirm string, unrecorded, pause bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}, TakeOverVolumes: takeOver})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -72,8 +72,8 @@ func (s *Service) DataUnknown(stack *store.Stack) []hostdeploy.Unknown {
 
 // Accept runs services on data a restore left unknown. fresh saves nothing of
 // it first.
-func (s *Service) Accept(ctx context.Context, name, by string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}})
+func (s *Service) Accept(ctx context.Context, name, by string, services []string, confirm string, mayBeWriting, fresh bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}, TakeOverVolumes: takeOver})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -118,9 +118,9 @@ type GoBackResult struct {
 // GoBack plans and applies a go back to the deploy with the request
 // ID earlier, as the review page does, with rollback where the host supports it.
 // pause turns Git auto-deploy off before anything is sent.
-func (s *Service) GoBack(ctx context.Context, name, by, earlier string, pause bool) (GoBackResult, error) {
+func (s *Service) GoBack(ctx context.Context, name, by, earlier string, pause bool, takeOver ...string) (GoBackResult, error) {
 	var out GoBackResult
-	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}})
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}, TakeOverVolumes: takeOver})
 	if err != nil {
 		return out, err
 	}

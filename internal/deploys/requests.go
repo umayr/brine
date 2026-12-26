@@ -121,9 +121,9 @@ func (s *Service) RunServices(ctx context.Context, name, by string, action hostd
 // Up is Run for a deploy that puts the previous containers back if it fails, or
 // deletes the expired snapshots its plan lists once it succeeds, or both. A host
 // that cannot is refused.
-func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnapshots bool) (hostdeploy.AutomateResult, error) {
+func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnapshots bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
 	options := hostdeploy.DeployOptions{Rollback: hostdeploy.MustIf(rollback), RemoveSnapshots: hostdeploy.MustIf(removeSnapshots)}
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, DeployOptions: options}, nil)
+	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, DeployOptions: options, TakeOverVolumes: takeOver}, nil)
 }
 
 // Unattended is a deploy for Git auto-deploy, triggers and schedules, which have
@@ -154,8 +154,8 @@ func (s *Service) unattended(ctx context.Context, stack *store.Stack, in hostdep
 }
 
 // Job runs one job of a stack. retry is the caller's explicit choice.
-func (s *Service) Job(ctx context.Context, name, by, job string, retry bool) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, RetryJob: retry}, nil)
+func (s *Service) Job(ctx context.Context, name, by, job string, retry bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
 }
 
 // backupIDVariable is what a backup job reads its run's ID from. Stack variables
