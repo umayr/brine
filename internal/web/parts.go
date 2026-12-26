@@ -145,7 +145,11 @@ func meter(percent float64, label, value string, stale bool) meterView {
 
 // alertAction is one button of an alert. Aria says more than Label when a
 // screen reader needs it.
-type alertAction struct{ Label, Href, Aria string }
+type alertAction struct {
+	Label, Href, Aria string
+	// Plan opens the stack and plans it.
+	Plan bool
+}
 
 // partID is the ID of a part that opens in place, from the words it belongs to, so
 // that it is the same each time live updates draw it.

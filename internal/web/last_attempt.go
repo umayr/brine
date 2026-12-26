@@ -32,6 +32,19 @@ func recordAction(rec *hostdeploy.Record) string {
 	return string(rec.ActionName())
 }
 
+// underWay is what a record's action is doing while it runs, after the stack's
+// name: "deploying".
+func underWay(rec *hostdeploy.Record) string {
+	if job, _ := rec.Job(); job != "" {
+		return "running " + job
+	}
+	return map[hostdeploy.Action]string{
+		hostdeploy.ActionUpdate: "updating", hostdeploy.ActionStart: "starting", hostdeploy.ActionStop: "stopping",
+		hostdeploy.ActionRestart: "restarting", hostdeploy.ActionDown: "going down", hostdeploy.ActionTeardown: "being removed",
+		hostdeploy.ActionRecover: "recovering", hostdeploy.ActionUp: "deploying",
+	}[rec.ActionName()]
+}
+
 // lastHostAttempt is the newest deploy record of host for the stack that did not
 // end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.

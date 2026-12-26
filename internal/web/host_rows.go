@@ -16,6 +16,8 @@ type hostRow struct {
 	// Kind is the mark, Sentence its sentence, and Word the few words said
 	// beside the name when the host is not simply fine.
 	Kind, Sentence, Word, WordKind string
+	// Told is set where a notice on the page already says the word.
+	Told bool
 	// Answers is whether Brine hears from the host now.
 	Answers bool
 	// Stacks is how many stacks deploy to the host; StacksKnown is false when

@@ -1,0 +1,19 @@
+{{/* ui/image-lines: one host's images. Data: web.imageRowsData. The same image on several hosts is a row in each, with
+     that host's size. Only one that nothing uses can be removed here. */ -}}
+{{define "ui/image-lines"}}{{$d := .}}{{if .Images}}<ul class="ui-lines ui-lines-plain image-lines" aria-label="Images{{with .HostName}} on {{.}}{{end}}">
+  <li class="ui-lines-head ui-lines-wide" aria-hidden="true"><span></span><span>Used by</span><span class="ui-lines-num">Size</span></li>
+  {{range .Images}}{{$id := printf "img-%s-%s" $d.Group .ID}}{{$name := imageName .}}
+  <li class="ui-lines-row ui-line" id="{{$id}}" data-row data-inventory-row data-name="{{$name}}" data-search="{{.Search}}">
+    {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="ui-lines-says"><b>{{.Repository}}</b>{{with .Tag}} <span class="ui-lines-version">{{.}}</span>{{end}}{{if and $d.UsedByUnavailable (not .UsedBy)}} <span class="ui-word ui-word-unknown">use not known</span>{{end}}</span></button>
+    <span class="ui-lines-fig ui-lines-wide">{{if .UsedBy}}{{join .UsedBy}}{{else if not $d.UsedByUnavailable}}unused{{end}}</span>
+    <span class="ui-lines-fig ui-lines-num">{{formatBytes .Size}}</span>
+    <span class="ui-lines-acts">{{if $d.Removes .}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-image-remove data-url="{{if $d.Remote}}/web/hosts/{{$d.Host}}/images/{{.ID}}/remove{{else}}/api/images/{{.ID}}{{end}}" data-method="{{if $d.Remote}}POST{{else}}DELETE{{end}}" data-label="{{$name}}" data-host="{{$d.HostName}}" aria-label="Remove {{$name}}">Remove</button>{{end}}</span>
+    <div class="ui-lines-more" id="{{$id}}-more" hidden><dl class="ui-lines-facts">
+      <div class="ui-lines-phone"><dt>Used by</dt><dd>{{if .UsedBy}}{{join .UsedBy}}{{else if $d.UsedByUnavailable}}not known{{else}}nothing{{end}}</dd></div>
+      {{with .OtherTags}}<div><dt>Also tagged</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
+      {{if not .Created.IsZero}}<div><dt>Created</dt><dd>{{template "stack-time" .Created}}</dd></div>{{end}}
+      <div><dt>ID</dt><dd class="ui-mono">{{.ID}}</dd></div>
+      {{with $d.Stays .}}<div><dt>Remove</dt><dd>{{.}}</dd></div>{{end}}
+    </dl></div>
+  </li>{{end}}
+</ul>{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No images")}}{{end}}{{end}}

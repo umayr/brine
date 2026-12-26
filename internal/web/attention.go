@@ -91,7 +91,7 @@ func (i attentionItem) Actions() []alertAction {
 	if i.Href == "" {
 		return nil
 	}
-	return []alertAction{{Label: i.Action, Href: i.Href, Aria: i.Action + ": " + i.Title + " " + i.Kind}}
+	return []alertAction{{Label: i.Action, Href: i.Href, Aria: i.Action + ": " + i.Title + " " + i.Kind, Plan: i.Action == "Plan"}}
 }
 
 // highestLevel is the level the header's count shows.
@@ -108,24 +108,6 @@ func highestLevel(items []attentionItem) string {
 	return level
 }
 
-type attentionSummary struct{ Err, Unknown, Warn int }
-
-func summarizeAttention(items []attentionItem) attentionSummary {
-	var s attentionSummary
-	for _, item := range items {
-		switch item.Sev {
-		case attentionErr:
-			s.Err++
-		case attentionUnknown:
-			s.Unknown++
-		default:
-			s.Warn++
-		}
-	}
-	return s
-}
-
-// hookOutcome is one webhook delivery as persisted.
 // stackDeploy is one deploy record of the host that deploys Stack.
 type stackDeploy struct {
 	Stack, HostName string
@@ -137,9 +119,7 @@ type stackDeploy struct {
 // within the timeout, a success and a fenced request (nothing ran) are none.
 func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (attentionItem, bool) {
 	r := d.Record
-	action := capitalize(recordAction(r))
-	item := attentionItem{Title: d.Stack, Href: stackHref(d.Stack) + "?tab=history", Action: "Inspect", At: r.UpdatedAt,
-		Meta: action + " · " + r.Actor + " · " + d.HostName}
+	item := attentionItem{Title: d.Stack, Href: stackHref(d.Stack) + "?tab=history", Action: "Open", At: r.UpdatedAt}
 	switch r.Outcome {
 	case hostdeploy.OutcomeSucceeded:
 		return item, false
@@ -160,9 +140,11 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		}
 		item.Sev, item.Kind, item.Reason = attentionErr, outcomeWords(r), outcomeReason(r)
 	}
+	item.Reason += " Sent by " + r.Actor + " to " + d.HostName + "."
 	return item, true
 }
 
+// hookOutcome is one webhook delivery as persisted.
 type hookOutcome struct {
 	Endpoint, Status, ErrorCategory string
 	Attempts, HTTPStatus            int
@@ -175,8 +157,8 @@ type attentionInput struct {
 	Now time.Time
 
 	StacksUnavailable, ContainersUnavailable bool
-	// Changed is the stacks changed outside Brine, and AutoFailed a failed or
-	// unknown auto-deploy.
+	// Changed is the stacks changed outside Brine, and AutoFailed an auto-deploy
+	// that failed, was refused or whose outcome is not known.
 	Changed    []string
 	AutoFailed map[string]autoStatus
 	// LocalName is Brine's own host's name, set when more than one is shown.
@@ -347,15 +329,15 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	for _, name := range in.Changed {
-		add(attentionItem{Sev: attentionErr, Title: name, Kind: "changed outside Brine", Reason: "The last check found containers that differ from what Brine deployed.", Href: stackHref(name), Action: "Open"})
+		add(attentionItem{Sev: attentionErr, Title: name, Kind: "changed outside Brine", Reason: "The last check found containers that differ from what Brine deployed.", Href: stackHref(name), Action: "Plan"})
 	}
 	for _, s := range in.Stacks {
 		if status, ok := in.AutoFailed[s.Name]; ok {
-			sev := attentionUnknown
-			if status.State == "failed" {
-				sev = attentionErr
+			sev := attentionErr
+			if status.State == "unknown" {
+				sev = attentionUnknown
 			}
-			add(attentionItem{Sev: sev, Title: s.Name, Kind: "auto-deploy " + status.State, Reason: status.Reason, Href: stackHref(s.Name), Action: "Open", At: status.At})
+			add(attentionItem{Sev: sev, Title: s.Name, Kind: "auto-deploy " + status.State, Reason: status.Why(), Href: stackHref(s.Name), Action: "Plan", At: status.At})
 		}
 	}
 
@@ -450,6 +432,9 @@ func buildAttention(in attentionInput) []attentionItem {
 	})
 	return items
 }
+
+// reasonLimit is how many containers a stack's reason names.
+const reasonLimit = 6
 
 type containerProblem struct {
 	Sev, Kind, Name, Status string
@@ -546,7 +531,7 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				if p.Sev == attentionErr {
 					kind = "Job failed"
 				}
-				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Inspect", Other: place.other(stack)}, "Job "+job)
+				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Open", Other: place.other(stack)}, "Job "+job)
 			}
 			continue
 		}
@@ -576,27 +561,26 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			of = []string{"in " + c.Stack}
 		}
 		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Words, Reason: p.Status, Since: p.Since,
-			Href: place.Href(c), Action: "Inspect", Other: place.other(c.Stack)}, of...)
+			Href: place.Href(c), Action: "Open", Other: place.other(c.Stack)}, of...)
 	}
 	for _, name := range stackOrder {
 		sp := byStack[name]
 		if len(sp.problems) == 0 {
 			continue
 		}
-		worst := sp.problems[0]
-		for _, p := range sp.problems[1:] {
-			if severityRank(p.Sev) < severityRank(worst.Sev) {
-				worst = p
+		slices.SortStableFunc(sp.problems, func(a, b containerProblem) int { return severityRank(a.Sev) - severityRank(b.Sev) })
+		var each []string
+		for i, p := range sp.problems {
+			if i == reasonLimit {
+				each = append(each, fmt.Sprintf("%d more", len(sp.problems)-i))
+				break
 			}
-		}
-		reason := worst.Name + ": " + worst.Status
-		if n := len(sp.problems) - 1; n > 0 {
-			reason += fmt.Sprintf(" (+%d more)", n)
+			each = append(each, p.Name+": "+p.Status)
 		}
 		shown := deploys.ServiceContainers(name, sp.containers)
-		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
+		reason := strings.Join(each, ". ") + fmt.Sprintf(". %d of %d running.", sp.running, len(shown))
 		_, said := pipsOf(name, shown, false, nil)
-		_, kind, more := verdict(said)
+		_, kind := verdict(said)
 		// Since when is said only of the container the words name.
 		ended := ""
 		for _, c := range shown {
@@ -605,10 +589,7 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				break
 			}
 		}
-		if more > 0 {
-			kind += fmt.Sprintf(", +%d", more)
-		}
-		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason, Since: ended,
+		add(attentionItem{Sev: sp.problems[0].Sev, Title: name, Kind: kind, Reason: reason, Since: ended,
 			Href: stackHref(name), Action: "Open"})
 	}
 	return items
@@ -843,7 +824,7 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	in.AutoFailed = map[string]autoStatus{}
 	for _, s := range in.Stacks {
-		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "refused" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
 	}
@@ -945,7 +926,7 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 	if !mayOf(r).CanRun() {
 		// A viewer reaches the stack but no review.
 		for i := range snap.Items {
-			if snap.Items[i].Action == "Review" {
+			if snap.Items[i].Action == "Review" || snap.Items[i].Action == "Plan" {
 				snap.Items[i].Action = "Open"
 			}
 		}

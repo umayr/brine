@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,26 +54,20 @@ type stackItem struct {
 	Name, Href       string
 	HostID, HostName string
 	Level, Words     string
-	More             int
-	// Sentence is the mark's, and Tip the row's.
-	Sentence, Tip string
-	Pips          pipsView
-	Update        bool
+	// Told is set where a notice on the page already says the words.
+	Told bool
+	// Pips are drawn where not every container runs.
+	Pips   pipsView
+	Update bool
 
-	Address      stackAddress
-	Version      string
-	Deployed     *lastDeploy
-	AddressKnown bool
-	VersionKnown bool
-	DeployKnown  bool
-	// NotDeployed leaves the address, version and deploy cells empty.
-	NotDeployed bool
+	Address     stackAddress
+	Version     string
+	Deployed    *lastDeploy
+	DeployKnown bool
 	// Stale is set when the values are the last a silent host reported.
 	Stale      bool
 	Reading    bool
 	Unreadable bool
-	// Moving says that the stack is being moved to another host.
-	Moving bool
 
 	// Tags are the chips the row answers, and Filter the text the filter reads.
 	Tags, Filter string
@@ -131,46 +124,39 @@ func (v stacksView) Count(tag string) int {
 	return n
 }
 
-func stackSentence(row stackRow) string {
+// Sentence is the row's state for a screen reader where the words beside the
+// mark do not say it.
+func (i stackItem) Sentence() string {
 	switch {
-	case row.Level == levelReading:
-		return "Reading"
-	case row.Level == levelUnknown && !row.ReadAt.IsZero():
-		return "Last reported; its host does not answer"
-	case row.Words == "":
+	case i.Words == "":
 		return "Running"
-	case row.More > 0:
-		return capitalize(row.Words) + " and " + strconv.Itoa(row.More) + " more"
+	case i.Told:
+		return capitalize(i.Words)
 	}
-	return capitalize(row.Words)
+	return ""
 }
 
 func itemOf(row stackRow) stackItem {
 	i := stackItem{
 		Name: row.Name, Href: stackHref(row.Name), HostID: row.HostID, HostName: row.HostName,
-		Level: row.Level, Words: row.Words, More: row.More, Sentence: stackSentence(row),
-		Address: row.Address, Version: row.Version, Deployed: row.Deployed, Update: row.Updates > 0,
+		Level: row.Level, Words: row.Words,
+		Address: row.Address, Version: row.Version, Deployed: row.Deployed, DeployKnown: row.Recorded, Update: row.Updates > 0,
 		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level], Reading: row.Reading,
 	}
-	i.NotDeployed, i.Moving = row.NotDeployed, row.Moving
-	read := row.Available || i.Stale
-	i.AddressKnown = read
-	i.VersionKnown = read && row.Version != ""
-	i.DeployKnown = row.Recorded
 	list := make([]pip, len(row.Pips))
-	running, stopped, crashed := 0, 0, 0
+	stopped, crashed := 0, 0
 	for n, p := range row.Pips {
 		list[n] = pip{State: p.State, Name: p.Name}
 		switch p.State {
-		case "run":
-			running++
 		case "stop":
 			stopped++
 		case "err":
 			crashed++
 		}
 	}
-	i.Pips = pips(list)
+	if row.Level != levelOK {
+		i.Pips = pips(list)
+	}
 
 	var tags []string
 	switch row.Level {
@@ -189,58 +175,28 @@ func itemOf(row stackRow) stackItem {
 	}
 	i.Filter = strings.Join([]string{row.Name, row.HostName, source, row.Address.Text}, " ")
 
-	var tip []string
-	if i.Pips.Label != "" {
-		tip = append(tip, i.Pips.Label+".")
-	} else {
-		tip = append(tip, i.Sentence+".")
-	}
-	var facts []string
-	if i.VersionKnown {
-		facts = append(facts, "version "+row.Version)
-	}
-	switch {
-	case i.Deployed != nil && i.Deployed.Who != "":
-		facts = append(facts, "deployed "+ago(i.Deployed.At)+" by "+i.Deployed.Who)
-	case i.Deployed != nil:
-		facts = append(facts, "deployed "+ago(i.Deployed.At))
-	case i.DeployKnown && !i.NotDeployed:
-		facts = append(facts, "never deployed")
-	}
-	if len(facts) > 0 {
-		tip = append(tip, capitalize(strings.Join(facts, ", "))+".")
-	}
-	if row.Undeployed {
-		tip = append(tip, "Its saved source differs from the last deploy.")
-	}
-	switch s := row.AutoStatus; {
-	case autoPaused(row):
-		tip = append(tip, "Saved preference only; background auto-deploy is paused.")
-	case !row.AutoDeploys:
-	case s == nil:
-		tip = append(tip, "Auto-deploy is on.")
-	default:
-		text := "Last auto-deploy: " + cmp.Or(s.Commit, "revision unknown") + " " + s.Label()
-		if s.Reason != "" {
-			text += " (" + s.Reason + ")"
-		}
-		tip = append(tip, text+", "+s.At.UTC().Format("2006-01-02 15:04:05 UTC")+".")
-	}
-	i.Tip = strings.Join(tip, " ")
 	return i
 }
 
-func ago(at time.Time) string {
-	if d := time.Since(at); d >= time.Minute {
-		return shortAge(d) + " ago"
+// tell marks the rows whose words a notice on the page already says.
+func (v *stacksView) tell(told map[string]bool) {
+	for _, list := range append([][]stackItem{v.Items}, groupItems(v.Groups)...) {
+		for i := range list {
+			list[i].Told = told[list[i].Name]
+		}
 	}
-	return "just now"
+}
+
+func groupItems(groups []stackGroup) (out [][]stackItem) {
+	for _, g := range groups {
+		out = append(out, g.Items)
+	}
+	return out
 }
 
 func unreadableItem(name string) stackItem {
 	return stackItem{
-		Name: name, Href: stackHref(name), Level: levelUnknown, Words: "unreadable", Sentence: "Stack data unreadable",
-		Tip: "Stack data unreadable. Nothing about it is known.", Unreadable: true, Rank: levelRank[levelUnknown],
+		Name: name, Href: stackHref(name), Level: levelUnknown, Words: "unreadable", Unreadable: true, Rank: levelRank[levelUnknown],
 		Tags: "attention", Filter: name + " unreadable",
 	}
 }
@@ -303,20 +259,8 @@ type headline struct {
 	Text, Behind string
 }
 
-// subject is one thing the headline counts.
-type subject struct{ name, on string }
-
-func countSubjects(list []subject) string {
-	if len(list) == 1 {
-		if list[0].on != "" {
-			return list[0].name + " on " + list[0].on + " needs you."
-		}
-		return list[0].name + " needs you."
-	}
-	return strconv.Itoa(len(list)) + " things need you."
-}
-
-// headlineInput is what the headline is made of.
+// headlineInput is what the headline is made of. Each thing is counted once,
+// under the worst that is true of it.
 type headlineInput struct {
 	StacksUnavailable, ContainersUnavailable bool
 	// NotRead names hosts whose containers are not known.
@@ -324,62 +268,68 @@ type headlineInput struct {
 	// Reading names hosts that have not answered yet.
 	Reading []string
 	Items   []stackItem
-	Needs   []subject
+	Needs   int
 	Waits   int
-	Running []string
 }
 
-// headlineText says fine only when everything was read and nothing is wrong,
-// unknown or stale.
+// headlineText is "All fine" only when everything was read and nothing is
+// wrong, unknown or stale; else it says only what is not fine.
 func headlineText(in headlineInput) string {
-	var text string
-	unknown := in.NotRead != "" || slices.ContainsFunc(in.Items, func(i stackItem) bool { return i.Level == levelUnknown || i.Stale })
 	switch {
 	case in.StacksUnavailable:
-		return "Stacks could not be read."
+		return "Stacks could not be read"
 	case in.ContainersUnavailable:
-		return "Containers could not be read."
-	case len(in.Needs) > 0:
-		text = countSubjects(in.Needs)
-	case len(in.Reading) == 1:
-		text = "Still reading " + in.Reading[0] + "."
-	case len(in.Reading) > 1:
-		text = fmt.Sprintf("Still reading %d hosts.", len(in.Reading))
-	case unknown:
-		text = "Not everything is known."
-	case len(in.Items) == 0:
-		return "No stacks yet."
-	case len(in.Running) > 0:
-		text = "Deploying " + in.Running[0] + "."
-	default:
-		stopped := 0
-		for _, i := range in.Items {
-			if i.Level == levelOff {
-				stopped++
-			}
+		return "Containers could not be read"
+	}
+	var parts []string
+	switch {
+	case in.Needs == 1:
+		parts = append(parts, "1 needs you")
+	case in.Needs > 1:
+		parts = append(parts, fmt.Sprintf("%d need you", in.Needs))
+	}
+	if in.Waits > 0 {
+		parts = append(parts, fmt.Sprintf("%d waiting", in.Waits))
+	}
+	var busy []stackItem
+	off, stale := 0, 0
+	for _, i := range in.Items {
+		switch {
+		case i.Level == levelRunning:
+			busy = append(busy, i)
+		case i.Level == levelOff:
+			off++
+		case i.Stale || i.Level == levelUnknown:
+			stale++
 		}
-		switch fine := len(in.Items) - stopped; {
-		case fine == 0 && stopped == 1:
-			text = in.Items[0].Name + " is stopped."
-		case fine == 0:
-			text = fmt.Sprintf("All %d stacks are stopped.", stopped)
-		case stopped > 0:
-			text = fmt.Sprintf("%d %s fine, %d stopped.", fine, map[bool]string{true: "is", false: "are"}[fine == 1], stopped)
-		case fine == 1:
-			text = in.Items[0].Name + " is fine."
-		case in.Waits > 0:
-			text = fmt.Sprintf("Nothing is broken in %d stacks.", fine)
-		default:
-			text = fmt.Sprintf("All %d stacks are fine.", fine)
-		}
+	}
+	if len(busy) == 1 {
+		parts = append(parts, busy[0].Name+" "+busy[0].Words)
+	} else if len(busy) > 1 {
+		parts = append(parts, fmt.Sprintf("%d changing", len(busy)))
+	}
+	if off > 0 {
+		parts = append(parts, fmt.Sprintf("%d stopped", off))
 	}
 	switch {
-	case in.Waits == 1:
-		text += " 1 waits."
-	case in.Waits > 1:
-		text += fmt.Sprintf(" %d wait.", in.Waits)
+	case len(in.Reading) == 1:
+		parts = append(parts, "reading "+in.Reading[0])
+	case len(in.Reading) > 1:
+		parts = append(parts, fmt.Sprintf("reading %d hosts", len(in.Reading)))
+	case in.NotRead != "":
+		parts = append(parts, in.NotRead+" not read")
+	case stale > 0 && in.Needs == 0:
+		parts = append(parts, fmt.Sprintf("%d not known", stale))
 	}
-	return text
+	switch {
+	case len(parts) > 0 && strings.HasPrefix(parts[0], "reading "):
+		return capitalize(strings.Join(parts, ", "))
+	case len(parts) > 0:
+		return strings.Join(parts, ", ")
+	case len(in.Items) == 0:
+		return "No stacks yet"
+	}
+	return "All fine"
 }
 
 // containerCount is the counts behind the headline.
@@ -448,61 +398,57 @@ var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
 
 // dashboardNews joins the attention queue with what only a stack's row says,
 // such as a waiting image update, so that everything the headline counts has an
-// alert.
-func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may) (alerts []dashAlert, more int, needs []subject, waits int) {
-	named := map[string]bool{}
-	hostItem := map[string]bool{}
+// alert. told are the names the alerts say it of: their rows do not say it
+// again.
+func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may) (alerts []dashAlert, more int, told map[string]bool, needs, waits int) {
+	named, hostItem := map[string]bool{}, map[string]bool{}
 	needed, waiting := map[string]bool{}, map[string]bool{}
+	told = map[string]bool{}
 	on := map[string]string{}
 	for _, row := range rows {
 		if multi {
-			on[row.Name] = row.HostName
+			on[row.Name] = "on " + row.HostName
 		}
 	}
 	for n, item := range items {
 		named[item.Title] = true
-		// An inventory that was not read is said by the headline itself.
-		unread := item.Kind == kindUnavailable
 		if id, ok := strings.CutPrefix(item.Href, hostsPath+"/"); ok && !strings.Contains(id, "/") {
 			hostItem[id] = true
 		}
-		switch item.Level() {
-		case levelWaiting:
+		// An inventory that was not read is said by the headline itself.
+		if item.Level() == levelWaiting {
 			waiting[item.Title] = true
-		default:
-			if !unread && !needed[item.Title] {
-				needed[item.Title] = true
-				needs = append(needs, subject{item.Title, on[item.Title]})
-			}
+		} else if item.Kind != kindUnavailable {
+			needed[item.Title] = true
 		}
 		if n < attentionPanelLimit {
-			alerts = append(alerts, alertOf(item))
+			alert := alertOf(item)
+			alert.On = cmp.Or(alert.On, on[item.Title])
+			alerts = append(alerts, alert)
+			told[item.Title] = true
 		}
 	}
 	more = max(len(items)-attentionPanelLimit, 0)
 	for _, row := range rows {
-		if row.Level == levelOK || row.Level == levelOff || row.Level == levelReading || named[row.Name] {
-			continue
-		}
 		// A silent host's own item speaks for its stacks.
 		if row.Level == levelUnknown && hostItem[row.HostID] {
+			told[row.Name] = true
+			continue
+		}
+		if named[row.Name] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
 			continue
 		}
 		action := "Open"
 		if role.CanRun() && row.Updates > 0 {
 			action = "Review"
 		}
-		alert := dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), Text: row.Words,
-			Actions: []alertAction{{Label: action, Href: stackHref(row.Name), Aria: action + ": " + row.Name}}}
-		if multi {
-			alert.On = "on " + row.HostName
-		}
-		alerts = append(alerts, alert)
+		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), On: on[row.Name], Text: row.Words,
+			Actions: []alertAction{{Label: action, Href: stackHref(row.Name), Aria: action + ": " + row.Name}}})
+		told[row.Name] = true
 		if row.Level == levelWaiting {
 			waiting[row.Name] = true
 		} else {
 			needed[row.Name] = true
-			needs = append(needs, subject{row.Name, on[row.Name]})
 		}
 	}
 	slices.SortStableFunc(alerts, func(a, b dashAlert) int { return alertRank[a.Level] - alertRank[b.Level] })
@@ -511,7 +457,7 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 			waits++
 		}
 	}
-	return alerts, more, needs, waits
+	return alerts, more, told, len(needed), waits
 }
 
 func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardView {
@@ -596,9 +542,14 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		snap.NotRead = slices.DeleteFunc(snap.NotRead, func(n string) bool { return n == name })
 	}
 	queue := h.scopedQueue(snap, scope)
-	var needs []subject
-	var waits int
-	v.Alerts, v.MoreAlerts, needs, waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
+	var told map[string]bool
+	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
+		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
+	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
+	v.Stacks.tell(told)
+	for i, host := range v.Hosts {
+		v.Hosts[i].Told = told[host.Title]
+	}
 	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
 	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
 
@@ -607,13 +558,6 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	}
 	v.Others = count.others
 
-	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
-		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items, Needs: needs, Waits: waits}
-	for _, row := range rows {
-		if row.Running != "" {
-			input.Running = append(input.Running, row.Name)
-		}
-	}
 	v.Headline = headline{Text: headlineText(input), Behind: behindText(input, v.Hosts, count)}
 	return v
 }

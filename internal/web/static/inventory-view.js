@@ -1,6 +1,6 @@
 // Containers and Images lists: one filter box, state chips and a Live indicator
 // that follows the browser's live-update preference. Rows arrive as HTMX partials;
-// this script only filters, hides, opens and counts them, never rewrites them.
+// this script only filters, hides and counts them, never rewrites them.
 // Images past 50 stay behind "Show N more"; containers are in groups by stack,
 // closed unless something is wrong.
 (function () {
@@ -18,31 +18,30 @@
     const tree = view.dataset.inventoryView === 'containers';
     // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
-    // What the reader opened or closed, by group: a read does not undo it.
-    const chosen = new Map();
     // The apps ticked to be brought in, by host: a read does not untick them.
     const ticked = new Map();
     let chip = 'all';
     let expanded = false;
 
     const has = (row, name) => (row.dataset.tags || '').split(' ').includes(name);
-    const textOf = row => row.dataset.search
-      ?? Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ').toLowerCase();
+    const textOf = row => row.dataset.search;
 
     function render() {
       const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
+      const finds = [search.closest('.ui-filter'), chips[0]?.parentElement].filter(Boolean);
       if (!rows.length && !grouped) {
+        const loading = body.querySelector('.ui-lines-wait');
         const focus = document.activeElement;
-        if (controls.contains(focus) || footer?.contains(focus)) {
+        if (!loading && (finds.some(part => part.contains(focus)) || footer?.contains(focus))) {
           (body.querySelector('button[hx-get]') || view.querySelector('h1')).focus();
         }
-        controls.hidden = true;
+        finds.forEach(part => { part.hidden = !loading; });
         if (footer) footer.hidden = true;
         summary.textContent = '';
         if (count) count.textContent = '';
         return;
       }
-      controls.hidden = false;
+      finds.forEach(part => { part.hidden = false; });
       if (footer) footer.hidden = !rows.length;
       if (count) count.textContent = String(rows.length);
       if (tree) search.placeholder = `Filter ${rows.length} ${rows.length === 1 ? 'container' : 'containers'}`;
@@ -77,21 +76,26 @@
         group.hidden = filtering && holdsRows && !matches.some(row => group.contains(row));
       }
       // Stacks: a filter opens every group that has a match and hides the others.
-      for (const button of body.querySelectorAll('[data-ctr-chev]')) {
+      for (const button of body.querySelectorAll('[data-ctr-open]')) {
         const members = document.getElementById(button.getAttribute('aria-controls'));
         const any = Array.from(members.children).some(row => shown.has(row));
         button.closest('li').hidden = filtering && !any;
-        const open = filtering ? any : chosen.get(button.dataset.ctrKey) ?? button.getAttribute('data-default') === 'true';
-        button.setAttribute('aria-expanded', String(open));
-        members.hidden = !open;
+        const show = open => { button.setAttribute('aria-expanded', String(open)); members.hidden = !open; };
+        if (filtering && any && !('was' in button.dataset)) {
+          button.dataset.was = button.getAttribute('aria-expanded');
+          show(true);
+        } else if (!filtering && 'was' in button.dataset) {
+          show(button.dataset.was === 'true');
+          delete button.dataset.was;
+        }
       }
-      for (const list of body.querySelectorAll('.ctr-list')) {
+      for (const list of body.querySelectorAll('[data-ctr-list]')) {
         const none = !Array.from(list.children).some(item => !item.hidden);
         list.hidden = none;
         if (list.previousElementSibling?.matches('.ctr-label')) list.previousElementSibling.hidden = none;
       }
-      const text = !matches.length ? 'No matching results. Change the search or filter.'
-        : tree && !filtering ? '' : `Showing ${shown.size} of ${matches.length}`;
+      const text = !matches.length ? (rows.length ? 'No matches' : '')
+        : shown.size < rows.length ? `Showing ${shown.size} of ${rows.length}` : '';
       if (summary.textContent !== text) summary.textContent = text;
       if (!more) return;
       const hiddenCount = matches.length - shown.size;
@@ -99,17 +103,6 @@
       more.textContent = `Show ${hiddenCount} more`;
     }
 
-    // The server says which groups start open; keep that before the script changes it.
-    function remember() {
-      for (const button of body.querySelectorAll('[data-ctr-chev]:not([data-default])')) {
-        button.dataset.default = button.getAttribute('aria-expanded');
-      }
-    }
-    function open(button, next) {
-      chosen.set(button.dataset.ctrKey, next);
-      button.setAttribute('aria-expanded', String(next));
-      document.getElementById(button.getAttribute('aria-controls')).hidden = !next;
-    }
     function tick() {
       for (const form of body.querySelectorAll('[data-bring-several]')) {
         const host = form.elements.host.value;
@@ -119,7 +112,7 @@
         const n = boxes.filter(box => box.checked).length;
         const button = form.querySelector('button');
         button.disabled = n === 0;
-        button.textContent = n ? `Review ${n}` : 'Review';
+        button.textContent = n ? `Bring in ${n}` : 'Bring in ticked';
       }
     }
     body.addEventListener('change', event => {
@@ -131,12 +124,6 @@
       ticked.set(host, on);
       tick();
     });
-    // The keyboard layer opens and closes a selected group itself.
-    body.addEventListener('brine:row-toggle', event => {
-      const button = event.target.querySelector('[data-ctr-chev]');
-      if (button) chosen.set(button.dataset.ctrKey, event.detail.expanded);
-    });
-
     search.addEventListener('input', () => { expanded = false; render(); });
     for (const button of chips) {
       button.addEventListener('click', () => {
@@ -163,23 +150,9 @@
         event.detail.shouldSwap = false;
       }
     });
-    const changed = () => { remember(); tick(); render(); };
+    const changed = () => { tick(); render(); };
     new MutationObserver(changed).observe(body, { childList: true });
     body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) changed(); });
-
-    // A row opens its detail page when clicked anywhere but on a control. A group
-    // with no page of its own opens or closes.
-    body.addEventListener('click', event => {
-      const chevron = event.target.closest('[data-ctr-chev]');
-      if (chevron) { open(chevron, chevron.getAttribute('aria-expanded') !== 'true'); return; }
-      if (event.target.closest('a, button, input, label, summary, select, [data-tip]')) return;
-      const row = event.target.closest('[data-row]');
-      if (row?.dataset.href) location.assign(row.dataset.href);
-      else {
-        const own = row?.querySelector('[data-ctr-chev]');
-        if (own) open(own, own.getAttribute('aria-expanded') !== 'true');
-      }
-    });
 
     initLive(view, body);
     changed();

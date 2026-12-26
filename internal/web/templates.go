@@ -41,6 +41,8 @@ var funcMap = template.FuncMap{
 	"pips":             pips,
 	"meter":            meter,
 	"attr":             attr,
+	"join":             func(words []string) string { return strings.Join(words, ", ") },
+	"volumeSearch":     volumeSearch,
 	"partID":           partID,
 	"formatBytes":      formatBytes,
 	"describePlanPort": describePlanPort,
