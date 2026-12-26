@@ -85,6 +85,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	defer pending.Close()
 	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
 	defer a.out.close()
+	a.with(func() { a.did.enter(StepChecking, Resource{}) })
+	h.live.Store(request.RequestID, a)
+	defer h.live.Delete(request.RequestID)
 	// No image is removed by hand while this may need it.
 	images, err := h.state.ShareImages(ctx, func() {
 		a.out.emit(EventResourceWaiting, nil, "", "", "Waiting for an image removal to finish")
@@ -179,6 +182,9 @@ type applyRun struct {
 	loginChecks sync.Map
 
 	mu            sync.Mutex
+	did           steps
+	heard         map[string]bool // container IDs whose output was read
+	wrote         []FailedOutput
 	started       bool // the journal says running: the first change may be made
 	stop          context.CancelFunc
 	saveErr       error
