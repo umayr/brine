@@ -300,9 +300,9 @@ func (s *Service) Following(stack, id string) bool {
 // ---------------------------------------------------------------- what is sent
 
 var (
-	// ErrEngine means the stack's config.engine names another engine than the
+	// ErrEngine means the recipe's engine names another engine than the
 	// one its host reported, so nothing was sent.
-	ErrEngine = hostdeploy.NewNotSent("config.engine does not match the host's engine")
+	ErrEngine = hostdeploy.NewNotSent("the recipe's engine does not match the host's engine")
 	// ErrVariables means the stack's variables could not be read, so nothing was
 	// sent.
 	ErrVariables = hostdeploy.NewNotSent("the stack's variables are unavailable")
@@ -330,7 +330,7 @@ func EngineMismatch(recipe, engine string) (declared string, mismatch bool) {
 	return declared, engine != "unknown" && declared != "" && declared != engine
 }
 
-// EngineBlocked reports whether the stack's config.engine names another engine
+// EngineBlocked reports whether the recipe's engine names another engine
 // than its host's, which refuses the actions that use the project.
 func (s *Service) EngineBlocked(stack *store.Stack) bool {
 	engine := s.engine
