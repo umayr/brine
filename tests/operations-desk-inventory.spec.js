@@ -155,7 +155,7 @@ test('inventory row heights, state marks and stack columns', async ({ page }) =>
   await page.goto(`${base}/stacks`);
   const table = page.getByRole('table', { name: 'Stacks' });
   for (const name of ['Name', 'Address', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
-  await expect(table.getByRole('row').filter({ hasText: 'observability' }).getByRole('img', { name: /2 containers/ })).toBeVisible();
+  await expect(table.getByRole('row').filter({ hasText: 'observability' }).getByRole('img', { name: 'Running' })).toBeVisible();
 });
 
 test('keyboard focus in the container list survives background polling', async ({ page }) => {

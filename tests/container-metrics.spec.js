@@ -5,8 +5,14 @@ const field = (panel, name) => panel.getByText(name, { exact: true }).locator('.
 
 test('local metrics load only when visible, respect manual mode and say zero and leave out what the engine did not report', async ({ page }) => {
   await page.clock.install();
-  await page.setViewportSize({ width: 390, height: 160 });
+  await page.setViewportSize({ width: 390, height: 320 });
   await page.addInitScript(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
+  // The panel starts far below the screen.
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('.cd > .ui-head { margin-bottom: 60rem; }');
+    document.adoptedStyleSheets = [sheet];
+  });
   let reads = 0;
   page.on('request', r => { if (/\/web\/containers\/[^/]+\/metrics$/.test(new URL(r.url()).pathname)) reads++; });
   await page.goto(new URL('/containers/grafana', base).href);

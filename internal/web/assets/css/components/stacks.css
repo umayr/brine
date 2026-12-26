@@ -13,7 +13,7 @@
 .ui-item[aria-selected="true"], .ui-tv tr[aria-selected="true"] > td { background: var(--line-subtle); }
 .ui-stack-line { flex: 1; display: flex; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
 .ui-stack-line > :is(.ui-mark, .ui-pips) { flex: none; align-self: center; }
-.ui-stack-name { min-width: 0; overflow: hidden; color: var(--text-default); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ui-stack-name { min-width: 0; padding-block: 1px; overflow: hidden; color: var(--text-default); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .ui-stack-name:hover { color: var(--accent); text-decoration: none; }
 .ui-stack-version { flex: 0 2 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-family-code); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
 .ui-stack-line > .ui-word { flex: none; }

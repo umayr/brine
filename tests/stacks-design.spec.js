@@ -32,7 +32,7 @@ for (const theme of ['dark', 'light']) {
     test('a big stack says what is wrong in its row, which leads to its containers', async ({ page }) => {
       await page.goto(`${big}/stacks`);
       const row = page.locator('#stack-row-ingest');
-      await expect(row.locator('[data-stack-words]')).toContainText('crashed');
+      await expect(row.locator('[data-stack-words]')).toHaveText('2 down');
       await expect(row.getByRole('img', { name: /46 containers/ })).toBeVisible();
       await row.getByRole('link', { name: 'ingest' }).click();
       await expect(page).toHaveURL(/\/stacks\/ingest$/);

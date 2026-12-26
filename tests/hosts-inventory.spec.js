@@ -42,7 +42,8 @@ const hostId = async (page, name) => (await group(page, name).getAttribute('data
 
 test('images are grouped by host, and the same image has its own size on each', async ({ browser }) => {
   const { page, context } = await open(browser, '/images');
-  const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
+  // The count follows the name once the host has answered.
+  const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
   expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   for (const name of ['synthetic', 'alpha', 'beta']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha').locator('[data-inventory-row][data-name="nginx:1.27"]')).toContainText('192.0 MB');
