@@ -47,6 +47,27 @@ func TestOnlyAWordFirstIsACommand(t *testing.T) {
 	}
 }
 
+// They are saved before the start can fail, and only their hashes are.
+func TestGeneratedCredentialsAreShownWhenTheSignInSettingsAreWrong(t *testing.T) {
+	home, err := os.UserHomeDir()
+	testutil.OK(t, err)
+	home, err = filepath.EvalSymlinks(home)
+	testutil.OK(t, err)
+	dir, err := os.MkdirTemp(home, ".brine-startup-credentials-")
+	testutil.OK(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	cfg := config.Default()
+	cfg.DataDir, cfg.AuthPassword, cfg.APIToken = dir, "", ""
+	cfg.OIDC.PublicURL = "not an address"
+	var shown bytes.Buffer
+	if _, err := buildAuth(cfg, &shown); err == nil {
+		t.Fatal("a wrong public address was taken")
+	}
+	if !strings.Contains(shown.String(), "password:") || !strings.Contains(shown.String(), "API token:") {
+		t.Fatal("the generated credentials were not shown")
+	}
+}
+
 func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 	var logs, shown bytes.Buffer
 	old := log.Writer()
