@@ -3,7 +3,7 @@
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
 {{define "ui/more-pages"}}{{$at := .Of.Page}}{{$class := .Class}}
 {{- if .Of.AuthEnabled}}<a class="{{$class}}" href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
-{{- if .Of.CanOwn}}<a class="{{$class}}" href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Recipes</a>
+{{- if .Of.CanOwn}}<a class="{{$class}}" href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Building blocks</a>
 <a class="{{$class}}" href="/repositories"{{if eq $at "repositories"}} aria-current="page"{{end}}>Repositories</a>{{end}}
 <a class="{{$class}}" href="/resources"{{if eq $at "resources"}} aria-current="page"{{end}}>Networks and volumes</a>
 <a class="{{$class}}" href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}

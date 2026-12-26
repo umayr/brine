@@ -2,11 +2,11 @@ package web
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
@@ -163,21 +163,15 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.created(r, name)
-	location := "/stacks/" + name
-	query := composeNotice(r.PostForm)
-	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
-		query = strings.TrimPrefix(query+"&"+lacked, "&")
-	}
-	if query != "" {
-		location += "?" + query
-	}
-	w.Header().Set("HX-Redirect", location)
+	left := composeNotice(r.PostForm)
+	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
+	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
 	w.WriteHeader(http.StatusOK)
 }
 
 // composeNotice is the query that makes the page of a stack just made from a
 // Compose file say what is left to do.
-func composeNotice(form url.Values) string {
+func composeNotice(form url.Values) url.Values {
 	query := url.Values{}
 	if project := form.Get("compose_project"); project != "" && host.ValidComposeProject(project) {
 		query.Set("compose", project)
@@ -187,7 +181,7 @@ func composeNotice(form url.Values) string {
 			query.Add("var", name)
 		}
 	}
-	return query.Encode()
+	return query
 }
 
 // composeProject and composeVariables read what composeNotice wrote, showing

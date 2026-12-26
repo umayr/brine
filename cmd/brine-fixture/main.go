@@ -60,6 +60,7 @@ func main() {
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticVersions := flag.Bool("synthetic-versions", false, "with --synthetic-rollback, a stack \"wiki\" whose files can be saved, deployed and restored and their history cleared, in the fixture's own temporary data")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
+	noStacks := flag.Bool("no-stacks", false, "start with no stacks, as a new Brine does")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
 	flag.Parse()
@@ -284,6 +285,17 @@ func main() {
 		log.Fatal(err)
 	}
 	defer closeLocal()
+	if *noStacks {
+		stacks, err := st.List()
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, stack := range stacks {
+			if err := st.Delete(stack.Name); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
 	p := brinetest.Open(dir, st, gr, service)
 	pages := web.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,

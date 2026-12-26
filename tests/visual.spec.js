@@ -30,6 +30,7 @@ for (const viewport of [
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
       if (name === 'settings') await expect(page.locator(`[data-pref="theme:${theme}"]`)).toHaveAttribute('aria-pressed', 'true');
       if (name === 'new-stack') {
+        await page.getByRole('button', { name: 'Write Pkl' }).click();
         const editor = page.locator('#nf-panels .cm-editor').first();
         await expect(editor).toBeVisible();
         expect((await editor.boundingBox()).width, 'editor must remain usable on narrow screens').toBeGreaterThan(250);
@@ -54,6 +55,7 @@ test('theme switching preserves editor contents and preference', async ({ browse
   await page.locator('form').first().evaluate(form => form.submit());
   await page.waitForURL(url => url.pathname === '/');
   await page.goto(new URL('/stacks/new', baseURL).href);
+  await page.getByRole('button', { name: 'Write Pkl' }).click();
   const editor = page.locator('.cm-content').first();
   await editor.click();
   await page.keyboard.type('theme-test');

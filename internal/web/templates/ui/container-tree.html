@@ -1,21 +1,20 @@
 {{/* ui/container-tree: one host's containers by stack. Data: web.ctrTree. A group with a problem is open; the page's
      script keeps what the reader opened or closed across reads (data-ctr-key). */ -}}
 {{define "ui/container-tree"}}{{if .Mine}}<ul class="ctr-list" aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<h3 class="ctr-label">Other tools on {{.HostName}}</h3>
-{{if .Several}}<form id="bring-{{.Host}}" class="ctr-several" action="/stacks/new" data-bring-several>
+{{if .Several}}<form id="bring-{{.Host}}" class="ctr-several" action="/stacks/new" data-bring-several hidden>
   <input type="hidden" name="host" value="{{.Host}}">
-  <button type="submit" class="ui-button ui-button-outline ui-button-xs" disabled>Review</button>
-  <span>Tick apps to bring in several at once.</span>
+  <button type="submit" class="ui-button ui-button-primary ui-button-sm">Review</button>
 </form>{{end}}
 <ul class="ctr-list" aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
 
 {{define "ui/container-group"}}<li class="ctr-group">
   <div class="ctr-head" id="{{.ID}}-head" data-row data-ctr-head data-expand-target="{{.ID}}"{{if .Href}} data-href="{{.Href}}"{{end}}>
     <button type="button" class="ctr-chev" data-ctr-chev data-ctr-key="{{.Key}}" aria-expanded="{{.Open}}" aria-controls="{{.ID}}" aria-label="Show the containers of {{.Name}}">{{icon "chevron-right"}}</button>
+    {{if .Tick}}<label class="ctr-tick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="project" value="{{.Name}}" form="bring-{{.HostID}}" aria-label="Choose {{.Name}}"></label>{{end}}
     {{template "ui/mark" (dict "Kind" .Level "Label" .Mark)}}
     {{if .Href}}<a class="ctr-name" href="{{.Href}}">{{.Name}}</a>{{else}}<b class="ctr-name">{{.Name}}</b>{{end}}
     {{template "ui/pips" .Pips}}
     {{range .Words}}<span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}
-    {{if .Tick}}<label class="ctr-tick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="project" value="{{.Name}}" form="bring-{{.HostID}}" aria-label="Choose {{.Name}}"></label>{{end}}
     {{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs ctr-bring" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring into Brine</a>{{end}}
   </div>
   <ul class="ctr-members" id="{{.ID}}"{{if not .Open}} hidden{{end}}>{{range .Members}}

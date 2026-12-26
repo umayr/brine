@@ -24,9 +24,9 @@ func postgresForm(stack string) url.Values {
 func TestRecipePagesListAndDrawForms(t *testing.T) {
 	r := recipeRig(t)
 	for path, wants := range map[string][]string{
-		"/recipes":                {"Ready-made stacks", `href="/recipe-stacks/postgres"`, `href="/recipe-stacks/redis"`, `href="/recipe-stacks/web"`, "Building blocks", "/recipes/simple-web-service/edit"},
-		"/stacks/new":             {"From a recipe", `href="/recipe-stacks/redis"`},
-		"/recipe-stacks/postgres": {`hx-post="/web/recipe-stacks/postgres"`, `name="password" value="pg-password"`, `name="port" value="5432"`},
+		"/recipes":                    {"Building blocks", "/recipes/simple-web-service/edit"},
+		"/stacks/new":                 {`data-form="/web/recipe-stacks/postgres"`, `data-form="/web/recipe-stacks/redis"`, `data-form="/web/recipe-stacks/web"`},
+		"/web/recipe-stacks/postgres": {`hx-post="/web/recipe-stacks/postgres"`, `name="password" class="ui-input ui-mono" required`, `value="pg-password"`, `value="5432"`, `name="stack" value="postgres"`},
 	} {
 		w := r.do("GET", path, r.session, nil)
 		for _, want := range wants {
@@ -35,7 +35,7 @@ func TestRecipePagesListAndDrawForms(t *testing.T) {
 			}
 		}
 	}
-	if w := r.do("GET", "/recipe-stacks/none", r.session, nil); w.Code != 404 {
+	if w := r.do("GET", "/web/recipe-stacks/none", r.session, nil); w.Code != 404 {
 		t.Errorf("unknown recipe: %d", w.Code)
 	}
 }
@@ -55,10 +55,10 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.PlanReqs), r.host.Applies)
 	}
 	page := r.page("/stacks/pg?secret=pg-password&secret=%3Cscript%3E")
-	if !strings.Contains(page, `needs a secret before you deploy it: <span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
+	if !strings.Contains(page, `1 secret missing</span>`) || !strings.Contains(page, `<span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
 		t.Fatalf("stack page: %s", page)
 	}
-	if strings.Contains(r.page("/stacks/pg"), "before you deploy it") {
+	if strings.Contains(r.page("/stacks/pg"), "secret missing") {
 		t.Fatal("the note shows without a secret to name")
 	}
 	plain := r.page("/stacks/pg/edit")
@@ -88,7 +88,7 @@ func TestRecipeCreateRefusals(t *testing.T) {
 	refused := func(name string, header map[string]string, form url.Values, status int, says string) {
 		t.Helper()
 		w := r.do("POST", "/web/recipe-stacks/postgres", header, form)
-		if w.Code != status || !strings.Contains(w.Body.String(), says) || w.Header().Get("HX-Redirect") != "" && status == 200 {
+		if w.Code != status || !strings.Contains(strings.ToLower(w.Body.String()), strings.ToLower(says)) || w.Header().Get("HX-Redirect") != "" && status == 200 {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if stacks, _ := r.store.List(); len(stacks) != 1 {

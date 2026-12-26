@@ -40,7 +40,7 @@ func TestNewStackPageUsesCurrentDill(t *testing.T) {
 		t.Fatal(err)
 	}
 	var body bytes.Buffer
-	data := &stackNewData{
+	data := &newStackData{
 		pageData:   pageData{Page: "stacks"},
 		DefaultPkl: defaultStackPkl("docker"),
 	}

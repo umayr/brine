@@ -27,11 +27,11 @@ const pressEarly = page => page.evaluate(() => document.addEventListener('htmx:a
 test('the recipe of a Compose file', async ({ page }) => {
   const seen = watch(page);
   await page.goto(new URL('/stacks/new', recipes).href);
-  await page.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'From Compose' }).click();
+  await page.getByRole('button', { name: 'Paste Compose' }).click();
   const form = page.locator('#compose-source');
-  await form.getByLabel('Stack name').fill('early-compose');
+  await form.getByLabel('Name', { exact: true }).fill('early-compose');
   await form.getByRole('textbox', { name: 'Compose file' }).fill('services:\n  web:\n    image: example/web:1\n');
-  await form.getByRole('radio', { name: /No, this is a new stack/ }).check();
+  await form.getByRole('radio', { name: 'No, it is new' }).check();
   await pressEarly(page);
   await form.getByRole('button', { name: 'Convert' }).click();
   await expect(page).toHaveURL(/\/stacks\/early-compose\?secret=api-token$/);

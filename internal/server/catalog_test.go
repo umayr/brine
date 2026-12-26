@@ -141,13 +141,13 @@ func TestCatalogDenials(t *testing.T) {
 // A browser's form writes the secrets as typed ones, and keeps none of them.
 func TestCatalogFormWritesSecrets(t *testing.T) {
 	f := catalogServer(t)
-	code, page, _ := f.get("/catalog/brine/miniflux")
+	code, page, _ := f.get("/web/catalog/brine/miniflux")
 	if code != http.StatusOK || !strings.Contains(page, `name="input_db-password"`) || !strings.Contains(page, "Brine makes one up") {
 		t.Fatal(code, page)
 	}
-	form := url.Values{"_csrf": {f.csrf}, "stack": {"reader"}, "input_port": {"8080"}, "input_admin": {"root"}, "input_admin-password": {typedMarker}}
+	form := url.Values{"_csrf": {f.csrf}, "plan": {"yes"}, "stack": {"reader"}, "input_port": {"8080"}, "input_admin": {"root"}, "input_admin-password": {typedMarker}}
 	code, body, header := f.post("/web/catalog/brine/miniflux", form)
-	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/reader" {
+	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/reader?plan=1" {
 		t.Fatal(code, header, body)
 	}
 	sent := f.sent()
@@ -178,7 +178,7 @@ func TestCatalogFormWritesSecrets(t *testing.T) {
 	form.Set("stack", "third")
 	form.Set("input_port", "0")
 	_, body, header = f.post("/web/catalog/brine/miniflux", form)
-	if header.Get("HX-Redirect") != "" || !strings.Contains(body, "No stack was created") || strings.Contains(body, typedMarker) {
+	if header.Get("HX-Redirect") != "" || !strings.Contains(body, "No stack was created") || !strings.Contains(body, `data-entry="input_port"`) || strings.Contains(body, typedMarker) {
 		t.Fatal(body)
 	}
 	if _, err := f.st.Get("third"); err == nil {
@@ -227,11 +227,11 @@ func TestCatalogFromGit(t *testing.T) {
 		t.Fatal("no app of the added catalog", list)
 	}
 	id := list.Apps[i].Source
-	_, page, _ := f.get("/catalog")
-	if strings.Contains(page, "<script>alert") || !strings.Contains(page, "&lt;script&gt;alert") || strings.Count(page, `aria-label="Use Uptime Kuma from `) != 2 || !strings.Contains(page, "format 9") {
+	_, page, _ := f.get("/stacks/new")
+	if strings.Contains(page, "<script>alert") || !strings.Contains(page, "&lt;script&gt;alert") || strings.Count(page, "Uptime Kuma") != 2 || !strings.Contains(page, `data-form="/web/catalog/`+id+`/uptime-kuma"`) || strings.Count(page, "<small>from ") != 1 || !strings.Contains(page, "format 9") {
 		t.Fatal(page)
 	}
-	if _, page, _ = f.get("/catalog/" + id + "/uptime-kuma"); !strings.Contains(page, "not from Brine") {
+	if _, page, _ = f.get("/web/catalog/" + id + "/uptime-kuma"); !strings.Contains(page, "not from Brine") {
 		t.Fatal(page)
 	}
 	_, settings, _ := f.get("/settings/catalogs")
@@ -247,7 +247,7 @@ func TestCatalogFromGit(t *testing.T) {
 			t.Fatal(path, body)
 		}
 	}
-	if code, _, _ := f.get("/catalog/" + id + "/uptime-kuma"); code != http.StatusNotFound {
+	if code, _, _ := f.get("/web/catalog/" + id + "/uptime-kuma"); code != http.StatusNotFound {
 		t.Fatal(code)
 	}
 	if _, err := f.st.ReadFile("theirs", "compose.pkl"); err != nil {
@@ -265,7 +265,7 @@ func TestCatalogPageDenials(t *testing.T) {
 	posts := []string{"/web/catalog/brine/uptime-kuma", "/settings/catalogs", "/settings/catalogs/x/refresh", "/settings/catalogs/x/remove"}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
 		p := f.session(t, "sso:"+role.String(), role)
-		for _, path := range []string{"/catalog", "/catalog/brine/uptime-kuma", "/settings/catalogs"} {
+		for _, path := range []string{"/stacks/new", "/web/catalog/brine/uptime-kuma", "/web/recipe-stacks/postgres", "/settings/catalogs"} {
 			if w := f.send(f.as(p, true, http.MethodGet, path)); w.Code != http.StatusForbidden {
 				t.Error(role, path, w.Code)
 			}
@@ -289,6 +289,18 @@ func TestCatalogPageDenials(t *testing.T) {
 			if w := f.send(withToken(token, http.MethodPost, path)); w.Code != http.StatusForbidden {
 				t.Error("a token", path, w.Code)
 			}
+		}
+	}
+}
+
+// Only who may make a stack is asked what to run.
+func TestFirstStartIsTheOwners(t *testing.T) {
+	f := withStack(t)
+	testutil.OK(t, f.s.Stacks.Delete("web"))
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {
+		w := f.send(f.as(f.session(t, "sso:"+role.String(), role), true, http.MethodGet, "/"))
+		if asked := strings.Contains(w.Body.String(), "What do you want to run?"); w.Code != http.StatusOK || asked != (role == auth.RoleOwner) {
+			t.Error(role, w.Code, "asked:", asked)
 		}
 	}
 }

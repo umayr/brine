@@ -23,31 +23,19 @@
 .nf-plain { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-panel); background: var(--surface-panel); }
 .nf-plain > *, .nf-editor .ui-alert { margin: 0; }
 .nf-danger { color: var(--status-err); }
-.nf-engine { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .nf-result { width: 100%; overflow-wrap: anywhere; }
 .nf-result:empty { display: none; }
 .nf-result .ui-alert-more > p { white-space: pre-wrap; }
 #new-file-modal .ui-seg { margin: var(--space-3) 0 var(--space-4); }
 #upload-file-form .ui-field + .ui-field { margin-top: var(--space-3); }
-.nf-poll { width: 8rem; }
-/* Four sources do not fit one row on a narrow screen. */
-#source-selector .ui-seg { flex-wrap: wrap; }
-#source-selector .ui-seg button { white-space: nowrap; }
-#compose-source .ui-form > label, #compose-source .ui-form-label { align-self: start; padding-top: var(--space-2); }
 .nf-compose-input { font-size: var(--font-size-sm); white-space: pre; }
-/* One box for each env file, across both columns of the form. */
+/* One box for each env file. */
 .nf-compose-envs, #compose-env-boxes, .nf-compose-env, .nf-compose-env > label { display: grid; gap: var(--space-2); min-width: 0; }
-.nf-compose-envs { grid-column: 2; }
-.nf-compose-envs .ui-form-hint, .nf-compose-result > .ui-form-hint { grid-column: 1; margin: 0; }
 .nf-compose-envs[hidden] { display: none; }
 #compose-env-boxes { gap: var(--space-4); }
-@media (max-width: 680px) { .nf-compose-envs { grid-column: 1; } }
-.nf-choice { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; cursor: pointer; }
-.nf-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }
-.nf-compose-result:not(:empty) { display: grid; gap: var(--space-4); margin-bottom: var(--space-6); }
+.nf-compose-result:not(:empty) { display: grid; gap: var(--space-4); margin-block: var(--space-4) var(--space-6); }
 .nf-compose-list { margin: var(--space-2) 0 0; padding-left: var(--space-4); list-style: disc; display: grid; gap: var(--space-1); }
 .nf-compose-steps { list-style: decimal; margin-bottom: var(--space-2); }
-.nf-options { margin-bottom: var(--space-4); }
 @media (max-width: 680px) {
   .nf-tab, .nf-bar > .ui-button { min-height: 2.75rem; }
   .nf-bar > .ui-button-icon { width: 2.75rem; }

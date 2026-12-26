@@ -1,4 +1,4 @@
-{"format": 1, "name": "Homepage", "about": "A start page with your services and links. Its settings are files in its volume.", "website": "https://gethomepage.dev", "inputs": [
+{"format": 1, "name": "Homepage", "icon": "house", "about": "A start page with your services and links. Its settings are files in its volume.", "website": "https://gethomepage.dev", "inputs": [
     {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "3010", "required": true},
     {"name": "hosts", "label": "Names it is opened by, with the port, such as nas.local:3010", "type": "text", "variable": "ALLOWED_HOSTS", "required": true}
 ]}

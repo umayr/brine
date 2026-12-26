@@ -36,6 +36,7 @@
 <form class="nf-editor" {{if .Filled}}hx-post="/web/compose/stacks" hx-include="#compose-source"{{else}}hx-post="/web/stacks"{{end}} hx-target="#compose-create-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit]"
   data-tell="compose-create-result" data-tell-busy="Creating stack…"
   data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
+  {{$left := or .Running .Fill}}{{if not $left}}<input type="hidden" name="plan" value="yes">{{end}}
   <input type="hidden" name="name" value="{{.Stack}}">
   <input type="hidden" name="filename" value="compose.pkl">
   {{if .Running}}<input type="hidden" name="compose_project" value="{{.Result.Project}}">{{end}}
@@ -45,8 +46,7 @@
     <textarea aria-label="Contents of compose.pkl" name="filecontent" data-compose-recipe class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);" required>{{.Recipe}}</textarea>
   </div>
   <div class="nf-actions">
-    <button type="submit" data-create-submit class="ui-button ui-button-primary">{{icon "layers"}}<span>Create stack</span></button>
-    <a href="/stacks" class="ui-button ui-button-ghost">Cancel</a>
+    <button type="submit" data-create-submit class="ui-button ui-button-primary">{{if $left}}Create stack{{else}}Create and plan{{end}}</button>
     <div id="compose-create-result" class="nf-result" role="status" aria-live="polite"></div>
   </div>
 </form>

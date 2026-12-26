@@ -67,6 +67,7 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
   await defaults.getByRole('button', { name: 'Save' }).press('Enter');
   await expect(defaults).toContainText('Saved');
   await page.goto(`${root}/stacks/new?source=git`);
+  await expect(page.locator('#git-url')).toBeVisible();
   await expect(page.locator('#git-poll')).toHaveValue('9m');
   await expect(page.locator('#git-submodules')).toBeChecked();
   for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
