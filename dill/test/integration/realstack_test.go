@@ -1305,13 +1305,13 @@ func realStackTakeover(t *testing.T, s *realStack) {
 // The upgrade case starts from the newest release. At each release, set
 // releasedDillVersion to it and releasedDillSums to the dill-* lines of its
 // SHA256SUMS (gh release download v<version> -R umayr/brine -p SHA256SUMS -O -).
-const releasedDillVersion = "0.42.0"
+const releasedDillVersion = "0.43.0"
 
 var releasedDillSums = map[string]string{
-	"darwin-amd64": "9af93a8b29bde6f657959a143c9b979c8b32e9ca23b331befdac4ee70434124b",
-	"darwin-arm64": "d1bc6628e01fff228adb57f191d79c1aee8552efa004030e2e93bad278688291",
-	"linux-amd64":  "73a9ac4c899fe16b28361f223644006fe7a00d9f9a01938ed3726a915e579b1f",
-	"linux-arm64":  "212f89919091caba857acaa5dfdd5a9aba9e0993e2ca74e0dc8da36276364133",
+	"darwin-amd64": "4217683fb7517aa6b1ca1bfb9bfb9bf3726d73613518283a210ee43420c1c42d",
+	"darwin-arm64": "8302e333ca51911072187cf26b28c0a95bf09782664fde3c014d4428180c93aa",
+	"linux-amd64":  "43c2af3906ea78a2ab2f518e7d11a6fc46e52daba62091ef0b8377392000fdde",
+	"linux-arm64":  "d1060b07bb260a5267076e13d997cd75c5d95f19a10c224952b25985f1000c5d",
 }
 
 // releasedDill is that release's binary for this platform.
@@ -1381,25 +1381,19 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		s.vars["RS_ONE_NETWORK"] = "yes"
 	}
 
-	// The released binary cannot read this build's recipe form: it reads the
-	// same stack from upgrade-released.pkl, with its published schema, and the
-	// current build reads upgrade.pkl with the one inside it. Delete that file
-	// once releasedDillVersion reads upgrade.pkl.
+	// The released binary reads the recipe with its published schema, and the
+	// current build with the one inside it.
 	recipe := filepath.Join(s.dir, "upgrade.pkl")
 	body, err := os.ReadFile(recipe)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := os.ReadFile(filepath.Join("realstack", "upgrade-released.pkl"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	const local = `amends "dill.pkl"`
 	published := fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@%s#/dill.pkl"`, releasedDillVersion)
-	if !bytes.Contains(old, []byte(local)) {
-		t.Fatalf("upgrade-released.pkl does not say %s", local)
+	if !bytes.Contains(body, []byte(local)) {
+		t.Fatalf("upgrade.pkl does not say %s", local)
 	}
-	if err := os.WriteFile(recipe, bytes.Replace(old, []byte(local), []byte(published), 1), 0o644); err != nil {
+	if err := os.WriteFile(recipe, bytes.Replace(body, []byte(local), []byte(published), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s.runner = released
