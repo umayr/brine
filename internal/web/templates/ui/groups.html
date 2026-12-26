@@ -5,10 +5,10 @@
 <article class="set-item group-card" id="group-{{.ID}}" aria-label="{{.Name}}">
   <h3><bdi>{{.Name}}</bdi></h3>
   <div class="set-item-acts">{{if .Members}}{{template "group-run-links" .ID}}{{end}}
-    <form hx-post="/settings/groups/{{.ID}}/delete" hx-target="#group-{{.ID}}" hx-swap="outerHTML" data-ask="Remove group" hx-confirm="{{.RemoveQuestion}}">
+    {{if .FromFile}}{{template "ui/by-file"}}{{else}}<form hx-post="/settings/groups/{{.ID}}/delete" hx-target="#group-{{.ID}}" hx-swap="outerHTML" data-ask="Remove group" hx-confirm="{{.RemoveQuestion}}">
       <input type="hidden" name="version" value="{{.Version}}">
       <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove group {{.Name}}">Remove</button>
-    </form>
+    </form>{{end}}
   </div>
   {{with .Note}}<p class="group-note"><bdi>{{.}}</bdi></p>{{end}}
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
@@ -16,16 +16,17 @@
   {{if .Members}}<ol class="group-members">
     {{range .Members}}<li>
       <span class="group-position">{{.Position}}</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a>
-      <form hx-post="/settings/groups/{{$.ID}}/move" hx-target="#group-{{$.ID}}" hx-swap="outerHTML">
+      {{if not $.FromFile}}<form hx-post="/settings/groups/{{$.ID}}/move" hx-target="#group-{{$.ID}}" hx-swap="outerHTML">
         <input type="hidden" name="version" value="{{$.Version}}"><input type="hidden" name="stack" value="{{.Stack}}">
         <button type="submit" id="group-up-{{$.ID}}-{{.Stack}}" name="to" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Stack}} up"{{if .First}} aria-disabled="true"{{end}}>{{icon "arrow-up"}}</button>
         <button type="submit" id="group-down-{{$.ID}}-{{.Stack}}" name="to" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Stack}} down"{{if .Last}} aria-disabled="true"{{end}}>{{icon "arrow-down"}}</button>
-      </form>
+      </form>{{end}}
       {{with .Note}}<span class="group-member-note">{{.}}</span>{{end}}
     </li>{{end}}
   </ol>{{end}}
+  {{with .Missing}}<p class="set-note">Not stacks here: {{range $i, $name := .}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</p>{{end}}
 
-  <div>
+  {{if .FromFile}}{{if .Rule}}<p class="set-note">Update rule: {{.RuleForm.Form.Text}}</p>{{end}}{{else}}<div>
   {{template "ui/opens" (dict "ID" (printf "group-choose-%s" .ID) "Text" "Choose stacks" "Open" (not .Members))}}
   <form id="group-choose-{{.ID}}"{{if .Members}} hidden{{end}} hx-post="/settings/groups/{{.ID}}/stacks" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
     <input type="hidden" name="version" value="{{.Version}}">
@@ -60,7 +61,7 @@
     {{template "group-name" (dict "ID" (printf "group-%s" .ID) "Name" .Name "Note" .Note)}}
     {{template "ui/save" (dict)}}
   </form>
-  </div>
+  </div>{{end}}
 </article>
 {{end}}
 {{/* group-name: the rows of a group's form. ID, Name, Note. */ -}}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 // An app that was running and breaks by itself. The samples of containers say
@@ -44,6 +46,7 @@ type AppSample struct {
 type apps struct {
 	*database
 	outbox *outbox
+	file   settingsfile.Reliability // read in place of what is saved
 	mu     sync.Mutex
 	seen   map[string]map[string]*appSight // by target and stack
 }

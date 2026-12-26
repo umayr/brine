@@ -10,9 +10,12 @@ cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
 uri=$(brine --print-schema)
+# The package that holds the program's own files; the name, and the address of
+# the published one, lead to it.
+package=package://pkg.ushd.ca/dill@${uri#dill:schema@}-bundled
 same=true
 for file in /schema/*.pkl; do
-  same+=" && read(\"${uri%#*}#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
+  same+=" && read(\"$package#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
 done
 recipe="amends \"$uri\"
 config { name = \"alone\"; engine = \"docker\"; services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } } }"

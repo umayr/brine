@@ -11,11 +11,11 @@
   <form method="post" action="/settings/agents" aria-label="MCP server">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     {{template "ui/row" (dict "For" "agent-on" "Label" "MCP server" "Help" "Lets a coding agent read the stacks you choose and leave drafts of changes. You review each draft and deploy it yourself: nothing here lets an agent deploy, stop or remove anything. The same actions are in the API under /api/agent, where the token alone decides, also while this is off.")}}
-      <input type="checkbox" class="ui-switch" id="agent-on" name="on" aria-describedby="agent-on-help"{{if .On}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="agent-on" name="on" aria-describedby="agent-on-help"{{if .On}} checked{{end}}{{if .File.Agents.Enabled}} disabled{{end}}>{{if .File.Agents.Enabled}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     <h2 class="ui-section-title">Tools</h2>
     {{range .Tools}}{{$id := printf "agent-%s" .Name}}{{template "ui/row" (dict "For" $id "Label" .Title "Help" .Allows)}}
-      <input type="checkbox" class="ui-switch" id="{{$id}}" name="tool" value="{{.Name}}" aria-describedby="{{$id}}-help"{{if .On}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="{{$id}}" name="tool" value="{{.Name}}" aria-describedby="{{$id}}-help"{{if .On}} checked{{end}}{{if $.File.Agents.Tools}} disabled{{end}}>{{if $.File.Agents.Tools}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}{{end}}
     {{template "ui/password" (dict "ID" "agent-password" "Page" . "Help" "Needed to switch something on.")}}
     {{template "ui/save" (dict "Error" .Error "Done" .Done)}}

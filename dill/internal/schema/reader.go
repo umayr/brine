@@ -32,7 +32,7 @@ func init() {
 	}
 	name, version, _ := strings.Cut(os.Args[2], "@")
 	UseRelease(name, "v"+version)
-	if err := answer(os.Stdin, os.Stdout); err != nil {
+	if err := Serve(os.Stdin, os.Stdout, scheme, module); err != nil {
 		fmt.Fprintln(os.Stderr, "reading a dill: name:", err)
 		os.Exit(1)
 	}
@@ -75,8 +75,9 @@ const (
 	closeReader             = 0x32
 )
 
-// answer answers Pkl until it closes the reader.
-func answer(in io.Reader, out io.Writer) error {
+// Serve answers Pkl, as the reader of the modules of a scheme, until it closes
+// the reader.
+func Serve(in io.Reader, out io.Writer, scheme string, module func(uri string) (string, error)) error {
 	r := bufio.NewReader(in)
 	for {
 		code, fields, err := readMessage(r)
