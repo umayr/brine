@@ -167,7 +167,7 @@ func main() {
 		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
 	}
 	if *syntheticRollback {
-		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)
+		eng.extra = append(append(eng.extra, setAsideContainers()...), rollbackContainers()...)
 	}
 	runner := dill.New()
 	runner.Engine = "docker"

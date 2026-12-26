@@ -312,7 +312,7 @@ func TestStackUsageRoute(t *testing.T) {
 	// An engine that reports no readings is not why a stack with no containers
 	// shows none.
 	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
-	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
+	if w := rig.get("/web/stacks/bare/usage"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "data-usage-") {
 		t.Errorf("no containers: %s", w.Body)
 	}
 	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
@@ -413,7 +413,7 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
 	addStack(t, st, "far", id)
 	body := rig.get("/web/stacks/far/usage").Body.String()
-	for _, want := range []string{`data-usage-for="web"`, `aria-label="web CPU 1.5% of one core"`, `aria-label="web memory `} {
+	for _, want := range []string{`data-usage-for="web"`, `<span class="sr-only">CPU </span>`, ">1.5%<", `<span class="sr-only">Memory </span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("paired usage lacks %q: %s", want, body)
 		}

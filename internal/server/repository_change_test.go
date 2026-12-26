@@ -149,7 +149,7 @@ func TestChangeOfARepositorysStackInTheBrowser(t *testing.T) {
 	if strings.Contains(edit, "file=part.pkl") || strings.Contains(edit, "Upload a file") {
 		t.Error("the editor lists a deleted file or offers an upload")
 	}
-	page := f.web(http.MethodGet, "/stacks/web", nil, "Pending change, not in the repository yet", `href="/stacks/web/change"`).Body.String()
+	page := f.web(http.MethodGet, "/stacks/web", nil, "Change not pushed", `href="/stacks/web/change"`).Body.String()
 	if strings.Contains(page, "// typed") {
 		t.Error("the stack's page shows typed text as its source")
 	}

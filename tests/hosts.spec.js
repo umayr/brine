@@ -210,7 +210,9 @@ test('an agent of another version is refused wherever the host is met, with the 
   await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
   await expect(upgrade.getByRole('button', { name: 'Copy the command' })).toHaveAttribute('data-copy', await upgrade.locator('pre').textContent());
   await page.goto(new URL('/stacks/photos', base).href);
-  await expect(page.locator('.ui-alert', { hasText: 'was refused: Agent v0.41.0, Brine v0.42.0' })).toBeVisible();
+  const refused = page.getByRole('alert').filter({ has: page.getByRole('link', { name: 'attic' }) });
+  await refused.getByRole('button', { name: 'was refused' }).click();
+  await expect(refused.getByText('Its agent runs Brine v0.41.0 and this Brine is v0.42.0')).toBeVisible();
   // One thing to do, for both stacks there.
   await page.goto(new URL('/attention', base).href);
   await expect(page.locator('.ui-alert', { hasText: 'v0.41.0' })).toHaveCount(1);

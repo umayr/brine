@@ -117,6 +117,12 @@ func hostStampOf(t time.Time) (hostStamp, bool) {
 // hostNotConnected is the words of a host whose agent has no connection.
 const hostNotConnected = "not connected"
 
+// timeStamp is t for ui/time, where templates call it stamp.
+func timeStamp(t time.Time) hostStamp {
+	out, _ := hostStampOf(t)
+	return out
+}
+
 // hostView is a host as the pages show it. An empty value was not reported.
 type hostView struct {
 	ID, Name, Href string

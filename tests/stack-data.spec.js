@@ -68,7 +68,6 @@ test('A folder is opened, shown and left by keyboard alone', async () => {
   await page.getByRole('tab', { name: 'Variables' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
-  await expect(page.getByRole('tabpanel', { name: 'Files' })).toContainText('Files can hold secrets');
   await expect(files()).toContainText('web at /srv');
   await expect(files()).toContainText('cannot be opened: it is not a plain local volume');
   await expect(folder('media-on-nfs')).toHaveCount(0);
@@ -124,22 +123,27 @@ test('A long path breaks into its folders on a phone', async () => {
 test('A file and a folder are downloaded, and one that is cut short fails', async () => {
   await page.goto(`${root}/stacks/homepage?tab=files`);
   await folder('homepage_data').click();
-  const download = async name => {
-    const [file] = await Promise.all([page.waitForEvent('download'), row(name).getByRole('button', { name: 'Download' }).click()]);
-    return file;
+  const agree = async button => {
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: 'Download' });
+    await expect(dialog).toContainText('Files can hold secrets');
+    await dialog.getByRole('button', { name: 'Download' }).click();
   };
+  const downloaded = async button => (await Promise.all([page.waitForEvent('download'), agree(button)]))[0];
+  const ofRow = name => row(name).getByRole('button', { name: 'Download' });
+  const download = name => downloaded(ofRow(name));
   const logo = await download(/^logo.png/);
   expect(logo.suggestedFilename()).toBe('logo.png');
   expect(readFileSync(await logo.path()).toString('latin1')).toBe('\x89PNG\r\n\x1a\n\x00synthetic');
   expect((await download(/^config/)).suggestedFilename()).toBe('config.tar');
   expect(await (await download(/^live.log/)).failure()).not.toBeNull();
 
-  const [all] = await Promise.all([page.waitForEvent('download'), files().getByRole('button', { name: 'Download all as .tar' }).click()]);
+  const all = await downloaded(files().getByRole('button', { name: 'Download all as .tar' }));
   expect(all.suggestedFilename()).toBe('homepage_data.tar');
   expect(await all.failure()).toBeNull();
 
   await folder('uploads').click();
-  await row(/two/).getByRole('button', { name: 'Download' }).click();
+  await agree(ofRow(/two/));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing was downloaded');
   await expect(page.getByRole('alert')).toContainText('it changed while it was read');
   await fitsEverywhere('refused');

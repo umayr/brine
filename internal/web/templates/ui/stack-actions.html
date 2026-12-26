@@ -1,0 +1,69 @@
+{{/* What can be done with a stack, from web.stackDetailData. One set of buttons for every width: on a phone bar.js moves
+     those that are not on the bar into the sheet behind More, where each says what it does. */ -}}
+{{define "ui/stack-actions"}}{{$name := .Stack.Name}}{{$where := or .HostName .LocalName}}
+{{if not .CanRun}}<p class="ui-note" id="stack-viewer-note">View only</p>
+{{else}}
+<div class="ui-actions stack-actions ui-bar ui-bar-actions" role="group" aria-label="Stack actions" data-bar-actions>
+  {{template "stack-action" (dict "Page" . "ID" "host-plan-button" "Label" "Plan" "Icon" "file-diff" "Key" "p" "Bar" true "Primary" true "Off" "deploy" "Tip" (printf "Plan: review what a deploy would change on %s before anything is sent (p)" $where))}}
+  {{if .HostCanUpdate}}{{template "stack-action" (dict "Page" . "ID" "host-update-button" "Label" "Update" "Icon" "download" "Key" "u" "Bar" true "Action" "update" "Off" "deploy" "Tip" (printf "Pull newer images on %s, then review what changes before anything is recreated" $where))}}
+  {{else if .HostNoUpdate}}<button data-bar type="button" id="host-update-button" class="ui-button ui-button-ghost" data-stack-action data-off aria-disabled="true" data-idle="{{.HostNoUpdate}}" data-tip="{{.HostNoUpdate}}">{{icon "download"}}<span>Update</span></button>{{end}}
+  {{if .HostCanRestart}}{{template "stack-action" (dict "Page" . "ID" "host-restart-button" "Label" "Restart" "Icon" "rotate-cw" "Bar" true "Action" "restart" "Off" "engine" "Tip" (printf "Plan restarting this stack's containers on %s and review it before anything is sent" $where))}}{{end}}
+  {{if .HostCanStop}}{{template "stack-action" (dict "Page" . "ID" "host-stop-button" "Label" "Stop" "Icon" "square" "Bar" true "Action" "stop" "Does" "Stop the containers and keep them" "Tip" (printf "Plan a stop on %s and review it before anything is sent" $where))}}{{end}}
+  {{if .HostCanStart}}{{template "stack-action" (dict "Page" . "ID" "host-start-button" "Label" "Start" "Icon" "play" "Action" "start" "Off" "engine" "Does" "Start the containers that are stopped" "Tip" (printf "Plan starting this stack's stopped containers on %s and review it before anything is sent" $where))}}{{end}}
+  {{if .HostCanRunJob}}{{template "stack-action" (dict "Page" . "ID" "host-job-button" "Label" "Run job" "Icon" "terminal" "Opens" "host-job-form" "Off" "engine" "Does" "Run one of this stack's jobs, reviewed first" "Tip" (printf "Run one of this stack's jobs on %s, reviewed before anything is sent" $where))}}{{end}}
+  {{if and .CanOwn .Owner (not .Stack.Git)}}<button type="button" id="stack-restore-button" class="ui-button ui-button-ghost" data-palette-action="Restore" data-tip="Choose an earlier version of the files in History, and review it first. Nothing is deployed.">{{icon "history"}}<span>Restore</span><span class="ui-action-does" aria-hidden="true">Choose an earlier version of the files, reviewed first</span></button>{{end}}
+  <span class="ui-grow"></span>
+  {{if .HostCanDown}}{{template "stack-action" (dict "Page" . "ID" "host-down-button" "Label" "Down" "Icon" "arrow-down-to-line" "Danger" true "Action" "down" "Does" "Remove the containers. Keeps images, volumes, networks and files." "Tip" (printf "Removes this stack's containers on %s and runs its down jobs. Keeps images, volumes, networks and files. You review it first." $where))}}{{end}}
+  {{if .HostCanTeardown}}{{template "stack-action" (dict "Page" . "ID" "host-teardown-button" "Label" "Teardown" "Icon" "trash-2" "Danger" true "Action" "teardown" "Off" "engine" "Does" "Remove containers, images and networks. Asks before any data." "Tip" (printf "Removes this stack's containers, images and networks on %s. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run." $where))}}{{end}}
+  {{if not .CanOwn}}{{else if .ForgetOffered}}
+  <button type="button" id="stack-move-button" class="ui-button ui-button-ghost stack-quiet" data-bar-danger data-stack-action data-tip="Keep the stack file and other files and deploy to another target instead. Asks you to type the stack name." data-dialog-open="move-host-dialog">{{icon "arrow-right"}}<span>Move to another host</span><span class="ui-action-does" aria-hidden="true">Keep the files and deploy to another target. Asks you to type the name.</span></button>
+  <button type="button" id="stack-delete-button" class="ui-button ui-button-ghost stack-quiet" data-bar-danger data-stack-action data-tip="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
+    data-removes="forget" data-question="Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{.HostName}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}{{if not .Stack.Git}} The history of its files is deleted too.{{end}}">{{icon "x"}}<span>Forget this stack</span><span class="ui-action-does" aria-hidden="true">Delete only Brine&#39;s record of it. Asks you to type its name.</span></button>
+  {{else if .Stack.Host}}
+  <button type="button" id="stack-delete-button" class="ui-button ui-button-ghost stack-quiet" data-bar-danger data-stack-action data-tip="Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name."
+    data-removes="record" data-question="Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed.{{if not .Stack.Git}} The history of its files is deleted too.{{end}}">{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Remove the stack from Brine. Asks you to type its name.</span></button>
+  {{else}}
+  <button type="button" id="stack-delete-button" class="ui-button ui-button-ghost stack-quiet" data-bar-danger data-stack-action data-tip="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
+    data-removes="containers" data-question="Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on Brine's own host.{{end}}{{if not .Stack.Git}} The history of its files is deleted too.{{end}}"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
+  {{end}}
+  <button type="button" class="ui-bar-more" data-sheet="actions-sheet" aria-haspopup="dialog">More</button>
+</div>
+{{with .Silent}}<span id="actions-off-reason" class="sr-only">{{.}}</span>{{end}}
+{{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
+<dialog id="actions-sheet" class="ui-sheet" aria-labelledby="actions-sheet-title">
+  <div class="ui-sheet-in" tabindex="-1" autofocus>
+    <h2 id="actions-sheet-title" class="ui-sheet-title">{{$name}} <span>on {{.HostName}}</span></h2>
+    <div data-sheet-actions></div>
+    <button type="button" class="ui-button ui-sheet-close" data-sheet-close>Close</button>
+  </div>
+</dialog>
+{{if and .Stack.Host .CanOwn .ForgetOffered}}{{template "stack-move-host" .}}{{end}}
+{{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"><input type="hidden" name="recreate"></form>{{end}}
+{{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
+  <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
+  <div id="host-job-choice" class="stack-job-choice" hx-get="/web/stacks/{{$name}}/jobs" hx-trigger="brine:jobs" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this"><p class="ui-label-hint" role="status">Reading the stack file's jobs…</p></div>
+</form>{{end}}
+{{end}}
+<p id="stack-delete-result" role="status"></p>{{end}}
+
+{{/* stack-action: a button that plans Action, or Opens a form. Every one stays in view: with a host that does not answer
+     it says why it is off. Off is what else can keep it from running: deploy, engine or neither. */ -}}
+{{define "stack-action"}}{{$p := .Page}}{{$silent := $p.Silent}}<button type="button" id="{{.ID}}" class="ui-button {{if .Primary}}ui-button-primary{{else}}ui-button-ghost{{end}}{{if .Danger}} stack-quiet{{end}}"{{if .Bar}} data-bar{{end}}{{if .Danger}} data-bar-danger{{end}} data-stack-action{{if .Action}} data-host-plan-button{{end}}{{if ne .Label "Teardown"}} data-palette-action="{{.Label}}"{{end}}{{with .Key}} data-key="{{.}}" aria-keyshortcuts="{{.}}"{{end}}
+  {{- if $silent}} aria-disabled="true" data-off data-idle="{{.Label}} is off: {{$silent}}" data-tip="{{.Label}} is off: {{$silent}}" aria-describedby="actions-off-reason"
+  {{- else}} data-tip="{{.Tip}}"
+    {{- if .Opens}} aria-expanded="false" aria-controls="{{.Opens}}"{{else}} hx-post="/web/stacks/{{$p.Stack.Name}}/host/plan"{{with .Action}} hx-vals='{"action":"{{.}}"}'{{end}} hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{end}}
+    {{- if and (eq (or .Off "") "deploy") $p.LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if and .Off $p.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}{{end}}>{{icon .Icon}}<span>{{.Label}}</span>{{if not $silent}}{{with .Key}}{{template "ui/kbd-hint" .}}{{end}}{{end}}{{with .Does}}<span class="ui-action-does" aria-hidden="true">{{.}}</span>{{end}}</button>{{end}}
+
+{{define "stack-move-host"}}{{$name := .Stack.Name}}<dialog id="move-host-dialog" class="ui-dialog" aria-labelledby="move-host-title">
+  <div class="ui-dialog-panel">
+    <h2 id="move-host-title" class="ui-dialog-title">Move to another host</h2>
+    <p class="ui-dialog-text">The stack file and other files are kept. Nothing is sent to {{.HostName}}: containers, volumes and files there stay and may still be running, so the same ports, names or data may then be in use twice.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed that host.{{end}} Git auto-deploy is turned off, and triggers and backups must be saved again. The next deploy is reviewed.</p>
+    <form hx-post="/web/stacks/{{$name}}/host" hx-target="#move-host-result" hx-swap="innerHTML">
+      <input type="hidden" name="move" value="1">
+      {{template "ui/row" (dict "For" "move-host-target" "Label" "Move to")}}<select id="move-host-target" name="host" class="ui-select">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">{{.LocalName}}</option></select>{{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "move-host-confirm" "Label" (printf "Type %s to continue" $name))}}<input id="move-host-confirm" type="text" name="confirm" class="ui-input ui-mono" autocomplete="off" spellcheck="false" required>{{template "ui/row-end"}}
+      <div id="move-host-result" role="status"></div>
+      <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-danger">Move</button></div>
+    </form>
+  </div>
+</dialog>{{end}}

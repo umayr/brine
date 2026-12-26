@@ -92,8 +92,8 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await made.getByRole('link', { name: `blog-${width}` }).press('Enter');
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('docker compose -p blog stop');
       await page.goto(`${base}/stacks/blog-${width}`);
-      await expect(page.locator('[data-update-rule]')).toContainText('Europe/London');
-      await expect(page.locator('[data-update-rule]')).toContainText('waits 3 days');
+      await expect(page.locator('[data-update-rule-text]')).toContainText('Europe/London');
+      await expect(page.locator('[data-update-rule-text]')).toContainText('waits 3 days');
     });
 
     test('part of an app is chosen by keyboard, and says what it shares', async ({ page }) => {

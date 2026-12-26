@@ -96,11 +96,11 @@ for (const [theme, width] of variants) {
     const details = async () => {
       // A stack never deployed opens on Compose.
       await page.getByRole('tab', { name: 'Overview' }).press('Enter');
-      await page.locator('#stack-details > summary').press('Enter');
+      await page.locator('h1 .ui-opens').press('Enter');
     };
     await details();
     const line = page.locator('#stack-recipe');
-    await expect(line).toContainText('The catalog has a newer recipe for this app');
+    await expect(line).toContainText('Newer recipe');
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await shot('details');
     await line.getByRole('link', { name: 'Review' }).press('Enter');
@@ -135,7 +135,7 @@ for (const [theme, width] of variants) {
     await page.getByRole('button', { name: 'Accept', exact: true }).press('Enter');
     await page.waitForURL(`**/stacks/${name}`);
     await details();
-    await expect(page.locator('#stack-details')).toHaveAttribute('open', '');
+    await expect(page.locator('#stack-facts')).toBeVisible();
     await expect(page.locator('#stack-recipe')).toHaveCount(0);
   });
 }

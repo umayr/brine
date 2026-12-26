@@ -251,11 +251,11 @@ func TestHostStackContainersComeFromItsHost(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(body, "/hosts/h1/containers/"+strings.Repeat("a", 64)) || !strings.Contains(body, "/web/hosts/h1/containers/") || strings.Contains(body, `href="/containers/`) {
 		t.Fatalf("containers: %d %s", w.Code, body)
 	}
-	// A host that cannot be read is unavailable, not empty.
+	// A host that is gone is not known, not empty.
 	r.svc.Dir.(*hosttest.DeployDir).Listed = nil
 	w = r.do("GET", "/web/stacks/web/containers", r.session, nil)
-	if !strings.Contains(w.Body.String(), "could not be read") {
-		t.Fatalf("unreadable host: %s", w.Body.String())
+	if body = w.Body.String(); !strings.Contains(body, "has been removed") || !strings.Contains(body, "ui-alert-unknown") || strings.Contains(body, ">No containers<") {
+		t.Fatalf("unreadable host: %s", body)
 	}
 }
 
@@ -484,13 +484,13 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 	const gone = "6907e24abab09f84"
 	testutil.OK(t, r.store.SetHost("web", gone))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	for _, want := range []string{`<span>Target</span> <b>its removed host</b>`, "<span>has been removed</span>", "Nothing is sent to its removed host"} {
+	for _, want := range []string{`">its removed host</a>`, "<span>has been removed</span>", "Nothing is sent to its removed host"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	// The target choices and request paths may carry the ID; no words do.
-	for _, shown := range []string{"Target</span> <b>" + gone, "Deploys to " + gone, "on " + gone} {
+	for _, shown := range []string{">" + gone, "Deploys to " + gone, "on " + gone} {
 		if strings.Contains(page, shown) {
 			t.Errorf("page says %q", shown)
 		}

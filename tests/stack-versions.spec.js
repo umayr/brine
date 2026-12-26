@@ -129,6 +129,7 @@ for (const width of [1440, 390]) {
     await expect(version(page, made)).toContainText(`Version ${from} restored`);
     await expect(version(page, made).locator('[data-version-newest]')).toBeVisible();
     await expect(page.locator('#stack-host-history [data-host-record]')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     const held = page.locator('#stack-restored-source');
     await expect(held).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);

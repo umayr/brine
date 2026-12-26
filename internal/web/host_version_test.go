@@ -29,7 +29,7 @@ func TestAnAgentOfAnotherVersionIsSaidEverywhere(t *testing.T) {
 		page := rig.get("/hosts/" + id).Body.String()
 		hasAll(t, "the host", page, note[:len("Agent ")-1], agentVersion, "v0.42.0", "data-host-upgrade", "It stays paired and its apps keep running")
 		hasNone(t, "the host", page, "BRINE_JOIN")
-		hasAll(t, "a stack", rig.get("/stacks/two").Body.String(), "was refused: "+note)
+		hasAll(t, "a stack", rig.get("/stacks/two").Body.String(), "was refused", "Its agent runs Brine "+agentVersion+" and this Brine is v0.42.0")
 		if attention := rig.get("/attention").Body.String(); strings.Count(attention, "data-attention=") != 1 || !strings.Contains(attention, agentVersion) {
 			t.Errorf("Attention: %s", attention)
 		}

@@ -26,14 +26,17 @@ func setAsideContainers() []engine.ContainerInfo {
 // storage in its recipe, but its container is from before Brine held it back.
 const photosStack, musicStack = "photos", "music"
 
-func storageContainers() []engine.ContainerInfo {
+// rollbackContainers are theirs, and those of earlierStack.
+func rollbackContainers() []engine.ContainerInfo {
 	of := func(id, stack, service, state, status string) engine.ContainerInfo {
 		return engine.ContainerInfo{ID: hexRun(id, 32), Name: stack + "-" + service, Image: "example/" + service + ":1", State: state, Status: status, Stack: stack,
 			Labels: map[string]string{"dill.stack": stack, "dill.service": service}}
 	}
 	web := of("7", photosStack, "web", "exited", "Exited (127) 12 minutes ago")
 	web.HoldsStorage = true
-	return []engine.ContainerInfo{web, of("8", photosStack, "db", "running", "Up 12 minutes"), of("9", musicStack, "web", "running", "Up 3 days")}
+	library := []engine.ContainerInfo{of("4", earlierStack, "web", "running", "Up 3 days"), of("5", earlierStack, "db", "running", "Up 3 days")}
+	library[0].Image, library[1].Image = fixtureUpdateImage, fixtureVersionedImage
+	return append(library, web, of("8", photosStack, "db", "running", "Up 12 minutes"), of("9", musicStack, "web", "running", "Up 3 days"))
 }
 
 // rollbackPlan answers what this fixture adds to the plans, or nil.

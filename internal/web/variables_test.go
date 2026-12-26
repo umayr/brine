@@ -52,7 +52,7 @@ func TestVariablesRoutes(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
-	for _, want := range []string{"BRINE_VAR_DOMAIN", "local", "Stack override", "Shared value: shared", "BRINE_VAR_REGION", "north", "Inherited from shared", "Manage shared variables"} {
+	for _, want := range []string{"BRINE_VAR_DOMAIN", "local", `aria-label="Delete stack value for DOMAIN"`, "Shared: shared", "BRINE_VAR_REGION", "north", "Shared variables"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("stack page missing %q: %d %s", want, w.Code, w.Body.String())
 		}
@@ -61,8 +61,8 @@ func TestVariablesRoutes(t *testing.T) {
 	if strings.Index(body, "BRINE_VAR_REGION") >= strings.Index(body, "BRINE_VAR_DOMAIN") {
 		t.Fatal("inherited variables should precede stack variables")
 	}
-	if !strings.Contains(body, `aria-label="Inherited value for REGION"`) || !strings.Contains(body, `Inherited value is disabled.`) {
-		t.Fatal("inherited disabled control missing")
+	if !strings.Contains(body, `aria-label="Shared value for REGION" value="north" disabled>`) {
+		t.Fatal("a shared value can be changed on the stack's page")
 	}
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/variables", nil))
@@ -89,8 +89,8 @@ func TestVariablesRoutes(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
-	if !strings.Contains(w.Body.String(), "Inherited from shared") || !strings.Contains(w.Body.String(), "shared") {
-		t.Fatal("removed override not shown as inherited")
+	if !strings.Contains(w.Body.String(), `aria-label="Shared value for DOMAIN" value="shared" disabled>`) {
+		t.Fatal("the shared value is not shown in place of the removed one")
 	}
 }
 

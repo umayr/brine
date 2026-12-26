@@ -491,11 +491,11 @@ func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
 	a := &stackAlert{ID: "stack-move", Links: []alertAction{{Label: "Open move", Href: stackPath(stack.Name) + "/move"}}}
 	switch m, err := h.moveOf(stack); {
 	case err != nil:
-		a.Level, a.Text = levelUnknown, sentence(err.Error())
+		a.Level, a.Text, a.Why = levelUnknown, "Move not readable", sentence(err.Error())
 	case m != nil && m.Waits():
-		a.Level, a.Text = levelWrong, "Its move to "+m.To.Name+" waits for you"
+		a.Level, a.Text = levelWrong, "Move to "+m.To.Name+" waits for you"
 	case m != nil && m.Active():
-		a.Level, a.Text, a.At = levelWaiting, "Being moved to "+m.To.Name+". Nothing else is done with it until that has ended.", m.Started
+		a.Level, a.Text, a.Why, a.At = levelRunning, "Moving to "+m.To.Name, "Nothing else is done with it until that has ended.", m.Started
 	default:
 		return nil
 	}
