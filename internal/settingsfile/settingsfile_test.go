@@ -124,6 +124,21 @@ func TestMistakes(t *testing.T) {
 	}
 }
 
+// Config managers often put a symlink where the file is expected.
+func TestLinkedFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "real.pkl")
+	if err := os.WriteFile(file, []byte("amends \"brine:settings\"\nmetrics = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "brine.pkl")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settingsfile.Load(t.Context(), pkl(t), link); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMain(m *testing.M) {
 	host.UseRelease("Brine", "")
 	os.Exit(m.Run())

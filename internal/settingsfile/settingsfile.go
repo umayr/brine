@@ -200,7 +200,7 @@ func Load(ctx context.Context, pkl, path string) (*File, error) {
 	var out, report bytes.Buffer
 	cmd := exec.CommandContext(ctx, pkl, "eval",
 		"--external-module-reader=brine='"+strings.ReplaceAll(self, "'", `'\''`)+"' "+readerCommand,
-		"--allowed-modules=brine:,file:,pkl:", "--allowed-resources=prop:", "--root-dir", filepath.Dir(path),
+		"--allowed-modules=brine:,file:,pkl:", "--allowed-resources=prop:",
 		"--settings", "pkl:settings", "--no-project", "--omit-project-settings", "--no-cache", "--color=never", path)
 	cmd.Env = []string{} // never nil, which would pass this process's own
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &out, &report, time.Second
