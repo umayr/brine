@@ -143,18 +143,11 @@ func itemOf(row stackRow) stackItem {
 		Address: row.Address, Version: row.Version, Deployed: row.Deployed, DeployKnown: row.Recorded, Update: row.Updates > 0,
 		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level], Reading: row.Reading,
 	}
-	list := make([]pip, len(row.Pips))
-	stopped, crashed := 0, 0
-	for n, p := range row.Pips {
-		list[n] = pip{State: p.State, Name: p.Name}
-		switch p.State {
-		case "stop":
-			stopped++
-		case "err":
-			crashed++
-		}
-	}
 	if row.Level != levelOK {
+		list := make([]pip, len(row.Pips))
+		for n, p := range row.Pips {
+			list[n] = pip{State: p.State, Name: p.Name}
+		}
 		i.Pips = pips(list)
 	}
 
@@ -164,8 +157,7 @@ func itemOf(row stackRow) stackItem {
 		tags = append(tags, "attention")
 	case levelWaiting:
 		tags = append(tags, "waiting")
-	}
-	if row.Available && crashed == 0 && (stopped > 0 || len(row.Pips) == 0) {
+	case levelOff:
 		tags = append(tags, "stopped")
 	}
 	i.Tags = strings.Join(tags, " ")

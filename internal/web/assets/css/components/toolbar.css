@@ -25,9 +25,9 @@
 .ui-live-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--status-ok); }
 .ui-live[data-off] .ui-live-pulse { background: var(--text-dim); }
 @media (max-width: 680px) {
-  .ui-filter { min-width: 0; flex: 1 1 100%; order: -1; }
+  .ui-filter { --flt-h: 2.75rem; min-width: 0; flex: 1 1 100%; order: -1; }
   .ui-chips { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
-  .ui-chip { white-space: nowrap; }
+  .ui-chip { height: 2.75rem; white-space: nowrap; }
   .ui-seg { --seg-h: 2.5rem; }
   .ui-live .ui-label-collapse { display: none; }
 }

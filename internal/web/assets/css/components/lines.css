@@ -38,7 +38,6 @@
 @media (max-width: 680px) {
   .ui-lines { column-gap: var(--space-2); }
   .ui-lines-row, [data-density="compact"] .ui-lines-row { --row-height: 3.25rem; }
-  .ui-lines-says > .ui-word { flex-basis: 100%; }
   /* At rest a row offers nothing but what mends it; opened, it has its actions at the size of a finger. */
   .ui-lines-acts { display: none; }
   .ui-lines-acts:has(.ui-button-outline) { display: flex; }

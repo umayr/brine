@@ -19,7 +19,8 @@
 .ctr-tick { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; }
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 @media (max-width: 680px) {
-  .inv .ui-filter { min-width: 0; }
+  .inv .ui-filter { flex: 1 1 9rem; min-width: 0; }
+  .inv .ui-live { order: -1; min-height: 2.75rem; }
   .ctr-tick { width: 2.75rem; height: 2.75rem; }
   .ui-lines-acts:has(.ctr-tick) { display: flex; }
 }
