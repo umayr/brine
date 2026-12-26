@@ -1,4 +1,4 @@
-/* Empty state: says why nothing is shown and what to do next. */
+/* Empty state (ui/empty): what is not there, in a few words, and the one action that changes it. */
 .ui-empty { padding: var(--space-12) var(--space-6); text-align: center; border: var(--border-width) dashed var(--line-strong); border-radius: var(--radius-xl); color: var(--text-muted); }
-.ui-empty-title { margin: 0 0 var(--space-1-5); color: var(--text-default); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
+.ui-empty-title { margin: 0 0 var(--space-2); color: var(--text-default); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .ui-empty-actions { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-4); flex-wrap: wrap; }

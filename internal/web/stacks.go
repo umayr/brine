@@ -167,10 +167,8 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
-	activeFile := stack.Entrypoint
-	if activeFile == "" {
-		activeFile = "compose.pkl"
-	}
+	activeFile := stack.EffectiveEntrypoint()
+	files = entrypointFirst(files, activeFile)
 
 	// A viewer is given no source, and only an owner variables or Git changes.
 	role := mayOf(r)
@@ -485,6 +483,7 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "The setting could not be saved")
 		return
 	}
+	w.Header().Set("HX-Trigger", "brine:stack-changed")
 	h.renderAlert(w, "success", "Automatic deploy setting saved")
 }
 

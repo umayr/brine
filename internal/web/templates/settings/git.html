@@ -8,7 +8,7 @@
   <p class="set-lead">Credentials for private repositories. Each is sent only to its own host, and is never shown again.</p>
   <section class="set-section" aria-labelledby="git-saved">
     <h3 id="git-saved" class="set-subhead">Saved</h3>
-    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved credentials cannot be read.</span>{{template "ui/alert-close"}}
+    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved credentials cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range .Credentials}}<article class="set-provider">
         <h3>{{.Host}}</h3>
@@ -25,7 +25,7 @@
   {{else}}
   <section class="set-section" aria-labelledby="git-defaults">
     <h3 id="git-defaults" class="set-subhead">New repositories and Git stacks</h3>
-    {{if .Defaults.Err}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>These settings cannot be read. Nothing is added from Git, and no submodule is fetched, until they are saved again.</span>{{template "ui/alert-close"}}{{end}}
+    {{if .Defaults.Err}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>These settings cannot be read. Nothing is added from Git, and no submodule is fetched, until they are saved again.</span>{{template "ui/alert-end"}}{{end}}
     <form class="ui-form" hx-post="/settings/git/defaults" hx-target="#git-defaults-result">
       <label for="git-default-poll">Poll interval</label>
       <input class="ui-input ui-mono" id="git-default-poll" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">

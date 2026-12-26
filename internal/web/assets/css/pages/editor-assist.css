@@ -1,70 +1,75 @@
 /* The editor's help around the editor. CodeMirror's own parts, such as the
    list and the tooltips, are styled in assets/editor/look.js. */
 
-/* "Insert block" on the file bar and its list. */
-.ed-blocks { margin-left: auto; margin-bottom: var(--space-1); white-space: nowrap; }
-.ed-blockmenu { position: absolute; z-index: 20; right: var(--space-2); top: 2.75rem; width: min(20rem, calc(100% - 1rem)); display: grid; gap: var(--space-1); padding: var(--space-1-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface-panel); box-shadow: var(--shadow-menu); }
+/* "Insert block" and its list, under the button. */
+.nf-bar > .ed-blocks { margin-left: auto; }
+.nf-acts > .ed-blockmenu { top: 100%; right: 0; width: 20rem; }
+.ed-blockmenu { position: absolute; z-index: 20; right: var(--space-2); top: 2.75rem; width: min(20rem, calc(100% - 1rem)); display: grid; gap: var(--space-1); padding: var(--space-2); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface-panel); box-shadow: var(--shadow-menu); }
 .ed-blockmenu[hidden], .ed-blockmenu [hidden] { display: none; }
 .ed-blockmenu input { width: 100%; }
 .ed-blocklist { max-height: 16rem; overflow-y: auto; }
-.ed-blockcat { padding: var(--space-1-5) var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.ed-blockcat { padding: var(--space-2) var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
 .ed-block { display: grid; width: 100%; gap: 0.125rem; padding: var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-default); text-align: left; font: inherit; font-size: var(--font-size-sm); }
 .ed-block b, .ed-block span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-block span { color: var(--text-muted); font-size: var(--font-size-xs); }
 .ed-block:is(:hover, :focus-visible), .ed-blocklink:is(:hover, :focus-visible) { background: var(--surface-raised); }
 .ed-blocknone { margin: 0; padding: var(--space-2); }
-.ed-blocklink { display: block; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-blocklink { display: block; padding: var(--space-2) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); }
 
 /* The faint line that says what usually comes next. */
 .ed-ghost { color: var(--text-dim); font-style: italic; pointer-events: none; }
 .ed-ghost kbd { margin-left: var(--space-2); font-style: normal; }
 
-/* Keys and touch buttons under the editor. */
+/* Under the editor: what is wrong on the left, Help on the right. The line
+   keeps its height, so that nothing moves when a problem comes or goes. */
 .ed-under { display: grid; gap: var(--space-2); }
 .nf-panel .ed-under { margin-top: var(--space-2); }
-.ed-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin: 0 0 0 auto; color: var(--text-muted); font-size: var(--font-size-xs); }
-.ed-touch { display: none; flex-wrap: wrap; gap: var(--space-2); }
-.ed-touch .ui-button { flex: 1; min-height: 2.75rem; white-space: nowrap; }
+.ed-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-4); min-height: var(--control-height); font-size: var(--font-size-sm); }
+.ed-said { flex: 1 1 16rem; display: grid; gap: var(--space-1); min-width: 0; }
+.ed-tools { display: flex; align-items: center; gap: var(--space-2); }
+.ed-suggest { display: none; }
+.ed-leave { margin: 0; line-height: var(--control-height); color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-leave[hidden] { display: none; }
 @media (pointer: coarse) {
-  .ed-touch { display: flex; }
-  .ed-keys { display: none; }
+  .ed-suggest { display: inline-flex; min-height: 2.75rem; }
   .ed-block, .ed-blocklink { min-height: 2.75rem; align-content: center; }
 }
 
 /* Help, in a tooltip or in the panel under the editor. */
 .ed-help { max-width: min(24rem, calc(100vw - 2rem)); margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
-.ed-help p { margin: 0 0 var(--space-1-5); }
+.ed-help p { margin: 0 0 var(--space-2); }
 .ed-help p:last-child { margin: 0; }
 .ed-help-head { font-family: var(--font-family-code); }
 .ed-help-head span, .ed-help-foot { color: var(--text-muted); font-size: var(--font-size-xs); }
 .ed-help-values { font-family: var(--font-family-code); font-size: var(--font-size-xs); }
 .ed-help a { color: var(--accent); }
-.ed-helppanel { border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); background: var(--surface-bg); }
+.ed-helppanel { border-radius: var(--radius-control); background: var(--surface-panel); }
 .ed-helppanel[hidden] { display: none; }
-.ed-helppanel .ed-help { max-width: none; }
+.ed-helppanel .ed-help { max-width: 46rem; }
+.ed-keys { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-schema { margin: 0; padding: 0 var(--space-3) var(--space-2); color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-schema:empty { display: none; }
 
-/* The count and the list of problems. */
-.ed-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm); }
-.ed-count { margin: 0; color: var(--status-err); font-weight: var(--font-weight-semibold); }
-.ed-count:empty, .ed-checking[hidden], .ed-dill:empty { display: none; }
-.ed-checking, .ed-dill, .ed-version { margin: 0; color: var(--text-muted); }
-.ed-version { font-size: var(--font-size-sm); }
-.ed-version:empty { display: none; }
-.ed-checking { display: flex; align-items: center; gap: var(--space-2); }
-.ed-problems { max-height: 11rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.ed-problems[hidden] { display: none; }
-.ed-row { display: flex; align-items: center; gap: var(--space-2); }
-.ed-row .ui-diag-item { display: flex; flex: 1; align-items: baseline; gap: var(--space-2); min-width: 0; margin: 0; }
-.ed-row .ui-diag-loc { flex: none; min-width: 4.5rem; color: var(--text-muted); font-weight: var(--font-weight-normal, 400); }
-.ed-row .ui-button { flex: none; }
+/* The first problem, and the others that it opens. */
+.ed-problems { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.ed-problems[hidden], .ed-problems:empty, .ed-checking[hidden], .ed-rest[hidden], .ed-rest > pre:empty { display: none; }
+.ed-rest { display: grid; gap: var(--space-2); }
+.ed-rest > .ed-problems { max-height: 16rem; overflow-y: auto; }
+.ed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--control-height); }
+.ed-row > .ui-diag-item { flex: 0 1 auto; width: auto; min-width: 0; margin: 0; padding-inline: 0; }
+.ed-row .ui-diag-loc { margin-right: var(--space-1); color: var(--text-muted); font-weight: var(--font-weight-normal, 400); }
+.ed-checking, .ed-say { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--control-height); margin: 0; color: var(--text-muted); }
+.ed-say:empty { display: none; }
+.ed-say.sr-only { min-height: 0; }
+.ed-say > .ui-alert { margin: 0; }
 .ed-marks { max-width: min(24rem, calc(100vw - 2rem)); padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
-.ed-marks p { display: grid; justify-items: start; gap: var(--space-1-5); margin: 0; }
+.ed-marks p { display: grid; justify-items: start; gap: var(--space-2); margin: 0; }
 .ed-marks p + p { margin-top: var(--space-2); }
-@media (max-width: 40rem) {
-  .ed-row { flex-wrap: wrap; justify-content: flex-end; }
-  .ed-row .ui-diag-item { flex-basis: 100%; }
-  .ed-keys { margin-left: 0; }
-}
-@media (pointer: coarse) {
-  .ed-row .ui-diag-item, .ed-row .ui-button { min-height: 2.75rem; }
+@media (max-width: 680px) {
+  /* Help first, so that it stays where it is; the problems have the next line. */
+  .ed-tools { order: -1; flex: 1 0 100%; justify-content: flex-end; min-height: 2.75rem; }
+  .ed-row > .ui-diag-item, .ed-row > .ui-button { min-height: 2.75rem; }
+  .ed-row > .ui-mark + .ui-diag-item { max-width: calc(100% - 1.375rem); }
+  /* Above the bar that its button is on. */
+  .nf-acts > .ed-blockmenu { position: fixed; top: auto; bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-2)); left: var(--space-2); right: var(--space-2); width: auto; }
 }

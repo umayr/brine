@@ -6,9 +6,15 @@ const at = path => new URL(path, base).href;
 test('the way out of the editor is said beside it, and works', async ({ page }) => {
   await page.goto(at('/stacks/observability/edit'));
   const editor = page.locator('.cm-content').first();
-  await editor.focus();
   await expect(editor).toHaveAccessibleDescription('Esc then Tab leaves the editor');
-  await expect(page.locator('.ed-keys').first()).toContainText('Esc then Tab leaves the editor');
+  // Said to who came by keyboard, not to who clicked.
+  const way = page.locator('.ed-leave').first();
+  await editor.click();
+  await expect(way).toBeHidden();
+  await page.getByRole('button', { name: 'Add file' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(editor).toBeFocused();
+  await expect(way).toHaveText('Esc then Tab leaves the editor');
   await page.keyboard.press('Tab');
   await expect(editor).toBeFocused();
   await page.keyboard.press('Escape');

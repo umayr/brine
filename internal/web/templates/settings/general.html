@@ -42,7 +42,7 @@
     {{else}}{{with .Factors}}
     <p class="set-lead">Asked for after the password of the local login.{{if $.SSO}} People who sign in through your provider have theirs there.{{end}} API tokens work without it.</p>
     {{if not .Kept}}<p class="ui-note">Brine’s data folder cannot hold secrets, so there is none. Brine’s log says why.</p>
-    {{else if .Unreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>factors.json cannot be used, so nobody can sign in with the password. Brine’s log says what to do.</span>{{template "ui/alert-close"}}
+    {{else if .Unreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>factors.json cannot be used, so nobody can sign in with the password. Brine’s log says what to do.</span>{{template "ui/alert-end"}}
     {{else}}
     {{if .Factors}}<table class="ui-table ui-table-cards">
       <thead><tr><th>Name</th><th>Kind</th><th>Added</th><th><span class="sr-only">Action</span></th></tr></thead>
@@ -54,10 +54,9 @@
       {{if .Factors}}<button type="button" class="ui-button ui-button-outline" data-factor-action="recovery">New recovery codes</button>{{end}}
     </div>
     <div class="set-secret" id="factor-recovery" role="status" hidden><strong>Save these now. The earlier ones no longer work.</strong><ol class="factor-codes"></ol><button type="button" class="ui-button ui-button-ghost" data-factor-copy>Copy</button> <span data-factor-copied></span></div>
-    <div class="ui-field-row">
-      <div><label for="factor-required" class="ui-field-row-label">The local login must have one</label><div id="factor-required-desc" class="ui-field-row-desc">Without a factor, a sign-in opens only the page that adds one.</div></div>
-      <input type="checkbox" class="ui-switch" id="factor-required" aria-describedby="factor-required-desc"{{if .Required}} checked{{end}}>
-    </div>
+    {{template "ui/row" (dict "For" "factor-required" "Label" "The local login must have one" "Help" "Without a factor, a sign-in opens only the page that adds one.")}}
+      <input type="checkbox" class="ui-switch" id="factor-required" aria-describedby="factor-required-help"{{if .Required}} checked{{end}}>
+    {{template "ui/row-end"}}
     {{end}}{{end}}{{end}}
   </section>
   <section class="set-section" aria-labelledby="api-heading">
@@ -98,7 +97,7 @@
     <p class="ui-label-hint">Managed by deployment · A metrics key can’t be made while both the password and token are set by flags or environment.</p>
     {{end}}
   </section>
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-end"}}
   {{end}}
 {{with .NetworkRange}}
   <section class="set-section" aria-labelledby="networks-heading">
@@ -109,14 +108,14 @@
       <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off">
       <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit">Save range</button></div>
     </form>
-    <div id="network-range-status">{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved range cannot be read. Save it again.</span>{{template "ui/alert-close"}}{{end}}</div>
+    <div id="network-range-status">{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved range cannot be read. Save it again.</span>{{template "ui/alert-end"}}{{end}}</div>
   </section>
 {{end}}
 {{with .Start}}
   <section class="set-section" aria-labelledby="brought-in-heading">
     <h3 id="brought-in-heading" class="set-subhead">Apps brought in</h3>
     <p class="set-lead">What a stack made from a running app starts with. You can change it in the review.</p>
-    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved settings cannot be read. Until you save them again, these stacks do not update by themselves.</span>{{template "ui/alert-close"}}{{end}}
+    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved settings cannot be read. Until you save them again, these stacks do not update by themselves.</span>{{template "ui/alert-end"}}{{end}}
     <form hx-post="/settings/general/brought-in" hx-target="#brought-in-status" hx-swap="innerHTML" hx-disabled-elt="find button"
       data-tell="brought-in-status" data-tell-lost="The settings may not be saved. Reload before relying on them.">
       {{template "ui/bring-start" .}}
@@ -135,7 +134,7 @@
       <label for="general-current-password" class="ui-label-text">Current password</label>
       <input class="ui-input" id="general-current-password" type="password" autocomplete="current-password" required autofocus>
     </div>
-    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "general-error" "hidden" ""))}}<span id="general-error-text"></span>{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "general-error" "hidden" ""))}}<span id="general-error-text"></span>{{template "ui/alert-end"}}
     <div class="ui-dialog-actions">
       <button type="button" class="ui-button ui-button-ghost" id="general-cancel">Cancel</button>
       <button type="submit" class="ui-button ui-button-primary" id="general-submit"></button>
@@ -152,7 +151,7 @@
       {{else}}<label for="factor-confirm" class="ui-label-text">Current password</label>
       <input class="ui-input" id="factor-confirm" name="password" type="password" autocomplete="current-password" required autofocus>{{end}}
     </div>
-    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "data-factor-error" "" "hidden" ""))}}{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "data-factor-error" "" "hidden" ""))}}{{template "ui/alert-end"}}
     <div class="ui-dialog-actions">
       <button type="button" class="ui-button ui-button-ghost" data-factor-cancel>Cancel</button>
       <button type="button" class="ui-button ui-button-outline" data-factor-use hidden>Use a passkey</button>

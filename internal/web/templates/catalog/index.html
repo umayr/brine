@@ -8,7 +8,7 @@
 <div class="ui-head"><h1 class="ui-head-title">Catalog</h1><span class="ui-head-spacer"></span>
   <a href="/settings/catalogs" class="ui-button ui-button-ghost">{{icon "settings"}}<span>Catalogs</span></a></div>
 <p class="set-lead">Choose an app and fill in a short form. You get an ordinary stack; nothing is deployed.</p>
-{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-close"}}{{end}}
+{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-end"}}{{end}}
 <table class="ui-table ui-table-cards" aria-label="Apps">
   <thead>
     <tr><th scope="col">App</th><th scope="col">From</th><th scope="col"><span class="sr-only">Actions</span></th></tr>

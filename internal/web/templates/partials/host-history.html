@@ -1,8 +1,8 @@
 <div class="stack-host-history">
   <h3 class="stack-strong">{{if .Versions}}Versions and requests{{else}}Requests{{with .HostName}} to {{.}}{{end}}{{end}}</h3>
   {{with .Versions}}{{range .Notes}}<p class="stack-help" data-versions-note>{{.}}</p>{{end}}{{end}}
-  {{with .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
-  {{with .Blocking}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>This request has no final answer. The stack cannot be planned or deployed until it does.</span>{{template "ui/alert-close"}}{{template "ui/host-record" .}}{{end}}
+  {{with .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
+  {{with .Blocking}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>This request has no final answer. The stack cannot be planned or deployed until it does.</span>{{template "ui/alert-end"}}{{template "ui/host-record" .}}{{end}}
   {{if .RefusalsUnread}}<p class="stack-help">Whether updates by itself were left to you cannot be read.</p>{{end}}
   {{with .Refusals}}<details class="stack-help" data-update-refusals open><summary>Updates by itself that were left to you</summary><ul>{{range .}}<li class="stack-break"><b>{{.What}}</b>: {{.Why}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></li>{{end}}</ul></details>{{end}}
   {{range .Entries}}{{with .Request}}{{template "ui/host-record" .}}{{end}}{{with .Version}}{{template "ui/version" .}}{{end}}{{else}}{{if not (or .Blocking .Unreadable .Versions)}}<p class="stack-help">No request has been sent to this host from Brine yet.</p>{{end}}{{end}}

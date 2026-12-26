@@ -59,6 +59,9 @@ func (h *editorPages) stackLiveCheck(w http.ResponseWriter, r *http.Request, sta
 				}
 				answer.Problems = append(answer.Problems, problem)
 			}
+			if checked.Verdict == dill.VerdictInvalid && len(answer.Problems) == 0 {
+				answer.Problems = []liveProblem{{Message: firstLine(checked.Message)}}
+			}
 		}
 	}
 	if err != nil {

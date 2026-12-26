@@ -1,5 +1,5 @@
 {{if .Error}}
-{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
+{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}
 <div class="nf-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
 {{else}}
 <form id="bring-apps" class="bring-apps" hx-post="/web/compose/several/stacks" hx-target="#bring-several" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit], find [data-read-again]"
@@ -9,7 +9,7 @@
     <h2 id="bring-app-{{$i}}" class="ui-section-title">{{.Project}}{{if .Blocked}} {{template "ui/state" (dict "Tone" "err" "Label" "Blocked")}}{{end}}</h2>
     <input type="hidden" name="project" value="{{.Project}}">
     <input type="hidden" name="version" value="{{.Version}}">
-    {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+    {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
     {{if .Blocked}}<input type="hidden" name="name" value="{{.Stack}}">{{else}}<div class="ui-field"><label class="ui-label-text" for="bring-name-{{$i}}">Stack name</label>
       <input id="bring-name-{{$i}}" type="text" name="name" class="ui-input" value="{{.Stack}}" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit"{{if .NameProblem}} aria-invalid="true" aria-describedby="bring-name-{{$i}}-problem"{{end}}>
       {{with .NameProblem}}<p id="bring-name-{{$i}}-problem" class="ui-label-hint">{{.}} Choose another name.</p>{{end}}</div>{{end}}

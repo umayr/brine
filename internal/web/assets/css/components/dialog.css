@@ -17,12 +17,12 @@
 .ui-dialog-message { white-space: pre-line; margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 .ui-dialog-field { margin-bottom: var(--space-4); }
 .ui-label.ui-dialog-check { justify-content: flex-start; gap: var(--space-2); padding: 0; cursor: pointer; }
-.ui-dialog-text { margin: 0 0 var(--space-3-5); color: var(--text-muted); }
-.ui-dialog-dl { display: grid; grid-template-columns: 6.875rem 1fr; gap: var(--space-1-5) var(--space-3-5); margin: 0 0 var(--space-3-5); }
+.ui-dialog-text { margin: 0 0 var(--space-3); color: var(--text-muted); }
+.ui-dialog-dl { display: grid; grid-template-columns: 6.875rem 1fr; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
 .ui-dialog-dl dt { color: var(--text-dim); }
 .ui-dialog-dl dd { margin: 0; overflow-wrap: anywhere; }
 .ui-dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin-top: var(--space-6); flex-wrap: wrap; }
-.ui-dialog-hint { margin-right: auto; color: var(--text-dim); font-size: var(--font-size-sm); display: flex; gap: var(--space-1-5); align-items: center; }
+.ui-dialog-hint { margin-right: auto; color: var(--text-dim); font-size: var(--font-size-sm); display: flex; gap: var(--space-2); align-items: center; }
 .ui-dialog-backdrop { position: absolute; inset: 0; z-index: 0; }
 .ui-dialog-backdrop button { width: 100%; height: 100%; cursor: default; font-size: 0; color: transparent; background: transparent; }
 @media (max-width: 680px) { .ui-dialog-hint { display: none; } }

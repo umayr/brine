@@ -1,13 +1,13 @@
 /* The stacks of a page as a list or a table (ui/stacks), and the switch between them. A fine stack is a dot and its
    name; anything else gets a mark and a few words. */
 .ui-stacks { min-width: 0; }
-.ui-view { flex: none; display: inline-flex; gap: var(--space-0-5); }
+.ui-view { flex: none; display: inline-flex; gap: var(--space-1); }
 .ui-view button { height: var(--control-height-sm); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); font-size: var(--font-size-sm); cursor: pointer; }
 .ui-view button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); font-weight: var(--font-weight-medium); }
 
-.ui-stacks-group { margin: var(--space-5) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ui-stacks-group { margin: var(--space-4) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-stacks-group:first-child { margin-top: 0; }
-.ui-list { list-style: none; margin: 0; padding: 0; columns: 17rem 4; column-gap: var(--space-10); }
+.ui-list { list-style: none; margin: 0; padding: 0; columns: 17rem 4; column-gap: var(--space-8); }
 .ui-item { display: flex; align-items: center; break-inside: avoid; min-height: 1.875rem; border-radius: var(--radius-control); cursor: pointer; }
 .ui-item[hidden], .ui-list[hidden], .ui-stacks-group[hidden], .ui-stacks-nomatch[hidden] { display: none; }
 .ui-item[aria-selected="true"], .ui-tv tr[aria-selected="true"] > td { background: var(--line-subtle); }
@@ -36,7 +36,7 @@
 .ui-tv-name a:hover { color: var(--accent); text-decoration: none; }
 .ui-tv-host, .ui-tv-deployed { color: var(--text-muted); }
 .ui-tv-state > * + * { margin-left: var(--space-2); }
-.ui-tv-address a { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--text-muted); }
+.ui-tv-address a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
 .ui-tv-address a:hover { color: var(--accent); text-decoration: none; }
 .ui-tv-address svg { width: 0.8125rem; height: 0.8125rem; color: var(--text-dim); }
 .ui-tv td:last-child { padding-right: 0; }
@@ -53,7 +53,7 @@
   .ui-item-open { flex-wrap: wrap; row-gap: 0; }
   /* A long name ends in dots beside its mark, never on the line below it. */
   .ui-item-name { max-width: calc(100% - 1.375rem); }
-  .ui-item-app { width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2-5)); }
+  .ui-item-app { width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2)); }
   /* The table becomes a two-line row, with no sideways scroll. The heads stay for screen readers. */
   .ui-tv, .ui-tv tbody, .ui-tv tr, .ui-tv td { display: block; }
   .ui-tv thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -65,7 +65,7 @@
   .ui-tv-state > .ui-mark { position: absolute; left: 0; top: 0.75rem; }
   .ui-tv-state > .ui-pips { display: none; }
   .ui-tv-state > * + * { margin-left: 0; }
-  .ui-tv td.ui-tv-address { position: absolute; right: calc(-1 * var(--space-2-5)); top: 0.25rem; }
+  .ui-tv td.ui-tv-address { position: absolute; right: calc(-1 * var(--space-2)); top: 0.25rem; }
   .ui-tv-address a { justify-content: center; width: 2.75rem; height: 2.75rem; }
   .ui-tv-address a span, .ui-tv-address > span { display: none; }
   .ui-tv-address svg { width: 0.9375rem; height: 0.9375rem; }

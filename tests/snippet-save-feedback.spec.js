@@ -26,7 +26,7 @@ for (const [mode, routePath, endpoint, method, action] of [
     await page.goto(new URL(routePath, base).href);
     const name = page.getByRole('textbox', { name: 'Name', exact: true });
     await name.fill('My snippet');
-    if (mode === 'create') await page.getByRole('textbox', { name: 'Pkl body' }).fill('// Draft');
+    if (mode === 'create') await page.getByRole('textbox', { name: 'Pkl fragment' }).fill('// Draft');
     const button = page.getByRole('button', { name: action, exact: true });
     const result = page.getByRole('status').and(page.locator('#recipe-result'));
     await button.click();

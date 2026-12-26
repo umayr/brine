@@ -5,10 +5,10 @@
 .ui-menu > summary::-webkit-details-marker { display: none; }
 .ui-menu-pop {
   --menu-bg: var(--surface-overlay); --menu-line: var(--line-strong); --menu-hover: var(--surface-raised);
-  position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-menu); min-width: 12.5rem; padding: var(--space-1-5);
+  position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-menu); min-width: 12.5rem; padding: var(--space-2);
   background: var(--menu-bg); border: var(--border-width) solid var(--menu-line); border-radius: var(--radius-xl); box-shadow: var(--shadow-menu);
 }
-.ui-menu-title { padding: var(--space-1) var(--space-2) var(--space-1-5); color: var(--text-dim); font-size: var(--font-size-xs); }
-.ui-menu-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
+.ui-menu-title { padding: var(--space-1) var(--space-2) var(--space-2); color: var(--text-dim); font-size: var(--font-size-xs); }
+.ui-menu-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
 .ui-menu-item:hover { background: var(--menu-hover); }
 .ui-menu-item input { accent-color: var(--accent); margin: 0; }

@@ -11,16 +11,16 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-section > .set-lead { margin-top: 0; }
 .set-fieldset { margin: 0; min-width: 0; }
 .set-fieldset > legend { position: absolute; }
-.set-accents { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1-5); }
-.set-accent { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-2-5); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); font-size: var(--font-size-sm); color: var(--text-muted); cursor: pointer; }
+.set-accents { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.set-accent { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); font-size: var(--font-size-sm); color: var(--text-muted); cursor: pointer; }
 .set-accent:hover { color: var(--text-default); border-color: var(--line-strong); }
 .set-accent:has(input:checked) { border-color: var(--accent); background: var(--surface-raised); color: var(--text-default); }
 .set-accent:has(input:focus-visible) { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .set-swatch { --swatch: var(--text-dim); width: 0.875rem; height: 0.875rem; border-radius: 50%; background: var(--swatch); }
-.set-preview { margin-top: var(--space-7); max-width: 42.5rem; }
-.appearance-preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-bottom: var(--space-3); }
+.set-preview { margin-top: var(--space-6); max-width: 42.5rem; }
+.appearance-preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-3); }
 .appearance-statuses { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
-.appearance-table { margin-bottom: var(--space-5); }
+.appearance-table { margin-bottom: var(--space-4); }
 .set-interval { min-width: 8rem; width: auto; }
 .set-number { width: 6rem; }
 
@@ -29,7 +29,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-token { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
 .set-token code { flex: 1 1 14rem; min-width: 0; word-break: break-all; }
 .set-actions-inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.set-provider { padding: var(--space-3-5) 0; border-top: var(--border-width) solid var(--line-default); display: grid; gap: var(--space-1); }
+.set-provider { padding: var(--space-3) 0; border-top: var(--border-width) solid var(--line-default); display: grid; gap: var(--space-1); }
 .set-provider h3 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-medium); }
 .set-provider p { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .set-var { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: var(--space-3); align-items: end; padding: var(--space-3) 0; border-top: var(--border-width) solid var(--line-default); }
@@ -39,22 +39,18 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-var-add .ui-button { margin-top: var(--space-6); }
 .set-empty { padding: var(--space-4) 0; border-top: var(--border-width) solid var(--line-default); color: var(--text-muted); }
 @media (max-width: 680px) {
-  .set-accents { justify-content: flex-start; }
   .set-var, .set-var-add { grid-template-columns: minmax(0, 1fr); }
   .set-var-add .ui-button { margin-top: 0; justify-self: start; }
 }
-.set-secret { margin: var(--space-3) 0; padding: var(--space-3) var(--space-3-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-panel); overflow-wrap: anywhere; }
-.set-secret code { display: block; margin: var(--space-1-5) 0; }
+.set-secret { margin: var(--space-3) 0; padding: var(--space-3) var(--space-3); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-panel); overflow-wrap: anywhere; }
+.set-secret code { display: block; margin: var(--space-2) 0; }
 
 /* Settings / Backup */
 .bak { min-width: 0; }
-.bak-facts { margin: 0; }
-.bak-facts dt, .bak-facts dd { margin: 0; }
-.bak-dd { overflow-wrap: anywhere; }
-.bak-dd code, .bak-snap code { overflow-wrap: anywhere; }
+.bak-snap code { overflow-wrap: anywhere; }
 .bak-reason { color: var(--text-muted); overflow-wrap: anywhere; }
 .bak-table { margin-top: var(--space-2); }
-.bak-foot { margin-top: var(--space-5); }
+.bak-foot { margin-top: var(--space-4); }
 /* Host names keep their hyphens: "edge-1" never breaks across lines. */
 .audit-host { white-space: nowrap; }
 /* Alerts */
@@ -64,7 +60,6 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-checks label { display: flex; align-items: center; gap: var(--space-2); }
 .set-alert-edit > summary { cursor: pointer; justify-self: start; }
 .set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
-#factors .ui-field-row { margin-top: var(--space-5); }
 #factors .ui-table + .set-note { margin-top: var(--space-3); }
 .ui-settings-body .set-days { width: 6rem; flex: none; }
 .group-card > details > summary { cursor: pointer; font-size: var(--font-size-sm); }
@@ -76,7 +71,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .group-members a { flex: 0 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .group-members button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .group-position { min-width: 1.5rem; color: var(--text-dim); font-size: var(--font-size-sm); }
-.group-member-note { flex-basis: 100%; padding-inline-start: var(--space-7); color: var(--text-muted); font-size: var(--font-size-sm); }
+.group-member-note { flex-basis: 100%; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--font-size-sm); }
 .group-rule { display: grid; gap: var(--space-3); max-width: 40rem; }
 .group-rule fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .group-rule legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }

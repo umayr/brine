@@ -1,5 +1,4 @@
 /* Dill locations from a failed validation: one list item per reported frame. */
-.ui-diag-title { margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
 .ui-diag-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .ui-diag-item { display: block; width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid transparent; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: var(--font-size-sm); text-align: left; overflow-wrap: anywhere; }
 button.ui-diag-item { cursor: pointer; }

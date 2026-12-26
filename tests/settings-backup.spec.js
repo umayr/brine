@@ -27,7 +27,7 @@ test('Backup is off: plain explanation naming the flags, no fabricated data or b
 
 test('Configured: last run, schedule, retention, destination and newest-first history; no restore drill control', async ({ page }) => {
   await open(page, ok);
-  const facts = page.locator('.bak-facts');
+  const facts = page.locator('.ui-rows');
   await expect(facts).toContainText('Succeeded');
   await expect(facts).toContainText('Scheduled');
   await expect(facts).toContainText('brine-20260103T230000');
@@ -64,7 +64,7 @@ test('Back up now succeeds and reports the snapshot', async ({ page }) => {
 
 test('Busy and failed outcomes are explicit, and a failed scheduled run raises attention', async ({ page }) => {
   await open(page, failing);
-  await expect(page.locator('.bak-facts')).toContainText('Failed');
+  await expect(page.locator('.ui-rows')).toContainText('Failed');
   await page.goto(failing + '/attention');
   await expect(page.locator('main')).toContainText('Backup failed');
   await expect(page.locator('main')).toContainText('Backup overdue');

@@ -14,7 +14,7 @@
 <p class="set-lead">Networks and volumes of the configured local engine ({{.RuntimeEngine}}).</p>
 <p class="ui-note">Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No volume can be changed here.</p>
 <div id="network-notice"></div>
-{{if not .Inventory.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachment information is incomplete or unavailable.</span>{{template "ui/alert-close"}}{{end}}
+{{if not .Inventory.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachment information is incomplete or unavailable.</span>{{template "ui/alert-end"}}{{end}}
 
 <div class="ui-toolbar lib-toolbar">
   <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#resources-tables" data-filter-empty="#resources-none" aria-label="Filter networks and volumes" placeholder="Filter networks and volumes"></label>
@@ -24,7 +24,7 @@
   <section class="lib-section" aria-labelledby="networks-title">
     <h2 id="networks-title" class="ui-section-title">Networks{{if .Inventory.Networks}}<span class="ui-section-count">{{len .Inventory.Networks}}</span>{{end}}</h2>
     {{if eq .Inventory.Networks nil}}
-    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Network inventory</b> unavailable.{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Network inventory</b> unavailable.{{template "ui/alert-end"}}
     {{else if not .Inventory.Networks}}
     <p class="set-empty">No networks reported.</p>
     {{else}}
@@ -36,7 +36,7 @@
   <section class="lib-section" aria-labelledby="volumes-title">
     <h2 id="volumes-title" class="ui-section-title">Volumes{{if .Inventory.Volumes}}<span class="ui-section-count">{{len .Inventory.Volumes}}</span>{{end}}</h2>
     {{if eq .Inventory.Volumes nil}}
-    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Volume inventory</b> unavailable.{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Volume inventory</b> unavailable.{{template "ui/alert-end"}}
     {{else if not .Inventory.Volumes}}
     <p class="set-empty">No volumes reported.</p>
     {{else}}

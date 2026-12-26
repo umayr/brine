@@ -63,10 +63,10 @@
     <span id="container-status" class="ui-mono">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
   </div>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-end"}}
 
   {{if .Remote}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}
   {{if .Remote.Why}}<p class="cd-note" id="detail-why">{{.Remote.Why}}</p>{{end}}
   {{end}}
   <div class="ui-meta">

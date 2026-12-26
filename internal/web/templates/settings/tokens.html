@@ -10,10 +10,10 @@
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage tokens.{{else}}Authentication is disabled, so there are no tokens.{{end}}</p>
   {{else if .Unreadable}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so no token is accepted. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so no token is accepted. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-end"}}
   {{else}}
-  {{if .LimitedUnreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>limited-tokens.json cannot be read, so no limited token is accepted or listed. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-close"}}{{end}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .LimitedUnreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>limited-tokens.json cannot be read, so no limited token is accepted or listed. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   {{if .Secret}}<p class="set-secret" role="status"><strong>Save the token for {{.SecretName}} now: </strong><code>{{.Secret}}</code></p>{{end}}
   {{if .Tokens}}

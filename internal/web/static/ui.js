@@ -46,19 +46,36 @@
     return { input, textarea };
   }
 
-  // An alert made by a script, as ui/alert makes one: append words and links to
-  // .text and put .box on the page. Level is wrong, unknown or waiting.
-  function alert(doc, level, role) {
+  // A notice made by a script, as ui/alert makes one: append words and links to
+  // .text and put .box on the page. Level is one of ui/alert's; why is the reason,
+  // which opens in place, and then .text is inside the button that opens it.
+  const levels = { wrong: 'Wrong', waiting: 'Waiting', running: 'Working', done: 'Done' };
+  let opened = 0;
+  function alert(doc, level, role, why) {
     const box = doc.createElement('div');
     box.className = 'ui-alert ui-alert-' + level;
     if (role) box.setAttribute('role', role);
     const mark = doc.createElement('span');
     mark.className = 'ui-mark ui-mark-' + level;
     mark.setAttribute('role', 'img');
-    mark.setAttribute('aria-label', level === 'wrong' ? 'Wrong' : level === 'waiting' ? 'Waiting' : 'Not known');
-    const text = doc.createElement('p');
-    text.className = 'ui-alert-text';
-    box.append(mark, text);
+    mark.setAttribute('aria-label', levels[level] || 'Not known');
+    const words = doc.createElement('div');
+    words.className = 'ui-alert-text';
+    box.append(mark, words);
+    if (!why) return { box, text: words };
+    const [button, text, more, reason] = ['button', 'span', 'div', 'p'].map(name => doc.createElement(name));
+    more.id = `alert-why-${++opened}`;
+    more.className = 'ui-alert-more';
+    more.hidden = true;
+    reason.textContent = why;
+    more.append(reason);
+    button.type = 'button';
+    button.className = 'ui-opens';
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', more.id);
+    button.append(text);
+    words.append(button);
+    box.append(more);
     return { box, text };
   }
 

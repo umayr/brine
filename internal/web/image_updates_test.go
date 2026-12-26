@@ -111,7 +111,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 		t.Fatal("off", w.Code)
 	}
 	body := r.do("GET", "/settings/updates", r.session, nil).Body.String()
-	if !strings.Contains(body, `id="image-updates"`) || strings.Contains(body, `aria-describedby="image-updates-desc" checked`) {
+	if !strings.Contains(body, `id="image-updates"`) || strings.Contains(body, `aria-describedby="image-updates-help" checked`) {
 		t.Fatal(body)
 	}
 	if w := r.post("/settings/updates/checks", map[string][]string{"enabled": {"on"}}); w.Code != 204 || !checker.Enabled() {

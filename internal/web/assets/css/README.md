@@ -24,6 +24,54 @@ Edit only `static/theme.css`:
 
 `tests/theme-swap.spec.js` checks that overriding tier 1 alone re-themes both modes.
 
+## What a page says
+
+1. At rest a page holds names, marks, figures and actions: no sentence that explains, no word for what is normal, nothing that is empty, the default or the same in every row.
+2. What is wrong speaks: a mark, two to four words, the one action that helps. Unknown, stale and unavailable count as wrong; they are never shown as fine or as empty.
+3. What is changing takes one line, gone when it is done.
+4. What cannot be undone explains itself in the dialog that asks, and the button there says what it does.
+5. The rest opens in place behind the one sign, by click, tap or Enter; never only on hover.
+6. Actions stay visible with their names, and every state is there in words for screen readers.
+
+The parts for it. The comment at the top of each template says the rest.
+
+**Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`.
+
+```html
+{{template "ui/opens" (dict "ID" "engine" "Text" "3 containers")}}
+<div id="engine" hidden>…</div>
+```
+
+In a table row, or a line where the whole line opens, the line is a `ui-line` and its button has `Row`:
+
+```html
+<tr class="ui-line"><td>{{template "ui/opens" (dict "ID" $id "Text" .Name "Row" true)}}</td>…</tr>
+```
+
+**Notice**, `ui/alert`: `Level` is `wrong`, `unknown`, `waiting` (a person's turn, or news), `running` or `done`. `Why` opens in place. In a script: `BrineUI.alert(document, level, role, why)`, or `showToast(words, 'error', why)` where no place of its own is near.
+
+```html
+{{template "ui/alert" (dict "Level" "wrong" "Text" "Deploy failed" "Why" .Reason "Role" "status")}}
+```
+
+**Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`.
+
+```html
+{{template "ui/row" (dict "For" "tries" "Label" "Tries" "Help" "Then an alert.")}}
+<input class="ui-input" id="tries" name="tries" aria-describedby="tries-help">
+{{template "ui/row-end"}}
+```
+
+**Empty**, `ui/empty`: what is not there, and the one action that changes it.
+
+```html
+{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks" "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
+```
+
+**A button that asks first**: `hx-confirm` with `data-ask`, or on a form's button `data-confirm` with `data-confirm-title`. The title is also the name of the button that does it, so write "Delete run", not "Are you sure?". `data-confirm-keep` names the other one where "Cancel" could be misread.
+
+**Sizes.** Type: 12, 13, 14, 16 (a section's title, `--font-size-lg`) and 22 px (the page's, `--font-size-xl`). Space: 4, 8, 12, 16, 24, 32, 48 px (`--space-1`, `-2`, `-3`, `-4`, `-6`, `-8`, `-12`). Width: `--width-text` for reading and forms, `--width-page` for lists. A field's edge is `--line-control`.
+
 ## Add a component
 
 1. Create `components/<name>.css`: tier-3 tokens on the root class, `ui-` prefixed classes, ARIA state (`aria-selected`, `aria-expanded`, `aria-pressed`) instead of state classes, `prefers-reduced-motion` for animation, and the 680px breakpoint.
