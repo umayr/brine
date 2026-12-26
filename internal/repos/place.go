@@ -83,7 +83,8 @@ type Requests interface {
 	Unresolved(stack string) (bool, error)
 }
 
-// SetRequests is startup-only.
+// SetRequests is startup-only. It is not given to New, as what answers is made
+// with the Service: deploys ask it whether a repository has settled.
 func (s *Service) SetRequests(r Requests) { s.requests = r }
 
 func (s *Service) next(id string) string { return filepath.Join(s.root, id, "next") }
