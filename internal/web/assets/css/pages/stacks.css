@@ -260,6 +260,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 .stack-record-said:not([hidden]) { display: grid; justify-items: start; gap: var(--space-3); }
 /* Names break anywhere, which would otherwise leave their column a few letters wide on a phone. */
 .stack-record-said th:first-child { width: 45%; }
+.stack-host-history > .stack-help { margin-bottom: var(--space-3); }
 .stack-record-row { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-2) 0 var(--space-3); }
 .stack-record-row:hover { background: color-mix(in srgb, var(--text-default) 4%, transparent); border-radius: var(--radius-control); }
 .stack-record-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); padding-block: var(--space-1); overflow-wrap: anywhere; }
@@ -273,4 +274,5 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
   .stack-record-more:not([hidden]) { padding-right: 0; }
   .stack-record-row { min-height: 3.5rem; }
   .stack-record-says small { flex-basis: 100%; }
+  .stack-record-to { display: none; }
 }

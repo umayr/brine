@@ -124,7 +124,7 @@ const hostRecords = (() => {
     record.id = `host-record-${id}`;
     record.className = 'stack-record';
     record.tabIndex = -1;
-    Object.assign(record.dataset, { hostRecord: id, level: 'running', words: 'Sending' });
+    Object.assign(record.dataset, { hostRecord: id, level: 'running', words: 'Sending', blocks: 'A deploy is being sent. Wait for it to finish.' });
     record.setAttribute('hx-get', `/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`);
     record.setAttribute('hx-trigger', 'load, brine:ask, every 3s');
     record.setAttribute('hx-swap', 'outerHTML');

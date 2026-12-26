@@ -5,7 +5,7 @@
     <div class="ui-diff-svc">
       <div class="ui-diff-head">
         <span class="ui-status ui-status-{{if or (eq .Verb "create") (eq .Verb "restore") (eq .Verb "keep")}}success{{else if eq .Verb "recreate"}}warning{{else if eq .Verb "remove"}}error{{else if eq .Verb "pull"}}neutral{{else}}info{{end}}">{{.Verb}}</span>
-        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if .Service}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}{{if .Detail}}<span class="ui-cell-sub" data-host-change-note>{{.Detail}}</span>{{end}}
+        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if and .Service (ne .Service .Name)}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}{{if .Detail}}<span class="ui-cell-sub" data-host-change-note>{{.Detail}}</span>{{end}}
       </div>
       {{- with .Container}}<div class="ui-diff-body"><div class="ui-meta" data-host-container>
         <span><span class="ui-meta-l">Image</span><span class="stack-mono stack-break">{{if .Image}}{{template "ui/image-ref" .Image}}{{else}}not reported{{end}}</span></span>
