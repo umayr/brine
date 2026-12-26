@@ -36,41 +36,69 @@ type PublishedPort struct {
 	Protocol  string
 }
 
-// ComposeMount is a volume or bind mount of a running Compose container. Name
-// is the volume's and Source the bind's.
+// ComposeMount is a volume or bind mount of a running Compose container, or of
+// one a systemd unit runs. Name is the volume's and Source the bind's. Unit is
+// set for the latter, which has no Project and takes its Service from the unit.
 type ComposeMount struct {
 	Container, Project, Service string
+	Unit                        string
 	Type, Name, Source          string
 	ReadOnly                    bool
 }
 
-// ListComposeMounts lists the mounts of the running containers that carry a
-// Compose project label. Read-only.
+// systemdUnitLabel is what Podman puts on a container that a systemd unit runs,
+// such as a Quadlet one.
+const systemdUnitLabel = "PODMAN_SYSTEMD_UNIT"
+
+// owned is who runs a container that is not Dill's: a Compose project or a
+// systemd unit. ok is false for one that neither runs.
+func owned(of ProjectContainer, labels map[string]string) (m ComposeMount, ok bool) {
+	if project := labels[composeProjectLabel]; project != "" {
+		return ComposeMount{Container: of.Name, Project: project, Service: of.Service}, true
+	}
+	unit := labels[systemdUnitLabel]
+	for label := range labels {
+		if strings.HasPrefix(label, "dill.") {
+			return m, false
+		}
+	}
+	return ComposeMount{Container: of.Name, Unit: unit, Service: strings.TrimSuffix(unit, ".service")}, unit != ""
+}
+
+// ListComposeMounts lists the mounts of the running containers that Compose or
+// a systemd unit runs. Read-only.
 func (d *DockerEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, error) {
-	cs, err := d.cli.ContainerList(ctx, container.ListOptions{Filters: filters.NewArgs(filters.Arg("label", composeProjectLabel))})
+	cs, err := d.cli.ContainerList(ctx, container.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	var out []ComposeMount
 	for _, c := range cs {
-		of := projectContainer(c.ID, c.Names, c.Labels, c.State)
+		owner, ok := owned(projectContainer(c.ID, c.Names, c.Labels, c.State), c.Labels)
+		if !ok {
+			continue
+		}
 		for _, m := range c.Mounts {
-			out = append(out, ComposeMount{Container: of.Name, Project: c.Labels[composeProjectLabel], Service: of.Service,
-				Type: string(m.Type), Name: m.Name, Source: m.Source, ReadOnly: !m.RW})
+			owner.Type, owner.Name, owner.Source, owner.ReadOnly = string(m.Type), m.Name, m.Source, !m.RW
+			out = append(out, owner)
 		}
 	}
 	return out, nil
 }
 
-// ListComposeMounts lists the mounts of the running containers that carry a
-// Compose project label. Read-only.
+// ListComposeMounts lists the mounts of the running containers that Compose or
+// a systemd unit runs. Read-only.
 func (p *PodmanEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, error) {
-	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{Filters: map[string][]string{"label": {composeProjectLabel}}})
+	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	var out []ComposeMount
 	for _, c := range list {
+		owner, ok := owned(projectContainer(c.ID, c.Names, c.Labels, c.State), c.Labels)
+		if !ok {
+			continue
+		}
 		// The list gives only where a container's mounts are.
 		data, err := containers.Inspect(p.operationContext(ctx), c.ID, nil)
 		if podmanNotFound(err) {
@@ -79,10 +107,9 @@ func (p *PodmanEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, e
 		if err != nil {
 			return nil, err
 		}
-		of := projectContainer(c.ID, c.Names, c.Labels, c.State)
 		for _, m := range data.Mounts {
-			out = append(out, ComposeMount{Container: of.Name, Project: c.Labels[composeProjectLabel], Service: of.Service,
-				Type: m.Type, Name: m.Name, Source: m.Source, ReadOnly: !m.RW})
+			owner.Type, owner.Name, owner.Source, owner.ReadOnly = m.Type, m.Name, m.Source, !m.RW
+			out = append(out, owner)
 		}
 	}
 	return out, nil

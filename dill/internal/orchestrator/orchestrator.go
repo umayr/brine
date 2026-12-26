@@ -307,8 +307,8 @@ type Engine interface {
 
 	// ListPublishedPorts lists the host ports of running containers.
 	ListPublishedPorts(context.Context) ([]PublishedPort, error)
-	// ListComposeMounts lists the mounts of the running containers that carry a
-	// Compose project label.
+	// ListComposeMounts lists the mounts of the running containers that Compose
+	// or a systemd unit runs.
 	ListComposeMounts(context.Context) ([]ComposeMount, error)
 	// ListComposeContainers lists every container of a Compose project.
 	ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error)

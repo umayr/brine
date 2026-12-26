@@ -1,5 +1,14 @@
-{{/* ui/compose-steps: what is left to do for a stack just made from a Compose file. */ -}}
-{{define "ui/compose-steps"}}{{if .ComposeProject}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-steps" "Text" "Next: move from Compose" "Open" true)}}</div><div id="compose-steps" class="ui-alert-more">
+{{/* ui/compose-steps: what is left to do for a stack just made from a Compose file
+   or from Quadlet files. */ -}}
+{{define "ui/compose-steps"}}{{if .QuadletStop}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-steps" "Text" "Next: move from Quadlet" "Open" true)}}</div><div id="compose-steps" class="ui-alert-more">
+    <div>The stack was saved. Nothing was deployed. systemd still runs these containers, and Brine cannot stop a unit on the host.</div>
+    <ol class="nf-compose-list nf-compose-steps">
+      <li>Back up the volumes and mounted folders.</li>
+      <li>On the host, run this. It stops the units and moves their files away, so that systemd does not start them again:<pre class="ui-mono nf-compose-command">{{.QuadletStop}}</pre></li>
+      <li>Plan, read the review, then Apply. Check the application and its data.</li>
+    </ol>
+    <div>To go back, take the stack down, move the files back from <span class="ui-mono">quadlet-old</span>, reload systemd and start the units. More in <a href="https://github.com/umayr/brine/blob/main/dill/docs/move-from-quadlet.md" rel="noreferrer noopener" target="_blank">Move Quadlet units to Dill</a>.</div>{{template "ui/alert-end"}}{{end}}
+{{if .ComposeProject}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-steps" "Text" "Next: move from Compose" "Open" true)}}</div><div id="compose-steps" class="ui-alert-more">
     <div>The stack was saved. Nothing was deployed. Brine does not stop, remove or take over the containers of project <span class="ui-mono">{{.ComposeProject}}</span>.</div>
     <ol class="nf-compose-list nf-compose-steps">
       <li>Back up the volumes and mounted folders.</li>

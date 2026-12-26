@@ -3,6 +3,7 @@ package dill
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,12 +84,39 @@ func TestConvertComposeFolder(t *testing.T) {
 			t.Errorf("%q: %v\n%s", folder, err, result.Pkl)
 		}
 	}
-	if _, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: compose, Running: true, Folder: "srv/app"}, "docker"); err == nil || !strings.HasPrefix(err.Error(), "Give the Compose folder") {
+	if _, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: compose, Running: true, Folder: "srv/app"}, "docker"); err == nil || !strings.HasPrefix(err.Error(), "Give the folder") {
 		t.Errorf("a relative folder: %v", err)
 	}
 	// A new stack has no Compose folder, whatever was typed before.
 	result, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: compose, Folder: "not a path"}, "docker")
 	if err != nil || !strings.Contains(string(result.Pkl), `source = "./data"`) {
 		t.Errorf("new stack: %v\n%s", err, result.Pkl)
+	}
+}
+
+func TestConvertQuadlet(t *testing.T) {
+	const files = "# web.container\r\n[Container]\r\nImage=web:1\r\nVolume=data.volume:/data\r\n\r\n# data.volume\r\n[Volume]\r\n"
+	result, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: files}, "docker")
+	if err != nil || result.Quadlet == nil || len(result.Volumes) != 0 || len(result.Notes) != 0 && strings.Contains(strings.Join(result.Notes, " "), "Docker") {
+		t.Fatalf("new: %+v %v", result, err)
+	}
+	// A running one needs the folder, which a full path in every header also gives.
+	running := ComposeRequest{Name: "shop", Compose: files, Running: true}
+	if _, err := ConvertCompose(running, "podman"); err == nil || !strings.HasPrefix(err.Error(), "Give the folder") {
+		t.Errorf("no folder: %v", err)
+	}
+	full := running
+	full.Compose = strings.ReplaceAll(files, "# ", "# /etc/containers/systemd/")
+	running.Folder = "/etc/containers/systemd"
+	for name, request := range map[string]ComposeRequest{"folder": running, "full paths": full} {
+		result, err := ConvertCompose(request, "podman")
+		if err != nil || !slices.Equal(result.Volumes, []string{"systemd-data"}) {
+			t.Errorf("%s: %v %v", name, result.Volumes, err)
+		}
+	}
+	// Docker does not have Podman's volumes, and the recipe says so.
+	result, err = ConvertCompose(running, "docker")
+	if err != nil || !strings.Contains(string(result.Pkl), "does not have their volumes") {
+		t.Errorf("docker: %v\n%s", err, result.Pkl)
 	}
 }
