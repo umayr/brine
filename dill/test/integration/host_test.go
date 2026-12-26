@@ -69,13 +69,13 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	write("dill.pkl", string(schema))
 	const image = "docker.io/library/busybox:1.36"
-	service := `["%s"] { image = " ` + image + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") } }`
+	service := `["%s"] { image = "` + image + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") } }`
 	configure := func(names ...string) {
 		var services []string
 		for _, name := range names {
 			services = append(services, fmt.Sprintf(service, name))
 		}
-		write("main.pkl", "amends \"dill.pkl\"\nengine = \""+env.engine+"\"; services {\n"+strings.Join(services, "\n")+"\n} }\n")
+		write("main.pkl", "amends \"dill.pkl\"\nengine = \""+env.engine+"\"; services {\n"+strings.Join(services, "\n")+"\n}\n")
 	}
 	configure("web", "old")
 
@@ -307,7 +307,7 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	// The engine of the Host wins over the recipe's.
 	other := map[string]string{"docker": "podman", "podman": "docker"}[env.engine]
-	write("other.pkl", "amends \"main.pkl\"\nengine = \""+other+"\" }\n")
+	write("other.pkl", "amends \"main.pkl\"\nengine = \""+other+"\"\n")
 	overridden := request()
 	overridden.Recipe.Entrypoint = "other.pkl"
 	expect(plan(overridden), "old:keep", "web:start")
@@ -345,7 +345,7 @@ func TestHostPlanUp(t *testing.T) {
 		unpublished = ""
 	}
 	write("loop.pkl", "amends \"main.pkl\"\nnetworks { [\"back\"] {} }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command { \"sh\"; \"-c\"; \"sleep 1; exit 1\" }; restart = \"always\"; "+
-		"ports { [\"web\"] { published = 0; target = 80 }; [\"dns\"] { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new { [\"back\"] { aliases { \"looper\" } } } } } }\n")
+		"ports { [\"web\"] { published = 0; target = 80 }; [\"dns\"] { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new { [\"back\"] { aliases { \"looper\" } } } } }\n")
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
 	write("mended.pkl", "amends \"loop.pkl\"\nservices { [\"loop\"] { command = new Listing { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" } } }\n")
 	looping := request()
@@ -418,7 +418,6 @@ engine = "`+env.engine+`"
       hooks { beforeUp { ["migrate"] {}; ["seed"] {} } }
     }
   }
-}
 `)
 		r := request()
 		r.Recipe.Entrypoint = "rich.pkl"

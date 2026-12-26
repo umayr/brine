@@ -134,11 +134,11 @@ func preflightCases(stack string) []preflightCase {
 	service := func(name, fields string) string {
 		return fmt.Sprintf("    [%q] {\n      %s\n      %s\n    }", name, busybox, fields)
 	}
-	foreignVolume := fmt.Sprintf(`["foreign"] { name = %q }`, stack+"-foreignvol")
+	foreignVolume := fmt.Sprintf(`["foreign"] { engineName = %q }`, stack+"-foreignvol")
 	mountForeign := `mounts { ["/foreign"] { volume = "foreign" } }`
 	attach := `networks { ["other"] {} }`
 	job := func(name, fields string) string {
-		return fmt.Sprintf(`["%s"] { image = "docker.io/library/busybox:1.36"; restart = "no"; %s }`, name, fields)
+		return fmt.Sprintf(`["%s"] { image = "docker.io/library/busybox:1.36"; %s }`, name, fields)
 	}
 	return []preflightCase{
 		// Evaluation and schema.

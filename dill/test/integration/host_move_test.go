@@ -160,7 +160,7 @@ services { ["app"] {
 image = "`+applyImage+`"; pullPolicy = "missing"
   command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
   mounts { ["/data"] { volume = "data" }; ["/ext"] { volume = "ext" }; ["/files"] = new BindMount { source = "./files" } }
-} } volumes { ["data"] { labels { ["kind"] = "test" } }; ["ext"] { ownership = "external"; engineName = "`+f.stack+`-ext" } } }
+} } volumes { ["data"] { labels { ["kind"] = "test" } }; ["ext"] { ownership = "external"; engineName = "`+f.stack+`-ext" } }
 `)
 	t.Cleanup(func() {
 		for _, s := range []*moveSide{f.old, f.new} {

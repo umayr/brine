@@ -42,7 +42,7 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	const volume = "-marked"
 	t.Cleanup(func() { _, _ = runEngineRaw(t, f.env, "volume", "rm", "-f", f.stack+volume) })
 	recipe := func(value, expect, volumeExpect, extra, more string) {
-		f.recipeWith(`volumes { ["db"] { name = "`+f.stack+volume+`"; `+volumeExpect+` } }; `+extra, map[string]string{
+		f.recipeWith(`volumes { ["db"] { engineName = "`+f.stack+volume+`"; `+volumeExpect+` } }; `+extra, map[string]string{
 			"web": `image = "` + applyImage + `"; command { "sleep"; "300" }; environment { ["V"] = "` + value + `" }
   mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf"; readOnly = true }; ["/data"] = new BindMount { source = "` + nas + `"; ` + expect + ` } ` + more + ` }`})
 		if err := os.WriteFile(filepath.Join(f.root, "app.conf"), []byte(value), 0o600); err != nil {

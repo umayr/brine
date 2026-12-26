@@ -138,7 +138,7 @@ engine = "` + r.kind + `"
     ["web"] ` + service(`restart = "always"; dependsOn { ["db"] {} }`) + `
     ["other"] ` + service(`restart = "always"`) + `
   }
-}`
+`
 	if err := errors.Join(os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600), os.WriteFile(filepath.Join(root, "main.pkl"), []byte(recipe), 0o600)); err != nil {
 		t.Fatal(err)
 	}

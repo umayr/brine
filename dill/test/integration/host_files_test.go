@@ -74,7 +74,7 @@ engine = "` + env.engine + `"; services { ["app"] {
   image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; stopGracePeriod = 1.s
   command { "sh"; "-c"; ` + "#\"\"\"\n" + fillFiles + "\n\"\"\"#" + ` }
   mounts { ["/data"] { volume = "data" }; ["/folder"] = new BindMount { source = "./folder" }; ["/host-etc"] = new BindMount { source = "/etc"; readOnly = true } }
-} } volumes { ["data"] {} } }
+} } volumes { ["data"] {} }
 `
 	if err := errors.Join(os.Mkdir(root, 0o755), os.MkdirAll(filepath.Join(bind, "folder"), 0o777), os.Chmod(filepath.Join(bind, "folder"), 0o777), os.Mkdir(state, 0o700),
 		os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o644), os.WriteFile(filepath.Join(root, "main.pkl"), []byte(recipe), 0o644)); err != nil {

@@ -33,7 +33,7 @@ func TestHostBindRootMatchesCommand(t *testing.T) {
 engine = "` + f.env + `"; services {
 ["web"] { image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
   mounts { ["/data"] = new BindMount { source = "./data" }; ["/shared"] = new BindMount { source = "../shared"; readOnly = true } } }
-} }
+}
 `
 	write(f.root, "app/main.pkl", recipe)
 	write(f.root, "app/data/written", "data the service wrote")

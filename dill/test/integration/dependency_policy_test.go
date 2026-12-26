@@ -35,7 +35,7 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 		return string(out), err
 	}
 	const image = `image = "docker.io/library/busybox:1.36"; `
-	write(`["job"] { ` + image + `command { "sh"; "-c"; "exit 3" } }
+	write(`["job"] { ` + image + `restart = "no"; command { "sh"; "-c"; "exit 3" } }
  ["optional"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["job"] { condition="completed"; required=false } } }
  ["hard"] { ` + image + `command = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; dependsOn { ["job"] { condition="completed" } } }`)
 	if out, err := up(); err == nil || !strings.Contains(out, "partial deployment") {

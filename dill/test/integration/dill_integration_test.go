@@ -341,11 +341,11 @@ func TestDillPartialUpKeepsOtherServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := string(good)
-	at := strings.LastIndex(broken, `command = new Listing { "sleep"; "300" }`)
+	at := strings.LastIndex(broken, `command { "sleep"; "300" }`)
 	if at < 0 {
 		t.Fatal("missing app command in fixture")
 	}
-	broken = broken[:at] + strings.Replace(broken[at:], `command = new Listing { "sleep"; "300" }`, `command = new Listing { "/no-such-dill-command" }`, 1)
+	broken = broken[:at] + strings.Replace(broken[at:], `command { "sleep"; "300" }`, `command { "/no-such-dill-command" }`, 1)
 	if err := os.WriteFile(cfg, []byte(broken), 0600); err != nil {
 		t.Fatal(err)
 	}

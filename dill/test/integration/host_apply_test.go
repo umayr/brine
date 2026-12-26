@@ -95,7 +95,7 @@ func (f *applyFixture) recipeWith(extra string, services map[string]string) {
 	for name, service := range services {
 		body = append(body, fmt.Sprintf("[%q] { %s }", name, service))
 	}
-	text := "amends \"dill.pkl\"\nengine = \"" + f.env + "\"; " + extra + " services {\n" + strings.Join(body, "\n") + "\n} }\n"
+	text := "amends \"dill.pkl\"\nengine = \"" + f.env + "\"; " + extra + " services {\n" + strings.Join(body, "\n") + "\n}\n"
 	if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
