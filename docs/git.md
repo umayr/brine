@@ -222,7 +222,10 @@ once, without review, to the stack's target.
 - Any uncommitted change stops the pull. Untracked files do not, unless a pull
   would overwrite one.
 - **Last auto-deploy** shows the result: Succeeded, Failed, Refused (nothing
-  sent) or Unknown, with commit and reason. The stack list flags refused, failed
+  sent) or Unknown, with commit and reason. **Waiting for a person** means that
+  the branch's commit was sent before and another version was deployed since, as
+  after a go back; it names that version, and auto-deploy does not send the
+  commit again. The stack list flags refused, failed
   or unknown. This is kept in memory and reads **None since Brine started** after
   a restart.
 - [Rollback](going-back.md#automatic-deploys) follows the stack's setting.

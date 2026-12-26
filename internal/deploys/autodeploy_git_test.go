@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -307,5 +308,54 @@ func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
 	}
 	if _, err := r.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrAutoDeployOff) || r.host.Applies != 0 {
 		t.Fatalf("%v, %d applies", err, r.host.Applies)
+	}
+}
+
+// After the remote is rewound, or a person goes back, the branch's commit was
+// sent before and another one runs: the status names that one, and does not say
+// that the commit succeeded. Whether the commit is sent does not change.
+func TestGitAutoDeployDoesNotSayAnEarlierCommitRuns(t *testing.T) {
+	r := newRig(t)
+	push := r.gitRepo(t)
+	ctx := t.Context()
+	first, err := r.AutoDeployGit(ctx, "g")
+	testutil.OK(t, err)
+	push("amends \"dill.pkl\"\n// two\n")
+	second, err := r.AutoDeployGit(ctx, "g")
+	testutil.OK(t, err)
+	repo, _ := r.stacks.RepoDir("g")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("--git-dir="+git("-C", repo, "remote", "get-url", "origin"), "update-ref", "refs/heads/main", git("-C", repo, "rev-parse", "HEAD~1"))
+	remote, err := r.git.ReviewRemote(ctx, repo, "main")
+	testutil.OK(t, err)
+	_, err = r.git.UseRemote(ctx, repo, "main", remote.Token, nil)
+	testutil.OK(t, err)
+
+	status := func(why string) AutoDeployStatus {
+		t.Helper()
+		out, err := r.AutoDeployGit(ctx, "g")
+		if err != nil || !out.AlreadySent || out.Commit != first.Commit || r.host.Applies != 2 {
+			t.Fatalf("%s: %+v %v (applies %d)", why, out, err, r.host.Applies)
+		}
+		got, _ := gitAutoStatus(out, err, r.Reason, time.Now())
+		return got
+	}
+	want := AutoDeployStatus{Commit: first.Commit, State: "superseded", Last: second.Commit, At: second.Deploy.Record.Sent()}
+	if got := status("rewound"); got != want {
+		t.Fatalf("rewound: %+v, want %+v", got, want)
+	}
+	// One the host declined replaced nothing, so the first commit still runs.
+	declined := *second.Deploy.Record
+	declined.Outcome = hostdeploy.OutcomeDeclined
+	testutil.OK(t, r.Requests.Store.Save(&declined))
+	if got := status("declined"); got.State != "succeeded" || got.Last != "" {
+		t.Fatalf("declined: %+v", got)
 	}
 }

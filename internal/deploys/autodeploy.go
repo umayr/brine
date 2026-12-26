@@ -77,7 +77,10 @@ type AutoDeployResult struct {
 	// deploy's record.
 	AlreadySent bool
 	Sent        *hostdeploy.Record
-	Deploy      hostdeploy.AutomateResult
+	// Since is set beside Sent when another commit was deployed after it, by a
+	// go back or a person, so that Sent does not say what runs.
+	Since  *hostdeploy.Record
+	Deploy hostdeploy.AutomateResult
 }
 
 // AutoDeployStatus is what the last Git auto-deploy pass of a stack came to.
@@ -88,8 +91,12 @@ type AutoDeployStatus struct {
 	// Commit is the checkout's revision; empty when the pull failed.
 	Commit string
 	// State is succeeded, failed, refused (nothing was sent), waiting (planned,
-	// for a person to approve) or unknown (sent, with no final outcome).
+	// for a person to approve), unknown (sent, with no final outcome) or
+	// superseded (sent, but another commit was deployed since).
 	State string
+	// Last is the revision deployed last where State is superseded, empty when
+	// its record names none.
+	Last string
 	// Reason is a fixed word: why it was refused, or Dill's reason for a
 	// failure.
 	Reason string
@@ -177,7 +184,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	if out.Commit == "" {
 		return out, ErrGitRevision
 	}
-	if out.Sent, err = s.gitCommitSent(stack, host, out.Commit); err != nil || out.Sent != nil {
+	if out.Sent, out.Since, err = s.gitCommitSent(stack, host, out.Commit); err != nil || out.Sent != nil {
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
@@ -234,15 +241,24 @@ const gitCommitTries = 3
 // the next deploy waits for a new commit or a person. The exception is one
 // auto-deploy sent itself that the host declined, so changed nothing, for a
 // passing reason every time, fewer than gitCommitTries times.
-func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (*hostdeploy.Record, error) {
+//
+// since is the newest deploy of another commit after it, unless that one left
+// the containers as they were. It does not have commit sent again.
+func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, since *hostdeploy.Record, err error) {
 	records, err := s.Records(stack.Name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
+		return nil, nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
 	var newest *hostdeploy.Record
 	tries, again := 0, true
 	for _, r := range records { // newest first
-		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || !stack.AtCommit(r.Revision, commit) || r.SentAt == nil {
+		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.SentAt == nil {
+			continue
+		}
+		if !stack.AtCommit(r.Revision, commit) {
+			if newest == nil && since == nil && !r.LeftNoChange() {
+				since = r
+			}
 			continue
 		}
 		if newest == nil {
@@ -252,9 +268,9 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (*hostd
 		again = again && strings.HasPrefix(r.Actor, GitActor) && declinedInPassing(r)
 	}
 	if again && tries < gitCommitTries {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return newest, nil
+	return newest, since, nil
 }
 
 // declinedInPassing reports whether the host declined the request, so changed
