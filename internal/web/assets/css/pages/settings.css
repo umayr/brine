@@ -62,6 +62,7 @@
 
 /* A switch asks for the password only once it is turned the way that weakens protection, and the backup's schedule once
    it is opened. */
+.set-switch { margin-bottom: var(--space-4); }
 .set-weaken { display: none; }
 .set-switch[data-weakens="on"]:has(input[name="on"]:checked:not([checked])) .set-weaken,
 .set-switch[data-weakens="off"]:has(input[name="on"][checked]:not(:checked)) .set-weaken,
