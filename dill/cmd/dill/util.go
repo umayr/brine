@@ -224,7 +224,11 @@ func checkRecipeExists(path string) error {
 	return nil
 }
 
+// openEngine opens the engine of cfg, which is chosen now if it names none.
 func openEngine(ctx context.Context, cfg *config.DillConfig, opts commandOptions) (orchestrator.Engine, error) {
+	if _, err := takeEngine(ctx, cfg, opts); err != nil {
+		return nil, err
+	}
 	return newEngine(ctx, cfg.Engine, opts, cfg.Files)
 }
 

@@ -15,7 +15,7 @@ type DillConfig struct {
 	Networks []NetworkDeclaration         `json:"networks,omitempty"`
 	Name     string                       `json:"name"`
 	Secrets  []SecretRequirement          `json:"secrets"`
-	Engine   string                       `json:"engine"`
+	Engine   string                       `json:"engine,omitempty"`
 	Services map[string]*Service          `json:"services"`
 	Jobs     map[string]*Job              `json:"jobs"`
 

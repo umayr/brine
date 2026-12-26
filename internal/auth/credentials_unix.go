@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 const maxCredentialDocumentBytes = 64 * 1024
@@ -196,7 +198,7 @@ func (s *credentialState) write(data []byte) error {
 	} else if unix.Renameat(dir, name, dir, s.name) != nil {
 		return ErrCredentialState
 	}
-	if unix.Fsync(dir) != nil {
+	if durable.Fsync(dir) != nil {
 		return errCredentialDurability
 	}
 	return nil
@@ -216,7 +218,7 @@ func writeCredentialTemporary(f *os.File, data []byte) error {
 	if unix.Fchmod(fd, 0600) != nil || unix.Fstat(fd, &st) != nil || !credentialFileSafe(&st) || !credentialACLSafe(fd) {
 		return ErrCredentialState
 	}
-	if _, err := f.Write(data); err != nil || f.Sync() != nil {
+	if _, err := f.Write(data); err != nil || durable.Sync(f) != nil {
 		return ErrCredentialState
 	}
 	return nil

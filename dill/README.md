@@ -22,11 +22,11 @@ A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/),
 `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
 config {
   name = "web"
-  engine = "docker"   // default: podman
+  engine = "docker"   // or podman; default: the one that answers
   services {
     ["web"] {
       image = "nginx:alpine"
