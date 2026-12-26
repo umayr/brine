@@ -44,7 +44,7 @@
   .ui-lines-acts:has(.ui-button-outline) .ui-button-ghost { display: none; }
   .ui-lines-row:has(> [aria-expanded="true"]) > .ui-lines-acts { grid-column: says / -1; grid-row: 3; display: flex; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-4); }
   .ui-lines-row:has(> [aria-expanded="true"]) > .ui-lines-acts .ui-button { display: inline-flex; }
-  .ui-lines-acts .ui-button { --btn-min-h: 2.75rem; --btn-pad-x: var(--space-3); --btn-line: var(--line-strong); --btn-fg: var(--text-default); min-block-size: 2.75rem; }
+  .ui-lines-acts .ui-button { --btn-pad-x: var(--space-3); --btn-line: var(--line-strong); --btn-fg: var(--text-default); }
   .ui-lines-facts { display: grid; }
   .ui-lines-facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
   .ui-lines-wide { display: none; }
