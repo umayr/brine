@@ -64,6 +64,7 @@ func sessionFor(t *testing.T, a *Authenticator, c *http.Cookie) *session {
 }
 
 func TestMiddlewareUnauthenticated(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	h := protectedHandler(a)
 
@@ -105,6 +106,7 @@ func TestMiddlewareUnauthenticated(t *testing.T) {
 }
 
 func TestLoginSessionAndLogout(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	h := protectedHandler(a)
 
@@ -151,6 +153,7 @@ func TestLoginSessionAndLogout(t *testing.T) {
 }
 
 func TestCSRF(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	h := protectedHandler(a)
 
@@ -199,6 +202,7 @@ func TestCSRF(t *testing.T) {
 }
 
 func TestBearerToken(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{APIToken: "tok"})
 	h := protectedHandler(a)
 
@@ -220,6 +224,7 @@ func TestBearerToken(t *testing.T) {
 }
 
 func TestNoAuth(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{NoAuth: true})
 	h := protectedHandler(a)
 	rec := httptest.NewRecorder()
@@ -230,6 +235,7 @@ func TestNoAuth(t *testing.T) {
 }
 
 func TestSessionExpiry(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{SessionTTL: time.Minute})
 	h := protectedHandler(a)
 	cookie := doLogin(t, a, "admin", "secret", "").Cookies()[0]
@@ -250,6 +256,7 @@ func TestSessionExpiry(t *testing.T) {
 }
 
 func TestSessionPruneAtDeadline(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{SessionTTL: time.Minute})
 	cookie := doLogin(t, a, "admin", "secret", "").Cookies()[0]
 	sess := a.sessions[cookie.Value]
@@ -265,6 +272,7 @@ func TestSessionPruneAtDeadline(t *testing.T) {
 }
 
 func TestLoginRateLimit(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	for i := 0; i < maxAttempts; i++ {
 		if res := doLogin(t, a, "admin", "wrong", ""); res.StatusCode != http.StatusUnauthorized {
@@ -281,6 +289,7 @@ func TestLoginRateLimit(t *testing.T) {
 }
 
 func TestConcurrentAttemptAdmissionAndReset(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
@@ -318,6 +327,7 @@ func TestConcurrentAttemptAdmissionAndReset(t *testing.T) {
 // More addresses than the table holds neither refuse a newcomer nor clear the
 // other limits: only the oldest gives up its place.
 func TestAFullAttemptTableRefusesNobodyNew(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
@@ -348,6 +358,7 @@ func TestAFullAttemptTableRefusesNobodyNew(t *testing.T) {
 }
 
 func TestLoginSuccessDoesNotResetBudget(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	if got := doLogin(t, a, "admin", "secret", "").StatusCode; got != http.StatusSeeOther {
 		t.Fatalf("success: %d", got)
@@ -363,6 +374,7 @@ func TestLoginSuccessDoesNotResetBudget(t *testing.T) {
 }
 
 func TestLoginBusyAndForwardedHeaders(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	for i := 0; i < maxConcurrentDerivations; i++ {
 		a.derivations <- struct{}{}
@@ -386,6 +398,7 @@ func TestLoginBusyAndForwardedHeaders(t *testing.T) {
 }
 
 func TestLoginUsesSharedThemeAndEscapesInput(t *testing.T) {
+	t.Parallel()
 	user := `"><script>alert(1)</script>`
 	a := newTestAuth(t, Config{User: user})
 	form := url.Values{"user": {user}, "password": {"wrong"}, "next": {"/settings"}}
@@ -412,6 +425,7 @@ func TestLoginUsesSharedThemeAndEscapesInput(t *testing.T) {
 }
 
 func TestSafeNext(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"/stacks":             "/stacks",
 		"/stacks?x=1":         "/stacks?x=1",

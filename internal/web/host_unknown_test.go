@@ -34,6 +34,7 @@ func (r *deployRig) page(path string) string { return r.do("GET", path, r.sessio
 // The host names what is unknown though no record does, and the review, the
 // stack page and Attention offer the ways on.
 func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := foreignUnknown(t, target, "web")
@@ -71,6 +72,7 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 // Data the operator deleted is started fresh: accepted, with nothing saved
 // first, on its own explanation and the stack's name.
 func TestDeletedDataStartsFresh(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := foreignUnknown(t, target, "web")
@@ -111,6 +113,7 @@ func TestDeletedDataStartsFresh(t *testing.T) {
 // Over the API it is start_fresh, and never a service whose container may have
 // written.
 func TestStartFreshOverTheAPI(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
 	if note := r.handler.DataUnknownNote("web"); !strings.Contains(note, "start_fresh") {
@@ -139,6 +142,7 @@ func TestStartFreshOverTheAPI(t *testing.T) {
 // Restoring the snapshot the host names is restoring one Brine did not record,
 // so it takes that confirmation.
 func TestUnknownDataRetryTakesTheUnrecordedConfirmation(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
 	review := r.plan(restorePlan())
@@ -150,6 +154,7 @@ func TestUnknownDataRetryTakesTheUnrecordedConfirmation(t *testing.T) {
 // Dill goes on only once every unknown service has a way on, so each choice
 // keeps the ones already made.
 func TestTwoUnknownServicesAreBothGivenAWayOn(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "db", "web")
 	r.plan(nil)
 	review := r.plan(url.Values{"action": {"up"}, "accept": {"db"}})
@@ -167,6 +172,7 @@ func TestTwoUnknownServicesAreBothGivenAWayOn(t *testing.T) {
 
 // A start refused over unknown data shows the ways on where it was refused.
 func TestRefusedStartShowsTheWaysOn(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.host.Refusal = &agentapi.Refusal{Reason: "data_unknown", DataUnknown: r.host.DataUnknown}
 	out := r.plan(url.Values{"action": {"start"}})
@@ -177,6 +183,7 @@ func TestRefusedStartShowsTheWaysOn(t *testing.T) {
 
 // A plan of the whole stack that names nothing clears what was noted.
 func TestNotedUnknownDataIsForgottenOnceTheHostDropsIt(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
 	r.host.DataUnknown = nil
@@ -188,6 +195,7 @@ func TestNotedUnknownDataIsForgottenOnceTheHostDropsIt(t *testing.T) {
 
 // Over the API the data is accepted only with the warning acknowledged.
 func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
+	t.Parallel()
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
 	applies := r.host.Applies
@@ -212,6 +220,7 @@ func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
 // A save that did not succeed is said to be stopped, or the service to run,
 // only when Dill says so.
 func TestSaveNotesTakeDillsWord(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		stopped, restarted bool
 		want, not          string

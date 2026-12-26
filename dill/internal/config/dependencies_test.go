@@ -24,6 +24,7 @@ func decodeDeps(t *testing.T, deps string) (*DillConfig, error) {
 }
 
 func TestDecodeDependenciesReadyIsTheEmptyCondition(t *testing.T) {
+	t.Parallel()
 	cfg, err := decodeDeps(t, `[{"service":"a","condition":"ready","required":true,"onReplace":"none"},{"service":"b","condition":"started"},{"service":"c","condition":"ready","required":false}]`)
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestDecodeDependenciesReadyIsTheEmptyCondition(t *testing.T) {
 }
 
 func TestDecodeDependenciesRejectsInvalid(t *testing.T) {
+	t.Parallel()
 	for name, deps := range map[string]string{
 		"string entry":      `["a"]`,
 		"missing condition": `[{"service":"a"}]`,

@@ -22,6 +22,7 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 }
 
 func TestUndeployedAlert(t *testing.T) {
+	t.Parallel()
 	// The alert that says the source is ahead, and no other part of the page.
 	ahead := func(data *stackDetailData) string {
 		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(data, data.Stack)
@@ -41,6 +42,7 @@ func TestUndeployedAlert(t *testing.T) {
 }
 
 func TestRestartCountPlumbing(t *testing.T) {
+	t.Parallel()
 	zero, three := uint64(0), uint64(3)
 	if restartCount(nil) != "" || restartCount(&zero) != "0" || restartCount(&three) != "3" {
 		t.Fatal("unknown must stay empty and a reported zero must stay 0")
@@ -55,6 +57,7 @@ func TestRestartCountPlumbing(t *testing.T) {
 }
 
 func TestAttentionReasonCarriesRestartCount(t *testing.T) {
+	t.Parallel()
 	five, zero, one := uint64(5), uint64(0), uint64(1)
 	loop := engine.ContainerInfo{ID: "a", Name: "api", State: "restarting", Status: "Restarting (1) 5 seconds ago", Stack: "s"}
 	for _, tc := range []struct {

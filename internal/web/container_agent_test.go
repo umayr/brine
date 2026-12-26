@@ -18,6 +18,7 @@ import (
 // stack's own actions are; the dill program is not run. The emergency stop
 // still goes to the engine.
 func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	h, eng := managedWebHandler(t)
 	host := managedAgent(t, h)
 	for i, tc := range []struct {
@@ -42,6 +43,7 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 
 // What the agent refuses is said as such, and nothing was sent.
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
+	t.Parallel()
 	h, _ := managedWebHandler(t)
 	host := &hosttest.DeployHost{}
 	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
@@ -55,6 +57,7 @@ func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 // agent lists for it, linked to this machine's pages; the dill program is not
 // asked. An agent that cannot be reached leaves the tab unavailable, not empty.
 func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
+	t.Parallel()
 	r, dir := newLocalDeployRig(t)
 	id := strings.Repeat("b", 64)
 	r.host.Existing = []*agentapi.Container{

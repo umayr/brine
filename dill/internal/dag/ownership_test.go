@@ -62,6 +62,7 @@ func runOwnershipGraph(t *testing.T, engine *ownershipEngine, action Action) err
 }
 
 func TestRunRechecksOwnership(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionNoop, ActionStart, ActionRecreate} {
 		for _, labels := range []map[string]string{
 			nil,
@@ -81,6 +82,7 @@ func TestRunRechecksOwnership(t *testing.T) {
 }
 
 func TestRunMutatesOwnedContainerByID(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionNoop, ActionStart, ActionRecreate} {
 		engine := &ownershipEngine{live: &orchestrator.LiveConfig{ID: "owned-id", SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}}
 		if err := runOwnershipGraph(t, engine, action); err != nil {
@@ -97,6 +99,7 @@ func TestRunMutatesOwnedContainerByID(t *testing.T) {
 }
 
 func TestRunInspectionFailureDoesNotMutate(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []*ownershipEngine{
 		{}, // A nil live config must fail ownership checks without mutation or panic.
 		{inspectErr: orchestrator.ErrNotFound},
@@ -115,6 +118,7 @@ func TestRunInspectionFailureDoesNotMutate(t *testing.T) {
 }
 
 func TestRunStartExistingFailureDoesNotReachReadiness(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionNoop, ActionStart} {
 		for _, cause := range []error{errors.New("permission denied"), errors.New("transport failure"), orchestrator.ErrNotFound} {
 			engine := &ownershipEngine{startErr: cause, live: &orchestrator.LiveConfig{ID: "owned-id", SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}}
@@ -130,6 +134,7 @@ func TestRunStartExistingFailureDoesNotReachReadiness(t *testing.T) {
 }
 
 func TestRollbackUsesCreatedContainerID(t *testing.T) {
+	t.Parallel()
 	engine := &ownershipEngine{readyErr: errors.New("unhealthy"), rollback: true}
 	if err := runOwnershipGraph(t, engine, ActionCreate); err == nil {
 		t.Fatal("expected readiness failure")

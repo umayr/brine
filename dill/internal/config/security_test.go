@@ -7,6 +7,7 @@ import (
 )
 
 func TestValidateRuntimeRejectsReservedLabels(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{
 		Services: map[string]*Service{
 			"web": {Image: "nginx:alpine"},
@@ -23,6 +24,7 @@ func TestValidateRuntimeRejectsReservedLabels(t *testing.T) {
 }
 
 func TestValidateRuntimeAcceptsUserLabels(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{
 		Services: map[string]*Service{
 			"web": {
@@ -37,6 +39,7 @@ func TestValidateRuntimeAcceptsUserLabels(t *testing.T) {
 }
 
 func TestValidateRuntimeHealthCheckDurations(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{"interval", "timeout", "startPeriod"} {
 		for _, raw := range []string{`{"value":1,"unit":"bad"}`, `"invalid"`, `{"value":1,"unit":"s"}`} {
 			t.Run(field+"/"+raw, func(t *testing.T) {

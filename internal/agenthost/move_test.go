@@ -166,6 +166,7 @@ func endCopy() *agentapi.WriteMoveDataRequest {
 }
 
 func TestMoveNeedsDill(t *testing.T) {
+	t.Parallel()
 	c, _, service := moving(t)
 	service.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
 	_, err := c.MoveStatus(t.Context(), &agentapi.MoveStatusRequest{Stack: "app"})
@@ -173,6 +174,7 @@ func TestMoveNeedsDill(t *testing.T) {
 }
 
 func TestReadMoveDataSendsChunksAndTheHash(t *testing.T) {
+	t.Parallel()
 	c, mover, _ := moving(t)
 	mover.data = bytes.Repeat([]byte("0123456789"), agentapi.MoveChunkBytes/4)
 	got, last, err := readAll(t, c)
@@ -201,6 +203,7 @@ func TestReadMoveDataSendsChunksAndTheHash(t *testing.T) {
 
 // A refusal is sent on a stream only while no other message is being sent.
 func TestChunksAreBusyWhileTheCallerDoesNotRead(t *testing.T) {
+	t.Parallel()
 	sending, release := make(chan struct{}), make(chan error)
 	out := &chunks{send: func([]byte) error { close(sending); return <-release }}
 	if !out.free() {
@@ -224,6 +227,7 @@ func TestChunksAreBusyWhileTheCallerDoesNotRead(t *testing.T) {
 }
 
 func TestWriteMoveDataNeedsItsEnd(t *testing.T) {
+	t.Parallel()
 	c, mover, _ := moving(t)
 	answer, err := writeAll(t, c, beginCopy(), copyChunk("hel"), copyChunk(""), copyChunk("lo"), endCopy())
 	if err != nil || string(mover.got) != "hello" || mover.gotEnd.Bytes != 5 || string(mover.gotEnd.SHA256) != "sum" {
@@ -250,6 +254,7 @@ func TestWriteMoveDataNeedsItsEnd(t *testing.T) {
 }
 
 func TestMoveCallsPassWhatTheyAreGiven(t *testing.T) {
+	t.Parallel()
 	c, mover, service := moving(t)
 	service.deploying.deploy.BindRoot = func(stack string) (string, error) { return "/data/" + stack, nil }
 	recipe := &agentapi.DeployRecipe{SnapshotId: mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"})), Entrypoint: "main.pkl"}
@@ -310,6 +315,7 @@ func TestVerifyReportsHowFarItIs(t *testing.T) {
 
 // Stopping the agent ends a copy at once, also when a deploy may finish.
 func TestStoppingEndsCopies(t *testing.T) {
+	t.Parallel()
 	for name, stop := range map[string]func(*Service) bool{
 		"shutdown": func(s *Service) bool { return s.Shutdown(5 * time.Second) },
 		"drain":    func(s *Service) bool { return s.Drain(5*time.Second, t.Logf) },
@@ -339,6 +345,7 @@ func TestStoppingEndsCopies(t *testing.T) {
 
 // The caller's own limit on a silent stream is the one Dill keeps.
 func TestCancelEndsTheCopiesOfItsMove(t *testing.T) {
+	t.Parallel()
 	c, mover, _ := moving(t)
 	mover.hold = true
 	read := make(chan error, 1)
@@ -366,12 +373,14 @@ func TestCancelEndsTheCopiesOfItsMove(t *testing.T) {
 }
 
 func TestMoveStallIsTheSameOnBothSides(t *testing.T) {
+	t.Parallel()
 	if host.MoveStall != agentapi.MoveStall {
 		t.Errorf("Dill gives up after %s, the caller after %s", host.MoveStall, agentapi.MoveStall)
 	}
 }
 
 func TestHelperImage(t *testing.T) {
+	t.Parallel()
 	_, _, service := connect(t)
 	if image, err := service.HelperImage("brine:v1")(t.Context()); err != nil || image != "brine:v1" {
 		t.Errorf("a plain program uses %q: %v", image, err)

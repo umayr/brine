@@ -30,6 +30,7 @@ func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *synthet
 // The target ID does not depend on Brine's own agent, so a trigger keeps firing
 // across a restart; without the agent it is refused and nothing runs.
 func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr, enable := localAgentRig(t)
 	ctx := context.Background()
 	before := d.localTargetID()
@@ -68,6 +69,7 @@ func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
 }
 
 func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	tr.Action = "plan"
@@ -87,6 +89,7 @@ func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
 // Start and restart run through the agent; a git sync of a
 // stack with no Git source is not admitted.
 func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr, enable := localAgentRig(t)
 	enable()
 	for i, action := range []string{"start", "restart"} {
@@ -102,6 +105,7 @@ func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
 }
 
 func TestLocalTriggerOptionsKeepTheirIDsAndActions(t *testing.T) {
+	t.Parallel()
 	_, d, _, tr, enable := localAgentRig(t)
 	options := func() (string, string) {
 		opts, err := d.WebhookOptions(context.Background())
@@ -127,6 +131,7 @@ func TestLocalTriggerOptionsKeepTheirIDsAndActions(t *testing.T) {
 
 // The paired refusals apply to a stack on this machine.
 func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	// An unknown outcome blocks the next run until someone acknowledges it.
@@ -152,6 +157,7 @@ func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
 // A local stack is Brine's own, so its existing containers are not a take-over,
 // but containers with the broker's or secret labels are still refused.
 func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr, enable := localAgentRig(t)
 	enable()
 	host.verb = "recreate"
@@ -173,6 +179,7 @@ func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
 // for the deploy, which Brine lets finish, and reports its outcome, so the
 // request and the deploy agree in Activity.
 func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	host.gate = make(chan struct{})
@@ -208,6 +215,7 @@ func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
 // the deploy of the request it is running ended, before the webhook store is
 // closed; and the wait is bounded.
 func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
+	t.Parallel()
 	s, _, host, tr, enable := localAgentRig(t)
 	enable()
 	host.gate = make(chan struct{})
@@ -253,6 +261,7 @@ func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
 }
 
 func TestAwaitingWorkersIsBounded(t *testing.T) {
+	t.Parallel()
 	w := newWorkers()
 	w.start("a stuck worker", func(context.Context) { select {} })
 	started := time.Now()

@@ -32,6 +32,7 @@ func loginRig(t *testing.T, allHosts bool, only ...string) *deployRig {
 // A deploy carries the saved login of a registry it pulls from, to a host that
 // may use it, and to no other.
 func TestADeployCarriesTheSavedLogin(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		all  bool
 		only []string
@@ -61,6 +62,7 @@ func TestADeployCarriesTheSavedLogin(t *testing.T) {
 
 // Logins that cannot be read stop a pull before anything is sent.
 func TestUnreadableLoginsStopAPull(t *testing.T) {
+	t.Parallel()
 	r := loginRig(t, true)
 	r.svc.Login = func(string, string) (*agentapi.RegistryCredentials, error) {
 		return nil, registrylogin.ErrUnreadable
@@ -79,6 +81,7 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 }
 
 func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
+	t.Parallel()
 	r := loginRig(t, true)
 	form := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(form, "<dt>Saved login</dt><dd>registry.example.com</dd>") || strings.Contains(form, `name="registry_password"`) {
@@ -126,6 +129,7 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 }
 
 func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
+	t.Parallel()
 	r := loginRig(t, false, "h2")
 	r.dir.Listed = []hosts.Host{
 		{ID: "h1", Name: "edge", Connected: true, Description: &agentapi.DescribeResponse{}},
@@ -145,6 +149,7 @@ func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
 
 // A listing of tags is sent the saved login as an update check is.
 func TestListingTagsSendsTheSavedLogin(t *testing.T) {
+	t.Parallel()
 	r := loginRig(t, true)
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 	deployOnce(t, r)

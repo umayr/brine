@@ -14,6 +14,7 @@ import (
 )
 
 func TestContainerLogsRejectsInvalidTail(t *testing.T) {
+	t.Parallel()
 	for _, query := range []string{"tail=", "tail=abc", "tail=0", "tail=-1", "tail=1001", "tail=1&tail=2", "tail=%ZZ", "follow=", "follow=yes", "follow=0&follow=1"} {
 		t.Run(query, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -46,6 +47,7 @@ func (e *localLogFixture) ReadTimedLogs(ctx context.Context, _ string, o engine.
 }
 
 func TestContainerLogsSnapshotAndFollow(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		query  string
 		follow bool
@@ -88,6 +90,7 @@ type failingLogReader struct{}
 func (failingLogReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 
 func TestStreamContainerLogs(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		reader         io.Reader

@@ -36,12 +36,12 @@ var (
 	ErrPlanExpired = fmt.Errorf("%w: this plan waited more than 7 days; plan again", ErrNeedsApproval)
 	ErrNoPlanner   = fmt.Errorf("%w: this plan does not say who made it; plan again", ErrNeedsApproval)
 	// The plan that is approved is the plan of what the stack is now.
-	ErrFilesChanged    = errors.New("the stack's files changed since this was planned; plan again")
-	ErrBindingsChanged = errors.New("the stack's secret bindings changed since this was planned; plan again")
+	ErrFilesChanged    = NewNotSent("the stack's files changed since this was planned; plan again")
+	ErrBindingsChanged = NewNotSent("the stack's secret bindings changed since this was planned; plan again")
 	ErrApprovalOff     = errors.New("needing a second person was turned off after this was planned; plan again")
-	ErrBackupWaits     = errors.New("the backup was skipped: the stack's files or variables are not those last approved and deployed")
-	ErrBackupChanged   = errors.New("the backup schedule names another job than when this was planned, so plan again")
-	errApprovalUnread  = errors.New("whether this stack needs a second person cannot be read")
+	ErrBackupWaits     = NewNotSent("the backup was skipped: the stack's files or variables are not those last approved and deployed")
+	ErrBackupChanged   = NewNotSent("the backup schedule names another job than when this was planned, so plan again")
+	errApprovalUnread  = NewNotSent("whether this stack needs a second person cannot be read")
 )
 
 // NeedsSecondPerson reports whether the request deploys or removes anything.

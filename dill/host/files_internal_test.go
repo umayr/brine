@@ -69,6 +69,7 @@ func (h *moveHost) readFile(t *testing.T, ref FileRef, limit uint64) (content st
 }
 
 func TestFilePlaces(t *testing.T) {
+	t.Parallel()
 	h := filesHost(t)
 	places, err := h.FilePlaces(t.Context(), "app", h.bind)
 	if err != nil {
@@ -100,6 +101,7 @@ func TestFilePlaces(t *testing.T) {
 }
 
 func TestFilesOfPlaces(t *testing.T) {
+	t.Parallel()
 	h := filesHost(t)
 	entries, more, err := h.ListFiles(t.Context(), h.ref(Volume, "app_data", ""))
 	if err != nil || more || len(entries) != 1 || entries[0].Name != "in volume" || entries[0].Size != 6 || time.Since(entries[0].Modified) > time.Hour {
@@ -126,6 +128,7 @@ func TestFilesOfPlaces(t *testing.T) {
 }
 
 func TestFilesNotMountedAreRefused(t *testing.T) {
+	t.Parallel()
 	h := filesHost(t)
 	h.engine.spec = orchestrator.HelperSpec{}
 	for name, c := range map[string]struct {

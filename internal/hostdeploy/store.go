@@ -267,7 +267,7 @@ func (e *TakeOverError) Error() string {
 	return msg
 }
 
-func (e *TakeOverError) Is(target error) bool { return target == ErrNeedsTakeOver }
+func (e *TakeOverError) Unwrap() error { return ErrNeedsTakeOver }
 
 // NeedsTakeOver is the refusal of a record that needs the take-over
 // confirmation, or nil.

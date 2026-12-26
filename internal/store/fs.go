@@ -874,8 +874,13 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	src.LastSyncAt = stack.Git.LastSyncAt
 	src.LastCommit = stack.Git.LastCommit
 	src.SyncError = stack.Git.SyncError
+	src.AutoDeployOn = stack.Git.AutoDeployOn
+	now := time.Now()
+	if src.AutoDeploy && !stack.Git.AutoDeploy {
+		src.AutoDeployOn = &now
+	}
 	stack.Git = src
-	stack.UpdatedAt = time.Now()
+	stack.UpdatedAt = now
 	return s.writeMeta(stack)
 }
 

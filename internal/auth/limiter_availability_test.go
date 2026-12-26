@@ -13,6 +13,7 @@ import (
 )
 
 func TestAttemptLimiterIndependentOfSessionMutex(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	a.mu.Lock()
 	done := make(chan bool, 1)
@@ -31,6 +32,7 @@ func TestAttemptLimiterIndependentOfSessionMutex(t *testing.T) {
 }
 
 func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
@@ -84,6 +86,7 @@ func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
 }
 
 func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }

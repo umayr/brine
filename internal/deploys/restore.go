@@ -2,7 +2,6 @@ package deploys
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,7 +53,7 @@ func (s *Service) SavedData(ctx context.Context, name string) ([]*agentapi.DataS
 
 // ErrMayBeWriting refuses, over the API, accepting data while a restore command
 // may still be writing it, unless the caller says that it knows.
-var ErrMayBeWriting = errors.New("the restore command may still be writing; check the host, then send may_be_writing")
+var ErrMayBeWriting = hostdeploy.NewNotSent("the restore command may still be writing; check the host, then send may_be_writing")
 
 // DataUnknown lists the stack's services with unknown data, from its records and
 // what its host last said. It asks no host.

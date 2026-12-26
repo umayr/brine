@@ -28,6 +28,7 @@ import (
 
 // Opt-in disposable Linux network check: no live receiver or engine required.
 func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || os.Getenv("BRINE_REAL_WEBHOOK_HTTPS") != "1" {
 		t.Skip("explicit disposable Linux HTTPS qualification required")
 	}

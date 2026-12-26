@@ -13,6 +13,7 @@ import (
 )
 
 func TestAppearanceSettingsRoute(t *testing.T) {
+	t.Parallel()
 	// Nil engine/store dependencies are deliberate: settings must be usable
 	// without contacting an engine, reading stacks, or evaluating source.
 	h := newHandler(t, Deps{Engine: "podman"})
@@ -50,6 +51,7 @@ func TestAppearanceSettingsRoute(t *testing.T) {
 }
 
 func TestAppearanceSettingsRequiresAuthentication(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)

@@ -27,6 +27,7 @@ func sample(at time.Time, cpu float64) Sample {
 }
 
 func TestReadAveragesStepsAndLeavesGapsUnrecorded(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	s.Record("aa00aa00aa00aa00", sample(from.Add(10*time.Second), 0.2))
@@ -59,6 +60,7 @@ func TestReadAveragesStepsAndLeavesGapsUnrecorded(t *testing.T) {
 }
 
 func TestAMissingReadingStaysMissing(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	s.Record("local", Sample{At: from, CPU: ptr(0.5)})
@@ -95,6 +97,7 @@ func fill(t *testing.T, s *Store, at time.Time) time.Time {
 }
 
 func TestAFullHistoryDeletesNothingAndRecordingGoesOn(t *testing.T) {
+	t.Parallel()
 	s, path := openTest(t, 3)
 	at := fill(t, s, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	before, _ := rows(t, s)
@@ -116,6 +119,7 @@ func TestAFullHistoryDeletesNothingAndRecordingGoesOn(t *testing.T) {
 }
 
 func TestKeepDays(t *testing.T) {
+	t.Parallel()
 	s, path := openTest(t, 0)
 	now := time.Now()
 	s.Record("local", sample(now.AddDate(0, 0, -40), 0.5), sample(now.AddDate(0, 0, -20), 0.5), sample(now, 0.5))
@@ -155,6 +159,7 @@ func TestKeepDays(t *testing.T) {
 }
 
 func TestHistorySurvivesARestartAndBacksUp(t *testing.T) {
+	t.Parallel()
 	s, path := openTest(t, 0)
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	s.Record("local", sample(at, 0.5))
@@ -178,6 +183,7 @@ func TestHistorySurvivesARestartAndBacksUp(t *testing.T) {
 }
 
 func TestOpenRefusesALinkAndADamagedFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "elsewhere")
 	if err := os.WriteFile(target, nil, 0o600); err != nil {
@@ -203,6 +209,7 @@ func TestOpenRefusesALinkAndADamagedFile(t *testing.T) {
 
 // A week of one host at one sample a minute, for the PR and the README.
 func TestAWeekOfOneHost(t *testing.T) {
+	t.Parallel()
 	s, path := openTest(t, 0)
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	tx, err := s.db.Begin()
@@ -235,6 +242,7 @@ func TestAWeekOfOneHost(t *testing.T) {
 // No sample is missing there, so no minute reads as not recorded; a real
 // three-minute stop still does, every minute of it.
 func TestJitterIsNotAGapButAStopIs(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	host := "aa00aa00aa00aa00"
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -289,6 +297,7 @@ func TestJitterIsNotAGapButAStopIs(t *testing.T) {
 // missing: 30 s, 92 s, (150 s not recorded), 207 s and 270 s leave 115 s
 // between the samples around minute 2, which reads as not recorded.
 func TestOneMissingSampleIsAGap(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	host := "aa00aa00aa00aa00"
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)

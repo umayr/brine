@@ -25,6 +25,7 @@ func (hooksFixtureDispatcher) Execute(context.Context, webhooks.Trigger, webhook
 	return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown"}
 }
 func TestWebhooksManagementSessionCSRFAndSecrecy(t *testing.T) {
+	t.Parallel()
 	authn, e := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-only-token"})
 	if e != nil {
 		t.Fatal(e)
@@ -138,6 +139,7 @@ func TestWebhooksManagementSessionCSRFAndSecrecy(t *testing.T) {
 	}
 }
 func TestWebhooksUnavailableDoesNotBecomeEmpty(t *testing.T) {
+	t.Parallel()
 	a, e := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"})
 	if e != nil {
 		t.Fatal(e)

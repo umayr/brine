@@ -74,6 +74,7 @@ func pruned(t *testing.T, s *Service) []string {
 func has(ids []string, r *Record) bool { return slices.Contains(ids, r.RequestID) }
 
 func TestPruneKeepsTheNewestAndWhatIsUnresolved(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t, newFake())
 	h := &history{t: t, s: s}
 	old := h.add(ActionJob, OutcomeSucceeded)
@@ -97,6 +98,7 @@ func TestPruneKeepsTheNewestAndWhatIsUnresolved(t *testing.T) {
 // The deploy that is live, what it was made from, and the last removal are kept
 // however many newer records there are.
 func TestPruneKeepsWhatIsLive(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t, newFake())
 	h := &history{t: t, s: s}
 	older := h.add(ActionUp, OutcomeSucceeded)
@@ -118,6 +120,7 @@ func TestPruneKeepsWhatIsLive(t *testing.T) {
 }
 
 func TestPruneKeepsRecordsThatSavedData(t *testing.T) {
+	t.Parallel()
 	saved := func(r *Record) {
 		r.Plan = encode(&agentapi.DeployPlan{Snapshots: []*agentapi.PlannedSnapshot{{Service: "db"}}})
 	}
@@ -146,6 +149,7 @@ func TestPruneKeepsRecordsThatSavedData(t *testing.T) {
 // An old success can be what ended an unknown restore: without it the older
 // restore would say the data is unknown again.
 func TestPruneNeverChangesWhatTheRecordsSay(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, _ := setup(t, f)
 	h := &history{t: t, s: s}
@@ -167,6 +171,7 @@ func TestPruneNeverChangesWhatTheRecordsSay(t *testing.T) {
 }
 
 func TestAnUnreadableRecordIsNamedKeepsEverythingAndBlocks(t *testing.T) {
+	t.Parallel()
 	s, in := setup(t, newFake())
 	h := &history{t: t, s: s}
 	h.jobs(keptRecords + 1)
@@ -193,6 +198,7 @@ func TestAnUnreadableRecordIsNamedKeepsEverythingAndBlocks(t *testing.T) {
 
 // A record read once is read again when its file changes.
 func TestListSeesAChangedFile(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t, newFake())
 	h := &history{t: t, s: s}
 	r := h.add(ActionUp, OutcomeSucceeded)
@@ -214,6 +220,7 @@ func TestListSeesAChangedFile(t *testing.T) {
 // one or one a request uses; one that fails to go changes nothing and is tried
 // again after the next.
 func TestDeployRemovesUnusedProjectCopies(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	f.copies = []*agentapi.Snapshot{

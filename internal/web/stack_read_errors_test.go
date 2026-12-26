@@ -16,6 +16,7 @@ import (
 )
 
 func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ page, file, query string }{
 		{"detail", "repo", ""}, {"editor", "compose.pkl", ""}, {"editor", "compose.pkl", "?file=other.pkl"}, {"editor", "other.pkl", "?file=other.pkl"},
 	} {

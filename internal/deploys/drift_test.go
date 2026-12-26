@@ -11,6 +11,7 @@ import (
 // A request that ends while another check of the stack runs gives up rather
 // than wait for it.
 func TestDriftWaitGivesUpWithTheRequest(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.deploy(t)
 	plans := len(r.host.PlanReqs)
@@ -30,6 +31,7 @@ func TestDriftWaitGivesUpWithTheRequest(t *testing.T) {
 
 // The lists ask every few seconds, and read the source once per change.
 func TestUndeployedReadsAChangeOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.deploy(t)
 	if r.Undeployed(r.stack(t)) {

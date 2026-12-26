@@ -12,6 +12,7 @@ import (
 // A stack whose data cannot be read is on the Stacks page and in Attention,
 // never silently missing.
 func TestUnreadableStackIsListed(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	root := t.TempDir()
 	st := testutil.Stacks(t, root)

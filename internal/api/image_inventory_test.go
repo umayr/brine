@@ -27,6 +27,7 @@ func (e imageInventoryEngine) ListImages(context.Context) ([]engine.ImageInfo, e
 }
 
 func TestImageInventoryUnavailableDiagnostic(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		err    error

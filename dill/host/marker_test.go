@@ -14,6 +14,7 @@ import (
 )
 
 func TestOpenLeavesStateMarker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -83,6 +84,7 @@ func TestOpenLeavesStateMarker(t *testing.T) {
 // Apply leaves the marker again before it takes the stack's lock, and declines
 // on an engine that refuses it.
 func TestApplyRestoresStateMarker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	engine := newFakeEngine(t)
 	h, err := host.Open(ctx, engineOptions(t, host.Docker, engine.Socket))
@@ -121,6 +123,7 @@ func TestApplyRestoresStateMarker(t *testing.T) {
 // a reason to decline: the same marker is the marker, another's is replaced as
 // it always was, and a volume that is not a marker is still left alone.
 func TestMarkerLeftByAnotherInBetweenDeclinesNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	stop := host.Request{Action: host.Stop, Stack: "app"}
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {

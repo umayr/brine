@@ -340,6 +340,7 @@ func TestPasswordSessionCookieIsSecureWhenBrineIsHTTPS(t *testing.T) {
 // A people.json changed while Brine runs is not written over, so nothing in it
 // could be revoked: nothing it admits stays admitted.
 func TestPeopleChangedOutsideStopBeingAdmitted(t *testing.T) {
+	t.Parallel()
 	rig := newPeopleRig(t)
 	secret, err := rig.create("ci", RoleDeployer, time.Hour)
 	if err != nil {
@@ -443,6 +444,7 @@ func TestATokensAuditNameSaysWhoseItIs(t *testing.T) {
 
 // Expired tokens do not count towards the limits.
 func TestExpiredTokensDoNotCountTowardsTheLimits(t *testing.T) {
+	t.Parallel()
 	rig := newPeopleRig(t)
 	var offset time.Duration
 	rig.a.now = func() time.Time { return time.Now().Add(offset) }
@@ -464,6 +466,7 @@ func TestExpiredTokensDoNotCountTowardsTheLimits(t *testing.T) {
 
 // A slow provider is read once for everyone waiting, not once each in turn.
 func TestASlowProviderIsAskedOnceForThoseWaiting(t *testing.T) {
+	t.Parallel()
 	var asked atomic.Int32
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

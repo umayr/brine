@@ -30,6 +30,7 @@ func (d *settlingDispatcher) Settle(ctx context.Context, _ Trigger, r IncomingRe
 }
 
 func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &settlingDispatcher{release: make(chan struct{})}
@@ -75,6 +76,7 @@ func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
 // An unknown request holds its stack's schedules until its deploy's record is
 // settled, however it is, and no longer.
 func TestSettledRecordReleasesTheStack(t *testing.T) {
+	t.Parallel()
 	unknown := TriggerResult{Status: "unknown", Outcome: "unknown", Deploy: &DeployRef{Stack: "a", ID: "abc"}}
 	for want, settled := range map[string]TriggerResult{
 		"completed": {Status: "completed", Outcome: "success"},

@@ -21,6 +21,7 @@ import (
 )
 
 func TestUpdateRulePageAndAPI(t *testing.T) {
+	t.Parallel()
 	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -121,6 +122,7 @@ func triggerName(t webhooks.Trigger) string { return ScheduleActor + t.Name }
 // A stack that no rule may update says so instead of offering one, and one that
 // became such a stack keeps showing its rule with the reason.
 func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -158,6 +160,7 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 
 // The form says what each tag can take, and a rule that none can take says so.
 func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
+	t.Parallel()
 	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -198,6 +201,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 
 // Without checks for newer images, and with a deploy old enough to be kept.
 func TestTagStepsWithoutImageChecks(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	dir, old := t.TempDir(), time.Now().Add(-time.Hour)
 	testutil.OK(t, os.Mkdir(filepath.Join(dir, "web"), 0o700))
@@ -218,6 +222,7 @@ func (d *ruleOnceDispatcher) DueUpdates(context.Context, webhooks.Trigger) []web
 }
 
 func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
+	t.Parallel()
 	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -247,6 +252,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 }
 
 func TestEveryRuleStopHasWords(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"approval_needed", "from_git", "undeployed_changes", "last_deploy_failed", "went_back", "check_cannot_tell",
 		"registry_unavailable", "image_not_plain", "plan_has_more", webhooks.ReasonStackStopped} {
 		if ruleReasons[reason] == "" {

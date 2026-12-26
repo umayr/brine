@@ -573,6 +573,7 @@ func walkRoutes(t *testing.T, s *Server) []string {
 var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "propose": auth.RoleOwner + 1}
 
 func TestEveryRouteIsClassified(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	routes := walkRoutes(t, f.s)
 	var missing []string
@@ -721,6 +722,7 @@ func (f *classFixture) proposeToken(t *testing.T, name, stack string) string {
 // Static files are public and carry nothing private; no other path under
 // /static/ reaches a handler that needs a sign-in.
 func TestStaticFilesArePublicOnly(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	if !f.admits(fixtureRequest(http.MethodGet, "/static/app.css", "")) {
 		t.Fatal("static files need no sign-in")
@@ -739,6 +741,7 @@ func TestStaticFilesArePublicOnly(t *testing.T) {
 // The webhook ingress is the only POST that skips sign-in, and only for the
 // exact trigger path.
 func TestWebhookIngressBypassesOnlyItsPath(t *testing.T) {
+	t.Parallel()
 	id := strings.Repeat("a", 32)
 	for path, want := range map[string]bool{
 		"/hooks/trg_" + id:                      true,
@@ -761,6 +764,7 @@ func TestWebhookIngressBypassesOnlyItsPath(t *testing.T) {
 // The agent link skips sign-in for its one GET; any other method or path goes
 // to the router and its sign-in.
 func TestAgentLinkBypassesOnlyItsPath(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	var reached atomic.Int32
 	f.s = remake(t, f.s, func(d *Deps) {

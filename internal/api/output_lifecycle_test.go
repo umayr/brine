@@ -33,6 +33,7 @@ func (w *stalledObserver) Write(p []byte) (int, error) {
 	return 0, os.ErrDeadlineExceeded
 }
 func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()

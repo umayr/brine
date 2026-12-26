@@ -26,6 +26,7 @@ func (e stackInventoryEngine) ListContainers(context.Context) ([]engine.Containe
 }
 
 func TestStackContainerInventoryDistinguishesEmptyFromUnavailable(t *testing.T) {
+	t.Parallel()
 	const privateDiagnostic = "SYNTHETIC_PRIVATE_ENGINE_DIAGNOSTIC"
 	other := engine.ContainerInfo{ID: "other-container", Stack: "other"}
 	matching := engine.ContainerInfo{ID: "matching-container", Stack: "demo"}

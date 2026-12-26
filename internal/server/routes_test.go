@@ -26,6 +26,7 @@ var writeRoutes = flag.Bool("write-routes", false, "write testdata/routes.txt fr
 // without its CSRF token, and what the methods it does not serve answer, or the
 // route that serves them. A change of the code behind the routes must not change it.
 func TestTheRoutesStayAsTheyAre(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t, func(c *config.Config) { c.Console, c.Metrics, c.WebhooksEnabled = true, true, true })
 	sessions := map[string]principal{}
 	order := []string{"viewer", "deployer", "owner"}

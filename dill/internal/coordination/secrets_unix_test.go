@@ -8,6 +8,7 @@ import (
 )
 
 func TestSecretLock(t *testing.T) {
+	t.Parallel()
 	dir := stateDir(t)
 	first, second := requestState(t, dir), requestState(t, dir)
 	release, err := first.LockSecrets("app")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestWhichHostsCanOpenFiles(t *testing.T) {
+	t.Parallel()
 	described := func(access agentapi.Access, deploy bool) *agentapi.DescribeResponse {
 		d := &agentapi.DescribeResponse{Access: access, Engine: &agentapi.EngineInfo{Id: "docker:x"}}
 		if deploy {
@@ -42,6 +43,7 @@ func TestWhichHostsCanOpenFiles(t *testing.T) {
 }
 
 func TestShownNames(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]string{
 		"a file é.txt":     "a file é.txt",
 		"two\nlines":       `"two\nlines"`,

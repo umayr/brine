@@ -23,6 +23,7 @@ import (
 // answers with an error, which is shown as a failure, never as a valid draft or
 // formatted text. Drafts that cannot be checked are refused before any runner.
 func TestEditorDraftValidationAndFormat(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "test", "saved")
 	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))
@@ -79,6 +80,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 // Diagnostics Dill reported are escaped, and those of the file open in the
 // editor name no other file.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	render := func(failure error, editorFile string) string {
 		w := httptest.NewRecorder()
@@ -131,6 +133,7 @@ func TestEditorVariableNamesAreAsARecipeAsksForThem(t *testing.T) {
 }
 
 func TestEntrypointIsTheFirstFile(t *testing.T) {
+	t.Parallel()
 	for _, files := range [][]string{{"compose.pkl", "a.pkl", "z.pkl"}, {"a.pkl", "compose.pkl", "z.pkl"}, {"a.pkl", "z.pkl", "compose.pkl"}} {
 		if got := entrypointFirst(files, "compose.pkl"); !slices.Equal(got, []string{"compose.pkl", "a.pkl", "z.pkl"}) {
 			t.Errorf("got %v", got)

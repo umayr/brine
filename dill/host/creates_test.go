@@ -22,6 +22,7 @@ config { engine = "docker"; volumes { ["data"] {} }; services {
 // the containers, each once. Once they exist they are not listed, and a plan
 // with nothing else to do has nothing to change.
 func TestPlanListsTheVolumesAndNetworkItCreates(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, createsRecipe, nil)
 	created := func(plan host.Plan) map[string]int {
 		out := map[string]int{}
@@ -71,6 +72,7 @@ config { engine = "docker"; services {
 // A plan shows people the hashes only in words, and only for a container that
 // has no other difference to show. Both are still recreated.
 func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, hashRecipe, nil)
 	r.up()
 	r.vars["VERSION"] = "2"
@@ -100,6 +102,7 @@ func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
 // A stack that nothing joins the network of has none. One an earlier version
 // made is no change, and a service that joins it later gets it.
 func TestStackNetworkOnlyWhenUsed(t *testing.T) {
+	t.Parallel()
 	recipe := func(mode string) string {
 		return `amends "../dill.pkl"
 config { engine = "docker"; services { ["web"] { image = "busybox"; networkMode = ` + mode + ` } } }

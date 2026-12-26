@@ -1,9 +1,11 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -106,9 +109,15 @@ func TestDeployRecoversPanics(t *testing.T) {
 	for _, where := range []string{"pull", "start"} {
 		o := seamOptions(&seamFake{deployFake: &deployFake{}, panicIn: where})
 		o.RecoverPanics = true
+		var logs bytes.Buffer
+		logger.SetOutput(&logs)
+		t.Cleanup(func() { logger.SetOutput(os.Stderr) })
 		var panicked *dag.PanicError
 		if err := core.Deploy(context.Background(), deployConfig(), o); !errors.As(err, &panicked) {
 			t.Fatal(where, err)
+		}
+		if got := logs.String(); !strings.Contains(got, "service=web") || !strings.Contains(got, "deploy_hooks_test.go:") || strings.Contains(got, "planted") {
+			t.Fatal(where, "log:", got)
 		}
 	}
 }

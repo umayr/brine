@@ -70,6 +70,7 @@ func runCut(ctx context.Context, t *testing.T, e *cutEngine, svcs map[string]*co
 // A service whose stop has begun is replaced, whatever ends the run meanwhile.
 // One whose turn has not come keeps its container.
 func TestBegunReplacementIsSeenThrough(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionRecreate, ActionRestart} {
 		for _, point := range []string{"stop", "remove", "create", "start"} {
 			if (point == "start") != (action == ActionRestart) && point != "stop" {
@@ -119,6 +120,7 @@ func TestBegunReplacementIsSeenThrough(t *testing.T) {
 // With rollback the old container comes back, and must not be started while
 // the engine is still stopping it.
 func TestRollbackWaitsForTheStop(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e := &cutEngine{renameEngine: newRenameEngine("b")}

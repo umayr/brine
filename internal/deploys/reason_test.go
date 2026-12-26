@@ -11,6 +11,7 @@ import (
 
 // A journal has one fixed word, and the API's caller what it is about.
 func TestReasons(t *testing.T) {
+	t.Parallel()
 	var s *Service
 	for _, tc := range []struct {
 		err          error

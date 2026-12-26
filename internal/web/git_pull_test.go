@@ -17,6 +17,7 @@ import (
 )
 
 func TestGitPullFailurePreservesLastCommit(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "test")
 	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")

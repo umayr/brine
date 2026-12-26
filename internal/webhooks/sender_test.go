@@ -19,6 +19,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestSignedDeliveryAndAttemptHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, key := testEndpoint(t, s)
@@ -57,6 +58,7 @@ func TestSignedDeliveryAndAttemptHistory(t *testing.T) {
 	}
 }
 func TestRetryPolicyAndPause(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{200, 302, 400, 401, 408, 429, 500, 503} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			ctx := context.Background()
@@ -93,6 +95,7 @@ func TestRetryPolicyAndPause(t *testing.T) {
 	}
 }
 func TestNetworkErrorsAreSanitizedAndBounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)
@@ -111,6 +114,7 @@ func TestNetworkErrorsAreSanitizedAndBounded(t *testing.T) {
 	}
 }
 func TestRunCloseDrain(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
@@ -129,6 +133,7 @@ func TestRunCloseDrain(t *testing.T) {
 	}
 }
 func TestRetryAfterBounds(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	for _, raw := range []string{"-1", "invalid", "9223372036854775808"} {
 		if parseRetryAfter(raw, now) != 0 {
@@ -153,6 +158,7 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 // A receiver that never answers holds up neither the other endpoint nor the
 // alerts, and is itself asked once at a time.
 func TestDeadEndpointDelaysNoOther(t *testing.T) {
+	t.Parallel()
 	ctx, stop := context.WithCancel(context.Background())
 	s, f, now := alertService(t)
 	dead, _ := testEndpoint(t, s)
@@ -209,6 +215,7 @@ func TestDeadEndpointDelaysNoOther(t *testing.T) {
 }
 
 func TestExpiredBacklogReportsProgressBeforeLiveDelivery(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx := context.Background()
 	testEndpoint(t, s)
@@ -240,6 +247,7 @@ func TestExpiredBacklogReportsProgressBeforeLiveDelivery(t *testing.T) {
 }
 
 func TestStoppedIncomingWorkerRefusesNewButPreservesDuplicate(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
@@ -259,6 +267,7 @@ func TestStoppedIncomingWorkerRefusesNewButPreservesDuplicate(t *testing.T) {
 	}
 }
 func TestRetryDeadlineAtClaimStillAllowsExplicitRedelivery(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx := context.Background()
 	ep, _ := testEndpoint(t, s)
@@ -283,6 +292,7 @@ func TestRetryDeadlineAtClaimStillAllowsExplicitRedelivery(t *testing.T) {
 }
 
 func TestInFlightRevocationCannotResurrectRetry(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"url", "secret", "delete"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := context.Background()
@@ -322,6 +332,7 @@ func TestInFlightRevocationCannotResurrectRetry(t *testing.T) {
 	}
 }
 func TestScopeUsesStableIDOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)
@@ -337,6 +348,7 @@ func TestScopeUsesStableIDOnly(t *testing.T) {
 	}
 }
 func TestCrashReservationsBoundRetries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)
@@ -359,6 +371,7 @@ func TestCrashReservationsBoundRetries(t *testing.T) {
 	}
 }
 func TestMissingVerifierFailsClosed(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	testEndpoint(t, s)
 	s.db.Exec("DELETE FROM metadata WHERE key='key-check'")
@@ -371,6 +384,7 @@ func TestMissingVerifierFailsClosed(t *testing.T) {
 	}
 }
 func TestWorkerCanRestartAfterCancellation(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -395,6 +409,7 @@ func refuseWrites(t *testing.T, s *Service, refuse bool) {
 }
 
 func TestTriggerWorkerOutlivesStorageErrors(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	tr, key := testTrigger(t, s)
@@ -423,6 +438,7 @@ func TestTriggerWorkerOutlivesStorageErrors(t *testing.T) {
 }
 
 func TestResultIsSavedOnceStorageReturns(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	tr, key := testTrigger(t, s)
@@ -445,6 +461,7 @@ func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 }
 
 func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	testEndpoint(t, s)
@@ -471,6 +488,7 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 // Whether the receiver took it is not known: the attempt stays unconfirmed, and
 // counts, and the next one is not at once.
 func TestResultOfADeliveryThatCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	ctx, s := context.Background(), testService(t, 10)
 	ep, _ := testEndpoint(t, s)
 	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult {
