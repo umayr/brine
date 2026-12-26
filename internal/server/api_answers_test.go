@@ -150,6 +150,11 @@ func (rig *answerRig) call(line string) {
 	answer = requestIDs.ReplaceAllStringFunc(answer, func(id string) string { return fmt.Sprintf("<id%d>", slices.Index(rig.ids, id)+1) })
 	fmt.Fprintf(rig.out, "%s\n  %d %q %q\n  %q\n", line, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"), answer)
 	if !followed {
+		// An answer can be read a moment before its request is let go of, and the
+		// next one would find the stack busy with it.
+		testutil.Eventually(rig.t, "the answered requests to be let go of", func() bool {
+			return !slices.ContainsFunc(rig.ids, func(id string) bool { return rig.s.deploys.Following("paired", id) })
+		})
 		return
 	}
 	close(gate)
