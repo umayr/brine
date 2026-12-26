@@ -324,7 +324,7 @@ export DILL_PREBUILT=1 DILL_BINARY=$PWD/bin/dill BRINE_DISPOSABLE_ENGINE=yes
 part() {
   local name=$1
   case $name in
-  *-podman-rootful | privileged-podman | move)
+  *-podman-rootful | privileged-podman | offsite-podman | move)
     export PODMAN_SOCKET=unix://$rootful PAIRED_SOCKET=unix://$rootless E2E_PORT_BASE=23000 ;;
   *-podman-rootless | private-pull-podman)
     export PODMAN_SOCKET=unix://$rootless PAIRED_SOCKET=unix://$rootful E2E_PORT_BASE=24000 ;;
