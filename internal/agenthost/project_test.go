@@ -20,6 +20,7 @@ func (e projectEngine) ReadComposeProjects(_ context.Context, projects []string)
 }
 
 func TestDescribeProjectsRefuses(t *testing.T) {
+	t.Parallel()
 	own := []composeproject.Container{{Inspect: container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{ID: containerID}}}}
 	for name, tc := range map[string]struct {
 		containers []composeproject.Container

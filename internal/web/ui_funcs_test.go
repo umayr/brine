@@ -12,6 +12,7 @@ import (
 )
 
 func TestDict(t *testing.T) {
+	t.Parallel()
 	m, err := dict("a", 1, "b", "two")
 	if err != nil || m["a"] != 1 || m["b"] != "two" || len(m) != 2 {
 		t.Fatalf("dict = %v, %v", m, err)
@@ -28,6 +29,7 @@ func TestDict(t *testing.T) {
 }
 
 func TestIcon(t *testing.T) {
+	t.Parallel()
 	out, err := icon("plus")
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +52,7 @@ func TestIcon(t *testing.T) {
 }
 
 func TestUnknownIconFailsTemplateExecution(t *testing.T) {
+	t.Parallel()
 	tpl := template.Must(template.New("x").Funcs(funcMap).Parse(`{{icon "definitely-not-an-icon"}}`))
 	var buf bytes.Buffer
 	if err := tpl.Execute(&buf, nil); err == nil {
@@ -59,6 +62,7 @@ func TestUnknownIconFailsTemplateExecution(t *testing.T) {
 
 // Every ui/* component renders in every template set (pages and partials).
 func TestUIComponentsRender(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +111,7 @@ func TestUIComponentsRender(t *testing.T) {
 }
 
 func TestUIComponentsAreNotPages(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +125,7 @@ func TestUIComponentsAreNotPages(t *testing.T) {
 
 // Every icon named in a template must exist in the generated icon data.
 func TestTemplateIconNamesAreKnown(t *testing.T) {
+	t.Parallel()
 	icons, err := loadIcons()
 	if err != nil {
 		t.Fatal(err)
@@ -146,6 +152,7 @@ func TestTemplateIconNamesAreKnown(t *testing.T) {
 }
 
 func TestCrumbsHelper(t *testing.T) {
+	t.Parallel()
 	got, err := crumbs("Stacks", "/stacks", "New stack", "")
 	if err != nil || len(got) != 2 || got[0] != (Crumb{"Stacks", "/stacks"}) || got[1] != (Crumb{"New stack", ""}) {
 		t.Fatalf("crumbs = %#v, %v", got, err)
@@ -157,6 +164,7 @@ func TestCrumbsHelper(t *testing.T) {
 
 // A long digest is folded and the reference stays whole in the page.
 func TestImageRefKeepsTheWholeReference(t *testing.T) {
+	t.Parallel()
 	for _, ref := range []string{"nginx:1", "nginx:1@sha256:" + strings.Repeat("ab", 32), "sha256:" + strings.Repeat("cd", 32), "sha256:abcdef012345", ""} {
 		got := splitImageRef(ref)
 		if got.Head+got.Rest != ref || (len(ref) > 60) != (got.Rest != "") {

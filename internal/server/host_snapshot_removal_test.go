@@ -19,6 +19,7 @@ func removalStep(id, state string) *agentapi.ResourceResult {
 // A person's API up deletes expired snapshots only when it says so, and answers
 // with each one's ID and state. A failed or unknown one never reads as removed.
 func TestAPIUpAnswersEachRemoval(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs, r := hostStacks{s}, httptest.NewRequest("POST", "/", nil)
 	host.resources = []*agentapi.ResourceResult{removalStep("s1", "done"), removalStep("s2", "failed"), removalStep("s3", "unknown")}
@@ -38,6 +39,7 @@ func TestAPIUpAnswersEachRemoval(t *testing.T) {
 // A deploy held back by an earlier removal changed nothing. The answer says so,
 // what to do, and the host's own words.
 func TestAPIUpHeldBackByARemovalSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome, host.reason = "declined", "snapshot_failed"
 	host.detail = `service "db" was not replaced: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
@@ -55,6 +57,7 @@ func TestAPIUpHeldBackByARemovalSaysWhatToDo(t *testing.T) {
 // A decline for any other reason says which, in the host's words: "declined"
 // alone does not tell an engine that failed a call from a stale review.
 func TestAPIUpDeclinedSaysWhatTheHostSaid(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome, host.reason = "declined", "engine_unavailable"
 	host.detail = "volume with name dill-state-1 already\nexists"
@@ -70,6 +73,7 @@ func TestAPIUpDeclinedSaysWhatTheHostSaid(t *testing.T) {
 // With automatic rollback on, a trigger's deploy asks for both. One that failed,
 // was rolled back or was declined says nothing of a snapshot being deleted.
 func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ outcome, container string }{
 		"rolled back": {"failed", "restored"}, "failed": {"failed", "failed"}, "declined": {"declined", "not_attempted"},
 	} {
@@ -90,6 +94,7 @@ func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
 // A trigger's deploy deletes expired snapshots without being asked, and its
 // event carries the ID and state of each.
 func TestTriggerDeployReportsRemovals(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.resources = []*agentapi.ResourceResult{removalStep("s1", "done"), removalStep("s2", "unknown")}
 	if got := run(d, tr, "one"); got.Outcome != "success" || !host.last.GetRemoveSnapshots() {
@@ -104,6 +109,7 @@ func TestTriggerDeployReportsRemovals(t *testing.T) {
 
 // An update with only snapshots to delete is not up to date.
 func TestAPIUpdateWithOnlyRemovalsIsNotUpToDate(t *testing.T) {
+	t.Parallel()
 	plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{Verb: "none"}}, Removals: []*agentapi.PlannedRemoval{{Service: "db", Waiting: 1}}}
 	if !deploys.NothingToDo(plan) {
 		t.Fatal("one that waits is nothing to do")
@@ -117,6 +123,7 @@ func TestAPIUpdateWithOnlyRemovalsIsNotUpToDate(t *testing.T) {
 // An event holds only so many snapshots. When a shorter keep rule expires many
 // at once, those deleted are named before those only marked.
 func TestEventNamesDeletedSnapshotsFirst(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	for i := range 20 {
 		host.resources = append(host.resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fmt.Sprintf("e%d", i), Service: "db"}, Verb: "keep", State: "kept"})

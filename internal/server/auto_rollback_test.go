@@ -18,6 +18,7 @@ import (
 // A trigger, scheduled or not, rolls back by the stack's setting, and a
 // rolled-back deploy is a failure.
 func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
+	t.Parallel()
 	for name, schedule := range map[string]*webhooks.DailySchedule{"incoming": nil, "schedule": {At: "03:00", Zone: "UTC"}} {
 		t.Run(name, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
@@ -44,6 +45,7 @@ func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
 }
 
 func TestAPISetsAutoRollbackForTheOwnerOnly(t *testing.T) {
+	t.Parallel()
 	s, _, _, _ := hostAutomationRig(t)
 	for _, c := range []struct {
 		name, body string

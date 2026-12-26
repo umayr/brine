@@ -25,6 +25,7 @@ func (s recipeListStore) List() ([]*store.Recipe, error) {
 }
 
 func TestRecipeListDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_RECIPE_STORE_DETAIL"
 	for _, tc := range []struct {
 		name   string

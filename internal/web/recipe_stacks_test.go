@@ -22,6 +22,7 @@ func postgresForm(stack string) url.Values {
 }
 
 func TestRecipePagesListAndDrawForms(t *testing.T) {
+	t.Parallel()
 	r := recipeRig(t)
 	for path, wants := range map[string][]string{
 		"/recipes":                    {"Building blocks", "/recipes/simple-web-service/edit"},
@@ -41,6 +42,7 @@ func TestRecipePagesListAndDrawForms(t *testing.T) {
 }
 
 func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
+	t.Parallel()
 	r := recipeRig(t)
 	w := r.post("/web/recipe-stacks/postgres", postgresForm("pg"))
 	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/pg?secret=pg-password" {
@@ -84,6 +86,7 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 }
 
 func TestRecipeCreateRefusals(t *testing.T) {
+	t.Parallel()
 	r := recipeRig(t)
 	refused := func(name string, header map[string]string, form url.Values, status int, says string) {
 		t.Helper()
@@ -115,6 +118,7 @@ func TestRecipeCreateRefusals(t *testing.T) {
 // A volume Dill made for an earlier stack of the new one's name is asked about
 // at deploy, on this machine and on a paired host.
 func TestRecipeStackAsksAboutLeftoverVolumes(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := recipeRig(t)

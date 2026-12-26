@@ -13,6 +13,7 @@ import (
 // A save says what the editor opened, and one made from content the file no
 // longer holds is refused until the person chooses to save over it.
 func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

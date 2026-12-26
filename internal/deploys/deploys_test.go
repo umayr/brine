@@ -26,6 +26,7 @@ func (pairedOnly) Client(id string) (agentapi.HostServiceClient, error) {
 // Hosts answers local with Brine's own agent and every other ID
 // through the paired hosts, and says not connected for whichever is missing.
 func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
+	t.Parallel()
 	d := &Hosts{}
 	for _, id := range []string{hostdeploy.LocalHost, "h1"} {
 		if _, err := d.Client(id); !errors.Is(err, hosts.ErrNotConnected) {
@@ -50,6 +51,7 @@ func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
 
 // A Service without what it must have is refused, by name, when it is made.
 func TestNewRefusesWhatMustNotBeMissing(t *testing.T) {
+	t.Parallel()
 	stacks := testutil.Stacks(t, "")
 	requests := hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir()))
 	for missing, d := range map[string]Deps{

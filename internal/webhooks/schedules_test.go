@@ -13,6 +13,7 @@ import (
 )
 
 func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, time.January, 1, 23, 15, 0, 0, time.UTC)
 	last := start
 	for _, tc := range []struct {
@@ -34,6 +35,7 @@ func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
 }
 
 func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
@@ -65,6 +67,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 }
 
 func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
+	t.Parallel()
 	for name, execute := range map[string]func(Trigger, IncomingRequest) TriggerResult{
 		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("planted value") },
 		"invalid": func(Trigger, IncomingRequest) TriggerResult {
@@ -103,6 +106,7 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 }
 
 func TestDailyQueueAdmission(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2025, 11, 2, 4, 30, 0, 0, time.UTC))
@@ -145,6 +149,7 @@ func TestDailyQueueAdmission(t *testing.T) {
 }
 
 func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2026, 8, 1, 11, 59, 0, 0, time.UTC))
@@ -174,6 +179,7 @@ func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
 }
 
 func TestDailyScheduleWallTime(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		at, zone, utc, slot string
 	}{
@@ -201,6 +207,7 @@ func TestDailyScheduleWallTime(t *testing.T) {
 	}
 }
 func TestDailyScheduleStrictInputs(t *testing.T) {
+	t.Parallel()
 	for _, s := range []DailySchedule{{"1:30", "UTC"}, {"24:00", "UTC"}, {"10:00", "Local"}, {"10:00", "/etc/localtime"}, {"00:00", ""}, {"10:00", "../UTC"}, {"10:00", "Unknown/Zone"}} {
 		if _, e := s.location(); e == nil {
 			t.Errorf("accepted %+v", s)
@@ -237,6 +244,7 @@ func newest(t *testing.T, s *Service, triggerID string) IncomingRequest {
 }
 
 func TestSchedulesOfOneMinuteRunSideBySide(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))
@@ -270,6 +278,7 @@ func TestSchedulesOfOneMinuteRunSideBySide(t *testing.T) {
 }
 
 func TestScheduleWaitsForItsStackAtMostAnHour(t *testing.T) {
+	t.Parallel()
 	for wait, want := range map[time.Duration]RequestStatus{LateLimit: StatusCompleted, LateLimit + time.Second: StatusCancelled} {
 		ctx := context.Background()
 		s := testService(t, 10)
@@ -319,6 +328,7 @@ func (d busyDispatcher) Busy(context.Context, Trigger) bool { return *d.busy }
 
 // A backup that finds its stack busy stays queued and runs when it is free.
 func TestScheduleWaitsForOthersWorkOnItsStack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))
@@ -351,6 +361,7 @@ func (instantDispatcher) Execute(context.Context, Trigger, IncomingRequest) Trig
 }
 
 func TestScheduleTimeThatPassedUnseen(t *testing.T) {
+	t.Parallel()
 	for late, want := range map[time.Duration]RequestStatus{10 * time.Minute: StatusAccepted, LateLimit + time.Minute: StatusCancelled} {
 		ctx := context.Background()
 		s := testService(t, 10)
@@ -368,6 +379,7 @@ func TestScheduleTimeThatPassedUnseen(t *testing.T) {
 }
 
 func TestScheduleTheClocksSkippedRunsAfterTheGap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 3, 9, 12, 0, 0, 0, time.UTC))
@@ -395,6 +407,7 @@ func (d *limitDispatcher) Execute(ctx context.Context, t Trigger, r IncomingRequ
 }
 
 func TestRequestsGetTheDeployLimit(t *testing.T) {
+	t.Parallel()
 	ctx, s := context.Background(), testService(t, 10)
 	s.cfg.RunTimeout = 45 * time.Minute
 	now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))

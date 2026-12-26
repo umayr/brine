@@ -15,6 +15,7 @@ import (
 // A stack whose host is gone moves to another one with its recipe, after its
 // name is typed; nothing else about the old host is claimed.
 func TestMoveAStackOffALostHost(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	move := func(confirm string) string {
@@ -70,6 +71,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 
 // Git auto-deploy would send to the new host with nobody looking.
 func TestMoveTurnsGitAutoDeployOff(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	repo := testutil.Repo(t, r.store, "app")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x")

@@ -78,6 +78,7 @@ func (f *managedFixture) post(action, query string) *httptest.ResponseRecorder {
 }
 
 func TestManagedContainerActionsGoThroughTheAgentForOneService(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			f := newManagedFixture(t)
@@ -95,6 +96,7 @@ func TestManagedContainerActionsGoThroughTheAgentForOneService(t *testing.T) {
 // With Brine's own agent unavailable, a managed container's action is refused
 // and neither the agent nor the engine is touched.
 func TestManagedContainerRefusedWhenLocalDeploysAreOff(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"start", "stop", "restart"} {
 		f := newManagedFixture(t)
 		f.api.LocalOff = "Local deploys are off"
@@ -106,6 +108,7 @@ func TestManagedContainerRefusedWhenLocalDeploysAreOff(t *testing.T) {
 }
 
 func TestManagedContainerEmergencyStopIsDirect(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t)
 	if w := f.post("stop", "?emergency=true"); w.Code != http.StatusOK || f.eng.stops != 1 || len(f.host.calls) != 0 {
 		t.Fatalf("emergency stop: %d stops=%d calls=%q", w.Code, f.eng.stops, f.host.calls)
@@ -120,6 +123,7 @@ func TestManagedContainerEmergencyStopIsDirect(t *testing.T) {
 }
 
 func TestManagedContainerRefusalsDoNotMutate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*managedFixture)
@@ -146,6 +150,7 @@ func TestManagedContainerRefusalsDoNotMutate(t *testing.T) {
 }
 
 func TestManagedContainerFailureAndUnknownOutcome(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t)
 	f.host.Outcome = "failed"
 	w := f.post("restart", "")
@@ -167,6 +172,7 @@ func TestManagedContainerFailureAndUnknownOutcome(t *testing.T) {
 }
 
 func TestUnmanagedContainerKeepsDirectEngine(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t)
 	f.eng.info = &engine.ContainerInfo{ID: "cid"}
 	for _, action := range []string{"start", "stop", "restart"} {
@@ -183,6 +189,7 @@ func TestUnmanagedContainerKeepsDirectEngine(t *testing.T) {
 // terminal marker, which the browser reports as unknown. A reported failure ends
 // with the error marker, and a clean success with the done marker.
 func TestStackActionMarkersFollowTheReportedOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, want string
 		host       func(*deployRig)

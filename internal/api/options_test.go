@@ -7,6 +7,7 @@ import (
 )
 
 func TestDecodeOptionsIsStrict(t *testing.T) {
+	t.Parallel()
 	for body, want := range map[string]bool{
 		"": true, "  ": true, "{}": true, `{"confirm":"a","forget":true} `: true,
 		"null": false, "[]": false, "{": false, `{"confirm":"a",}`: false,

@@ -74,6 +74,7 @@ func findEncoded(text, value string) string {
 }
 
 func TestFindEncodedSeesEveryForm(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"raw":      "a " + sentinel + " b",
 		"hex":      hex.EncodeToString([]byte(sentinel)),

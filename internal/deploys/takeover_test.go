@@ -30,6 +30,7 @@ func madeAgain(t *testing.T, host string) *rig {
 // Each automated call is refused over the leftover volumes until its caller
 // names exactly those, and never where they cannot be read.
 func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	calls := map[string]func(*rig, ...string) error{
 		"restore": func(r *rig, v ...string) error {
@@ -91,6 +92,7 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 // The update's apply reads the volumes again: a review made before they changed
 // is not sent.
 func TestUpdateApplyRechecksTheNamedVolumes(t *testing.T) {
+	t.Parallel()
 	r := madeAgain(t, "h1")
 	ctx, named := context.Background(), []string{"web_data", "web_logs"}
 	review, err := r.UpdatePull(ctx, "web", "api: k", nil, false, false, named...)
@@ -105,6 +107,7 @@ func TestUpdateApplyRechecksTheNamedVolumes(t *testing.T) {
 
 // Names sent where nothing is left to take over are refused.
 func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
+	t.Parallel()
 	r := madeAgain(t, "h1")
 	r.host.Volumes, r.host.DataUnknown = nil, nil
 	_, err := r.Up(context.Background(), "web", "api: k", false, false, "web_data")
@@ -116,6 +119,7 @@ func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
 // Accepting is the first call of a stack made again: Brine knows nothing of its
 // data until it asks the host, which sends no deploy.
 func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
+	t.Parallel()
 	for target, host := range map[string]string{"paired": "h1", "local": ""} {
 		t.Run(target, func(t *testing.T) {
 			r := madeAgain(t, host)
@@ -144,6 +148,7 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 
 // A host that says nothing is unknown leaves accept refused, with nothing sent.
 func TestAcceptDataWhereTheHostKnowsNothingUnknown(t *testing.T) {
+	t.Parallel()
 	r := madeAgain(t, "h1")
 	r.host.DataUnknown = nil
 	_, err := r.Accept(context.Background(), "web", "api: k", []string{"web"}, "web", true, false)

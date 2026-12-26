@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlanLoginsAreForWhatThePlanPulls(t *testing.T) {
+	t.Parallel()
 	s := &Service{Deps: Deps{Login: func(_, registry string) (*agentapi.RegistryCredentials, error) {
 		return &agentapi.RegistryCredentials{Registry: registry}, nil
 	}}}

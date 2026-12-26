@@ -16,6 +16,7 @@ import (
 )
 
 func TestStackActionsPreserveExplicitOptions(t *testing.T) {
+	t.Parallel()
 	runner := dill.New()
 	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
 	router := chi.NewRouter()

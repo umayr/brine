@@ -21,6 +21,7 @@ func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
 // confirm before it uses volumes that hold an earlier stack's data, on this
 // machine as on a paired host.
 func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		resources *agentapi.ListResourcesResponse
@@ -80,6 +81,7 @@ func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 // Once deployed, a stack is not asked about its own volumes again, after a
 // teardown either, until it is deleted and made anew.
 func TestDeployedStackIsNotAskedAboutItsVolumes(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	born := time.Time{}
@@ -107,6 +109,7 @@ func TestDeployedStackIsNotAskedAboutItsVolumes(t *testing.T) {
 // What Dill did not make is asked about as before, as is everything where the
 // host declined the request, so that nothing of it ran.
 func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
+	t.Parallel()
 	ours := &agentapi.Volume{Name: "web_data", Stack: "web"}
 	foreign := &agentapi.Volume{Name: "web_pg", ComposeProject: "web"}
 	for _, tc := range []struct {
@@ -151,6 +154,7 @@ func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
 // A recipe that names an external volume or network is not for that reason a
 // stack to take over.
 func TestExternalResourcesAloneAreNoTakeOver(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	plan := f.plan.GetPlan()
 	for _, kind := range []string{"volume", "network"} {
@@ -180,6 +184,7 @@ func mustPlan(t *testing.T, s *Service, in PlanInput) *Record {
 // A recover settles this stack's own interrupted update: it is no first deploy,
 // so neither containers nor volumes Brine did not deploy are asked about.
 func TestRecoverIsNotAskedToTakeOver(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.containers = []*agentapi.Container{{Name: "web-1", Stack: "web"}, {Name: "web-1.dill-previous", Stack: "web"}}
 	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
@@ -200,6 +205,7 @@ func TestRecoverIsNotAskedToTakeOver(t *testing.T) {
 // Containers an update set aside, and the volumes they mount, are that update's
 // and not an earlier stack's leftovers.
 func TestSetAsideContainersAreNotLeftovers(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.containers = []*agentapi.Container{{Name: "web-1.dill-previous", Stack: "web"}, {Name: "db-1.dill-previous-stopped", Stack: "web"}}
 	f.resources = hostVolumes(
@@ -219,6 +225,7 @@ func TestSetAsideContainersAreNotLeftovers(t *testing.T) {
 // An upgrade from a Brine that never asked about volumes on this machine must
 // not start asking, or hold auto-deploy, for a stack that is already there.
 func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
+	t.Parallel()
 	data := hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
 	running := []*agentapi.Container{{Name: "web-1", Stack: "web"}}
 	local := func(t *testing.T) (*fakeHost, *Service, PlanInput) {
@@ -300,6 +307,7 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 // Dill did not make, is never asked about one it already uses, running or torn
 // down.
 func TestDeployedStackIsNotAskedAboutAVolumeDillDidNotMake(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"h1", LocalHost} {
 		t.Run(host, func(t *testing.T) {
 			f := newFake()
@@ -325,6 +333,7 @@ func TestDeployedStackIsNotAskedAboutAVolumeDillDidNotMake(t *testing.T) {
 // One the stack's own containers already mount is not asked about where Brine
 // has no record either: Dill deployed it without Brine.
 func TestVolumeTheStacksContainersMountIsItsOwn(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.containers = []*agentapi.Container{{Name: "web-db", Stack: "web"}}
 	f.resources = hostVolumes(&agentapi.Volume{Name: "web_pg", Containers: []string{"web-db"}})
@@ -337,6 +346,7 @@ func TestVolumeTheStacksContainersMountIsItsOwn(t *testing.T) {
 // A deploy the host declined ran nothing, so the next one still asks, and takes
 // the names.
 func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
 	s, in := setup(t, f)
@@ -354,6 +364,7 @@ func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
 // The volumes and files that a stack's own move wrote are not an earlier
 // stack's. Anything else there is asked about as before.
 func TestMovedDataNeedsNoTakeOver(t *testing.T) {
+	t.Parallel()
 	const move = "0123456789abcdef0123456789abcdef"
 	changes := []*agentapi.PlannedChange{
 		{Verb: "none", Resource: &agentapi.DeployResource{Kind: "volume", Name: "web_data"}},

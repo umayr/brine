@@ -23,6 +23,7 @@ func entry(i int) Entry {
 }
 
 func TestAppendAndReadNewestFirst(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	for i := 0; i < 5; i++ {
 		s.Record(entry(i))
@@ -46,6 +47,7 @@ func TestAppendAndReadNewestFirst(t *testing.T) {
 }
 
 func TestEmptyIsOKAndMissingDirectoryIsNotUnavailable(t *testing.T) {
+	t.Parallel()
 	s := Open(filepath.Join(t.TempDir(), "audit"), 0)
 	if st := s.Status(); st.State != StateOK || st.Entries != 0 {
 		t.Fatalf("%+v", st)
@@ -62,6 +64,7 @@ func TestEmptyIsOKAndMissingDirectoryIsNotUnavailable(t *testing.T) {
 // A full log drops its oldest entries and goes on recording. Reading, export
 // and backup cover both files.
 func TestFullLogDropsTheOldestAndGoesOn(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), MinMaxBytes)
 	n := 0
 	for ; n < 3000; n++ {
@@ -110,6 +113,7 @@ func TestFullLogDropsTheOldestAndGoesOn(t *testing.T) {
 // Unauthenticated traffic alone never sets the file aside, so it cannot push
 // out what others did.
 func TestAnonymousEntriesCannotPushOutTheLog(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), MinMaxBytes)
 	clock := time.Now()
 	s.now = func() time.Time { return clock }
@@ -165,6 +169,7 @@ func unavailable(t *testing.T, s *Store) {
 }
 
 func TestCorruptLogIsUnavailableNotEmpty(t *testing.T) {
+	t.Parallel()
 	for name, content := range map[string]string{
 		"garbage":         "not json\n",
 		"bad then normal": "garbage\n" + `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200}` + "\n",
@@ -188,6 +193,7 @@ func TestCorruptLogIsUnavailableNotEmpty(t *testing.T) {
 }
 
 func TestUnreadableOrNonPrivateLogIsUnavailable(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	s.Record(entry(1))
 	if err := os.Chmod(s.Path(), 0o644); err != nil {
@@ -205,6 +211,7 @@ func TestUnreadableOrNonPrivateLogIsUnavailable(t *testing.T) {
 }
 
 func TestLogThatIsADirectoryIsUnavailable(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	if err := os.Mkdir(s.Path(), 0o700); err != nil {
 		t.Fatal(err)
@@ -213,6 +220,7 @@ func TestLogThatIsADirectoryIsUnavailable(t *testing.T) {
 }
 
 func TestUnwritableDirectoryIsReported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := Open(filepath.Join(dir, "audit"), 0)
 	if err := os.Chmod(s.dir, 0o500); err != nil {
@@ -235,6 +243,7 @@ func TestUnwritableDirectoryIsReported(t *testing.T) {
 }
 
 func TestFieldsAreBoundedAndCleaned(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	e := entry(1)
 	e.Object = strings.Repeat("x", 5000) + "\n"
@@ -247,6 +256,7 @@ func TestFieldsAreBoundedAndCleaned(t *testing.T) {
 }
 
 func TestValidateMax(t *testing.T) {
+	t.Parallel()
 	for max, ok := range map[int64]bool{0: true, MinMaxBytes: true, MinMaxBytes - 1: false, MaxMaxBytes: true, MaxMaxBytes + 1: false, -1: false} {
 		if ValidateMax(max) != ok {
 			t.Errorf("ValidateMax(%d) != %v", max, ok)
@@ -257,6 +267,7 @@ func TestValidateMax(t *testing.T) {
 // ----------------------------------------------------------------- middleware
 
 func TestMiddlewareSkipsReads(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	r := chi.NewRouter()
 	r.Use(Middleware(s, r))
@@ -270,6 +281,7 @@ func TestMiddlewareSkipsReads(t *testing.T) {
 }
 
 func TestMiddlewareResultsAndUnmapped(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	r := chi.NewRouter()
 	r.Use(Middleware(s, r))
@@ -296,6 +308,7 @@ func TestMiddlewareResultsAndUnmapped(t *testing.T) {
 }
 
 func TestMiddlewareRecordsAPanicAsAnError(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
@@ -313,6 +326,7 @@ func TestMiddlewareRecordsAPanicAsAnError(t *testing.T) {
 }
 
 func TestRequestIDMustBeAShortToken(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[string]string{"req-1": "req-1", "a b": "", "x\ny": "", strings.Repeat("a", 65): ""} {
 		r := httptest.NewRequest("POST", "/", nil)
 		r.Header.Set("X-Request-Id", id)
@@ -323,6 +337,7 @@ func TestRequestIDMustBeAShortToken(t *testing.T) {
 }
 
 func TestTornTailIsTerminatedAndRecordingContinues(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	s.Record(entry(1))
 	f, err := os.OpenFile(s.Path(), os.O_APPEND|os.O_WRONLY, 0o600)
@@ -360,6 +375,7 @@ func TestTornTailIsTerminatedAndRecordingContinues(t *testing.T) {
 }
 
 func TestTornTailAfterAFailedWriteRecoversOnTheNextRecord(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	s.Record(entry(1))
 	// Simulate a failed write that left half an entry and cleared the cache.
@@ -376,6 +392,7 @@ func TestTornTailAfterAFailedWriteRecoversOnTheNextRecord(t *testing.T) {
 }
 
 func TestBackupCopiesAnAppendBoundaryAndRefusesSymlinks(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	s.Record(entry(1))
 	dst := filepath.Join(t.TempDir(), "x", "copy.jsonl")
@@ -408,6 +425,7 @@ func TestBackupCopiesAnAppendBoundaryAndRefusesSymlinks(t *testing.T) {
 }
 
 func TestReadsDoNotBlockAppends(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	for i := 0; i < 50; i++ {
 		s.Record(entry(i))
@@ -431,6 +449,7 @@ func TestReadsDoNotBlockAppends(t *testing.T) {
 }
 
 func TestPagingReadsBackwardsAcrossChunksAndExcludesTheTornTail(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), MaxMaxBytes)
 	const n = 1500 // well over one 128 KiB read chunk
 	for i := 0; i < n; i++ {
@@ -478,6 +497,7 @@ func probeRouter(t *testing.T, s *Store, status int) *chi.Mux {
 }
 
 func TestNonCanonicalPathsAreAuditedAsTheirCanonicalRoute(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ method, path, action string }{
 		{"POST", "//api/backup", "backup.run"},
 		{"POST", "/api/./backup", "backup.run"},
@@ -510,6 +530,7 @@ func TestNonCanonicalPathsAreAuditedAsTheirCanonicalRoute(t *testing.T) {
 }
 
 func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
+	t.Parallel()
 	id := "trg_" + strings.Repeat("a", 32)
 	s := Open(t.TempDir(), 0)
 	r := probeRouter(t, s, 202)
@@ -552,6 +573,7 @@ func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
 // An entry names the volumes it was sent to delete, and one with more names than
 // fit counts the rest instead of being lost.
 func TestVolumeNamesAreKeptAndTheOverflowCounted(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), MinMaxBytes)
 	few, many := entry(0), entry(1)
 	few.Volumes = []string{"web_data", "web_logs"}
@@ -575,6 +597,7 @@ func TestVolumeNamesAreKeptAndTheOverflowCounted(t *testing.T) {
 }
 
 func TestADeployIsFoundByItsOldAndItsNewName(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	old := entry(1)
 	old.Action = "stack.host_deploy"

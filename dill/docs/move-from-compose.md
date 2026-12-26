@@ -1,6 +1,6 @@
 # Move a Compose stack to Dill
 
-Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
+Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
 
 In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
 

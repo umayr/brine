@@ -8,6 +8,7 @@ import (
 
 // Requests that are alike leave one entry an hour, with their number.
 func TestRepeatsAreCountedByTheHour(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := Open(t.TempDir(), 0)
 		read := func(stack string) {

@@ -20,6 +20,7 @@ import (
 // Every owner route that can be refused for a take-over takes the volumes the
 // caller saw in take_over_volumes, and carries none without it.
 func TestTakeOverVolumesPerRoute(t *testing.T) {
+	t.Parallel()
 	// setup is a stack on a host that has two volumes of its name, and a call of
 	// one of the stack's routes with these fields.
 	setup := func(t *testing.T) (*deployRig, func(route func(*stackHandler) http.HandlerFunc, fields ...string) *httptest.ResponseRecorder) {

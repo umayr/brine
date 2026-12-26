@@ -24,6 +24,7 @@ func heldPort(container, ip, protocol string) orchestrator.PublishedPort {
 }
 
 func TestPortCheck(t *testing.T) {
+	t.Parallel()
 	any8080 := wanted{service: "web", port: 8080, proto: "tcp"}
 	udp := wanted{service: "web", port: 8080, proto: "udp"}
 	v4 := wanted{service: "web", ip: "0.0.0.0", port: 8080, proto: "tcp"}
@@ -72,6 +73,7 @@ func TestPortCheck(t *testing.T) {
 // The engine holds a published port with a listener of its own, which must not
 // stop the service that publishes it from being updated.
 func TestPortChecksOfAnUpdateLeaveOutItsOwnProxy(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"web": {Ports: []json.RawMessage{json.RawMessage(`{"target":80,"published":8080}`)}},
 	}}
@@ -91,6 +93,7 @@ func TestPortChecksOfAnUpdateLeaveOutItsOwnProxy(t *testing.T) {
 }
 
 func TestReadListeners(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	header := "  sl  local_address rem_address   st\n"
 	for name, body := range map[string]string{
@@ -119,6 +122,7 @@ func TestReadListeners(t *testing.T) {
 }
 
 func TestSameHost(t *testing.T) {
+	t.Parallel()
 	if !orchestrator.SameHost("linux", "a", "6", "a", "6", false) {
 		t.Fatal("the same host")
 	}
@@ -136,6 +140,7 @@ func TestSameHost(t *testing.T) {
 }
 
 func TestBindSourceCheck(t *testing.T) {
+	t.Parallel()
 	resolved := func() string {
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -191,6 +196,7 @@ func TestBindSourceCheck(t *testing.T) {
 }
 
 func TestCheckFailureNamesWhatFailed(t *testing.T) {
+	t.Parallel()
 	checks := []Check{
 		{ID: CheckPort, Status: CheckPass, Resource: Resource{Kind: Port, Name: "0.0.0.0:80/tcp", Service: "web"}},
 		{ID: CheckBindSource, Status: CheckUnknown, Resource: Resource{Kind: Bind, Name: "/x"}},
@@ -208,9 +214,10 @@ func TestCheckFailureNamesWhatFailed(t *testing.T) {
 }
 
 func TestDataChecks(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{
 		Volumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "old_data"}},
-		Services: map[string]*config.Service{"db": {Mounts: []json.RawMessage{
+		Services: map[string]*config.Service{"db": {ContainerName: "kept", Mounts: []json.RawMessage{
 			json.RawMessage(`{"type":"volume","volume":"data","target":"/var/lib/data"}`),
 			json.RawMessage(`{"type":"bind","source":"/srv/old/conf","target":"/conf"}`),
 			json.RawMessage(`{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"}`),
@@ -219,6 +226,9 @@ func TestDataChecks(t *testing.T) {
 	starts := []Change{{Verb: VerbCreate, Resource: Resource{Kind: Container, Name: "new-db", Service: "db"}}}
 	running := func(service, kind, name, source string, readOnly bool) orchestrator.ComposeMount {
 		return orchestrator.ComposeMount{Container: "old-db-1", Project: "old", Service: service, Type: kind, Name: name, Source: source, ReadOnly: readOnly}
+	}
+	unit := func(name, container string) orchestrator.ComposeMount {
+		return orchestrator.ComposeMount{Container: container, Unit: name + ".service", Service: name, Type: "volume", Name: "old_data"}
 	}
 	for name, test := range map[string]struct {
 		changes []Change
@@ -235,6 +245,9 @@ func TestDataChecks(t *testing.T) {
 		"renamed, only read there":   {starts, running("database", "volume", "old_data", "", true), "", ""},
 		"folder of another service":  {starts, running("database", "bind", "", "/srv/old/conf", false), "", ""},
 		"only read there":            {starts, running("db", "volume", "old_data", "", true), "", ""},
+		"unit of the same name":      {starts, unit("db", "systemd-db"), "old_data", CheckFail},
+		"unit of the kept container": {starts, unit("database", "kept"), "old_data", CheckFail},
+		"unit of another service":    {starts, unit("database", "other"), "old_data", CheckUnknown},
 		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), "", ""},
 		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), "", ""},
 	} {

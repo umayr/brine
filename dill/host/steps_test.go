@@ -52,6 +52,7 @@ func wantSteps(t *testing.T, steps []host.Step, want ...string) {
 
 // A deploy lists what it did, and while it runs the present step is the last.
 func TestStepsOfAGoodDeploy(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, stepsRecipe, nil)
 	r.engine.missing = map[string]bool{"busybox": true}
 	plan, err := r.plan()
@@ -92,6 +93,7 @@ func TestStepsOfAGoodDeploy(t *testing.T) {
 // A container that ends at once is read before it is removed, and the previous
 // one is back.
 func TestStepsAndOutputOfARollback(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, stepsRecipe, nil)
 	old := r.up()
 	r.vars["VERSION"], r.rollback = "2", true
@@ -156,6 +158,7 @@ func (r *upRig) notWritten(text string) {
 // An app prints what is in its secret file. Where that file cannot be read any
 // more, the output is left out: its value could not be told from the rest.
 func TestOutputNeverShowsASecretFile(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, fmt.Sprintf(`amends "../dill.pkl"
 config { name = "app"; engine = "docker"
   secrets { new { name = "token" } }
@@ -193,6 +196,7 @@ config { name = "app"; engine = "docker"
 
 // A pull that fails is the last step, and nothing was changed.
 func TestStepsOfAFailedPull(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, stepsRecipe, nil)
 	r.engine.missing = map[string]bool{"busybox": true}
 	r.engine.refuse = func(_, path string) bool { return strings.HasSuffix(path, "/images/create") }
@@ -212,6 +216,7 @@ func TestStepsOfAFailedPull(t *testing.T) {
 
 // An engine that never answers a create leaves a step whose end is not known.
 func TestStepOfALostCreateIsUnknown(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, stepsRecipe, nil)
 	plan, err := r.plan()
 	if err != nil {
@@ -239,6 +244,7 @@ func TestStepOfALostCreateIsUnknown(t *testing.T) {
 // A record written before there were steps still reads, and one that a killed
 // process left in a step says that its end is not known.
 func TestStepsOfOtherRecords(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, stepsRecipe, nil)
 	res := r.up()
 	path := filepath.Join(r.h.StateDirForTest(), "request-"+res.RequestID+".json")
@@ -279,6 +285,7 @@ func TestStepsOfOtherRecords(t *testing.T) {
 
 // Only the end of long output is kept, and never a line that lost its start.
 func TestPlainLines(t *testing.T) {
+	t.Parallel()
 	if got := host.PlainLines([]byte("one\r\n\x1b[2Ktwo\x07\n\n"), 100); !slices.Equal(got, []string{"one", "two"}) {
 		t.Fatalf("%q", got)
 	}

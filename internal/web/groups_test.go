@@ -11,6 +11,7 @@ import (
 )
 
 func TestGroupSaysWhichStackLacksItsRule(t *testing.T) {
+	t.Parallel()
 	r, svc := waitRig(t)
 	ctx, h := context.Background(), r.handler
 	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks))

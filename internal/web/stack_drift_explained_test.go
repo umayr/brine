@@ -16,6 +16,7 @@ import (
 // A Restore data is done once: the check plans the deploy it left without it,
 // with the images it ran, and says that the restored image is running.
 func TestDriftAfterARestore(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
@@ -112,6 +113,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 // be changed outside Brine, nor by whom: Dill does not name the file. A stack
 // with none of Brine's, or records that cannot be read, leave it so.
 func TestDriftOfASecretFile(t *testing.T) {
+	t.Parallel()
 	changed := []*agentapi.PlannedChange{plannedContainer("web", "recreate", "secret_files")}
 	for name, tc := range map[string]struct {
 		setup func(*testing.T, *deployRig)
@@ -155,6 +157,7 @@ func TestDriftOfASecretFile(t *testing.T) {
 // A service that Dill replaces only because one it depends on is replaced
 // follows that one's explanation, and no other.
 func TestDriftOfAServiceThatFollows(t *testing.T) {
+	t.Parallel()
 	follows := func(service, owner, verb string) *agentapi.PlannedChange {
 		c := plannedContainer(service, verb, "reason")
 		c.Fields[0].After = "dependency " + owner + " replacement"

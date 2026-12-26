@@ -13,7 +13,7 @@ entry=$(grep -Ex "[0-9a-f]{64}  ${asset}" SHA256SUMS) &&
 chmod +x $asset && mv $asset ~/.local/bin/dill
 ```
 
-The checksum is not a signature and does not cover Pkl. Or build from the repository root: `make dill` puts `dill` and the Compose importer `dill-import` in `bin/`.
+The checksum is not a signature and does not cover Pkl. Or build from the repository root: `make dill` puts `dill` and the Compose and Quadlet importer `dill-import` in `bin/`.
 
 A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/), also `dill licenses`); `DILL_PKL_PATH` names another. One built from source uses `pkl` on `PATH`, else downloads its pinned version and verifies it. Run `dill doctor` to check Pkl and the engine.
 
@@ -67,6 +67,7 @@ All commands, flags and exit codes: [commands](docs/commands.md). `dill up` keep
 - [Commands](docs/commands.md): flags, engine selection, locking, image pins
 - [Volumes and data](docs/data.md): what survives, deletion, storage markers, snapshots
 - [Move from Compose](docs/move-from-compose.md)
+- [Move Quadlet units](docs/move-from-quadlet.md)
 - [Failures and what to do](docs/lifecycle-failures.md)
 - [All pages](docs/README.md)
 

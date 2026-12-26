@@ -11,6 +11,7 @@ import (
 // A failed check disables the deploy, failures come first, an unknown result
 // only warns, and a host that reports none is never said to have passed.
 func TestPreflightChecksInTheReview(t *testing.T) {
+	t.Parallel()
 	check := func(status, name string) *agentapi.PlanCheck {
 		return &agentapi.PlanCheck{Id: "port.available", Status: status, Resource: &agentapi.DeployResource{Kind: "port", Name: name, Service: "web"}, Detail: "detail " + name, Remedy: "remedy " + name}
 	}
@@ -81,6 +82,7 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 // A job run's failed check, as of a data folder the engine does not see, is
 // shown and disables it.
 func TestFailedCheckOfAJobRun(t *testing.T) {
+	t.Parallel()
 	r := rollbackRig(t, "local")
 	r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "bind.source", Status: "fail", Resource: &agentapi.DeployResource{Kind: "bind", Name: "/data"}, Detail: "the engine does not see it"}}}
 	out := r.plan(url.Values{"action": {"job"}, "job": {"seed"}})

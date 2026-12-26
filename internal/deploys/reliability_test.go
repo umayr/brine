@@ -23,6 +23,7 @@ func storageRig(t *testing.T) *rig {
 // Brine starts and restarts by itself only what a person deployed, did not stop
 // and could restart now.
 func TestMayKeep(t *testing.T) {
+	t.Parallel()
 	r := storageRig(t)
 	ask := func(action hostdeploy.Action) {
 		t.Helper()
@@ -66,6 +67,7 @@ func TestMayKeep(t *testing.T) {
 
 // A stop that Brine sent explains a kill, for the services of that stack only.
 func TestMarkedByBrinesOwnStop(t *testing.T) {
+	t.Parallel()
 	r := storageRig(t)
 	r.deploy(t)
 	list := []engine.ContainerInfo{
@@ -100,6 +102,7 @@ func TestMarkedByBrinesOwnStop(t *testing.T) {
 }
 
 func TestAgentSourceIsNotKept(t *testing.T) {
+	t.Parallel()
 	r := storageRig(t)
 	r.deploy(t)
 	testutil.OK(t, r.stacks.MarkAgentSource("web", ""))

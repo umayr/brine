@@ -14,6 +14,7 @@ import (
 )
 
 func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
+	t.Parallel()
 	runner := dill.New()
 	h := stackHandler{whole(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})}
 	unlock := runner.LockStack("demo")
@@ -39,6 +40,7 @@ func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
 }
 
 func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	ctx, cancel := context.WithCancel(context.Background())

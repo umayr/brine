@@ -20,6 +20,7 @@ import (
 )
 
 func TestExpired(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	hour := config.GracePeriod(3600)
 	record := func(id string, age time.Duration, state SnapshotState) SnapshotRecord {
@@ -51,6 +52,7 @@ func TestExpired(t *testing.T) {
 // Records outlive the Apply that wrote them, and one still "saving" with no
 // request running reads as unknown.
 func TestSnapshotRecords(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -100,6 +102,7 @@ func TestSnapshotRecords(t *testing.T) {
 }
 
 func TestSnapshotSteps(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db":  {Image: "app", Snapshot: &config.Snapshot{Image: "tool", SaveWhile: "running"}},
 		"web": {Image: "app"},
@@ -172,6 +175,7 @@ func TestSnapshotSteps(t *testing.T) {
 // A stack without a block reads and writes nothing, and its digest holds
 // nothing new.
 func TestNoSnapshotBlock(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "app"}}}
 	found := observed{}
 	// Nor does it read anything but the records, when it starts no service.
@@ -194,6 +198,7 @@ func TestNoSnapshotBlock(t *testing.T) {
 }
 
 func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
+	t.Parallel()
 	long := config.GracePeriod(3600)
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Timeout: &long}}}}
@@ -220,6 +225,7 @@ func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
 // that turns out not to be needed says so, and one never reached does not read
 // as done.
 func TestSnapshotItems(t *testing.T) {
+	t.Parallel()
 	step := func(service string, action SnapshotAction) SnapshotStep {
 		return SnapshotStep{Service: service, Action: action}
 	}

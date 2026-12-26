@@ -45,6 +45,7 @@ func refusedWith(t *testing.T, err error, reason host.Reason) {
 }
 
 func TestSecretWriteStatusRemove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, options := openHost(t)
 	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
@@ -115,6 +116,7 @@ func TestSecretWriteStatusRemove(t *testing.T) {
 }
 
 func TestSecretRequirements(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -215,6 +217,7 @@ func TestSecretRequirements(t *testing.T) {
 // While something holds a stack's secrets lock, writing and removing are
 // refused at once and change nothing.
 func TestSecretWriteWhileLocked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, options := openHost(t)
 	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
@@ -251,6 +254,7 @@ func TestSecretWriteWhileLocked(t *testing.T) {
 
 // One file that cannot be checked does not hide the others.
 func TestSecretStatusUnavailable(t *testing.T) {
+	t.Parallel()
 	_, options := openHost(t)
 	if err := os.MkdirAll(options.SecretsDir, 0o711); err != nil {
 		t.Fatal(err)

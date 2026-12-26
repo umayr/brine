@@ -146,6 +146,7 @@ func names(t *testing.T, w *httptest.ResponseRecorder) []string {
 // Without ?host= every route answers for Brine's own host, as before; with one,
 // for that host.
 func TestAPIReadsAPairedHostWhenNamed(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	eng := hosttest.NewEngine("e1", apiRunning("remote-web"))
 	eng.AddImage(engine.ImageInfo{Tags: []string{"remote:1"}})
@@ -191,6 +192,7 @@ func TestAPIReadsAPairedHostWhenNamed(t *testing.T) {
 }
 
 func TestAPIReadOfAPairedHostTimesOutAndSaysWhy(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	slow := hosttest.NewEngine("e1", apiRunning("web"))
 	slow.SetListDelay(2 * time.Second)
@@ -226,6 +228,7 @@ func waitDisconnected(t *testing.T, rig *hostsAPIRig, id string) {
 }
 
 func TestAPIChangesAPairedHostForTheOwnerToken(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	eng.AddImage(engine.ImageInfo{Tags: []string{"old:1"}})
@@ -279,6 +282,7 @@ func (d accessDir) Get(id string) (hosts.Host, bool) {
 }
 
 func TestAPIRefusesChangesThePagesRefuse(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	ro := hosttest.NewEngine("e1", apiRunning("web"))
 	roID, _ := rig.pair("viewer", agentapi.Access_ACCESS_READ_ONLY, ro)
@@ -350,6 +354,7 @@ func TestAPIRefusesChangesThePagesRefuse(t *testing.T) {
 // Only the owner names a host. Without authentication (development mode) the
 // request is not the owner's and is refused before any host is read.
 func TestAPIRefusesAHostToAnyoneButTheOwner(t *testing.T) {
+	t.Parallel()
 	local := hosttest.NewEngine("local", apiRunning("local-web"))
 	r := chi.NewRouter()
 	lab, err := hosttest.NewLab(t.TempDir())
@@ -381,6 +386,7 @@ func TestAPIRefusesAHostToAnyoneButTheOwner(t *testing.T) {
 
 // With hosts off a named host is not found, and this host is never used instead.
 func TestAPIHostIsNotFoundWhenHostsAreOff(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, false)
 	for _, p := range []string{"/api/containers?host=h", "/api/images?host=h"} {
 		if w := rig.do("GET", p, "", true); w.Code != http.StatusNotFound {

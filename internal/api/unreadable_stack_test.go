@@ -14,6 +14,7 @@ import (
 )
 
 func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	st := testutil.Stacks(t, root)
 	folder := filepath.Join(root, "stacks", "half")

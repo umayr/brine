@@ -18,6 +18,7 @@ import (
 // Only the owner's browser session, with a CSRF token, changes alert
 // destinations, and no page, API answer or audit entry repeats a key.
 func TestAlertDestinationsAreWriteOnly(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	ctx := t.Context()
 	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
@@ -144,6 +145,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 
 // A refused pass of Git auto-deploy is an alert, and one that was not is none.
 func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	ctx := t.Context()
 	if _, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: []string{"auto_deploy_waiting"}}); err != nil {

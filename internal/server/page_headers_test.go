@@ -10,6 +10,7 @@ import (
 // Every answer says what a browser may do with it, and only a page of Brine
 // lets scripts written in it run: its own, by a mark no other answer has.
 func TestAnswersLimitTheBrowser(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	inline := regexp.MustCompile(`<script(?: type="module")?(?: nonce="([^"]*)")?>`)
 	nonces := map[string]bool{}

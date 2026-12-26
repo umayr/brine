@@ -10,6 +10,7 @@ import (
 )
 
 func TestUpRejectsDeclaredSecretsBeforeEngine(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Name: "demo", Engine: "docker", Secrets: []config.SecretRequirement{{Name: "db"}}, Services: map[string]*config.Service{"app": {Image: "alpine", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 256}}}}}
 	opened := false
 	opts := secretOptions()

@@ -23,6 +23,7 @@ import (
 )
 
 func TestRealBrokenApp(t *testing.T) {
+	t.Parallel()
 	cli := os.Getenv("BRINE_TEST_APP_ALERT")
 	if cli == "" {
 		t.Skip("set BRINE_TEST_APP_ALERT to docker or podman, on a disposable engine")

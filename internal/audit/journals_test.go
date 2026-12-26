@@ -13,6 +13,7 @@ import (
 // there is, it pushes out only its own older entries, and nothing is left
 // unwritten. The log reads as one, by time.
 func TestAFloodPushesOutOnlyItsOwnRole(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := Open(dir, MinMaxBytes)
 	at := time.Now().Add(-time.Hour)
@@ -87,6 +88,7 @@ func TestAFloodPushesOutOnlyItsOwnRole(t *testing.T) {
 
 // One account's refusals are limited by themselves.
 func TestRefusalsAreLimitedByActor(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	refuse := func(actor string) {
 		s.Record(Entry{Time: time.Now(), Actor: actor, Below: "viewer", Refusal: true, Action: "auth.refused", Result: ResultRefused, Status: 403})

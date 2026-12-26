@@ -14,6 +14,7 @@ import (
 )
 
 func TestStackAdmissionCancellation(t *testing.T) {
+	t.Parallel()
 	runner := dill.New()
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})
 	unlock := runner.LockStack("demo")
@@ -47,6 +48,7 @@ func TestStackAdmissionCancellation(t *testing.T) {
 // The stack's page is shown while a deploy runs, and lets go of the stack before
 // it waits for the host.
 func TestStackPageHoldsNothingUp(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	runner := dill.New()

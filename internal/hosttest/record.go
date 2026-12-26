@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,17 +48,16 @@ func Requester(t testing.TB, dir hostdeploy.Directory, records *hostdeploy.Store
 	return s
 }
 
-var recordSeq int
+var recordSeq atomic.Int64
 
 // RevID is a made-up revision of a deploy record.
 func RevID(n int) string { return strings.Repeat(fmt.Sprintf("%x", n), 64) }
 
 // Record is a deploy record sent ago before now, as the service saves it.
 func Record(host string, action hostdeploy.Action, outcome hostdeploy.Outcome, source, rev string, ago time.Duration, result string) *hostdeploy.Record {
-	recordSeq++
 	sent := time.Now().UTC().Add(-ago)
 	rec := &hostdeploy.Record{
-		Version: 1, RequestID: fmt.Sprintf("%032x", recordSeq), Stack: "demo", Host: host, Action: action,
+		Version: 1, RequestID: fmt.Sprintf("%032x", recordSeq.Add(1)), Stack: "demo", Host: host, Action: action,
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: source, Revision: rev,
 		State: hostdeploy.StateRecorded, Outcome: outcome,
 	}

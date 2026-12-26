@@ -72,6 +72,7 @@ func (rig *peopleRig) ask(route, stack, token string) (code int, admitted bool, 
 }
 
 func TestAProposeTokenReachesItsRoutesOnlyAndNobodyElseDoes(t *testing.T) {
+	t.Parallel()
 	rig, create := newProposalRig(t)
 	made := time.Now().UTC().Add(-time.Hour)
 	secret := create(Proposal{Stacks: []BoundStack{{"web", made}}, Logs: true})
@@ -119,6 +120,7 @@ func TestAProposeTokenReachesItsRoutesOnlyAndNobodyElseDoes(t *testing.T) {
 }
 
 func TestCreateProposeTokenRefusals(t *testing.T) {
+	t.Parallel()
 	rig, _ := newProposalRig(t)
 	made := time.Now().UTC()
 	post := rig.request(http.MethodPost, "/settings/tokens")
@@ -163,6 +165,7 @@ func TestCreateProposeTokenRefusals(t *testing.T) {
 // A document in which the role and what it may do do not match is refused
 // whole, as an earlier Brine, which knows neither, refuses it.
 func TestAProposeTokenIsNeverReadAsAnotherRole(t *testing.T) {
+	t.Parallel()
 	rig, create := newProposalRig(t)
 	secret := create(Proposal{New: true})
 	path := filepath.Join(rig.dir, peopleFile)
@@ -194,6 +197,7 @@ func TestAProposeTokenIsNeverReadAsAnotherRole(t *testing.T) {
 // Work that goes on after a request asks whether its sender may still deploy. A
 // token that proposes never may, not even what a viewer may.
 func TestAProposeTokenHasNoStanding(t *testing.T) {
+	t.Parallel()
 	rig, create := newProposalRig(t)
 	deployer, err := rig.create("ci", RoleDeployer, time.Hour)
 	if err != nil {

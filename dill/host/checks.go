@@ -569,7 +569,8 @@ func sourceChecks(service, job string, workload *config.Service, user string, pa
 var systemFolders = []string{"/dev", "/etc", "/proc", "/run", "/sys", "/usr", "/var/run"}
 
 // dataChecks fails a service that Up starts while a running Compose container of
-// the same service writes to a volume or folder it would write to too: two
+// the same service, or one a systemd unit runs for it, writes to a volume or
+// folder it would write to too: two
 // copies of a database on one set of files destroy it. A volume written by
 // another service may be the same one renamed, or shared on purpose, which a
 // recipe cannot say: that is left to the user.
@@ -598,7 +599,8 @@ func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed
 				if other.ReadOnly || other.Type != m.Type {
 					continue
 				}
-				same := other.Service == c.Resource.Service
+				// A Quadlet container brought in keeps its name, whatever its unit.
+				same := other.Service == c.Resource.Service || other.Unit != "" && other.Container == service.ContainerName
 				var resource Resource
 				switch m.Type {
 				case "volume":
@@ -621,8 +623,13 @@ func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed
 					if !same {
 						status, which, remedy = CheckUnknown, ", service "+other.Service+",", remedy+", unless both are meant to share it"
 					}
+					owner := "of Compose project " + other.Project + which
+					if other.Unit != "" {
+						owner = "of systemd unit " + other.Unit
+						remedy = strings.Replace(remedy, "stop that container", "stop that unit and move its file away", 1)
+					}
 					out = append(out, Check{ID: CheckData, Status: status, Resource: resource,
-						Detail: "container " + other.Container + " of Compose project " + other.Project + which + " is running and writes to it; two copies can destroy the data",
+						Detail: "container " + other.Container + " " + owner + " is running and writes to it; two copies can destroy the data",
 						Remedy: remedy})
 				}
 			}

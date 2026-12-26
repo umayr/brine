@@ -32,6 +32,7 @@ func lastBackup(t *testing.T, s *Service, id string) IncomingRequest {
 }
 
 func TestBackupScheduleRules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
@@ -73,6 +74,7 @@ func TestBackupScheduleRules(t *testing.T) {
 }
 
 func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))
@@ -148,6 +150,7 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 // A long backup neither blocks the queue nor, when Brine stops or restarts, is
 // taken for finished or sent again.
 func TestBackupRunsBesideTheQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))

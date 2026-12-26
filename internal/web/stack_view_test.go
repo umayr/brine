@@ -13,6 +13,7 @@ func ci(name, service, state, status string) engine.ContainerInfo {
 }
 
 func TestStackContainerState(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		state, status string
 		tone          string
@@ -33,6 +34,7 @@ func TestStackContainerState(t *testing.T) {
 }
 
 func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
+	t.Parallel()
 	unhealthy := "unhealthy"
 	tone, _, running, problem := stackContainerState(engine.ContainerInfo{State: "running", HealthStatus: &unhealthy})
 	if tone != "warn" || !running || !problem {
@@ -41,6 +43,7 @@ func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
 }
 
 func TestSummarizeStackUnavailableIsNotZero(t *testing.T) {
+	t.Parallel()
 	s := summarizeStack("x", nil, false)
 	if s.Available || s.Label != "Unavailable" || s.Tone != "unknown" || s.Chip != chipAttention {
 		t.Fatalf("unavailable summary = %+v", s)
@@ -48,6 +51,7 @@ func TestSummarizeStackUnavailableIsNotZero(t *testing.T) {
 }
 
 func TestSummarizeStackStates(t *testing.T) {
+	t.Parallel()
 	run := ci("a-web-1", "web", "running", "Up")
 	bad := ci("a-web-2", "web", "exited", "Exited (1) 1m ago")
 	stopped := ci("a-job-1", "job", "exited", "Exited (0) 1m ago")
@@ -72,6 +76,7 @@ func TestSummarizeStackStates(t *testing.T) {
 }
 
 func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
+	t.Parallel()
 	var in []engine.ContainerInfo
 	for i := 0; i < 20; i++ {
 		in = append(in, ci("s-w-"+string(rune('a'+i)), "w", "running", "Up"))

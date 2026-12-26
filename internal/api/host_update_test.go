@@ -21,6 +21,7 @@ import (
 // The API's update is the page's two steps: a pull that saves a plan, then that
 // plan applied by ID. Neither runs anything without what it needs.
 func TestUpdateIsTwoSteps(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))

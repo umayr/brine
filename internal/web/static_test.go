@@ -9,6 +9,7 @@ import (
 )
 
 func TestStaticFilesAreCompressedAndRevalidated(t *testing.T) {
+	t.Parallel()
 	h := serveEmbedded(http.NotFoundHandler())
 	get := func(header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/static/ui.js", nil)

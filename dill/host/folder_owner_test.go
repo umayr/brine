@@ -26,6 +26,7 @@ config { engine = "docker"; services {
 // A plan says, before anything is made, that the user a container runs as
 // cannot write the folder Dill will create; naming the owner settles it.
 func TestPlanWarnsOfAFolderTheUserCannotWrite(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		web, mount string
 		warns      bool
@@ -59,6 +60,7 @@ func TestPlanWarnsOfAFolderTheUserCannotWrite(t *testing.T) {
 
 // An update leaves a delivered file to whom it was given on the host.
 func TestShipBindsFileOwner(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1"})
 	if _, _, err := r.ship(true); err != nil {
 		t.Fatal(err)
@@ -94,6 +96,7 @@ func TestShipBindsFileOwner(t *testing.T) {
 
 // The owner is given to a folder Dill creates, never to one that is there.
 func TestShipBindsFolderOwner(t *testing.T) {
+	t.Parallel()
 	uid, gid := os.Getuid(), os.Getgid()
 	owner := fmt.Sprintf("owner { uid = %d; gid = %d }", uid, gid)
 	owned := func(t *testing.T, r *shipRig) (int, int) {
