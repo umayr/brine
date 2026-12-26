@@ -26,16 +26,16 @@ func TestUndeployedAlert(t *testing.T) {
 	ahead := func(data *stackDetailData) string {
 		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(data, data.Stack)
 		_, rest, _ := strings.Cut(renderDetail(t, data), `id="stack-ahead"`)
-		alert, _, _ := strings.Cut(rest, `id="stack-service-news"`)
+		alert, _, _ := strings.Cut(rest, `id="stack-host-news"`)
 		return alert
 	}
 	stack := &store.Stack{Name: "demo"}
-	if got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true}); !strings.Contains(got, "Not deployed: the saved source differs") || !strings.Contains(got, `hx-post="/web/stacks/demo/host/plan"`) {
+	if got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true}); !strings.Contains(got, "Changes not deployed") || !strings.Contains(got, `hx-post="/web/stacks/demo/host/plan"`) {
 		t.Errorf("ahead alert offers no Plan: %s", got)
 	}
 	// With Plan disabled the ahead text is not a dead link.
 	got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true, EngineAlignment: engineAlignment{Blocked: true}})
-	if strings.Contains(got, "data-host-plan-button") || !strings.Contains(got, "Not deployed") {
+	if strings.Contains(got, "data-host-plan-button") || !strings.Contains(got, "Changes not deployed") {
 		t.Errorf("ahead text must not offer a disabled Plan: %s", got)
 	}
 }

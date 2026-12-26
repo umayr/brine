@@ -34,7 +34,7 @@ func TestDriftAfterARestore(t *testing.T) {
 				return []*agentapi.PlannedChange{plannedContainer("web", verb)}
 			}
 			body := r.drift(t, "")
-			if !strings.Contains(body, `data-drift="restored"`) || !strings.Contains(body, "running the restored image") {
+			if !strings.Contains(body, `data-drift="restored"`) || !strings.Contains(body, "Runs the restored image") {
 				t.Fatalf("after a restore: %s", body)
 			}
 			if got := r.lastPlanned(); got.GetImages()["web"] != "sha256:old" {
@@ -44,7 +44,7 @@ func TestDriftAfterARestore(t *testing.T) {
 			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 				return []*agentapi.PlannedChange{plannedContainer("web", "recreate", "env")}
 			}
-			if body := r.drift(t, "?fresh=1"); !strings.Contains(body, "changed outside Brine") {
+			if body := r.drift(t, "?fresh=1"); !strings.Contains(body, "Changed outside Brine") {
 				t.Fatalf("another change: %s", body)
 			}
 		})
@@ -144,7 +144,7 @@ func TestDriftOfASecretFile(t *testing.T) {
 			if !strings.Contains(body, `data-drift="`+tc.want+`"`) {
 				t.Fatalf("want %s: %s", tc.want, body)
 			}
-			if tc.want == "secret_files" && (!strings.Contains(body, "a secret file changed since the last deploy") || strings.Contains(body, "outside Brine")) {
+			if tc.want == "secret_files" && (!strings.Contains(body, "A secret file changed since the last deploy") || strings.Contains(body, "outside Brine")) {
 				t.Fatalf("words: %s", body)
 			}
 			hasSamples(t, r.scrape(), `brine_stack_drift_info{host="edge",stack="web",state="`+tc.want+`"} 1`)

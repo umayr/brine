@@ -3,9 +3,10 @@
 .variables-name { display: grid; align-content: center; justify-items: start; min-width: 0; min-height: var(--control-height-sm); overflow-wrap: anywhere; }
 .variables-name code { color: var(--text-default); font-size: var(--font-size-sm); }
 .variables-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-height: var(--control-height-sm); }
-.variables-ways { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-2); min-width: 0; }
+.variables-ways { grid-column: 2 / -1;display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-2); min-width: 0; }
 .variables-ways:not(:has(details)) { display: none; }
 .variables-typed { min-width: 0; }
+.variables-row + .variables-typed { margin-top: var(--space-4); }
 .variables-typed[open] { flex-basis: 100%; }
 .variables-typed > summary { width: fit-content; }
 .variables-typed > form { margin-top: var(--space-3); max-width: 40rem; }
@@ -13,4 +14,5 @@
 .variables-masked { -webkit-text-security: disc; }
 @media (max-width: 680px) {
   .variables-row { grid-template-columns: minmax(0, 1fr); }
+  .variables-ways { grid-column: 1; }
 }

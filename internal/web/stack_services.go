@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
 )
@@ -80,8 +79,9 @@ func (u *rowUpdate) Pinned() string {
 type serviceView struct {
 	Name, Mark, Words string
 	Rows              []serviceRow // problems first
-	// Open is whether a group starts open: it has a problem.
-	Open bool
+	// Bad is how many have a problem. A group always shows these; the others
+	// open with it.
+	Bad int
 }
 
 type stackOverview struct {
@@ -160,13 +160,9 @@ func (h *stackPages) silentAlert(stack *store.Stack) *stackAlert {
 	if host.Connected && host.Refused == "" {
 		return nil
 	}
-	return hostSilence(host)
-}
-
-func hostSilence(host hosts.Host) *stackAlert {
 	a := &stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: "/hosts/" + url.PathEscape(host.ID), Text: "does not answer", Why: hostDownText(host)}
 	if host.Refused != "" {
-		a.Text = "was refused"
+		a.Text, a.Why = "was refused", host.Refused
 	} else {
 		a.At, a.AtLabel = host.LastSeen, "last seen"
 	}
@@ -258,23 +254,30 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 
 // sum gives a service the mark and the words of its containers.
 func (s *serviceView) sum(stale bool) {
-	slices.SortStableFunc(s.Rows, func(a, b serviceRow) int { return levelRank[a.Mark] - levelRank[b.Mark] })
+	slices.SortStableFunc(s.Rows, func(a, b serviceRow) int {
+		if a.Problem != b.Problem {
+			if a.Problem {
+				return -1
+			}
+			return 1
+		}
+		return levelRank[a.Mark] - levelRank[b.Mark]
+	})
 	s.Mark = s.Rows[0].Mark
-	bad, up := 0, 0
+	up := 0
 	for _, row := range s.Rows {
 		if row.Problem {
-			bad++
+			s.Bad++
 		}
 		if row.Running {
 			up++
 		}
 	}
-	s.Open = bad > 0
 	switch {
 	case stale:
 		s.Words = "last reported"
-	case bad > 0:
-		s.Words = fmt.Sprintf("%d of %d need a look", bad, len(s.Rows))
+	case s.Bad > 0:
+		s.Words = fmt.Sprintf("%d of %d need a look", s.Bad, len(s.Rows))
 	case up < len(s.Rows):
 		s.Words = fmt.Sprintf("%d of %d running", up, len(s.Rows))
 	}

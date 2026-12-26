@@ -172,20 +172,20 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	rec.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(rec))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Deploy failed. The host did not say why") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
+	if !strings.Contains(page, "<span>Deploy failed</span>") || !strings.Contains(page, "No reason was given.") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
 		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
 	}
 	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(older))
-	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Deploy failed. The host did not say why") {
+	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Deploy failed</span>") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
 	newer.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(newer))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Restart failed. The host did not say why") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
+	if !strings.Contains(page, "<span>Restart failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
 		t.Fatalf("the newer failed request is not in an alert: %s", page)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
@@ -193,7 +193,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	later.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(later))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if strings.Contains(page, "<span>Restart failed. The host did not say why") || strings.Contains(page, "<span>Deploy failed. The host did not say why") {
+	if strings.Contains(page, "<span>Restart failed</span>") || strings.Contains(page, "<span>Deploy failed</span>") {
 		t.Fatalf("a failure from before a success is still in an alert: %s", page)
 	}
 }

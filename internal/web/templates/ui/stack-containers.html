@@ -20,10 +20,12 @@
 
 {{define "stack-row-group"}}{{$s := .Service}}{{$id := printf "service-%s" $s.Name}}<li class="stack-row ui-line" id="{{$id}}" data-row data-group="{{$s.Name}}" data-usage-service="{{$s.Name}}">
   {{template "ui/mark" (dict "Kind" $s.Mark "Label" (or (and (not $s.Words) "Running") ""))}}
-  {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true "Open" $s.Open)}}<span class="stack-row-says"><b>{{$s.Name}}</b> <span class="stack-row-version">×{{len $s.Rows}}</span>{{with $s.Words}} <span class="stack-row-words ui-word-{{$s.Mark}}">{{.}}</span>{{end}}</span></button>
+  {{if lt $s.Bad (len $s.Rows)}}{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}{{template "stack-row-group-says" $s}}</button>{{else}}{{template "stack-row-group-says" $s}}{{end}}
   {{template "stack-row-figures"}}
-  <ul class="stack-rows stack-row-more" id="{{$id}}-more" aria-label="Containers of {{$s.Name}}"{{if not $s.Open}} hidden{{end}}>{{range $s.Rows}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>
+  {{if $s.Bad}}<ul class="stack-rows stack-row-more" aria-label="Containers of {{$s.Name}} that need a look">{{range slice $s.Rows 0 $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>{{end}}
+  <ul class="stack-rows stack-row-more" id="{{$id}}-more" aria-label="{{if $s.Bad}}Other containers{{else}}Containers{{end}} of {{$s.Name}}" hidden>{{range slice $s.Rows $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>
 </li>{{end}}
+{{define "stack-row-group-says"}}<span class="stack-row-says"><b>{{.Name}}</b> <span class="stack-row-version">×{{len .Rows}}</span>{{with .Words}} <span class="stack-row-words ui-word-{{$.Mark}}">{{.}}</span>{{end}}</span>{{end}}
 
 {{define "stack-row-figures"}}<span class="stack-row-fig" data-usage="cpu"></span><span class="stack-row-fig" data-usage="memory"></span>{{end}}
 

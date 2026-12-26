@@ -145,7 +145,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	c.make("notes")
 	offered := func() bool {
 		_, page, _ := c.get("/stacks/notes")
-		return strings.Contains(page, "The catalog has a newer recipe for this app")
+		return strings.Contains(page, `href="/stacks/notes/recipe"`)
 	}
 	if got := c.recipe("notes"); got.State != "current" || offered() {
 		t.Fatal(got)
