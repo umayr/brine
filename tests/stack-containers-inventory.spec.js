@@ -43,6 +43,25 @@ for (const [action, stack, target] of [['Stop', 'homepage', 'homepage'], ['Start
   });
 }
 
+test('a crashed container says so, and its last log lines are read once it is opened', async ({ page }) => {
+  const reads = [];
+  page.on('request', request => { if (request.url().includes('/logs?follow=0')) reads.push(request.url()); });
+  await page.goto(new URL('/stacks/sandbox', process.env.BRINE_BIG_FIXTURE_BASE_URL).href);
+  const row = containers(page).locator('.stack-row-wrong');
+  await expect(row.locator('.ui-word-wrong')).toHaveText(/^crashed .+ ago$/);
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeVisible();
+  expect(reads).toEqual([]);
+  await row.locator('.ui-opens-row').focus();
+  await page.keyboard.press('Enter');
+  await expect(row.getByText('Exit 1.', { exact: true })).toBeVisible();
+  await expect(row.locator('.stack-row-log')).toHaveText('service started\nready');
+  expect(reads).toHaveLength(1);
+  // A later read of the containers keeps it open and does not read the log again.
+  await page.locator('#stack-containers-refresh').click();
+  await expect(row.locator('.stack-row-log')).toBeVisible();
+  expect(reads).toHaveLength(1);
+});
+
 test('unavailable stack inventory has bounded keyboard retry and can recover to confirmed empty', async ({ page }) => {
   let requests = 0;
   let release;
@@ -55,7 +74,7 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
   });
   await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
-  await expect(inventory.getByRole('alert').locator('.ui-alert-text > b')).toHaveText('Containers not readable');
+  await expect(inventory.getByRole('alert').getByRole('button', { name: 'Containers not readable', expanded: false })).toBeVisible();
   await expect(inventory).not.toContainText('No containers');
   await expect(inventory).not.toContainText('/nonexistent-brine-fixture-dill');
   await expect(inventory).not.toContainText('lifecycle requires an explicit local engine endpoint');

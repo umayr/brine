@@ -46,8 +46,8 @@ window.pkSwitchTab = function (btn) {
       tab.focus();
     }
     if (button.matches('#stack-delete-button')) askToDelete(button.dataset);
-    // A panel of the Compose tab folds, and a record of History opens; what runs in it goes on.
-    if (button.matches('[data-panel-toggle], [data-details-toggle]')) {
+    // A panel of the Compose tab folds; what runs in it goes on.
+    if (button.matches('[data-panel-toggle]')) {
       const expanded = button.getAttribute('aria-expanded') === 'true';
       button.setAttribute('aria-expanded', String(!expanded));
       for (const id of [button.getAttribute('aria-controls'), button.dataset.panelActions]) {

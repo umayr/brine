@@ -50,7 +50,6 @@
   <div class="ui-dialog-panel">
     <h2 id="stack-updates-title" class="ui-dialog-title">Updates</h2>
     {{with .Updates}}{{template "stack-updates" .}}{{end}}
-    {{template "stack-update-rule-form" .UpdateRule}}
     {{if .AutoRollbackSetting}}<form id="auto-rollback" class="stack-dialog-part" hx-post="/web/stacks/{{.Stack.Name}}/auto-rollback" hx-trigger="change" hx-target="#auto-rollback-result" hx-swap="innerHTML" hx-sync="this:drop"
       data-tell="auto-rollback-result" data-tell-busy="Saving…"
       data-tell-lost="Whether the setting was saved is unknown. Reload before relying on it."
@@ -58,6 +57,7 @@
       {{template "ui/row" (dict "For" "auto-rollback-on" "Label" "Roll back a failed automatic deploy" "Help" "For Git auto-deploy, incoming triggers and schedules. The old containers are put back; data is not restored. If the host cannot roll back this deploy, nothing is deployed. Every automatic deploy also deletes expired snapshots, for good, where the stack file has a remove command.")}}<input type="checkbox" class="ui-switch" id="auto-rollback-on" name="auto_rollback" aria-describedby="auto-rollback-on-help"{{if .Stack.AutoRollback}} checked{{end}}>{{template "ui/row-end"}}
       <div id="auto-rollback-result" role="status"></div>
     </form>{{end}}
+    {{template "stack-update-rule-form" .UpdateRule}}
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>{{end}}

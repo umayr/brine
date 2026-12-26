@@ -37,7 +37,7 @@
 .stack-fact-grid dt, .stack-row-facts dt { color: var(--text-dim); font-size: var(--font-size-sm); }
 .stack-fact-grid .ui-opens { min-height: 0; }
 .stack-fact-grid .ui-button-link { --btn-fg: var(--text-muted); --btn-pad-x: 0; margin-left: var(--space-1); border: 0; font: inherit; vertical-align: baseline; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
-.stack-page .stack-fact-grid .ui-button-link { min-block-size: 0; }
+.stack-page .stack-fact-grid .ui-button-link { min-block-size: 0; padding-block: 0; font-weight: inherit; }
 .stack-fact-grid .ui-button-link:hover { --btn-fg: var(--text-default); }
 .stack-fact-more { display: grid; gap: var(--space-1); padding-top: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-fact-more p { margin: 0; }

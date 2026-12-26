@@ -99,7 +99,7 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
   await page.keyboard.press('Enter');
   await expect(panel.getByText('Removed', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'api-token', exact: true }).press('Enter');
-  await expect(panel.getByText('file goes at the next Plan or Deploy.')).toBeVisible();
+  await expect(panel.getByText('Brine’s file goes at the next Plan or Deploy.', { exact: true })).toBeVisible();
 });
 
 test('a save that fails shows an empty field and no success', async ({ page }) => {

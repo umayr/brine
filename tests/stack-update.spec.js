@@ -75,12 +75,13 @@ for (const theme of ['dark', 'light']) {
     await page.getByRole('button', { name: 'Change updates' }).click();
     const section = page.locator('#auto-rollback');
     const box = section.getByRole('checkbox', { name: 'Roll back a failed automatic deploy' });
-    for (const on of [true, false]) {
+    // It is on for a new stack, and each change is saved at once.
+    for (const on of [false, true]) {
       await box.setChecked(on);
-      await expect.poll(() => posts.length).toBe(on ? 1 : 2);
+      await expect.poll(() => posts.length).toBe(on ? 2 : 1);
       await expect(section.getByRole('status')).toHaveText('Automatic deploy setting saved');
     }
-    expect(posts).toEqual([['POST', 'auto_rollback=on', true], ['POST', '', true]]);
+    expect(posts).toEqual([['POST', '', true], ['POST', 'auto_rollback=on', true]]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await section.screenshot({ path: test.info().outputPath(`auto-rollback-${theme}.png`) });
   });
