@@ -14,6 +14,7 @@ var (
 	// A variable is read by one of the functions of dill:helpers, whatever name
 	// the recipe imports them under, or from the environment itself.
 	variableRead = regexp.MustCompile(`\b(?:variable|required|optional)\s*\(\s*"([A-Z][A-Z0-9_]*)"\s*[,)]|\bread\??\s*\(\s*"env:DILL_VAR_([A-Z0-9_]+)"\s*\)`)
+	readHere     = regexp.MustCompile(`^(?:` + variableRead.String() + `)`)
 	helperWord   = regexp.MustCompile(`\b(?:variable|required|optional)\b`)
 	// readCall is whatever can be a call that reads: Pkl takes a comment or a
 	// semicolon between a name and its parenthesis.
@@ -39,10 +40,7 @@ func Variables(src string) (names []string, only bool) {
 
 // NamesVariable is whether src begins with a read that Variables takes a name
 // from.
-func NamesVariable(src string) bool {
-	at := variableRead.FindStringIndex(src)
-	return at != nil && at[0] == 0
-}
+func NamesVariable(src string) bool { return readHere.MatchString(src) }
 
 // OtherUses are where src has the name of one of the functions of dill:helpers
 // that read a variable, and not as Variables reads it.
