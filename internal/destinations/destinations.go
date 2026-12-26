@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 // File is the store's name in the data directory.
@@ -39,6 +40,8 @@ const (
 var Variables = []string{VarName, VarKind, VarAddress, VarKeep, VarReadDays, VarSecrets}
 
 var ErrUnreadable = errors.New("the backup destinations cannot be read")
+
+var errNoConnection = errors.New("there is no secret provider connection of this name")
 
 // Credential is one secret the block asks for: the program's own password or
 // settings file, when Variable is empty, or one given to it as the environment
@@ -166,6 +169,7 @@ func (d Destination) Check() error {
 type Store struct {
 	path string
 	mu   sync.Mutex
+	file []Destination // of the settings file, read in place of the saved
 }
 
 // Open returns the store of dataDir. Nothing is created until the first save.
@@ -175,7 +179,11 @@ func Open(dataDir string) *Store { return &Store{path: filepath.Join(dataDir, Fi
 func (s *Store) List() ([]Destination, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.read()
+	saved, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	return s.withFile(saved), nil
 }
 
 func (s *Store) read() ([]Destination, error) {
@@ -211,6 +219,9 @@ func (s *Store) Delete(name string) error { return s.change(name) }
 func (s *Store) change(name string, next ...Destination) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fixed(name) {
+		return settingsfile.ErrSet
+	}
 	list, err := s.read()
 	if err != nil {
 		return err

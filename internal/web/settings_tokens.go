@@ -162,6 +162,10 @@ func (h *accountPages) boundStacks(names []string) (out []auth.BoundStack, ok bo
 }
 
 func (h *accountPages) saveTokenDays(w http.ResponseWriter, r *http.Request) {
+	if h.File.Tokens.EndAfter != nil {
+		h.tokenPage(w, r, http.StatusConflict, &tokenSettingsData{Error: setByFile})
+		return
+	}
 	days, _ := strconv.Atoi(r.PostFormValue("days"))
 	if err := h.Auth.SetTokenDays(r, days); err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})

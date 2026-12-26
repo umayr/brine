@@ -14,9 +14,9 @@
   {{if not .CanRun}}<p class="ui-note" id="backup-disabled">{{.DisabledReason}}</p>{{end}}
   <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}<div id="backup-outcome">{{if eq .Tone "ok"}}{{template "ui/okline" (printf "%s. %s" .Title .Text)}}{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}</div>{{end}}</div>
   <dl class="ui-rows">
-    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code></dd></div>
-    <div><dt>Runs</dt><dd>{{.Schedule}}</dd></div>
-    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}}</dd></div>
+    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code>{{if and .File.Backup.Folder (not (index .File.Options "--backup-dir"))}} {{template "ui/by-file"}}{{end}}</dd></div>
+    <div><dt>Runs</dt><dd>{{.Schedule}}{{if and .File.Backup.Every (not (index .File.Options "--backup-interval"))}} {{template "ui/by-file"}}{{end}}</dd></div>
+    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}}{{if and .File.Backup.Keep (not (index .File.Options "--backup-keep"))}} {{template "ui/by-file"}}{{end}}</dd></div>
   </dl>
   <h2 class="ui-section-title">History</h2>
   {{if .Unavailable}}
@@ -48,7 +48,8 @@
     {{range $i, $d := .List}}{{$edit := printf "dest-%d-edit" $i}}{{$keys := printf "dest-%d-secrets" $i}}<article class="set-item" data-destination="{{$d.Name}}">
       <h3>{{$d.Name}}</h3>
       <p>{{$d.Kind}} · <code class="stack-break">{{$d.Address}}</code> · keeps {{$d.Keep}} · reads back every {{$d.ReadDays}} day{{if ne $d.ReadDays 1}}s{{end}}</p>
-      {{if $.Destinations.BrowserSession}}<div class="set-item-acts">
+      {{$byFile := $.File.HasDestination $d.Name}}{{if $byFile}}<p>{{template "ui/by-file"}}</p>{{end}}
+      {{if and $.Destinations.BrowserSession (not $byFile)}}<div class="set-item-acts">
         <button type="button" class="ui-button ui-button-outline ui-button-sm" data-opens aria-expanded="false" aria-controls="{{$edit}}" aria-label="Change {{$d.Name}}">Change</button>
         <form hx-post="/settings/backup/destinations/delete" hx-target="#dest-result-{{$i}}" data-ask="Remove destination" hx-confirm="Remove the destination {{$d.Name}}? Stacks keep the variables and secrets it gave them, and nothing stored there is deleted.">
           <input type="hidden" name="name" value="{{$d.Name}}">
@@ -58,7 +59,7 @@
       <p data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s}}#backups">{{$s}}</a>{{end}}{{else if $.Destinations.UsesUnknown}}Use not known{{end}}</p>
       {{if $d.Secrets}}<div>{{template "ui/opens" (dict "ID" $keys "Text" (printf "%d secret%s" (len $d.Secrets) (or (and (ne (len $d.Secrets) 1) "s") "")))}}<ul id="{{$keys}}" hidden>{{range $d.Secrets}}<li><code>{{.Name}}</code>: {{.From}}</li>{{end}}</ul></div>{{end}}
       {{if $.Destinations.BrowserSession}}<div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>
-      <div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}
+      {{if not $byFile}}<div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}{{end}}
     </article>{{end}}
     {{if .BrowserSession}}{{if .List}}<h2 class="ui-section-title">Add a destination</h2>{{end}}{{template "destination-form" .Add}}
     {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}

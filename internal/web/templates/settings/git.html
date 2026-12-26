@@ -59,14 +59,14 @@
     {{if .Defaults.Err}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Settings not readable" "Why" "Nothing is added from Git, and no submodule is fetched, until they are saved again." "Role" "alert")}}{{end}}
     <form hx-post="/settings/git/defaults" hx-target="#git-defaults-result">
       {{template "ui/row" (dict "For" "git-default-poll" "Label" "Poll interval" "Help" "Those already here keep what they have.")}}
-      <input class="ui-input ui-mono set-number" id="git-default-poll" aria-describedby="git-default-poll-help" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
+      <input class="ui-input ui-mono set-number" id="git-default-poll" aria-describedby="git-default-poll-help" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false"{{if .File.Git.PollInterval}} disabled{{end}}>{{if .File.Git.PollInterval}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "git-default-submodules" "Label" "Fetch submodules")}}
-      <input type="checkbox" class="ui-switch" id="git-default-submodules" name="submodules"{{if .Defaults.Submodules}} checked{{end}}>
+      <input type="checkbox" class="ui-switch" id="git-default-submodules" name="submodules"{{if .Defaults.Submodules}} checked{{end}}{{if .File.Git.Submodules}} disabled{{end}}>{{if .File.Git.Submodules}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "git-submodule-hosts" "Label" "Submodule hosts" "Help" "One on a line, for every repository. A repository's own host is always allowed.")}}
-      <textarea class="ui-textarea ui-mono" id="git-submodule-hosts" aria-describedby="git-submodule-hosts-help" name="submodule_hosts" autocapitalize="off" spellcheck="false" maxlength="16384" placeholder="github.com">{{range .Defaults.Hosts}}{{.}}
-{{end}}</textarea>
+      <textarea class="ui-textarea ui-mono" id="git-submodule-hosts" aria-describedby="git-submodule-hosts-help" name="submodule_hosts" autocapitalize="off" spellcheck="false" maxlength="16384" placeholder="github.com"{{if .File.Git.SubmoduleHosts}} disabled{{end}}>{{range .Defaults.Hosts}}{{.}}
+{{end}}</textarea>{{if .File.Git.SubmoduleHosts}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
       {{template "ui/save" (dict "Answer" "git-defaults-result")}}
     </form>

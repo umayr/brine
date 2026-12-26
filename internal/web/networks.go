@@ -272,6 +272,9 @@ func (h *objectPages) networkRemove(w http.ResponseWriter, r *http.Request) {
 // readNetworkRange is the range new networks are taken from, or "" when none
 // is set.
 func (h *objectPages) readNetworkRange() (string, error) {
+	if file := h.File.Networks.Range; file != nil {
+		return *file, nil
+	}
 	saved, err := ownerfile.Read[string](h.networkRange)
 	if err != nil || len(saved) == 0 {
 		return "", err
@@ -291,6 +294,10 @@ func (h *objectPages) networkRangeSetting() *networkRangeSetting {
 
 func (h *objectPages) settingsNetworkRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if h.File.Networks.Range != nil {
+		h.networkNotice(w, "wrong", setByFile)
+		return
+	}
 	value := strings.TrimSpace(r.PostFormValue("range"))
 	entries := []string{}
 	if value != "" {

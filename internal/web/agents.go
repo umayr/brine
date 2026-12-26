@@ -97,6 +97,17 @@ func (h *accountPages) saveAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now, err := h.Agents.Settings.Load()
+	named, file := map[string][]string{}, h.File.Agents
+	if file.Enabled != nil {
+		named["on"] = checkbox(now.On)
+	}
+	if file.Tools != nil {
+		named["tool"] = now.Tools
+	}
+	if !byFile(r.PostForm, named) {
+		h.agentSettings(w, r, http.StatusConflict, &agentSettingsData{Error: setByFile})
+		return
+	}
 	next := agents.Settings{On: r.PostForm.Get("on") == "on", Tools: r.PostForm["tool"]}
 	more := err != nil || (next.On && !now.On) || slices.ContainsFunc(next.Tools, func(t string) bool { return !now.Has(t) })
 	if more {

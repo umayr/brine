@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -82,6 +83,10 @@ type Deps struct {
 	Versions *history.History
 	// Metrics serves the Prometheus page.
 	Metrics bool
+	// File is what the settings file names; nil is none. Started is what
+	// Brine's options have of the settings, for an export.
+	File    *settingsfile.File
+	Started settingsfile.File
 }
 
 // Handler answers the pages. Each area of them has a type of its own, with its
@@ -135,6 +140,9 @@ func New(d Deps) (*Handler, error) {
 		if need.missing {
 			return nil, errors.New("the pages need " + need.what)
 		}
+	}
+	if d.File == nil {
+		d.File = &settingsfile.File{}
 	}
 	h := &Handler{Deps: d, devFS: os.DirFS("internal/web")}
 	h.home, h.activity, h.stacks, h.editor = &homePages{h}, &activityPages{h}, &stackPages{Handler: h}, &editorPages{Handler: h}

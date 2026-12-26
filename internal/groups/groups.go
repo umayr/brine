@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -66,6 +67,10 @@ type Group struct {
 	Stacks  []Member `json:"stacks"`
 	Rule    *Rule    `json:"rule,omitempty"`
 	Version int      `json:"version"`
+	// FromFile says the settings file names the group, and Missing those of its
+	// stacks that there are none of. Neither is saved.
+	FromFile bool     `json:"from_file,omitempty"`
+	Missing  []string `json:"-"`
 }
 
 // Has reports whether the group holds the stack.
@@ -98,6 +103,10 @@ type Service struct {
 	path   string
 	lookup Lookup
 	mu     sync.Mutex
+	// file is the groups of the settings file, and resolved the identities of
+	// their members as last read.
+	file     map[string][]string
+	resolved map[string][]string
 }
 
 // Open keeps the groups at path. The file is read at every call, so one that
@@ -146,7 +155,11 @@ func (s *Service) write(all []Group) error {
 func (s *Service) List() ([]Group, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.read()
+	saved, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	return s.withFile(saved), nil
 }
 
 // Get is one group.
@@ -181,6 +194,12 @@ func (s *Service) Stacks(id string) ([]string, error) {
 // that was removed. It reads the groups' file only, so it can be asked while
 // the stacks are locked.
 func (s *Service) Identities(id string) ([]string, error) {
+	s.mu.Lock()
+	ids, ok := s.resolved[id]
+	s.mu.Unlock()
+	if ok {
+		return ids, nil
+	}
 	all, err := ownerfile.Read[Group](s.path)
 	if err != nil {
 		return nil, ErrUnreadable
@@ -272,6 +291,9 @@ func (s *Service) Save(in Group) (Group, error) {
 	if err != nil {
 		return in, err
 	}
+	if _, ok := s.file[in.Name]; ok || s.fromFile(all, in.ID) {
+		return in, settingsfile.ErrSet
+	}
 	if slices.ContainsFunc(all, func(g Group) bool { return g.ID != in.ID && g.Name == in.Name }) {
 		return in, Invalid("Another group has this name")
 	}
@@ -312,6 +334,9 @@ func (s *Service) Delete(id string, version int) error {
 	all, err := s.read()
 	if err != nil {
 		return err
+	}
+	if s.fromFile(all, id) {
+		return settingsfile.ErrSet
 	}
 	i := slices.IndexFunc(all, func(g Group) bool { return g.ID == id })
 	switch {

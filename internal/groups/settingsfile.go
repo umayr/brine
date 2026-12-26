@@ -1,0 +1,71 @@
+package groups
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strings"
+)
+
+// Fix has the groups of the settings file, each the stacks of its name in order,
+// read in place of the saved ones of those names, which stay as they are. Call
+// it before anything reads the groups.
+func (s *Service) Fix(file map[string][]string) {
+	s.mu.Lock()
+	s.file, s.resolved = file, map[string][]string{}
+	s.mu.Unlock()
+	_, _ = s.List() // resolves the names for Identities
+}
+
+// CheckFile refuses a group of the settings file as Save would.
+func CheckFile(name string, stacks []string) error {
+	switch {
+	case strings.TrimSpace(name) != name || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }):
+		return Invalid("A name is one line, without spaces around it")
+	case len(stacks) > MaxStacks:
+		return Invalid("A group holds at most 50 stacks")
+	case len(slices.Compact(slices.Sorted(slices.Values(stacks)))) != len(stacks):
+		return Invalid("List each stack once")
+	}
+	return nil
+}
+
+// withFile is saved with the settings file's groups in place of those of their
+// names. One of the file has the saved one's ID, so that what names it still
+// does, and its note and update rule, which the file cannot name. Callers hold
+// s.mu.
+func (s *Service) withFile(saved []Group) []Group {
+	if len(s.file) == 0 {
+		return saved
+	}
+	out := slices.DeleteFunc(slices.Clone(saved), func(g Group) bool { _, ok := s.file[g.Name]; return ok })
+	for name, stacks := range s.file {
+		sum := sha256.Sum256([]byte(name))
+		g := Group{ID: "grp_" + hex.EncodeToString(sum[:16]), Name: name, Stacks: []Member{}, FromFile: true}
+		var was Group
+		if i := slices.IndexFunc(saved, func(g Group) bool { return g.Name == name }); i >= 0 {
+			was = saved[i]
+			g.ID, g.Note, g.Rule, g.Version = was.ID, was.Note, was.Rule, was.Version
+		}
+		ids := []string{}
+		for _, stack := range stacks {
+			id, err := s.lookup(stack)
+			if id == "" && err == nil {
+				g.Missing = append(g.Missing, stack)
+				continue
+			}
+			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.Stack == stack && m.Chosen })
+			g.Stacks = append(g.Stacks, Member{Stack: stack, StackID: id, Chosen: chosen, Unreadable: err != nil})
+			ids = append(ids, id)
+		}
+		s.resolved[g.ID] = ids
+		out = append(out, g)
+	}
+	slices.SortFunc(out, func(a, b Group) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// fromFile says that id is of a group of the settings file. Callers hold s.mu.
+func (s *Service) fromFile(saved []Group, id string) bool {
+	return id != "" && slices.ContainsFunc(s.withFile(saved), func(g Group) bool { return g.FromFile && g.ID == id })
+}

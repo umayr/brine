@@ -36,6 +36,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
 - [Signing in](sign-in.md): a second factor, or a provider (OpenID Connect) and People.
+- [Settings as a file](settings-file.md): keep Brine's settings in one Pkl file.
 - [Audit log](audit-log.md): what is recorded.
 - [Metrics](metrics.md): Prometheus page, alerts and host charts.
 - [Known limits](known-limits.md): symptoms and fixes.
