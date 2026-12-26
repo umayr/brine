@@ -86,11 +86,26 @@ func Marks(all map[string]string, names []string) []Mark {
 	found := map[Mark]bool{}
 	for _, name := range names {
 		text := all[name]
-		add := func(kind string, at int, shown string) {
-			if shown == "" {
-				shown = lineAt(text, at)
+		// Where the lines end, so that a mark's line is not searched for again.
+		var ends []int
+		for at := range len(text) {
+			if text[at] == '\n' {
+				ends = append(ends, at)
 			}
-			found[Mark{kind, name, 1 + strings.Count(text[:at], "\n"), shown}] = true
+		}
+		add := func(kind string, at int, shown string) {
+			before, _ := slices.BinarySearch(ends, at)
+			if shown == "" {
+				start, end := 0, len(text)
+				if before > 0 {
+					start = ends[before-1] + 1
+				}
+				if before < len(ends) {
+					end = ends[before]
+				}
+				shown = lineAt(text[start:end], at-start)
+			}
+			found[Mark{kind, name, 1 + before, shown}] = true
 		}
 		if strings.HasPrefix(strings.TrimPrefix(text, "\ufeff"), "#!") {
 			add(MarkScript, 0, "")
@@ -156,13 +171,11 @@ func otherDill(text string) (at []int) {
 	return at
 }
 
-// lineAt is the line of text around at, cut so that at is in it.
-func lineAt(text string, at int) string {
-	start := strings.LastIndexByte(text[:at], '\n') + 1
-	line, _, _ := strings.Cut(text[start:], "\n")
+// lineAt is line, cut so that at is in it.
+func lineAt(line string, at int) string {
 	cut := ""
-	if at-start > maxMarkText/2 {
-		line, cut = line[at-start-maxMarkText/4:], "…"
+	if at > maxMarkText/2 {
+		line, cut = line[at-maxMarkText/4:], "…"
 	}
 	if len(line) > maxMarkText {
 		line = line[:maxMarkText] + "…"
