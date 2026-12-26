@@ -10,14 +10,14 @@ import (
 
 func TestProbeErrorNamesFieldWithoutValues(t *testing.T) {
 	svc := &config.Service{Devices: []config.Device{{HostPath: "/dev/private-device"}}}
-	volumes := []config.VolumeMount{{Type: "volume", Source: "stack_data", Target: "/private/data"}, {Type: "bind", Source: "/private/host", Target: "/private/target"}}
+	volumes := []config.VolumeMount{{Type: "volume", Source: "stack_data", Target: "/data"}, {Type: "bind", Source: "/private/host", Target: "/target"}}
 	for message, want := range map[string]string{
-		"invalid mount config for type \"bind\": bind source path does not exist: /private/host": "mounts[1].source (not found by the engine)",
+		"invalid mount config for type \"bind\": bind source path does not exist: /private/host": `mounts["/target"].source (not found by the engine)`,
 		"error gathering device information: /dev/private-device: no such file or directory":     "devices[0].hostPath (not found by the engine)",
-		"duplicate mount point: /private/target":                                                 "mounts[1]",
-		"No such image: private.example/image:1":                                                 "image (not found by the engine)",
-		"invalid sysctl private.value":                                                           "sysctls",
-		"private refusal":                                                                        "its container options",
+		"duplicate mount point: /target":         `mounts["/target"]`,
+		"No such image: private.example/image:1": "image (not found by the engine)",
+		"invalid sysctl private.value":           "sysctls",
+		"private refusal":                        "its container options",
 	} {
 		cause := errors.New(message)
 		err := &ProbeError{Service: "app", Field: rejectedField(svc, volumes, cause), cause: cause}

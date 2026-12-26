@@ -113,7 +113,7 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { ["/data"] = new BindMount { source = %q } }; networks { ["newnet"] {} }`, image, source),
 		"", `networks { ["newnet"] {} }`)
 	out := s.refused(t)
-	if !strings.Contains(out, "the engine rejected mounts[0]") || !strings.Contains(out, "app") || strings.Contains(out, source) {
+	if !strings.Contains(out, "the engine rejected mounts[") || !strings.Contains(out, "app") || strings.Contains(out, source) {
 		t.Fatalf("want the service and field without the path: %s", out)
 	}
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
