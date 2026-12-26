@@ -64,6 +64,20 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/row-end"}}
 ```
 
+**The end of a form**, `ui/save`: the button under the controls and, beside it, what became of it. `Answer` is the id htmx puts the answer in; a page that is loaded again passes `Error` and `Done`. `ui/password` is the row for the owner's password.
+
+```html
+{{template "ui/save" (dict "Answer" "git-result")}}
+```
+
+**Off until Brine is started with an option**, `ui/flag`: the row reads "Off" and opens to the line to add. **Text to take along**, `ui/copy`: the text and its Copy button. **A button that opens a part**, `ui/opens-button`, for the steps of something done outside Brine.
+
+```html
+{{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled")}}
+{{template "ui/copy" (dict "Text" .Token "What" "the token")}}
+{{template "ui/opens-button" (dict "ID" "let-in" "Text" "Let others in")}}
+```
+
 **Empty**, `ui/empty`: what is not there, and the one action that changes it.
 
 ```html

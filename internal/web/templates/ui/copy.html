@@ -1,0 +1,4 @@
+{{/* ui/copy: Text to take along (a command, an address, a key) and the button that copies it; What names it for a screen
+     reader, "the address". Attr (from attr) goes on the text.
+       {{template "ui/copy" (dict "Text" "--metrics" "What" "the option")}} */ -}}
+{{define "ui/copy"}}<div class="ui-copy"><code{{with .Attr}} {{.}}{{end}}>{{.Text}}</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.Text}}"><span>Copy</span><span class="sr-only"> {{.What}}</span></button></div>{{end}}

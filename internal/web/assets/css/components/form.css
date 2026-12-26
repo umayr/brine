@@ -2,16 +2,28 @@
    only read take the same columns: <dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>. */
 .ui-field-row, .ui-rows > div { display: grid; grid-template-columns: 14rem minmax(0, 1fr); column-gap: var(--space-4); align-items: center; max-width: var(--width-text); padding-block: var(--space-2); }
 .ui-field-row-label { grid-area: 1 / 1; align-self: start; display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-height); }
+.ui-field-row-label > :is(label, span) { min-width: 0; overflow-wrap: anywhere; }
 .ui-rows { margin: 0; }
 .ui-rows dd { min-width: 0; margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .ui-field-row-control { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+/* A field with buttons of its own keeps them on its line. */
+.ui-field-row-control > .ui-input:has(~ .ui-button) { flex: 1 1 9rem; width: auto; }
 .ui-field-row-help, .ui-field-row-wrong { grid-column: 2; margin: var(--space-1) 0 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .ui-field-row-help { color: var(--text-muted); }
 .ui-field-row-wrong { color: var(--status-err); }
 .ui-dialog .ui-field-row:not(:has(.ui-switch)) { grid-template-columns: minmax(0, 1fr); }
 .ui-dialog .ui-field-row:not(:has(.ui-switch)) > :not(.ui-field-row-label) { grid-column: 1; grid-row: auto; }
+div.ui-field-row-help { display: grid; gap: var(--space-2); }
+div.ui-field-row-help > * { margin: 0; }
+div.ui-field-row-help[hidden] { display: none; }
+/* The end of a settings form (ui/save): its button under the controls, then the answer to it. */
+.ui-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); max-width: var(--width-text); padding: var(--space-3) 0 0 calc(14rem + var(--space-4)); }
+.ui-save-answer { flex: 1 1 12rem; min-width: 0; }
+.ui-save-answer:empty { display: none; }
+.ui-save-answer > .ui-alert { margin: 0; }
 .ui-form > .ui-field-row { grid-column: 1 / -1; padding-block: 0; }
 @media (max-width: 680px) {
+  .ui-save { padding-left: 0; }
   .ui-field-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ui-rows > div { grid-template-columns: minmax(0, 1fr); }
   .ui-field-row:not(:has(.ui-switch)) > :not(.ui-field-row-label), .ui-field-row > :is(.ui-field-row-help, .ui-field-row-wrong) { grid-column: 1 / -1; grid-row: auto; }
