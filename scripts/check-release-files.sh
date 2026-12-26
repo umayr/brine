@@ -10,8 +10,9 @@ cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
 uri=$(brine --print-schema)
-# The name is for a module; the files are read by the package's own address.
-package=package://pkg.ushd.ca/dill@${uri#dill:schema@}
+# The package that holds the program's own files; the name, and the address of
+# the published one, lead to it.
+package=package://pkg.ushd.ca/dill@${uri#dill:schema@}-bundled
 same=true
 for file in /schema/*.pkl; do
   same+=" && read(\"$package#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
