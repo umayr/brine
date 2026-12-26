@@ -56,6 +56,8 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/alert" (dict "Level" "wrong" "Text" "Deploy failed" "Why" .Reason "Role" "status")}}
 ```
 
+**List of things**, `templates/ui/lines.html`: every list of stacks, containers, images, networks and hosts has one line a thing: mark, name, version, the words of what is wrong, figures, actions, and what the line opens. On a phone a line has no action until it is opened, except the one that mends what is broken.
+
 **Setting or form row**, `ui/row`: label, control, and help that opens from the label, or by itself when the entry is refused. Facts that are only read: `<dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>`.
 
 ```html

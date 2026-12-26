@@ -65,9 +65,10 @@ for (const failure of ['network', 'http']) {
     await confirmStop(page);
     const warning = page.locator('#container-detail-uncertain');
     await expect(warning).toBeVisible();
-    await expect(warning).toContainText('could not be confirmed');
-    await expect(warning).toContainText('displayed state may be stale');
-    await expect(warning.getByRole('link', { name: 'Reload details' })).toHaveAttribute('href', /\/containers\//);
+    await expect(warning).toContainText('Not confirmed');
+    await warning.getByRole('button', { name: 'Not confirmed' }).click();
+    await expect(warning).toContainText('may be out of date');
+    await expect(warning.getByRole('link', { name: 'Reload' })).toHaveAttribute('href', /\/containers\//);
     expect(requests).toBe(1);
     await page.screenshot({ path: testInfo.outputPath('container-detail-uncertain.png') });
 

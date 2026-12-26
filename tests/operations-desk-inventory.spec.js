@@ -2,8 +2,8 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 
 const row = (kind, name, group) => kind === 'containers'
-  ? `<div class="ctr-row" id="row-${name}" data-row data-inventory-row data-name="${name}" data-group="${group}" data-tags="${group}" data-search="${name}"><a href="#${name}">${name}</a></div>`
-  : `<tr id="row-${name}" data-row data-inventory-row data-name="${name}"><td><a href="#${name}">${name}</a></td><td>Used</td><td>Actions</td></tr>`;
+  ? `<div id="row-${name}" data-row data-inventory-row data-name="${name}" data-group="${group}" data-tags="${group}" data-search="${name}"><a href="#${name}">${name}</a></div>`
+  : `<div id="row-${name}" data-row data-inventory-row data-name="${name}" data-search="${name}"><a href="#${name}">${name}</a></div>`;
 
 for (const kind of ['containers', 'images']) {
   test(`${kind}: filter, state chips, counts and refresh work together`, async ({ page }) => {
@@ -20,9 +20,9 @@ for (const kind of ['containers', 'images']) {
     const search = page.getByRole('searchbox', { name: `Search ${kind}` });
     const visible = page.locator('[data-inventory-row]:visible');
     const summary = page.locator('[data-inventory-summary]');
-    // Containers say what they show only while filtered.
-    await expect(summary).toHaveText(containers ? '' : 'Showing 24 of 24');
-    await expect(page.locator('[data-inventory-count]')).toHaveText('24');
+    await expect(visible).toHaveCount(24);
+    // A list says what it shows only where that is not all of it.
+    await expect(summary).toHaveText('');
     if (containers) {
       const chip = name => page.getByRole('button', { name, exact: false }).filter({ has: page.locator('.ui-chip-count') });
       await expect(chip('All')).toContainText('24');
@@ -33,31 +33,32 @@ for (const kind of ['containers', 'images']) {
       await chip('Stopped').click();
       await expect(chip('Stopped')).toHaveAttribute('aria-pressed', 'true');
       await expect(chip('All')).toHaveAttribute('aria-pressed', 'false');
-      await expect(summary).toHaveText('Showing 12 of 12');
+      await expect(summary).toHaveText('Showing 12 of 24');
       await expect(visible).toHaveCount(12);
       await search.fill('example-03');
       await expect(visible).toHaveCount(1);
       await search.fill('example-04');
-      await expect(summary).toContainText('No matching results');
+      await expect(summary).toHaveText('No matches');
       await expect(visible).toHaveCount(0);
       await search.fill('');
       count = 8;
       await page.evaluate(() => htmx.ajax('GET', '/web/containers', { target: '#containers-body', swap: 'innerHTML' }));
-      await expect(summary).toHaveText('Showing 4 of 4');
+      await expect(summary).toHaveText('Showing 4 of 8');
       await expect(chip('Stopped')).toHaveAttribute('aria-pressed', 'true');
       await expect(chip('All')).toContainText('8');
     } else {
       await search.fill('example-04');
       await expect(visible).toHaveCount(1);
       await search.fill('not-present');
-      await expect(summary).toContainText('No matching results');
+      await expect(summary).toHaveText('No matches');
       await expect(visible).toHaveCount(0);
       count = 8;
       await page.evaluate(() => htmx.ajax('GET', '/web/images', { target: '#images-body', swap: 'innerHTML' }));
       await expect(search).toHaveValue('not-present');
-      await expect(summary).toContainText('No matching results');
+      await expect(summary).toHaveText('No matches');
       await search.fill('example');
-      await expect(summary).toHaveText('Showing 8 of 8');
+      await expect(visible).toHaveCount(8);
+      await expect(summary).toHaveText('');
     }
   });
 
@@ -83,12 +84,12 @@ for (const kind of ['containers', 'images']) {
     await expect(more).toBeHidden();
   });
 
-  test(`${kind}: only show inventory controls when rows are available`, async ({ page }) => {
+  test(`${kind}: the filter goes when there is nothing to filter`, async ({ page }) => {
     let release;
     const initial = new Promise(resolve => { release = resolve; });
     let response = 'error';
     let requests = 0;
-    const empty = kind === 'containers' ? '<p class="ctr-empty">No rows available.</p>' : '<tr><td colspan="5">No rows available.</td></tr>';
+    const empty = '<p>No rows available.</p>';
     await page.route(`**/web/${kind}`, async route => {
       if (++requests === 1) await initial;
       if (response === 'error') return route.fulfill({ status: 503 });
@@ -98,30 +99,29 @@ for (const kind of ['containers', 'images']) {
     await page.setViewportSize({ width: 320, height: 850 });
     await page.goto(`${base}/${kind}`);
     const body = page.locator(`#${kind}-body`);
-    const controls = page.locator(`[data-inventory-controls="${kind}-body"]`);
+    const search = page.locator(`[data-inventory-controls="${kind}-body"]`).getByRole('searchbox', { includeHidden: true });
     // Images have a footer with "Show more"; containers only the line saying what a filter shows.
     const footer = page.locator(kind === 'containers' ? '[data-inventory-summary]' : '[data-inventory-result]');
     await expect(body.getByRole('status')).toContainText(`Loading ${kind}`);
-    await expect(controls).toBeHidden();
+    // It stands while the list is read, so that nothing moves.
+    await expect(search).toBeVisible();
     const nothingSaid = () => kind === 'containers' ? expect(footer).toHaveText('') : expect(footer).toBeHidden();
     await nothingSaid();
     release();
-    await expect(body.getByRole('alert')).toContainText('Inventory is unavailable');
-    await expect(controls).toBeHidden();
+    await expect(body.getByRole('alert')).toContainText('not readable');
+    await expect(search).toBeHidden();
     await nothingSaid();
     response = 'rows';
     await body.getByRole('button', { name: 'Retry' }).click();
-    await expect(controls).toBeVisible();
-    if (kind === 'images') await expect(footer).toBeVisible();
-    const search = controls.getByRole('searchbox');
+    await expect(search).toBeVisible();
     await search.fill('grafana');
     await expect(search).toBeFocused();
-    await expect(footer).toContainText('of 1');
+    await expect(footer).toContainText('Showing 1 of');
 
     response = 'empty';
     await page.evaluate(k => htmx.ajax('GET', `/web/${k}`, { target: `#${k}-body`, swap: 'innerHTML' }), kind);
     await expect(body).toContainText('No rows available.');
-    await expect(controls).toBeHidden();
+    await expect(search).toBeHidden();
     if (kind === 'containers') await expect(footer).toHaveText('');
     else await expect(footer).toBeHidden();
     const title = kind === 'containers' ? 'Containers' : 'Images';
@@ -131,7 +131,7 @@ for (const kind of ['containers', 'images']) {
     await page.evaluate(k => htmx.ajax('GET', `/web/${k}`, { target: `#${k}-body`, swap: 'innerHTML' }), kind);
     await expect(search).toBeVisible();
     await expect(search).toHaveValue('grafana');
-    await expect(footer).toContainText('of 1');
+    await expect(footer).toContainText('Showing 1 of');
   });
 }
 
@@ -142,7 +142,7 @@ test('containers: chips keep a problem container reachable and the filter is the
   await expect(page.getByRole('searchbox', { name: 'Search containers' })).toBeFocused();
 });
 
-test('inventory row heights, state marks, and separate stack columns', async ({ page }) => {
+test('inventory row heights, state marks, and the stacks' columns', async ({ page }) => {
   await page.goto(`${base}/containers`);
   const rows = page.locator('#containers-body [data-inventory-row]');
   await expect(rows).toHaveCount(4);
@@ -154,16 +154,16 @@ test('inventory row heights, state marks, and separate stack columns', async ({ 
   await expect(visible.first().locator('.ui-mark')).toBeVisible();
   await page.goto(`${base}/stacks`);
   const table = page.getByRole('table', { name: 'Stacks' });
-  for (const name of ['Name', 'State', 'Address', 'Version', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  for (const name of ['Name', 'Address', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'observability' }).getByRole('img', { name: /2 containers/ })).toBeVisible();
 });
 
 test('keyboard focus in the container list survives background polling', async ({ page }) => {
   await page.goto(`${base}/containers`);
   await expect(page.locator('#containers-body [data-inventory-row]').first()).toBeAttached();
-  const closed = page.locator('#containers-body [data-ctr-chev][aria-expanded="false"]');
+  const closed = page.locator('#containers-body [data-ctr-open][aria-expanded="false"]');
   while (await closed.count()) await closed.first().click();
-  const link = page.locator('#containers-body').getByRole('link', { name: 'grafana', exact: true });
+  const link = page.locator('#containers-body').getByRole('link', { name: 'Logs for grafana' });
   await link.focus();
   await expect(link).toBeFocused();
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 5200)));

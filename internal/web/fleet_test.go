@@ -104,7 +104,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 		t.Errorf("all silent: %s", all)
 	}
 	att := rig.get("/attention").Body.String()
-	for _, want := range []string{`href="/hosts/` + off + `"`, "Host disconnected"} {
+	for _, want := range []string{`href="/hosts/` + off + `"`, "Not connected"} {
 		if !strings.Contains(att, want) {
 			t.Errorf("attention: missing %q in %s", want, att)
 		}
@@ -301,13 +301,13 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	for _, item := range hostAttention(in) {
 		got[item.Title] = item
 	}
-	if it := got["refused"]; it.Kind != "Host refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
+	if it := got["refused"]; it.Kind != "Refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
 		t.Errorf("refused: %+v", it)
 	}
 	if it := got["old"]; it.Kind != "Engine unavailable" || it.Reason != "Docker 25 is too old." {
 		t.Errorf("engine too old: %+v", it)
 	}
-	if it := got["off"]; it.Kind != "Host disconnected" {
+	if it := got["off"]; it.Kind != "Not connected" {
 		t.Errorf("disconnected: %+v", it)
 	}
 	if it := got["failed"]; it.Kind != "Containers not read" || it.Sev != attentionUnknown || !strings.Contains(it.Reason, "timed out") {

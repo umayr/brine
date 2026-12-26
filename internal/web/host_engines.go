@@ -410,11 +410,11 @@ func (g hostGroup) News() *groupNews {
 	what := cmp.Or(kindNoun[g.Kind], kindNoun[kindContainers])
 	switch g.State {
 	case groupRefused:
-		return &groupNews{Level: levelWrong, Text: "Host refused", Why: g.Message, Open: true}
+		return &groupNews{Level: levelWrong, Text: "Refused", Why: g.Message, Open: true}
 	case groupDisconnected:
 		return &groupNews{Level: levelUnknown, Text: "Not connected", Why: cmp.Or(g.Message, what+" cannot be read until it connects."), Seen: g.HasSeen, Open: true}
 	case groupUnavailable:
-		return &groupNews{Level: levelWrong, Text: "Engine not answering", Why: "The agent is connected, but its container engine does not answer.", Retry: true}
+		return &groupNews{Level: levelWrong, Text: "Engine unavailable", Why: "The agent is connected, but its container engine does not answer.", Retry: true}
 	case groupTimeout:
 		return &groupNews{Level: levelUnknown, Text: "No answer", Why: fmt.Sprintf("Nothing came back in %d s.", g.Timeout), Retry: true}
 	case groupChanged:

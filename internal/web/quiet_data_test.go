@@ -103,11 +103,11 @@ func stackContainer(stack, service, state, status string) engine.ContainerInfo {
 }
 
 func TestVerdictPutsTheWorstFirst(t *testing.T) {
-	level, words, more := verdict([]saying{{levelOff, "1 stopped"}, {levelWaiting, "update"}, {levelUnknown, "history not read"}, {levelWrong, "api crashed"}})
-	if level != levelWrong || words != "api crashed" || more != 2 {
-		t.Errorf("verdict: %s %q +%d", level, words, more)
+	level, words := verdict([]saying{{levelOff, "1 stopped"}, {levelWaiting, "update"}, {levelUnknown, "history not read"}, {levelWrong, "api crashed"}})
+	if level != levelWrong || words != "api crashed" {
+		t.Errorf("verdict: %s %q", level, words)
 	}
-	if level, words, _ := verdict(nil); level != levelOK || words != "" {
+	if level, words := verdict(nil); level != levelOK || words != "" {
 		t.Errorf("nothing to say: %s %q", level, words)
 	}
 }
@@ -331,6 +331,38 @@ func TestStackUsageRoute(t *testing.T) {
 	}
 }
 
+// A full engine disk is one thing: wrong in the row, the queue and the header.
+func TestAFullDiskNeedsYou(t *testing.T) {
+	rig, _ := quietRig(t)
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
+	report := func(free uint64) {
+		total := uint64(100)
+		rig.handler.hosts.noteSample(hostEvent{Host: id, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().UnixMilli()})
+	}
+	report(9)
+	for path, wants := range map[string][]string{
+		"/hosts":               {"1 needs you", ">disk 91%<"},
+		"/hosts/" + id:         {`data-host-state="disk 91%"`, `href="/images/disk?host=` + id},
+		"/web/dashboard":       {"1 needs you", "Disk 91%"},
+		"/web/attention/count": {`data-count="1"`, `data-level="wrong"`},
+	} {
+		body := rig.get(path).Body.String()
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q: %s", path, want, body)
+			}
+		}
+	}
+	// A reader without an account is told of no host.
+	if body := unsigned(rig.handler.home.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, "91%") {
+		t.Errorf("no account was told of a host's disk: %s", body)
+	}
+	report(11)
+	if body := rig.get("/web/attention/count").Body.String(); !strings.Contains(body, `data-count="0"`) {
+		t.Errorf("89%% is counted: %s", body)
+	}
+}
+
 func TestDashboardBodyHostLoad(t *testing.T) {
 	rig, _ := quietRig(t)
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
@@ -351,7 +383,7 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	body := rig.get("/web/dashboard?host=" + id).Body.String()
-	for _, want := range []string{"Metrics of alpha last reported", `aria-label="CPU 50%, last reported"`, `aria-label="Engine disk 75%, last reported"`, "ui-meter-stale"} {
+	for _, want := range []string{`aria-label="CPU 50%, last reported"`, `aria-label="Engine disk 75%, last reported"`, "ui-meter-stale"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("silent host lacks %q: %s", want, body)
 		}
@@ -366,7 +398,7 @@ func TestStackRowLastDeploy(t *testing.T) {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	row := stackRowOf(t, r.do("GET", "/web/stacks", r.session, nil).Body.String(), "web")
-	if !strings.Contains(row, "Deployed just now by admin.") || !strings.Contains(row, "<time data-relative") {
+	if !strings.Contains(row, "<time data-relative") {
 		t.Errorf("signed in: %s", row)
 	}
 	if row := stackRowOf(t, r.do("GET", "/web/stacks", hostsBearer(), nil).Body.String(), "web"); strings.Contains(row, "by admin") || strings.Contains(row, "<time") || !strings.Contains(row, ">unknown<") {
@@ -470,7 +502,7 @@ func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 		list := []engine.ContainerInfo{stackContainer("app", "db", "exited", tc.status)}
 		list[0].Killed = tc.killed
 		_, said := pipsOf("app", list, false, nil)
-		level, words, _ := verdict(append(said, runningSayings(list)...))
+		level, words := verdict(append(said, runningSayings(list)...))
 		if level != tc.level || words != tc.words {
 			t.Errorf("row of %q, killed %q: %s %q", tc.status, tc.killed, level, words)
 		}

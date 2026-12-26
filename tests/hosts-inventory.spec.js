@@ -45,12 +45,12 @@ test('images are grouped by host, and the same image has its own size on each', 
   const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
   expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   for (const name of ['synthetic', 'alpha', 'beta']) await settled(page, name, 'rows');
-  await expect(group(page, 'alpha').locator('tr[data-inventory-row]', { hasText: 'nginx:1.27' })).toContainText('192.0 MB');
-  await expect(group(page, 'beta').locator('tr[data-inventory-row]', { hasText: 'nginx:1.27' })).toContainText('188.0 MB');
+  await expect(group(page, 'alpha').locator('[data-inventory-row][data-name="nginx:1.27"]')).toContainText('192.0 MB');
+  await expect(group(page, 'beta').locator('[data-inventory-row][data-name="nginx:1.27"]')).toContainText('188.0 MB');
   await settled(page, 'gone', 'disconnected');
-  await expect(group(page, 'gone')).toContainText("Images can't be read.");
+  await expect(group(page, 'gone')).toContainText('Not connected');
   await settled(page, 'slow', 'timeout');
-  await expect(group(page, 'slow')).toContainText("didn't answer in 5 s");
+  await expect(group(page, 'slow')).toContainText('No answer');
   // A filter hides groups that have rows and no match; groups that are not in a rows state stay.
   await page.getByPlaceholder('Filter images').fill('postgres');
   await expect(group(page, 'alpha')).toBeHidden();
@@ -67,7 +67,7 @@ test('?host= narrows the images page to one host', async ({ browser }) => {
   await page.goto(new URL('/images?host=' + id, base).href);
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   await settled(page, 'beta', 'rows');
-  await expect(page.locator('.ui-host-select select')).toHaveValue(id);
+  expect(await hostId(page, 'beta')).toBe(id);
   await context.close();
 });
 
@@ -88,7 +88,7 @@ test('the pull dialog has a Host select with unavailable hosts disabled and the 
   await page.locator('#pull-submit').click();
   await expect(page.locator('#pull-output')).toContainText('finished reporting pull progress');
   await page.keyboard.press('Escape');
-  await expect(group(page, 'ephemeral').locator('tr[data-inventory-row]', { hasText: 'redis:7' })).toBeVisible({ timeout: 15000 });
+  await expect(group(page, 'ephemeral').locator('[data-inventory-row][data-name="redis:7"]')).toBeVisible({ timeout: 15000 });
   await context.close();
 });
 
@@ -110,28 +110,28 @@ test('a forced pull to a read-only host is refused, with a non-ASCII name intact
 test('networks and volumes are grouped, an unreadable list is not an empty one', async ({ browser }) => {
   const { page, context } = await open(browser, '/resources');
   for (const name of ['synthetic', 'alpha', 'beta', 'nås-ü 🚀']) await settled(page, name, 'rows');
-  await expect(group(page, 'alpha')).toContainText('Unused candidate');
-  await expect(group(page, 'beta')).toContainText('Volume inventory unavailable.');
-  await expect(group(page, 'beta')).not.toContainText('No volumes reported.');
-  await expect(group(page, 'ephemeral')).toContainText('No volumes reported.');
-  await expect(group(page, 'nås-ü 🚀')).toContainText('may be incomplete');
+  await expect(group(page, 'alpha')).toContainText('probably unused');
+  await expect(group(page, 'beta')).toContainText('Volumes not readable');
+  await expect(group(page, 'beta')).not.toContainText('No volumes');
+  await expect(group(page, 'ephemeral')).toContainText('No volumes');
+  await expect(group(page, 'nås-ü 🚀')).toContainText('Use not fully known');
   await expect(page.getByRole('button', { name: /remove|delete|prune/i })).toHaveCount(0);
   await snap(page, 'resources-1440-dark');
   await context.close();
 });
 
-test('the Hosts page counts what the host holds, and shows dashes when it cannot be read', async ({ browser }) => {
+test('the Hosts page counts what the host holds, and shows none when it cannot be read', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
-  await page.getByRole('link', { name: 'alpha', exact: true }).first().click();
+  await page.getByRole('link', { name: 'Open alpha', exact: true }).click();
   const summary = page.locator('#host-summary');
   await expect(summary).toContainText('running', { timeout: 15000 });
-  await expect(summary.getByRole('link', { name: /Images/ })).toContainText('3 images');
+  await expect(summary.getByRole('link', { name: /Images/ })).toHaveText(/^Images\s*3$/);
   await expect(summary.getByRole('link', { name: /Containers/ })).toHaveAttribute('href', /\/containers\?host=/);
   await snap(page, 'host-summary-1440-dark');
   await page.goto(new URL('/hosts', base).href);
-  await page.getByRole('link', { name: 'gone', exact: true }).first().click();
-  await expect(summary).toContainText('disconnected', { timeout: 15000 });
-  await expect(summary.locator('a span:last-child')).toHaveText(['—', '—', '—']);
+  await page.getByRole('link', { name: 'Open gone', exact: true }).click();
+  await expect(page.locator('[data-host-state="not connected"]')).toBeVisible();
+  await expect(summary.locator('a')).toHaveText(['Containers', 'Images', 'Networks', 'Volumes']);
   await context.close();
 });
 
@@ -141,7 +141,7 @@ test('the dashboard and attention show hosts that are not answering', async ({ b
   await expect(page.locator('#headline-behind')).not.toContainText('All ');
   await snap(page, 'dashboard-1440-dark');
   await page.goto(new URL('/attention', base).href);
-  await expect(page.locator('main')).toContainText('Host disconnected');
+  await expect(page.locator('main')).toContainText('Not connected');
   await expect(page.getByRole('link', { name: /gone/ }).first()).toBeVisible();
   await context.close();
 });
@@ -157,7 +157,9 @@ for (const theme of ['dark', 'light']) {
       await context.close();
     }
     const { page, context } = await open(browser, '/hosts', { theme, width: 390, height: 844 });
-    await page.getByRole('link', { name: 'alpha', exact: true }).first().click();
+    const alpha = page.locator('[data-host][data-name="alpha"]');
+    await alpha.locator('.ui-opens-row').click();
+    await alpha.getByRole('link', { name: 'Open alpha' }).click();
     await expect(page.locator('#host-summary')).toContainText('running', { timeout: 15000 });
     await noOverflow(page);
     await snap(page, `host-390-${theme}`);

@@ -55,15 +55,15 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
 
     test('several apps are ticked, reviewed and made by keyboard', async ({ page }) => {
       await open(page, '/containers');
-      const review = page.getByRole('button', { name: /^Review/ });
+      const review = page.getByRole('button', { name: /^Bring in / });
       await expect(review).toBeDisabled();
       for (const app of ['blog', 'lab', 'media', 'shop']) await page.getByRole('checkbox', { name: `Choose ${app}` }).press('Space');
-      await expect(review).toHaveText('Review 4');
+      await expect(review).toHaveText('Bring in 4');
       // A read of the list does not untick them.
       await page.getByRole('button', { name: 'Live' }).focus();
       await page.evaluate(() => htmx.trigger('#containers-body', 'inventory-refresh'));
       await page.waitForResponse(r => r.url().endsWith('/web/containers')).catch(() => {});
-      await expect(review).toHaveText('Review 4');
+      await expect(review).toHaveText('Bring in 4');
       await expect(page.getByRole('checkbox', { name: 'Choose shop' })).toBeChecked();
       expect(await fits(page)).toBe(true);
       await shot(page, 'list');

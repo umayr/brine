@@ -56,7 +56,6 @@ type ctrGroup struct {
 	HostID      string
 	Level, Mark string // Mark is the mark's sentence
 	Words       []ctrWord
-	Pips        pipsView
 	Open        bool
 	Members     []ctrMember
 }
@@ -148,7 +147,6 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range deploys.ServiceContainers(name, list) {
 		counted[c.ID] = true
 	}
-	var dots []pip
 	var words []ctrWord
 	count := map[ctrWord]int{}
 	for _, c := range list {
@@ -166,7 +164,6 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 		m.Search = strings.ToLower(strings.Join(append([]string{c.Name, c.Image, name, c.Status, cl.Label, c.ID}, c.Ports...), " "))
 		g.Members = append(g.Members, m)
 
-		dots = append(dots, pip{State: pipState(c, stale), Name: c.Name})
 		if !stale && counted[c.ID] && cl.Class != "running" {
 			w := ctrWord{Level: m.Level, Text: ctrClassWords[cl.Class]}
 			if count[w] == 0 {
@@ -178,7 +175,6 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 			}
 		}
 	}
-	g.Pips = pips(dots)
 	slices.SortStableFunc(words, func(a, b ctrWord) int { return levelRank[a.Level] - levelRank[b.Level] })
 	for _, w := range words {
 		g.Words = append(g.Words, ctrWord{w.Level, fmt.Sprintf("%d %s", count[w], w.Text)})

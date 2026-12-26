@@ -20,7 +20,8 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and tries a
   await send(0, ['other']);
   await expect(page.locator('#log-container .log-line').last()).toBeHidden();
   await page.locator('#log-filter').fill('');
-  await page.getByRole('button', { name: 'clear', exact: true }).click();
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
   for (const letter of ['é', 'ç']) await send(0, [letter.repeat(600000)]);
   await expect(page.locator('#log-container .log-line')).toHaveCount(1);
   await expect(page.locator('#log-retention')).toBeVisible();
@@ -31,24 +32,24 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and tries a
   await follow.uncheck();
   await expect(status).toContainText('paused');
   expect(await connection()).toEqual([{ url: expect.stringContaining('follow=1'), closed: true }]);
-  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await page.locator('#tail-select').selectOption('500');
   expect((await connection()).map(s => s.url.split('?')[1])).toEqual(['tail=100&follow=1', 'tail=100&follow=0', 'tail=500&follow=0']);
   await page.evaluate(() => {
     window.logStreams[1].listeners['stream-error'](); // stale request must not update current state
     window.logStreams[2].listeners.done();
   });
-  await expect(status).toHaveText('snapshot loaded');
+  await expect(status).toHaveText('');
   await expect(follow).not.toBeChecked();
   await follow.check();
   await page.evaluate(() => window.logStreams[3].onerror());
-  await expect(status).toContainText('disconnected — trying again');
+  await expect(status).toHaveText('reconnecting');
   expect((await connection()).every(s => s.closed)).toBe(true);
   await expect.poll(async () => (await connection()).length).toBe(5);
   await follow.uncheck();
-  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await page.evaluate(() => window.logStreams[5].onerror());
-  await expect(status).toContainText('disconnected — reload');
+  await expect(status).toHaveText('not connected');
 });
 
 test('a stream that sends no line says so, and a failed one says nothing about the log', async ({ page }) => {
@@ -64,13 +65,14 @@ test('a stream that sends no line says so, and a failed one says nothing about t
   const empty = page.locator('#log-empty');
   await expect(empty).toBeHidden();
   await page.evaluate(() => window.logStreams[0].onopen());
-  await expect(empty).toHaveText('No log lines yet.');
+  await expect(empty).toHaveText('No lines yet');
   await page.evaluate(() => window.logStreams[0].listeners.done());
-  await expect(empty).toHaveText('The engine sent no log lines.');
-  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await expect(empty).toHaveText('No lines');
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await page.evaluate(() => window.logStreams[1].listeners['stream-error']());
   await expect(empty).toBeHidden();
-  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await page.evaluate(() => { window.logStreams[2].onopen(); window.logStreams[2].onmessage({ data: '{"lines":[[0,"","<b>hello</b>",false]]}' }); });
   await expect(page.locator('#log-container .log-line')).toHaveText('<b>hello</b>');
   await expect(empty).toBeHidden();

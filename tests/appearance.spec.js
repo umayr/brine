@@ -61,15 +61,15 @@ test('density changes table padding, survives HTMX replacement, and synchronizes
   const tablePage = await page.context().newPage();
   await tablePage.goto(url('/containers'));
   await expect(tablePage.locator('#containers-body')).toContainText('grafana');
-  const runtimeRow = tablePage.locator('#containers-body .ctr-row').first();
-  const runtimeCompact = await runtimeRow.evaluate(el => getComputedStyle(el).minHeight);
+  const runtimeRow = tablePage.locator('#containers-body [data-ctr-list] > li').first();
+  const runtimeCompact = await runtimeRow.evaluate(el => getComputedStyle(el.querySelector('.ui-opens-row')).minHeight);
   await tablePage.evaluate(async () => {
     await htmx.ajax('GET', '/web/containers', { target: '#containers-body', swap: 'innerHTML' });
   });
-  await expect(runtimeRow).toHaveCSS('min-height', runtimeCompact);
+  await expect(runtimeRow.locator('.ui-opens-row').first()).toHaveCSS('min-height', runtimeCompact);
   await page.locator('[data-pref="density:comfortable"]').click();
   await expect(tablePage.locator('html')).toHaveAttribute('data-density', 'comfortable');
-  expect(parseFloat(await runtimeRow.evaluate(el => getComputedStyle(el).minHeight))).toBeGreaterThan(parseFloat(runtimeCompact));
+  expect(parseFloat(await runtimeRow.evaluate(el => getComputedStyle(el.querySelector('.ui-opens-row')).minHeight))).toBeGreaterThan(parseFloat(runtimeCompact));
   await tablePage.close();
 });
 

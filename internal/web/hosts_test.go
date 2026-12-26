@@ -163,13 +163,13 @@ func TestHostsSayWhatPairingNeeds(t *testing.T) {
 	session := rig.session()
 	rig.handler.LoopbackOnly = true
 	body := rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
-	if !strings.Contains(body, `id="hosts-loopback"`) || !strings.Contains(body, "data-host-open") {
+	if !strings.Contains(body, "listens only on this computer") || !strings.Contains(body, "data-host-open") {
 		t.Fatalf("loopback: %s", body)
 	}
 	const reason = "Set --agent-image."
 	rig.handler.PairingOff = reason
 	body = rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
-	if !strings.Contains(body, reason) || strings.Contains(body, "data-host-open") || strings.Contains(body, `id="hosts-loopback"`) {
+	if !strings.Contains(body, reason) || strings.Contains(body, "data-host-open") || strings.Contains(body, "listens only on this computer") {
 		t.Fatalf("pairing off: %s", body)
 	}
 	form := url.Values{"name": {"media"}, "access": {"read-only"}, "engine": {"docker"}, "brine_url": {"https://brine.example.com"}}
@@ -235,7 +235,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 	if list.Code != http.StatusOK || list.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("list: %d %v", list.Code, list.Header())
 	}
-	for _, row := range regexp.MustCompile(`(?s)<div class="ui-host" [^>]*>.*?\n  </div>`).FindAllString(list.Body.String(), -1) {
+	for _, row := range regexp.MustCompile(`(?s)<li class="ui-lines-row ui-line" id="host-.*?</li>`).FindAllString(list.Body.String(), -1) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
@@ -243,12 +243,12 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":       {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
-		"quiet":      {`ui-mark-ok`, ">read-only<"},
-		"no-engine":  {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
+		"live":       {`ui-mark-ok`, `aria-label="Connected"`, `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
+		"quiet":      {`ui-mark-ok`, "<dt>Access</dt><dd>read-only</dd>"},
+		"no-engine":  {`ui-mark-wrong`, ">engine unavailable<", "cannot reach its container engine"},
 		"old-engine": {`ui-mark-wrong`, "engine unavailable", "Docker 25.0.5 (API 1.44) is too old."},
-		"gone":       {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
-		"unseen":     {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
+		"gone":       {`ui-mark-unknown`, ">not connected, ", "Its details are what it last reported.", "Docker 27.4"},
+		"unseen":     {`ui-mark-unknown`, ">not connected<", "not seen since Brine started", "<dt>Stacks</dt><dd>unknown</dd>"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {
@@ -258,11 +258,11 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		}
 	}
 	// The states do not look alike.
-	if strings.Contains(rows["unseen"], "Never") || strings.Contains(rows["gone"], "Not seen since Brine started") {
+	if strings.Contains(rows["gone"], "not seen since Brine started") {
 		t.Error("states are mixed up")
 	}
-	if strings.Contains(rows["unseen"], "Docker") {
-		t.Error("a host that was never described shows an engine")
+	if strings.Contains(rows["unseen"], "<dt>Engine") || strings.Contains(rows["unseen"], "data-fig") {
+		t.Error("a host that was never described shows an engine or figures")
 	}
 
 	for _, h := range rig.lab.Manager().List() {
@@ -273,7 +273,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		}
 		switch h.Name {
 		case "live":
-			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Engine data disk", "Load per core", "Docker 27.4", "Debian 13", "8 CPUs", "32 GiB", "1.2.3", "dill 0.25.0", "Deploy enabled", `Live<span class="ui-label-collapse"> · 15 min</span>`, `title="Metrics history is off"`, "start Brine with <code>--metrics-history-enabled</code>"} {
+			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Load per core", "Docker 27.4", "Debian 13, 8 CPUs, 32 GiB", "1.2.3, dill 0.25.0", "<dd>deploy</dd>", `data-range="1h" disabled`, "Start Brine with <code>--metrics-history-enabled</code>"} {
 				if !strings.Contains(body, part) {
 					t.Errorf("live detail lacks %q", part)
 				}
@@ -282,20 +282,17 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 				t.Error("the page lists stacks, which Brine cannot attribute to a host yet")
 			}
 		case "gone":
-			for _, part := range []string{"No live connection", "last known", "last it reported"} {
+			for _, part := range []string{`data-host-state="not connected"`, "what it last reported"} {
 				if !strings.Contains(body, part) {
 					t.Errorf("disconnected detail lacks %q", part)
 				}
 			}
 		case "unseen":
-			if !strings.Contains(body, "Not seen since Brine started") || !strings.Contains(body, "Paired") || !strings.Contains(body, "Access unknown") {
+			if !strings.Contains(body, "not seen since Brine started") || !strings.Contains(body, "<dt>Added</dt>") || strings.Contains(body, "<dt>Access</dt>") || strings.Contains(body, "—") {
 				t.Error("unseen detail wrong")
 			}
-			if !strings.Contains(body, `title="not reported"`) {
-				t.Error("unknown values are not marked as not reported")
-			}
 		case "no-engine":
-			if !strings.Contains(body, "Engine unavailable") {
+			if !strings.Contains(body, `data-host-state="engine unavailable"`) {
 				t.Error("no-engine detail lacks the state")
 			}
 		}
@@ -606,7 +603,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 	if len(rig.lab.Manager().List()) != 0 {
 		t.Error("a host was listed before its command ran")
 	}
-	if page := rig.do("GET", "/hosts", session, nil); !strings.Contains(page.Body.String(), "No hosts paired") {
+	if page := rig.do("GET", "/hosts", session, nil); !strings.Contains(page.Body.String(), `data-host="local"`) {
 		t.Error("empty list not explained")
 	}
 	bad := url.Values{"name": {strings.Repeat("x", 65)}, "access": {"deploy"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
@@ -645,13 +642,10 @@ func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 	v := buildHostView(hosts.Host{ID: "a", Name: "x", Connected: true, Description: &agentapi.DescribeResponse{
 		Host: &agentapi.HostInfo{OperatingSystem: "Debian"}, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_PODMAN},
 	}})
-	if v.CPUs.Known || v.Memory.Known || v.AccessKnown || v.AgentVersion.Known {
+	if v.System != "Debian" || v.Access != "" || v.Agent != "" {
 		t.Errorf("unset values became known: %+v", v)
 	}
-	if got := string(v.CPUs.Render()); !strings.Contains(got, `title="not reported"`) || strings.Contains(got, "0") {
-		t.Errorf("rendered %q", got)
-	}
-	if v.Engine != "Podman" || v.Access != "Unknown" || v.Metrics != "live" {
+	if v.Engine != "Podman" || v.Metrics != "live" {
 		t.Errorf("view: %+v", v)
 	}
 }
@@ -662,17 +656,17 @@ func TestBuildHostViewRefusedAndChecking(t *testing.T) {
 	described := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}}
 	for _, connected := range []bool{true, false} {
 		v := buildHostView(hosts.Host{ID: "a", Name: "mirror", Connected: connected, Description: described, Refused: "synthetic reason", RefusedNote: "On the engine Brine itself uses"})
-		if v.Label != "Refused" || v.Tone != "err" || v.Reason != "synthetic reason" || v.Note != "On the engine Brine itself uses" || v.Metrics != "none" {
+		if v.Words != "refused" || v.Level != levelWrong || v.Refused != "synthetic reason" || !strings.Contains(v.Why, "synthetic reason") || v.Metrics != "none" {
 			t.Errorf("refused, connected %v: %+v", connected, v)
 		}
 	}
 	// An agent of another version says so in the list, and its reason and command are kept.
 	old := buildHostView(hosts.Host{ID: "a", Name: "edge", Connected: false, Description: described, Refused: "upgrade the agent", RefusedNote: "Agent 0.1.0, Brine 0.2.0", Upgrade: "the command"})
-	if old.Label != "Refused" || old.Note != "Agent 0.1.0, Brine 0.2.0" || old.Reason != "upgrade the agent" || old.Upgrade != "the command" {
+	if old.Words != "refused" || !strings.Contains(old.Why, "upgrade the agent") || old.Upgrade != "the command" {
 		t.Errorf("old agent: %+v", old)
 	}
 	v := buildHostView(hosts.Host{ID: "a", Name: "twin", Connected: true, Description: described, Checking: true})
-	if v.Label != "Connected" || v.Tone != "unknown" || !strings.Contains(v.Note, "not used until Brine can tell") {
+	if v.Words != "not used yet" || v.Level != levelUnknown || !strings.Contains(v.Why, "not used until Brine can tell") {
 		t.Errorf("checking: %+v", v)
 	}
 }

@@ -23,9 +23,9 @@ for (const theme of ['dark', 'light']) {
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
       await expect(table).toContainText('media');
       await chip('All').click();
-      await page.getByPlaceholder('Filter 5 stacks').fill('obs');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('obs');
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
-      await page.getByPlaceholder('Filter 5 stacks').fill('nothing-matches');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('nothing-matches');
       await expect(page.getByText('No stacks match the filter.')).toBeVisible();
     });
 
@@ -69,9 +69,8 @@ for (const theme of ['dark', 'light']) {
       await page.goto(`${down}/stacks`);
       const row = page.locator('#stack-row-homepage');
       await expect(row).toHaveAttribute('data-level', 'unknown');
-      await expect(row.locator('.ui-tv-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
-      await expect(row.locator('.ui-tv-address')).toHaveText('unknown');
-      await expect(row.locator('.ui-tv-version')).toHaveText('unknown');
+      await expect(row.locator('.ui-mark')).toHaveClass(/ui-mark-unknown/);
+      await expect(row.locator('[data-stack-words]')).toHaveText(/not (read|known)/);
       await expect(row.getByRole('img', { name: 'Running' })).toHaveCount(0);
     });
 

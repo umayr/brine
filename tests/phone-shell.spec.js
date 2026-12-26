@@ -235,9 +235,10 @@ test('a container and a host have a way back in the header', async ({ page }) =>
   await page.goto(new URL('/containers', base).href);
   const rows = page.locator('#containers-body [data-inventory-row]');
   await expect(rows.first()).toBeAttached();
-  const chevron = page.locator('#containers-body [data-ctr-chev]').first();
-  if (await chevron.getAttribute('aria-expanded') !== 'true') await chevron.click();
-  await rows.first().locator('.ctr-row-name a').click();
+  const group = page.locator('#containers-body [data-ctr-open]').first();
+  if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
+  await rows.first().locator('.ui-opens-row').click();
+  await rows.first().locator('dd a').click();
   await expect(page.locator('.ui-shell-back')).toHaveText('Containers');
   await page.locator('.ui-shell-back').click();
   await expect(page).toHaveURL(/\/containers$/);

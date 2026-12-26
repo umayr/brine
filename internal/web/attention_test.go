@@ -220,7 +220,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 		t.Fatalf("items %v", summarize(items))
 	}
 	got := items[0]
-	if got.Reason != "indexer: Exited (137) 18 minutes ago (+1 more). 1 of 3 running" || got.Meta != "" || got.Since != "18 minutes ago" || got.Href != "/stacks/media" || got.Action != "Open" {
+	if got.Reason != "indexer: Exited (137) 18 minutes ago; cache: Restarting. 1 of 3 running" || got.Meta != "" || got.Since != "18 minutes ago" || got.Href != "/stacks/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
 	}
 }
@@ -238,13 +238,6 @@ func TestTriggerAttention(t *testing.T) {
 	items = triggerAttention(attentionInput{Now: now, TriggersUnavailable: true})
 	if len(items) != 1 || items[0].Sev != attentionUnknown {
 		t.Fatalf("%+v", items)
-	}
-}
-
-func TestSummarizeAttention(t *testing.T) {
-	got := summarizeAttention([]attentionItem{{Sev: attentionErr}, {Sev: attentionUnknown}, {Sev: attentionUnknown}, {Sev: attentionWarn}})
-	if got != (attentionSummary{Err: 1, Unknown: 2, Warn: 1}) {
-		t.Fatalf("summary %+v", got)
 	}
 }
 
