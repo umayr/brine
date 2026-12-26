@@ -160,7 +160,7 @@ func (p *PodmanEngine) users(ctx context.Context, filters map[string][]string, u
 func (p *PodmanEngine) VolumeState(ctx context.Context, name string) (*Stored, error) {
 	ctx = p.operationContext(ctx)
 	v, err := podmanvolumes.Inspect(ctx, name, nil)
-	if podmanNotFound(err) {
+	if podmanNoVolume(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -214,7 +214,7 @@ func (p *PodmanEngine) NetworkState(ctx context.Context, name string) (*Stored, 
 
 func (p *PodmanEngine) DeleteVolume(ctx context.Context, name string) (string, error) {
 	return volumeRemoval{
-		podman: true, list: p.volumeNames, notFound: podmanNotFound, inUse: podmanConflict,
+		podman: true, list: p.volumeNames, notFound: podmanNoVolume, inUse: podmanConflict,
 		remove: func(ctx context.Context) error { return podmanvolumes.Remove(p.removalContext(ctx), name, nil) },
 	}.run(ctx, name)
 }

@@ -10,8 +10,8 @@ cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
 uri=$(brine --print-schema)
-# The name is for a module. So is the version's own address, where a line amends
-# the schema; the files themselves are read under the program's name for them.
+# The package that holds the program's own files; the name, and the address of
+# the published one, lead to it.
 package=package://pkg.ushd.ca/dill@${uri#dill:schema@}-bundled
 same=true
 for file in /schema/*.pkl; do

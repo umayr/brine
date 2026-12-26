@@ -39,6 +39,14 @@ func podmanNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Code() == http.StatusNotFound
 }
 
+// podmanNoVolume is podmanNotFound for a call about volumes. Podman looks a
+// volume up before it acts on it, and says "no such volume" as a server error
+// when another program removes it in between.
+func podmanNoVolume(err error) bool {
+	var apiErr *errorhandling.ErrorModel
+	return podmanNotFound(err) || errors.As(err, &apiErr) && apiErr.Because == define.ErrNoSuchVolume.Error()
+}
+
 // podmanVolumeListTries bounds how often a volume list is read again.
 const podmanVolumeListTries = 10
 
@@ -47,8 +55,7 @@ const podmanVolumeListTries = 10
 func (p *PodmanEngine) listVolumes(ctx context.Context, opts *podmanvolumes.ListOptions) ([]*entitiesTypes.VolumeListReport, error) {
 	for try := 1; ; try++ {
 		list, err := podmanvolumes.List(p.operationContext(ctx), opts)
-		var apiErr *errorhandling.ErrorModel
-		if err == nil || try == podmanVolumeListTries || !errors.As(err, &apiErr) || apiErr.Because != define.ErrNoSuchVolume.Error() {
+		if try == podmanVolumeListTries || !podmanNoVolume(err) {
 			return list, err
 		}
 	}
