@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -92,21 +93,24 @@ func (h *settingsPages) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 			defer release()
 			r = r.WithContext(ctx)
 		}
-		if h.Webhooks == nil {
-			hooksReply(w, 503, map[string]string{"error": "Webhooks are off. Start Brine with --webhooks-enabled."})
+		if h.hooks() == nil {
+			hooksReply(w, 503, map[string]string{"error": "Webhooks are off. Switch them on under Settings, Webhooks."})
 			return
 		}
 		next(w, r)
 	}
 }
+func (h *settingsPages) webhooksPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(w, "settings/webhooks.html", struct {
+		pageData
+		On     bool
+		Switch featureSwitch
+	}{h.head(r, "settings"), h.hooks() != nil, h.switchOf(r, switches.Webhooks, h.Webhooks != nil)})
+}
+
 func (h *settingsPages) webhookRoutes(r router) {
-	r.Get("/settings/webhooks", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		h.render(w, "settings/webhooks.html", struct {
-			pageData
-			On bool
-		}{h.head(r, "settings"), h.Webhooks != nil})
-	})
+	r.Get("/settings/webhooks", h.webhooksPage)
 	r.Route("/api/webhooks", func(r chi.Router) {
 		r.Get("/", h.hooksGuard(h.hooksInventory))
 		r.Post("/endpoints", h.hooksGuard(h.hooksSaveEndpoint))
@@ -119,7 +123,7 @@ func (h *settingsPages) webhookRoutes(r router) {
 		r.Delete("/triggers/{id}", h.hooksGuard(h.hooksTriggerAction))
 		r.Post("/triggers/{id}/rotate", h.hooksGuard(h.hooksTriggerAction))
 		r.Get("/deliveries/{id}/attempts", h.hooksGuard(func(w http.ResponseWriter, r *http.Request) {
-			v, e := h.Webhooks.Attempts(r.Context(), chi.URLParam(r, "id"))
+			v, e := h.hooks().Attempts(r.Context(), chi.URLParam(r, "id"))
 			if e != nil {
 				hooksError(w, e)
 				return
@@ -130,7 +134,7 @@ func (h *settingsPages) webhookRoutes(r router) {
 			if !hooksDecode(w, r, &struct{}{}) {
 				return
 			}
-			if e := h.Webhooks.Redeliver(r.Context(), chi.URLParam(r, "id")); e != nil {
+			if e := h.hooks().Redeliver(r.Context(), chi.URLParam(r, "id")); e != nil {
 				hooksError(w, e)
 				return
 			}
@@ -138,7 +142,7 @@ func (h *settingsPages) webhookRoutes(r router) {
 		}))
 		r.Get("/requests", h.hooksGuard(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("unresolved") == "1" {
-				v, next, e := h.Webhooks.UnresolvedRequests(r.Context(), r.URL.Query().Get("cursor"))
+				v, next, e := h.hooks().UnresolvedRequests(r.Context(), r.URL.Query().Get("cursor"))
 				if e != nil {
 					hooksError(w, e)
 					return
@@ -146,7 +150,7 @@ func (h *settingsPages) webhookRoutes(r router) {
 				hooksReply(w, 200, map[string]any{"requests": v, "next_cursor": next, "can_manage": auth.CookieAuthenticated(r)})
 				return
 			}
-			v, e := h.Webhooks.Requests(r.Context(), r.URL.Query().Get("trigger_id"))
+			v, e := h.hooks().Requests(r.Context(), r.URL.Query().Get("trigger_id"))
 			if e != nil {
 				hooksError(w, e)
 				return
@@ -165,7 +169,7 @@ func (h *settingsPages) webhookRoutes(r router) {
 				hooksError(w, webhooks.ErrInvalid)
 				return
 			}
-			if e := h.Webhooks.ResolveRequest(r.Context(), chi.URLParam(r, "id"), input.ExpectedUpdated); e != nil {
+			if e := h.hooks().ResolveRequest(r.Context(), chi.URLParam(r, "id"), input.ExpectedUpdated); e != nil {
 				hooksError(w, e)
 				return
 			}
@@ -175,22 +179,22 @@ func (h *settingsPages) webhookRoutes(r router) {
 }
 func (h *settingsPages) hooksInventory(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	endpoints, e := h.Webhooks.Endpoints(ctx)
+	endpoints, e := h.hooks().Endpoints(ctx)
 	if e != nil {
 		hooksError(w, e)
 		return
 	}
-	triggers, e := h.Webhooks.Triggers(ctx)
+	triggers, e := h.hooks().Triggers(ctx)
 	if e != nil {
 		hooksError(w, e)
 		return
 	}
-	deliveries, e := h.Webhooks.Deliveries(ctx, r.URL.Query().Get("endpoint_id"))
+	deliveries, e := h.hooks().Deliveries(ctx, r.URL.Query().Get("endpoint_id"))
 	if e != nil {
 		hooksError(w, e)
 		return
 	}
-	requests, e := h.Webhooks.Requests(ctx, "")
+	requests, e := h.hooks().Requests(ctx, "")
 	if e != nil {
 		hooksError(w, e)
 		return
@@ -236,7 +240,7 @@ func (h *settingsPages) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	damaged, e := h.Webhooks.DamagedRequests(ctx)
+	damaged, e := h.hooks().DamagedRequests(ctx)
 	if e != nil {
 		hooksError(w, e)
 		return
@@ -247,7 +251,7 @@ func (h *settingsPages) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			expired = append(expired, t.ID)
 		}
 	}
-	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "damaged_requests": damaged, "catalog": webhooks.Catalog, "event_labels": webhooks.EventLabels(), "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.Webhooks.Health()})
+	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "damaged_requests": damaged, "catalog": webhooks.Catalog, "event_labels": webhooks.EventLabels(), "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.hooks().Health()})
 }
 func (h *settingsPages) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint
@@ -259,7 +263,7 @@ func (h *settingsPages) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request
 		hooksError(w, webhooks.ErrInvalid)
 		return
 	}
-	saved, key, e := h.Webhooks.SaveEndpoint(r.Context(), ep)
+	saved, key, e := h.hooks().SaveEndpoint(r.Context(), ep)
 	if e != nil {
 		hooksError(w, e)
 		return
@@ -279,7 +283,7 @@ func (h *settingsPages) hooksEndpointAction(w http.ResponseWriter, r *http.Reque
 		if !hooksDecode(w, r, &in) {
 			return
 		}
-		if e := h.Webhooks.DeleteEndpoint(r.Context(), id, in.Version); e != nil {
+		if e := h.hooks().DeleteEndpoint(r.Context(), id, in.Version); e != nil {
 			hooksError(w, e)
 			return
 		}
@@ -293,7 +297,7 @@ func (h *settingsPages) hooksEndpointAction(w http.ResponseWriter, r *http.Reque
 		if !hooksDecode(w, r, &in) {
 			return
 		}
-		key, e := h.Webhooks.RotateSecret(r.Context(), id, in.Version)
+		key, e := h.hooks().RotateSecret(r.Context(), id, in.Version)
 		if e != nil {
 			hooksError(w, e)
 			return
@@ -304,7 +308,7 @@ func (h *settingsPages) hooksEndpointAction(w http.ResponseWriter, r *http.Reque
 	if !hooksDecode(w, r, &struct{}{}) {
 		return
 	}
-	delivery, e := h.Webhooks.Test(r.Context(), id)
+	delivery, e := h.hooks().Test(r.Context(), id)
 	if e != nil {
 		hooksError(w, e)
 		return
@@ -337,7 +341,7 @@ func (h *settingsPages) hooksSaveTrigger(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	saved, key, e := h.Webhooks.SaveTrigger(r.Context(), t)
+	saved, key, e := h.hooks().SaveTrigger(r.Context(), t)
 	if e != nil {
 		hooksError(w, e)
 		return
@@ -357,14 +361,14 @@ func (h *settingsPages) hooksTriggerAction(w http.ResponseWriter, r *http.Reques
 	}
 	id := chi.URLParam(r, "id")
 	if r.Method == http.MethodDelete {
-		if e := h.Webhooks.DeleteTrigger(r.Context(), id, in.Version); e != nil {
+		if e := h.hooks().DeleteTrigger(r.Context(), id, in.Version); e != nil {
 			hooksError(w, e)
 			return
 		}
 		hooksReply(w, 204, nil)
 		return
 	}
-	key, e := h.Webhooks.RotateTriggerSecret(r.Context(), id, in.Version)
+	key, e := h.hooks().RotateTriggerSecret(r.Context(), id, in.Version)
 	if e != nil {
 		hooksError(w, e)
 		return

@@ -104,10 +104,10 @@ func alertChoice(chosen []string) []alertKindView {
 
 func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.Webhooks != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
-	if h.Webhooks != nil && auth.IsOwner(r) {
-		list, err := h.Webhooks.AlertDestinations(r.Context())
-		d.Available, d.Lost = err == nil, h.Webhooks.AlertsLost()
+	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
+	if h.hooks() != nil && auth.IsOwner(r) {
+		list, err := h.hooks().AlertDestinations(r.Context())
+		d.Available, d.Lost = err == nil, h.hooks().AlertsLost()
 		d.NewLimits = h.alertLimits(webhooks.AlertDestination{})
 		for _, a := range list {
 			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds), h.alertLimits(a)})
@@ -131,10 +131,10 @@ func (h *settingsPages) apiAlerts(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !auth.IsOwner(r):
 		hooksReply(w, http.StatusForbidden, map[string]string{"error": "Only the owner can read alert destinations"})
-	case h.Webhooks == nil:
-		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "Alerts are off. Start Brine with --webhooks-enabled."})
+	case h.hooks() == nil:
+		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "Alerts are off. Switch them on under Settings, Webhooks."})
 	default:
-		list, err := h.Webhooks.AlertDestinations(r.Context())
+		list, err := h.hooks().AlertDestinations(r.Context())
 		if err != nil {
 			hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "The alert destinations cannot be read"})
 			return
@@ -151,8 +151,8 @@ func (h *settingsPages) alertForm(w http.ResponseWriter, r *http.Request) (func(
 		http.Error(w, "Sign in with a browser session to manage alerts.", http.StatusForbidden)
 		return nil, false
 	}
-	if h.Webhooks == nil {
-		http.Error(w, "Alerts are off. Start Brine with --webhooks-enabled.", http.StatusServiceUnavailable)
+	if h.hooks() == nil {
+		http.Error(w, "Alerts are off. Switch them on under Settings, Webhooks.", http.StatusServiceUnavailable)
 		return nil, false
 	}
 	_, release, ok := h.Auth.SubmissionLease(r)
@@ -205,7 +205,7 @@ func (h *settingsPages) alertSave(w http.ResponseWriter, r *http.Request) {
 	if private {
 		audit.NoteOption(r.Context(), "private-network")
 	}
-	_, err := h.Webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
+	_, err := h.hooks().SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
 	if err != nil {
 		h.alertError(w, err)
 		return
@@ -219,7 +219,7 @@ func (h *settingsPages) alertTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	failure, err := h.Webhooks.TestAlert(r.Context(), chi.URLParam(r, "id"))
+	failure, err := h.hooks().TestAlert(r.Context(), chi.URLParam(r, "id"))
 	switch {
 	case err != nil:
 		h.alertError(w, err)
@@ -236,7 +236,7 @@ func (h *settingsPages) alertDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if err := h.Webhooks.DeleteAlertDestination(r.Context(), chi.URLParam(r, "id")); err != nil {
+	if err := h.hooks().DeleteAlertDestination(r.Context(), chi.URLParam(r, "id")); err != nil {
 		h.alertError(w, err)
 		return
 	}

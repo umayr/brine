@@ -276,7 +276,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		}
 		switch h.Name {
 		case "live":
-			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Load per core", "Docker 27.4", "Debian 13, 8 CPUs, 32 GiB", "1.2.3, dill 0.25.0", "<dd>deploy</dd>", `data-range="1h" disabled`, "Start Brine with <code>--metrics-history-enabled</code>"} {
+			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Load per core", "Docker 27.4", "Debian 13, 8 CPUs, 32 GiB", "1.2.3, dill 0.25.0", "<dd>deploy</dd>", `data-range="1h" disabled`, `Switch on <a href="/settings/metrics-history">Metrics history</a>`} {
 				if !strings.Contains(body, part) {
 					t.Errorf("live detail lacks %q", part)
 				}

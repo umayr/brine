@@ -62,7 +62,7 @@
       {{template "general-secret" (dict "ID" "general-token" "What" "the token")}}
     {{template "ui/row-end"}}
     {{else}}{{template "locked-row" (dict "For" "general-api" "Label" "API token" "By" "--api-token or BRINE_API_TOKEN")}}{{end}}
-    {{if not .MetricsOn}}{{template "ui/flag" (dict "Label" "Prometheus metrics" "Line" "--metrics" "Does" "Serves Brine's figures at /metrics.")}}{{end}}
+    {{template "ui/switch" (dict "S" .MetricsSwitch "Label" "Prometheus metrics" "Weakens" "on" "Help" "Serves Brine's figures at /metrics, to the metrics key.")}}
     {{if and (or .Managed.Password .Managed.APIToken) (or .MetricsOn .MetricsKey)}}
     {{template "ui/row" (dict "For" "general-key" "Group" true "Label" "Metrics key" "Help" "Lets Prometheus read /metrics, and nothing else. It works until you replace or revoke it, or change your sign-in.")}}
       {{if .MetricsOn}}<button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
@@ -71,6 +71,10 @@
       {{template "general-secret" (dict "ID" "general-key" "What" "the key")}}
     {{template "ui/row-end"}}
     {{else if .MetricsOn}}{{template "locked-row" (dict "For" "general-key" "Label" "Metrics key" "Help" "A metrics key cannot be made while the password and the API token are both set at start.")}}{{end}}
+  </section>
+  <section aria-labelledby="console-heading">
+    <h2 id="console-heading" class="ui-section-title">Console</h2>
+    {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console on this host" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address. A paired host has its own permission.")}}
   </section>
   {{end}}
 {{with .NetworkRange}}

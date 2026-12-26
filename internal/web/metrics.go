@@ -336,7 +336,7 @@ func hostLabels(paired []hosts.Host) map[string]string {
 // ServeMetrics answers a scrape. It is 404 while metrics are off; who may ask
 // is decided by the authentication middleware.
 func (h *Handler) ServeMetrics(w http.ResponseWriter, r *http.Request, version string) {
-	if !h.Metrics {
+	if !h.metricsOn() {
 		http.NotFound(w, r)
 		return
 	}

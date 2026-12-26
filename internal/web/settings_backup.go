@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // BackupSettings is the configuration the Backup page reports.
@@ -18,6 +19,8 @@ type BackupSettings struct {
 	Destination string
 	Keep        int
 	Interval    time.Duration // 0: manual only
+	// SameDisk is set where the folder is the one in the data folder.
+	SameDisk bool
 }
 
 // BackupControl is the server-owned snapshot runner. Run is bound to the server's
@@ -52,6 +55,56 @@ type backupPageData struct {
 	Outcome        *backupOutcome
 	// Destinations are for the stacks' copies, not Brine's own.
 	Destinations *destinationsData
+	Switch       featureSwitch
+	// Every are the choices of how often. FolderBy, EveryBy and KeepBy say what
+	// set each, so that it cannot be changed here.
+	Every                     []everyChoice
+	FolderBy, EveryBy, KeepBy switches.By
+}
+
+type everyChoice struct {
+	Value int64 // in seconds
+	Label string
+	Now   bool
+}
+
+// everyChoices are the usual intervals, and the present one.
+func everyChoices(now time.Duration) []everyChoice {
+	usual := []time.Duration{time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 0}
+	if !slices.Contains(usual, now) {
+		usual = append([]time.Duration{now}, usual...)
+	}
+	out := make([]everyChoice, len(usual))
+	for i, every := range usual {
+		out[i] = everyChoice{int64(every / time.Second), scheduleLabel(every), every == now}
+		if every == 0 {
+			out[i].Label = "Only by hand"
+		}
+	}
+	return out
+}
+
+// backupSetBy says what set the folder, the interval and the number kept.
+func (h *backupPages) backupSetBy() (folder, every, keep switches.By) {
+	inFile := func(named bool, option string) bool { return named && !h.File.Options[option] }
+	if h.Switches != nil {
+		now := h.Switches.Schedule()
+		every, keep = now.EveryBy, now.KeepBy
+		if h.Started.Backup.Folder != nil {
+			folder = switches.ByOption
+		}
+	} else {
+		if inFile(h.File.Backup.Every != nil, "--backup-interval") {
+			every = switches.ByFile
+		}
+		if inFile(h.File.Backup.Keep != nil, "--backup-keep") {
+			keep = switches.ByFile
+		}
+	}
+	if inFile(h.File.Backup.Folder != nil, "--backup-dir") {
+		folder = switches.ByFile
+	}
+	return folder, every, keep
 }
 
 func backupTrigger(t string) string {
@@ -117,11 +170,15 @@ func (h *backupPages) backupPage(r *http.Request) *backupPageData {
 	default:
 		data.CanRun = true
 	}
+	data.Switch = h.switchOf(r, switches.Backup, h.Backup != nil)
 	if h.Backup == nil {
 		return data
 	}
+	// What was recorded stays to be read while backups are off.
 	data.Configured, data.Settings = true, h.Backup.Settings()
 	data.Schedule = scheduleLabel(data.Settings.Interval)
+	data.Every = everyChoices(data.Settings.Interval)
+	data.FolderBy, data.EveryBy, data.KeepBy = h.backupSetBy()
 	records, err := h.Backup.History()
 	if err != nil {
 		data.Unavailable = true
@@ -202,11 +259,11 @@ func (h *backupPages) backupRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	release()
-	if h.Backup == nil {
+	if h.backup() == nil {
 		http.Error(w, "Backups are not configured", http.StatusServiceUnavailable)
 		return
 	}
-	record, err := h.Backup.Run("manual")
+	record, err := h.backup().Run("manual")
 	out := &backupOutcome{}
 	switch {
 	case errors.Is(err, backup.ErrBusy):

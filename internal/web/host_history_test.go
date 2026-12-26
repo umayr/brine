@@ -79,7 +79,7 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 	if w := rig.do("GET", path+"1h", hostsBearer(), nil); w.Code != http.StatusNotFound {
 		t.Fatalf("history off: %d", w.Code)
 	}
-	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, "<span>Off</span>") || strings.Contains(settings, "metrics-history-size") || !strings.Contains(settings, "--metrics-history-enabled") {
+	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, `id="switch-metrics-history"`) || strings.Contains(settings, "metrics-history-size") {
 		t.Error("Settings does not say history is off")
 	}
 	history := &fakeHistory{status: metricshistory.Status{Recording: true, Path: "/synthetic/metrics-history.db", Size: 4096}}

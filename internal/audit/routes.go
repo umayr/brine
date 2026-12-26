@@ -89,6 +89,7 @@ var Routes = map[string]Rule{
 	"POST /settings/backup/destinations/delete": {"backup.destination.delete", nil},
 
 	// Metrics history: an owner clears samples older than an age, or sets one.
+	"POST /settings/switches/{name}":       {"settings.switch", []string{"name"}},
 	"POST /settings/metrics-history/keep":  {"metrics-history.keep", nil},
 	"POST /api/metrics-history/clear":      {"metrics-history.clear", nil},
 	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},

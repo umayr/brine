@@ -47,7 +47,7 @@
     </div>
     {{if not .History.On}}{{template "ui/opens" (dict "ID" "history-off" "Text" "History off")}}{{end}}
   </div>
-  {{if not .History.On}}<p class="ui-note" id="history-off" hidden>Start Brine with <code>--metrics-history-enabled</code> to record each host once a minute.</p>
+  {{if not .History.On}}<p class="ui-note" id="history-off" hidden>Switch on <a href="/settings/metrics-history">Metrics history</a> to record each host once a minute.</p>
   {{else if not .History.Recording}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "history-stopped"))}}{{template "ui/opens" (dict "ID" "history-why" "Text" "History stopped")}}{{template "ui/alert-more" "history-why"}}<p>{{.History.Reason}}</p>{{template "ui/alert-end"}}{{end}}
   <p class="ui-note" data-chart-notice role="status" hidden></p>
   <div class="ui-chart-grid" data-charts>

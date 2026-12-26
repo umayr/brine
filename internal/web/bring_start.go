@@ -54,7 +54,7 @@ func (v bringStartView) Form() updateRuleForm {
 // bringStartView reads the choice. Without one, or when it cannot be read, a
 // stack starts as any new one does and nothing updates by itself.
 func (h *bringPages) bringStartView() bringStartView {
-	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.Deploys.WaitDays(nil), RuleOff: h.Webhooks == nil}
+	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.Deploys.WaitDays(nil), RuleOff: h.hooks() == nil}
 	data, err := os.ReadFile(h.startFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return v
@@ -154,7 +154,7 @@ func (h *bringPages) startBrought(r *http.Request, on string, stack *store.Stack
 		return ""
 	}
 	ctx, release, ok := h.Auth.SubmissionLease(r)
-	if !ok || h.Webhooks == nil {
+	if !ok || h.hooks() == nil {
 		return "It does not update by itself: the rule could not be set."
 	}
 	defer release()

@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // clearAges are the ages the settings page offers, in days. The API accepts any
@@ -21,6 +22,9 @@ var clearAges = []int{7, 30, 90, 180, 365}
 type clearOption struct{ Value, Label string }
 
 type metricsHistorySettingsData struct {
+	Switch featureSwitch
+	// Kept says there is a history to show, recording or not.
+	Kept bool
 	pageData
 	On        bool
 	Recording bool
@@ -119,9 +123,11 @@ func (h *hostPages) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Re
 
 func (h *hostPages) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
 	data.pageData = h.head(r, "settings")
+	data.Switch = h.switchOf(r, switches.MetricsHistory, h.History != nil)
+	data.On = h.history() != nil
 	if h.History != nil {
 		st := h.History.Status()
-		data.On, data.Recording, data.Reason, data.Path = true, st.Recording, st.Reason, st.Path
+		data.Kept, data.Recording, data.Reason, data.Path = true, st.Recording, st.Reason, st.Path
 		data.KeepDays, data.MaxDays = st.KeepDays, metricshistory.MaxAgeDays
 		if st.Size >= 0 {
 			data.Size, data.SizeKnown = formatBytes(st.Size), true

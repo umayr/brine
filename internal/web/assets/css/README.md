@@ -72,10 +72,17 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/save" (dict "Answer" "git-result")}}
 ```
 
+**A feature an owner switches**, `ui/switch`: the switch, its state, and the owner's password where the change weakens protection. A form with rows of its own writes `ui/switch-row`, those, then `ui/switch-end`. What an option fixes reads `ui/by-option`, what the settings file fixes `ui/by-file`. **A page that needs webhooks while they are off**, `ui/off`.
+
+```html
+{{template "ui/switch" (dict "S" .Switch "Label" "Console on this host" "Weakens" "on")}}
+{{template "ui/off" (dict "Label" "Alerts")}}
+```
+
 **Off until Brine is started with an option**, `ui/flag`: the row reads "Off" and opens to the line to add. **Text to take along**, `ui/copy`: the text and its Copy button. **A button that opens a part**, `ui/opens-button`, for the steps of something done outside Brine.
 
 ```html
-{{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled")}}
+{{template "ui/flag" (dict "Label" "Secret providers" "Line" "--secret-providers /etc/brine/providers.json")}}
 {{template "ui/copy" (dict "Text" .Token "What" "the token")}}
 {{template "ui/opens-button" (dict "ID" "let-in" "Text" "Let others in")}}
 ```

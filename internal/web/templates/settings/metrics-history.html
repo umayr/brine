@@ -3,20 +3,20 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Metrics history</h1></div>
-  {{if not .On}}{{template "ui/flag" (dict "Label" "Recording" "Line" "--metrics-history-enabled" "Does" "Records the CPU, memory, disk and load of every host once a minute, for the 1 h, 24 h and 7 d charts on its page. A week of one host takes about 1 MB. Without it, a chart shows only what arrives while its page is open.")}}
-  {{else}}
-  {{if not .Recording}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Not recording" "Why" .Reason "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}{{end}}
+  {{template "ui/switch" (dict "S" .Switch "Label" "Recording" "Help" "Records the CPU, memory, disk and load of every host once a minute, for the 1 h, 24 h and 7 d charts on its page. A week of one host takes about 1 MB. Off, a chart shows only what arrives while its page is open.")}}
+  {{if .Kept}}
+  {{if and .On (not .Recording)}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Not recording" "Why" .Reason "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}{{end}}
   <dl class="ui-rows" id="metrics-history">
     <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
     <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}not known{{end}}</dd></div>
   </dl>
-  <form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
+  {{if .On}}<form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     {{template "ui/row" (dict "For" "keep-days" "Label" "Keep history for" "Help" "Older samples are deleted every hour. Empty keeps everything. A week of one host takes about 1 MB, and nothing is recorded while there is no room.")}}
     <input class="ui-input set-number" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" placeholder="all" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-help"{{if .File.MetricsHistory.Keep}} disabled{{end}}> <span id="keep-days-unit">days</span>{{if .File.MetricsHistory.Keep}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{if not .File.MetricsHistory.Keep}}{{template "ui/save" (dict "Error" .Error "Done" .Done "Title" "Save how long history is kept" "Ask" "Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.")}}{{end}}
-  </form>
+  </form>{{end}}
   <section aria-labelledby="metrics-history-clear-heading" id="metrics-history-clear-section">
     <h2 id="metrics-history-clear-heading" class="ui-section-title">Clear history</h2>
     {{if .ClearError}}{{template "ui/alert" (dict "Level" "unknown" "Text" "History not readable" "Why" .ClearError "Role" "alert")}}

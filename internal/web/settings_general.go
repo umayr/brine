@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/switches"
 )
 
 type generalSettingsData struct {
@@ -21,6 +22,8 @@ type generalSettingsData struct {
 	// Start is nil without a browser session, and when nothing keeps it.
 	Start   *bringStartView
 	Factors auth.FactorState
+
+	MetricsSwitch, ConsoleSwitch featureSwitch
 }
 
 func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) {
@@ -37,8 +40,10 @@ func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) 
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.Auth.CredentialFields(),
 		MetricsKey:     h.Auth.HasMetricsKey(),
-		MetricsOn:      h.Metrics,
+		MetricsOn:      h.metricsOn(),
 		Factors:        h.Auth.Factors(),
+		MetricsSwitch:  h.switchOf(r, switches.Metrics, h.Metrics),
+		ConsoleSwitch:  h.switchOf(r, switches.Console, h.console.local != nil && h.console.local.local),
 	})
 }
 
@@ -69,8 +74,8 @@ func (h *settingsPages) settingsCredentials(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// A key that reads nothing is not made. Revoking one stays.
-	if change.Action == auth.CreateMetricsKey && !h.Metrics {
-		fail(http.StatusConflict, "/metrics is off, so no key was made. Start Brine with --metrics to turn it on.")
+	if change.Action == auth.CreateMetricsKey && !h.metricsOn() {
+		fail(http.StatusConflict, "/metrics is off, so no key was made. Switch Prometheus metrics on first.")
 		return
 	}
 	result, err := h.Auth.ManageCredentials(r, change)
