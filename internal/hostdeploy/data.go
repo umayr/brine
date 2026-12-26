@@ -695,9 +695,9 @@ func (r *Record) ConfirmedByName() bool {
 
 // DescribeRestores names what a record restores, for a log or a note.
 func (r *Record) DescribeRestores() string {
-	out := ""
+	var out strings.Builder
 	for _, service := range slices.Sorted(maps.Keys(r.Restores())) {
-		out += fmt.Sprintf(" %s from %.8s", service, r.Restores()[service])
+		out.WriteString(fmt.Sprintf(" %s from %.8s", service, r.Restores()[service]))
 	}
-	return out
+	return out.String()
 }

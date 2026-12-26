@@ -80,8 +80,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 	show := func(result composeResult) { h.render(w, "compose-result", result) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeForm)
 	if err := r.ParseForm(); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			show(composeResult{Error: "The Compose file is larger than 1 MiB."})
 		} else {
 			show(composeResult{Error: "Invalid form data"})

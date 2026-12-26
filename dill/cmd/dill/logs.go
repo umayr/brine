@@ -87,11 +87,8 @@ func runLogs(ctx context.Context, opts commandOptions, args []string) error {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i, name := range names {
-		name := name
 		prefix := logPrefix(name, i, isTTY)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var w io.Writer = os.Stdout
 			var pw *prefixWriter
 			if !*noPrefix {
@@ -104,7 +101,7 @@ func runLogs(ctx context.Context, opts commandOptions, args []string) error {
 			if pw != nil {
 				pw.flush()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if ctx.Err() != nil {

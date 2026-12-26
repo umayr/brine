@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,12 +71,7 @@ func regressionRun(ctx context.Context, direct bool, cfg *config.DillConfig, e *
 	return runUpConfig(ctx, commandOptions{Quiet: true, DryRun: dry, Timeout: time.Second}, cfg, names, noDeps, pull, func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return e, nil })
 }
 func containsEvent(events []string, event string) bool {
-	for _, e := range events {
-		if e == event {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(events, event)
 }
 func eventIndex(events []string, event string) int {
 	for i, e := range events {

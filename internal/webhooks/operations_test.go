@@ -64,7 +64,7 @@ func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
 	if len(ds) != 1 {
 		t.Fatal("capacity bypass")
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		s.db.Exec("UPDATE deliveries SET status='delivered'")
 		testutil.OK(t, s.deliverWaiting(ctx))
 	}

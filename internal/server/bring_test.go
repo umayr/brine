@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -191,9 +192,7 @@ func TestBringingAnAppInIsTheOwners(t *testing.T) {
 	}
 	for _, change := range []url.Values{{"host": {"gone"}}, {"project": {"Not A Project"}}, {"project": {"other"}}, {"name": {"No Name"}}} {
 		form := bringForm("shop")
-		for k, v := range change {
-			form[k] = v
-		}
+		maps.Copy(form, change)
 		if w := f.send(f.submit(owner, "/web/compose/running/stacks", form)); w.Header().Get("HX-Redirect") != "" {
 			t.Errorf("%v was created", change)
 		}

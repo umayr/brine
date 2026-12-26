@@ -172,7 +172,7 @@ services {
 	unchanged := func(when string, want host.Verb) {
 		t.Helper()
 		digests := map[string]int{}
-		for n := 0; n < 30; n++ {
+		for range 30 {
 			out, err := exec.CommandContext(ctx, bin, "-f", main, "plan").CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "0 to create, 0 to recreate, 0 to remove") {
 				t.Fatal(when, err, string(out))

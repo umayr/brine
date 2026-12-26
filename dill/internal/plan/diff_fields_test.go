@@ -28,7 +28,7 @@ func TestEveryFieldDiff(t *testing.T) {
 	full := func() *config.Service {
 		grace := config.GracePeriod(30)
 		return &config.Service{
-			Image: "app:2", BaseDir: "/b", User: "1000", Restart: "on-failure", RestartRetries: ptr(5),
+			Image: "app:2", BaseDir: "/b", User: "1000", Restart: "on-failure", RestartRetries: new(5),
 			Environment: map[string]string{"CHANGED": "new", "NEW": "x"},
 			Labels:      map[string]string{"changed": "new", "new": "x"},
 			Ports:       raw(`{"target":80,"published":8080,"protocol":"tcp"}`, `{"target":53,"published":53,"protocol":"udp"}`),
@@ -39,13 +39,13 @@ func TestEveryFieldDiff(t *testing.T) {
 			Networks:         []config.NetworkAttachment{{Network: "front", Aliases: []string{"www"}, IPv4Address: "10.0.0.5"}, {Network: "back"}},
 			HealthCheck:      &config.HealthCheck{Test: json.RawMessage(`["CMD","true"]`)},
 			Entrypoint:       []string{"/new", "a b"}, Command: []string{"serve", "--new"},
-			Init: ptr(true), Privileged: true, CapAdd: []string{"SYS_TIME", "NET_ADMIN"}, CapDrop: []string{"NET_RAW"}, NoNewPrivileges: true,
-			PidMode: "host", Cpuset: "0-1", MemLimit: ptr(int64(512 << 20)), MemReservation: ptr(int64(128 << 20)), CPUs: ptr(1.5), CPUShares: ptr(512), PidsLimit: ptr(100),
+			Init: new(true), Privileged: true, CapAdd: []string{"SYS_TIME", "NET_ADMIN"}, CapDrop: []string{"NET_RAW"}, NoNewPrivileges: true,
+			PidMode: "host", Cpuset: "0-1", MemLimit: new(int64(512 << 20)), MemReservation: new(int64(128 << 20)), CPUs: new(1.5), CPUShares: new(512), PidsLimit: new(100),
 			ReadOnlyRootFilesystem: true, GroupAdd: []config.GroupID{"20", "10"}, Platform: "linux/arm64", WorkingDir: "/new", Hostname: "web",
-			ExtraHosts: []config.ExtraHost{{Hostname: "db", Address: "10.0.0.9"}}, Logging: &config.Logging{Driver: "json-file", MaxSize: ptr(int64(1000)), MaxFile: ptr(3)},
+			ExtraHosts: []config.ExtraHost{{Hostname: "db", Address: "10.0.0.9"}}, Logging: &config.Logging{Driver: "json-file", MaxSize: new(int64(1000)), MaxFile: new(3)},
 			Devices: []config.Device{{HostPath: "/dev/a"}}, GPUs: &config.GPUs{Count: config.AllGPUs},
 			StopSignal: "SIGINT", StopGracePeriod: &grace, Ulimits: map[string]config.Ulimit{"nofile": {Soft: 10, Hard: 20}, "nproc": {Soft: 5, Hard: 5}},
-			Sysctls: map[string]string{"net.core.somaxconn": "1024"}, TTY: true, StdinOpen: true, ShmSize: ptr(int64(1 << 20)),
+			Sysctls: map[string]string{"net.core.somaxconn": "1024"}, TTY: true, StdinOpen: true, ShmSize: new(int64(1 << 20)),
 			DNS: []string{"1.1.1.1"}, DNSSearch: []string{"new.lan"}, DNSOptions: []string{"ndots:2", "debug"},
 		}
 	}
@@ -71,7 +71,7 @@ func TestEveryFieldDiff(t *testing.T) {
 			Resources: config.ResourceLimits{Memory: 1, MemoryReservation: 2, NanoCPUs: 250_000_000, CPUShares: 3, PidsLimit: 4},
 			GroupAdd:  []string{"30"}, Platform: "linux/amd64", WorkingDir: "/old", Hostname: "old",
 			ExtraHosts: []string{"db:10.0.0.8"}, LogDriver: "local", LogOptions: map[string]string{"max-size": "2k", "max-file": "1"},
-			Devices: []string{"/dev/b:/dev/b:rwm"}, GPUs: "1", StopSignal: "SIGTERM", StopTimeout: ptr(10),
+			Devices: []string{"/dev/b:/dev/b:rwm"}, GPUs: "1", StopSignal: "SIGTERM", StopTimeout: new(10),
 			Ulimits: map[string]config.Ulimit{"nofile": {Soft: 1, Hard: 2}}, Sysctls: map[string]string{"net.core.somaxconn": "128"}, ShmSize: 64,
 			DNS: []string{"8.8.8.8"}, DNSSearch: []string{"old.lan"}, DNSOptions: []string{"rotate"},
 		}
@@ -247,7 +247,7 @@ func TestEveryFieldDiff(t *testing.T) {
 			}, want: `
 				capAdd: "SYS_TIME" => "NET_ADMIN"
 				capDrop: "KILL" => "CHOWN"`},
-		{name: "unlimited processes", svc: &config.Service{Image: "app:1", PidsLimit: ptr(-1)}, live: plain(), hash: applied},
+		{name: "unlimited processes", svc: &config.Service{Image: "app:1", PidsLimit: new(-1)}, live: plain(), hash: applied},
 		{name: "secret references", svc: secretService, live: plain(), hash: "old", target: "lab", secrets: []config.ResolvedSecret{secret},
 			change: func(l *orchestrator.LiveConfig) {
 				l.SystemLabels[orchestrator.SecretEnabledLabel] = "true"
@@ -295,7 +295,7 @@ func TestEveryFieldDiff(t *testing.T) {
 				got = append(got, fmt.Sprintf("%s: %q => %q", d.Field, d.Before, strings.Replace(d.After, hash, applied, 1)))
 			}
 			var want []string
-			for _, line := range strings.Split(strings.TrimSpace(tc.want), "\n") {
+			for line := range strings.SplitSeq(strings.TrimSpace(tc.want), "\n") {
 				if line = strings.TrimLeft(line, "\t"); line != "" {
 					want = append(want, line)
 				}

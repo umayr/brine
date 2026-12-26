@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,9 +48,7 @@ func newShipRig(t *testing.T, files map[string]string) *shipRig {
 		t.Fatal(err)
 	}
 	all := map[string]string{"dill.pkl": string(schema), "app/main.pkl": shipRecipe}
-	for name, body := range files {
-		all[name] = body
-	}
+	maps.Copy(all, files)
 	root, err := filepath.EvalSymlinks(project(t, all))
 	if err != nil {
 		t.Fatal(err)
@@ -413,8 +412,7 @@ func TestShipBindsRecognisesAFileWhoseRecordWasLost(t *testing.T) {
 }
 
 func shipDetail(err error) string {
-	var failure *host.Error
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*host.Error](err); ok {
 		return failure.Detail
 	}
 	return ""

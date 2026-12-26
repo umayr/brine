@@ -71,7 +71,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		{"homepage", hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "admin", "", 30 * time.Minute},
 		{"homepage", hostdeploy.ActionTeardown, hostdeploy.OutcomeSucceeded, "admin", "", 90 * time.Hour},
 	}
-	for i := 0; i < 60; i++ { // enough older records to need a second page
+	for i := range 60 { // enough older records to need a second page
 		rows = append(rows, row{"observability", hostdeploy.ActionRestart, hostdeploy.OutcomeSucceeded, "admin", "", time.Duration(60+i) * time.Hour})
 	}
 	for _, r := range rows {

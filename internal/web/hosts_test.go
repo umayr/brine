@@ -99,7 +99,7 @@ func (r *hostsRig) session() map[string]string {
 func service(access func(int) *string, metrics bool) *hosttest.Service {
 	d := &agentapi.DescribeResponse{
 		AgentVersion: "1.2.3", DillVersion: "0.25.0",
-		Host:   &agentapi.HostInfo{OperatingSystem: "Debian 13", CpuCount: hu32(8), MemoryTotalBytes: hu64(32 << 30)},
+		Host:   &agentapi.HostInfo{OperatingSystem: "Debian 13", CpuCount: new(uint32(8)), MemoryTotalBytes: new(uint64(32 << 30))},
 		Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Version: "27.4", Id: "eng-1"},
 	}
 	s := &hosttest.Service{Description: d}
@@ -107,11 +107,11 @@ func service(access func(int) *string, metrics bool) *hosttest.Service {
 		s.Every = 20 * time.Millisecond
 		s.Sample = func(n int) *agentapi.StreamHostMetricsResponse {
 			m := &agentapi.StreamHostMetricsResponse{
-				MemoryTotalBytes: hu64(32 << 30), MemoryAvailableBytes: hu64(8 << 30), LoadPerCore: hf64(0.5),
+				MemoryTotalBytes: new(uint64(32 << 30)), MemoryAvailableBytes: new(uint64(8 << 30)), LoadPerCore: new(0.5),
 				EngineId: access(n),
 			}
 			if n > 0 {
-				m.CpuUsedRatio = hf64(0.25)
+				m.CpuUsedRatio = new(0.25)
 			}
 			if m.EngineId != nil {
 				m.EngineDisk = &agentapi.DiskUsage{TotalBytes: 100 << 30, AvailableBytes: 40 << 30}
@@ -122,12 +122,7 @@ func service(access func(int) *string, metrics bool) *hosttest.Service {
 	return s
 }
 
-func hu32(v uint32) *uint32   { return &v }
-func hu64(v uint64) *uint64   { return &v }
-func hf64(v float64) *float64 { return &v }
-func hsp(v string) *string    { return &v }
-
-func engineID(id string) func(int) *string { return func(int) *string { return hsp(id) } }
+func engineID(id string) func(int) *string { return func(int) *string { return new(id) } }
 
 // Without paired hosts the list still shows this machine and says why none can
 // be paired; no paired host's page answers.
@@ -353,13 +348,13 @@ func TestHostStreamSamplesAndStates(t *testing.T) {
 	rig := newHostsRig(t, true)
 	swap := service(func(n int) *string {
 		if n < 3 {
-			return hsp("eng-1")
+			return new("eng-1")
 		}
-		return hsp("eng-2")
+		return new("eng-2")
 	}, true)
 	quiet := service(func(n int) *string {
 		if n < 2 {
-			return hsp("eng-1")
+			return new("eng-1")
 		}
 		return nil
 	}, true)

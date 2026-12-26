@@ -377,8 +377,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 				return invalid("the project has %s, which is not a plain file or folder", p)
 			})
 			if err != nil {
-				var failure *Error
-				if errors.As(err, &failure) {
+				if failure, ok := errors.AsType[*Error](err); ok {
 					return nil, failure
 				}
 				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the project cannot be read"}
@@ -1005,8 +1004,7 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 		}
 		if f.verb != VerbNone {
 			if err := h.replaceFile(upload, target, f); err != nil {
-				var failure *Error
-				if errors.As(err, &failure) {
+				if failure, ok := errors.AsType[*Error](err); ok {
 					return step.abort(res, failure.Reason, errors.New(failure.Detail))
 				}
 				return step.abort(res, ReasonInternal, err)

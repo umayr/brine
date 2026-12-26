@@ -119,8 +119,7 @@ func input(r *http.Request) (in Input, err error) {
 
 // problem is what err may say to an agent.
 func problem(err error) *Problem {
-	var p *Problem
-	if errors.As(err, &p) {
+	if p, ok := errors.AsType[*Problem](err); ok {
 		return p
 	}
 	return errUnavailable

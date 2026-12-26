@@ -217,7 +217,7 @@ func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	t.Parallel()
 	var rows []*hostdeploy.Record
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		outcome := hostdeploy.OutcomeSucceeded
 		if i >= 118 {
 			outcome = hostdeploy.OutcomeUnknown

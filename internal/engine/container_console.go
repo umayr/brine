@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -86,10 +87,8 @@ func consoleAdmitted(id string, c container.InspectResponse, socket string) erro
 	if h.Privileged {
 		return ErrConsolePrivileged
 	}
-	for _, mode := range []string{string(h.NetworkMode), string(h.PidMode), string(h.IpcMode), string(h.UTSMode), string(h.UsernsMode)} {
-		if mode == "host" {
-			return ErrConsoleHostNamespace
-		}
+	if slices.Contains([]string{string(h.NetworkMode), string(h.PidMode), string(h.IpcMode), string(h.UTSMode), string(h.UsernsMode)}, "host") {
+		return ErrConsoleHostNamespace
 	}
 	for _, m := range c.Mounts {
 		if mountsEngineSocket(m, socket) {

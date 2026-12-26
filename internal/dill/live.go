@@ -98,8 +98,7 @@ func (c *Copy) CheckLive(ctx context.Context, text string) (checked Checked, err
 		return Checked{Verdict: VerdictUnchecked, Message: "Not every file in the stack's folder can be copied for this check."}, nil
 	}
 	checked = Checked{Verdict: VerdictInvalid, Message: err.Error()}
-	var evaluation *EvaluatorError
-	if errors.As(err, &evaluation) {
+	if evaluation, ok := errors.AsType[*EvaluatorError](err); ok {
 		checked.Diagnostics = evaluation.Diagnostics
 	}
 	return checked, nil

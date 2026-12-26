@@ -295,7 +295,7 @@ func parseShortBind(n *yaml.Node, place bindPlace) (mount, error) {
 	propagation := ""
 	if len(parts) == 3 {
 		seenMode := false
-		for _, opt := range strings.Split(parts[2], ",") {
+		for opt := range strings.SplitSeq(parts[2], ",") {
 			switch {
 			case opt == "ro" || opt == "rw":
 				if seenMode {

@@ -86,16 +86,14 @@ func (w *HostWatcher) Pass(ctx context.Context) {
 		if running {
 			continue
 		}
-		w.wg.Add(1)
-		go func() {
-			defer w.wg.Done()
+		w.wg.Go(func() {
 			defer func() {
 				w.mu.Lock()
 				delete(w.busy, host.ID)
 				w.mu.Unlock()
 			}()
 			w.read(ctx, host)
-		}()
+		})
 	}
 }
 

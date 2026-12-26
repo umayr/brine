@@ -91,8 +91,7 @@ func (c *Copy) explained(err error) error {
 		return err
 	}
 	const note = "\nFrom outside its folder a stack can import only .pkl files that Git tracks in its own repository, not links or the files of submodules."
-	var evaluation *EvaluatorError
-	if errors.As(err, &evaluation) {
+	if evaluation, ok := errors.AsType[*EvaluatorError](err); ok {
 		return &EvaluatorError{Message: evaluation.Message + note, Diagnostics: evaluation.Diagnostics}
 	}
 	return errors.New(err.Error() + note)

@@ -334,8 +334,7 @@ func (a *applyRun) holdQualified(ctx context.Context, daemonID string) error {
 	}
 	release, err := a.h.state.HoldQualified(ctx, daemonID, a.stack, nil)
 	if err != nil {
-		var inspect *coordination.InspectionRequired
-		if errors.As(err, &inspect) {
+		if _, ok := errors.AsType[*coordination.InspectionRequired](err); ok {
 			return &Error{Reason: ReasonStackBlocked}
 		}
 		return journalError(err)

@@ -189,8 +189,7 @@ func (c *Confined) pkl(ctx context.Context, path string, command ...string) ([]b
 		return nil, fmt.Errorf("pkl: %w", ctx.Err())
 	}
 	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 			return nil, fmt.Errorf("pkl: %w", err)
 		}
 		if c.MemoryLimit > 0 && strings.Contains(report, "java.lang.OutOfMemoryError") {

@@ -43,7 +43,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 		t.Fatal("wrong incarnation confirmed mutation")
 	}
 	observation.StackID = "stack_example"
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ = s.Deliveries(ctx, ep.ID)
@@ -108,7 +108,7 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 	ep := subscribe(t, s, "stack.updated")
 	now := s.now()
 	head := ""
-	for i := 0; i < 101; i++ {
+	for i := range 101 {
 		at := now.Add(time.Duration(i) * time.Millisecond)
 		s.now = func() time.Time { return at }
 		name, sid := fmt.Sprintf("m%03d", i), fmt.Sprintf("stack_%03d", i)
@@ -127,7 +127,7 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 		}
 		return MetadataObservation{Exists: true, StackID: "stack_100", Head: head}, nil
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)

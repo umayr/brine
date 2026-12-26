@@ -125,7 +125,7 @@ func TestCredentialDarwinACLParserFailsClosed(t *testing.T) {
 	if credentialDarwinACLBytesSafe(blob) {
 		t.Fatal("out-of-bounds ACL accepted")
 	}
-	for n := 0; n < 12; n++ {
+	for n := range 12 {
 		if credentialDarwinACLBytesSafe(blob[:n]) {
 			t.Fatal("truncated ACL accepted")
 		}

@@ -145,8 +145,7 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("pkl eval: %w", ctx.Err())
 			}
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
+			if _, ok := errors.AsType[*exec.ExitError](err); ok {
 				if plain, ok := missingImage([]byte(report)); ok {
 					return nil, &EvaluatorError{Err: errors.New(plain)}
 				}

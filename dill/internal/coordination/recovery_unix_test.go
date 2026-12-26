@@ -176,8 +176,7 @@ func TestCommitMarkerLossAndUnsafeInodePairs(t *testing.T) {
 			ctx, cancel := bounded()
 			defer cancel()
 			_, err := reopened.Begin(ctx, testTarget(), "A", "brine", nil)
-			var unresolved *InspectionRequired
-			if !errors.As(err, &unresolved) {
+			if _, ok := errors.AsType[*InspectionRequired](err); !ok {
 				t.Fatalf("accepted missing/unsafe completion: %v", err)
 			}
 		})

@@ -89,15 +89,13 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 		if h.fleet != nil && h.fleet.engines.failing(id) {
 			stop()
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer stop()
 			on := h.readHost(wait, id, age)
 			mu.Lock()
 			defer mu.Unlock()
 			out.hosts[id] = on
-		}()
+		})
 	}
 	out.containers, out.containersErr = within(ctx, h.Agent.Engine().ListContainers)
 	out.reading = overdue(ctx, out.containersErr)

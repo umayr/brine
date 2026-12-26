@@ -51,8 +51,8 @@ func newSite(t *testing.T) *site {
 		s.auth = append(s.auth, r.Header.Get("Authorization"))
 		s.mu.Unlock()
 		for from, to := range s.redirect {
-			if strings.HasPrefix(r.URL.Path, from) {
-				http.Redirect(w, r, to+strings.TrimPrefix(r.URL.Path, from)+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
+			if after, ok := strings.CutPrefix(r.URL.Path, from); ok {
+				http.Redirect(w, r, to+after+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
 				return
 			}
 		}

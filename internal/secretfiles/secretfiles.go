@@ -135,8 +135,7 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 	}
 	writer, err := open(ctx)
 	if err != nil {
-		var safe *Error
-		if errors.As(err, &safe) {
+		if safe, ok := errors.AsType[*Error](err); ok {
 			return nil, safe
 		}
 		return nil, &Error{Reason: ErrUnavailable.Error()}
@@ -144,8 +143,7 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 	var required []Requirement
 	if len(bindings) > 0 {
 		if required, err = requirements(ctx); err != nil {
-			var safe *Error
-			if errors.As(err, &safe) {
+			if safe, ok := errors.AsType[*Error](err); ok {
 				return nil, safe
 			}
 			return nil, &Error{Reason: reasonRequirements}

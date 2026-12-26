@@ -263,8 +263,7 @@ func (h *Host) readFiles(ctx context.Context, ref FileRef, command func(path str
 	}
 	image, err := c.helperImage(ctx)
 	if err != nil {
-		var missing *missingImage
-		if errors.As(err, &missing) {
+		if missing, ok := errors.AsType[*missingImage](err); ok {
 			return moveError(ReasonImageUnavailable, "the image %s, which reads the data, is not on this host", missing.name)
 		}
 		return err

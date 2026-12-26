@@ -480,7 +480,7 @@ func (d *describer) mounts(s object, info container.InspectResponse, host *conta
 			if p := string(m.Propagation); p != "" && p != "rprivate" {
 				bind["propagation"] = p
 			}
-			for _, option := range strings.Split(m.Mode, ",") {
+			for option := range strings.SplitSeq(m.Mode, ",") {
 				if option == "z" || option == "Z" {
 					bind["selinux"] = option
 				}
@@ -507,7 +507,7 @@ func (d *describer) tmpfs(s object, host *container.HostConfig) {
 	options := map[string][]string{}
 	for target, text := range host.Tmpfs {
 		options[target] = nil
-		for _, o := range strings.Split(text, ",") {
+		for o := range strings.SplitSeq(text, ",") {
 			key, _, _ := strings.Cut(o, "=")
 			switch key {
 			case "noexec", "exec", "nosuid", "suid", "nodev", "dev", "size", "mode", "rw":
@@ -918,7 +918,7 @@ func (d *describer) logging(s object, log container.LogConfig) {
 
 // dependsOn reads Compose's label: service:condition:restart, comma separated.
 func dependsOn(label string) (out [][]string) {
-	for _, entry := range strings.Split(label, ",") {
+	for entry := range strings.SplitSeq(label, ",") {
 		if entry != "" {
 			out = append(out, strings.Split(entry, ":"))
 		}

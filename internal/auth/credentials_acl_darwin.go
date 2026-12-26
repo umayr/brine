@@ -57,7 +57,7 @@ func credentialDarwinACLBytesSafe(buf []byte) bool {
 	if count > 128 || size != 44+int64(count)*24 {
 		return false
 	}
-	for i := uint32(0); i < count; i++ {
+	for i := range count {
 		flags := u32(acl[44+i*24+16 : 44+i*24+20])
 		// Deny-only entries (e.g. macOS HOME's everyone deny delete) cannot
 		// expand mode-bit access. Reject every grant, including inheritance-only

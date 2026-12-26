@@ -146,7 +146,7 @@ func (f *offsiteFixture) job(name, id string) (host.Result, error) {
 func (f *offsiteFixture) ran(name, id string) {
 	f.t.Helper()
 	if res, err := f.job(name, id); err != nil || res.Outcome != host.OutcomeSucceeded {
-		for _, job := range strings.Fields(runEngine(f.t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
+		for job := range strings.FieldsSeq(runEngine(f.t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
 			f.t.Log(runEngine(f.t, f.env, "logs", job))
 		}
 		f.t.Fatal(name, err, failureDetail(err))
@@ -296,7 +296,7 @@ func (f *offsiteFixture) restic(args ...string) string {
 
 func (f *offsiteFixture) tags(prefix string) (out []string) {
 	f.t.Helper()
-	for _, part := range strings.Split(f.restic("snapshots", "--json"), `"`) {
+	for part := range strings.SplitSeq(f.restic("snapshots", "--json"), `"`) {
 		if id, ok := strings.CutPrefix(part, prefix); ok && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
@@ -346,7 +346,7 @@ func TestOffsiteRestic(t *testing.T) {
 
 	f.removal(func(id string) {
 		var ids []string
-		for _, part := range strings.Split(f.restic("snapshots", "--json", "--tag", "dill-"+id), `,`) {
+		for part := range strings.SplitSeq(f.restic("snapshots", "--json", "--tag", "dill-"+id), `,`) {
 			if value, ok := strings.CutPrefix(part, `"id":"`); ok {
 				ids = append(ids, strings.TrimRight(value, `"}]`))
 			}
@@ -561,7 +561,7 @@ volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 		r.Action, r.JobName, r.Timeout = host.Job, name, 0
 		r.Recipe.Variables["BRINE_BACKUP_ID"] = id
 		if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
-			for _, job := range strings.Fields(runEngine(t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
+			for job := range strings.FieldsSeq(runEngine(t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
 				t.Log(runEngine(t, f.env, "logs", job))
 			}
 			t.Fatal(name, err, failureDetail(err))

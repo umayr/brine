@@ -42,7 +42,7 @@ func auditGet(router http.Handler, path string, token bool) *httptest.ResponseRe
 func seededAudit(t *testing.T, n int, max int64) *audit.Store {
 	t.Helper()
 	store := audit.Open(t.TempDir(), max)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		store.Record(audit.Entry{Time: time.Now().Add(-time.Duration(i) * time.Minute), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.1"})
 	}
 	store.Record(audit.Entry{Time: time.Now(), Actor: audit.Anonymous, Action: "auth.login", Result: audit.ResultRefused, Status: 401})
@@ -100,7 +100,7 @@ func TestAuditPageRendersRowsFilterAndExport(t *testing.T) {
 func TestAuditPagePaginates(t *testing.T) {
 	t.Parallel()
 	store := audit.Open(t.TempDir(), audit.MaxMaxBytes)
-	for i := 0; i < auditPageSize+5; i++ {
+	for range auditPageSize + 5 {
 		store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Action: "stack.stop", Object: "web", Result: audit.ResultAccepted, Status: 200})
 	}
 	router := auditPageRouter(t, store, false)

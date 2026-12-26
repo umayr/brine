@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -41,12 +42,7 @@ func (fixtureHookDispatcher) Validate(_ context.Context, t webhooks.Trigger) err
 	return nil
 }
 func containsFixtureAction(a string) bool {
-	for _, v := range webhooks.Actions {
-		if a == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(webhooks.Actions, a)
 }
 func (fixtureHookDispatcher) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest) webhooks.TriggerResult {
 	return webhooks.TriggerResult{Status: "rejected", Reason: "synthetic_fixture_never_executes"}

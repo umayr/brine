@@ -50,8 +50,7 @@ func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		body, e := io.ReadAll(r.Body)
 		if e != nil {
-			var large *http.MaxBytesError
-			if errors.As(e, &large) {
+			if _, ok := errors.AsType[*http.MaxBytesError](e); ok {
 				fail(413, "request body too large")
 			} else {
 				fail(400, "request body could not be read")

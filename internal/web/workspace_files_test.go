@@ -108,7 +108,7 @@ func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
 	stack, _ := r.store.Get("web")
 	data := filepath.Join(filepath.Dir(stack.PklPath), "data")
 	testutil.OK(t, os.MkdirAll(data, 0o700))
-	for i := 0; i < 10100; i++ {
+	for i := range 10100 {
 		testutil.OK(t, os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600))
 	}
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()

@@ -71,7 +71,7 @@ func newPlaceRig(t *testing.T) *placeRig {
 	p := &placeRig{rig: r, id: id, other: "file://" + other.origin, open: &openRequests{}}
 	r.s.SetRequests(p.open)
 	// It looked in all of the repository, and is to look in one folder.
-	if err := r.s.ChangePlace(context.Background(), id, PlaceChange{Folder: ptr("apps")}, p.review(PlaceChange{Folder: ptr("apps")}).Token, "owner"); err != nil {
+	if err := r.s.ChangePlace(context.Background(), id, PlaceChange{Folder: new("apps")}, p.review(PlaceChange{Folder: new("apps")}).Token, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"web", "db", "old"} {
@@ -82,10 +82,8 @@ func newPlaceRig(t *testing.T) *placeRig {
 	return p
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func (r *placeRig) change() PlaceChange {
-	return PlaceChange{URL: &r.other, Folder: ptr("stacks"), PollInterval: ptr("9m")}
+	return PlaceChange{URL: &r.other, Folder: new("stacks"), PollInterval: new("9m")}
 }
 
 func (r *placeRig) review(c PlaceChange) *PlaceReview {
@@ -196,7 +194,7 @@ func TestPlaceIsReviewedAndThenChanged(t *testing.T) {
 	}
 	// What was not reviewed is not changed: another interval, or another commit.
 	c := r.change()
-	c.PollInterval = ptr("8m")
+	c.PollInterval = new("8m")
 	if err := r.s.ChangePlace(ctx, r.id, c, review.Token, "owner"); !errors.Is(err, ErrStale) {
 		t.Fatal(err)
 	}
@@ -269,7 +267,7 @@ func TestPlaceBranchKeepsFolders(t *testing.T) {
 	r := newPlaceRig(t)
 	r.git("checkout", "-qb", "next")
 	r.commit(map[string]string{"apps/web/site.conf": "next"})
-	c := PlaceChange{Branch: ptr("next")}
+	c := PlaceChange{Branch: new("next")}
 	review := r.review(c)
 	r.commit(map[string]string{"unrelated": "x"})
 	if err := r.s.ChangePlace(context.Background(), r.id, c, review.Token, "owner"); !errors.Is(err, ErrStale) {
@@ -297,7 +295,7 @@ func TestPlaceBranchKeepsFolders(t *testing.T) {
 func TestIntervalAloneNeedsNoReview(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	if err := r.s.ChangePlace(context.Background(), r.id, PlaceChange{PollInterval: ptr("7m")}, "", "owner"); err != nil {
+	if err := r.s.ChangePlace(context.Background(), r.id, PlaceChange{PollInterval: new("7m")}, "", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := r.s.Get(r.id)
@@ -309,10 +307,10 @@ func TestIntervalAloneNeedsNoReview(t *testing.T) {
 		t.Fatal("held for an interval", err)
 	}
 	var field *FieldError
-	if err := r.s.ChangePlace(context.Background(), r.id, PlaceChange{PollInterval: ptr("1s")}, "", "owner"); !errors.As(err, &field) || field.Field != "poll_interval" {
+	if err := r.s.ChangePlace(context.Background(), r.id, PlaceChange{PollInterval: new("1s")}, "", "owner"); !errors.As(err, &field) || field.Field != "poll_interval" {
 		t.Fatal(err)
 	}
-	if _, err := r.s.ReviewPlace(context.Background(), r.id, PlaceChange{URL: ptr("https://user:synthetic@example.invalid/x.git")}); !errors.As(err, &field) || strings.Contains(err.Error(), "synthetic") {
+	if _, err := r.s.ReviewPlace(context.Background(), r.id, PlaceChange{URL: new("https://user:synthetic@example.invalid/x.git")}); !errors.As(err, &field) || strings.Contains(err.Error(), "synthetic") {
 		t.Fatal(err)
 	}
 	if _, err := r.s.ReviewPlace(context.Background(), r.id, PlaceChange{}); !errors.As(err, &field) {

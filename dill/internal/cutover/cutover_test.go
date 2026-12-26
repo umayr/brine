@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -146,9 +147,7 @@ func TestVolumeChecks(t *testing.T) {
 	custom := config.VolumeDeclaration{Ownership: config.VolumeManaged, Labels: map[string]string{"k": "v"}}
 	owned := func(extra map[string]string) *orchestrator.VolumeInfo {
 		l := map[string]string{"dill.managed": "true", "dill.stack": "app"}
-		for k, v := range extra {
-			l[k] = v
-		}
+		maps.Copy(l, extra)
 		return &orchestrator.VolumeInfo{Name: "app_data", Driver: "local", Labels: l}
 	}
 	cases := []struct {

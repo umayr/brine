@@ -59,7 +59,7 @@ func findEncoded(text, value string) string {
 		return "hex"
 	}
 	for name, enc := range map[string]*base64.Encoding{"standard base64": base64.RawStdEncoding, "URL base64": base64.RawURLEncoding} {
-		for offset := 0; offset < 3; offset++ {
+		for offset := range 3 {
 			encoded := enc.EncodeToString(append(make([]byte, offset), value...))
 			lead := [3]int{0, 2, 3}[offset]
 			if len(encoded) <= lead+3 {
@@ -227,7 +227,7 @@ func TestPlanNamesABindingItCannotResolve(t *testing.T) {
 	if code == http.StatusOK || !strings.Contains(body, "db-password (secret not found)") || strings.Contains(body, sentinel) {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, call := range strings.Split(f.log(t), "\n") {
+	for call := range strings.SplitSeq(f.log(t), "\n") {
 		if strings.HasPrefix(call, "plan ") || strings.HasPrefix(call, "apply ") || strings.Contains(call, "secrets write") {
 			t.Fatalf("host was asked: %s", call)
 		}

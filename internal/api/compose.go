@@ -92,8 +92,7 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 	var req composeRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeBody)
 	if err := decodeJSON(w, r, &req); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			writeError(w, http.StatusRequestEntityTooLarge, "The Compose file is larger than 1 MiB.")
 		} else {
 			writeError(w, http.StatusBadRequest, "invalid request body")
@@ -168,8 +167,7 @@ func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, re
 	}
 	result, err := dill.ConvertCompose(dill.ComposeRequest{Compose: req.Compose, Name: req.Name, Running: req.Running,
 		Project: req.Project, Folder: req.Folder, EnvFiles: req.EnvFiles}, h.Engine)
-	var problems host.ComposeProblems
-	if errors.As(err, &problems) {
+	if problems, ok := errors.AsType[host.ComposeProblems](err); ok {
 		out := make([]composeProblem, len(problems))
 		for i, p := range problems {
 			out[i] = composeProblem{p.Line, p.Service, p.Field, p.File, p.Message, p.Advice}

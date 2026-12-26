@@ -759,7 +759,7 @@ func TestHostApplyForgetsJobsThatLeftTheRecipe(t *testing.T) {
 	}
 	left := func() []string {
 		var jobs []string
-		for _, name := range strings.Fields(runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}")) {
+		for name := range strings.FieldsSeq(runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}")) {
 			jobs = append(jobs, runEngine(t, f.env, "inspect", "--format", `{{index .Config.Labels "dill.job-name"}}`, name))
 		}
 		slices.Sort(jobs)

@@ -73,8 +73,7 @@ func (s *Server) metricsHistoryClear(w http.ResponseWriter, r *http.Request) {
 	}
 	before, err := metricshistory.Cutoff(r.Context(), s.history, req.Host, req.OlderThanDays, time.Now())
 	if err != nil {
-		var bad metricshistory.BadScope
-		if errors.As(err, &bad) {
+		if bad, ok := errors.AsType[metricshistory.BadScope](err); ok {
 			reply(http.StatusBadRequest, clearReply{Error: bad.Error()})
 			return
 		}

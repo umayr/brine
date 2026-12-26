@@ -83,11 +83,9 @@ func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, contain
 	a, err := serveLocalAgent(service, open, closeDeploy, logf)
 	if a != nil {
 		a.deployOff = deployOff
-		a.opening.Add(1)
-		go func() {
-			defer a.opening.Done()
+		a.opening.Go(func() {
 			warnUnmountedData(service, dataDir, warnf)
-		}()
+		})
 	}
 	return a, err
 }
@@ -193,11 +191,9 @@ func serveLocalAgent(service *agenthost.Service, open func(context.Context) (*ag
 	ctx, stop := context.WithCancel(context.Background())
 	a := &localAgent{service: service, link: link, stop: stop, closeDeploy: closeDeploy, logf: logf}
 	if open != nil {
-		a.opening.Add(1)
-		go func() {
-			defer a.opening.Done()
+		a.opening.Go(func() {
 			agenthost.KeepOpen(ctx, service, open, logf)
-		}()
+		})
 	}
 	return a, nil
 }

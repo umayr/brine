@@ -49,8 +49,7 @@ func refusedStep(step runs.Step, reason string) runs.Step {
 // A refusal over secret files is named in full by its reason, so nothing is
 // added to it.
 func (s *Server) refusalWords(stack string, err error) string {
-	var secret *secretfiles.Error
-	if errors.As(err, &secret) {
+	if _, ok := errors.AsType[*secretfiles.Error](err); ok {
 		return ""
 	}
 	return s.web.RefusalWords(stack, err)

@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
@@ -115,8 +116,7 @@ func (a *applyRun) checkStartStorage(ctx context.Context) error {
 	err := a.bounded(ctx, func(ctx context.Context) error {
 		return core.CheckStartStorage(ctx, a.engine, a.stack, a.ev.cfg, starting)
 	})
-	var storage *orchestrator.StorageError
-	if errors.As(err, &storage) {
+	if storage, ok := errors.AsType[*orchestrator.StorageError](err); ok {
 		refusal := a.ev.storageFailure(storage)
 		a.failed, err = refusal.Checks, refusal
 	}
@@ -181,8 +181,8 @@ func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err er
 		}
 	}
 	// Stop order is the reverse of start order, as the dill command's.
-	for i := len(resources) - 1; i >= 0; i-- {
-		resource := resources[i]
+	for _, resource := range slices.Backward(resources) {
+
 		if err := s.order.Check(resource.service); err != nil {
 			errs = append(errs, err)
 			continue

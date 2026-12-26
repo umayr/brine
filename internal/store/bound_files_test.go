@@ -279,7 +279,7 @@ func TestWorkspaceSourceFilesBoundEachFolderOnItsOwn(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}

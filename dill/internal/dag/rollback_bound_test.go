@@ -87,8 +87,7 @@ func TestRollbackTakesWhatTheRecipeNeeds(t *testing.T) {
 		slow := slowEngine{engine, map[string]time.Duration{"old-web": 4 * time.Minute}}
 		grace := config.GracePeriod(300)
 		err := slowRollback(t, slow, map[string]*config.Service{"web": {StopGracePeriod: &grace}})
-		var back *RolledBackError
-		if !errors.As(err, &back) {
+		if _, ok := errors.AsType[*RolledBackError](err); !ok {
 			t.Fatal(err)
 		}
 	})

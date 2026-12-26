@@ -70,7 +70,7 @@ func (s *ownerStack) removed(since time.Time) []string {
 	}
 	args = append(args, "--filter", "type=container", "--filter", event, "--filter", "label=dill.stack="+s.stack, "--format", format)
 	var out []string
-	for _, name := range strings.Fields(runEngine(s.t, s.engine, args...)) {
+	for name := range strings.FieldsSeq(runEngine(s.t, s.engine, args...)) {
 		if service, ok := strings.CutPrefix(name, s.stack+"_"); ok {
 			out = append(out, service)
 		}

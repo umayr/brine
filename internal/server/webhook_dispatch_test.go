@@ -54,8 +54,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
 	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.webhooks.RunTriggers(ctx, s.webhookDispatcher)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")

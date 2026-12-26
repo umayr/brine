@@ -78,10 +78,7 @@ type Progress struct {
 func (r *Run) Wait(ctx context.Context, from int) Progress {
 	for {
 		r.mu.Lock()
-		start := from - r.dropped
-		if start < 0 {
-			start = 0
-		}
+		start := max(from-r.dropped, 0)
 		if start < len(r.events) || r.done {
 			p := Progress{Next: r.dropped + len(r.events), Done: r.done, Result: r.result, Refusal: r.refusal, Err: r.err}
 			if start < len(r.events) {

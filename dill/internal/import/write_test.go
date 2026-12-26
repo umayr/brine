@@ -29,7 +29,7 @@ func TestPortNames(t *testing.T) {
 		}
 		var got []string
 		_, ports, _ := strings.Cut(out, "ports {\n")
-		for _, line := range strings.Split(ports, "\n") {
+		for line := range strings.SplitSeq(ports, "\n") {
 			if name, ok := strings.CutPrefix(line, `      ["`); ok {
 				name, _, _ = strings.Cut(name, `"`)
 				got = append(got, name)

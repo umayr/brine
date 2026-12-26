@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-func ptr[T any](v T) *T { return &v }
-
 func openTest(t *testing.T, maxPages int) (*Store, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), FileName)
@@ -23,7 +21,7 @@ func openTest(t *testing.T, maxPages int) (*Store, string) {
 }
 
 func sample(at time.Time, cpu float64) Sample {
-	return Sample{At: at, CPU: ptr(cpu), Load: ptr(0.5), MemoryTotal: ptr[uint64](1000), MemoryAvailable: ptr[uint64](250), DiskTotal: ptr[uint64](200), DiskAvailable: ptr[uint64](150)}
+	return Sample{At: at, CPU: new(cpu), Load: new(0.5), MemoryTotal: new(uint64(1000)), MemoryAvailable: new(uint64(250)), DiskTotal: new(uint64(200)), DiskAvailable: new(uint64(150))}
 }
 
 func TestReadAveragesStepsAndLeavesGapsUnrecorded(t *testing.T) {
@@ -63,7 +61,7 @@ func TestAMissingReadingStaysMissing(t *testing.T) {
 	t.Parallel()
 	s, _ := openTest(t, 0)
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	s.Record("local", Sample{At: from, CPU: ptr(0.5)})
+	s.Record("local", Sample{At: from, CPU: new(0.5)})
 	points, err := s.Read(context.Background(), "local", from, from.Add(time.Minute), time.Minute)
 	if err != nil || points[0].CPU == nil || points[0].Memory != nil || points[0].Disk != nil {
 		t.Fatalf("%v %+v", err, points)
@@ -216,7 +214,7 @@ func TestAWeekOfOneHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 7*24*60; i++ {
+	for i := range 7 * 24 * 60 {
 		x := sample(at.Add(time.Duration(i)*time.Minute), float64(i%100)/100)
 		if _, err := tx.Exec(`INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, "0123456789abcdef", x.At.Unix(), *x.CPU, *x.Load,
 			int64(16<<30), int64(9<<30), int64(500<<30), int64(320<<30)); err != nil {

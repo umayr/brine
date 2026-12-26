@@ -485,8 +485,7 @@ func (h *editorPages) renderValidationFailure(w http.ResponseWriter, err error, 
 	}
 	output := err.Error()
 	var problems []foundProblem
-	var ev *dill.EvaluatorError
-	if errors.As(err, &ev) {
+	if ev, ok := errors.AsType[*dill.EvaluatorError](err); ok {
 		for _, d := range ev.Diagnostics {
 			p := foundProblem{File: d.File, Line: d.Line, Message: d.Message}
 			if d.File == editorFile {

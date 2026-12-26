@@ -25,7 +25,7 @@ func entry(i int) Entry {
 func TestAppendAndReadNewestFirst(t *testing.T) {
 	t.Parallel()
 	s := Open(t.TempDir(), 0)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		s.Record(entry(i))
 	}
 	page, err := s.Read("", 0, 3)
@@ -145,7 +145,7 @@ func TestAnonymousEntriesCannotPushOutTheLog(t *testing.T) {
 	// A burst is limited without any time passing.
 	s2 := Open(t.TempDir(), 0)
 	s2.now = func() time.Time { return clock }
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		e := entry(i)
 		e.Actor, e.Untrusted = Anonymous, true
 		s2.Record(e)
@@ -286,7 +286,6 @@ func TestMiddlewareResultsAndUnmapped(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(Middleware(s, r))
 	for path, status := range map[string]int{"/api/stacks/{name}/up": 200, "/api/stacks/{name}/stop": 403, "/api/stacks/{name}/down": 409, "/api/stacks/{name}/start": 500} {
-		status := status
 		r.Post(path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
 	}
 	r.Post("/brand-new-route", func(http.ResponseWriter, *http.Request) {})
@@ -427,7 +426,7 @@ func TestBackupCopiesAnAppendBoundaryAndRefusesSymlinks(t *testing.T) {
 func TestReadsDoNotBlockAppends(t *testing.T) {
 	t.Parallel()
 	s := Open(t.TempDir(), 0)
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		s.Record(entry(i))
 	}
 	rc, err := s.Snapshot()
@@ -452,7 +451,7 @@ func TestPagingReadsBackwardsAcrossChunksAndExcludesTheTornTail(t *testing.T) {
 	t.Parallel()
 	s := Open(t.TempDir(), MaxMaxBytes)
 	const n = 1500 // well over one 128 KiB read chunk
-	for i := 0; i < n; i++ {
+	for i := range n {
 		s.Record(entry(i))
 	}
 	f, _ := os.OpenFile(s.Path(), os.O_APPEND|os.O_WRONLY, 0o600)
@@ -534,7 +533,7 @@ func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
 	id := "trg_" + strings.Repeat("a", 32)
 	s := Open(t.TempDir(), 0)
 	r := probeRouter(t, s, 202)
-	for i := 0; i < 3*anonymousBurst; i++ { // verified deliveries are never throttled
+	for range 3 * anonymousBurst { // verified deliveries are never throttled
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/hooks/"+id, nil))
 	}
 	st := s.Status()
@@ -548,7 +547,7 @@ func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
 	// A failed delivery is anonymous, refused and throttled.
 	s2 := Open(t.TempDir(), 0)
 	r2 := probeRouter(t, s2, 401)
-	for i := 0; i < 3*anonymousBurst; i++ {
+	for range 3 * anonymousBurst {
 		r2.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/hooks/"+id, nil))
 	}
 	st = s2.Status()

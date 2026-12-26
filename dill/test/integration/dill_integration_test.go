@@ -505,8 +505,8 @@ func TestDillExternalVolumePreserved(t *testing.T) {
 	}
 
 	if out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes", "--delete-volumes").CombinedOutput(); err != nil {
-		ids := strings.Fields(runEngine(t, env.engine, "ps", "-aq", "--filter", "ancestor=docker.io/library/busybox:1.36"))
-		for _, id := range ids {
+		ids := strings.FieldsSeq(runEngine(t, env.engine, "ps", "-aq", "--filter", "ancestor=docker.io/library/busybox:1.36"))
+		for id := range ids {
 			detail, inspectErr := runEngineRaw(t, env.engine, "inspect", "--format", `{{.Id}} {{.Name}} {{.State.Status}} autoRemove={{.HostConfig.AutoRemove}} dill.stack={{index .Config.Labels "dill.stack"}} dill.service={{index .Config.Labels "dill.service"}}`, id)
 			t.Logf("busybox container: %s (inspect error: %v)", detail, inspectErr)
 		}

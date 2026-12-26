@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/host"
@@ -474,16 +475,17 @@ func moveProgress(m moves.View) string {
 	if m.Reading {
 		word = "Comparing "
 	}
-	out := word + m.Item + ": " + formatBytes(int64(m.Bytes))
+	var out strings.Builder
+	out.WriteString(word + m.Item + ": " + formatBytes(int64(m.Bytes)))
 	for _, i := range m.Items {
 		if i.Name == m.Item && i.Size != nil {
-			out += " of about " + formatBytes(int64(*i.Size))
+			out.WriteString(" of about " + formatBytes(int64(*i.Size)))
 		}
 	}
 	if m.Remaining > 0 {
-		out += ", about " + moveTime(m.Remaining) + " left for all of it"
+		out.WriteString(", about " + moveTime(m.Remaining) + " left for all of it")
 	}
-	return out
+	return out.String()
 }
 
 // moveAlert is what the stack's page says while the stack is being moved.

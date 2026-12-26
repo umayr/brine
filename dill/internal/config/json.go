@@ -70,7 +70,7 @@ func rejectDuplicateKeys(data []byte) error {
 	return nil
 }
 
-var rawMessageType = reflect.TypeOf(json.RawMessage{})
+var rawMessageType = reflect.TypeFor[json.RawMessage]()
 
 // decodeStrict requires exact schema property names, including nested objects.
 // Maps intentionally accept arbitrary keys. Raw union values are checked by
@@ -99,11 +99,11 @@ func decodeStrictAt(data []byte, out any, path string) error {
 			t = t.Elem()
 		}
 		// Ulimit is a number or an object; its UnmarshalJSON checks both.
-		if t == rawMessageType || t == reflect.TypeOf(Ulimit{}) {
+		if t == rawMessageType || t == reflect.TypeFor[Ulimit]() {
 			return nil
 		}
 		// So does that of GPUs, which is a word, a number or a list.
-		if t == reflect.TypeOf(GPUs{}) {
+		if t == reflect.TypeFor[GPUs]() {
 			if err := json.Unmarshal(raw, new(GPUs)); err != nil {
 				return fail(path, err)
 			}
@@ -116,14 +116,13 @@ func decodeStrictAt(data []byte, out any, path string) error {
 				return fail(path, err)
 			}
 			allowed := map[string]reflect.Type{}
-			for i := 0; i < t.NumField(); i++ {
-				f := t.Field(i)
-				name := strings.Split(f.Tag.Get("json"), ",")[0]
+			for f := range t.Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 				if name != "" && name != "-" {
 					allowed[name] = f.Type
 				}
 			}
-			if t == reflect.TypeOf(Hook{}) {
+			if t == reflect.TypeFor[Hook]() {
 				if err := requireJSONFields(raw, "job"); err != nil {
 					return fail(path, err)
 				}
@@ -133,7 +132,7 @@ func decodeStrictAt(data []byte, out any, path string) error {
 				value := fields[name]
 				ft, ok := allowed[name]
 				// Published schema versions still have it.
-				if !ok && t == reflect.TypeOf(Snapshot{}) && name == "host" {
+				if !ok && t == reflect.TypeFor[Snapshot]() && name == "host" {
 					return fail(path, errors.New("host commands were removed from snapshot blocks; run the command in a container, with image and save"))
 				}
 				if !ok {

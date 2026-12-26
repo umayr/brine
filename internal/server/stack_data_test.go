@@ -343,8 +343,8 @@ func TestLookingIntoAStacksDataIsRecorded(t *testing.T) {
 	}
 	var got []string
 	for _, e := range slices.Backward(page.Entries) {
-		if strings.HasPrefix(e.Action, "stack.data.") {
-			got = append(got, strings.TrimPrefix(e.Action, "stack.data.")+" "+e.Object+" "+string(e.Result))
+		if after, ok := strings.CutPrefix(e.Action, "stack.data."); ok {
+			got = append(got, after+" "+e.Object+" "+string(e.Result))
 			if e.Stack != "app" || e.Host != audit.LocalHost || e.Action == "stack.data.list" && len(got) > 5 && e.Count != 2 {
 				t.Errorf("%+v", e)
 			}

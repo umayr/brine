@@ -478,13 +478,11 @@ func TestASlowProviderIsAskedOnceForThoseWaiting(t *testing.T) {
 	p := &provider{issuer: slow.URL, client: slow.Client()}
 	var waiting sync.WaitGroup
 	for range 5 {
-		waiting.Add(1)
-		go func() {
-			defer waiting.Done()
+		waiting.Go(func() {
 			if _, err := p.discover(context.Background()); err == nil {
 				t.Error("the provider answered an error")
 			}
-		}()
+		})
 	}
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()

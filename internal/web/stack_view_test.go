@@ -78,10 +78,10 @@ func TestSummarizeStackStates(t *testing.T) {
 func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
 	t.Parallel()
 	var in []engine.ContainerInfo
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		in = append(in, ci("s-w-"+string(rune('a'+i)), "w", "running", "Up"))
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		in = append(in, ci("s-bad-"+string(rune('a'+i)), "bad", "exited", "Exited (2) 1m ago"))
 	}
 	s := summarizeStack("s", in, true)

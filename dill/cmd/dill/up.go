@@ -57,7 +57,7 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 		return err
 	}
 
-	for _, name := range strings.Split(*skipSnapshots, ",") {
+	for name := range strings.SplitSeq(*skipSnapshots, ",") {
 		if name == "" {
 			continue
 		}

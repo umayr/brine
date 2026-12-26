@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,10 +241,8 @@ func ensureNoArgs(args []string, usage string) error {
 }
 
 func validateFormat(format string, allowed ...string) error {
-	for _, a := range allowed {
-		if format == a {
-			return nil
-		}
+	if slices.Contains(allowed, format) {
+		return nil
 	}
 	return usageError{fmt.Sprintf("unknown format %q (supported: %s)", format, strings.Join(allowed, ", "))}
 }

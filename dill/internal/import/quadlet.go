@@ -992,7 +992,7 @@ func (q *quadlet) longMount(u *unitFile, e unitEntry, s *yaml.Node) {
 	at := q.mark(u, e.line, e.key)
 	kind, source, target := "volume", "", ""
 	var options, tmpfs []string
-	for _, part := range strings.Split(q.text(u, e, strings.TrimSpace(e.value), true), ",") {
+	for part := range strings.SplitSeq(q.text(u, e, strings.TrimSpace(e.value), true), ",") {
 		key, value, has := strings.Cut(part, "=")
 		on := !has || value == "true"
 		switch key {
@@ -1089,7 +1089,7 @@ func (q *quadlet) attach(u *unitFile, section string, s *yaml.Node) {
 		}
 		on = append(on, name)
 		attachment := q.within(q.within(s, "networks", at), name, at)
-		for _, option := range strings.Split(options, ",") {
+		for option := range strings.SplitSeq(options, ",") {
 			key, value, _ := strings.Cut(option, "=")
 			switch key {
 			case "":

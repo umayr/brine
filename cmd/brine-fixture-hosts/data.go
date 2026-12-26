@@ -22,10 +22,6 @@ const (
 	release, earlier = "v0.42.0", "v0.41.0"
 )
 
-func u32(v uint32) *uint32   { return &v }
-func u64(v uint64) *uint64   { return &v }
-func f64(v float64) *float64 { return &v }
-func str(v string) *string   { return &v }
 func disk(used float64, total uint64) *agentapi.DiskUsage {
 	return &agentapi.DiskUsage{TotalBytes: total, AvailableBytes: uint64(float64(total) * (1 - used))}
 }
@@ -33,7 +29,7 @@ func disk(used float64, total uint64) *agentapi.DiskUsage {
 func describe(os string, cpus uint32, mem uint64, kind agentapi.EngineKind, version, id string) *agentapi.DescribeResponse {
 	d := &agentapi.DescribeResponse{
 		AgentVersion: release, DillVersion: "0.25.0",
-		Host: &agentapi.HostInfo{Hostname: "synthetic", OperatingSystem: os, Architecture: "amd64", CpuCount: u32(cpus), MemoryTotalBytes: u64(mem)},
+		Host: &agentapi.HostInfo{Hostname: "synthetic", OperatingSystem: os, Architecture: "amd64", CpuCount: new(cpus), MemoryTotalBytes: new(mem)},
 	}
 	if id != "" {
 		d.Engine = &agentapi.EngineInfo{Kind: kind, Version: version, Id: id}
@@ -45,13 +41,13 @@ func describe(os string, cpus uint32, mem uint64, kind agentapi.EngineKind, vers
 func steady(seed float64, cpu, mem, diskUsed, load float64, memTotal, diskTotal uint64, engine func(n int) *string) func(n int) *agentapi.StreamHostMetricsResponse {
 	return func(n int) *agentapi.StreamHostMetricsResponse {
 		m := &agentapi.StreamHostMetricsResponse{
-			MemoryTotalBytes:     u64(memTotal),
-			MemoryAvailableBytes: u64(uint64(float64(memTotal) * (1 - hosttest.Wave(seed+1, mem, 0.03, n)))),
-			LoadPerCore:          f64(hosttest.Wave(seed+3, load, 0.12, n)),
+			MemoryTotalBytes:     new(memTotal),
+			MemoryAvailableBytes: new(uint64(float64(memTotal) * (1 - hosttest.Wave(seed+1, mem, 0.03, n)))),
+			LoadPerCore:          new(hosttest.Wave(seed+3, load, 0.12, n)),
 			EngineId:             engine(n),
 		}
 		if n > 0 {
-			m.CpuUsedRatio = f64(hosttest.Wave(seed, cpu, 0.14, n))
+			m.CpuUsedRatio = new(hosttest.Wave(seed, cpu, 0.14, n))
 		}
 		if m.EngineId != nil {
 			m.EngineDisk = disk(hosttest.Wave(seed+2, diskUsed, 0.004, n), diskTotal)
@@ -60,7 +56,7 @@ func steady(seed float64, cpu, mem, diskUsed, load float64, memTotal, diskTotal 
 	}
 }
 
-func always(id string) func(int) *string { return func(int) *string { return str(id) } }
+func always(id string) func(int) *string { return func(int) *string { return new(id) } }
 
 // fixtureHosts pairs synthetic hosts through the real manager and in-process
 // agents, for the Hosts pages. Nothing here reaches a real host.
@@ -111,9 +107,9 @@ func fixtureHosts(d *web.Deps, history bool) (func(), error) {
 			Description: describe("Fedora 42", 12, 32*gib, engPodman, "5.3.1", "eng-build-1"),
 			Sample: steady(4.4, 0.4, 0.5, 0.35, 0.3, 32*gib, 400*gib, func(n int) *string {
 				if n >= 190 {
-					return str("eng-build-2")
+					return new("eng-build-2")
 				}
-				return str("eng-build-1")
+				return new("eng-build-1")
 			}), Backfill: backfill, Step: step, Every: time.Second}, false},
 		{"flaky", readOnly, &hosttest.Service{
 			Description: describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "eng-flaky"),

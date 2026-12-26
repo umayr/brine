@@ -120,7 +120,7 @@ func TestReadRestartCountsTrimsByAgeAndSize(t *testing.T) {
 		t.Fatal("an entry past the age limit must be dropped")
 	}
 	e.restartCache = map[string]restartSample{}
-	for i := 0; i < restartMaxEntries+10; i++ {
+	for i := range restartMaxEntries + 10 {
 		e.restartCache[fmt.Sprintf("c%d", i)] = restartSample{1, time.Now()}
 	}
 	e.ReadRestartCounts(context.Background(), nil)
@@ -136,7 +136,7 @@ func TestReadRestartCountsServesLastKnownWhileRefreshingOldestFirst(t *testing.T
 	n := restartMaxInspects + 10
 	var list []ContainerInfo
 	e.restartCache = map[string]restartSample{}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := fmt.Sprintf("c%03d", i)
 		list = append(list, ContainerInfo{ID: id, State: "running"})
 		// Every value is past the TTL; c000 is the oldest.
@@ -157,7 +157,7 @@ func TestReadRestartCountsCapsInspectsPerCall(t *testing.T) {
 		return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":1}`, id)
 	})
 	var list []ContainerInfo
-	for i := 0; i < restartMaxInspects+20; i++ {
+	for i := range restartMaxInspects + 20 {
 		list = append(list, ContainerInfo{ID: fmt.Sprintf("c%03d", i), State: "running"})
 	}
 	got := e.ReadRestartCounts(context.Background(), list)

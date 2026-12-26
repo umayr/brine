@@ -160,7 +160,7 @@ func parseCpuset(n *yaml.Node) ([]cpuItem, error) {
 		return nil, err
 	}
 	var items []cpuItem
-	for _, part := range strings.Split(text, ",") {
+	for part := range strings.SplitSeq(text, ",") {
 		a, b, isRange := strings.Cut(part, "-")
 		first, ok := parseCpuNumber(a)
 		last := first

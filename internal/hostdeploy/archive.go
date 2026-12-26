@@ -68,7 +68,7 @@ func ArchiveDir(repo, folder string, files []string, modules map[string][]byte) 
 	}
 	defer base.Close()
 	dir := ""
-	for _, part := range strings.Split(filepath.ToSlash(folder), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(folder), "/") {
 		if part == "" || part == "." {
 			continue
 		}

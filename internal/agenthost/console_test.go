@@ -146,12 +146,7 @@ func TestConsoleIsOfferedOnlyWhereAllowed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range d.Features {
-			if f == agentapi.Feature_FEATURE_CONSOLE {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(d.Features, agentapi.Feature_FEATURE_CONSOLE)
 	}
 	var logs []string
 	c, _, _ := connect(t, withConsole(&consoleEngine{console: newFakeConsole()}, &logs))

@@ -130,13 +130,11 @@ func TestConcurrentUpdates(t *testing.T) {
 	s, _ := fixture(t)
 	var wg sync.WaitGroup
 	for _, name := range []string{"A", "B", "C", "D"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := s.Set("", name, name, false); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	got, err := s.Values("")

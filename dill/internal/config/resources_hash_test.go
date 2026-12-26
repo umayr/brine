@@ -16,9 +16,9 @@ func TestServiceConfigHashResources(t *testing.T) {
 	shares, pids := 512, 100
 	for _, svc := range []*Service{
 		{Image: "app:latest", Cpuset: "0-1"},
-		{Image: "app:latest", MemLimit: i64(512 << 20)},
-		{Image: "app:latest", MemReservation: i64(128 << 20)},
-		{Image: "app:latest", CPUs: f64(0.5)},
+		{Image: "app:latest", MemLimit: new(int64(512 << 20))},
+		{Image: "app:latest", MemReservation: new(int64(128 << 20))},
+		{Image: "app:latest", CPUs: new(0.5)},
 		{Image: "app:latest", CPUShares: &shares},
 		{Image: "app:latest", PidsLimit: &pids},
 	} {
@@ -26,8 +26,8 @@ func TestServiceConfigHashResources(t *testing.T) {
 			t.Fatalf("resource change did not change hash: %+v", svc)
 		}
 	}
-	a := &Service{Image: "app:latest", MemLimit: i64(512 << 20), CPUs: f64(0.123456789)}
-	b := &Service{Image: "app:latest", MemLimit: i64(536870912), CPUs: f64(0.12345)}
+	a := &Service{Image: "app:latest", MemLimit: new(int64(512 << 20)), CPUs: new(0.123456789)}
+	b := &Service{Image: "app:latest", MemLimit: new(int64(536870912)), CPUs: new(0.12345)}
 	if hash(a) != hash(b) {
 		t.Fatal("equivalent memory sizes and CPU quotas should hash identically")
 	}

@@ -175,7 +175,7 @@ func TestCredentialReauthenticationSharesLoginRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	req, _ := useCredentialSession(t, a)
-	for i := 0; i < maxAttempts; i++ {
+	for range maxAttempts {
 		if !a.allowAttempt(clientIP(req)) {
 			t.Fatal("could not fill shared budget")
 		}

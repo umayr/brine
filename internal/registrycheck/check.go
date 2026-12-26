@@ -245,8 +245,7 @@ func asking(ctx context.Context, registry string, login *Login) ([]remote.Option
 
 // classify drops the registry's own text, which may hold anything.
 func classify(err error) error {
-	var answer *transport.Error
-	if errors.As(err, &answer) {
+	if answer, ok := errors.AsType[*transport.Error](err); ok {
 		switch answer.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return ErrLogin

@@ -688,7 +688,7 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 		t.Fatalf("write: %v after %d tries", err, f.written)
 	}
 	f = newFake()
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		f.writes = append(f.writes, busy)
 	}
 	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrBusy) || f.written != busyRetries+1 {

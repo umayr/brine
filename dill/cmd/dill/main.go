@@ -85,8 +85,7 @@ func exitCodeFor(err error) int {
 	if err == nil {
 		return 0
 	}
-	var pe protocolExit
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[protocolExit](err); ok {
 		return pe.code
 	}
 	if errors.Is(err, errCutoverActionRequired) {

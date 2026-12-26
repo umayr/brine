@@ -93,7 +93,7 @@ func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	var secrets []string
-	for _, line := range strings.Split(shown.String(), "\n") {
+	for line := range strings.SplitSeq(shown.String(), "\n") {
 		for _, label := range []string{"  password:  ", "  API token: "} {
 			if secret, ok := strings.CutPrefix(line, label); ok {
 				secrets = append(secrets, secret)

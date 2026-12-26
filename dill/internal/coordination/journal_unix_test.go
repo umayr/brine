@@ -212,8 +212,7 @@ func TestRejectCorruptStaleAndUnsafeState(t *testing.T) {
 		ctx, cancel := bounded()
 		_, err := s.Begin(ctx, testTarget(), "s", "cli", nil)
 		cancel()
-		var unresolved *InspectionRequired
-		if !errors.As(err, &unresolved) {
+		if _, ok := errors.AsType[*InspectionRequired](err); !ok {
 			t.Fatalf("accepted corrupt state: %v", err)
 		}
 	}
@@ -399,8 +398,7 @@ func TestJournalProcessCrash(t *testing.T) {
 				ctx, cancel := bounded()
 				_, err = s.Begin(ctx, testTarget(), "different-stack", "cli", []ResourceInput{{"container", "cross-process-shared", "remove"}})
 				cancel()
-				var unknown *InspectionRequired
-				if !errors.As(err, &unknown) {
+				if _, ok := errors.AsType[*InspectionRequired](err); !ok {
 					t.Fatalf("cross-stack process crash bypassed: %v", err)
 				}
 			}
@@ -408,8 +406,7 @@ func TestJournalProcessCrash(t *testing.T) {
 				ctx, cancel := bounded()
 				_, err = s.Begin(ctx, testTarget(), "stack", "cli", nil)
 				cancel()
-				var unknown *InspectionRequired
-				if !errors.As(err, &unknown) {
+				if _, ok := errors.AsType[*InspectionRequired](err); !ok {
 					t.Fatalf("replayed crashed Brine operation: %v", err)
 				}
 			} else {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -137,8 +138,8 @@ func (s *State) acquire(ctx context.Context, keys [][32]byte) ([]*stacklock.Lock
 }
 func release(locks []*stacklock.Lock) error {
 	var err error
-	for i := len(locks) - 1; i >= 0; i-- {
-		err = errors.Join(err, locks[i].Release())
+	for _, lock := range slices.Backward(locks) {
+		err = errors.Join(err, lock.Release())
 	}
 	return err
 }

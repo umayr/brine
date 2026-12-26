@@ -1016,8 +1016,7 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 		return nil
 	})
 	if err != nil {
-		var full signInRefusal
-		if errors.As(err, &full) {
+		if full, ok := errors.AsType[signInRefusal](err); ok {
 			return "", "", full
 		}
 		return "", handle, refusedUnsaved

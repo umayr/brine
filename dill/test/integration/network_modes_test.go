@@ -102,7 +102,7 @@ services {
 	resolves := func(from, name string) bool {
 		for _, q := range []string{name + ".", name} {
 			out, _ := runEngineRaw(t, env.engine, "exec", from, "nslookup", q)
-			for _, line := range strings.Split(out, "\n") {
+			for line := range strings.SplitSeq(out, "\n") {
 				if strings.HasPrefix(strings.TrimSpace(line), "Name:") {
 					return true
 				}
@@ -111,7 +111,7 @@ services {
 		return false
 	}
 	resolvesEventually := func(from, name string) bool {
-		for i := 0; i < 15; i++ {
+		for range 15 {
 			if resolves(from, name) {
 				return true
 			}

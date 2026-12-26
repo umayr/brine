@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -17,8 +16,7 @@ import (
 func TestWebhookOnHostStackRefusesAndRunsNothingLocally(t *testing.T) {
 	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.webhooks.RunTriggers(ctx, s.webhookDispatcher)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")

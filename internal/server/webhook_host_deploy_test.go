@@ -588,8 +588,7 @@ func TestHostTriggerLifecycleFollowsTheHostsAccess(t *testing.T) {
 func TestSignedRequestDeploysToAHost(t *testing.T) {
 	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.webhooks.RunTriggers(ctx, s.webhookDispatcher)
 	saved, key, err := s.webhooks.SaveTrigger(ctx, tr)
 	if err != nil {

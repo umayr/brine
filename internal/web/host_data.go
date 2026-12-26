@@ -109,7 +109,7 @@ func restoreList(restores map[string]string) string {
 
 func parseList(value string) []string {
 	var out []string
-	for _, v := range strings.Split(value, ",") {
+	for v := range strings.SplitSeq(value, ",") {
 		if v = strings.TrimSpace(v); v != "" && !slices.Contains(out, v) {
 			out = append(out, v)
 		}
@@ -258,9 +258,7 @@ func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record)
 		seen[service] = true
 		offer := restoreOffer{Service: service, ID: x.GetId(), ImageID: x.GetImageId(), Created: x.GetCreated().AsTime(), Checked: chosen[service] == x.GetId()}
 		next := map[string]string{}
-		for s, id := range chosen {
-			next[s] = id
-		}
+		maps.Copy(next, chosen)
 		if offer.Checked {
 			delete(next, service)
 		} else {

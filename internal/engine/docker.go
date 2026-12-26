@@ -579,10 +579,3 @@ func (e *DockerEngine) StackContainers(ctx context.Context, stackName string) ([
 	}
 	return out, err
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

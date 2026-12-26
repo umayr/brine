@@ -250,8 +250,7 @@ func (a *Agent) dial(ctx context.Context, p *pairing) (*watchedConn, error) {
 		if response != nil {
 			return nil, fmt.Errorf("%s does not accept agents now (HTTP %d)", p.URL, response.StatusCode)
 		}
-		var request *url.Error
-		if errors.As(err, &request) { // the rest only repeats the address
+		if request, ok := errors.AsType[*url.Error](err); ok { // the rest only repeats the address
 			err = request.Err
 		}
 		return nil, fmt.Errorf("cannot reach %s: %w", p.URL, err)

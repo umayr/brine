@@ -46,7 +46,7 @@ func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
 	var existing, newcomers atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < 400; i++ {
+	for i := range 400 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -96,7 +96,7 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 		}
 	}
 	now = now.Add(time.Second)
-	for i := 0; i < maxAttempts; i++ {
+	for range maxAttempts {
 		if !a.allowAttempt("peer-0") {
 			t.Fatal("fill budget failed")
 		}
@@ -111,7 +111,7 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 	var limited, busy, wrong, other atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

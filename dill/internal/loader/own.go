@@ -23,13 +23,14 @@ var licenses embed.FS
 
 // Licenses is the licence and notice texts that come with Pkl.
 func Licenses() string {
-	out := "Pkl " + PklVersion + " (https://pkl-lang.org), which this program runs and may hold:\n"
+	var out strings.Builder
+	out.WriteString("Pkl " + PklVersion + " (https://pkl-lang.org), which this program runs and may hold:\n")
 	files, _ := fs.Glob(licenses, "licenses/*.txt")
 	for _, name := range files {
 		text, _ := licenses.ReadFile(name)
-		out += "\n==> " + filepath.Base(name) + " <==\n\n" + string(text)
+		out.WriteString("\n==> " + filepath.Base(name) + " <==\n\n" + string(text))
 	}
-	return out
+	return out.String()
 }
 
 // Find is the Pkl of a program that keeps running: name if given, else
@@ -60,7 +61,7 @@ func Version(ctx context.Context, path string) (string, error) {
 	var err error
 	// A file that was just written can be busy for a moment, while a process
 	// that another goroutine is starting still has it open.
-	for try := 0; try < 20; try++ {
+	for range 20 {
 		if out, err = exec.CommandContext(ctx, path, "--version").Output(); !errors.Is(err, syscall.ETXTBSY) {
 			break
 		}

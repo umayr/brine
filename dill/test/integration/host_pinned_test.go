@@ -78,7 +78,7 @@ func TestHostApplyRecordedImages(t *testing.T) {
 		t.Helper()
 		out := runEngine(t, f.env, "image", "ls", "--no-trunc", "--format", "{{.Repository}} {{.ID}}")
 		var ids []string
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if repository, id, ok := strings.Cut(line, " "); ok && repository == orchestrator.KeptRepository(f.stack, "web") {
 				ids = append(ids, bare(id))
 			}

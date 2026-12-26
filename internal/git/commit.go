@@ -209,7 +209,7 @@ func (r *Runner) compare(ctx context.Context, repoDir string, review *Commit) er
 	if err != nil {
 		return err
 	}
-	for _, name := range strings.Split(out, "\n") {
+	for name := range strings.SplitSeq(out, "\n") {
 		if name != "" && looksSecret(name) && !slices.Contains(review.Secrets, name) {
 			review.Secrets = append(review.Secrets, name)
 		}

@@ -92,7 +92,7 @@ func validRegistryPull(ref string, c RegistryPullCredentials) bool {
 	if name == "" || len(name) > 253 || net.ParseIP(name) != nil || name == "docker.io" || name == "index.docker.io" || name == "registry-1.docker.io" || (name == "localhost" && !hasPort) || (name != "localhost" && !strings.Contains(name, ".")) {
 		return false
 	}
-	for _, label := range strings.Split(name, ".") {
+	for label := range strings.SplitSeq(name, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}

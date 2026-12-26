@@ -229,7 +229,7 @@ func TestExpiredBacklogReportsProgressBeforeLiveDelivery(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: 204, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		progress, e := s.sendOne(ctx)
 		if e != nil || !progress {
 			t.Fatal("queue unnecessarily waits despite progress", i, progress, e)

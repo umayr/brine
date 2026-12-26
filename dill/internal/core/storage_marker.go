@@ -14,8 +14,7 @@ import (
 // storageAs names the workload of a StorageError as its caller knows it. The
 // engine only sees a service.
 func storageAs(err error, kind, name string) error {
-	var storage *orchestrator.StorageError
-	if errors.As(err, &storage) {
+	if storage, ok := errors.AsType[*orchestrator.StorageError](err); ok {
 		for i := range storage.Failures {
 			storage.Failures[i].Kind, storage.Failures[i].Workload = kind, name
 		}
@@ -34,8 +33,7 @@ func (d *deployment) checkStorage(ctx context.Context, jobs, snapshots []string)
 			return err
 		}
 		err = storageAs(d.engine.ProbeService(ctx, name, only, d.Stack, orchestrator.StartOptions{}), kind, name)
-		var storage *orchestrator.StorageError
-		if errors.As(err, &storage) {
+		if storage, ok := errors.AsType[*orchestrator.StorageError](err); ok {
 			failed.Failures = append(failed.Failures, storage.Failures...)
 			return nil
 		}
@@ -89,8 +87,7 @@ func CheckStartStorage(ctx context.Context, engine orchestrator.Engine, stack st
 			}
 			only.PinnedImage, only.Platform = live.ImageID, cfg.Services[service].Platform
 			err = probeStorage(ctx, engine, name, only, stack)
-			var storage *orchestrator.StorageError
-			if errors.As(err, &storage) {
+			if storage, ok := errors.AsType[*orchestrator.StorageError](err); ok {
 				failed.Failures = append(failed.Failures, storage.Failures...)
 			} else if err != nil {
 				return err

@@ -17,7 +17,7 @@ func TestDefaultSchemaIsThisVersions(t *testing.T) {
 }
 
 func firstAmends(recipe string) string {
-	for _, line := range strings.Split(recipe, "\n") {
+	for line := range strings.SplitSeq(recipe, "\n") {
 		if strings.HasPrefix(line, "amends ") {
 			return line
 		}

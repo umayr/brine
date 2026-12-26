@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -185,7 +184,7 @@ func (s *Service) StreamHostMetrics(request *agentapi.StreamHostMetricsRequest, 
 				LoadPerCore: sample.loadPerCore, EngineDisk: sample.disk, EngineId: sample.engineID,
 			}
 			if sample.hasCPU && last.hasCPU && sample.cpuTotal > last.cpuTotal && sample.cpuBusy >= last.cpuBusy {
-				out.CpuUsedRatio = proto.Float64(min(1, float64(sample.cpuBusy-last.cpuBusy)/float64(sample.cpuTotal-last.cpuTotal)))
+				out.CpuUsedRatio = new(min(1, float64(sample.cpuBusy-last.cpuBusy)/float64(sample.cpuTotal-last.cpuTotal)))
 			}
 			if err := stream.Send(out); err != nil {
 				return err
@@ -205,7 +204,7 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	sample := hostSample{at: time.Now()}
 	cores := 0
 	if data, err := os.ReadFile(root + "/stat"); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) == 0 || !strings.HasPrefix(fields[0], "cpu") {
 				continue
@@ -218,7 +217,7 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 		}
 	}
 	if data, err := os.ReadFile(root + "/meminfo"); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) != 3 || fields[2] != "kB" {
 				continue
@@ -239,7 +238,7 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	if data, err := os.ReadFile(root + "/loadavg"); err == nil && cores > 0 {
 		if fields := strings.Fields(string(data)); len(fields) > 0 {
 			if load, err := strconv.ParseFloat(fields[0], 64); err == nil && load >= 0 {
-				sample.loadPerCore = proto.Float64(load / float64(cores))
+				sample.loadPerCore = new(load / float64(cores))
 			}
 		}
 	}

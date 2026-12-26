@@ -521,8 +521,7 @@ func (a *Authenticator) verifyCallback(r *http.Request, p *provider, pending *fl
 	token, err := p.oauth(found).Exchange(ctx, code, oauth2.VerifierOption(pending.verifier))
 	if err != nil {
 		// Only the error's name: the answer may repeat what was sent.
-		var refused *oauth2.RetrieveError
-		if errors.As(err, &refused) {
+		if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
 			return fail("the provider did not exchange the code: %s", errorCode(refused.ErrorCode))
 		}
 		return fail("the provider did not exchange the code")

@@ -422,7 +422,7 @@ func parseTmpfsOptions(item *yaml.Node, text string, o *config.TmpfsOptions) err
 		return nil
 	}
 	seen := map[string]bool{}
-	for _, opt := range strings.Split(text, ",") {
+	for opt := range strings.SplitSeq(text, ",") {
 		key, val, hasVal := strings.Cut(opt, "=")
 		group := key
 		switch key {

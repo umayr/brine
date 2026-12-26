@@ -80,15 +80,13 @@ func TestRealContainerMetrics(t *testing.T) {
 	close(ids)
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for id := range ids {
 				if m, err := e.ReadContainerMetrics(t.Context(), id); err != nil || m.CPUPercent == nil {
 					t.Errorf("one of many: %+v %v", m, err)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	fmt.Printf("32 readings took %s\n", time.Since(began).Round(time.Millisecond))

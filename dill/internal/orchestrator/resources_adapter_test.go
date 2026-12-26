@@ -12,11 +12,9 @@ import (
 )
 
 // These are wire-contract tests, not evidence of kernel enforcement.
-func ptr[T any](v T) *T { return &v }
-
 func TestResourceCreateRequests(t *testing.T) {
 	shares, pids := 512, 100
-	svc := &config.Service{Image: "busybox", MemLimit: ptr(int64(128 << 20)), MemReservation: ptr(int64(32 << 20)), CPUs: ptr(0.123456789), CPUShares: &shares, PidsLimit: &pids, Cpuset: "0-1"}
+	svc := &config.Service{Image: "busybox", MemLimit: new(int64(128 << 20)), MemReservation: new(int64(32 << 20)), CPUs: new(0.123456789), CPUShares: &shares, PidsLimit: &pids, Cpuset: "0-1"}
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
 			var body map[string]any
@@ -101,7 +99,7 @@ func TestResourceInvalidBeforeAdapterRequest(t *testing.T) {
 				conn.Client.Transport = transport
 				e = p
 			}
-			_, err := e.StartService(context.Background(), "app", &config.Service{Image: "busybox", MemLimit: ptr(int64(1))}, "stack", StartOptions{})
+			_, err := e.StartService(context.Background(), "app", &config.Service{Image: "busybox", MemLimit: new(int64(1))}, "stack", StartOptions{})
 			if err == nil || !strings.Contains(err.Error(), "memLimit") || called {
 				t.Fatalf("err=%v, request=%v", err, called)
 			}

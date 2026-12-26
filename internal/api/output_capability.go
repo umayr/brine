@@ -5,7 +5,7 @@ import "net/http"
 // Mirror ResponseController's capability traversal without flushing headers
 // before the handler has decided to execute and committed its response.
 func supportsOutputFlush(w http.ResponseWriter) bool {
-	for depth := 0; depth < 32; depth++ {
+	for range 32 {
 		switch v := w.(type) {
 		case interface{ FlushError() error }:
 			return true

@@ -120,8 +120,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 	productionTransport := client.Transport
 	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		response, err := productionTransport.RoundTrip(r) // observe only; preserve real policy and TLS
-		var untrusted x509.UnknownAuthorityError
-		if errors.As(err, &untrusted) {
+		if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
 			certificateRejected.Store(true)
 		}
 		return response, err
@@ -182,7 +181,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 	if calls.Load() != 2 || len(receipts) != 2 {
 		t.Fatal("receiver count differs", calls.Load())
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if <-receipts != deliveryID {
 			t.Fatal("redelivery lost stable delivery identity")
 		}

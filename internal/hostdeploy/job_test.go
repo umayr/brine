@@ -385,8 +385,7 @@ func testJob(t *testing.T, paired bool) {
 	// Success, with the job Dill runs first.
 	rec, err := plan("migrate", false)
 	if err != nil {
-		var refused *hostdeploy.Refused
-		if errors.As(err, &refused) {
+		if refused, ok := errors.AsType[*hostdeploy.Refused](err); ok {
 			t.Fatalf("plan: %v: %s %v", err, refused.Refusal.GetDetail(), refused.Refusal.GetDiagnostics())
 		}
 		t.Fatal(err)

@@ -109,8 +109,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	s, st, _, _ := dispatcherServer(t)
 	s = remake(t, s, pairedWith(manager, manager))
-	runCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	runCtx := t.Context()
 	go s.webhooks.RunTriggers(runCtx, s.webhookDispatcher)
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)

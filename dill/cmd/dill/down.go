@@ -173,20 +173,21 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		}
 		return nil
 	}
-	msg := fmt.Sprintf("This will remove containers and images of stack %s\nContainers: %s", sn, removalSummary(removal.Intent))
+	var msg strings.Builder
+	msg.WriteString(fmt.Sprintf("This will remove containers and images of stack %s\nContainers: %s", sn, removalSummary(removal.Intent)))
 	for _, line := range ownedSummary(removal.Owned) {
-		msg += "\n" + line
+		msg.WriteString("\n" + line)
 	}
 	if jobs != "" {
-		msg += "\nJob containers and their recorded outcomes: " + jobs
+		msg.WriteString("\nJob containers and their recorded outcomes: " + jobs)
 	}
 	for _, image := range removal.Images {
-		msg += fmt.Sprintf("\nImage: %s (id %s)", image.Name, image.ID)
+		msg.WriteString(fmt.Sprintf("\nImage: %s (id %s)", image.Name, image.ID))
 	}
 	if volumes != "" {
-		msg += fmt.Sprintf("\n%d named volume(s) will be retained: %s", len(removal.Volumes), volumes)
+		msg.WriteString(fmt.Sprintf("\n%d named volume(s) will be retained: %s", len(removal.Volumes), volumes))
 	}
-	if ok, err := confirmDestructive(ctx, msg, opts); err != nil || !ok {
+	if ok, err := confirmDestructive(ctx, msg.String(), opts); err != nil || !ok {
 		return err
 	}
 	steps := &printedRemoval{opts: opts, stack: sn}

@@ -960,7 +960,7 @@ func TestHostApplyJobRerunAfterFailure(t *testing.T) {
 	jobsRecipe(f, jobLine("flaky", `"false"`, ""))
 	f.up(t)
 	r := f.jobRequest("flaky")
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		res, err := f.apply(r, f.plan(r))
 		if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
 			t.Fatal("run", i, err, res)

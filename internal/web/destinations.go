@@ -274,7 +274,7 @@ func pickedSecrets(vars map[string]string) []string {
 	}
 	kind := vars[destinations.VarKind]
 	names := []string{destinations.SecretName(kind, "")}
-	for _, variable := range strings.Fields(vars[destinations.VarSecrets]) {
+	for variable := range strings.FieldsSeq(vars[destinations.VarSecrets]) {
 		names = append(names, destinations.SecretName(kind, variable))
 	}
 	return names

@@ -68,14 +68,14 @@ func CarriedVolumes(svc *config.Service, live *LiveConfig) ([]config.VolumeMount
 
 // DescribeVolumes names volumes so that they can be found by hand.
 func DescribeVolumes(volumes []config.VolumeMount) string {
-	text := ""
+	var text strings.Builder
 	for i, v := range volumes {
 		if i > 0 {
-			text += ", "
+			text.WriteString(", ")
 		}
-		text += fmt.Sprintf("data volume %s at %s", v.Source, v.Target)
+		text.WriteString(fmt.Sprintf("data volume %s at %s", v.Source, v.Target))
 	}
-	return text
+	return text.String()
 }
 
 // KeptError is a failed start of a container that holds carried data, and so

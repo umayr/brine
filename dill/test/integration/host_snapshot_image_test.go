@@ -24,7 +24,7 @@ func (f snapshotFixture) snapshotTags() []string {
 		f.t.Log("listing images:", err)
 	}
 	var tags []string
-	for _, ref := range strings.Fields(string(out)) {
+	for ref := range strings.FieldsSeq(string(out)) {
 		if strings.HasPrefix(ref, "localhost/dill-snapshot/"+stack+"/") {
 			tags = append(tags, ref)
 		}

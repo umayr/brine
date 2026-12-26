@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -179,9 +180,7 @@ func (s *Store) Values(stack string) (map[string]string, error) {
 		}
 	}
 	out := map[string]string{}
-	for k, v := range vars {
-		out[k] = v
-	}
+	maps.Copy(out, vars)
 	return out, nil
 }
 
@@ -201,14 +200,10 @@ func (s *Store) Snapshot(stack string) (map[string]string, map[string]string, er
 		return nil, nil, err
 	}
 	shared := make(map[string]string, len(d.Global))
-	for k, v := range d.Global {
-		shared[k] = v
-	}
+	maps.Copy(shared, d.Global)
 	local := map[string]string{}
 	if entry := d.Stacks[stack]; entry.CreatedAt == id {
-		for k, v := range entry.Values {
-			local[k] = v
-		}
+		maps.Copy(local, entry.Values)
 	}
 	return shared, local, nil
 }

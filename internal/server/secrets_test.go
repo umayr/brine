@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -278,7 +279,7 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 					t.Fatalf("webhook %s: %+v", action, result)
 				}
 			}
-			for _, call := range strings.Split(f.log(t), "\n") {
+			for call := range strings.SplitSeq(f.log(t), "\n") {
 				if strings.HasPrefix(call, "plan ") || strings.HasPrefix(call, "apply ") {
 					t.Fatalf("operation started: %s", call)
 				}
@@ -416,9 +417,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 		t.Fatalf("bearer: %d", code)
 	}
 	withValue := url.Values{"value": {sentinel}}
-	for k, v := range save {
-		withValue[k] = v
-	}
+	maps.Copy(withValue, save)
 	if code, body := form(withValue, nil); code != http.StatusBadRequest || strings.Contains(body, sentinel) {
 		t.Fatalf("value field: %d %s", code, body)
 	}

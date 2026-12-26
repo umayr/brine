@@ -239,7 +239,7 @@ func spellVariables(found []Variable) map[string]string {
 func comments(pkl []byte) []string {
 	var out []string
 	joined := false
-	for _, line := range strings.Split(string(pkl), "\n") {
+	for line := range strings.SplitSeq(string(pkl), "\n") {
 		text, comment := strings.CutPrefix(strings.TrimSpace(line), "//")
 		text = strings.TrimSpace(text)
 		switch {

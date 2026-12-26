@@ -112,7 +112,7 @@ func (s *Service) sendDue(ctx context.Context) (bool, error) {
 func drain(t *testing.T, s *Service, now *time.Time) {
 	t.Helper()
 	*now = now.Add(alertWindow)
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		sent, err := s.sendDue(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -294,7 +294,7 @@ func TestAlertsRetryAreBoundedAndSurviveRestart(t *testing.T) {
 	if s.db.QueryRow("SELECT attempts FROM alert_destinations WHERE id=?", d.ID).Scan(&attempts) != nil || attempts != 1 {
 		t.Fatal(attempts)
 	}
-	for i := 0; i < maxAttempts+3; i++ {
+	for range maxAttempts + 3 {
 		*now = now.Add(2 * time.Hour)
 		drain(t, s, now)
 	}

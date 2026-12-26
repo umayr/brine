@@ -364,7 +364,7 @@ func (v VolumeMount) RelabelOption() string {
 
 // RelabelOf is the relabelling among an engine's options of a mount.
 func RelabelOf(options string) string {
-	for _, o := range strings.Split(options, ",") {
+	for o := range strings.SplitSeq(options, ",") {
 		switch o {
 		case "z":
 			return "shared"
@@ -397,7 +397,7 @@ func validateAbsolutePath(p string) error {
 	if !strings.HasPrefix(p, "/") || (p != "/" && strings.HasSuffix(p, "/")) || strings.Contains(p, "//") {
 		return fmt.Errorf("%q must be an absolute normalized path", p)
 	}
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("%q must be an absolute normalized path", p)
 		}

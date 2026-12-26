@@ -293,13 +293,13 @@ func (s *realStack) cleanup() {
 		for _, filter := range []string{"label=dill.stack=" + s.name, "label=dill.job-stack=" + s.name, "label=com.docker.compose.project=" + s.name} {
 			// Sharers of a network namespace have to go before its owner.
 			for range 2 {
-				for _, id := range strings.Fields(engine("ps", "-aq", "--filter", filter)) {
+				for id := range strings.FieldsSeq(engine("ps", "-aq", "--filter", filter)) {
 					engine("rm", "-f", id)
 				}
 			}
 		}
 		for _, kind := range []string{"network", "volume"} {
-			for _, name := range strings.Fields(engine(kind, "ls", "--format", "{{.Name}}")) {
+			for name := range strings.FieldsSeq(engine(kind, "ls", "--format", "{{.Name}}")) {
 				if name == s.name || strings.HasPrefix(name, s.name+"_") || strings.HasPrefix(name, s.name+"-") {
 					engine(kind, "rm", name)
 				}
@@ -1281,8 +1281,7 @@ func realStackTakeover(t *testing.T, s *realStack) {
 	cutover := func() (string, int) {
 		t.Helper()
 		out, err := exec.Command(s.bin, "-f", recipe, "cutover", "--compose-project", s.name).CombinedOutput()
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			return string(out), exit.ExitCode()
 		}
 		if err != nil {

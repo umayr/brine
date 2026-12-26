@@ -70,7 +70,7 @@ volumes:
 	if !strings.Contains(out, "reuse external volume "+external) {
 		t.Fatal(out)
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if i == 1 {
 			// Force a configuration update, not just an idempotent second up.
 			updated := strings.Replace(string(converted), "sleep 3600", "sleep 3601", 1)

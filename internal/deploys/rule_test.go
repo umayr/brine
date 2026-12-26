@@ -53,8 +53,7 @@ func (r *rig) rule(t *testing.T, change webhooks.UpdateChange) (hostdeploy.Autom
 }
 
 func stopReason(err error) string {
-	var stop *RuleStop
-	if errors.As(err, &stop) {
+	if stop, ok := errors.AsType[*RuleStop](err); ok {
 		return stop.Reason
 	}
 	return ""

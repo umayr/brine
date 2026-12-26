@@ -19,8 +19,7 @@ import (
 func TestValidateFormatRejectsUnknownValue(t *testing.T) {
 	t.Parallel()
 	err := validateFormat("xml", "text", "json")
-	var ue usageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Fatalf("validateFormat returned %T, want usageError", err)
 	}
 }
@@ -133,8 +132,7 @@ func TestSelectServicesRejectsUnknownService(t *testing.T) {
 	t.Parallel()
 	services := map[string]*config.Service{"web": {Image: "nginx"}}
 	_, err := selectServices(services, []string{"missing"}, false)
-	var ue usageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Fatalf("selectServices returned %T, want usageError", err)
 	}
 }
@@ -161,8 +159,7 @@ func TestRunPlanRejectsUnknownFormatBeforeLoadingConfig(t *testing.T) {
 	t.Parallel()
 	opts := commandOptions{ConfigFile: "does-not-exist.pkl"}
 	err := runPlan(context.Background(), opts, []string{"--format", "xml"})
-	var ue usageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Fatalf("runPlan returned %T, want usageError", err)
 	}
 }
@@ -171,8 +168,7 @@ func TestRunImagesRejectsUnexpectedArgs(t *testing.T) {
 	t.Parallel()
 	opts := commandOptions{ConfigFile: "does-not-exist.pkl"}
 	err := runImages(context.Background(), opts, []string{"web"})
-	var ue usageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[usageError](err); !ok {
 		t.Fatalf("runImages returned %T, want usageError", err)
 	}
 }

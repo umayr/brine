@@ -57,16 +57,14 @@ func (s *Store) Run(ctx context.Context, dir Directory, interval, rescan time.Du
 			streamCtx, stop := context.WithCancel(ctx)
 			st := &stream{stop}
 			streams[id] = st
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				defer stop()
 				s.follow(streamCtx, id, client, interval)
 				select {
 				case ended <- st:
 				case <-ctx.Done():
 				}
-			}()
+			})
 		}
 	}
 	scan()

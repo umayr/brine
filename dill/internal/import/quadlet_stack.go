@@ -335,8 +335,7 @@ func (q *quadlet) convert(schema string) (Result, error) {
 	options := Options{Name: stack, Engine: q.opts.Engine, Environment: q.envValues, grants: grants,
 		Comments: append(slices.Clone(q.opts.Comments), q.notes...)}
 	out, err := convertDocument(doc, schema, options, bindPlace{})
-	var problems Problems
-	if errors.As(err, &problems) {
+	if problems, ok := errors.AsType[Problems](err); ok {
 		for _, p := range problems {
 			p.Quadlet, p.Advice = true, "Change or remove that line, and add the setting to the recipe afterwards if it has one for it."
 			p.Message = composeWords.Replace(p.Message)

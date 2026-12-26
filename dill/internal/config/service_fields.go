@@ -100,7 +100,7 @@ func validAbsolutePath(p string) bool {
 	if strings.HasSuffix(p, "/") {
 		return false
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	for seg := range strings.SplitSeq(p[1:], "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return false
 		}
@@ -189,7 +189,7 @@ func CanonicalCpuset(s string) (string, error) {
 		return "", errors.New("cpuset must not be empty")
 	}
 	var items []cpuInterval
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		it, err := parseCpuRange(part)
 		if err != nil {
 			return "", fmt.Errorf("cpuset %q: %w", s, err)
@@ -235,7 +235,7 @@ func (c Cpuset) MarshalJSON() ([]byte, error) {
 		return []byte("null"), nil
 	}
 	out := []any{}
-	for _, part := range strings.Split(string(c), ",") {
+	for part := range strings.SplitSeq(string(c), ",") {
 		it, err := parseCpuRange(part)
 		if err != nil {
 			return nil, err

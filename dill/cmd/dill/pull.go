@@ -49,7 +49,6 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 
 	g, gctx := errgroup.WithContext(ctx)
 	for name, svc := range cfg.Services {
-		name, svc := name, svc
 		if svc.PullPolicy == "never" {
 			logger.Debug("skipping pull (pullPolicy=never)", "service", name)
 			continue

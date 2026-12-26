@@ -104,7 +104,8 @@ func (s *service) addLinks(n *yaml.Node) error {
 	if n.Kind != yaml.SequenceNode {
 		return problem(n, "links must be a list")
 	}
-	note := fmt.Sprintf("links on line %d is left out: services on one network reach each other by name", n.Line)
+	var note strings.Builder
+	note.WriteString(fmt.Sprintf("links on line %d is left out: services on one network reach each other by name", n.Line))
 	for _, item := range n.Content {
 		link, err := literal(item, "link")
 		if err != nil {
@@ -115,13 +116,13 @@ func (s *service) addLinks(n *yaml.Node) error {
 			return problem(item, "invalid link")
 		}
 		if alias != "" && alias != name {
-			note += fmt.Sprintf(". Where the app uses %s, write %s", alias, name)
+			note.WriteString(fmt.Sprintf(". Where the app uses %s, write %s", alias, name))
 		}
 		if !slices.ContainsFunc(s.deps, func(e dependencyEdge) bool { return e.service == name }) {
 			s.deps = append(s.deps, dependencyEdge{service: name, node: item, link: true, condition: config.Started})
 		}
 	}
-	s.notes = append(s.notes, note+".")
+	s.notes = append(s.notes, note.String()+".")
 	return nil
 }
 

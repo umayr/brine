@@ -250,7 +250,7 @@ func checkModulePath(name string) error {
 		}) {
 		return bad
 	}
-	for _, part := range strings.Split(strings.ToLower(name), "/") {
+	for part := range strings.SplitSeq(strings.ToLower(name), "/") {
 		if part = strings.TrimRight(part, " ."); part == "" || part == ".git" || strings.HasPrefix(part, "git~") {
 			return bad
 		}
@@ -731,7 +731,7 @@ func (r *Runner) checkoutModule(ctx context.Context, repoDir, gitDir, name, tree
 	}
 	defer root.Close()
 	at := ""
-	for _, part := range strings.Split(name, "/") {
+	for part := range strings.SplitSeq(name, "/") {
 		at = path.Join(at, part)
 		if info, err := root.Lstat(at); err != nil || !info.IsDir() {
 			return &SubmoduleError{name, "its folder is not a plain folder of the checkout"}

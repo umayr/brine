@@ -13,15 +13,13 @@ func TestValueClose(t *testing.T) {
 	copy := v
 	bytes := copy.Bytes()
 	var wg sync.WaitGroup
-	for n := 0; n < 8; n++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for n := 0; n < 100; n++ {
+	for range 8 {
+		wg.Go(func() {
+			for range 100 {
 				copy.Bytes()
 				v.Close()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	copy.Close()
