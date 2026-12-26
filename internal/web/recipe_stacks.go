@@ -1,23 +1,19 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
-
-type recipeStackData struct {
-	pageData
-	Recipe recipes.Recipe
-}
 
 // recipeStackForm draws a recipe's form from its description; nothing of the
 // recipe is evaluated.
@@ -27,7 +23,15 @@ func (h *catalogPages) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	h.render(w, "recipes/stack.html", &recipeStackData{pageData: h.head(r, "recipes"), Recipe: recipe})
+	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName(recipe.ID), StrictName: recipe.UsesSecrets()}
+	for _, f := range recipe.Fields {
+		in := catalog.Input{Name: f.Name, Label: f.Label, Type: catalog.TypeText, Default: f.Value(), Required: true}
+		if f.IsPort() {
+			in.Type = catalog.TypePort
+		}
+		form.More = append(form.More, appField{Input: in, ID: form.ID + "-" + f.Name, Name: f.Name, Value: in.Default, Label: f.Label, Help: f.Help})
+	}
+	h.render(w, "app-form", form)
 }
 
 // recipeStackCreate creates a stack from a recipe and a submitted form. It only
@@ -44,14 +48,18 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 	}
 	name := r.PostForm.Get("stack")
 	if err := store.ValidateNewStackName(name); err != nil {
-		h.renderAlert(w, "error", err.Error())
+		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
 	// The route names the recipe; the record names the stack too.
 	audit.NoteTarget(r.Context(), "", name, "")
 	files, secrets, problems := recipe.Build(name, h.Engine, r.PostForm.Get)
 	if len(problems) > 0 {
-		h.renderAlert(w, "error", "No stack was created.\n"+strings.Join(problems, "\n"))
+		refused := make([]entryProblem, len(problems))
+		for i, p := range problems {
+			refused[i] = entryProblem{Entry: cmp.Or(p.Field, "stack"), Why: p.Why}
+		}
+		h.refuseEntries(w, "No stack was created", refused...)
 		return
 	}
 	unlock, admitted := h.admitStack(w, r, name)
@@ -60,7 +68,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 	}
 	defer unlock()
 	if _, err := h.Stacks.CreateFiles(name, recipes.MainFile, files); err != nil {
-		h.renderAlert(w, "error", err.Error())
+		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
@@ -68,11 +76,11 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.created(r, name)
-	location := "/stacks/" + url.PathEscape(name)
+	left := url.Values{}
 	if len(secrets) > 0 {
-		location += "?" + url.Values{"secret": secrets}.Encode()
+		left["secret"] = secrets
 	}
-	w.Header().Set("HX-Redirect", location)
+	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
 	w.WriteHeader(http.StatusOK)
 }
 

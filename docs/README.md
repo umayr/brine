@@ -19,7 +19,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Groups](groups.md): stacks that belong together, with an order.
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.
-- [Recipes](recipes.md): ready-made stacks and snippets.
+- [Recipes](recipes.md): ready-made stacks and building blocks.
 - [App catalog](catalog.md): choose an app, fill in a form, get a stack.
 
 ## Operate

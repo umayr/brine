@@ -1,6 +1,6 @@
 # The stack editor
 
-The editor on a stack's **Edit** page, and on **New stack** and **Recipes**,
+The editor on a stack's **Edit** page, and on **New stack** and **Building blocks**,
 knows Dill's schema.
 
 A dot on a file's tab means it is not saved. **Save** writes the file and

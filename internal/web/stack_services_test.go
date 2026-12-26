@@ -19,7 +19,7 @@ func TestServiceRowWords(t *testing.T) {
 	}{
 		"running":      {container: ci("web-app-1", "app", "running", "Up 2 days"), mark: levelOK},
 		"crashed":      {container: ci("web-app-1", "app", "exited", "Exited (1) 18 minutes ago"), mark: levelWrong, words: "crashed 18 min ago", why: "Exit 1.", linked: lines},
-		"restarting":   {container: ci("web-app-1", "app", "restarting", "Restarting (1) 5 seconds ago"), mark: levelWrong, words: "restarting", why: "Exit 1. It ends, and the engine starts it again.", linked: lines},
+		"restarting":   {container: ci("web-app-1", "app", "restarting", "Restarting (1) 5 seconds ago"), mark: levelWrong, words: "restarting", why: "It ends, and the engine starts it again.", linked: lines},
 		"not known":    {container: ci("web-app-1", "app", "unknown", ""), mark: levelUnknown, words: "state not known"},
 		"last report":  {container: ci("web-app-1", "app", "running", "Up 2 days"), stale: true, mark: levelUnknown, words: "last reported running"},
 		"last crashed": {container: ci("web-app-1", "app", "exited", "Exited (1) 18 minutes ago"), stale: true, mark: levelUnknown, words: "last reported crashed 18 min ago", why: "Exit 1."},

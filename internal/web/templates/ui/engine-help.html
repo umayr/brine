@@ -1,0 +1,9 @@
+{{/* ui/engine-help: this machine's engine cannot be reached, and what to do. Help (web.engineHelp), Again (the page to
+     read again), optional Open. */ -}}
+{{define "ui/engine-help"}}{{with .Help}}<div class="ui-alert ui-alert-{{.Level}}" role="alert" data-engine-help>{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level))}}<div class="ui-alert-text">{{template "ui/opens" (dict "ID" "engine-help" "Text" .Text "Open" $.Open)}}
+{{- template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="{{$.Again}}">Try again</a></div><div id="engine-help" class="ui-alert-more"{{if not $.Open}} hidden{{end}}>
+  <p>{{.Do}}</p>
+  {{with .Lines}}<div class="engine-help-lines"><code>{{.}}</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.}}"><span>Copy</span></button></div>{{end}}
+  {{with .Then}}<p>{{.}}</p>{{end}}
+  {{with .Tried}}{{template "ui/opens" (dict "ID" "engine-tried" "Text" "What Brine tried")}}<p id="engine-tried" class="ui-mono" hidden>{{.}}</p>{{end}}
+{{template "ui/alert-end"}}{{end}}{{end}}

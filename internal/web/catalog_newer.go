@@ -217,11 +217,6 @@ type recipeConflict struct {
 	Chosen       string
 }
 
-type recipeAsked struct {
-	Input catalog.Input
-	Value string
-}
-
 type recipePageData struct {
 	pageData
 	Stack, AppName, From string
@@ -235,7 +230,7 @@ type recipePageData struct {
 	Files     []draftFile
 	Blocked   string
 	Hidden    bool // the app's recipe holds characters that do not show
-	Asked     []recipeAsked
+	Asked     []appField
 	Kept      []string
 	// Seen and Shown name what was merged, and the result whose difference is
 	// on the page. Recipe names the catalog's recipe, to skip it.
@@ -355,7 +350,7 @@ func (h *catalogPages) showRecipe(w http.ResponseWriter, r *http.Request, status
 				if in.Secret != "" {
 					value = ""
 				}
-				d.Asked = append(d.Asked, recipeAsked{in, value})
+				d.Asked = append(d.Asked, newAppField("catalog-input", in, value))
 			}
 		} else {
 			for _, p := range m.Parts {
@@ -442,7 +437,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	// A browser sends CRLF for each newline.
 	answers, problems := app.Answer("", func(input string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+input), "\r\n", "\n") }, true)
 	if len(problems) > 0 {
-		again("Nothing was changed.", problems...)
+		again("Nothing was changed.", inWords(problems)...)
 		return
 	}
 	defer func() {
@@ -458,12 +453,12 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			target.NoSecrets = err.Error()
 		}
-		why := h.noSecrets(target)
+		why := target.NoSecrets
 		if refusedName := secretsNameRefused(name); refusedName != "" {
-			why = ". " + refusedName
+			why = refusedName
 		}
 		if why != "" {
-			again("Nothing was changed.", "This recipe needs new secrets"+why)
+			again("Nothing was changed.", "This recipe needs new secrets. "+why)
 			return
 		}
 	}

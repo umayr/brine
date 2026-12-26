@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,15 +20,7 @@ import (
 
 var networkNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
-// inContainer reports whether this process runs in a container.
-var inContainer = func() bool {
-	for _, mark := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if _, err := os.Stat(mark); err == nil {
-			return true
-		}
-	}
-	return false
-}
+var inContainer = engine.InContainer
 
 // markOwnNetworks fixes the networks of Brine's own container. When which they
 // are is not known, none may be removed.
