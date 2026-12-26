@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,10 +19,12 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -370,7 +373,36 @@ func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
 		h.renderValidationFailure(w, err, filepath.Base(file))
 		return
 	}
-	h.renderAlert(w, "success", "No problems")
+	edited := r.FormValue("active_file")
+	h.renderValid(w, name, cmp.Or(edited, filepath.Base(stack.PklPath)), content[0])
+}
+
+// renderValid says that the stack's files have no problems, and names the
+// variables they read that are not set. edited, when named, holds content in
+// place of the saved file.
+func (h *editorPages) renderValid(w http.ResponseWriter, stack, edited, content string) {
+	said := "No problems"
+	files, err := deploys.Modules(h.Stacks, stack, h.editorReadFile)
+	set, setErr := h.Agent.Dill().Variables.Effective(stack)
+	if err == nil && setErr == nil {
+		if edited != "" {
+			files[edited] = content
+		}
+		var unset []string
+		for _, v := range offeredVariables(files, func(name string) bool {
+			_, ok := set[pkl.VariablePrefix+name]
+			return ok
+		}) {
+			if v.HasDefault {
+				v.Name += " (default " + cmp.Or(v.Default, "empty") + ")"
+			}
+			unset = append(unset, v.Name)
+		}
+		if len(unset) > 0 {
+			said += ". Variables read and not set: " + strings.Join(unset, ", ") + "."
+		}
+	}
+	h.renderAlert(w, "success", said)
 }
 
 // stackValidateSaved checks what is saved, and reads nothing the request
@@ -395,7 +427,7 @@ func (h *editorPages) validateSaved(w http.ResponseWriter, r *http.Request, stac
 		h.renderValidationFailure(w, err, "")
 		return
 	}
-	h.renderAlert(w, "success", "No problems")
+	h.renderValid(w, stack.Name, "", "")
 }
 
 // validateCopy checks a private copy of the stack's folder, releasing the

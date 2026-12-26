@@ -263,7 +263,7 @@ async function insertBlock(slug) {
   view.focus();
 }
 
-// The starter's config.name follows the stack's name until a person edits it. The server enforces the same rule.
+// The starter's name follows the stack's name until a person edits it. The server enforces the same rule.
 let named = 'my-app';
 byId('local-stack-name').addEventListener('input', event => {
   const view = main.editor;
