@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/coordination"
-	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -273,7 +272,7 @@ func (a *applyRun) overdue(ctx context.Context, engine orchestrator.Engine, id s
 }
 
 // endSteps ends what the request was still in when it ended. a.mu is held.
-func (a *applyRun) endSteps(back *core.RolledBackError, outcome Outcome, reason Reason) {
+func (a *applyRun) endSteps(back []string, outcome Outcome, reason Reason) {
 	state := map[Outcome]StepState{OutcomeSucceeded: StepDone, OutcomeUnknown: StepUnknown, OutcomeCancelled: StepCancelled}[outcome]
 	state = cmp.Or(state, StepFailed)
 	for _, i := range a.did.open {
@@ -281,7 +280,7 @@ func (a *applyRun) endSteps(back *core.RolledBackError, outcome Outcome, reason 
 		switch {
 		case step.Kind != StepReturning:
 			a.did.leave(step.Resource, state, reason)
-		case back != nil && slices.Contains(back.Services, step.Resource.Service):
+		case slices.Contains(back, step.Resource.Service):
 			a.did.leave(step.Resource, StepDone, "")
 		default:
 			// Whether it is back is not known.

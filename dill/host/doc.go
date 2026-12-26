@@ -441,7 +441,10 @@
 // removed and the previous ones put back, also after a cancel, which otherwise
 // leaves containers as they are. The outcome says why the update ended, and
 // [ResourceRestored] what is back. Data the new version wrote stays. If a
-// previous container cannot be put back, the outcome is unknown.
+// previous container cannot be put back, the outcome is unknown, and those that
+// are back are still [ResourceRestored]. Putting them back gets the time the
+// recipe's stop grace periods and health checks add up to: at least two
+// minutes, and beyond that at most the request's Timeout.
 //
 // The files [Recipe.ShipBinds] replaces go back with the containers. Before the
 // first is written, the content, owner and mode of each file the Up replaces or

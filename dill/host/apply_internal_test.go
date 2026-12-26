@@ -200,6 +200,17 @@ func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
 	}
 }
 
+// An incomplete rollback still says which containers are back.
+func TestIncompleteRollbackSaysWhatIsBack(t *testing.T) {
+	back := &item{res: ResourceResult{Resource: Resource{Service: "db"}, State: ResourceFailed}}
+	missing := &item{res: ResourceResult{Resource: Resource{Service: "web"}, State: ResourceFailed}}
+	a := &applyRun{items: []*item{back, missing}, byService: map[string]*item{"db": back, "web": missing}}
+	a.settle(&core.RollbackError{Restored: []string{"db"}, Missing: []string{"web"}, Err: errors.New("x")}, OutcomeUnknown, ReasonEngineError, "text")
+	if back.res.State != ResourceRestored || missing.res.State != ResourceFailed {
+		t.Fatal(back.res.State, missing.res.State)
+	}
+}
+
 // imageEngine answers only what a teardown asks of an image.
 type imageEngine struct {
 	enginetest.Empty
