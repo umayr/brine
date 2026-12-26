@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -16,17 +17,18 @@ import (
 // MaxComposeBytes is the largest Compose file Brine converts.
 const MaxComposeBytes = host.MaxComposeBytes
 
-// ComposeRequest is a Compose file to make a stack's recipe from.
+// ComposeRequest is a Compose file, or Quadlet files, to make a stack's recipe
+// from.
 type ComposeRequest struct {
 	Compose string
 	// Name is the stack's, which the recipe takes.
 	Name string
-	// Running says the stack already runs under Compose or Portainer: its
-	// volumes are then used by their real names, under Project.
+	// Running says the stack already runs under Compose, Portainer or systemd:
+	// its volumes are then used by their real names, under Project for Compose.
 	Running bool
 	Project string
-	// Folder is the running stack's Compose folder on the target, where its
-	// relative bind mounts are.
+	// Folder is the running stack's folder on the target, of the Compose file or
+	// of the Quadlet files.
 	Folder string
 	// EnvFiles holds the text of the files env_file names, by name.
 	EnvFiles map[string]string
@@ -44,12 +46,15 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		files[name] = strings.ReplaceAll(content, "\r\n", "\n")
 		size += len(files[name])
 	}
+	quadlet := host.IsQuadlet(text)
 	switch {
 	case strings.TrimSpace(text) == "":
 		return none, errors.New("Paste or choose a Compose file.")
 	case size > MaxComposeBytes:
 		return none, errors.New("The Compose file and env files are larger than 1 MiB together.")
-	case r.Running && r.Project != "" && !host.ValidComposeProject(r.Project):
+	case quadlet && r.Running && strings.TrimSpace(r.Folder) == "" && !hasFolder(text):
+		return none, errors.New("Give the folder these Quadlet files are in on the target, such as /etc/containers/systemd or /home/you/.config/containers/systemd.")
+	case !quadlet && r.Running && r.Project != "" && !host.ValidComposeProject(r.Project):
 		return none, errors.New("A Compose project name has lowercase letters, digits, - and _, and starts with a letter or digit.")
 	}
 	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running,
@@ -60,7 +65,16 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 			options.ProjectDir = strings.TrimRight(options.ProjectDir, "/")
 		}
 	}
-	result, err := host.ConvertCompose(text, pkl.SchemaURI, options)
+	if quadlet && r.Running && options.Engine == "docker" {
+		options.Comments = []string{"these files run under Podman, and this stack is for Docker, which does not have their volumes."}
+	}
+	var result host.ComposeResult
+	var err error
+	if quadlet {
+		result, err = host.ConvertQuadlet(host.SplitQuadlet(text), pkl.SchemaURI, options)
+	} else {
+		result, err = host.ConvertCompose(text, pkl.SchemaURI, options)
+	}
 	var problems host.ComposeProblems
 	switch {
 	case err == nil:
@@ -71,13 +85,23 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 	case errors.As(err, &problems):
 		return result, err
 	case errors.Is(err, host.ErrComposeFolder):
-		return none, errors.New("Give the Compose folder as a plain full path on the target, such as /srv/app.")
+		return none, errors.New("Give the folder as a plain full path on the target, such as /srv/app.")
+	case errors.Is(err, host.ErrQuadletInvalid):
+		return none, errors.New("These files cannot be converted. Check that no two containers use one port or name, and that they do not wait for each other in a circle.")
+	case quadlet:
+		return none, errors.New("These files cannot be converted. Give at most 100 Quadlet and env files, with names that are not repeated.")
 	case errors.Is(err, host.ErrComposeDocuments):
 		return none, errors.New("Give one YAML document: remove the --- lines and what follows them.")
 	case errors.Is(err, host.ErrComposeProject), errors.Is(err, host.ErrComposeProjectRequired):
 		return none, errors.New("The name: at the top of the file is not a project name. Give the project name yourself.")
 	}
 	return none, errors.New("This file cannot be converted. Check that it is a Compose file, that no two services use one port or container name, and that depends_on has no loop.")
+}
+
+// hasFolder reports whether every file of the text is named by its full path,
+// which says where it is.
+func hasFolder(text string) bool {
+	return !slices.ContainsFunc(host.SplitQuadlet(text), func(f host.QuadletFile) bool { return !path.IsAbs(f.Name) })
 }
 
 // variablesFit is whether the Variables tab can take what a recipe reads: a

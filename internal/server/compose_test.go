@@ -498,3 +498,51 @@ func TestComposeCreateDenied(t *testing.T) {
 	}
 	f.private()
 }
+
+// Quadlet files go through the same page and route. A running app's are asked
+// for their folder, and what is left to do names the command that stops them.
+func TestQuadletPageAndAPI(t *testing.T) {
+	f := newComposeFixture(t)
+	const files = "# db.container\n[Container]\nImage=postgres:16\nVolume=db.volume:/var/lib/postgresql/data\nEnvironment=POSTGRES_PASSWORD=sentinel-db\n\n# db.volume\n[Volume]\n"
+	form := composeForm(strings.ReplaceAll(files, "\n", "\r\n"), "yes")
+	// The Compose folder is not the Quadlet files' one.
+	form.Set("folder", "/srv/app")
+	_, body := f.post("/web/compose", form)
+	contains(t, body, "Not converted", "Give the folder these Quadlet files are in")
+	form.Set("quadlet_folder", "/etc/containers/systemd")
+	_, body = f.post("/web/compose", form)
+	contains(t, body, `systemd-db`, "systemd still runs these containers",
+		`name="quadlet_unit" value="db.service"`, `name="quadlet_file" value="/etc/containers/systemd/db.container"`, "Create stack")
+	if strings.Contains(body, "compose_project") {
+		t.Errorf("a Compose project for Quadlet files:\n%s", body)
+	}
+
+	raw, _ := json.Marshal(map[string]any{"name": "shop", "compose": files, "running": true, "folder": "/etc/containers/systemd"})
+	w := request(f.s, http.MethodPost, "/api/compose", string(raw), map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + auditToken})
+	contains(t, w.Body.String(), `"recipe":"amends`, `systemctl stop db.service`, `daemon-reload`)
+	if f.stacks() != 0 {
+		t.Error("converting stored a stack")
+	}
+
+	w = request(f.s, http.MethodPost, "/web/stacks", url.Values{
+		"name": {"shop"}, "filename": {"compose.pkl"}, "filecontent": {"config { name = \"shop\" }"},
+		"quadlet_unit": {"db.service"}, "quadlet_file": {"/etc/containers/systemd/db.container"},
+	}.Encode(), map[string]string{"Authorization": "Bearer " + auditToken, "Content-Type": "application/x-www-form-urlencoded"})
+	location := w.Header().Get("HX-Redirect")
+	body = request(f.s, http.MethodGet, location, "", f.owner).Body.String()
+	contains(t, body, "Next: move from Quadlet", "systemctl stop db.service", "mv /etc/containers/systemd/db.container")
+
+	// Nobody can put a command of their own on the page.
+	for _, query := range []url.Values{
+		{"unit": {"db.service;sentinel-cmd"}, "file": {"/etc/containers/systemd/db.container"}},
+		{"unit": {"db.service"}, "file": {"/etc/containers/systemd/$(sentinel-cmd).container"}},
+		{"unit": {"db.service"}, "file": {"/etc/passwd"}},
+		{"unit": {"db.service"}},
+	} {
+		body = request(f.s, http.MethodGet, "/stacks/shop?"+query.Encode(), "", f.owner).Body.String()
+		if strings.Contains(body, "move from Quadlet") || strings.Contains(body, "sentinel-cmd") {
+			t.Errorf("%v is shown", query)
+		}
+	}
+	f.private()
+}

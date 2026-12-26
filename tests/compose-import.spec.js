@@ -177,3 +177,61 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(page.locator('input[value="synthetic-env-value"]')).toBeVisible();
   });
 }
+
+const quadlet = [
+  { name: 'db.container', text: '[Container]\nImage=postgres:16\nVolume=db.volume:/var/lib/postgresql/data\nEnvironment=POSTGRES_PASSWORD=synthetic-password\n' },
+  { name: 'db.volume', text: '[Volume]\n' },
+];
+
+for (const [label, width, theme, how] of [['chosen, wide', 1280, 'light', 'chosen'], ['dropped, narrow, dark', 390, 'dark', 'dropped']]) {
+  test(`a stack is created from Quadlet files that systemd runs: ${label}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: theme });
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const name = `quadlet-${how}`;
+    await page.goto(new URL('/stacks/new', base).href);
+    await page.getByRole('button', { name: 'Paste Compose' }).click();
+    const form = page.locator('#compose-source');
+    const result = page.locator('#compose-result');
+    await form.getByLabel('Name', { exact: true }).fill(name);
+    const folder = form.locator('#compose-quadlet-folder');
+    await expect(folder).toBeHidden();
+
+    if (how === 'chosen') {
+      await page.locator('#compose-file').setInputFiles(quadlet.map(f => ({ name: f.name, mimeType: 'text/plain', buffer: Buffer.from(f.text) })));
+    } else {
+      const transfer = await page.evaluateHandle(files => {
+        const out = new DataTransfer();
+        for (const f of files) out.items.add(new File([f.text], f.name));
+        return out;
+      }, quadlet);
+      await page.locator('#compose-text').dispatchEvent('drop', { dataTransfer: transfer });
+    }
+    await expect(page.locator('#compose-text')).toHaveValue(/# db\.container\n[^]*# db\.volume\n/);
+    // The text says it is Quadlet, and the form asks what that needs.
+    await expect(form.locator('label[for="compose-text"]')).toHaveText('Quadlet files');
+    await form.locator('#compose-running-no').focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(form.locator('#compose-running-yes')).toBeChecked();
+    await expect(form).toContainText('Yes, under systemd');
+    await expect(form.locator('#compose-project')).toBeHidden();
+    await folder.fill('/etc/containers/systemd');
+    expect(await fits()).toBe(true);
+
+    await form.getByRole('button', { name: 'Convert' }).press('Enter');
+    const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
+    await expect(notes).toContainText('systemd-db');
+    await expect(notes).toContainText('systemd still runs these containers');
+    await expect(notes).not.toContainText('synthetic-password');
+    expect(await fits()).toBe(true);
+
+    await result.locator('[data-create-submit]').click();
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?`));
+    expect(page.url()).not.toContain('synthetic');
+    const next = page.getByRole('status').filter({ hasText: 'Next: move from Quadlet' });
+    await expect(next).toContainText('sudo systemctl stop db.service');
+    await expect(next).toContainText('/etc/containers/systemd/db.container');
+    expect(await fits()).toBe(true);
+  });
+}

@@ -53,6 +53,12 @@ still writes to a volume or folder of the stack. If the app then starts empty,
 the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
 
+**Quadlet files** go in the same box: choose or drop the `.container`, `.volume`,
+`.network` and `.pod` files together. For a running app, give the folder they are
+in on the target. The new stack's page gives the command that stops the units;
+run it on the host before you plan
+([Move Quadlet units](../dill/docs/move-from-quadlet.md)).
+
 ## Bring in a running app
 
 For an app already running under Compose or Portainer, you do not need its file.
@@ -73,6 +79,9 @@ services on New stack.
   both: **Create stack** is still offered.
 - A recipe holds no file from the app's folder. A mounted folder stays where it
   is on the host.
+- A container that a systemd unit runs cannot be brought in while it runs under
+  that unit; Brine gives the command that disables it. Quadlet containers are not
+  listed: [paste their files](#start-from-a-compose-file).
 
 Creating the stack changes nothing on the host. Then:
 

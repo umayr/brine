@@ -1,4 +1,5 @@
-// dill-import is an optional offline Compose-to-Pkl translator.
+// dill-import is an optional offline translator of Compose and Quadlet files to
+// Pkl.
 package main
 
 import (
@@ -20,9 +21,15 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
+const usage = `usage: dill-import compose [--schema URI] [--compose-project NAME] [--pin-volumes] [--project-dir DIR] FILE (use - for stdin)
+       dill-import quadlet [--schema URI] [--pin-volumes] [--project-dir DIR] FOLDER|FILE...`
+
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "quadlet" {
+		return runQuadlet(args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "compose" {
-		fmt.Fprintln(stderr, "usage: dill-import compose [--schema URI] [--compose-project NAME] [--pin-volumes] [--project-dir DIR] FILE (use - for stdin)")
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
@@ -64,6 +71,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "dill-import:", err)
 		return 2
 	}
+	return write(result, stdout, stderr)
+}
+
+func write(result []byte, stdout, stderr io.Writer) int {
 	n, err := stdout.Write(result)
 	if err == nil && n != len(result) {
 		err = io.ErrShortWrite

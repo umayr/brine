@@ -202,6 +202,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
+	detail.QuadletStop = quadletStop(r)
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
 	h.deploys.addHostTarget(r.Context(), detail, stack)
 	detail.LocalName = h.machineName(r.Context())
@@ -467,6 +468,9 @@ type stackDetailData struct {
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string
 	ComposeVariables []string
+	// QuadletStop is set for a stack just made from Quadlet files whose units
+	// still run: the command for the host that stops them.
+	QuadletStop string
 	// BroughtProject is set for a stack just made from a running project, and
 	// BroughtServices names the services when it was a part of it.
 	BroughtProject, BroughtServices string

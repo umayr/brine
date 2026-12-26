@@ -293,8 +293,8 @@ flag or environment is changed there instead. A
    either way, but refuses a different one when the stack has secrets. Change
    `published` if Brine is on port 8080.
 
-   **Coming from Compose or Portainer?** Press **Paste Compose**, paste the
-   file and say whether the stack is running. **Bring in** lists what runs now. Brine shows the recipe and what needs
+   **Coming from Compose, Portainer or Quadlet?** Press **Paste Compose**, paste
+   the file or files and say whether the stack is running. **Bring in** lists what runs now. Brine shows the recipe and what needs
    attention, or every line it cannot convert
    ([details](docs/deploying.md#start-from-a-compose-file)).
 2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)

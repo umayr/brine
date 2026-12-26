@@ -37,7 +37,14 @@ const (
 )
 
 // ownLabels are prefixes of the labels tools put on containers for themselves.
-var ownLabels = []string{"com.docker.compose.", "io.portainer.", "io.podman.compose.", "desktop.docker.io/", "PODMAN_SYSTEMD_UNIT"}
+var ownLabels = []string{"com.docker.compose.", "io.portainer.", "io.podman.compose.", "desktop.docker.io/", unitLabel}
+
+// unitLabel is what Podman puts on a container that a systemd unit runs, and
+// podman-compose on every container it makes.
+const unitLabel = "PODMAN_SYSTEMD_UNIT"
+
+// unitName is a unit that can be named in a command as it is.
+var unitName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*\.service$`)
 
 // ErrServiceGone is a chosen service that has no container.
 var ErrServiceGone = errors.New("a chosen service has no container")
@@ -186,6 +193,7 @@ func describe(in Input) (Description, error) {
 			d.block("it runs %d copies, and Dill runs one.", len(containers))
 		}
 		services[name] = d.describe(containers[0])
+		d.units(containers)
 		_, said := containers[0].Inspect.Config.Labels[dependsLabel]
 		recorded = recorded || said
 	}
@@ -210,6 +218,33 @@ func describe(in Input) (Description, error) {
 	}
 	d.out.Compose = string(text)
 	return d.out, nil
+}
+
+// units keeps a container from having two owners: a systemd unit that runs one
+// has to be stopped on the host first, which Brine cannot do.
+func (d *describer) units(containers []Container) {
+	systemctl := "sudo systemctl"
+	if d.in.Rootless {
+		systemctl = "systemctl --user"
+	}
+	for _, c := range containers {
+		unit := c.Inspect.Config.Labels[unitLabel]
+		switch {
+		case unit == "":
+		case !unitName.MatchString(unit):
+			d.block("a systemd unit runs it, under a name that cannot be written here: stop and disable that unit first.")
+		case strings.HasPrefix(unit, "podman-compose@"):
+			// It has the label whether or not the unit was ever installed.
+			text := fmt.Sprintf("If systemd starts this project, run %s disable %s so that it does not start it again.", systemctl, unit)
+			if !slices.Contains(d.out.Notes, text) {
+				d.out.Notes = append(d.out.Notes, text)
+			}
+		case running(c):
+			d.block("systemd unit %s runs it, and would still own it. On the host, run %s disable --now %s first. For a Quadlet file, paste the file under New stack, Paste Compose instead.", unit, systemctl, unit)
+		default:
+			d.note("systemd unit %s ran it. If that is still enabled, run %s disable %s.", unit, systemctl, unit)
+		}
+	}
 }
 
 func (d *describer) describe(c Container) object {
