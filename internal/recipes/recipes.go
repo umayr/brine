@@ -220,7 +220,12 @@ func (r Recipe) Build(name, engine string, value func(field string) string) (out
 			problems = append(problems, Problem{f.Name, err.Error()})
 			continue
 		}
-		fmt.Fprintf(&inputs, "%s: %s = %s\n", f.Name, kind, literal)
+		line := fmt.Sprintf("%s: %s = %s", f.Name, kind, literal)
+		// pkl format breaks a line of more than 100 characters after the "=".
+		if utf8.RuneCountInString(line) > 100 {
+			line = fmt.Sprintf("%s: %s =\n  %s", f.Name, kind, literal)
+		}
+		inputs.WriteString(line + "\n")
 		if f.Type == typeSecretName {
 			secrets = append(secrets, v)
 		}

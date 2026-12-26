@@ -26,6 +26,9 @@ type Place struct {
 	Line int
 }
 
+// wholeString is a string on one line, which may have // in it, as an address does.
+var wholeString = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
 // assigns matches what stands before a string that is assigned to something,
 // such as `image = ` or `local db: String = `, and not in a line comment.
 var assigns = regexp.MustCompile(`(^|[\s{;])[A-Za-z_]\w*(\s*:\s*String\??)?\s*=\s*$`)
@@ -43,7 +46,7 @@ func FindImage(files map[string]string, ref string) (places []Place, one bool) {
 				}
 				at += from
 				places = append(places, Place{name, i + 1})
-				if before := line[:at]; assigns.MatchString(before) && !strings.Contains(before, "//") {
+				if before := line[:at]; assigns.MatchString(before) && !strings.Contains(wholeString.ReplaceAllString(before, ""), "//") {
 					assigned++
 				}
 				from = at + len(quoted)

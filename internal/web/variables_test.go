@@ -92,6 +92,36 @@ func TestVariablesRoutes(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `aria-label="Shared value for DOMAIN" value="shared" disabled>`) {
 		t.Fatal("the shared value is not shown in place of the removed one")
 	}
+
+	// What the recipe reads and nobody set is offered, on the tab and by Validate.
+	if err := st.WriteFile("app", "compose.pkl", `a = dill.variable("PORT", 8080); b = dill.required("HOST"); c = dill.variable("DOMAIN", "x")`); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
+	body = w.Body.String()
+	for _, want := range []string{`data-offered="PORT"`, "Not set · default 8080", `data-offered="HOST"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("stack page missing %q", want)
+		}
+	}
+	if strings.Contains(body, `data-offered="DOMAIN"`) {
+		t.Fatal("a variable that is set is offered")
+	}
+	for edited, want := range map[string]string{
+		"":                       "Variables read and not set: PORT (default 8080), HOST.",
+		`x = dill.optional("Y")`: "Variables read and not set: Y.",
+	} {
+		w = httptest.NewRecorder()
+		name := ""
+		if edited != "" {
+			name = "compose.pkl"
+		}
+		h.editor.renderValid(w, "app", name, edited)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%q: %s", edited, w.Body)
+		}
+	}
 }
 
 func TestVariablesAuthAndCSRF(t *testing.T) {
