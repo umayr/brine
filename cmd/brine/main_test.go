@@ -47,17 +47,24 @@ func TestOnlyAWordFirstIsACommand(t *testing.T) {
 	}
 }
 
-// They are saved before the start can fail, and only their hashes are.
-func TestGeneratedCredentialsAreShownWhenTheSignInSettingsAreWrong(t *testing.T) {
+// privateDir is a folder that Brine keeps a sign-in in: private all the way up
+// and behind no link, as the system's folder for temporary files is not.
+func privateDir(t *testing.T) string {
+	t.Helper()
 	home, err := os.UserHomeDir()
 	testutil.OK(t, err)
 	home, err = filepath.EvalSymlinks(home)
 	testutil.OK(t, err)
-	dir, err := os.MkdirTemp(home, ".brine-startup-credentials-")
+	dir, err := os.MkdirTemp(home, ".brine-test-")
 	testutil.OK(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// They are saved before the start can fail, and only their hashes are.
+func TestGeneratedCredentialsAreShownWhenTheSignInSettingsAreWrong(t *testing.T) {
 	cfg := config.Default()
-	cfg.DataDir, cfg.AuthPassword, cfg.APIToken = dir, "", ""
+	cfg.DataDir, cfg.AuthPassword, cfg.APIToken = privateDir(t), "", ""
 	cfg.OIDC.PublicURL = "not an address"
 	var shown bytes.Buffer
 	if _, err := buildAuth(cfg, &shown); err == nil {
@@ -73,21 +80,7 @@ func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 	old := log.Writer()
 	log.SetOutput(&logs)
 	defer log.SetOutput(old)
-	// Persistent credentials reject writable/symlinked temp ancestry; use a
-	// canonical, private service-HOME fixture just like real default state.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home, err = filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dataDir, err := os.MkdirTemp(home, ".brine-startup-credentials-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dataDir) })
+	dataDir := privateDir(t)
 	cfg := config.Default()
 	cfg.DataDir = dataDir
 	cfg.AuthPassword = ""

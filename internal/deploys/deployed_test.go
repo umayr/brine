@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -94,7 +96,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 		testutil.OK(t, records.Save(rec))
 	}
 	stacks := testutil.Stacks(t, "")
-	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}})
+	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()})
 	if err != nil {
 		t.Fatal(err)
 	}

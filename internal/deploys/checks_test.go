@@ -11,6 +11,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -56,7 +58,7 @@ func BenchmarkIdleUpdatePass50(b *testing.B) {
 	}
 	records := hostdeploy.NewStore(b.TempDir())
 	plan, _ := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{hosttest.PlannedImage("nginx:alpine", "web")}}})
-	s, err := New(Deps{Stacks: st, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}, Checks: filepath.Join(b.TempDir(), "checks.json")})
+	s, err := New(Deps{Stacks: st, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}, Dill: dill.New(), Git: git.New(), Checks: filepath.Join(b.TempDir(), "checks.json")})
 	if err != nil {
 		b.Fatal(err)
 	}

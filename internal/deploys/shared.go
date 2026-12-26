@@ -17,7 +17,7 @@ import (
 // repository is dill.Runner.Repository.
 func (s *Service) repository(ctx context.Context, name string) (*dill.Repository, error) {
 	stack, err := s.stacks.Get(name)
-	if err != nil || stack.Git == nil || stack.Git.Folder == "" || s.git == nil {
+	if err != nil || stack.Git == nil || stack.Git.Folder == "" {
 		return nil, err
 	}
 	repo, err := s.stacks.RepoDir(name)
@@ -61,9 +61,6 @@ func (s *Service) shared(ctx context.Context, stack *store.Stack, repo string, f
 	}
 	if !leaves {
 		return nil, own, nil
-	}
-	if s.dill == nil {
-		return nil, nil, errors.New("the files it imports from its repository cannot be listed")
 	}
 	shared, err = s.dill.Shared(ctx, stack.PklPath)
 	return shared, own, err

@@ -48,9 +48,9 @@ type groupsRig struct {
 	session map[string]string
 }
 
-func newGroupsRig(t *testing.T) *groupsRig {
+func newGroupsRig(t *testing.T, version ...string) *groupsRig {
 	t.Helper()
-	rig := newHostsRig(t, true)
+	rig := newHostsRig(t, true, version...)
 	local := hosttest.NewEngine("local-engine", running("local-web"))
 	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(local, nil), rig.handler.Stacks, t.TempDir())
 	return &groupsRig{hostsRig: rig, local: local, session: rig.session()}

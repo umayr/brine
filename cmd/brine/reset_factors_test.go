@@ -13,16 +13,7 @@ import (
 )
 
 func TestResetSecondFactor(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Private all the way up, as a data folder has to be.
-	dir, err := os.MkdirTemp(home, ".brine-factors-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := privateDir(t)
 	file := filepath.Join(dir, "factors.json")
 	run := func(args ...string) (string, error) {
 		cfg := &config.Config{}

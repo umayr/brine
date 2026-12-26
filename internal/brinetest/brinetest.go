@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -40,15 +39,8 @@ type Parts struct {
 	Versions       *history.History
 }
 
-// Open opens the parts in dir, and gives gr its credentials and settings there.
-// The runs have no steps and the moves do no work.
+// Open opens the parts in dir. The runs have no steps and the moves do no work.
 func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service) Parts {
-	if gr.Credentials == nil {
-		gr.Credentials = gitcred.Open(dir)
-	}
-	if gr.Settings == nil {
-		gr.Settings = git.OpenSettings(dir)
-	}
 	versions := history.Open(context.Background(), dir, stacks, gr)
 	return Parts{
 		Audit:          audit.Open(filepath.Join(dir, "audit"), audit.DefaultMaxBytes),

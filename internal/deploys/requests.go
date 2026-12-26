@@ -83,17 +83,15 @@ func (s *Service) keepPlanned(ctx context.Context, stack *store.Stack) {
 	if s.versions == nil || stack.Git != nil {
 		return
 	}
-	if s.dill != nil {
-		wait, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		// Only for reading, as whoever plans may have the stack for its run already.
-		// One that is being saved goes on without: that save keeps what it leaves.
-		unlock, err := s.dill.ReadStackContext(wait, stack.Name)
-		if err != nil {
-			return
-		}
-		defer unlock()
+	wait, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	// Only for reading, as whoever plans may have the stack for its run already.
+	// One that is being saved goes on without: that save keeps what it leaves.
+	unlock, err := s.dill.ReadStackContext(wait, stack.Name)
+	if err != nil {
+		return
 	}
+	defer unlock()
 	s.versions.Saved(ctx, stack.Name, "", history.Outside)
 }
 

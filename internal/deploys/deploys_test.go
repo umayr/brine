@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -56,14 +58,16 @@ func TestNewRefusesWhatMustNotBeMissing(t *testing.T) {
 	requests := hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir()))
 	for missing, d := range map[string]Deps{
 		"stacks": {Requests: requests, Hosts: &Hosts{}},
-		"Store":  {Stacks: stacks, Hosts: &Hosts{}},
+		"Store":  {Stacks: stacks, Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()},
 		"hosts":  {Stacks: stacks, Requests: requests},
+		"runner": {Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Git: git.New()},
+		"Git":    {Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Dill: dill.New()},
 	} {
 		if s, err := New(d); s != nil || err == nil || !strings.Contains(err.Error(), missing) {
 			t.Errorf("without %s: %v %v", missing, s, err)
 		}
 	}
-	if _, err := New(Deps{Stacks: stacks, Requests: requests, Hosts: &Hosts{}}); err != nil {
+	if _, err := New(Deps{Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()}); err != nil {
 		t.Fatal(err)
 	}
 }
