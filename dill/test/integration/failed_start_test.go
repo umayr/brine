@@ -40,14 +40,14 @@ config {
   ["good"] {
    image = "docker.io/library/busybox:1.36"
    pullPolicy = "missing"
-   command = List("sleep", "300")
+   stopGracePeriod = 1.s; command = List("sleep", "300")
   }
   ["bad"] {
    image = "docker.io/library/busybox:1.36"
    pullPolicy = "missing"
    dependsOn { new Dependency { service = "good" } }
    ports { new Port { target = 8080; published = %s; hostIp = "127.0.0.1" } }
-   command = List("sleep", "300")
+   stopGracePeriod = 1.s; command = List("sleep", "300")
   }
  }
 }

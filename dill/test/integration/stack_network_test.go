@@ -23,7 +23,7 @@ func TestStackNetworkIsItsOwn(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "compose.pkl")
 	write := func(stack, version, networks, attachment string) {
 		t.Helper()
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; %s; services { [\"web\"] { image = %q; command = List(\"sleep\", \"1000\"); environment { [\"V\"] = %q }; %s } } }\n",
+		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; %s; services { [\"web\"] { image = %q; stopGracePeriod = 1.s; command = List(\"sleep\", \"1000\"); environment { [\"V\"] = %q }; %s } } }\n",
 			filepath.Join(root, "dill.pkl"), stack, env.engine, networks, image, version, attachment)
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 			t.Fatal(err)

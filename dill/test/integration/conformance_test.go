@@ -119,13 +119,13 @@ config {
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "301")
+      stopGracePeriod = 1.s; command = List("sleep", "301")
 %s
     }
     ["fresh"] {
       image = %q
       pullPolicy = %q
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
       mounts { new VolumeMount { volume = "new"; target = "/data" } }
       networks { new NetworkAttachment { network = "newnet" } }
     }
@@ -141,7 +141,7 @@ const stuckCommand = `command = List("sleep", "900")`
 // preflightCases lists every failure Dill promises to report before it changes
 // anything.
 func preflightCases(stack string) []preflightCase {
-	busybox := `image = "docker.io/library/busybox:1.36"; command = List("sleep", "300")`
+	busybox := `image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command = List("sleep", "300")`
 	service := func(name, fields string) string {
 		return fmt.Sprintf("    [%q] {\n      %s\n      %s\n    }", name, busybox, fields)
 	}
@@ -248,8 +248,8 @@ config {
   engine = %q
   jobs { ["stuck"] { image = "docker.io/library/busybox:1.36"; %s } }
   services {
-    ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
-    ["extra"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
+    ["app"] { image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command = List("sleep", "300") }
+    ["extra"] { image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command = List("sleep", "300") }
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, stuckCommand)

@@ -232,14 +232,14 @@ config {
     ["dep"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
       healthcheck { test = new NoTest {} }
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
       dependsOn { new Dependency { service = "dep" } }
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
   }
 }
@@ -732,7 +732,7 @@ config {
     ["app"] {
       image = "%s"
       pullPolicy = "never"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
   }
 }
@@ -751,7 +751,7 @@ func writePartialConfig(t *testing.T, path, root, engine, stack string, includeO
     ["other"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }`
 	}
 	body := fmt.Sprintf(`amends "%s"
@@ -763,13 +763,13 @@ config {
     ["dep"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
       dependsOn { new Dependency { service = "dep" } }
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
     }%s
   }
 }
