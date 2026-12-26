@@ -213,6 +213,11 @@ once, without review, to the stack's target.
 
 - A commit is sent **once**. After success or failure, nothing happens until a
   new commit or a manual deploy (a manual deploy of a commit counts).
+- **Turned on again** after a go back or any deploy of another version, it deploys
+  the branch's newest commit, also one that was sent before, as it does a new
+  commit: once, with the same checks, approval and refusals. The switch names the
+  commit beforehand. Nothing is sent if that commit was the last one deployed, or
+  while a request of the stack has no known outcome.
 - A refusal sends nothing, so it is tried again on the next pull. Cases needing a
   person (take-over, unknown data, a restore) never auto-deploy.
 - If the host declined the request for a reason that passes (busy stack, engine
@@ -224,10 +229,10 @@ once, without review, to the stack's target.
 - **Last auto-deploy** shows the result: Succeeded, Failed, Refused (nothing
   sent) or Unknown, with commit and reason. **Waiting for a person** means that
   the branch's commit was sent before and another version was deployed since, as
-  after a go back; it names that version, and auto-deploy does not send the
-  commit again. The stack list flags refused, failed
-  or unknown. This is kept in memory and reads **None since Brine started** after
-  a restart.
+  after a go back with auto-deploy left on; it names that version. To deploy the
+  commit, turn auto-deploy off and on again, or deploy by hand. The stack list
+  flags refused, failed or unknown. This is kept in memory and reads **None since
+  Brine started** after a restart.
 - [Rollback](going-back.md#automatic-deploys) follows the stack's setting.
   Expired snapshots are [deleted](snapshots.md#deleting-expired-snapshots)
   without review.

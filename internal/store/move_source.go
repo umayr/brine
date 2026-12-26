@@ -18,7 +18,7 @@ func (s *FSStore) MoveGitSource(name string, to GitSource, same *SameFiles) erro
 		if stack.Git.Repository != to.Repository {
 			return fmt.Errorf("stack %q is of another repository", name)
 		}
-		to.ReadOnly, to.AutoDeploy = stack.Git.ReadOnly, stack.Git.AutoDeploy
+		to.ReadOnly, to.AutoDeploy, to.AutoDeployOn = stack.Git.ReadOnly, stack.Git.AutoDeploy, stack.Git.AutoDeployOn
 		stack.Git = &to
 		stack.PklPath = filepath.Join(s.filesDir(name, &to), stack.EffectiveEntrypoint())
 		if stack.SameFiles = same; same != nil {

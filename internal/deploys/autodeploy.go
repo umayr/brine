@@ -78,7 +78,8 @@ type AutoDeployResult struct {
 	AlreadySent bool
 	Sent        *hostdeploy.Record
 	// Since is set beside Sent when another commit was deployed after it, by a
-	// go back or a person, so that Sent does not say what runs.
+	// go back or a person, so that Sent does not say what runs. Commit then
+	// waits for a person, who can turn auto-deploy off and on again.
 	Since  *hostdeploy.Record
 	Deploy hostdeploy.AutomateResult
 }
@@ -243,7 +244,8 @@ const gitCommitTries = 3
 // passing reason every time, fewer than gitCommitTries times.
 //
 // since is the newest deploy of another commit after it, unless that one left
-// the containers as they were. It does not have commit sent again.
+// the containers as they were. Turning auto-deploy on after since has commit
+// sent as one that is new: what was sent before since no longer counts.
 func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, since *hostdeploy.Record, err error) {
 	records, err := s.Records(stack.Name)
 	if err != nil {
@@ -256,7 +258,13 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, 
 			continue
 		}
 		if !stack.AtCommit(r.Revision, commit) {
-			if newest == nil && since == nil && !r.LeftNoChange() {
+			if r.LeftNoChange() {
+				continue
+			}
+			if on := stack.Git.AutoDeployOn; on != nil && r.Sent().Before(*on) {
+				break
+			}
+			if newest == nil && since == nil {
 				since = r
 			}
 			continue
@@ -271,6 +279,26 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, 
 		return nil, nil, nil
 	}
 	return newest, since, nil
+}
+
+// TurnsOnWith reports whether turning auto-deploy on now would deploy commit,
+// which the stack's checkout is at. It says no when it cannot tell.
+func (s *Service) TurnsOnWith(stack *store.Stack, commit string) bool {
+	if stack.Git == nil || stack.Git.AutoDeploy || commit == "" {
+		return false
+	}
+	host, ok := s.Host(stack)
+	if !ok {
+		return false
+	}
+	if open, err := s.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || open != nil {
+		return false
+	}
+	now, src, on := time.Now(), *stack.Git, *stack
+	src.AutoDeploy, src.AutoDeployOn = true, &now
+	on.Git = &src
+	sent, _, err := s.gitCommitSent(&on, host, commit)
+	return err == nil && sent == nil
 }
 
 // declinedInPassing reports whether the host declined the request, so changed

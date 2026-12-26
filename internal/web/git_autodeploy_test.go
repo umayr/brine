@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -69,9 +70,9 @@ func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
 	return hosttest.GitStack(t, r.store)
 }
 
-// Auto-deploy ticked again after a go back sends nothing, and says which version
-// runs rather than that the branch's commit succeeded.
-func TestGitAutoDeployAfterAGoBackNamesWhatRuns(t *testing.T) {
+// After a go back the switch says that turning auto-deploy on deploys the
+// branch's commit, and it then does so once.
+func TestGitAutoDeployTurnedOnAfterAGoBackDeploysTheNewestCommit(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	push := gitAutoDeployStack(t, r)
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
@@ -85,24 +86,39 @@ func TestGitAutoDeployAfterAGoBackNamesWhatRuns(t *testing.T) {
 	first := records[0]
 	r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "g", Digest: first.ArchiveDigest}}
 	push("amends \"dill.pkl\"\n// two\n")
-	two, err := r.handler.Deploys.AutoDeployGit(t.Context(), "g")
+	auto := deploys.NewAutoDeployer(r.handler.Deploys, nil)
+	two, err := auto.Now(t.Context(), "g")
 	testutil.OK(t, err)
+	const says = "Turning it on deploys the branch&#39;s newest commit"
+	page := func() string { return html.UnescapeString(r.do("GET", "/stacks/g", r.session, nil).Body.String()) }
+	if strings.Contains(page(), html.UnescapeString(says)) {
+		t.Fatal("the switch is on already")
+	}
+
 	back, err := r.handler.Deploys.GoBack(t.Context(), "g", "api: admin", first.RequestID, true)
 	if err != nil || !back.Sent || !back.Paused {
 		t.Fatalf("%+v %v", back, err)
 	}
-	st, err := r.store.Get("g")
-	testutil.OK(t, err)
-	src := *st.Git
-	src.AutoDeploy = true
-	testutil.OK(t, r.store.UpdateGitSource("g", &src))
-	applies := r.host.Applies
-	out, err := deploys.NewAutoDeployer(r.handler.Deploys, nil).Now(t.Context(), "g")
-	if err != nil || !out.AlreadySent || out.Commit != two.Commit || r.host.Applies != applies {
-		t.Fatalf("%+v %v", out, err)
+	if body := page(); !strings.Contains(body, html.UnescapeString(says)+". At the last pull that was <span class=\"ui-mono\">"+two.Commit+"<") {
+		t.Fatalf("the switch: %s", body)
 	}
-	body := r.do("GET", "/stacks/g", r.session, nil).Body.String()
-	if !strings.Contains(body, ">Waiting for a person<") || !strings.Contains(body, first.Revision+" was deployed last") {
+	testutil.OK(t, r.store.SetApproval("g", true, "owner"))
+	if !strings.Contains(page(), html.UnescapeString(says)+", once a second person approves.") {
+		t.Fatal("the switch does not say that a second person approves")
+	}
+	testutil.OK(t, r.store.SetApproval("g", false, "owner"))
+
+	applies := r.host.Applies
+	if w := r.do("PUT", "/web/stacks/g/git", r.session, url.Values{"git_branch": {"main"}, "git_auto_deploy": {"on"}, "git_poll_interval": {"5m"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Git settings saved") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for pass := range 2 {
+		out, err := auto.Now(t.Context(), "g")
+		if err != nil || out.Commit != two.Commit || out.Deploy.Sent != (pass == 0) || r.host.Applies != applies+1 {
+			t.Fatalf("pass %d: %+v %v (applies %d)", pass, out, err, r.host.Applies-applies)
+		}
+	}
+	if body := page(); !strings.Contains(body, ">Succeeded<") || strings.Contains(body, "was deployed last") {
 		t.Fatalf("the page: %s", body)
 	}
 }
