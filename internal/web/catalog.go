@@ -164,29 +164,35 @@ type madeStack struct {
 // makeFromApp makes a stack from an app and a form's answers, or nothing and
 // says why. Secrets are written only for a browser session, which is who may
 // type one; without typed none is taken. No problem repeats a value.
-func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
-	refuse := func(why ...string) (madeStack, []string, bool) { return madeStack{}, why, true }
+func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []entryProblem, ok bool) {
+	refuseAll := func(why []entryProblem) (madeStack, []entryProblem, bool) { return madeStack{}, why, true }
+	refuse := func(entry, why string) (madeStack, []entryProblem, bool) {
+		return refuseAll([]entryProblem{{Entry: entry, Why: why}})
+	}
 	if err := store.ValidateNewStackName(name); err != nil {
-		return refuse(err.Error())
+		return refuse("stack", err.Error())
 	}
 	// The route names the app; the record names the stack too.
 	audit.NoteTarget(r.Context(), host, name, "")
 	needs := app.SecretNames()
 	if len(needs) > 0 && !secretfiles.ValidName(name) {
-		return refuse("This app uses secrets: the stack name starts with a letter and has no “_”.")
+		return refuse("stack", "This app uses secrets: the stack name starts with a letter and has no “_”.")
 	}
 	target, err := h.catalogHost(r.Context(), host)
 	if err != nil {
-		return refuse(err.Error())
+		return refuse("host", err.Error())
 	}
 	if len(needs) > 0 {
-		if why := h.noSecrets(target); why != "" {
-			return refuse("This app needs secrets" + why)
+		if target.NoSecrets != "" {
+			return refuse("host", "This app needs secrets. "+target.NoSecrets)
 		}
 	}
-	answers, problems := app.Answer(target.Engine, value, typed)
-	if len(problems) > 0 {
-		return refuse(problems...)
+	answers, wrong := app.Answer(target.Engine, value, typed)
+	if len(wrong) > 0 {
+		for _, p := range wrong {
+			problems = append(problems, entryProblem{"input_" + p.Input, p.Label, p.Why})
+		}
+		return refuseAll(problems)
 	}
 	defer func() {
 		for _, s := range answers.Secrets {
@@ -206,7 +212,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
 		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
 	if err != nil {
-		return refuse(err.Error())
+		return refuseAll([]entryProblem{nameProblem("stack", name, err)})
 	}
 	if host != "" {
 		err = h.Stacks.SetHost(name, host)
@@ -216,9 +222,9 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 	}
 	if err != nil {
 		if h.Stacks.Delete(name) != nil {
-			return refuse("The stack was made, but its host or author could not be saved. Check it before deploying.")
+			return refuse("", "The stack was made, but its host or author could not be saved. Check it before deploying.")
 		}
-		return refuse("The stack's host or author could not be saved, so no stack was made.")
+		return refuse("", "The stack's host or author could not be saved, so no stack was made.")
 	}
 	audit.NoteObject(r.Context(), name)
 	h.created(r, name)
@@ -231,16 +237,6 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 		}
 	}
 	return madeStack{Name: name, Unwritten: h.writeSecrets(r, session, name, answers.Secrets)}, nil, true
-}
-
-// noSecrets says why no secret can be written for a stack on target, to follow
-// "needs secrets", or is empty.
-func (h *catalogPages) noSecrets(target catalogTarget) string {
-	switch {
-	case target.NoSecrets != "":
-		return ". " + target.NoSecrets
-	}
-	return ""
 }
 
 // keepTie keeps with a stack just made which app it is of. Without it the stack
@@ -380,7 +376,11 @@ func (h *catalogPages) apiCatalogCreate(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case !ok:
 	case len(problems) > 0:
-		fail(http.StatusBadRequest, "no stack was made", problems)
+		said := make([]string, len(problems))
+		for i, p := range problems {
+			said[i] = p.String()
+		}
+		fail(http.StatusBadRequest, "no stack was made", said)
 	default:
 		writeCatalogJSON(w, http.StatusCreated, made)
 	}

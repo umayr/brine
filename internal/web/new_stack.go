@@ -1,0 +1,325 @@
+package web
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/catalog"
+	"github.com/umayr/brine/internal/engine"
+	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/recipes"
+	"github.com/umayr/brine/internal/store"
+)
+
+// New stack is the apps of every catalog, each opening its own short form, and
+// beside its title the other ways to make a stack. Where there is no stack yet
+// it is also the Dashboard.
+
+type newStackData struct {
+	pageData
+	// First is set where it is the Dashboard of a Brine with no stacks, and
+	// Alerts then what needs a person all the same.
+	First  bool
+	Alerts []dashAlert
+	// Engine is why this machine's engine cannot be reached, or nil.
+	Engine *engineHelp
+	// NoApps leaves the apps and the other ways out: nothing could run them.
+	NoApps     bool
+	Apps       []appTile
+	Unread     []apiCatalogProblem
+	Bring      []bringHost
+	BringCount int
+	// Way is the way the address asks for: "git", or "".
+	Way                string
+	DefaultPkl         string
+	Snippets           map[string][]*store.Recipe
+	SnippetCompletions []map[string]string
+	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
+	// Git auto-deploy runs for them.
+	LocalDeploys bool
+	Defaults     gitDefaults
+}
+
+// appTile is one app of the page. Form is where its form is read from when it
+// is opened.
+type appTile struct {
+	Name, About, Form string
+	// Icon is one of Brine's own, or "" and the tile shows Letter.
+	Icon, Letter string
+	// From is the repository of an added catalog, and empty for Brine's own.
+	From string
+}
+
+func newAppTile(name, about, icon, form string) appTile {
+	first, _ := utf8.DecodeRuneInString(name)
+	t := appTile{Name: name, About: about, Form: form, Letter: strings.ToUpper(string(first))}
+	if icons, err := loadIcons(); err == nil && icons[icon] != "" {
+		t.Icon = icon
+	}
+	return t
+}
+
+// bringHost is what runs on a host under Compose and can be brought in.
+type bringHost struct {
+	ID, Name string
+	Projects []string
+	// Unread is set when the host was not read, so that what runs is not known.
+	Unread bool
+}
+
+func (h *stackPages) stackNew(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("project") {
+		h.bring.bringPage(w, r)
+		return
+	}
+	d, _ := h.newStack(r, h.head(r, "stacks").under("/stacks"))
+	if r.URL.Query().Get("source") == "git" {
+		d.Way = "git"
+	}
+	h.render(w, "stacks/new.html", d)
+}
+
+// newStack reads what New stack shows, and the request with that read.
+func (h *stackPages) newStack(r *http.Request, head pageData) (*newStackData, *http.Request) {
+	byCategory, _ := h.Recipes.ListByCategory()
+	d := &newStackData{
+		pageData:           head,
+		DefaultPkl:         defaultStackPkl(h.Engine),
+		Snippets:           byCategory,
+		SnippetCompletions: h.editor.snippetCompletions(),
+		LocalDeploys:       h.Deploys.LocalOn(),
+		Defaults:           h.gitDefaults(),
+	}
+	shelves, unreadable := h.catalog.catalogShelves()
+	apps, unread := listedApps(shelves)
+	for _, app := range apps {
+		t := newAppTile(app.Name, app.About, app.Icon, "/web/catalog/"+url.PathEscape(app.Source)+"/"+url.PathEscape(app.ID))
+		if app.Source != catalog.BuiltinSource {
+			t.From = app.From
+		}
+		d.Apps = append(d.Apps, t)
+	}
+	for _, recipe := range recipes.All() {
+		d.Apps = append(d.Apps, newAppTile(recipe.Title, recipe.Summary, recipe.Icon, "/web/recipe-stacks/"+recipe.ID))
+	}
+	// Apps of one name stay beside each other, each with whose it is.
+	slices.SortStableFunc(d.Apps, func(a, b appTile) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	if d.Unread = unread; unreadable {
+		d.Unread = append(d.Unread, apiCatalogProblem{From: "The added catalogs", Problem: "their list cannot be read"})
+	}
+
+	ages := map[string]time.Duration{}
+	if h.fleetOn(r) {
+		for _, host := range h.fleet.dir.List() {
+			ages[host.ID] = attentionReread
+		}
+	}
+	wait, stop := liveContext(r)
+	defer stop()
+	live := h.readLive(wait, ages)
+	if live.containersErr != nil && !live.reading {
+		d.Engine = h.engineHelp(r.Context())
+	}
+	d.Bring = h.running(r, live)
+	for _, on := range d.Bring {
+		d.BringCount += len(on.Projects)
+	}
+	return d, withLive(r, live)
+}
+
+// running names, for each host that was read, the Compose projects with
+// something running that can be brought in, this machine first.
+func (h *stackPages) running(r *http.Request, live *liveRead) []bringHost {
+	if !mayOf(r).CanOwn() {
+		return nil
+	}
+	names, stacks := h.hostNames(r.Context()), h.containers.brineStacks()
+	var out []bringHost
+	for id, on := range live.hosts {
+		// Why this machine was not read is said at the top of the page.
+		if id == hostdeploy.LocalHost && !on.known && !on.reading {
+			continue
+		}
+		host := bringHost{ID: id, Name: names[id], Unread: !on.known}
+		var list []engine.ContainerInfo
+		for _, of := range on.by {
+			list = append(list, of...)
+		}
+		for _, g := range containerTree(id, host.Name, h.containers.marked(id, stacks, list), stacks, false).Others {
+			if g.Bring != "" && slices.ContainsFunc(g.Members, func(c ctrMember) bool { return c.State == "running" }) {
+				host.Projects = append(host.Projects, g.Name)
+			}
+		}
+		if len(host.Projects) > 0 || host.Unread {
+			slices.Sort(host.Projects)
+			out = append(out, host)
+		}
+	}
+	slices.SortFunc(out, func(a, b bringHost) int {
+		return cmp.Or(compareBool(a.ID != hostdeploy.LocalHost, b.ID != hostdeploy.LocalHost), strings.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
+func defaultStackPkl(engine string) string {
+	return fmt.Sprintf(`amends "%s"
+
+config {
+  name = "my-app"
+  engine = "%s"
+  services {
+    ["web"] {
+      image = "docker.io/library/nginx:alpine"
+      ports {
+        new Port { target = 80; published = 8081 }
+      }
+    }
+  }
+}`, pkl.SchemaURI, cmp.Or(engine, "docker"))
+}
+
+// ---------------------------------------------------------------- one app's form
+
+// appForm is the form of a catalog's app or of a ready-made stack.
+type appForm struct {
+	// ID starts the ID of each of its elements.
+	ID, Post, About, Website string
+	// From is the repository of an added catalog, and empty for Brine's own.
+	From string
+	// Name is the stack name it starts with. StrictName is set where the name
+	// also names secret files.
+	Name       string
+	StrictName bool
+	// Hosts are the paired ones, and HereWhy why this machine cannot be chosen.
+	Hosts   []catalogHostChoice
+	HereWhy string
+	// First is what a person has to say, and More what can stay as it is.
+	First, More []appField
+	// NoSecrets is why Brine cannot store this app's secrets, and Refused is
+	// set where the app then cannot be made at all.
+	NoSecrets string
+	Refused   bool
+}
+
+// appField is one input of an app's form, as ui/catalog-input draws it.
+type appField struct {
+	Input           catalog.Input
+	ID, Name, Value string
+	Label, Help     string
+}
+
+func newAppField(form string, in catalog.Input, value string) appField {
+	// What a label says after its name is help.
+	label, help, _ := strings.Cut(in.Label, ", ")
+	if in.Generate {
+		help = "Leave empty and Brine makes one up. It is not shown."
+	} else if help != "" {
+		help = capitalize(help) + "."
+	}
+	return appField{Input: in, ID: form + "-" + in.Name, Name: "input_" + in.Name, Value: value, Label: label, Help: help}
+}
+
+// MoreLabel names what the form keeps closed: "Name, port, time zone".
+func (f appForm) MoreLabel() string {
+	const shown = 3
+	names := []string{"Name"}
+	for _, field := range f.More {
+		names = append(names, strings.ToLower(field.Label[:1])+field.Label[1:])
+	}
+	if len(names) > shown {
+		return strings.Join(names[:shown], ", ") + " and " + fmt.Sprint(len(names)-shown) + " more"
+	}
+	return strings.Join(names, ", ")
+}
+
+// freeName is a stack name nothing has yet: the app's own, else with a number.
+func (h *Handler) freeName(id string) string {
+	name := id
+	for n := 2; n < 100; n++ {
+		if _, err := h.Stacks.Get(name); errors.Is(err, store.ErrStackNotFound) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d", id, n)
+	}
+	return name
+}
+
+// ---------------------------------------------------------------- answers
+
+// entryProblem is what is wrong with one entry of a form. Entry is the field's
+// name, or empty for the form as a whole; Label is what the field is called.
+type entryProblem struct{ Entry, Label, Why string }
+
+func (p entryProblem) String() string {
+	if p.Label == "" {
+		return p.Why
+	}
+	return p.Label + ": " + p.Why
+}
+
+// Words is the problem said beside its entry.
+func (p entryProblem) Words() string { return capitalize(p.Why) }
+
+// refuseEntries says that nothing was made. The page puts each problem under
+// its entry, where the form has data-entries.
+func (h *Handler) refuseEntries(w http.ResponseWriter, title string, problems ...entryProblem) {
+	audit.Failed(w)
+	h.render(w, "refused-entries", struct {
+		Title    string
+		Problems []entryProblem
+	}{title, problems})
+}
+
+// nameProblem is a stack name that cannot be had, or an error that is not about
+// the name.
+func nameProblem(entry, name string, err error) entryProblem {
+	if taken := (*store.ExistsError)(nil); errors.As(err, &taken) || store.ValidateNewStackName(name) != nil {
+		return entryProblem{Entry: entry, Why: err.Error()}
+	}
+	return entryProblem{Why: err.Error()}
+}
+
+func gitProblem(name string, err error) entryProblem {
+	if taken := (*store.ExistsError)(nil); errors.As(err, &taken) {
+		return nameProblem("name", name, taken)
+	}
+	p := entryProblem{Why: gitpkg.CreateFailure(err)}
+	module := (*gitpkg.SubmoduleError)(nil)
+	switch {
+	case errors.Is(err, gitpkg.ErrNoGit), errors.As(err, &module):
+	case errors.Is(err, gitpkg.ErrNoBranch):
+		p.Entry = "git_branch"
+	case errors.Is(err, gitpkg.ErrNoEntrypoint):
+		p.Entry = "git_entrypoint"
+	case errors.Is(err, gitcred.ErrPasswordInURL), errors.Is(err, gitpkg.ErrSignIn), errors.Is(err, gitpkg.ErrClone):
+		p.Entry = "git_url"
+	}
+	return p
+}
+
+// madeLocation is the page of a stack just made. It says what is left to do;
+// with nothing left, a form that asked for a plan gets one.
+func madeLocation(r *http.Request, name string, left url.Values) string {
+	location := "/stacks/" + url.PathEscape(name)
+	switch {
+	case len(left) > 0:
+		return location + "?" + left.Encode()
+	case r.PostForm.Get("plan") != "" && auth.CookieAuthenticated(r):
+		return location + "?plan=1"
+	}
+	return location
+}

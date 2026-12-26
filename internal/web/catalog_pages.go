@@ -24,8 +24,7 @@ func (h *catalogPages) routes(r router) {
 	r.short.Get("/api/catalog", h.apiCatalog)
 	r.short.Post("/api/catalog/stacks", h.apiCatalogCreate)
 	r.short.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
-	r.short.Get("/catalog", h.catalogPage)
-	r.short.Get("/catalog/{source}/{app}", h.catalogAppPage)
+	r.short.Get("/web/catalog/{source}/{app}", h.catalogForm)
 	r.short.Post("/web/catalog/{source}/{app}", h.catalogCreate)
 	r.short.Get("/settings/catalogs", h.settingsCatalogs)
 	r.short.Get("/stacks/{name}/recipe", h.recipePage)
@@ -36,59 +35,62 @@ func (h *catalogPages) routes(r router) {
 	r.long.Post("/settings/catalogs", h.catalogChange(addCatalog))
 	r.long.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
 	r.short.Get("/recipes", h.recipeList)
-	r.short.Get("/web/recipes", h.recipeRows)
 	r.short.Get("/recipes/new", h.recipeNew)
 	r.short.Post("/web/recipes", h.recipeCreate)
 	r.short.Get("/recipes/{slug}/edit", h.recipeEditor)
 	r.short.Put("/web/recipes/{slug}", h.recipeUpdate)
 	r.short.Delete("/web/recipes/{slug}", h.recipeDelete)
-	r.short.Get("/recipe-stacks/{id}", h.recipeStackForm)
+	r.short.Get("/web/recipe-stacks/{id}", h.recipeStackForm)
 	r.short.Post("/web/recipe-stacks/{id}", h.recipeStackCreate)
-}
-
-type catalogListData struct {
-	pageData
-	Apps       []apiApp
-	Problems   []apiCatalogProblem
-	Unreadable bool
-}
-
-func (h *catalogPages) catalogPage(w http.ResponseWriter, r *http.Request) {
-	d := &catalogListData{pageData: h.head(r, "stacks").under("/stacks/new")}
-	shelves, unreadable := h.catalogShelves()
-	d.Unreadable = unreadable
-	d.Apps, d.Problems = listedApps(shelves)
-	// Apps of one name stay beside each other, each with whose it is.
-	slices.SortStableFunc(d.Apps, func(a, b apiApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	h.render(w, "catalog/index.html", d)
 }
 
 // catalogHostChoice is a paired host as the form offers it. Why says it cannot
 // be chosen.
 type catalogHostChoice struct{ ID, Name, Why string }
 
-type catalogAppData struct {
-	pageData
-	Source string
-	// From is the repository of an added catalog, and empty for Brine's own.
-	From         string
-	App          catalog.App
-	NeedsSecrets bool
-	Hosts        []catalogHostChoice
-}
-
-func (h *catalogPages) catalogAppPage(w http.ResponseWriter, r *http.Request) {
+// catalogForm is the form of one app, which New stack opens in place.
+func (h *catalogPages) catalogForm(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
 		http.Error(w, "App not found", http.StatusNotFound)
 		return
 	}
-	d := &catalogAppData{pageData: h.head(r, "stacks").under("/catalog"), Source: shelf.ID, App: app, NeedsSecrets: len(app.SecretNames()) > 0}
-	if shelf.Source != nil {
-		d.From = shelf.Where()
+	secrets := len(app.SecretNames()) > 0
+	form := appForm{
+		ID: partID("app", shelf.ID, app.ID), Post: "/web/catalog/" + url.PathEscape(shelf.ID) + "/" + url.PathEscape(app.ID),
+		About: app.About, Website: app.Website, Name: h.freeName(app.ID), StrictName: secrets, Hosts: h.catalogHostChoices(secrets),
 	}
-	d.Hosts = h.catalogHostChoices(d.NeedsSecrets)
-	h.render(w, "catalog/app.html", d)
+	if shelf.Source != nil {
+		form.From = shelf.Where()
+	}
+	if secrets {
+		h.secretsOf(r, &form)
+	}
+	for _, in := range app.Inputs {
+		switch field := newAppField(form.ID, in, in.Default); {
+		case in.Secret != "" && form.NoSecrets != "":
+		case in.Required && in.Default == "" && !in.Generate:
+			form.First = append(form.First, field)
+		default:
+			form.More = append(form.More, field)
+		}
+	}
+	h.render(w, "app-form", form)
+}
+
+// secretsOf says in a form whether Brine can store the secrets of its app, so
+// that it asks for none it would have to drop.
+func (h *catalogPages) secretsOf(r *http.Request, form *appForm) {
+	here, _ := h.catalogHost(r.Context(), "")
+	form.HereWhy = here.NoSecrets
+	elsewhere := slices.ContainsFunc(form.Hosts, func(c catalogHostChoice) bool { return c.Why == "" })
+	switch {
+	case here.NoSecrets != "" && !elsewhere:
+		form.NoSecrets, form.Refused = here.NoSecrets, true
+	case !auth.CookieAuthenticated(r):
+		form.NoSecrets = "Secrets are typed in a browser session, and this is none. Put the secret files on the host before you deploy the stack."
+	}
 }
 
 // catalogHostChoices reads what each host last said of itself; nothing is asked
@@ -129,19 +131,19 @@ func (h *catalogPages) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A browser sends CRLF for each newline.
 	value := func(name string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+name), "\r\n", "\n") }
-	made, problems, ok := h.makeFromApp(w, r, shelf.ID, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, auth.CookieAuthenticated(r))
+	made, wrong, ok := h.makeFromApp(w, r, shelf.ID, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, auth.CookieAuthenticated(r))
 	if !ok {
 		return
 	}
-	if len(problems) > 0 {
-		h.renderAlert(w, "error", "No stack was created.\n"+strings.Join(problems, "\n"))
+	if len(wrong) > 0 {
+		h.refuseEntries(w, "No stack was created", wrong...)
 		return
 	}
-	location := "/stacks/" + url.PathEscape(made.Name)
+	left := url.Values{}
 	if len(made.Unwritten) > 0 {
-		location += "?" + url.Values{"secret": made.Unwritten}.Encode()
+		left["secret"] = made.Unwritten
 	}
-	w.Header().Set("HX-Redirect", location)
+	w.Header().Set("HX-Redirect", madeLocation(r, made.Name, left))
 	w.WriteHeader(http.StatusOK)
 }
 

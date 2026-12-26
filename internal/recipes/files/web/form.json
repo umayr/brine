@@ -1,4 +1,4 @@
-{"recipe": "web", "version": 1, "title": "Web service", "summary": "One web container with a port, reachable from the stack's own machine.", "fields": [
+{"recipe": "web", "version": 1, "title": "Web service", "icon": "globe", "summary": "One web container with a port, reachable from the stack's own machine.", "fields": [
   {"name": "image", "label": "Image", "help": "An image reference such as docker.io/library/nginx:1, without spaces.", "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}", "default": "docker.io/library/nginx:1"},
   {"name": "containerPort", "label": "Container port", "help": "The port the service listens on inside the container.", "type": "port", "default": 80},
   {"name": "port", "label": "Local port", "help": "Published on 127.0.0.1 of the machine that runs the stack.", "type": "port", "default": 8080}

@@ -1,21 +1,15 @@
 {{template "layout.html" .}}
 
-{{define "title"}}Recipes — Brine{{end}}
+{{define "title"}}Building blocks — Brine{{end}}
 {{define "header"}}{{end}}
 
 {{define "content"}}
 <div class="ui-head">
-  <h1 class="ui-head-title">Recipes</h1>
+  <h1 class="ui-head-title">Building blocks</h1>{{if .ByCategory}}<span class="ui-head-count">{{.Count}}</span>{{end}}
   <span class="ui-head-spacer"></span>
   <a href="/recipes/new" class="ui-button ui-button-primary" data-palette-action="New building block">{{icon "plus"}}<span>New building block</span></a>
 </div>
 
-<h2 class="ui-section-title">Ready-made stacks</h2>
-<p class="set-lead">Fill in a short form to create a new stack. Nothing is deployed.</p>
-{{template "ui/recipe-stacks" .Recipes}}
-
-<h2 class="ui-section-title">Building blocks{{if .ByCategory}} <span class="ui-head-count">{{.Count}}</span>{{end}}</h2>
-<p class="set-lead">Reusable Pkl fragments for the stack editor.</p>
 {{if .ByCategory}}
 <div class="ui-toolbar">
   <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#recipes-body" data-filter-empty="#recipes-none" aria-label="Filter building blocks" placeholder="Filter building blocks"></label>
@@ -43,7 +37,7 @@
 </table>
 <p id="recipes-none" class="ui-table-empty" role="status" hidden>No building blocks match the filter.</p>
 {{else}}
-{{template "ui/empty" (dict "Icon" "braces" "Title" "No building blocks yet" "Text" "Create one to get started." "ActionLabel" "New building block" "ActionHref" "/recipes/new")}}
+{{template "ui/empty" (dict "Icon" "braces" "Title" "No building blocks yet" "ActionLabel" "New building block" "ActionHref" "/recipes/new")}}
 {{end}}
 
 <script>

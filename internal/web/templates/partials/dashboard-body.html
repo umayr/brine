@@ -8,9 +8,7 @@
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </header>
 
-  {{if .Alerts}}<div class="ui-alerts" role="list" aria-label="What needs you">
-    {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "On" $a.On "Text" $a.Text "Since" $a.Since "At" $a.At "AtLabel" $a.AtLabel "Why" $a.Why "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
-  </div>{{end}}
+  {{template "ui/needs-you" .Alerts}}
   {{if .MoreAlerts}}<p class="ui-note">{{.MoreAlerts}} more · <a class="ui-button ui-button-link" id="alerts-all" href="/attention">show all</a></p>{{end}}
 
   {{template "ui/host-rows" (dict "Hosts" .Hosts "History" .History)}}

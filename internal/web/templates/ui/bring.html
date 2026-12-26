@@ -1,3 +1,5 @@
+{{/* ui/bring-lead: where the apps are read from. Data: web.bringPageData. */ -}}
+{{define "ui/bring-lead"}}<div class="bring-lead">{{template "ui/opens" (dict "ID" "bring-how" "Text" (printf "From %s" .HostName))}}<p id="bring-how" hidden>Read from the containers that run there. Nothing there is stopped or changed.</p></div>{{end}}
 {{/* ui/bring-facts: what a review says of one app. Data: web.bringApp. */ -}}
 {{define "ui/bring-facts"}}{{if .Shared}}{{template "ui/alert-open" (dict "Level" (or (and .Together "wrong") "waiting") "Role" "status")}}<b>{{if .Together}}These services cannot be split{{else}}Shared with containers outside this stack{{end}}</b>{{template "ui/alert-more"}}
   <ul class="nf-compose-list">{{range .Shared}}<li>{{if .Name}}{{if eq .Kind "network"}}Network{{else}}Volume{{end}} <span class="ui-mono">{{.Name}}</span>. {{end}}{{.Text}}</li>{{end}}</ul>

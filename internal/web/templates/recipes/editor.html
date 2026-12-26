@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
   view.contentDOM.setAttribute('aria-describedby', ta.getAttribute('aria-describedby'));
 });
 </script>
-{{template "ui/crumbs" (dict "Items" (crumbs "Recipes" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Building blocks" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{if .Recipe}}{{.Recipe.Name}}{{else}}New building block{{end}}</h1></div>
 <form id="recipe-form" class="lib-form"
   {{if .Recipe}}hx-put="/web/recipes/{{.Recipe.Slug}}"{{else}}hx-post="/web/recipes"{{end}}

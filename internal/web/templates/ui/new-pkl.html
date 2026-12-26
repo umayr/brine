@@ -1,0 +1,33 @@
+{{/* ui/new-pkl: a stack written by hand, in one file or several. Data: web.newStackData. */ -}}
+{{define "ui/new-pkl"}}<form id="pkl-source" class="ui-stacked new-pkl" data-entries data-snippets="{{toJSON .SnippetCompletions}}" hx-post="/web/stacks" hx-target="#local-result" hx-swap="innerHTML" hx-sync="#new-stack:drop" hx-disabled-elt="[data-create-submit]"
+  data-tell="local-result" data-tell-busy="Creating stack…"
+  data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
+  <input type="hidden" name="plan" value="yes">
+  {{template "ui/row" (dict "For" "local-stack-name" "Label" "Name")}}
+    <input id="local-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" autocapitalize="off" autocomplete="off">
+  {{template "ui/row-end"}}
+  {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "id" "local-engine-warning" "hidden" ""))}}<b>Engine mismatch</b> <span id="local-engine-warning-text"></span>{{template "ui/alert-end"}}
+  <div class="nf-editor">
+    <div class="nf-bar">
+      <div id="nf-tabs" class="nf-tabs" role="group" aria-label="Stack files">
+        <button type="button" class="nf-tab" data-idx="0" aria-pressed="true" aria-controls="nf-panel-0">compose.pkl</button>
+      </div>
+      <button type="button" id="nf-add-file" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="Add file" aria-label="Add file" aria-expanded="false" aria-controls="nf-add-row">{{icon "plus"}}</button>
+      {{template "ui/insert-block-button"}}
+    </div>
+    {{template "ui/insert-block-menu" .Snippets}}
+    <div id="nf-add-row" class="nf-add-row" hidden>
+      <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs ui-mono" placeholder="shared.pkl">
+      <button type="button" id="nf-confirm-add" class="ui-button ui-button-primary ui-button-xs">Add</button>
+      <button type="button" id="nf-cancel-add" class="ui-button ui-button-ghost ui-button-xs">Cancel</button>
+    </div>
+    <div id="nf-panels" class="nf-panels">
+      <div id="nf-panel-0" class="nf-panel" data-idx="0">
+        <input type="hidden" name="filename" value="compose.pkl">
+        <textarea aria-label="Contents of compose.pkl" name="filecontent" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);" required>{{.DefaultPkl}}</textarea>
+      </div>
+    </div>
+  </div>
+  <button type="submit" data-create-submit class="ui-button ui-button-primary">Create and plan</button>
+  <div id="local-result" class="nf-result" role="status" aria-live="polite"></div>
+</form>{{end}}

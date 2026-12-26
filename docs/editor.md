@@ -1,6 +1,6 @@
 # The stack editor
 
-The editor on a stack's **Edit** page, and on **New stack** and **Recipes**,
+The editor on a stack's **Edit** page, and on **New stack** and **Building blocks**,
 knows Dill's schema.
 
 - **Suggestions** as you type, with settings not yet set first. `Ctrl+Space`

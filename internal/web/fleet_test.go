@@ -84,7 +84,9 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 			break
 		}
 	}
-	// The page says it is reading, and shows no host counts of its own.
+	// The page says it is reading, and shows no host counts of its own. Without a
+	// stack it asks what to run.
+	testutil.Create(t, rig.handler.Stacks, "web", "// web\n")
 	page := rig.get("/").Body.String()
 	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, refresh-stacks`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
@@ -125,6 +127,8 @@ func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
 	e1.AddImage(image("nginx:1", 1<<20))
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, e1)
 	rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, e2)
+	// The first page of a Brine without stacks does: it names what runs there.
+	testutil.Create(t, rig.handler.Stacks, "web", "// web\n")
 	before := e1.Calls() + e2.Calls()
 	for _, p := range []string{"/web/attention/count", "/attention", "/"} {
 		if w := rig.get(p); w.Code != http.StatusOK {

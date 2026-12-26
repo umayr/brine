@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -99,44 +99,6 @@ func (h *stackPages) unreadableStackPage(w http.ResponseWriter, r *http.Request,
 	h.render(w, "stacks/unreadable.html", &unreadableStackData{
 		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Removable: removable,
 	})
-}
-
-func (h *stackPages) stackNew(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Has("project") {
-		h.bring.bringPage(w, r)
-		return
-	}
-	byCategory, _ := h.Recipes.ListByCategory()
-	h.render(w, "stacks/new.html", &stackNewData{
-		pageData:           h.head(r, "stacks").under("/stacks"),
-		DefaultPkl:         defaultStackPkl(h.Engine),
-		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
-		Snippets:           byCategory,
-		SnippetCompletions: h.editor.snippetCompletions(),
-		Recipes:            recipes.All(),
-		LocalDeploys:       h.Deploys.LocalOn(),
-		Defaults:           h.gitDefaults(),
-	})
-}
-
-func defaultStackPkl(engine string) string {
-	if engine == "" {
-		engine = "docker"
-	}
-	return fmt.Sprintf(`amends "%s"
-
-config {
-  name = "my-app"
-  engine = "%s"
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8081 }
-      }
-    }
-  }
-}`, pkl.SchemaURI, engine)
 }
 
 func (h *stackPages) stackDetail(w http.ResponseWriter, r *http.Request) {
@@ -301,6 +263,10 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.FormValue("name")
+	if err := store.ValidateNewStackName(name); err != nil {
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
+		return
+	}
 
 	// Multi-file form sends filename[] + filecontent[]; fall back to legacy pkl_content.
 	filenames := r.Form["filename"]
@@ -313,8 +279,8 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		entrypointContent = r.FormValue("pkl_content")
 	}
 
-	if name == "" || entrypointContent == "" {
-		h.renderAlert(w, "error", "Name and config are required")
+	if entrypointContent == "" {
+		h.renderAlert(w, "error", "The stack file is empty")
 		return
 	}
 
@@ -326,7 +292,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	entrypointContent = pkl.WithStackName(entrypointContent, name)
 
 	if _, err := h.Stacks.Create(name, entrypointContent); err != nil {
-		h.renderAlert(w, "error", err.Error())
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
 
@@ -352,15 +318,9 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.created(r, name)
-	location := "/stacks/" + name
-	query := composeNotice(r.PostForm)
-	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
-		query = strings.TrimPrefix(query+"&"+lacked, "&")
-	}
-	if query != "" {
-		location += "?" + query
-	}
-	w.Header().Set("HX-Redirect", location)
+	left := composeNotice(r.PostForm)
+	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
+	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -417,12 +377,12 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	readOnly := r.FormValue("git_read_only") == "on"
 	pollInterval := r.FormValue("git_poll_interval")
 
-	if name == "" || gitURL == "" {
-		h.renderAlert(w, "error", "Name and Git URL are required")
+	if err := store.ValidateNewStackName(name); err != nil {
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
-	if err := store.ValidateNewStackName(name); err != nil {
-		h.renderAlert(w, "error", err.Error())
+	if gitURL == "" {
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "git_url", Why: "is needed"})
 		return
 	}
 	if branch == "" {
@@ -448,18 +408,14 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	if _, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, name, src, entrypoint); err != nil {
-		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
+		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
 	}
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
-	location := "/stacks/" + name
-	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
-		location += "?" + lacked
-	}
-	w.Header().Set("HX-Redirect", location)
+	w.Header().Set("HX-Redirect", madeLocation(r, name, h.catalog.lackedSecrets(r.Context(), name)))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -499,19 +455,6 @@ type stackListData struct {
 	// View is "list" or "table", as the browser chose.
 	View   string
 	Groups listGroups
-}
-
-type stackNewData struct {
-	pageData
-	DefaultPkl         string
-	Source             string
-	Snippets           map[string][]*store.Recipe
-	SnippetCompletions []map[string]string
-	Recipes            []recipes.Recipe
-	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
-	// Git auto-deploy runs for them.
-	LocalDeploys bool
-	Defaults     gitDefaults
 }
 
 // submodulesView is the submodules at a checkout's commit. With Err they are not

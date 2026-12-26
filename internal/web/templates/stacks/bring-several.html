@@ -1,12 +1,12 @@
 {{template "layout.html" .}}
 
-{{define "title"}}New Stacks — Brine{{end}}
+{{define "title"}}Bring in {{len .Projects}} — Brine{{end}}
 {{define "header"}}{{end}}
 
 {{define "content"}}
-{{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "New stacks" ""))}}
-<div class="ui-head"><h1 class="ui-head-title">New stacks</h1></div>
-<p class="bring-lead">From the running containers of {{len .Projects}} apps on {{.HostName}}. Nothing there is stopped or changed.</p>
+{{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "Bring in" ""))}}
+<div class="ui-head"><h1 class="ui-head-title">Bring in {{len .Projects}}</h1></div>
+{{template "ui/bring-lead" .}}
 <div id="bring-several" class="nf-compose-result" aria-live="polite">
   <form hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML" hx-trigger="load, submit"
     data-tell="bring-several-state" data-tell-lost="Brine could not be reached. Nothing was stored."

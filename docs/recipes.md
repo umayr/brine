@@ -1,8 +1,8 @@
 # Recipes
 
-**Recipes** holds ready-made stacks (PostgreSQL, Redis, a web service) and your
-reusable Pkl snippets for the editor. For whole apps, see the
-[app catalog](catalog.md).
+Two things: ready-made stacks (PostgreSQL, Redis, a web service), which stand
+among the apps of [New stack](catalog.md), and **Building blocks**, your reusable
+Pkl snippets for the editor.
 
 A ready-made stack is created from a short form as `main.pkl` plus `inputs.pkl`.
 It never replaces anything and deploys nothing.

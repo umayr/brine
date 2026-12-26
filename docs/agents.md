@@ -119,7 +119,7 @@ Infisical, on the stack's **Variables** tab ([how](secrets.md)). Prefer an app's
 
 ## From a Compose file
 
-In Brine, **New stack → From Compose** converts it. Over the API,
+In Brine, **New stack → Paste Compose** converts it. Over the API,
 `POST /api/compose` answers with `recipe`, `variables`, `secrets` and `notes`, or
 with `problems`, each with its line and what to do; it stores nothing and needs an
 owner's token. Without Brine, write the recipe by hand with the

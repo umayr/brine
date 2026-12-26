@@ -1,0 +1,60 @@
+/* New stack: the apps, and beside the title the other ways, each opening its form in place. */
+.new-stack { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; max-width: var(--width-page); }
+.new-stack > :not(.ui-head-title, .new-ways) { grid-column: 1 / -1; }
+.new-ways { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.new-panel { padding: var(--space-4) 0 var(--space-6); }
+.new-panels:not(:has(> .new-panel:not([hidden]))) { display: none; }
+/* The forms are as wide as a field reads well, the editor and a converted file as wide as the page. */
+.new-panel form:not(.nf-editor), .new-app-form form { display: grid; justify-items: start; gap: var(--space-2); }
+.new-panel form > *, .new-app-form form > * { max-width: 100%; margin: 0; }
+.new-stack .ui-field-row { width: 100%; max-width: 26.25rem; }
+.new-stack .ui-field-row-control > * { flex: 0 1 100%; }
+.new-stack .ui-field-row-control > .ui-switch { flex: none; }
+.new-stack #new-compose .ui-field-row, .new-stack #compose-env { max-width: var(--width-text); }
+.new-stack form .ui-alert { width: 100%; max-width: var(--width-text); }
+.new-stack form > div { width: 100%; }
+.new-stack form a:not(.ui-button) { text-decoration: underline; text-underline-offset: 3px; }
+.new-stack form .ui-opens { color: var(--text-muted); }
+.new-stack [role="status"]:empty { display: none; }
+.new-pkl .nf-editor { width: 100%; }
+.new-choices { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
+.new-submit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.new-bring { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: 0; padding: 0; border: 0; }
+.new-bring legend { padding: 0; font-weight: var(--font-weight-semibold); }
+
+.new-search { width: 26.25rem; max-width: 100%; height: 2.5rem; padding-inline: var(--space-3) var(--space-2); }
+.new-apps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; gap: var(--space-1) var(--space-3); margin-inline: calc(-1 * var(--space-2)); }
+.new-apps > .ui-opens { position: relative; gap: var(--space-3); min-height: 3.75rem; padding: var(--space-2); border-radius: var(--radius-control); font-weight: var(--font-weight-medium); }
+.new-apps > .ui-opens:hover, .new-apps > .ui-opens[aria-expanded="true"] { background: var(--surface-raised); }
+.new-apps > .ui-opens[aria-selected="true"] { outline: var(--border-width) solid var(--accent); }
+.new-apps small { display: block; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); }
+.new-apps > .ui-opens[hidden] + .new-app-form { display: none; }
+.new-app-icon { display: grid; place-items: center; flex: none; width: 2.375rem; height: 2.375rem; border-radius: var(--radius-control); background: var(--surface-raised); color: var(--text-muted); font-size: var(--font-size-lg); }
+.new-apps > [aria-expanded="true"] .new-app-icon { color: var(--accent); }
+.new-app-form { grid-column: 1 / -1; padding: var(--space-2) var(--space-2) var(--space-8) calc(var(--space-2) + 2.375rem + var(--space-3)); }
+.new-none { margin: 0; color: var(--text-muted); }
+
+[data-engine-help] { max-width: var(--width-page); }
+.engine-help-lines { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; justify-self: stretch; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-control); background: var(--surface-panel); }
+.ui-alert-more > .engine-help-lines { max-width: 40rem; }
+.engine-help-lines > code { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What an app does stands in the space under its name while the pointer is on it, so nothing moves; its form says it too. */
+.new-apps .new-app-about { position: absolute; inset: auto var(--space-2) 2px calc(var(--space-2) + 2.375rem + var(--space-3)); overflow: hidden; opacity: 0; line-height: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+@media (hover: hover) and (min-width: 681px) {
+  .new-apps > [aria-expanded="false"]:is(:hover, :focus-visible) small:only-of-type { opacity: 1; }
+}
+@media (max-width: 1100px) { .new-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) {
+  .new-stack { grid-template-columns: minmax(0, 1fr); }
+  /* The apps first, then the other ways. */
+  .new-ways, .new-panels { order: 1; }
+  .new-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .new-ways .ui-opens { justify-content: center; width: 100%; padding-inline: var(--space-1); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); }
+  .new-search { order: 0; width: 100%; height: 2.75rem; }
+  .new-apps > .ui-opens { gap: var(--space-1); }
+  .new-app-icon { width: 2.25rem; height: 2.25rem; margin-right: var(--space-1); }
+  .new-app-form { padding-left: var(--space-2); }
+  .new-stack .ui-field-row { max-width: none; }
+  .new-stack .stack-check { min-height: 2.75rem; }
+}

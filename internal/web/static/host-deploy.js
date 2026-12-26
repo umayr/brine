@@ -26,6 +26,14 @@
   }
   // After a draft was accepted, Plan is the next step.
   if (new URLSearchParams(location.search).get('accepted') === '1') button.focus();
+  // "Create and plan" of New stack leads here. Only a page of Brine's own may ask for it.
+  const address = new URL(location.href);
+  if (address.searchParams.get('plan') === '1') {
+    address.searchParams.delete('plan');
+    history.replaceState(history.state, '', address);
+    const ours = document.referrer && new URL(document.referrer).origin === location.origin;
+    if (ours) window.addEventListener('load', () => { if (!button.disabled) button.click(); }, { once: true });
+  }
   document.addEventListener('htmx:beforeRequest', event => {
     if (event.detail.elt !== button && !event.detail.elt.hasAttribute('data-host-plan-button')) return;
     pulling?.abort(); // another plan takes the pull's place
