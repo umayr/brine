@@ -72,11 +72,11 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
   await expect(page.locator('.move-step[aria-current=step]')).toContainText('Copy');
   await expect(page.locator('#move-progress')).toContainText('of');
   await page.screenshot({ path: info.outputPath('copying.png'), fullPage: true });
+  await page.goto(`${base}/stacks`);
+  await expect(page.locator('main')).toContainText('moving to barn');
   await page.goto(`${base}/stacks/notes`);
   await expect(page.locator('main')).toContainText('Moving to barn');
-  await page.goto(`${base}/stacks`);
-  await expect(page.getByRole('link', { name: 'Open the move of notes' })).toBeVisible();
-  await press(page.getByRole('link', { name: 'Open the move of notes' }));
+  await press(page.locator('#stack-move a'));
 
   // The panel follows the move without a reload.
   await expect(page.locator('.move-status')).toContainText('Moved', { timeout: 30000 });

@@ -30,7 +30,15 @@ config {
       image = "postgres:17"
       restart = "unless-stopped"
       environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
-      secrets { new { name = "db-password"; target = "/run/secrets/db-password"; uid = 999; gid = 999; mode = 0o440 } }
+      secrets {
+        new {
+          name = "db-password"
+          target = "/run/secrets/db-password"
+          uid = 999
+          gid = 999
+          mode = 0o440
+        }
+      }
       mounts { new VolumeMount { volume = "data"; target = "/var/lib/postgresql/data" } }
       networks { new { network = "back"; aliases { "database" } } }
       snapshot = new ContainerSnapshot {
@@ -51,7 +59,12 @@ config {
       environment { ["LOG"] = "info" }
       labels { ["traefik.enable"] = "true" }
       mounts {
-        new BindMount { source = "/srv/config"; target = "/config"; readOnly = true; propagation = "rslave" }
+        new BindMount {
+          source = "/srv/config"
+          target = "/config"
+          readOnly = true
+          propagation = "rslave"
+        }
         new VolumeMount { volume = "media"; target = "/media" }
         new TmpfsMount { target = "/tmp" }
       }
@@ -69,7 +82,13 @@ config {
       command = List("serve", "--port=80")
       hostname = "app.example.com"
       networks { new { network = "default" }; new { network = "back" }; new { network = "proxy" } }
-      healthcheck { test = new ExecTest { argv { "curl"; "-f"; "http://localhost" } }; interval = 30.s; timeout = 5.s; retries = 3; startPeriod = 1.min }
+      healthcheck {
+        test = new ExecTest { argv { "curl"; "-f"; "http://localhost" } }
+        interval = 30.s
+        timeout = 5.s
+        retries = 3
+        startPeriod = 1.min
+      }
       user = "1000:1000"
       init = true
       capAdd { "NET_ADMIN" }
@@ -86,7 +105,10 @@ config {
       groupAdd { 44; "video" }
       platform = "linux/amd64"
       workingDir = "/srv"
-      extraHosts { new { hostname = "nas"; address = "192.168.1.5" }; new { hostname = "host"; address = "host-gateway" } }
+      extraHosts {
+        new { hostname = "nas"; address = "192.168.1.5" }
+        new { hostname = "host"; address = "host-gateway" }
+      }
       stopSignal = "SIGINT"
       stopGracePeriod = 30.s
       ulimits { ["nofile"] = new Ulimit { soft = 1024; hard = 65536 }; ["nproc"] = 512 }
@@ -105,6 +127,12 @@ config {
       healthcheck { test = new ShellTest { script = "redis-cli ping" } }
       logging = new LocalLogging { maxSize = 5.mib }
     }
-    ["host"] { image = "busybox"; networkMode = "host"; pidMode = "host"; privileged = true; healthcheck { test = new NoTest {} } }
+    ["host"] {
+      image = "busybox"
+      networkMode = "host"
+      pidMode = "host"
+      privileged = true
+      healthcheck { test = new NoTest {} }
+    }
   }
 }
