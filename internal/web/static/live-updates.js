@@ -117,7 +117,7 @@
         // Keep an existing error/retry control (and its focus) through a failed retry.
         if (!inventory.querySelector('[role="alert"]')) {
           const { box: error, text } = BrineUI.alert(document, 'unknown', 'alert');
-          text.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Stack container inventory is unavailable. Use Refresh to read it again.';
+          text.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Containers not readable';
           inventory.replaceChildren(error);
         }
       }

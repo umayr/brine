@@ -3,7 +3,7 @@
 To stop, tear down or delete a stack, see [removing stacks](removing.md).
 
 Every action on a stack is planned on the target, reviewed, then sent once. The
-**target** is Brine's own host or a [paired host](hosts.md) (**Details → Target**);
+**target** is Brine's own host or a [paired host](hosts.md) (under the stack's name);
 it is separate from the **source**, a workspace or [Git](git.md). The target
 needs deploy access, and `config.engine` must match its engine (not checked for a
 host that has not reported its engine since Brine started). Brine never falls
@@ -137,8 +137,8 @@ A stack action that could do nothing is off and says why: Start when every
 container runs, Start, Stop, Restart and Down when the stack has none, and Update
 when it was never deployed either. When its state is not known, all are on.
 
-**Not deployed**, on the dashboard, Stacks and the stack's page, means the saved
-source is not what the last successful deploy ran. Putting the files back as they
+**Not deployed**, on the dashboard and Stacks, and **Changes not deployed**, on
+the stack's page, mean the saved source is not what the last successful deploy ran. Putting the files back as they
 were takes it away. Brine compares hashes and asks neither Dill nor the engine:
 it reads a stack's files again after a change made in Brine, and otherwise at
 most every five minutes. It says nothing when it cannot tell: for a stack Brine
@@ -211,8 +211,8 @@ already uses an address.
 
 ## Needs a second person
 
-An owner turns this on for a stack, under **Details**. Whoever applies a plan
-must then not be whoever made it, owners included: the review says **Approve and
+An owner turns this on for a stack, under its name, with **Change** beside
+**Approval**. Whoever applies a plan must then not be whoever made it, owners included: the review says **Approve and
 deploy**.
 
 - It covers deploy, update, go back, recover, jobs, down, teardown, restore and
@@ -341,8 +341,8 @@ that runs: on the stack list and stack page, in
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.
 - A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
-  it is **pin outdated**: Update will not fetch it, so edit the digest in the
-  recipe to the one shown.
+  Update will not fetch it, so edit the digest in the recipe to the one shown in
+  the container's row.
 - **Cannot tell**, with the reason: a digest without a tag or a locally built
   image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
   have, too) or does not answer. **Not
@@ -351,9 +351,9 @@ that runs: on the stack list and stack page, in
 
 ## Later versions
 
-For a tag that is a version, the stack's Overview also says when the registry
-has a later one (**Newer version**, listed under **Details**): at most the newest **patch**, **minor** and **major** step. The same
-check, setting and host are used, but a repository's tags are listed only once a
+For a tag that is a version, the container's row on the Overview also says when
+the registry has a later one (11.4 → 11.5). The row opens to at most the newest
+**patch**, **minor** and **major** step. The same check, setting and host are used, but a repository's tags are listed only once a
 day for each image on a host, or with **Check now**.
 
 - Only tags of the same shape are compared: the same `v` or `version-` prefix,
@@ -380,11 +380,11 @@ day for each image on a host, or with **Check now**.
 
 ## Updates by themselves
 
-Off for every stack. An owner turns it on for one stack under **Details →
-Updates → By itself**, in a browser session: which steps (**same tag**,
+Off for every stack. An owner turns it on for one stack under its name, with
+**Change** beside **Updates**, in a browser session: which steps (**same tag**,
 **patch**, **minor**), which days, and from when until when in a named time zone.
-A major version is never made by itself. **Edit** lists what each service's tag
-can take, by the number of its parts: `1.4.2` patch and minor, `17.2` minor only,
+A major version is never made by itself. **What its tags can take** there lists it
+for each service, by the number of its parts: `1.4.2` patch and minor, `17.2` minor only,
 and `17` or `latest` only a newer image of the same tag. Below 1.0, a minor step
 may break the app. It needs `--webhooks-enabled`, and
 [background checks](#newer-images) on. A [group](groups.md#update-rule-of-a-group)
@@ -492,21 +492,27 @@ Containers with no volumes can only be confirmed on the page.
 ## Drift
 
 The stack page says whether the target still runs the last successful deploy, by
-asking Dill to plan that deploy again. Nothing is uploaded or written.
+asking Dill to plan that deploy again. Nothing is uploaded or written. When
+nothing would change, it says nothing. On the Overview, each opening to the rest:
 
-| Status | Meaning |
+| Line | Meaning |
 |---|---|
-| matches the last deploy | Nothing would change |
-| running the restored image | The last deploy was a data restore |
-| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved, by an update or on the host, and the containers run what was deployed |
-| a secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
-| changed outside Brine | Something else would change; resources and fields are named |
-| drift unknown | Host unreachable or check refused |
-| not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
-| source changed since the last deploy | What you would send now differs |
+| Changed outside Brine | Something would change; resources and fields are named |
+| Pulled image not deployed | Only an image tag moved on the host, and the containers run what was deployed |
+| Not compared with the last deploy | Host unreachable or check refused |
+| Changes not deployed | What you would send now differs from the last deploy |
+
+Under the stack's name, beside **Compared**:
+
+| Text | Meaning |
+|---|---|
+| Runs the restored image | The last deploy was a data restore |
+| The last update was rolled back | Only the image tag it pulled differs |
+| A secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
+| No: why | Variables or engine changed, files gone, a request is open, or after a stop |
 
 It is checked when the page opens, under Live Updates (at most every 30
-seconds), and with **Check again**.
+seconds), and with **Refresh**.
 
 ## Brine's own host
 
