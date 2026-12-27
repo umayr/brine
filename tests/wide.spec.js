@@ -78,6 +78,28 @@ test.describe('stacks', () => {
     expect(new Set(asked)).toEqual(new Set(['/web/usage']));
     expect(asked.length).toBeLessThanOrEqual(2);
   });
+
+  test('logs stand beside the containers on a very wide window, and are the Logs tab\'s', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(stacks + '/stacks/observability');
+    await expect(page.locator('#stack-containers')).toBeVisible();
+    await expect(page.locator('#container-logs')).toBeHidden();
+
+    await page.setViewportSize({ width: 2170, height: 1380 });
+    const beside = page.locator('#stack-recent #container-logs');
+    await expect(beside).toBeVisible();
+    await expect(beside.locator('.log-line').first()).toBeVisible();
+    const [left, right] = [await page.locator('.stack-main').boundingBox(), await beside.boundingBox()];
+    expect(right.x).toBeGreaterThan(left.x + left.width);
+
+    await page.getByRole('tab', { name: 'Logs' }).click();
+    await expect(page.locator('#panel-Logs #container-logs .log-line').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(beside).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('#container-logs')).toBeHidden();
+  });
 });
 
 test.describe('hosts', () => {

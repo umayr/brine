@@ -76,11 +76,12 @@
 }
 
 /* overview: one line for each container, which opens to the rest */
-#panel-Overview { gap: 0; }
+/* The containers, and on a very wide window the logs beside them (static/stack-containers-view.js). */
+#panel-Overview, .stack-main { gap: 0; }
 /* Notices come from three places and stand as one list, clear of the containers. */
 #stack-news { margin: 0; }
-#stack-news:has(> *), #panel-Overview > div > .ui-alert:last-child, #stack-container-action-result { margin-bottom: var(--space-1); }
-#panel-Overview:has(> :not(#stack-containers, #stack-usage) > .ui-alert, > .ui-alert:not([hidden])) > #stack-containers { margin-top: var(--space-4); }
+#stack-news:has(> *), .stack-main > div > .ui-alert:last-child, #stack-container-action-result { margin-bottom: var(--space-1); }
+.stack-main:has(> :not(#stack-containers, #stack-usage) > .ui-alert, > .ui-alert:not([hidden])) > #stack-containers { margin-top: var(--space-4); }
 .stack-rows { margin: 0; padding: 0; list-style: none; }
 .stack-row, .stack-rows-head { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) 4.5rem 5.5rem 12.25rem; align-items: center; column-gap: var(--space-3); }
 .stack-row { --row-height: 2.75rem; margin-bottom: 2px; border-radius: var(--radius-control); }
@@ -114,7 +115,7 @@
 .stack-row-facts form { display: inline; }
 .stack-row-phone { display: none; }
 /* Where the containers or their host cannot be read, that is why there are no figures. */
-#panel-Overview:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
+.stack-main:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
 /* One that is wrong lies on its tint, and its first button stands out. */
 .stack-row-wrong { margin-left: calc(-1 * var(--space-2)); padding-left: var(--space-2); background: var(--alert-wrong-tint); }
 .stack-row-wrong .ui-button-outline { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
@@ -163,6 +164,13 @@
 
 /* sections */
 .stack-section { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
+.stack-main { display: grid; min-width: 0; align-content: start; }
+.stack-recent { display: none; }
+@media (min-width: 1700px) {
+  #panel-Overview:not([hidden]) { grid-template-columns: minmax(0, 52rem) minmax(0, 1fr); column-gap: var(--space-12); align-items: start; }
+  .stack-recent { display: block; min-width: 0; }
+  .stack-recent .cd-log-body { max-height: max(20rem, calc(100dvh - 24rem)); }
+}
 .stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-section-head :is(.ui-section-title, .ui-actions) { margin: 0; }
 
@@ -248,7 +256,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 .stack-record > .ui-alert { margin: 0; }
 .stack-record:has(> :is(.ui-alert-wrong, .ui-alert-unknown, .stack-record-row)) { --stack-record-in: var(--space-3); }
 #stack-deploy:has(> *) { margin-bottom: var(--space-1); }
-#panel-Overview:has(> #stack-deploy > *) > #stack-containers { margin-top: var(--space-4); }
+.stack-main:has(> #stack-deploy > *) > #stack-containers { margin-top: var(--space-4); }
 .stack-record-clock { margin-left: var(--space-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* The main reason of a failure, cut to two lines on a narrow screen, until what says it in full is open. */
 .stack-record-brief { display: -webkit-box; overflow: hidden; color: var(--text-default); font-size: var(--font-size-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }

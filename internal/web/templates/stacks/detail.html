@@ -38,7 +38,8 @@
   <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-ghost ui-button-icon" id="stack-containers-refresh" aria-label="Refresh" data-tip="Refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}</button>
   </div>
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
-    {{template "ui/stack-overview" .}}
+    <div class="stack-main">{{template "ui/stack-overview" .}}</div>
+    <aside class="stack-recent" id="stack-recent" aria-label="Logs beside the containers"></aside>
   </section>
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
