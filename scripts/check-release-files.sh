@@ -28,12 +28,12 @@ dill validate -f /tmp/compose.pkl
 test -x "$HOME/.local/share/dill/$pkl/pkl"
 grep -q 'Apache License' <<<"$(dill licenses)"
 
-about=$(brine --data-dir /tmp/data --version)
+about=$(brine --data-dir "$HOME/data" --version)
 test "$(head -n 1 <<<"$about")" = "$version"
 grep -qF "Pkl $pkl, inside this program" <<<"$about"
 grep -q 'Apache License' <<<"$(brine licenses)"
 
-BRINE_API_TOKEN=check BRINE_AUTH_PASSWORD=synthetic-check-password brine --data-dir /tmp/data \
+BRINE_API_TOKEN=check BRINE_AUTH_PASSWORD=synthetic-check-password brine --data-dir "$HOME/data" \
   --engine-socket /tmp/no-engine.sock >/tmp/log 2>&1 &
 request() { # method, path, body
   exec 3<>/dev/tcp/127.0.0.1/8080
@@ -45,5 +45,5 @@ for _ in $(seq 1 60); do request GET /api/health '' 2>/dev/null | grep -q ok && 
 body=${recipe//\"/\\\"}
 request POST /api/stacks "{\"name\":\"alone\",\"pkl_content\":\"${body//$'\n'/\\n}\"}" | grep -q '"name":"alone"'
 request GET /api/stacks/alone/validate '' | grep -q '"valid":true' || { cat /tmp/log; exit 1; }
-grep -F "using Pkl $pkl " /tmp/log | grep -qF "at /tmp/data/pkl/$pkl/pkl"
+grep -F "using Pkl $pkl " /tmp/log | grep -qF "at $HOME/data/pkl/$pkl/pkl"
 echo "the released programs work alone"
