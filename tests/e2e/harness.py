@@ -441,7 +441,8 @@ def app_dockerfile(label, version, writes=True, extra=""):
     if writes and version == 1:
         script = "[ -f /data/value ] || echo seed > /data/value; "
     elif writes:
-        script = f"[ -f /data/migrated-{version} ] || {{ echo migrated-by-{version} > /data/value; touch /data/migrated-{version}; }}; "
+        # The value comes last: Stack.seeded waits for it, and then all is written.
+        script = f"[ -f /data/migrated-{version} ] || {{ touch /data/migrated-{version}; echo migrated-by-{version} > /data/value; }}; "
     command = f"echo v{version} >> /ctl/starts; {extra}{script}exec sleep 2147483647"
     return f'FROM {BUSYBOX}\nLABEL e2e="{label}-{version}"\nCMD {json.dumps(["sh", "-c", command])}\n'
 
