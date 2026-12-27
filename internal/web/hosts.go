@@ -36,6 +36,7 @@ func (h *hostPages) routes(r router) {
 	r.short.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
 	r.short.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
 	r.short.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
+	r.short.Get("/web/hosts/{host}/usage", h.hostUsagePart)
 	r.short.Get("/settings/metrics-history", h.settingsMetricsHistory)
 	r.short.Post("/settings/metrics-history/keep", h.settingsMetricsHistoryKeep)
 	r.short.Get("/settings/metrics-history/clear", h.settingsMetricsHistoryClear)

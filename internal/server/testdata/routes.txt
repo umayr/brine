@@ -137,6 +137,7 @@ GET /web/hosts/{host}/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 D
 GET /web/hosts/{host}/containers/{id}/metrics	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/history	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/summary	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/networks/new	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/palette	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
