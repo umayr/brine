@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 )
 
 // Saved data is Dill's. A stack's snapshot blocks say what an update saves
@@ -469,7 +470,7 @@ func listSnapshots(ctx context.Context, c agentapi.HostServiceClient, stack stri
 
 // ImagePresence is which images a host has. A nil one was not read: it says
 // neither that an image is there nor that it is gone.
-type ImagePresence map[string]bool
+type ImagePresence map[string][]string
 
 // HostImages reads which images a host has.
 func (s *Service) HostImages(ctx context.Context, host string) ImagePresence {
@@ -483,13 +484,27 @@ func (s *Service) HostImages(ctx context.Context, host string) ImagePresence {
 	}
 	out := ImagePresence{}
 	for _, x := range resp.GetImages() {
-		out[strings.TrimPrefix(x.GetId(), "sha256:")] = true
+		// Dill's own tags hold an image and do not name it.
+		names := slices.DeleteFunc(slices.Sorted(slices.Values(x.GetTags())), func(tag string) bool { return engine.KeptLabel([]string{tag}) != "" })
+		out[strings.TrimPrefix(x.GetId(), "sha256:")] = names
 	}
 	return out
 }
 
 // Has reports that the image was read as there.
-func (p ImagePresence) Has(id string) bool { return p[strings.TrimPrefix(id, "sha256:")] }
+func (p ImagePresence) Has(id string) bool {
+	_, ok := p[strings.TrimPrefix(id, "sha256:")]
+	return ok
+}
+
+// Name is a name and tag the host has for the image, or "" when it has none or
+// the images were not read.
+func (p ImagePresence) Name(id string) string {
+	if names := p[strings.TrimPrefix(id, "sha256:")]; len(names) > 0 {
+		return names[0]
+	}
+	return ""
+}
 
 // Gone reports that the images were read and this one is not among them.
 func (p ImagePresence) Gone(id string) bool { return p != nil && id != "" && !p.Has(id) }

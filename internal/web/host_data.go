@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -447,8 +448,10 @@ func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
 
 type snapshotRow struct {
 	Service, ID, ImageID, State, Kept string
-	Created                           time.Time
-	Safety, CanRestore                bool
+	// Image is the name the image is known by, or "".
+	Image              string
+	Created            time.Time
+	Safety, CanRestore bool
 	// Gone says the host no longer has the image, so there is no restore.
 	// Expired says it was past the keep rule, and Unchecked that the host's
 	// images could not be read for one, which then is not offered either.
@@ -511,12 +514,18 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	if len(list) > 0 {
 		images = h.Deploys.Requests.HostImages(ctx, host)
 	}
+	var refs map[[2]string]string
+	if len(list) > 0 {
+		refs = h.refsOf(stack.Name)
+	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
 			Safety: x.GetKind() == "safety", Origin: "unreadable", Removal: removalTexts[x.GetState()]}
 		if readable {
 			row.Origin = hostdeploy.SnapshotOrigin(records, all, host, x)
 		}
+		// What the service was deployed as, else a name the host has for it now.
+		row.Image = shortDigestRef(cmp.Or(refs[[2]string{x.GetService(), hostdeploy.ShortImageID(x.GetImageId())}], images.Name(x.GetImageId())))
 		if hostdeploy.Restorable(x) {
 			row.Gone = images.Gone(x.GetImageId())
 			row.Expired = x.GetState() == "expired"
