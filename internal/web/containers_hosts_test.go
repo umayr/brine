@@ -266,8 +266,8 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	}
 }
 
+// Not parallel: a change that another test makes ends the sharing of a read.
 func TestOneReadAtATimeForAHost(t *testing.T) {
-	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
