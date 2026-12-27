@@ -125,7 +125,7 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 | `restart: on-failure:3` | `restart` and `restartRetries` |
 | `network_mode: service:x` | `network { service = "x" }` |
 | `network_mode: host`, `none` | `network` |
-| `tmpfs:` | `TmpfsMount` |
+| `tmpfs:` | A mount with `tmpfs = true` |
 | Number or boolean in `environment` or `labels` | The text Compose passes: `1.10` becomes `1.1` and `0777` becomes `511`, each with a comment |
 | Anchors, aliases, merges (`<<`) | Written out in each place; top-level `x-` blocks are dropped |
 | `healthcheck.disable: true`, `test: ["NONE"]` | `healthcheck = false` |

@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 import "dill:helpers" as dill
 

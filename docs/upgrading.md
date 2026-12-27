@@ -54,13 +54,17 @@ its own schema. Nothing is deployed again. When a release no longer reads an old
 version, its notes say so
 ([which versions](../dill/docs/recipe.md#the-version-in-the-first-line)).
 
-**From 0.42 or older: rewrite every recipe.** 0.43 writes them another way (no
-`config { }`, ports and mounts under a name) and does not read the old one. Your
-apps keep running, but a stack cannot be planned until its recipe is rewritten
-as the [recipe reference](../dill/docs/recipe.md) shows, with `dill:schema@0.43.0`
-in its first line. Read the first plan after that. A service without `restart`
-now gets `unless-stopped`, where it had `no`: write `restart = "no"` to leave it
-as it was, or let the plan recreate it.
+**From 0.44 or older: rewrite every recipe.** 0.45 reads recipes written for
+0.45.0 and later only. Your apps keep running, but a stack cannot be planned
+until its recipe, and each shared file it imports, is rewritten as the
+[recipe reference](../dill/docs/recipe.md) shows, with `dill:schema@0.45.0` in
+the first line: a recipe writes fields and never a class name. The first plan
+should then change nothing.
+
+**From 0.42 or older:** a recipe has no `config { }`, and its ports and mounts
+are under a name. A service without `restart` gets `unless-stopped`, where it
+had `no`: write `restart = "no"` to leave it as it was, or let the plan recreate
+it.
 
 **From 0.42 or older: more is on without options.** Webhooks and alerts, metrics
 history and a daily snapshot are on unless an option or the settings file says

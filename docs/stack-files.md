@@ -88,9 +88,9 @@ printf nas-photos > /mnt/nas/photos/.dill-storage
 and require it, on an absolute bind or a volume declaration:
 
 ```pkl
-["/data"] = new BindMount {
-  source = "/mnt/nas/photos"
-  expect = new StorageMarker { id = "nas-photos" }
+["/data"] {
+  bind = "/mnt/nas/photos"
+  expect { id = "nas-photos" }
 }
 ```
 
