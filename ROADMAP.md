@@ -18,13 +18,11 @@ Nothing below is implemented as described.
 - **Typed configuration:** deployment bindings in Pkl (target, host resources,
   ports, provider references), and forms from a versioned recipe input contract,
   with the editor as the fallback.
-- **Projects:** explicit, reviewable Pkl dependency resolution
-  (`PklProject.deps.json` and lockfiles).
-- **Recipes:** [catalog](docs/catalog.md) apps as immutable, versioned Pkl
-  packages. Upgrades reviewed like any change.
 - **Migration:** clearer recovery and diagnostics, coexistence with existing
   controllers, isolated trial deployments.
-- **Later:** integrations through narrow, versioned contracts.
+- **Later:** [Dill's schema in other editors](https://github.com/umayr/brine/issues/601),
+  [engines inside an LXC](https://github.com/umayr/brine/issues/553),
+  integrations through narrow, versioned contracts.
 
 Guardrails for this work: unknown stays unknown; a disconnect never cancels or
 reissues a deploy; no blind retry of jobs; no parallel dependency graph in Brine;
@@ -36,6 +34,7 @@ no secret values in Git, plans, logs or history.
   distributed storage.
 - Provisioning VMs, LXC or hosts.
 - A secrets vault or a backup engine.
+- Recipes that download Pkl packages: they are read without the network.
 - A mandatory central registry, a plugin marketplace, or recipe-installed
   executables.
 - A second container reconciler or adapter in Brine.
