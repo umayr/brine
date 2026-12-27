@@ -132,7 +132,8 @@
   inventory.addEventListener('htmx:afterSwap', () => { syncPage(); applyUsage(); applyLines(); refocus(); });
 })();
 
-// The Logs tab streams the stack's containers together, or one of them, and only while it is on screen.
+// The Logs tab streams the stack's containers together, or one of them, and only while it is on screen. On a very wide
+// window the same viewer stands beside the containers on the Overview, and goes back to its tab from there.
 (() => {
   const picker = document.getElementById('stack-logs-container');
   const panel = document.getElementById('panel-Logs');
@@ -141,13 +142,28 @@
   // Following is a kind of live update: it starts as the browser's preference says.
   if (!BrineUI.live.read().enabled) follow.checked = false;
   let paused = false;
+  const wide = matchMedia('(min-width: 1700px)');
+  const aside = document.getElementById('stack-recent');
+  const overview = document.getElementById('panel-Overview');
+
+  // The viewer is one: it is moved, not made again, so its stream and what was chosen go along.
+  function place() {
+    const beside = wide.matches && !overview.hidden;
+    const from = beside ? panel : aside, to = beside ? aside : panel;
+    if (!from.firstElementChild) return;
+    to.append(...from.childNodes);
+    const box = document.getElementById('log-container');
+    if (follow.checked) box.scrollTop = box.scrollHeight;
+  }
 
   function show() {
+    place();
     const none = !picker.options.length;
     document.getElementById('stack-logs').hidden = none;
     document.getElementById('stack-logs-none').hidden = !none;
     document.getElementById('container-logs').hidden = none;
-    if (panel.hidden || document.hidden) {
+    const seen = !panel.hidden || (wide.matches && !overview.hidden);
+    if (!seen || document.hidden) {
       if (!paused) { window.brineLogs?.stop(); paused = true; }
       return;
     }
@@ -173,7 +189,8 @@
     history.replaceState(history.state, '', url);
     show();
   });
-  picker.addEventListener('brine:log-options', () => { if (!panel.hidden) show(); });
+  picker.addEventListener('brine:log-options', show);
+  wide.addEventListener('change', show);
   document.addEventListener('brine:stack-tab-change', event => {
     if (event.detail.tab === 'Logs') fromAddress();
     queueMicrotask(show);

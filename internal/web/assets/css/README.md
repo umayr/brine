@@ -95,7 +95,7 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 
 **A button that asks first**: `hx-confirm` with `data-ask`, or on a form's button `data-confirm` with `data-confirm-title`. The title is also the name of the button that does it, so write "Delete run", not "Are you sure?". `data-confirm-keep` names the other one where "Cancel" could be misread.
 
-**Sizes.** Type: 12, 13, 14, 16 (a section's title, `--font-size-lg`) and 22 px (the page's, `--font-size-xl`). Space: 4, 8, 12, 16, 24, 32, 48 px (`--space-1`, `-2`, `-3`, `-4`, `-6`, `-8`, `-12`). Width: `--width-text` for reading and forms, `--width-page` for lists. A field's edge is `--line-control`.
+**Sizes.** Type: 12, 13, 14, 16 (a section's title, `--font-size-lg`) and 22 px (the page's, `--font-size-xl`). Space: 4, 8, 12, 16, 24, 32, 48 px (`--space-1`, `-2`, `-3`, `-4`, `-6`, `-8`, `-12`). Width: the bar and the page share their sides and grow to `--width-app`, then are centred together. `--width-text` is for reading and forms, `--width-page` for notices and for a whole page that is read or filled in: its template says `{{define "frame"}} ui-app-read{{end}}`. A field's edge is `--line-control`.
 
 ## Add a component
 

@@ -33,6 +33,9 @@ func ContainerID(name string) string {
 type Engine struct {
 	agenthost.Engine // calls it does not define are not used
 
+	// Busy gives a container's CPU by its name; one not named reads 1.5.
+	Busy map[string]float64
+
 	mu          sync.Mutex
 	containers  []engine.ContainerInfo
 	changes     []string
@@ -344,6 +347,9 @@ func (e *Engine) ReadContainerMetrics(_ context.Context, ref string) (engine.Con
 		return engine.ContainerMetrics{}, errors.New("not found")
 	}
 	cpu, used, limit, rx, tx := 1.5, uint64(64<<20), uint64(512<<20), uint64(1024), uint64(2048)
+	if v, ok := e.Busy[c.Name]; ok {
+		cpu = v
+	}
 	return engine.ContainerMetrics{ID: c.ID, State: c.State, SampleAt: time.Now(), SampleAvailable: true,
 		CPUPercent: &cpu, MemoryUsage: &used, MemoryLimit: &limit, NetworkRX: &rx, NetworkTX: &tx}, nil
 }

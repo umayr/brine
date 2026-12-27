@@ -3,6 +3,7 @@
 {{define "title"}}{{.Stack}} — Brine{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s?tab=files" .Stack) "Label" .Stack)}}{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="stack-page">
   <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Stack}}?tab=files">{{.Stack}}</a><span aria-hidden="true">/</span><span aria-current="page">Download</span></nav>

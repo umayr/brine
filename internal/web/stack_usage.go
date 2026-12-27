@@ -55,20 +55,25 @@ type stackUsageView struct {
 	Note string
 }
 
-type usageRead struct {
+func (v stackUsageView) failed() bool { return v.Note != "" }
+
+// usageReading is what a cache of readings holds; a failed one is not kept.
+type usageReading interface{ failed() bool }
+
+type usageRead[V usageReading] struct {
 	done    chan struct{}
 	changes uint64
-	view    stackUsageView
+	view    V
 	at      time.Time
 }
 
-type usageCache struct {
+type usageCache[V usageReading] struct {
 	mu sync.Mutex
-	by map[string]*usageRead // by stack and host
+	by map[string]*usageRead[V]
 }
 
-// read shares one read per key, and serves it again for usageFor.
-func (c *usageCache) read(ctx context.Context, key string, fn func(context.Context) stackUsageView) (stackUsageView, bool) {
+// read shares one read per key, gives it timeout, and serves it again for ttl.
+func (c *usageCache[V]) read(ctx context.Context, key string, ttl, timeout time.Duration, fn func(context.Context) V) (V, bool) {
 	c.mu.Lock()
 	call := c.by[key]
 	if call != nil && call.changes != engine.Changes() {
@@ -78,21 +83,21 @@ func (c *usageCache) read(ctx context.Context, key string, fn func(context.Conte
 		select {
 		case <-call.done:
 			// A failed read is not kept.
-			if call.view.Note != "" || time.Since(call.at) >= usageFor {
+			if call.view.failed() || time.Since(call.at) >= ttl {
 				call = nil
 			}
 		default:
 		}
 	}
 	if call == nil {
-		call = &usageRead{done: make(chan struct{}), changes: engine.Changes()}
+		call = &usageRead[V]{done: make(chan struct{}), changes: engine.Changes()}
 		if c.by == nil {
-			c.by = map[string]*usageRead{}
+			c.by = map[string]*usageRead[V]{}
 		}
 		for k, old := range c.by {
 			select {
 			case <-old.done:
-				if time.Since(old.at) >= usageFor {
+				if time.Since(old.at) >= ttl {
 					delete(c.by, k)
 				}
 			default:
@@ -101,7 +106,7 @@ func (c *usageCache) read(ctx context.Context, key string, fn func(context.Conte
 		c.by[key] = call
 		go func() {
 			// Not the first asker's request: others wait for this read too.
-			bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), usageTimeout)
+			bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 			defer cancel()
 			view := fn(bounded)
 			c.mu.Lock()
@@ -115,7 +120,8 @@ func (c *usageCache) read(ctx context.Context, key string, fn func(context.Conte
 	case <-call.done:
 		return call.view, true
 	case <-ctx.Done():
-		return stackUsageView{}, false
+		var none V
+		return none, false
 	}
 }
 
@@ -153,7 +159,7 @@ func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 		view.Note = ""
 	}
 	if eng != nil {
-		got, ok := h.usage.read(r.Context(), name+"\x00"+host, func(ctx context.Context) stackUsageView {
+		got, ok := h.usage.read(r.Context(), name+"\x00"+host, usageFor, usageTimeout, func(ctx context.Context) stackUsageView {
 			return readStackUsage(ctx, name, eng)
 		})
 		if !ok {
@@ -184,12 +190,19 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 		return view
 	}
 	mine := deploys.ServiceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
-	samples := make([]*engine.ContainerMetrics, len(mine))
+	view.Services = sumUsage(name, mine, readSamples(ctx, reader, mine, usageContainers))
+	return view
+}
+
+// readSamples reads the running ones of containers, at most limit of them and
+// usageParallel at once. What was not read is nil.
+func readSamples(ctx context.Context, reader engine.ContainerMetricsReader, containers []engine.ContainerInfo, limit int) []*engine.ContainerMetrics {
+	samples := make([]*engine.ContainerMetrics, len(containers))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, usageParallel)
 	asked := 0
-	for i, c := range mine {
-		if c.State != "running" || asked == usageContainers {
+	for i, c := range containers {
+		if c.State != "running" || asked == limit {
 			continue
 		}
 		asked++
@@ -206,8 +219,7 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 		})
 	}
 	wg.Wait()
-	view.Services = sumUsage(name, mine, samples)
-	return view
+	return samples
 }
 
 // sumUsage adds the containers of each service. containers are in service order.

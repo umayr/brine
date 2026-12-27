@@ -1,15 +1,19 @@
-/* The frame under the header: one place where every page begins, and one width. Imported last in `pages` so that it wins
-   over page rules. */
+/* The frame: the bar and every page begin and end at the same two sides. A page grows with the window; one that is read
+   or filled in (ui-app-read) stops at a readable width. Imported last in `pages` so that it wins over page rules. */
 .ui-app-body { min-height: 100vh; background: var(--surface-bg); }
 .ui-app {
   --app-rule: color-mix(in srgb, var(--line-default) 55%, transparent);
   --app-pad-x: clamp(13px, 3vw, 46px);
+  /* A percentage is of .ui-app's width where the bar and the page use it, the same for both. */
+  --app-side: max(var(--app-pad-x), (100% - var(--width-app)) / 2);
   display: flex; flex-direction: column; min-height: 100vh; min-width: 0;
 }
 .ui-app .ui-button { min-block-size: 36px; padding-block: 5px; font-weight: 600; }
 .ui-app .ui-table :is(th, td) { border-color: var(--app-rule); }
-.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: var(--space-6) var(--app-pad-x) calc(var(--space-6) + env(safe-area-inset-bottom)); }
-.ui-app-main > * { max-width: var(--width-page); }
+.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: var(--space-6) var(--app-side) calc(var(--space-6) + env(safe-area-inset-bottom)); }
+.ui-app-read > * { max-width: var(--width-page); }
+/* Past a laptop, a notice and an empty list do not stretch with the page: their action stays by their words. */
+@media (min-width: 1441px) { .ui-app .ui-alert, .ui-app .ui-empty { max-width: var(--width-page); } }
 .ui-app-main [role="status"] { overflow-wrap: anywhere; }
 
 /* The screen's cut corners and notch (viewport-fit=cover). */
@@ -18,7 +22,8 @@
 @media (max-width: 680px) {
   :root { scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-4)); }
   .ui-app .ui-button:not(.ui-line *, .ui-table *), .ui-app .ui-lines-acts .ui-button { min-block-size: 2.75rem; }
-  .ui-app .ui-app-main { padding: var(--space-4) var(--space-4) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
+  .ui-app { --app-pad-x: var(--space-4); }
+  .ui-app .ui-app-main { padding: var(--space-4) var(--app-side) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
   .ui-app:has(.ui-shell-back) .ui-app-main .ui-crumbs { display: none; }
   /* No key hints: the list of shortcuts is the one place that is about keys. */
   .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd { display: none; }

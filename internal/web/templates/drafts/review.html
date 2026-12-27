@@ -3,6 +3,7 @@
 {{define "title"}}{{if .Review}}Draft for {{.Stack}}{{else}}Draft{{end}} — Brine{{end}}
 {{define "back"}}{{if and .Review (not .New)}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack) "Label" .Stack)}}{{else}}{{template "ui/back" (dict "Href" "/attention" "Label" "Attention")}}{{end}}{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="draft-page">
   {{if .Damaged}}

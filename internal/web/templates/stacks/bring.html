@@ -2,6 +2,7 @@
 
 {{define "title"}}Bring in {{.Project}} — Brine{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "Bring in" ""))}}
 <div class="ui-head"><h1 class="ui-head-title">Bring in {{.Project}}</h1></div>

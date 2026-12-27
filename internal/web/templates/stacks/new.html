@@ -3,6 +3,7 @@
 {{define "title"}}{{if .First}}Dashboard{{else}}New stack{{end}} — Brine{{end}}
 {{define "back"}}{{if not .First}}{{template "ui/back" (dict "Href" "/stacks" "Label" "Stacks")}}{{end}}{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 {{if .First}}{{template "ui/needs-you" .Alerts}}{{end}}
 {{with .Engine}}{{template "ui/engine-help" (dict "Help" . "Open" $.NoApps "Again" (or (and $.First "/") "/stacks/new"))}}{{end}}

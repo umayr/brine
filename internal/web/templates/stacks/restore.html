@@ -2,6 +2,7 @@
 
 {{define "title"}}Restore {{.Stack}} — Brine{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="draft-page">
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Stack) "Restore" ""))}}

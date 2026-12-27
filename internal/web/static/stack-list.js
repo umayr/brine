@@ -36,7 +36,7 @@ function stackPollAllowed() {
     if (!heads.some(b => b.dataset.sort === sort?.key)) sort = null;
     for (const button of heads) button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort?.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
     if (!sort) return;
-    const column = heads.findIndex(b => b.dataset.sort === sort.key);
+    const column = heads.find(b => b.dataset.sort === sort.key).closest('th').cellIndex;
     // Gathered by group, each group's rows sort among themselves.
     for (const body of [...table.tBodies].filter(body => !body.hasAttribute('data-group-head'))) sortBody(body, column);
   }
