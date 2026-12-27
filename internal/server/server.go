@@ -294,6 +294,9 @@ func (s *Server) withLinks(next http.Handler) http.Handler {
 // background.
 const hostWatchInterval = time.Minute
 
+// checkSavedInterval is how soon after a save its source is planned.
+const checkSavedInterval = 15 * time.Second
+
 // work starts everything that Brine does by itself.
 func (s *Server) work() {
 	if s.webhooks != nil {
@@ -318,6 +321,7 @@ func (s *Server) work() {
 	s.workers.start("Git auto-deploy", s.gitDeployer.Run)
 	s.workers.start("the fetching of repositories", func(ctx context.Context) { s.repos.Run(ctx, s.gitDeployer.Owe) })
 	s.workers.start("the settling of open requests", func(ctx context.Context) { s.settleRequests(ctx, settleRequestsInterval) })
+	s.workers.start("the check of saved changes", func(ctx context.Context) { s.deploys.CheckSaved(ctx, checkSavedInterval) })
 }
 
 // Listen takes the port Brine answers on. Connections wait until Run serves them.

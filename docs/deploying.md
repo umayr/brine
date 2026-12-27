@@ -178,9 +178,11 @@ when it was never deployed either. When its state is not known, all are on.
 **Not deployed**, on the dashboard and Stacks, and **Changes not deployed**, on
 the stack's page, mean the saved source is not what the last successful deploy
 ran. Putting the files back as they were takes it away, and so does a plan of
-the whole stack that finds nothing to change. Brine compares hashes
-and does not ask the engine: it reads a stack's files again after a change made
-in Brine, and otherwise at most every five minutes. When it cannot read them, or
+the whole stack that finds nothing to change, such as after a new comment. Brine
+makes that plan itself within moments of a change, once, and again after five
+minutes if the host did not answer. It leaves source that an agent wrote to a
+person's plan. Brine compares hashes: it reads a stack's files again after a
+change made in Brine, and otherwise at most every five minutes. When it cannot read them, or
 cannot list what the recipe [imports from its repository](git.md#files-that-stacks-share),
 it says that this is unknown. It says nothing for a stack Brine has not deployed,
 while a request is open, or for a Git stack last deployed before Brine kept this
