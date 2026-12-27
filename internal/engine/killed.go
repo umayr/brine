@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -110,7 +111,7 @@ func (e *DockerEngine) explainKilled(ctx context.Context, rows []ContainerInfo, 
 	if listed.IsZero() {
 		listed = now
 	}
-	reading, cancel := context.WithTimeout(ctx, killedTimeout)
+	reading, cancel := context.WithTimeout(ctx, cmp.Or(e.killedWait, killedTimeout))
 	defer cancel()
 	slots := make(chan struct{}, killedReaders)
 	var reads sync.WaitGroup
