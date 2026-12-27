@@ -222,8 +222,8 @@ provider.
 - Passwords need at least 15 characters. **Settings → General** changes user name,
   password, API token and metrics key, each confirming your password. A sign-in
   change signs out all sessions and revokes the metrics key (the token stays).
-  Flags and environment lock their fields; with both password and token set that
-  way there is no credentials file and no metrics key.
+  Flags and environment lock their fields. A password changed there does not
+  revoke the metrics key.
 - Sessions are in memory; a restart signs you out.
 - With a [second factor](sign-in.md#a-second-factor), the right password gives no
   session, only a cookie for `/login/factor` that lasts five minutes and opens

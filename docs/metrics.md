@@ -15,9 +15,6 @@ memory, disks and containers use node_exporter and cAdvisor.
    `up == 0`).
 3. Put it alone in a file only Prometheus can read.
 
-With both password and API token from flags or environment there is no key, only
-the API token, which can do everything.
-
 ```yaml
 scrape_configs:
   - job_name: brine

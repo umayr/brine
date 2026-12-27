@@ -68,8 +68,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
-	// Explicit flags persist nothing, so write the document a running install
-	// has, under another folder's generated hashes.
+	// The document of an install whose credentials were generated.
 	stored := private("stored")
 	_, _, storedPath, err := auth.NewWithCredentials(auth.Config{User: "owner"}, stored)
 	must(err)
