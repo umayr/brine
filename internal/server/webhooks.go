@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/switches"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -65,7 +66,7 @@ func (s *Server) openWebhooks() error {
 	defer clear(key)
 	d := &webhookDispatcher{s: s}
 	cfg := webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.Config.WebhooksAllowPrivateCIDRs, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention, RunTimeout: s.Config.DeployTimeout,
-		ObserveMetadata: observeMetadata(s.Stacks), NameAlert: s.alertName, GroupStacks: s.groups.Identities,
+		ObserveMetadata: observeMetadata(s.Stacks), NameAlert: s.alertName, ThemeCSS: web.ThemeCSS(), GroupStacks: s.groups.Identities,
 		Reliability: s.Settings.Reliability,
 		On:          func() bool { return s.on(switches.Webhooks) }, Watch: s.watchesApps}
 	if d.localTargetID() != "" {

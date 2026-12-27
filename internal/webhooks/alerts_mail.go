@@ -1,12 +1,9 @@
 package webhooks
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
-	"mime"
-	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/netip"
@@ -288,7 +285,7 @@ func (s *alerts) sendMail(ctx context.Context, d savedDestination, m alertMessag
 		return mailFailure(e, messageRefused)
 	}
 	step()
-	if _, e := w.Write(mailMessage(settings, m, s.now())); e != nil {
+	if _, e := w.Write(mailMessage(d, s.cfg.ThemeCSS, m, s.now())); e != nil {
 		return mailFailure(e, messageRefused)
 	}
 	if e := w.Close(); e != nil {
@@ -302,29 +299,4 @@ func (s *alerts) sendMail(ctx context.Context, d savedDestination, m alertMessag
 		return sinkResult{category: recipientRefused}
 	}
 	return sinkResult{}
-}
-
-// mailMessage is the message as sent. Names of stacks and containers are only
-// in the body, which is encoded.
-func mailMessage(settings *AlertMail, m alertMessage, at time.Time) []byte {
-	var b bytes.Buffer
-	header := func(name, value string) { b.WriteString(name + ": " + value + "\r\n") }
-	header("Date", at.Format(time.RFC1123Z))
-	header("From", "<"+settings.From+">")
-	header("To", "<"+strings.Join(settings.To, ">,\r\n <")+">")
-	header("Subject", mime.QEncoding.Encode("utf-8", m.Title))
-	header("Message-ID", "<"+newID("")+"@"+settings.From[strings.LastIndex(settings.From, "@")+1:]+">")
-	header("Auto-Submitted", "auto-generated")
-	header("MIME-Version", "1.0")
-	header("Content-Type", "text/plain; charset=utf-8")
-	header("Content-Transfer-Encoding", "quoted-printable")
-	b.WriteString("\r\n")
-	text := m.Text
-	if m.Link != "" {
-		text += "\n\n" + m.Link
-	}
-	body := quotedprintable.NewWriter(&b)
-	_, _ = body.Write([]byte(text + "\n"))
-	_ = body.Close()
-	return b.Bytes()
 }

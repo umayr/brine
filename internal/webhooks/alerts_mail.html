@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="{{.Scheme}}">
+<title>{{.Subject}}</title>
+{{with .Dark}}<style>
+@media (prefers-color-scheme: dark) {
+  .page { background: {{.Page}} !important; }
+  .panel { background: {{.Panel}} !important; border-color: {{.Line}} !important; }
+  .row { border-color: {{.Line}} !important; }
+  .text { color: {{.Text}} !important; }
+  .muted { color: {{.Muted}} !important; }
+  .link { color: {{.Accent}} !important; }
+  .button { background: {{.Accent}} !important; color: {{.OnAccent}} !important; }
+  .ok { color: {{.OK}} !important; }
+  .warn { color: {{.Warn}} !important; }
+  .err { color: {{.Err}} !important; }
+  .info { color: {{.Info}} !important; }
+  .unknown { color: {{.Muted}} !important; }
+}
+</style>{{end}}
+</head>
+<body class="page" style="margin:0;padding:0;background:{{.C.Page}};font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif">
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" style="background:{{.C.Page}}">
+<tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;text-align:left">
+<tr><td class="text" style="padding:0 4px 12px;font-size:16px;font-weight:600;color:{{.C.Text}}">Brine</td></tr>
+<tr><td class="panel" style="background:{{.C.Panel}};border:1px solid {{.C.Line}};border-radius:8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{range $i, $r := .Rows}}<tr><td class="row" style="padding:16px 20px;{{if $i}}border-top:1px solid {{$.C.Line}};{{end}}">
+<div class="{{$r.Tone}}" style="font-size:12px;font-weight:600;color:{{$r.Color}}">&#9679; {{$r.State}}</div>
+<div class="text" style="padding-top:4px;font-size:16px;font-weight:600;line-height:1.4;color:{{$.C.Text}};word-break:break-word">{{$r.Who}}</div>
+<div class="muted" style="padding-top:2px;font-size:14px;line-height:1.6;color:{{$.C.Muted}};word-break:break-word">{{$r.Detail}}</div>
+{{if $r.Link}}<div style="padding-top:12px"><a class="button" href="{{$r.Link}}" style="display:inline-block;padding:7px 14px;border-radius:6px;font-size:13px;font-weight:600;text-decoration:none;background:{{$.C.Accent}};color:{{$.C.OnAccent}}">{{$r.Open}}</a></div>{{end}}
+</td></tr>
+{{end}}{{if .More}}<tr><td class="row" style="padding:12px 20px;border-top:1px solid {{.C.Line}};font-size:14px"><span class="muted" style="color:{{.C.Muted}}">{{.More}}</span>{{if .MoreLink}} <a class="link" href="{{.MoreLink}}" style="color:{{.C.Accent}}">See all</a>{{end}}</td></tr>
+{{end}}</table>
+</td></tr>
+<tr><td class="muted" style="padding:12px 4px 0;font-size:12px;line-height:1.6;color:{{.C.Muted}}">Sent by Brine to <span style="font-weight:600">{{.Destination}}</span>.{{if .Settings}} <a class="link" href="{{.Settings}}" style="color:{{.C.Accent}}">Change what it is told</a>.{{end}}</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
