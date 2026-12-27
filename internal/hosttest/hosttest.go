@@ -265,7 +265,9 @@ func (a *Agent) start() {
 }
 
 func waitConnected(m *hosts.Manager, name string) error {
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	// An agent tries until it is connected. One try can take 15 seconds, as a
+	// dial on a busy machine now and then does, so this has to outlast several.
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		for _, h := range m.List() {
 			if h.Name == name && (h.Connected && h.Description != nil || h.Refused != "") {
 				return nil
