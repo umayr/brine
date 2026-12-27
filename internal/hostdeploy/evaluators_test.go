@@ -67,6 +67,7 @@ var evaluators = map[string]string{
 	"web.repositoryPages.draftCopy":  unevaluated + "; it holds the stack's pending change too, which a person typed",
 	"web.editorPages.stackLiveCheck": unevaluated,
 	"web.deployPages.stackJobs":      unevaluated,
+	"deploys.Service.checkSource":    "evaluates nothing; Service.upload refuses it if an agent writes just then",
 
 	// Secret files, which a stack needs before a person can plan it.
 	"web.secretPages.typedSecret":         confined,
