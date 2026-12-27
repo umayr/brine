@@ -36,6 +36,28 @@ func localContainers() []engine.ContainerInfo {
 	}
 }
 
+// busyContainers are what a host page of Brine's own machine lists, and how
+// busy each is.
+func busyContainers() *hosttest.Engine {
+	busy := map[string]float64{}
+	var list []engine.ContainerInfo
+	add := func(stack, service, image string, cpu float64) {
+		name := stack + "-" + service + "-1"
+		list = append(list, managed(ctr(name, image, "running", "Up 3 hours"), stack, service))
+		busy[name] = cpu
+	}
+	add("photos", "server", "ghcr.io/example/photos:2.4.0", 42.5)
+	add("photos", "database", "postgres:16", 7.1)
+	add("media", "player", "ghcr.io/example/player:10.9", 18.2)
+	add("metrics", "grafana", "grafana/grafana:11.1", 3.4)
+	add("metrics", "prometheus", "prom/prometheus:v2.53", 5.8)
+	add("notes", "app", "ghcr.io/example/notes:1.2", 0.2)
+	list = append(list, localContainers()...)
+	e := hosttest.NewEngine("local-engine", list...)
+	e.Busy = busy
+	return e
+}
+
 // fixtureControl lets a browser test turn a synthetic host's engine down, slow
 // or away. It is not part of Brine.
 type fixtureControl struct {

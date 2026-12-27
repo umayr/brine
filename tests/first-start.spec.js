@@ -48,7 +48,7 @@ test('an app is made and planned from the first page', async ({ page }) => {
   await open(page, '/');
   await page.getByRole('button', { name: /^Uptime Kuma/ }).press('Enter');
   const planned = page.waitForRequest(request => request.method() === 'POST' && /\/plan$/.test(new URL(request.url()).pathname));
-  await page.getByRole('button', { name: 'Create and plan' }).press('Enter');
+  await page.locator('[data-create-submit]:visible').press('Enter');
   await planned;
   // The address holds nothing that a reload would do again.
   await expect(page).toHaveURL(`${base}/stacks/uptime-kuma?tab=plan`);

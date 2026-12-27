@@ -68,6 +68,8 @@ func main() {
 	if *containers || *withMoves {
 		local = hosttest.NewEngine("local-engine", localContainers()...)
 		addInventory("local", local)
+	} else if *history {
+		local = busyContainers()
 	}
 	runner := dill.New()
 	if runner.Variables, err = configvars.New(dir, stacks); err != nil {

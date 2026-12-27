@@ -21,6 +21,8 @@
   // ------------------------------------------------------------ preferences
 
   const prefs = () => BrineUI.live.read();
+  // A host page on a wide window reads more: what was recorded under its live charts, and its containers.
+  const wide = matchMedia('(min-width: 1441px)');
 
   // ------------------------------------------------------------ formatting
 
@@ -59,6 +61,8 @@
     const recv = Date.now();
     if (s.engine_changed) {
       st.points = [];
+      st.recorded = [];
+      st.since = recv;
       st.notice = `The engine on this host changed at ${clockSeconds(recv)}. Earlier readings were from a different engine and were cleared.`;
     }
     st.engineMissing = !s.engine_set;
@@ -77,6 +81,19 @@
   function windowed(st, now) {
     if (!st.anchor) return [];
     return st.points.map(p => ({ ...p, x: displayTime(st, p) })).filter(p => p.x >= now - WINDOW_MS - 60000 && p.x <= now + 5000);
+  }
+
+  // What a host page's live charts draw: the live samples and, on a wide window, the recorded minutes where there is no
+  // sample. gap is how far the next point may be before the line is broken.
+  function series(st, now, interval) {
+    const liveGap = Math.max(2.5 * interval * 1000, 15000);
+    const live = windowed(st, now).map(p => ({ ...p, gap: liveGap }));
+    if (!detail || !wide.matches || !st.recorded?.length) return live;
+    const half = st.step / 2;
+    const recorded = st.recorded
+      .filter(p => p.x >= now - WINDOW_MS && p.x <= now && !(st.since && p.x - half < st.since) && !live.some(l => Math.abs(l.x - p.x) < half))
+      .map(p => ({ ...p, t: p.x, gap: st.step * 1.5, recorded: true }));
+    return [...recorded, ...live].sort((a, b) => a.x - b.x);
   }
 
   function stale(st, interval, now) {
@@ -98,7 +115,7 @@
     let run = [], prev = null;
     for (const p of points) {
       const reading = metric.read(p.s);
-      if (!reading || (prev && p.x - prev.x > gapMs)) { if (run.length) out.push(run); run = []; }
+      if (!reading || (prev && p.x - prev.x > (p.gap ? Math.max(p.gap, prev.gap) : gapMs))) { if (run.length) out.push(run); run = []; }
       if (reading) run.push({ x: p.x, v: reading.v });
       prev = reading ? p : null;
     }
@@ -140,6 +157,8 @@
   // The recorded hour of a host, for the sparklines of a list. It is asked again
   // before the live samples kept no longer reach back to it.
   const RECORD_MS = 10 * 60 * 1000;
+  // The recorded points that say something, without the steps that are only holes.
+  const measured = st => (st.recorded || []).filter(p => p.s.cpu != null || p.s.memory_available != null);
   async function record(st) {
     st.recordedAt = Date.now();
     st.recorded ||= [];
@@ -148,11 +167,13 @@
       if (!response.ok) return;
       const body = await response.json();
       st.step = body.step_ms;
-      st.recorded = body.points.filter(p => p.cpu != null || p.memory != null).map(p => ({
+      // A step with nothing recorded is kept: it breaks the line. The one still under way is not one yet.
+      const now = Date.now(), share = v => (v == null ? {} : { total: 1, free: 1 - v });
+      st.recorded = body.points.filter(p => p.cpu != null || p.memory != null || p.disk != null || p.load != null || Date.parse(p.start) + body.step_ms <= now).map(p => ({
         x: Date.parse(p.start) + body.step_ms / 2,
-        s: { cpu: p.cpu, memory_total: p.memory == null ? 0 : 1, memory_available: p.memory == null ? null : 1 - p.memory },
+        s: { cpu: p.cpu, load: p.load, memory_total: share(p.memory).total, memory_available: share(p.memory).free, disk_total: share(p.disk).total, disk_available: share(p.disk).free },
       }));
-      if (st.recorded.length) render();
+      if (measured(st).length) render();
     } catch (_) { /* the live samples are enough */ }
   }
 
@@ -176,9 +197,9 @@
 
   function drawChart(box, st, key, interval, now, isStale) {
     const metric = METRICS[key];
-    const W = Math.max(200, box.clientWidth), H = 132, L = 38, R = 8, T = 8, B = 20;
+    const W = Math.max(200, box.clientWidth), H = box.clientHeight || 132, L = 38, R = 8, T = 8, B = 20;
     const iw = W - L - R, ih = H - T - B;
-    const pts = windowed(st, now);
+    const pts = series(st, now, interval);
     let max = metric.max;
     if (key === 'load') {
       const top = Math.max(0, ...pts.map(p => metric.read(p.s)?.v ?? 0));
@@ -194,7 +215,7 @@
       const label = el('text', { class: 'ui-chart-axis', x: L - 6, y: gy + 3, 'text-anchor': 'end' }, svg);
       label.textContent = metric.unit === '%' ? `${g * max}%` : String(g * max);
     }
-    const runList = runs(pts, metric, Math.max(2.5 * interval * 1000, 15000));
+    const runList = runs(pts, metric);
     if (isStale && st.anchor) {
       const from = Math.min(W - R, x(st.anchor.r)), id = `hatch-${key}`;
       const defs = el('defs', {}, svg);
@@ -236,10 +257,11 @@
       const p = usable[index], reading = metric.read(p.s);
       cross.setAttribute('display', ''); cross.setAttribute('x1', x(p.x)); cross.setAttribute('x2', x(p.x));
       if (reading) { dot.setAttribute('display', ''); dot.setAttribute('cx', x(p.x)); dot.setAttribute('cy', y(reading.v)); } else dot.setAttribute('display', 'none');
-      const value = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) : 'Not reported';
+      const value = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) : p.recorded ? 'Not recorded' : 'Not reported';
       tip.replaceChildren();
       const strong = document.createElement('b');
-      strong.textContent = value + (reading?.raw ? ` · ${reading.raw}` : '');
+      // A recorded minute is an average, and has no byte counts.
+      strong.textContent = value + (p.recorded ? (reading ? ' average' : '') : reading?.raw ? ` · ${reading.raw}` : '');
       const when = document.createElement('span');
       when.textContent = `${clockSeconds(p.t)}`;
       tip.append(strong, when);
@@ -266,7 +288,7 @@
 
   function valuesTable(wrap, st, key, now) {
     const metric = METRICS[key];
-    const pts = windowed(st, now).slice(-12).reverse();
+    const pts = series(st, now, liveInterval).slice(-12).reverse();
     if (!pts.length) { wrap.replaceChildren(); return; }
     const table = document.createElement('table');
     table.className = 'ui-mini-table';
@@ -275,7 +297,7 @@
       const reading = metric.read(p.s);
       const row = body.insertRow();
       row.insertCell().textContent = clockSeconds(p.t);
-      row.insertCell().textContent = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) + (reading.raw ? ` · ${reading.raw}` : '') : 'not reported';
+      row.insertCell().textContent = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) + (p.recorded ? ' average' : reading.raw ? ` · ${reading.raw}` : '') : p.recorded ? 'not recorded' : 'not reported';
     }
     table.append(body);
     wrap.replaceChildren(table);
@@ -318,7 +340,7 @@
 
   function drawHistory(box, key) {
     const metric = METRICS[key], read = HISTORY[key];
-    const W = Math.max(200, box.clientWidth), H = 132, L = 38, R = 8, T = 8, B = 20;
+    const W = Math.max(200, box.clientWidth), H = box.clientHeight || 132, L = 38, R = 8, T = 8, B = 20;
     const iw = W - L - R, ih = H - T - B;
     const { from, to, step, points } = history;
     let max = metric.max;
@@ -485,8 +507,8 @@
       const note = $('[data-live-note]', row);
       if (!live) {
         // A silent host: what Brine recorded of it, drawn as old.
-        if (!st.recorded?.length) continue;
-        const end = st.recorded[st.recorded.length - 1].x;
+        if (!measured(st).length) continue;
+        const end = measured(st).at(-1).x;
         const old = { recorded: st.recorded, step: st.step, points: [], dead: 'silent' };
         for (const cell of $$('[data-spark]', row)) {
           const line = sparkline(old, cell.dataset.spark, liveInterval, end, true);
@@ -512,8 +534,20 @@
   }
 
   function renderDetail(now) {
-    const st = hosts.get(page.dataset.host);
     const notice = $('[data-chart-notice]');
+    const seeds = wide.matches && page.hasAttribute('data-history') && $('[data-chart-card]');
+    const st = seeds ? host(page.dataset.host) : hosts.get(page.dataset.host);
+    // The recorded minutes are read once, and again on Refresh and on coming back to the page.
+    if (seeds && st.recordedAt === undefined && document.visibilityState === 'visible') record(st);
+    if (st && !st.anchor && st.recorded?.length) {
+      if (st.dead) setLive(st.dead);
+      for (const card of $$('[data-chart-card]')) {
+        const key = card.dataset.chartCard;
+        drawChart($('[data-chart]', card), st, key, liveInterval, now, false);
+        valuesTable($('[data-values]', card), st, key, now);
+      }
+      return;
+    }
     if (!st || !st.anchor) { if (st?.dead) setLive(st.dead); return; }
     const isStale = stale(st, liveInterval, now);
     if (notice) { notice.textContent = st.notice; notice.hidden = !st.notice; }
@@ -657,9 +691,54 @@
     if (now !== watched) { watched = now; closeStream(); sync(); }
   });
 
+  // What was recorded is read again where the live samples have a hole: after the page was away, and on Refresh.
+  const rerecord = () => { const st = detail && hosts.get(page.dataset.host); if (st) st.recordedAt = undefined; };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && prefs().enabled) { rerecord(); render(); } });
+
+  // ------------------------------------------------------------ containers
+
+  // The busiest containers below a wide host page's charts: read while the page is seen, and again as Live updates says,
+  // but no more than every 15 seconds.
+  const busy = $('[data-host-busy]');
+  const EVERY = 15000;
+  let busyAt = 0, busyReading = false;
+  async function readBusy() {
+    busyReading = true;
+    busyAt = Date.now();
+    try {
+      const response = await fetch(`/web/hosts/${encodeURIComponent(page.dataset.host)}/usage`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      if (!response.ok || response.redirected) throw new Error(String(response.status));
+      const part = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-host-usage-result]');
+      if (!part) throw new Error('missing');
+      // The focus stays on its container, and the same answer again moves nothing.
+      if (busy.innerHTML !== part.outerHTML) {
+        const focused = busy.contains(document.activeElement) && document.activeElement.getAttribute('href');
+        busy.replaceChildren(part);
+        if (focused) [...busy.querySelectorAll('a')].find(a => a.getAttribute('href') === focused)?.focus({ preventScroll: true });
+      }
+      busy.removeAttribute('data-stale');
+    } catch (_) {
+      busy.setAttribute('data-stale', '');
+      if (!busy.firstElementChild) busy.textContent = 'Containers not readable';
+    }
+    busyReading = false;
+  }
+  function busyDue() {
+    if (busyReading || !wide.matches || !eligible()) return false;
+    if (!busyAt) return true;
+    const { enabled, interval } = prefs();
+    return enabled && Date.now() - busyAt >= Math.max(interval * 1000, EVERY) - 500;
+  }
+  const checkBusy = () => { if (busyDue()) readBusy(); };
+  if (busy) setInterval(checkBusy, 1000);
+  wide.addEventListener('change', () => { render(); if (busy) checkBusy(); });
+
   document.addEventListener('click', async event => {
     if (!event.target.closest('[data-hosts-refresh]')) return;
     setLive('Refreshing…');
+    rerecord();
+    busyAt = 0;
+    if (busy) checkBusy();
     if (!page.hasAttribute('data-hosts-owned')) await refreshRegion();
     if (!prefs().enabled || !source) openStream({ once: true });
     lastNote = null; sync();
@@ -858,4 +937,5 @@
   if (detail && page.dataset.hostMetrics !== 'live') $('[data-range="1h"]:not(:disabled)')?.click();
   render();
   sync();
+  if (busy) checkBusy();
 })();

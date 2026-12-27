@@ -210,7 +210,7 @@ const hostRecords = (() => {
   if (waiting && asked.get('review') === 'waiting') window.addEventListener('load', () => waiting.click(), { once: true });
   // After a draft was accepted, Plan is the next step.
   if (asked.get('accepted') === '1') button.focus();
-  // "Create and plan" of New stack leads here. Only a page of Brine's own may ask for it.
+  // Create, of New stack, leads here. Only a page of Brine's own may ask for it.
   if (asked.get('plan') === '1') {
     const address = new URL(location.href);
     address.searchParams.delete('plan');

@@ -19,6 +19,7 @@ type homePages struct{ *Handler }
 func (h *homePages) routes(r router) {
 	r.short.Get("/", h.dashboard)
 	r.short.Get("/web/dashboard", h.dashboardBody)
+	r.short.Get("/web/usage", h.stacksUsage)
 	r.short.Get("/attention", h.attentionPage)
 	r.short.Get("/web/attention/count", h.attentionCount)
 	r.short.Get("/web/attention/hosts", h.attentionHosts)
@@ -110,7 +111,22 @@ type stacksView struct {
 	Multi bool
 	// Reading is set when a stack's host has not answered yet.
 	Reading bool
+	// Usage gives each stack a place for its CPU and memory, which a wide
+	// Dashboard fills.
+	Usage bool
 	may
+}
+
+// Columns is how many the table has.
+func (v stacksView) Columns() int {
+	n := 3
+	if v.Multi {
+		n++
+	}
+	if v.Usage {
+		n += 2
+	}
+	return n
 }
 
 // Count is how many stacks answer a chip.
@@ -537,6 +553,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
 	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
 	v.Stacks.tell(told)
+	v.Stacks.Usage = true
 	for i, host := range v.Hosts.Rows {
 		v.Hosts.Rows[i].Told = told[host.Title]
 	}

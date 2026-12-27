@@ -14,7 +14,7 @@ for (const source of ['local', 'git']) {
       await page.getByRole('button', { name: source === 'local' ? 'Write Pkl' : 'Clone Git' }).click();
       if (source === 'git') await page.getByLabel('Address').fill('https://example.invalid/project.git');
       await page.locator(source === 'local' ? '#local-stack-name' : '#git-stack-name').fill('fixture-stack');
-      const submit = page.getByRole('button', { name: 'Create and plan' });
+      const submit = page.locator('[data-create-submit]:visible');
       await submit.focus(); await page.keyboard.press('Enter');
       const result = page.locator(source === 'local' ? '#local-result' : '#git-result');
       await expect(result).toContainText('Creation could not be confirmed');
@@ -34,7 +34,7 @@ test('one way in is open at a time, keeps its draft, and one creation blocks the
   await page.goto(new URL('/stacks/new', base).href);
   const pkl = page.getByRole('button', { name: 'Write Pkl' });
   const git = page.getByRole('button', { name: 'Clone Git' });
-  const create = page.getByRole('button', { name: 'Create and plan' });
+  const create = page.locator('[data-create-submit]:visible');
   await expect(pkl).toHaveAttribute('aria-expanded', 'false');
   await pkl.click();
   await expect(pkl).toHaveAttribute('aria-expanded', 'true');

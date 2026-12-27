@@ -3,6 +3,7 @@
 {{define "title"}}Move {{.Panel.Stack}} — Brine{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (print "/stacks/" .Panel.Stack) "Label" .Panel.Stack)}}{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="move">
   {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Panel.Stack (print "/stacks/" .Panel.Stack) "Move" ""))}}

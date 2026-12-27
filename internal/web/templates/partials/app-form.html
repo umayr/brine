@@ -12,7 +12,7 @@
       {{range .Hosts}}<option value="{{.ID}}"{{if .Why}} disabled{{end}}>{{.Name}}{{with .Why}} ({{.}}){{end}}</option>{{end}}
     </select>
   {{template "ui/row-end"}}{{end}}
-  <button type="submit" data-create-submit class="ui-button ui-button-primary">Create and plan</button>
+  <button type="submit" data-create-submit class="ui-button ui-button-primary">Create</button>
   <div id="{{.ID}}-result" role="status" aria-live="polite"></div>
   {{template "ui/opens" (dict "ID" (printf "%s-more" .ID) "Text" .MoreLabel)}}
   <div id="{{.ID}}-more" hidden>

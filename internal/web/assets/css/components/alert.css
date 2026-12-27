@@ -34,6 +34,8 @@
 .ui-alert[tabindex="-1"]:focus-visible { outline: 0; }
 .ui-alerts { display: grid; gap: var(--space-1); margin: 0 0 var(--space-6); padding: 0; list-style: none; }
 .ui-alerts > .ui-alert { margin: 0; }
+/* A wide window has several side by side, each with its action near its words. */
+@media (min-width: 1441px) { .ui-alerts { grid-template-columns: repeat(auto-fill, minmax(36rem, 1fr)); align-items: start; column-gap: var(--space-2); } }
 .ui-note { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
   .ui-alert { min-height: 3.25rem; }

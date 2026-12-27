@@ -83,7 +83,7 @@ type Generated struct{ User, Password, APIToken string }
 
 // NewWithCredentials resolves startup credentials and enables in-app management
 // only for fields supplied by the private file, not flags or environment. The
-// returned path is empty when flags and environment supply everything.
+// metrics key is always kept in that file.
 func NewWithCredentials(cfg Config, dataDir string) (*Authenticator, Generated, string, error) {
 	var none Generated
 	if cfg.NoAuth {
@@ -97,14 +97,6 @@ func NewWithCredentials(cfg Config, dataDir string) (*Authenticator, Generated, 
 		Username: cfg.User == "",
 		Password: cfg.Password == "",
 		APIToken: cfg.APIToken == "",
-	}
-	// Explicit password and token need no persistence at all.
-	if cfg.Password != "" && cfg.APIToken != "" {
-		if cfg.User == "" {
-			cfg.User = "admin"
-		}
-		a, err := New(cfg)
-		return a, none, "", err
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		return nil, none, "", fmt.Errorf("data dir is required")

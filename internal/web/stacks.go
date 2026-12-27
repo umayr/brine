@@ -23,8 +23,10 @@ import (
 // stackPages are the list of stacks, a new stack, and the page of one.
 type stackPages struct {
 	*Handler
-	// usage shares one read of a stack's CPU and memory between pages.
-	usage usageCache
+	// usage shares one read of a stack's CPU and memory between pages, and
+	// hostUsage one read of many containers on a host.
+	usage     usageCache[stackUsageView]
+	hostUsage usageCache[hostSamples]
 }
 
 func (h *stackPages) routes(r router) {

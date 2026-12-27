@@ -70,3 +70,21 @@
   .ui-tv th.ui-tv-group { display: block; padding-inline: 0; }
   .ui-tv tbody[data-group-head] tr { min-height: 0; padding: var(--space-2) 0 0; }
 }
+
+/* CPU and memory beside a stack's name, where there is room for them (static/stack-usage.js). */
+.ui-stack-use, .ui-tv-use { display: none; }
+@media (min-width: 1441px) {
+  /* A stack and its figures stay together, clear of the next column's name. */
+  .ui-list { columns: 24rem 6; column-gap: var(--space-12); }
+  .ui-item { max-width: 24rem; }
+  .ui-tv-name { width: 34rem; }
+  .ui-stack-use { flex: none; display: flex; justify-content: flex-end; gap: var(--space-3); margin-left: var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+  .ui-stack-use > [data-use] { min-width: 3.25rem; text-align: right; }
+  .ui-stack-use > [data-use="memory"] { min-width: 4.5rem; }
+  /* The figures stand in one column, with or without an address to open. */
+  .ui-item:not(:has(> .ui-item-app)) > .ui-stack-use { margin-right: 1.75rem; }
+  .ui-tv-use { display: table-cell; width: 7rem; color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+  .ui-tv th.ui-tv-use, .ui-tv td.ui-tv-use { text-align: right; }
+  .ui-tv th.ui-tv-use { color: var(--text-dim); }
+}
+.ui-use-old { color: var(--status-unknown); text-decoration: underline dotted; }

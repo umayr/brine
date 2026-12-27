@@ -18,6 +18,25 @@
 .hosts-values p { margin: 0 0 var(--space-1); }
 .hosts-values .ui-mini-table td { padding-block: var(--space-1); }
 
+/* A wide window: the charts in one row and taller, and below them the busiest containers, in as many columns as fit. */
+.hosts-busy { display: none; }
+@media (min-width: 1441px) {
+  .hosts-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .hosts-charts .ui-chart { height: 14rem; }
+  .hosts-busy { display: block; }
+  .hosts-busy-head { display: flex; align-items: baseline; gap: var(--space-4); margin-bottom: var(--space-2); }
+  .hosts-busy-head h2 { margin: 0; font-size: var(--font-size-lg); }
+  .hosts-busy-head a { color: var(--text-muted); font-size: var(--font-size-sm); }
+  .hosts-busy-list { columns: 28rem 4; column-gap: var(--space-12); margin: 0; padding: 0; list-style: none; }
+  .hosts-busy-list li { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) 4rem 5rem; align-items: baseline; gap: var(--space-2); break-inside: avoid; min-height: 1.875rem; padding-block: var(--space-1); }
+  .hosts-busy-list :is(a, .hosts-busy-stack) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hosts-busy-list a { color: var(--text-default); font-weight: var(--font-weight-semibold); }
+  .hosts-busy-list a:hover { color: var(--accent); text-decoration: none; }
+  .hosts-busy-stack { color: var(--text-dim); font-size: var(--font-size-sm); }
+  .hosts-busy-fig { color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
+  .hosts-busy[data-stale] .hosts-busy-fig { color: var(--status-unknown); text-decoration: underline dotted; }
+}
+
 .hosts-dialog { --dlg-width: 34rem; }
 .hosts-fieldset { border: 0; padding: 0; margin: 0 0 var(--space-4); min-width: 0; }
 .hosts-fieldset legend { padding: 0 0 var(--space-1); }

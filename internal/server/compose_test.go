@@ -511,7 +511,7 @@ func TestQuadletPageAndAPI(t *testing.T) {
 	form.Set("quadlet_folder", "/etc/containers/systemd")
 	_, body = f.post("/web/compose", form)
 	contains(t, body, `systemd-db`, "systemd still runs these containers", "These are Podman&#39;s files", "db · POSTGRES_PASSWORD (line 4)",
-		`name="quadlet_unit" value="db.service"`, `name="quadlet_file" value="/etc/containers/systemd/db.container"`, "Create stack")
+		`name="quadlet_unit" value="db.service"`, `name="quadlet_file" value="/etc/containers/systemd/db.container"`, "data-create-submit")
 	if strings.Contains(body, "compose_project") {
 		t.Errorf("a Compose project for Quadlet files:\n%s", body)
 	}

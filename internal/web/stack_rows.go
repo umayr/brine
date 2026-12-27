@@ -176,7 +176,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	}
 	row.Address = addressOf(containers)
 	if main, ok := mainContainer(containers); ok {
-		row.Version, row.Image = imageTag(main.Image), main.Image
+		row.Version, row.Image = versionOf(containers, main), main.Image
 	}
 	if history {
 		row.Deployed, row.Recorded, said = h.deployFacts(stack, row.HostName, said)

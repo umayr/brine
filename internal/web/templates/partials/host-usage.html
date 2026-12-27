@@ -1,0 +1,12 @@
+{{/* host-usage: the running containers of a host's page, busiest first, from web.hostBusyView. */ -}}
+{{define "host-usage"}}<div data-host-usage-result{{if .Note}} data-failed{{end}}>
+{{- if .Note}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Containers not readable</b> <span>{{.Note}}</span>{{template "ui/alert-end"}}
+{{- else}}
+  <div class="hosts-busy-head"><h2 id="hosts-busy-title">Containers</h2>{{if .Unreported}}<span class="ui-word ui-word-unknown">CPU and memory not reported</span>{{end}}<a href="{{.AllHref}}">All {{.All}}</a></div>
+  {{if .Rows}}<ul class="hosts-busy-list" aria-labelledby="hosts-busy-title">{{range .Rows}}
+    <li><a href="{{.Href}}">{{.Name}}</a><span class="hosts-busy-stack">{{.Stack}}</span>
+      <span class="hosts-busy-fig"><span class="sr-only">CPU </span>{{or .CPU "—"}}{{if not .CPU}}<span class="sr-only">not available</span>{{end}}</span>
+      <span class="hosts-busy-fig"><span class="sr-only">memory </span>{{or .Memory "—"}}{{if not .Memory}}<span class="sr-only">not available</span>{{end}}</span></li>{{end}}
+  </ul>{{else}}<p class="ui-note">No running containers</p>{{end}}
+{{- end}}
+</div>{{end}}
