@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	h := Open(context.Background(), data, nil, git.New())
+	fmt.Println("open")
 	var err error
 	for n := 1; err == nil; n++ {
 		var v Version
@@ -58,16 +59,26 @@ func TestKilled(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		// Killed in the middle of the first save, or some time after it.
-		wait := time.Duration(rand.IntN(400)) * time.Millisecond
-		time.AfterFunc(wait, func() { _ = cmd.Process.Kill() })
-		kept, cleared := 0, 0
+		// Killed in the middle of the first save, or of one after up to eight:
+		// counted in what it says, as a time says nothing on a busy machine.
+		after, wait := round%9, time.Duration(rand.IntN(20))*time.Millisecond
+		// Only so that a Brine that says nothing does not hold the test.
+		stuck := time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() })
+		kept, cleared, saved, killing := 0, 0, 0, false
 		for lines := bufio.NewScanner(out); lines.Scan(); {
 			if _, err := fmt.Sscanf(lines.Text(), "kept %d", &kept); err == nil {
+				saved++
 				total++
-			} else if _, err := fmt.Sscanf(lines.Text(), "clearing %d", &cleared); err != nil {
+			} else if _, err := fmt.Sscanf(lines.Text(), "clearing %d", &cleared); err != nil && lines.Text() != "open" {
 				t.Fatalf("round %d: %s", round, lines.Text())
 			}
+			if !killing && saved >= after {
+				killing = true
+				time.AfterFunc(wait, func() { _ = cmd.Process.Kill() })
+			}
+		}
+		if !stuck.Stop() || saved < after {
+			t.Fatalf("round %d: Brine ended after %d saves, before it was killed", round, saved)
 		}
 		_ = cmd.Wait()
 
@@ -77,7 +88,7 @@ func TestKilled(t *testing.T) {
 		}
 		list, err := h.List(t.Context(), web, 0, 10000)
 		if err != nil || len(list) > 0 && list[0].Number < kept || len(list) == 0 && kept > 0 {
-			t.Fatalf("round %d, after %s: version %d was kept, and there is %+v: %v", round, wait, kept, list, err)
+			t.Fatalf("round %d, %s after save %d: version %d was kept, and there is %+v: %v", round, wait, after, kept, list, err)
 		}
 		for i, v := range list {
 			if v.Number != list[0].Number-i {

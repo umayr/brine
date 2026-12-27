@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 )
@@ -28,6 +29,29 @@ func saidSteps(steps []host.Step) []string {
 		out = append(out, line)
 	}
 	return out
+}
+
+// noticedOOM reports whether the engine had said, when the web container ended
+// with 137, that it ran out of memory.
+func noticedOOM(t *testing.T, f *applyFixture, since time.Time) bool {
+	t.Helper()
+	at := func(when time.Time) string { return fmt.Sprintf("%d.%09d", when.Unix(), when.Nanosecond()) }
+	events := runEngine(t, f.env, "events", "--since", at(since), "--until", at(time.Now()),
+		"--filter", "event=oom", "--filter", "event=die",
+		"--format", "{{.Action}} {{.Actor.Attributes.name}} {{.Actor.Attributes.exitCode}}")
+	noticed := false
+	for line := range strings.Lines(events) {
+		said := strings.Fields(line)
+		if len(said) < 3 || said[1] != f.stack+"_web" {
+			continue
+		}
+		if said[0] == "oom" {
+			noticed = true
+		} else if said[2] == "137" {
+			return noticed
+		}
+	}
+	return false
 }
 
 // The steps of a request are what an engine did, the same afterwards as in the
@@ -89,9 +113,12 @@ func TestHostApplySteps(t *testing.T) {
 	check("exits", up(runs("echo dying of $K; exit 3", unsettled)), host.OutcomeFailed, "dying of [redacted]",
 		"checking done", "replacing web done", "health web failed exited 3", "returning web done")
 
+	since := time.Now()
 	killed, why := up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib; "+unsettled)), "out_of_memory 137"
-	if f.env == "podman" && slices.Contains(saidSteps(killed.Steps), "health web failed exited 137") {
-		why = "exited 137" // Podman does not always notice what killed it.
+	// Neither engine always notices what killed a container, on a busy machine
+	// above all. Dill can then only say how it ended. Docker says when it did.
+	if (f.env == "podman" || !noticedOOM(t, f, since)) && slices.Contains(saidSteps(killed.Steps), "health web failed exited 137") {
+		why = "exited 137"
 	}
 	check("out of memory", killed, host.OutcomeFailed, "dying",
 		"checking done", "replacing web done", "health web failed "+why, "returning web done")

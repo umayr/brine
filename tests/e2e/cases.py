@@ -836,10 +836,23 @@ def backup(case):
         ensure(status == 200, "read the backup", (status, body))
         return json.loads(body)["last"]
 
-    def back_up():
-        status, body = brine.api("POST", path)
-        ensure(status == 202, "Back up now", (status, body))
-        return json.loads(body)
+    def back_up(started=None):
+        """"Back up now", and its request once it has ended, or once started() holds"""
+        def asked():
+            status, body = brine.api("POST", path)
+            ensure(status == 202, "Back up now", (status, body))
+            answer = json.loads(body)
+
+            def settled():
+                last = read()
+                if last["request_id"] != answer["request_id"]:
+                    return None
+                return (last["status"] not in ("accepted", "running") or started and started()) and last
+            last = wait_for(settled, 180, "the backup to start" if started else "the backup to end")
+            # As op does: a host that was not ready was sent nothing, so ask again.
+            return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (answer, last)
+        # Brine asks such a host for two minutes before it rejects the request.
+        return wait_for(asked, 300, "the host to be ready to back up")
 
     def ended(request):
         def done():
@@ -853,12 +866,7 @@ def backup(case):
     def files():
         return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
 
-    def first():
-        # As op does: a host that was not ready was sent nothing, so ask again.
-        asked = back_up()
-        last = ended(asked["request_id"])
-        return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (asked, last)
-    asked, last = wait_for(first, 90, "the host to be ready to back up")
+    asked, last = back_up()
     ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
     ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
     name = "backup-" + asked["backup_id"]
@@ -867,15 +875,15 @@ def backup(case):
            "the file holds the data")
 
     s.mode("fail", "1")
-    last = ended(back_up()["request_id"])
+    _, last = back_up()
     ensure(last["status"] == "completed" and last["outcome"] == "failure", "a failing job is failed", last)
     ensure(files() == [name], "a failed run leaves no backup", files())
     s.mode("fail")
 
     s.mode("slow", "1")
     started = runs()
-    asked = back_up()
-    wait_for(lambda: runs() > started, 120, "the job to start")
+    asked, last = back_up(lambda: runs() > started)
+    ensure(runs() > started, "the job started", last)
     brine.kill()
     brine.resume()
     last = ended(asked["request_id"])

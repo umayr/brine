@@ -41,6 +41,9 @@ type DockerEngine struct {
 
 	killedMu sync.Mutex
 	killed   map[string]killedAnswer
+	// killedWait replaces killedTimeout, if set, so that a test's reads are
+	// not cut off on a busy machine.
+	killedWait time.Duration
 
 	// podmanAskAfter is when the engine may next be asked for Podman's list
 	// (Unix nanoseconds; 0: any time): notPodmanFor after it answered that it

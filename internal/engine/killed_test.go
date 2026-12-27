@@ -61,7 +61,8 @@ func (k *killedEngine) open(t *testing.T) *DockerEngine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cli.Close() })
-	return &DockerEngine{cli: cli}
+	// The server always answers: how long that takes says nothing here.
+	return &DockerEngine{cli: cli, killedWait: time.Minute}
 }
 
 func killedOf(t *testing.T, e *DockerEngine) map[string]string {
