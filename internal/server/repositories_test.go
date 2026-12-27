@@ -44,13 +44,20 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	testutil.Create(t, stacks, "db", recipe+"// workspace\n")
 	f.s = newServer(t, Deps{Config: &cfg, Stacks: stacks, Auth: f.authn})
 
+	// Not f.send, whose requests end after two seconds: git takes longer than
+	// that on a busy machine, and what it was cut off in is not reported.
+	serve := func(r *http.Request) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.s.router.ServeHTTP(w, r)
+		return w
+	}
 	call := func(method, path, body string, want int) string {
 		t.Helper()
 		r := withToken(f.ownerToken, method, path)
 		if body != "" {
 			r.Body, r.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
 		}
-		w := f.send(r)
+		w := serve(r)
 		if w.Code != want {
 			t.Fatalf("%s %s: %d, want %d: %s", method, path, w.Code, want, w.Body)
 		}
@@ -113,7 +120,7 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	// The pages, as the owner's browser.
 	page := func(path string) string {
 		t.Helper()
-		w := f.send(f.as(f.owner, false, http.MethodGet, path))
+		w := serve(f.as(f.owner, false, http.MethodGet, path))
 		if w.Code != 200 {
 			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
 		}
@@ -124,7 +131,7 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 		r := f.as(f.owner, true, http.MethodPost, path)
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Body, r.ContentLength = io.NopCloser(strings.NewReader(form.Encode())), int64(len(form.Encode()))
-		return f.send(r)
+		return serve(r)
 	}
 	says(page("/repositories"), `href="/repositories/homelab"`)
 	says(page("/repositories/homelab"), `href="/stacks/web"`, `name="name_0"`, "Switch a workspace stack")
