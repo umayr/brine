@@ -6,7 +6,7 @@ import (
 )
 
 func TestSELinuxOptionsBecomeRelabel(t *testing.T) {
-	const shared, private = `readOnly = true; relabel = "shared" }`, `source = "/srv/app"; relabel = "private" }`
+	const shared, private = `readOnly = true; relabel = "shared" }`, `bind = "/srv/app"; relabel = "private" }`
 	for written, want := range map[string]string{
 		`"/srv/app:/d:ro,z"`: shared,
 		`"/srv/app:/d:Z"`:    private,

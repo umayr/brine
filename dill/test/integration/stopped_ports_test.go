@@ -106,7 +106,7 @@ services {
     image = %q
     restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; %s
     ports { %s }
-    mounts { ["/data"] { volume = "data" }; ["/mounted"] = new BindMount { source = "/etc/hostname" }; ["/a"] = new TmpfsMount {}; ["/b"] = new TmpfsMount {} }
+    mounts { ["/data"] { volume = "data" }; ["/mounted"] { bind = "/etc/hostname" }; ["/a"] { tmpfs = true }; ["/b"] { tmpfs = true } }
   }
   ["loop"] {
     image = %q; command { "sh"; "-c"; "sleep 1; exit 1" }; restart = "always"; %s

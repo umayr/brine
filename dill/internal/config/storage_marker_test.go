@@ -13,7 +13,7 @@ func TestStorageMarkerMounts(t *testing.T) {
 	for name, c := range map[string]struct{ mount, want string }{
 		"bind":             {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":` + good + `}`, ""},
 		"null":             {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":null}`, ""},
-		"relative source":  {`{"type":"bind","source":"./data","target":"/data","expect":` + good + `}`, "absolute source"},
+		"relative source":  {`{"type":"bind","source":"./data","target":"/data","expect":` + good + `}`, "absolute bind"},
 		"no id":            {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":{"id":"","file":"x"}}`, "valid id"},
 		"path as file":     {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":{"id":"a","file":"../x"}}`, "plain file name"},
 		"parent as file":   {`{"type":"bind","source":"/mnt/nas","target":"/data","expect":{"id":"a","file":".."}}`, "plain file name"},

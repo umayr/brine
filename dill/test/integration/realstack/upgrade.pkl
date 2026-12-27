@@ -76,8 +76,8 @@ services {
     labels { ["com.example.role"] = "app" }
     mounts {
       ["/data"] { volume = "appdata" }
-      ["/config"] = new BindMount { source = "./config" }
-      ["/cache"] = new TmpfsMount { size = 16.mib }
+      ["/config"] { bind = "./config" }
+      ["/cache"] { tmpfs = true; size = 16.mib }
     }
     dependsOn { ["db"] { condition = "healthy" } }
     hooks { beforeUp { ["init"] {}; ["migrate"] {} } }
@@ -99,7 +99,8 @@ services {
     extraHosts { new { hostname = "upstream.example"; address = "192.0.2.10" } }
     ulimits { ["nofile"] = 2048 }
     // Podman refuses maxFile.
-    logging = new JsonFileLogging {
+    logging {
+      driver = "json-file"
       maxSize = 1.mib
       when (stackEngine == "docker") { maxFile = 2 }
     }
@@ -126,7 +127,7 @@ services {
       // Podman refuses a port that is not published.
       when (stackEngine == "docker") { ["unpublished"] { target = 9000 } }
     }
-    mounts { ["/srv"] = new BindMount { source = "./www"; readOnly = true } }
+    mounts { ["/srv"] { bind = "./www"; readOnly = true } }
     sysctls { ["net.ipv4.ip_forward"] = "1" }
     stopGracePeriod = 1.s
     dns { "192.0.2.53" }

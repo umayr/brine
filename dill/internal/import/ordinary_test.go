@@ -92,7 +92,7 @@ func TestRelativeBinds(t *testing.T) {
 				t.Errorf("%s running=%v: %v", c.source, side.opts.PinVolumes, err)
 				continue
 			}
-			if !strings.Contains(string(out.Pkl), `source = "`+side.want+`"`) {
+			if !strings.Contains(string(out.Pkl), `bind = "`+side.want+`"`) {
 				t.Errorf("%s running=%v: want %s:\n%s", c.source, side.opts.PinVolumes, side.want, out.Pkl)
 			}
 			// A path on the host is always shown resolved.

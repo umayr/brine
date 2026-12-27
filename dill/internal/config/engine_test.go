@@ -10,11 +10,11 @@ import (
 // A recipe that names no engine says so, and names no other in its place. What
 // it deploys is the same as with the engine named: no stack changes for it.
 func TestEngineMayBeLeftOut(t *testing.T) {
-	asRelease(t, "v0.43.0")
+	asRelease(t, "v0.45.0")
 	const text = "name = \"app\"; ENGINE services { [\"web\"] { image = \"busybox\"; memLimit = 64.mib; ports { [\"web\"] { target = 80 } } } }\n"
 	var hashes []string
 	for line, want := range map[string]string{"": "", `engine = "podman";`: "podman", `engine = "docker";`: "docker"} {
-		c := confinedIn(t, map[string]string{"compose.pkl": short("0.43.0") + strings.Replace(text, "ENGINE", line, 1)})
+		c := confinedIn(t, map[string]string{"compose.pkl": short("0.45.0") + strings.Replace(text, "ENGINE", line, 1)})
 		cfg, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl"))
 		if err != nil || cfg.Engine != want {
 			t.Fatalf("%q: %v, %v", line, cfg, err)

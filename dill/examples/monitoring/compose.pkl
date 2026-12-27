@@ -28,9 +28,9 @@ services {
     network = "host"
     capAdd { "SYS_TIME" }
     mounts {
-      ["/host/proc"] = new BindMount { source = "/proc"; readOnly = true }
-      ["/host/sys"] = new BindMount { source = "/sys"; readOnly = true }
-      ["/rootfs"] = new BindMount { source = "/"; readOnly = true }
+      ["/host/proc"] { bind = "/proc"; readOnly = true }
+      ["/host/sys"] { bind = "/sys"; readOnly = true }
+      ["/rootfs"] { bind = "/"; readOnly = true }
     }
     labels {
       ["monitoring.scrape"] = "true"
@@ -45,11 +45,11 @@ services {
     }
     user = "65534:65534"
     mounts {
-      ["/etc/prometheus/prometheus.yml"] = new BindMount {
-        source = "./prometheus.yml"
+      ["/etc/prometheus/prometheus.yml"] {
+        bind = "./prometheus.yml"
         readOnly = true
       }
-      ["/prometheus"] = new BindMount { source = "\(dataDir)/prometheus" }
+      ["/prometheus"] { bind = "\(dataDir)/prometheus" }
     }
     ports {
       ["web"] { target = prometheusPort; published = prometheusPort }
@@ -78,13 +78,13 @@ services {
       ["GF_ANALYTICS_REPORTING_ENABLED"] = "false"
     }
     mounts {
-      ["/var/lib/grafana"] = new BindMount { source = "\(dataDir)/grafana" }
-      ["/etc/grafana/provisioning/datasources"] = new BindMount {
-        source = "./grafana/datasources"
+      ["/var/lib/grafana"] { bind = "\(dataDir)/grafana" }
+      ["/etc/grafana/provisioning/datasources"] {
+        bind = "./grafana/datasources"
         readOnly = true
       }
-      ["/etc/grafana/provisioning/dashboards"] = new BindMount {
-        source = "./grafana/dashboards"
+      ["/etc/grafana/provisioning/dashboards"] {
+        bind = "./grafana/dashboards"
         readOnly = true
       }
     }

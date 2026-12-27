@@ -18,10 +18,10 @@ func TestSecurityFieldsRender(t *testing.T) {
 		{"no-new-privileges bare", "security_opt: [no-new-privileges]", "noNewPrivileges = true"},
 		{"no-new-privileges true", "security_opt: ['no-new-privileges:true']", "noNewPrivileges = true"},
 		{"pid host", "pid: host", `pidMode = "host"`},
-		{"bind trailing slash", "volumes: ['/var/lib/docker/:/var/lib/docker:ro']", `source = "/var/lib/docker"`},
-		{"bind target trailing slash", "volumes: ['/srv/a:/data/']", `["/data"] =`},
-		{"bind root", "volumes: ['/:/host:ro']", `source = "/"`},
-		{"bind long form trailing slash", "volumes:\n      - {type: bind, source: /srv/a/, target: /data/, bind: {create_host_path: false}}", `source = "/srv/a"`},
+		{"bind trailing slash", "volumes: ['/var/lib/docker/:/var/lib/docker:ro']", `bind = "/var/lib/docker"`},
+		{"bind target trailing slash", "volumes: ['/srv/a:/data/']", `["/data"] {`},
+		{"bind root", "volumes: ['/:/host:ro']", `bind = "/"`},
+		{"bind long form trailing slash", "volumes:\n      - {type: bind, source: /srv/a/, target: /data/, bind: {create_host_path: false}}", `bind = "/srv/a"`},
 		{"entrypoint without command", "entrypoint: [/bin/run, --flag]", `entrypoint { "/bin/run"; "--flag" }`},
 	} {
 		out, err := convertService(t, "    "+tc.body+"\n")

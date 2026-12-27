@@ -421,7 +421,7 @@ func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-services { ["db"] { image = "app"; restart = "no"; mounts { ["/data"] = new BindMount { source = "/srv/old/data" } } } }
+services { ["db"] { image = "app"; restart = "no"; mounts { ["/data"] { bind = "/srv/old/data" } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)

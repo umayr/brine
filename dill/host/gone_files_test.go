@@ -19,8 +19,8 @@ engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"
   mounts {
-    ["/etc/conf"] = new BindMount { source = "./conf" }
-    ["/etc/named.conf"] = new BindMount { source = "./named.conf" }
+    ["/etc/conf"] { bind = "./conf" }
+    ["/etc/named.conf"] { bind = "./named.conf" }
   } }
 }
 `
@@ -101,12 +101,12 @@ const twoFoldersRecipe = `amends "../dill.pkl"
 engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"
-  mounts { ["/etc/web"] = new BindMount { source = "./web" } } }
+  mounts { ["/etc/web"] { bind = "./web" } } }
 ["worker"] { image = "busybox"
   restart = "no"
   mounts {
-    ["/etc/worker"] = new BindMount { source = "./worker" }
-    ["/etc/shared.conf"] = new BindMount { source = "./web/shared.conf" }
+    ["/etc/worker"] { bind = "./worker" }
+    ["/etc/shared.conf"] { bind = "./web/shared.conf" }
   } }
 }
 `

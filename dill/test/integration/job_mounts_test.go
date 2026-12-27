@@ -88,7 +88,7 @@ func TestJobMountsVolumeAndBind(t *testing.T) {
      command { "sh"; "-c"; "cat /data/in > /state/out" }
      mounts {
        ["/state"] { volume = "state" }
-       ["/data"] = new BindMount { source = %q; readOnly = true }
+       ["/data"] { bind = %q; readOnly = true }
      }
    }
    ["check"] {

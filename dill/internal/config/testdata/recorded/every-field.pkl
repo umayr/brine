@@ -1,4 +1,4 @@
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "many"
 engine = "docker"
@@ -36,7 +36,7 @@ services {
     }
     mounts { ["/var/lib/postgresql/data"] { volume = "data" } }
     networks { ["back"] { aliases { "database" } } }
-    snapshot = new ContainerSnapshot {
+    snapshot {
       image = "postgres:17"
       save { "sh"; "-c"; "save" }
       restore { "sh"; "-c"; "restore" }
@@ -54,13 +54,13 @@ services {
     environment { ["LOG"] = "info" }
     labels { ["traefik.enable"] = "true" }
     mounts {
-      ["/config"] = new BindMount {
-        source = "/srv/config"
+      ["/config"] {
+        bind = "/srv/config"
         readOnly = true
         propagation = "rslave"
       }
       ["/media"] { volume = "media" }
-      ["/tmp"] = new TmpfsMount {}
+      ["/tmp"] { tmpfs = true }
     }
     ports {
       ["web"] { target = 80; published = 8080; hostIp = "127.0.0.1" }
@@ -89,7 +89,7 @@ services {
     capDrop { "MKNOD" }
     noNewPrivileges = true
     devices { new { hostPath = "/dev/dri"; permissions = "rw" } }
-    cpuset { 0; new CpuRange { first = 2; last = 3 } }
+    cpuset = "0,2-3"
     memLimit = 512.mib
     memReservation = 256.mib
     cpus = 1.5
@@ -105,7 +105,7 @@ services {
     }
     stopSignal = "SIGINT"
     stopGracePeriod = 30.s
-    ulimits { ["nofile"] = new Ulimit { soft = 1024; hard = 65536 }; ["nproc"] = 512 }
+    ulimits { ["nofile"] { soft = 1024; hard = 65536 }; ["nproc"] = 512 }
     sysctls { ["net.core.somaxconn"] = "1024" }
     tty = true
     stdinOpen = true
@@ -113,7 +113,7 @@ services {
     dns { "1.1.1.1" }
     dnsSearch { "example.com" }
     dnsOptions { "ndots:1" }
-    logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }
+    logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3; compress = true }
   }
   ["cache"] {
     image = "redis:8"
@@ -126,7 +126,7 @@ services {
       retries = null
       startPeriod = null
     }
-    logging = new LocalLogging { maxSize = 5.mib }
+    logging { driver = "local"; maxSize = 5.mib }
   }
   ["host"] {
     image = "busybox"

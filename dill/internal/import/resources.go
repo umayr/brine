@@ -571,15 +571,14 @@ func (f resourceFields) lines() []line {
 		}
 	}
 	if f.cpuset != nil {
-		cpus := short("cpuset")
-		for _, c := range f.cpuset {
-			value := atom(fmt.Sprint(c.first))
+		parts := make([]string, len(f.cpuset))
+		for i, c := range f.cpuset {
+			parts[i] = fmt.Sprint(c.first)
 			if c.isRange {
-				value = atom(fmt.Sprintf("new CpuRange { first = %d; last = %d }", c.first, c.last))
+				parts[i] = fmt.Sprintf("%d-%d", c.first, c.last)
 			}
-			cpus.body = append(cpus.body, item(value))
 		}
-		out = append(out, cpus)
+		out = append(out, setString("cpuset", strings.Join(parts, ",")))
 	}
 	if f.memLimit != nil {
 		add("memLimit", renderMemory(*f.memLimit))

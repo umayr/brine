@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// scheme is that of the short names, such as dill:schema@0.43.0.
+// scheme is that of the short names, such as dill:schema@0.45.0.
 const scheme = "dill"
 
 // readerCommand is the argument that makes a program Pkl's reader of the short

@@ -69,7 +69,7 @@ func TestHostApplyChecks(t *testing.T) {
 	cleanupStack(t, other.bin, "", other.stack)
 	other.recipe(map[string]string{
 		"web": sleeper(published),
-		"db":  sleeper(`mounts { ["/data"] = new BindMount { source = "./absent" } }`),
+		"db":  sleeper(`mounts { ["/data"] { bind = "./absent" } }`),
 	})
 	second := other.request()
 	second.Recipe.Variables = map[string]string{"VALUE": "one"}

@@ -120,7 +120,7 @@ func TestBindRootResolution(t *testing.T) {
 	recipe := `amends "../dill.pkl"
 services { ["web"] { image = "busybox"
 restart = "no"
-mounts { ["/data"] = new BindMount { source = "./data" }; ["/shared"] = new BindMount { source = "../shared" }; ["/abs"] = new BindMount { source = "/srv/abs" } } } }
+mounts { ["/data"] { bind = "./data" }; ["/shared"] { bind = "../shared" }; ["/abs"] { bind = "/srv/abs" } } } }
 `
 	for name, body := range map[string]string{"dill.pkl": string(schema), "app/main.pkl": recipe} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {

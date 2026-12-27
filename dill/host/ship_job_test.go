@@ -12,12 +12,12 @@ const shipJobRecipe = `amends "../dill.pkl"
 engine = "docker"
 jobs {
   ["seed"] { image = "busybox"; command { "true" }
-    mounts { ["/seed"] = new BindMount { source = "./seed" } } }
+    mounts { ["/seed"] { bind = "./seed" } } }
   ["first"] { image = "busybox"; command { "true" }
-    mounts { ["/first"] = new BindMount { source = "./first" } } }
+    mounts { ["/first"] { bind = "./first" } } }
   ["then"] { image = "busybox"; command { "true" }; afterJobs { "first" } }
   ["report"] { image = "busybox"; command { "true" }; trigger = "manual"
-    mounts { ["/report"] = new BindMount { source = "./report" } } }
+    mounts { ["/report"] { bind = "./report" } } }
 }
 services {
   ["web"] { image = "busybox"; restart = "no"; hooks = new { beforeUp { ["then"] {} } } }

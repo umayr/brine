@@ -919,9 +919,9 @@ volumes {
 services { ["web"] { image = "busybox"; restart = "no"; mounts {
   ["/data"] { volume = "data" }
   ["/media"] { volume = "media" }
-  ["/conf"] = new BindMount { source = "./conf" }
-  ["/inner"] = new BindMount { source = "./conf/inner" }
-  ["/files"] = new BindMount { source = "./conf/../files" }
+  ["/conf"] { bind = "./conf" }
+  ["/inner"] { bind = "./conf/inner" }
+  ["/files"] { bind = "./conf/../files" }
 } } }
 `
 	if err := errors.Join(os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600),
@@ -1000,7 +1000,7 @@ services { ["web"] { image = "busybox"; restart = "no"; mounts {
 	// A full path in the old host's folder for the stack is outside of the new
 	// one's.
 	full := fmt.Sprintf(`amends "compose.pkl"
-services { ["web"] { mounts { ["/files"] = new BindMount { source = %q } } } }
+services { ["web"] { mounts { ["/files"] { bind = %q } } } }
 `, filepath.Join(old.bind, "files"))
 	if err := os.WriteFile(filepath.Join(root, "full.pkl"), []byte(full), 0o600); err != nil {
 		t.Fatal(err)

@@ -310,7 +310,7 @@ func TestValidateSecretRecipeSaysWhy(t *testing.T) {
 			`volume "data" is not declared in volumes`, host.ReasonInvalidConfig},
 		"undeclared secret": {`services { ["app"] { image = "nginx"; ` + env + granted + ` } }`,
 			`service "app": secret "db" is not declared`, host.ReasonInvalidConfig},
-		"mount over a secret": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { ["/run/secrets"] = new TmpfsMount {} }; ` + granted + ` } }`,
+		"mount over a secret": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { ["/run/secrets"] { tmpfs = true } }; ` + granted + ` } }`,
 			`service "app": secret "db" and another mount overlap at /run/secrets/db`, host.ReasonInvalidConfig},
 		"value in the message": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { [read("env:TOKEN")] {} }; ` + granted + ` } }`,
 			`[redacted]`, host.ReasonInvalidConfig},

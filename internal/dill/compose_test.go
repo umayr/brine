@@ -95,9 +95,9 @@ func TestConvertComposeSpellsVariables(t *testing.T) {
 func TestConvertComposeFolder(t *testing.T) {
 	const compose = "services:\n  a:\n    image: a\n    volumes: [\"./data:/data\"]\n"
 	for folder, want := range map[string]string{
-		"/srv/app":     `source = "/srv/app/data"`,
-		" /srv/app/\n": `source = "/srv/app/data"`,
-		"/":            `source = "/data"`,
+		"/srv/app":     `bind = "/srv/app/data"`,
+		" /srv/app/\n": `bind = "/srv/app/data"`,
+		"/":            `bind = "/data"`,
 	} {
 		result, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: compose, Running: true, Folder: folder}, "docker")
 		if err != nil || !strings.Contains(string(result.Pkl), want) {
@@ -109,7 +109,7 @@ func TestConvertComposeFolder(t *testing.T) {
 	}
 	// A new stack has no Compose folder, whatever was typed before.
 	result, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: compose, Folder: "not a path"}, "docker")
-	if err != nil || !strings.Contains(string(result.Pkl), `source = "./data"`) {
+	if err != nil || !strings.Contains(string(result.Pkl), `bind = "./data"`) {
 		t.Errorf("new stack: %v\n%s", err, result.Pkl)
 	}
 }

@@ -1,5 +1,5 @@
 // The fields that every-field.pkl does not use.
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "rest"
 networks {
@@ -38,13 +38,13 @@ jobs {
     secrets { ["token"] { gid = 7 } }
     mounts {
       ["/state"] { volume = "state"; readOnly = true }
-      ["/in"] = new BindMount {
-        source = "/srv/in"
+      ["/in"] {
+        bind = "/srv/in"
         readOnly = true
         propagation = "rslave"
         expect { id = "in" }
       }
-      ["/tmp"] = new TmpfsMount { size = 4.mib; mode = 0o700 }
+      ["/tmp"] { tmpfs = true; size = 4.mib; mode = 0o700 }
     }
   }
   ["second"] {
@@ -58,8 +58,8 @@ jobs {
     environment { ["B"] = "2"; ["A"] = "1" }
     secrets { ["token"] {} }
     mounts {
-      ["/scratch"] = new TmpfsMount { size = 8.mib }
-      ["/data"] = new BindMount { source = "./data"; readOnly = true }
+      ["/scratch"] { tmpfs = true; size = 8.mib }
+      ["/data"] { bind = "./data"; readOnly = true }
       ["/state"] { volume = "state"; readOnly = true }
     }
   }
@@ -73,7 +73,7 @@ services {
       ["web"] { target = 80; published = 8080 }
     }
     healthcheck = false
-    snapshot = new ContainerSnapshot {
+    snapshot {
       image = "busybox"
       user = "1000"
       pullPolicy = "always"
@@ -98,7 +98,7 @@ services {
     network { service = "owner" }
     dependsOn { ["owner"] { onReplace = "recreate" } }
     gpus { "0"; "1" }
-    cpuset { new CpuRange { first = 0; last = 1 }; 4 }
+    cpuset = "0-1,4"
   }
   ["hooked"] {
     image = "busybox"
@@ -125,20 +125,20 @@ services {
       retries = null
       startPeriod = null
     }
-    logging = new JournaldLogging {}
+    logging { driver = "journald" }
     gpus = "all"
     mounts {
-      ["/shared"] = new BindMount {
-        source = "../shared"
+      ["/shared"] {
+        bind = "../shared"
         relabel = "private"
         owner { uid = 10; gid = 11 }
       }
-      ["/marked"] = new BindMount {
-        source = "/srv/marked"
+      ["/marked"] {
+        bind = "/srv/marked"
         relabel = "shared"
         expect { id = "disk"; file = ".mark" }
       }
-      ["/run"] = new TmpfsMount { mode = 0o1777; noexec = false; nosuid = false; nodev = false }
+      ["/run"] { tmpfs = true; mode = 0o1777; noexec = false; nosuid = false; nodev = false }
     }
     stopGracePeriod = 0.s
   }
@@ -146,7 +146,7 @@ services {
     image = "busybox"
     restart = "no"
     network = "none"
-    logging = new NoLogging {}
+    logging { driver = "none" }
     gpus = 2
     command { "sh"; "-c"; "" }
     healthcheck {

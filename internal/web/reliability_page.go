@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -185,12 +185,15 @@ func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) s
 	return v
 }
 
+// storageMarker finds a mount's or a volume's `expect` in a recipe.
+var storageMarker = regexp.MustCompile(`\bexpect\s*[{=]`)
+
 // expectsStorage reports whether a stack's files name a storage marker.
 func (h *updatePages) expectsStorage(st *store.Stack) bool {
 	files, err := h.Stacks.Files(st.Name)
 	return err == nil && slices.ContainsFunc(files, func(name string) bool {
 		text, err := h.Stacks.ReadFile(st.Name, name)
-		return err == nil && strings.Contains(text, "StorageMarker")
+		return err == nil && storageMarker.MatchString(text)
 	})
 }
 

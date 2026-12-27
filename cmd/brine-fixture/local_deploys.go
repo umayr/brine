@@ -273,7 +273,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
 			if name == photosStack || name == musicStack {
-				recipe += "\n// expect { new StorageMarker { name = \"nas\" } }\n"
+				recipe += "\n// expect { id = \"nas\" }\n"
 			}
 			if name == earlierStack {
 				recipe += "\nlocal dbImage = \"" + fixtureVersionedImage + "\"\n"

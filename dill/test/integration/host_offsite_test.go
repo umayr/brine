@@ -507,7 +507,7 @@ local offsite = (restic) {
     gosu postgres pg_ctl -D "$PGDATA" -w stop
     """
   mounts {
-    ["/repo"] = new BindMount { source = %q }
+    ["/repo"] { bind = %q }
     ["/dump"] { volume = "dump" }
   }
 }

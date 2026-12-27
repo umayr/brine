@@ -159,7 +159,7 @@ services:
 		`["postgres"] { target = 5432; published = 5432; hostIp = "127.0.0.1" }`,
 		`["dns"] { target = 53; published = 5353; protocol = "udp" }`,
 		`["/var/lib/postgresql/data"] { volume = "pg" }`,
-		`["/conf"] = new BindMount { source = "/srv/conf"; readOnly = true }`,
+		`["/conf"] { bind = "/srv/conf"; readOnly = true }`,
 		`["db"] { condition = "healthy" }`,
 		`["db"] { condition = "started" }`,
 		`test { "pg_isready"; "-U"; "app" }`,

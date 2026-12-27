@@ -15,7 +15,7 @@ const owedRecipe = `amends "../dill.pkl"
 engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"
-  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf" } } }
+  mounts { ["/etc/app.conf"] { bind = "./app.conf" } } }
 }
 `
 

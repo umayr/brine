@@ -58,14 +58,14 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		}
 		return field
 	}
-	cpuset := optional("cpuset", "cpuset { 0 }", "--cpuset-cpus", "0")
+	cpuset := optional("cpuset", `cpuset = "0"`, "--cpuset-cpus", "0")
 	initField := optional("init", "init = true", "--init")
 
 	// The Podman adapter supports only the rotation size, and refuses maxFile and compress.
-	logging := "logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }"
+	logging := "logging { driver = \"json-file\"; maxSize = 10.mib; maxFile = 3; compress = true }"
 	if env.engine == "podman" {
 		t.Log("logging maxFile and compress are skipped: the podman adapter does not support them")
-		logging = "logging = new JsonFileLogging { maxSize = 10.mib }"
+		logging = "logging { driver = \"json-file\"; maxSize = 10.mib }"
 	}
 	// The Podman adapter cannot express an unpublished container port.
 	unpublished := `["unpublished"] { target = 83; protocol = "udp" }`
@@ -190,11 +190,11 @@ services {
     }
     mounts {
       ["/data"] { volume = "data" }
-      ["/abs"] = new BindMount { source = "@ABS@"; readOnly = true }
-      ["/rel"] = new BindMount { source = "./rel-bind" }
-      ["/scratch"] = new TmpfsMount { size = 8.mib; mode = 0o1777 }
-      ["/plain"] = new TmpfsMount {}
-      ["/open"] = new TmpfsMount { nosuid = false; nodev = false; noexec = false }
+      ["/abs"] { bind = "@ABS@"; readOnly = true }
+      ["/rel"] { bind = "./rel-bind" }
+      ["/scratch"] { tmpfs = true; size = 8.mib; mode = 0o1777 }
+      ["/plain"] { tmpfs = true }
+      ["/open"] { tmpfs = true; nosuid = false; nodev = false; noexec = false }
     }
     hostname = "full-host"
     extraHosts {
@@ -220,7 +220,7 @@ services {
     workingDir = "/scratch"
     stopSignal = "SIGUSR1"
     stopGracePeriod = 2.s
-    ulimits { ["nofile"] = new Ulimit { soft = 1024; hard = 2048 }; ["core"] = 0 }
+    ulimits { ["nofile"] { soft = 1024; hard = 2048 }; ["core"] = 0 }
     sysctls { ["net.core.somaxconn"] = "1234"; ["kernel.shm_rmid_forced"] = "1" }
     tty = true
     stdinOpen = true

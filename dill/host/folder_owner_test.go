@@ -19,7 +19,7 @@ func ownedRecipe(web, mount string) string {
 engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"; %s
-  mounts { ["/data"] = new BindMount { source = "./data"; %s } } }
+  mounts { ["/data"] { bind = "./data"; %s } } }
 }
 `, web, mount)
 }

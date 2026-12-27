@@ -35,7 +35,7 @@ func TestRecipeIsReadWithoutTheNetwork(t *testing.T) {
 	service := func(image string) string {
 		return "name = \"app\"; engine = \"docker\"; services { [\"web\"] { image = " + image + " } }\n"
 	}
-	recipe := amending("0.43.0")
+	recipe := amending("0.45.0")
 	const project = "amends \"pkl:Project\"\n"
 	for name, tc := range map[string]struct {
 		files map[string]string

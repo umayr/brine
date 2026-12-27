@@ -118,8 +118,8 @@ func TestPropagationAndHostnameActualPkl(t *testing.T) {
 	svc, err := pklService(t, `
     hostname = "Web-1.lan"
     mounts {
-      ["/host"] = new BindMount { source = "/"; readOnly = true; propagation = "rslave" }
-      ["/srv"] = new BindMount { source = "/srv" }
+      ["/host"] { bind = "/"; readOnly = true; propagation = "rslave" }
+      ["/srv"] { bind = "/srv" }
     }`)
 	if err != nil {
 		t.Fatal(err)
@@ -132,12 +132,12 @@ func TestPropagationAndHostnameActualPkl(t *testing.T) {
 		t.Fatal("rslave must not need --allow-privileged")
 	}
 	for name, body := range map[string]string{
-		"propagation unknown":    `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "bogus" } }`,
-		"propagation upper":      `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "RSLAVE" } }`,
-		"propagation unbind":     `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "rbind" } }`,
-		"propagation bool":       `mounts { ["/b"] = new BindMount { source = "/a"; propagation = true } }`,
+		"propagation unknown":    `mounts { ["/b"] { bind = "/a"; propagation = "bogus" } }`,
+		"propagation upper":      `mounts { ["/b"] { bind = "/a"; propagation = "RSLAVE" } }`,
+		"propagation unbind":     `mounts { ["/b"] { bind = "/a"; propagation = "rbind" } }`,
+		"propagation bool":       `mounts { ["/b"] { bind = "/a"; propagation = true } }`,
 		"propagation on volume":  `mounts { ["/b"] { volume = "v"; propagation = "rslave" } }`,
-		"propagation on tmpfs":   `mounts { ["/b"] = new TmpfsMount { propagation = "rslave" } }`,
+		"propagation on tmpfs":   `mounts { ["/b"] { tmpfs = true; propagation = "rslave" } }`,
 		"hostname empty":         `hostname = ""`,
 		"hostname underscore":    `hostname = "a_b"`,
 		"hostname leading dash":  `hostname = "-a"`,

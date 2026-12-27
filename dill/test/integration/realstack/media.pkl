@@ -14,8 +14,8 @@ services {
     command = forever
     environment { ["MEDIA_VERSION"] = read?("env:RS_VERSION") ?? "one" }
     mounts {
-      ["/config"] = new BindMount { source = "./config" }
-      ["/media"] = new BindMount { source = "./media"; readOnly = true }
+      ["/config"] { bind = "./config" }
+      ["/media"] { bind = "./media"; readOnly = true }
     }
     devices {
       new {

@@ -206,9 +206,9 @@ func preflightCases(stack string) []preflightCase {
 		{name: "podman-unpublished-port", onlyOn: "podman", skip: "Docker supports unpublished ports",
 			app: `ports { ["web"] { target = 80 } }`, want: "unpublished port"},
 		{name: "podman-local-log-driver", onlyOn: "podman", skip: "Docker has the local log driver",
-			app: `logging = new LocalLogging {}`, want: "log driver"},
+			app: `logging { driver = "local" }`, want: "log driver"},
 		{name: "podman-log-rotation", onlyOn: "podman", skip: "Docker supports logging maxFile",
-			app: `logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3 }`, want: "maxFile"},
+			app: `logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3 }`, want: "maxFile"},
 		{name: "podman4-multiple-networks", onlyOn: "podman", skip: "Docker has no attachment limit",
 			app: `networks { ["default"] {}; ["newnet"] {} }`, want: "Podman 5"},
 	}

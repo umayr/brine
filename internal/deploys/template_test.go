@@ -12,14 +12,14 @@ import (
 // The template and stacks of dill/examples/templates, over two files.
 const (
 	baseTemplate = `open module base
-extends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+extends "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 import "dill:helpers" as dill
 
 hidden cacheImage: ImageReference = "redis:7"
 engine = "docker"
 services { ["web"] { environment { ["TZ"] = dill.variable("ZONE", "America/Toronto") } } }
 `
-	plainStack = `amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+	plainStack = `amends "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 name = "alone"
 engine = "docker"
 services { ["web"] { image = "busybox" } }

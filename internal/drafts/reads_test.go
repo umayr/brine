@@ -93,7 +93,7 @@ func TestMarks(t *testing.T) {
 		`p = dill.variable("PORT", 8080)`:                       "",
 		"p = dill.required(\n  \"A\") + dill?.optional(\"B\" )": "",
 		`x { variables = 1; VariableName = 2; dillweed = 3 }`:   "",
-		`amends "dill:schema@0.43.0"`:                           "",
+		`amends "dill:schema@0.45.0"`:                           "",
 		`image = "ghcr.io/example/dill:1"`:                      "",
 		`a = dill.restic`:                                       "",
 		`import "lib/dill.pkl" as other`:                        "",

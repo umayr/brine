@@ -16,7 +16,7 @@ func TestRuntimeFieldsRender(t *testing.T) {
 		{"stop_signal: usr1", `stopSignal = "SIGUSR1"`},
 		{"stop_grace_period: 1m30s", "stopGracePeriod = 90.s"},
 		{"stop_grace_period: 0s", "stopGracePeriod = 0.s"},
-		{"ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 100}", "[\"nofile\"] = new Ulimit { soft = 1024; hard = 2048 }\n      [\"nproc\"] = 100"},
+		{"ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 100}", "[\"nofile\"] { soft = 1024; hard = 2048 }\n      [\"nproc\"] = 100"},
 		{"ulimits: {memlock: -1}", `["memlock"] = -1`},
 		{"sysctls: {net.core.somaxconn: 1024}", `["net.core.somaxconn"] = "1024"`},
 		{"sysctls: ['kernel.sem=250 32000 100 128']", `["kernel.sem"] = "250 32000 100 128"`},

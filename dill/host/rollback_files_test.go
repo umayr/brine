@@ -20,8 +20,8 @@ engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"
   mounts {
-    ["/etc/app.conf"] = new BindMount { source = "./app.conf" }
-    ["/etc/conf"] = new BindMount { source = "./conf" }
+    ["/etc/app.conf"] { bind = "./app.conf" }
+    ["/etc/conf"] { bind = "./conf" }
   } }
 }
 `

@@ -110,7 +110,7 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	source := filepath.Join(s.dir, "absent")
 	image := volumeImage(t, s.engine)
 	// The change also needs a new network, which a refused up must not create.
-	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { ["/data"] = new BindMount { source = %q } }; networks { ["newnet"] {} }`, image, source),
+	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { ["/data"] { bind = %q } }; networks { ["newnet"] {} }`, image, source),
 		"", `networks { ["newnet"] {} }`)
 	out := s.refused(t)
 	if !strings.Contains(out, "the engine rejected mounts[") || !strings.Contains(out, "app") || strings.Contains(out, source) {
@@ -156,7 +156,7 @@ func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
 	// /etc has content in the image, which a create would copy into an empty volume.
 	const mounts = `["/etc"] { volume = "kept" }; ["/fresh"] { volume = "fresh"; readOnly = true }`
 	const image = `image = "docker.io/library/busybox:1.36"; `
-	bad := fmt.Sprintf(`["/absent"] = new BindMount { source = %q }`, filepath.Join(s.dir, "absent"))
+	bad := fmt.Sprintf(`["/absent"] { bind = %q }`, filepath.Join(s.dir, "absent"))
 
 	// app is probed successfully, then dep is rejected.
 	s.write(t, image+"mounts { "+mounts+" }", "mounts { "+bad+" }", volumes)
