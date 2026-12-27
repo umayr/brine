@@ -33,8 +33,14 @@ application a default priority in Gotify: with 0, a phone shows nothing.
 
 Brine hands the message to a mail server of yours. Enter the server, the user name
 and password if it asks for them, the address to send from and up to 20 to send
-to, with commas between. The subject is the message's title and the body is its
-text and link, as plain text.
+to, with commas between. The subject says how bad it is and what it is about, or
+how many alerts there are. The message is sent as a page, with one entry and
+link for each alert, and as plain text.
+
+The page takes the theme and accent colour of **Settings → Appearance** in the
+browser you save the destination in; save it again after changing them. With the
+theme on **System**, and for a destination of the settings file, it is light or
+dark as the reader's mail program says, in Sage.
 
 Under **Connection**:
 

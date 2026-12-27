@@ -109,6 +109,12 @@
     preferences = readPreferences();
     apply();
   });
+  // Alert e-mail looks as this browser does when a destination is saved.
+  document.addEventListener('htmx:configRequest', event => {
+    if (!event.detail.path.startsWith('/settings/alerts')) return;
+    event.detail.parameters.look_theme = preferences.theme;
+    event.detail.parameters.look_accent = preferences.accent;
+  });
   apply();
   document.addEventListener('DOMContentLoaded', apply);
 })();

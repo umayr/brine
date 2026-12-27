@@ -19,6 +19,16 @@ import (
 //go:embed static
 var staticFS embed.FS
 
+// ThemeCSS is the theme file, for what shows the UI's colours outside a
+// browser, as alert e-mail does.
+func ThemeCSS() string {
+	css, err := staticFS.ReadFile("static/theme.css")
+	if err != nil {
+		panic(err)
+	}
+	return string(css)
+}
+
 // A phone takes the manifest only under its own type, which not every system knows.
 func init() {
 	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {

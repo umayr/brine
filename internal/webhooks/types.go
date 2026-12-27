@@ -113,6 +113,9 @@ type Config struct {
 
 	// ObserveMetadata reads what became of a stack's metadata.
 	ObserveMetadata MetadataObservationFunc
+	// ThemeCSS is the UI's theme file, whose colours alert e-mail takes. Without
+	// it they are plain.
+	ThemeCSS string
 	// NameAlert says what alerts call a stack and its host.
 	NameAlert AlertNameFunc
 	// Sample is a read-only observation of what runs here, taken again and again

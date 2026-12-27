@@ -1,18 +1,21 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"io"
-	"mime/quotedprintable"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
 	"net/netip"
 	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,13 +213,62 @@ func TestMailIsSentOverEachEncryption(t *testing.T) {
 				}
 				m, e := mail.ReadMessage(strings.NewReader(messages[0]))
 				testutil.OK(t, e)
-				body, e := io.ReadAll(quotedprintable.NewReader(m.Body))
-				testutil.OK(t, e)
-				if m.Header.Get("Subject") != "Brine" || m.Header.Get("From") != "<brine@example.com>" || m.Header.Get("To") != "<a@example.com>, <b@example.org>" ||
-					strings.TrimSpace(string(body)) != "blog on nas: deploy failed. Open the stack's History before retrying.\n\nhttps://brine.example.com/stacks/blog?tab=history" {
-					t.Fatalf("%v %q", m.Header, body)
+				text, page := mailParts(t, m)
+				if !strings.Contains(page, "Open the stack") || !strings.Contains(page, `href="https://brine.example.com/stacks/blog?tab=history"`) {
+					t.Fatal(page)
+				}
+				if m.Header.Get("Subject") == "" || m.Header.Get("From") != "Brine <brine@example.com>" || m.Header.Get("To") != "<a@example.com>, <b@example.org>" ||
+					!strings.HasPrefix(text, "blog on nas: deploy failed. Open the stack's History before retrying.\n\nhttps://brine.example.com/stacks/blog?tab=history\n\n--\n") {
+					t.Fatalf("%v %q", m.Header, text)
 				}
 			})
+		}
+	}
+}
+
+// mailParts are the text and the HTML of a message.
+func mailParts(t *testing.T, m *mail.Message) (text, page string) {
+	t.Helper()
+	_, params, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	testutil.OK(t, err)
+	r := multipart.NewReader(m.Body, params["boundary"])
+	read := func(kind string) string {
+		p, err := r.NextPart() // decodes quoted-printable itself
+		testutil.OK(t, err)
+		if !strings.HasPrefix(p.Header.Get("Content-Type"), kind) {
+			t.Fatal(p.Header)
+		}
+		b, err := io.ReadAll(p)
+		testutil.OK(t, err)
+		return strings.ReplaceAll(string(b), "\r\n", "\n")
+	}
+	return read("text/plain"), read("text/html")
+}
+
+func TestMailFollowsTheAppearanceOfWhoSavedIt(t *testing.T) {
+	theme, err := os.ReadFile("../web/static/theme.css")
+	testutil.OK(t, err)
+	css := string(theme)
+	m := message("", []alertLine{{Text: "<b>", state: "Failed", tone: toneErr, who: "<b>"}})
+	render := func(look Appearance) string {
+		var out bytes.Buffer
+		testutil.OK(t, mailTemplate.Execute(&out, mailBody(savedDestination{AlertDestination: AlertDestination{Look: look, Origin: "https://brine.example.com"}}, css, m)))
+		return out.String()
+	}
+	for look, want := range map[Appearance][]string{
+		{}:                               {"#fafafa", "#28683c", "prefers-color-scheme: dark", "#000000", "#a8d5ac", "&lt;b&gt;"},
+		{Theme: "dark", Accent: "lilac"}: {`content="dark"`, "#000000"},
+		{Accent: "lilac"}:                {"#6950a0", "#c5b5e4"},
+		{Theme: "x", Accent: "</style>"}: {"prefers-color-scheme: dark"},
+	} {
+		out := render(look)
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Fatalf("%+v: no %q in %s", look, w, out)
+			}
+		}
+		if strings.Contains(out, "<b>") || look.Theme == "dark" && strings.Contains(out, "#fafafa") {
+			t.Fatalf("%+v: %s", look, out)
 		}
 	}
 }
@@ -236,13 +288,11 @@ func TestMailNamesAddNoHeaderOrAddress(t *testing.T) {
 	}
 	m, err := mail.ReadMessage(strings.NewReader(messages[0]))
 	testutil.OK(t, err)
-	if m.Header.Get("Bcc") != "" || m.Header.Get("X-Bare") != "" || len(m.Header) != 9 {
+	if m.Header.Get("Bcc") != "" || m.Header.Get("X-Bare") != "" || len(m.Header) != 8 {
 		t.Fatal(m.Header)
 	}
-	body, err := io.ReadAll(quotedprintable.NewReader(m.Body))
-	testutil.OK(t, err)
 	// The lone dot did not end the message early.
-	if !strings.Contains(string(body), "https://brine.example.com/") {
+	if body, _ := mailParts(t, m); !strings.Contains(body, "https://brine.example.com/") {
 		t.Fatalf("%q", body)
 	}
 }
