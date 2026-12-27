@@ -69,7 +69,7 @@ test.beforeAll(async ({ browser }) => {
     await expect(page.getByText(/^From .*, not from Brine$/)).toBeVisible();
     await page.getByRole('button', { name: 'Name, port' }).click();
     await page.locator('#new-apps').getByLabel('Name', { exact: true }).fill(name);
-    await page.getByRole('button', { name: 'Create and plan' }).click();
+    await page.locator('[data-create-submit]:visible').click();
     await page.waitForURL(`**/stacks/${name}`);
     // The person's own edit, of the line the app changes too.
     const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');

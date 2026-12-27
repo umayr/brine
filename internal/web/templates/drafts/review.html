@@ -33,7 +33,7 @@
     {{with .OwnFiles}}<div class="set-note" id="draft-own-files">It reads the stack's own files:<ul>{{range .}}<li><code class="stack-break">{{.File}}:{{.Line}}</code> reads <code class="stack-break">{{.Text}}</code></li>{{end}}</ul></div>{{end}}
   </section>{{end}}
   {{if not .Blocked}}<section aria-labelledby="draft-check">
-    <h2 id="draft-check" class="ui-section-title">Check and plan</h2>
+    <h2 id="draft-check" class="ui-section-title">Check</h2>
     <div id="draft-findings" data-digest="{{.Digest}}" hx-post="/drafts/{{.ID}}/review" hx-vals='{"digest":"{{.Digest}}"}' hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
     <noscript><p class="ui-note">The check, the plan and Accept need JavaScript.</p></noscript>
   </section>{{end}}

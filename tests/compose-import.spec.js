@@ -119,7 +119,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await editor.press('Enter');
     await editor.press('ControlOrMeta+Home');
     await page.keyboard.type('// Reviewed in the browser');
-    await result.getByRole('button', { name: 'Create stack' }).click();
+    await result.locator('[data-create-submit]').click();
     await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?${running ? 'compose=oldshop&' : ''}secret=api-token&var=API_TOKEN&var=SHOP_VERSION$`));
     await expect(page.locator('#stack-source')).toContainText('// Reviewed in the browser');
     await expect(page.getByRole('status').filter({ hasText: 'reads these variables' })).toContainText('API_TOKEN, SHOP_VERSION');
@@ -187,7 +187,7 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(env).toHaveCount(1);
     expect(await fits()).toBe(true);
 
-    await result.getByRole('button', { name: 'Create and plan' }).click();
+    await result.locator('[data-create-submit]').click();
     // The fixture's agent says every stack grants a secret, which this one lacks.
     await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?secret=api-token$`));
     expect(page.url()).not.toContain('synthetic');

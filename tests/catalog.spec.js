@@ -37,7 +37,7 @@ for (const [label, width, theme] of [['desktop', 1280, 'light'], ['narrow', 390,
     await more.click();
     await apps.getByLabel('Name', { exact: true }).fill(name);
     await more.click();
-    await page.getByRole('button', { name: 'Create and plan' }).click();
+    await page.locator('[data-create-submit]:visible').click();
     const entry = apps.getByLabel('Name', { exact: true });
     await expect(entry).toBeFocused();
     await expect(entry).toHaveAttribute('aria-invalid', 'true');
@@ -77,7 +77,7 @@ test('what is missing is said under the entry, and a form that could not be read
   await more.click();
   let posts = 0;
   page.on('request', request => { if (request.method() === 'POST') posts++; });
-  await page.getByRole('button', { name: 'Create and plan' }).click();
+  await page.locator('[data-create-submit]:visible').click();
   const entry = page.locator('#new-apps [aria-invalid="true"]:focus');
   await expect(entry).toHaveAccessibleDescription(/Needed/);
   await page.keyboard.type('x');

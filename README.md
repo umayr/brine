@@ -271,14 +271,14 @@ flag or environment is changed there instead. A
 **Stacks → New stack** (the Dashboard, while there is none):
 
 - **An app from the list** ([catalog](docs/catalog.md)): pick it, fill its short
-  form, **Create and plan**.
+  form, **Create**.
 - **Paste Compose:** paste the file or files of a Compose, Portainer or
   [Quadlet](dill/docs/move-from-quadlet.md) app, name the stack, say whether it
   runs now, **Convert**, read the recipe, then create it. Compose `secrets` are
   [added by hand](docs/deploying.md#secrets-in-a-compose-file).
 - **Bring in:** take over what runs on the host now.
 - **Clone Git:** take the files from a [repository](docs/git.md).
-- **Write Pkl:** name it, edit the file it starts with, **Create and plan**.
+- **Write Pkl:** name it, edit the file it starts with, **Create**.
 
 ```pkl
 amends "dill:schema@0.43.0"

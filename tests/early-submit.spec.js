@@ -42,7 +42,7 @@ test('the recipe of a Compose file', async ({ page }) => {
 test('the recipe of a running app', async ({ page }) => {
   const seen = watch(page);
   await page.goto(new URL('/stacks/new?host=local&project=shop', bring).href);
-  await expect(page.getByRole('button', { name: 'Create stack' })).toBeVisible();
+  await expect(page.locator('[data-create-submit]:visible')).toBeVisible();
   await page.getByRole('textbox', { name: 'Stack name' }).fill('early-shop');
   await pressEarly(page);
   await page.getByRole('button', { name: 'Read again' }).click();
