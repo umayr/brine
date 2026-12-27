@@ -63,14 +63,14 @@
     {{template "ui/row-end"}}
     {{else}}{{template "locked-row" (dict "For" "general-api" "Label" "API token" "By" "--api-token or BRINE_API_TOKEN")}}{{end}}
     {{template "ui/switch" (dict "S" .MetricsSwitch "Label" "Prometheus metrics" "Weakens" "on" "Help" "Serves Brine's figures at /metrics, to the metrics key.")}}
-    {{if and (or .Managed.Password .Managed.APIToken) (or .MetricsOn .MetricsKey)}}
+    {{if or .MetricsOn .MetricsKey}}
     {{template "ui/row" (dict "For" "general-key" "Group" true "Label" "Metrics key" "Help" "Lets Prometheus read /metrics, and nothing else. It works until you replace or revoke it, or change your sign-in.")}}
       {{if .MetricsOn}}<button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
       <button type="button" class="ui-button ui-button-ghost" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
       <span id="general-key-status" role="status"></span>
       {{template "general-secret" (dict "ID" "general-key" "What" "the key")}}
     {{template "ui/row-end"}}
-    {{else if .MetricsOn}}{{template "locked-row" (dict "For" "general-key" "Label" "Metrics key" "Help" "A metrics key cannot be made while the password and the API token are both set at start.")}}{{end}}
+    {{end}}
   </section>
   <section aria-labelledby="console-heading">
     <h2 id="console-heading" class="ui-section-title">Console</h2>

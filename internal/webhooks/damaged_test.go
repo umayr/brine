@@ -231,7 +231,7 @@ func TestAlertsAutomaticDeployWaiting(t *testing.T) {
 	declined.Type = "operation.rejected"
 	publish(t, s, declined)
 	drain(t, s, now)
-	if !strings.Contains(f.last(t).body, "the deploy did not run") {
+	if !strings.Contains(f.last(t).body, "the deploy was refused") {
 		t.Fatal(f.last(t).body)
 	}
 }

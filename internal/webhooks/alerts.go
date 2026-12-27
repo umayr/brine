@@ -172,6 +172,8 @@ type AlertDestination struct {
 	Groups []string `json:"groups,omitempty"`
 	// Origin is where the owner reaches Brine, for the links in messages.
 	Origin string `json:"-"`
+	// Look is how the browser that saved the destination shows Brine.
+	Look Appearance `json:"-"`
 	// FromFile says the settings file has the destination.
 	FromFile bool `json:"from_file,omitempty"`
 	// HasKey says a key or password is saved for it.
@@ -200,6 +202,7 @@ type AlertInput struct {
 	ID, Name, Kind, Address, Key, Origin string
 	Private                              bool // ntfy, webhook and e-mail only
 	Mail                                 MailInput
+	Look                                 Appearance
 	Kinds                                []string
 	Stacks, Groups                       []string
 }
@@ -225,7 +228,7 @@ func printable(s string, limit int) bool {
 // apply checks in against what is saved and returns what to save.
 func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDestination, alertSecret, error) {
 	d := old
-	d.ID, d.Origin = in.ID, in.Origin
+	d.ID, d.Origin, d.Look = in.ID, in.Origin, in.Look.known()
 	if d.ID == "" {
 		d.Kind = in.Kind
 	} else if in.Kind != "" && in.Kind != d.Kind {
@@ -339,7 +342,8 @@ func (s *alerts) about(d AlertDestination, stackID string) bool {
 
 type alertConfig struct {
 	AlertDestination
-	Origin string `json:"origin"`
+	Origin string     `json:"origin"`
+	Look   Appearance `json:"look,omitzero"`
 }
 
 const unreadableDestination = "Cannot be read; delete it and add it again."
@@ -384,7 +388,7 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 		}
 		if sound {
 			d.AlertDestination = c.AlertDestination
-			d.Origin, d.Error = c.Origin, d.reason
+			d.Origin, d.Look, d.Error = c.Origin, c.Look, d.reason
 			d.HasKey = d.secret.Key != ""
 			if d.failed > 0 {
 				d.FailedAt = time.UnixMilli(d.failed).UTC()
@@ -433,7 +437,7 @@ func (s *alerts) AlertDestinations(ctx context.Context) ([]AlertDestination, err
 	out := []AlertDestination{}
 	for _, d := range all {
 		// Where the owner reaches Brine is not part of what is shown.
-		d.Origin = ""
+		d.Origin, d.Look = "", Appearance{}
 		out = append(out, d.AlertDestination)
 	}
 	return out, nil
@@ -469,7 +473,7 @@ func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (Alert
 			d.ID = newID("al_")
 		}
 		// A change gives what waits a fresh set of attempts.
-		return write(ctx, tx, `INSERT INTO alert_destinations(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret,attempts=0,next_at=0`, d.ID, marshal(alertConfig{AlertDestination: d, Origin: d.Origin}), sealed)
+		return write(ctx, tx, `INSERT INTO alert_destinations(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret,attempts=0,next_at=0`, d.ID, marshal(alertConfig{AlertDestination: d, Origin: d.Origin, Look: d.Look}), sealed)
 	})
 	return d, e
 }

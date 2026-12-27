@@ -138,9 +138,31 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 			t.Fatal("external token became mutable", err)
 		}
 	}
-	external, _, file, err := NewWithCredentials(Config{Password: "external", APIToken: "external"}, dir)
-	if err != nil || file != "" || external.CredentialFields() != (ManagedFields{}) {
-		t.Fatal("explicit credentials should not use file management", err)
+	// With everything set at start only the metrics key is left to manage.
+	external := Config{User: "external", Password: "external", APIToken: "external"}
+	fixed, _, _, err := NewWithCredentials(external, dir)
+	if err != nil || fixed.CredentialFields() != (ManagedFields{}) {
+		t.Fatal("explicit credentials must all be locked", err)
+	}
+	fixedReq, _ := useCredentialSession(t, fixed)
+	for _, change := range []CredentialChange{{Action: RegenerateAPIToken}, {Action: UpdateSignIn, NewPassword: "a-long-new-password"}} {
+		change.CurrentPassword = external.Password
+		if _, err := fixed.ManageCredentials(fixedReq, change); !errors.Is(err, ErrCredentialManaged) {
+			t.Fatal("a credential set at start became mutable", err)
+		}
+	}
+	key, err := fixed.ManageCredentials(fixedReq, CredentialChange{Action: CreateMetricsKey, CurrentPassword: external.Password})
+	if err != nil || key.Token == "" {
+		t.Fatal("no metrics key beside credentials set at start", err)
+	}
+	if after := storedAt(t, dir); after.User != disk.User || string(after.APIToken) != string(disk.APIToken) || string(after.Password.Key) != string(disk.Password.Key) {
+		t.Fatal("making a metrics key wrote credentials set at start to the file")
+	}
+	if fixed, _, _, err = NewWithCredentials(external, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, metrics := fixed.tokenIdentity(key.Token); !metrics {
+		t.Fatal("the metrics key did not survive a restart")
 	}
 
 	if err := os.Rename(path, path+".old"); err != nil {

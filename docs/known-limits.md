@@ -105,7 +105,7 @@ with `"always"`, Docker would start after a reboot what you stopped.
   network, `container_name`.
 - **Why:** Dill has no such setting, the recipe needs a subnet of its own first,
   or the old container still holds the name, which becomes a network alias here.
-- **Do:** read both lists before **Create stack**; change the recipe or keep the
+- **Do:** read both lists before **Create**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
 - podman-compose does not record `depends_on`, so the recipe has none and the notes
   say so: add it yourself.

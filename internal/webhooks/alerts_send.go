@@ -46,6 +46,10 @@ type alertLine struct {
 	Host  string `json:"host,omitempty"`
 	Text  string `json:"message"`
 	Link  string `json:"link,omitempty"`
+	// What an e-mail shows apart: who it is about, the words without the name,
+	// and how bad it is.
+	who, detail, state string
+	tone               mailTone
 }
 
 type alertMessage struct {
@@ -87,6 +91,8 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		action = "run"
 	}
 	var text, link string
+	tone, state := toneErr, "Failed"
+	is := func(t mailTone, word string) { tone, state = t, word }
 	switch {
 	case item.Type == "brine.backup_failed":
 		who, text, link = "", "Brine's own backup failed. Open Settings, Backup.", "/settings/backup"
@@ -96,57 +102,82 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 			link = "/attention"
 		}
 		text = "cannot be reached for over 5 minutes. Check the host and its agent."
+		is(toneErr, "Unreachable")
 		if item.State == "back" {
 			text = "connected again."
+			is(toneOK, "Recovered")
 		}
 	case item.Kind == approvalWaiting:
+		is(toneWarn, "Waiting")
 		text, link = "a deploy is waiting for approval. Open the stack.", page
 	case item.Kind == "auto_deploy_waiting" && item.State == "waiting_for_approval":
+		is(toneWarn, "Waiting")
 		text, link = "an automatic deploy is waiting for approval. Open the stack.", page
 	case item.Kind == "auto_deploy_waiting" && item.Action == "stop":
+		is(toneWarn, "Waiting")
 		text, link = "an automatic stop did not run, so the app keeps running ("+item.State+"). Open the stack.", page
 	case item.Kind == "auto_deploy_waiting" && item.Action != "deploy":
+		is(toneWarn, "Waiting")
 		text, link = "an automatic "+action+" did not run ("+item.State+"). Open the stack.", page
 	case item.Kind == "auto_deploy_waiting":
+		is(toneWarn, "Waiting")
 		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
 	case item.Kind == "app_broke" && item.State == "fine":
+		is(toneOK, "Recovered")
 		text, link = "fine again.", page
 	case item.Type == StorageLate:
 		text, link = lateWords[item.State], page
+		if item.State != "gone" {
+			is(toneWarn, "Waiting")
+		}
 	case item.Type == RestartsSpent:
+		is(toneErr, "Unhealthy")
 		text, link = "still unhealthy after its restarts: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "app_broke":
+		is(toneErr, "Broken")
 		text, link = "broken: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "snapshot_failed":
 		text, link = "a snapshot save failed ("+strings.Join(item.Services, ", ")+"). Open the stack's History.", history
 	case item.Kind == "rollback":
+		is(toneWarn, "Rolled back")
 		text, link = "the update failed and was rolled back. Data was not restored; check the stack.", history
 	case item.Kind == "deploy_succeeded":
+		is(toneOK, "Deployed")
 		text, link = "deployed.", history
 	case item.Type == MoveWaiting:
+		is(toneWarn, "Waiting")
 		text, link = "its move to another host stopped and needs you. Open the move.", page
 		if name.Stack != "" {
 			link += "/move"
 		}
 	case item.Kind == "deploy_failed" && item.State == "unknown":
+		is(toneUnknown, "Unknown")
 		text, link = "deploy outcome unknown. Inspect the target before retrying.", history
 	case item.Kind == "deploy_failed" && item.State == "rejected":
-		text, link = "the deploy did not run. See Activity for why.", "/activity"
+		is(toneWarn, "Refused")
+		text, link = "the deploy was refused before anything started. See Activity for why.", "/activity"
 	case item.Kind == "deploy_failed":
 		text, link = "deploy failed. Open the stack's History before retrying.", history
 	case item.Kind == "backup_failed" && item.State == "unknown":
+		is(toneUnknown, "Unknown")
 		text, link = "backup outcome unknown. Inspect the target.", page
 	case item.Kind == "backup_failed":
 		text, link = "backup failed. Open the stack and run it again.", page
 	case item.Kind == "schedule_skipped":
+		is(toneWarn, "Skipped")
 		text, link = "a scheduled "+action+" was skipped. Run it by hand if needed.", page
 	default:
+		is(toneInfo, "Notice")
 		text, link = strings.ToLower(typeWords(item.Kind))+". Open the stack.", page
 	}
+	detail := text
 	if who != "" {
 		text = who + ": " + text
+	} else if item.Type == "brine.backup_failed" {
+		who = "Brine's own backup"
+		detail = "The backup failed. Open Settings, Backup."
 	}
-	return alertLine{Kind: item.Kind, Stack: name.Stack, Host: host, Text: clip(text, maxAlertLine+40), Link: link}, true
+	return alertLine{Kind: item.Kind, Stack: name.Stack, Host: host, Text: clip(text, maxAlertLine+40), Link: link, who: who, detail: detail, state: state, tone: tone}, true
 }
 
 func clip(s string, limit int) string {
@@ -285,7 +316,7 @@ func (s *alerts) TestAlert(ctx context.Context, id string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	m := message(d.Origin, []alertLine{{Kind: "test", Text: "Test from Brine. Alerts reach this destination.", Link: "/settings/alerts"}})
+	m := message(d.Origin, []alertLine{{Kind: "test", Text: "Test from Brine. Alerts reach this destination.", Link: "/settings/alerts", who: "Test alert", detail: "Alerts reach this destination.", state: "Test", tone: toneInfo}})
 	result := s.sendAlertRequest(ctx, d, m)
 	if result.category == "" {
 		if e := write(ctx, s.db, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, d.sealed); e != nil {

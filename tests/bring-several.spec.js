@@ -106,7 +106,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       // worker is linked to db: they cannot be split.
       await services.getByRole('checkbox', { name: 'worker' }).press('Space');
       await expect(result).toContainText('worker is linked to db. Choose both or neither.');
-      await expect(result.getByRole('button', { name: 'Create stack' })).toHaveCount(0);
+      await expect(result.locator('[data-create-submit]')).toHaveCount(0);
       await expect(services.getByRole('checkbox', { name: 'worker' })).toBeFocused();
       await shot(page, 'together');
       await services.getByRole('checkbox', { name: 'worker' }).press('Space');
@@ -123,7 +123,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(services.getByRole('checkbox', { name: 'web' })).not.toBeChecked();
       await expect(result).toContainText('outside this stack by web');
       await result.getByLabel('Update by itself').press('Space');
-      await result.getByRole('button', { name: 'Create stack' }).press('Enter');
+      await result.locator('[data-create-submit]').press('Enter');
       await expect(page).toHaveURL(new RegExp(`/stacks/data-${width}\\?brought=shop&service=db&service=worker$`));
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('docker compose -p shop stop db worker');
       await shot(page, 'next');
