@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -269,8 +270,25 @@ func TestOneReadAtATimeForAHost(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
-	eng.SetListDelay(300 * time.Millisecond)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	// The host answers only once all six wait for it, however late the last one
+	// comes.
+	engines := rig.handler.fleet.engines
+	engines.timeout = time.Minute
+	var waiting atomic.Int32
+	all := make(chan struct{})
+	engines.waiting = func() {
+		if waiting.Add(1) == 6 {
+			close(all)
+		}
+	}
+	eng.OnList = func() {
+		select {
+		case <-all:
+		case <-time.After(30 * time.Second):
+			t.Errorf("%d of six requests waited for the read", waiting.Load())
+		}
+	}
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
