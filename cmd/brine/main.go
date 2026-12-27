@@ -434,11 +434,7 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
-	if path != "" {
-		log.Printf("auth enabled: using credentials from %s", path)
-	} else {
-		log.Printf("auth enabled: using credentials from flags/env")
-	}
+	log.Printf("auth enabled: flags and environment first, then %s", path)
 	// Before anything below can stop the start: they are saved by now.
 	if generated.Password != "" || generated.APIToken != "" {
 		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)

@@ -254,14 +254,13 @@ func TestCredentialMissingSecretFillAndOverrides(t *testing.T) {
 			}
 		}
 	}
-	// Both explicit secrets bypass even a deliberately unsafe state path.
+	// Setting both secrets at start does not lower the bar for the folder.
 	unsafe := filepath.Join(credentialTestDir(t), "link")
 	if err := os.Symlink("/does-not-exist", unsafe); err != nil {
 		t.Fatal(err)
 	}
-	a, g, path, err := NewWithCredentials(Config{User: "me", Password: "pw", APIToken: "tok"}, unsafe)
-	if err != nil || g != (Generated{}) || path != "" || !a.login.verify("me", "pw") {
-		t.Fatal("explicit credentials touched storage")
+	if a, _, _, err := NewWithCredentials(Config{User: "me", Password: "pw", APIToken: "tok"}, unsafe); err == nil || a != nil {
+		t.Fatal("explicit credentials accepted an unsafe folder")
 	}
 }
 
