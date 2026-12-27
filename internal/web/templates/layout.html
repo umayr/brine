@@ -64,7 +64,7 @@
       </div>{{end}}
     </div>
   </header>
-  <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
+  <main id="main-content" tabindex="-1" class="ui-app-main{{block "frame" .}}{{end}}"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
     {{block "content" .}}{{end}}
   </main>
   {{template "ui/bar" .}}

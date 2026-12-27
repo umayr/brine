@@ -3,6 +3,7 @@
 {{define "title"}}{{.Name}} — Brine{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (.At "/stacks") "Label" "Stacks")}}{{end}}
 
+{{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="stack-page">
   <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{.Name}}</span></nav>

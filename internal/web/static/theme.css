@@ -277,9 +277,10 @@
   --shadow-dialog: 0 24px 80px var(--pal-shadow-strong);
   --shadow-toast: 0 12px 40px var(--pal-shadow);
 
-  /* layout: two widths, both from the left edge */
+  /* layout: the bar and the page share their sides, and are centred together beyond --width-app */
   --first-line: 2.25rem; /* the title or toolbar a page begins with */
-  --width-page: 70rem; /* lists, tables, notices, tabs */
+  --width-app: 137.5rem; /* lists, tables, charts and logs grow up to here */
+  --width-page: 70rem; /* notices, and pages that are read or filled in */
   --width-text: 42.5rem; /* forms and reading */
   --table-padding-x: var(--space-4);
   --table-padding-y: var(--space-3);
