@@ -791,21 +791,15 @@ def upgrade(case):
         ensure(s.checksums() == data, "upgrading Brine changed no data")
     if host:
         host.upgrade_agent(case.options.image)
-    # A release before 0.45.0 names a version whose recipes this Brine does not
-    # read. Once the last release is 0.45.0, both schemas are read again.
     for s, data, container in stacks:
-        def untouched(what):
+        # As it was, and then naming the schema inside the new Brine.
+        for schema in dict.fromkeys((schema_of(previous), schema_of(case.options.image))):
+            s.put(schema=schema, health=health)
+            plan = s.plan()
+            ensure("data-host-nothing" in plan["html"], f"the recipe with {schema} changes nothing", plan["text"][:1200])
+            s.ok()
             now = s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")
-            ensure(now == container and s.on(1) and s.checksums() == data, what, (now, s.service()))
-
-        answer = s.op()
-        ensure(answer["outcome"] != "success" and "Written for Dill" in answer["raw"], "the released recipe is refused in plain words", answer["raw"])
-        untouched("the refusal changed nothing")
-        s.put(schema=schema_of(case.options.image), health=health)
-        plan = s.plan()
-        ensure("data-host-nothing" in plan["html"], "the recipe with the new version changes nothing", plan["text"][:1200])
-        s.ok()
-        untouched("deploying it recreated no container")
+            ensure(now == container and s.on(1) and s.checksums() == data, "deploying it recreated no container", (now, s.service()))
         s.build(2, writes=False)
         s.ok()
         s.expect(2)
