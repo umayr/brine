@@ -72,7 +72,7 @@ func TestAFailedPullIsSaidOnce(t *testing.T) {
 	id := requestID(t, r.plan(nil))
 	progress := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}).Body.String()
 	record := r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil).Body.String()
-	if strings.Contains(progress, said) || strings.Count(record, said) != 1 {
+	if strings.Contains(progress, said) || strings.Count(withoutBrief(record), said) != 1 {
 		t.Fatalf("progress %q, record said it %d times:\n%s", progress, strings.Count(record, said), record)
 	}
 }

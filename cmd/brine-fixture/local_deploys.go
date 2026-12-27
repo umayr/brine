@@ -349,7 +349,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 type agentEngine struct{ *fixtureEngine }
 
 // ListImages also has the images the fixture's deploys ran and its snapshots were
-// saved with; the expired safety copy's is gone.
+// saved with; the expired safety copy's is gone. One still has a name.
 func (e agentEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 	images, err := e.fixtureEngine.ListImages(ctx)
 	if err != nil {
@@ -357,7 +357,11 @@ func (e agentEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error)
 	}
 	for _, c := range []string{"a", "b", "e"} {
 		id := "sha256:" + hexRun(c, 64)
-		images = append(images, engine.ImageInfo{ID: id[7:19], FullID: id})
+		image := engine.ImageInfo{ID: id[7:19], FullID: id}
+		if c == "b" {
+			image.Tags = []string{"registry.example.com/synthetic/web:0.9"}
+		}
+		images = append(images, image)
 	}
 	return images, nil
 }

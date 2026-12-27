@@ -53,6 +53,9 @@ type hostEngines struct {
 	// serviceOK says whether a managed container's start and restart may go
 	// through its host's agent. Nil, or no, leaves them with Dill.
 	serviceOK func(hosts.Host, *engine.ContainerInfo) bool
+	// waiting, if set, is told of each read that now waits for one in flight,
+	// so that a test can hold the host until all of them do.
+	waiting func()
 
 	mu     sync.Mutex
 	last   map[string]*hostRead   // by host and kind
@@ -169,6 +172,9 @@ func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.
 		go e.run(id, kind, call)
 	}
 	e.mu.Unlock()
+	if e.waiting != nil {
+		e.waiting()
+	}
 	select {
 	case <-call.done:
 		return call.val, call.err

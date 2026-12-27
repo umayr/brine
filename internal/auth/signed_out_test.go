@@ -83,3 +83,33 @@ func TestSessionPagesAreNotStored(t *testing.T) {
 		t.Fatalf("%d Cache-Control %q", w.Code, got)
 	}
 }
+
+// After Settings changes the sign-in, sign-in says so in Brine's words. The
+// address picks which, and none of it is shown.
+func TestSignInSaysWhatWasChanged(t *testing.T) {
+	t.Parallel()
+	a, err := New(Config{User: "admin", Password: "correct-horse-battery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := func(query string) string {
+		w := httptest.NewRecorder()
+		a.HandleLogin(w, httptest.NewRequest("GET", "/login"+query, nil))
+		return w.Body.String()
+	}
+	for query, want := range map[string]string{
+		"?changed=password":             "Your password was changed. Sign in again.",
+		"?changed=username":             "Your username was changed. Sign in again.",
+		"?changed=both":                 "Your username and password were changed. Sign in again.",
+		"?changed=password&signedout=1": "Your password was changed. Sign in again.",
+	} {
+		if body := page(query); !strings.Contains(body, want) || strings.Contains(body, "was not saved") {
+			t.Errorf("%s: %s", query, body)
+		}
+	}
+	for _, query := range []string{"", "?changed=", "?changed=Your+account+is+locked"} {
+		if body := page(query); strings.Contains(body, `id="login-note"`) || strings.Contains(body, "locked") {
+			t.Errorf("%q: %s", query, body)
+		}
+	}
+}

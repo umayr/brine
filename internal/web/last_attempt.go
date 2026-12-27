@@ -171,8 +171,11 @@ func OutcomeReason(rec *hostdeploy.Record) string {
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		return "The host refused the request before changing anything."
 	}
-	return cmp.Or(courseOf(rec).Reason, "No reason was given.")
+	return cmp.Or(courseOf(rec).Reason, noReason)
 }
+
+// noReason is said when the host said nothing of why.
+const noReason = "No reason was given."
 
 // restoredReason is what the host said of the failure that had it put a
 // container back, or "". Dill puts it in that container's detail, between words

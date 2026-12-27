@@ -32,7 +32,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()
 	// The reason is said once, and not that there is none.
-	if strings.Count(body, "Web-app ended with exit code 3.") != 1 || strings.Contains(body, "No reason") {
+	if strings.Count(withoutBrief(body), "Web-app ended with exit code 3.") != 1 || strings.Contains(body, "No reason") {
 		t.Fatalf("reason: %s", body)
 	}
 	if w.Code != 200 || !strings.Contains(body, `aria-label="Last output of container web-app"`) || !strings.Contains(body, "boot\n&lt;script&gt;") || r.host.OutputReads != 1 {

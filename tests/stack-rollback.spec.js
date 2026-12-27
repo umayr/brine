@@ -47,7 +47,12 @@ for (const theme of ['dark', 'light']) {
         await expect(result.locator('[data-host-outcome]')).toHaveText('Deploy failed, rolled back');
         await expect(result).toHaveAttribute('data-level', 'wrong');
         await expect(result.getByRole('list', { name: 'Steps' })).toBeHidden();
-        await result.getByRole('button', { name: 'Deploy failed, rolled back' }).press('Enter');
+        // The main reason is read without opening, and once when open.
+        const brief = result.locator('[data-host-brief]');
+        await expect(brief).toHaveText('The health check of fixture-web failed.');
+        await expect(brief).toBeVisible();
+        await result.locator('[id$="-line"]').press('Enter');
+        await expect(brief).toBeHidden();
         await expect(result.locator('[data-host-why]')).toContainText('Data is not restored');
         // Why, what the container last wrote, and each step with its time.
         await expect(result.locator('[data-host-why]')).toContainText('The health check of fixture-web failed.');

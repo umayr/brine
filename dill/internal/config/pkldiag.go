@@ -137,6 +137,8 @@ var constraints = []struct {
 	{regexp.MustCompile(`^!contains\("//"\)$`), "must not have two slashes in a row"},
 	{regexp.MustCompile(`^!split\("/"\)\.contains\("(\.+)"\)$`), "must not have $1 as a part of the path"},
 	{regexp.MustCompile(`^matches\(Regex\(#"\[A-Za-z0-9\]\[A-Za-z0-9_\.-\][*+]"#\)\)$`), "may only have letters, digits, _, . and -, and starts with a letter or digit"},
+	{regexp.MustCompile(`^matches\(Regex\(#"\[a-z\]\[a-z0-9-\]\{0,62\}"#\)\)$`), "may only have lowercase letters, digits and -, starts with a lowercase letter, and has at most 63 characters"},
+	{regexp.MustCompile(`^matches\(Regex\(#"\[a-z0-9\]\[a-z0-9-\]\{0,62\}"#\)\)$`), "may only have lowercase letters, digits and -, starts with a lowercase letter or digit, and has at most 63 characters"},
 	{regexp.MustCompile(`^(\w+) == null$`), "cannot be used together with $1"},
 	{regexp.MustCompile(`^(\w+) != null$`), "needs $1 to be set"},
 	{regexp.MustCompile(`^(\w+) == ("[^"]+")$`), "needs $1 = $2"},

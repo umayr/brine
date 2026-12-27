@@ -97,7 +97,15 @@ for (const theme of ['dark', 'light']) {
         await page.waitForLoadState('networkidle');
         const list = page.locator('[data-snapshot-list]');
         await expect(list.locator('[data-snapshot]')).toHaveCount(4);
+        // A name beside the short ID, as deployed or else as the host has it, and
+        // the ID alone where neither does.
+        const deployed = list.locator('[data-snapshot]').first();
+        await expect(deployed.locator('[data-snapshot-image]')).toHaveText('registry.example.com/synthetic/dashboard:stable');
+        await expect(deployed.locator('[data-snapshot-image-id]')).toHaveText('aaaaaaaaaaaa');
+        await expect(list.locator(`[data-snapshot="${'6'.repeat(32)}"] [data-snapshot-image]`)).toHaveText('registry.example.com/synthetic/web:0.9');
         const stuck = list.locator('[data-snapshot]').last();
+        await expect(stuck.locator('[data-snapshot-image]')).toHaveCount(0);
+        await expect(stuck.locator('[data-snapshot-image-id]')).toHaveText('cccccccccccc');
         await expect(stuck.locator('[data-snapshot-state]')).toHaveText('remove_unknown');
         await expect(stuck.locator('[data-snapshot-removal]')).toContainText('can no longer be restored');
         await expect(stuck.getByRole('button', { name: 'Restore data' })).toHaveCount(0);
