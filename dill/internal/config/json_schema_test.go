@@ -53,7 +53,7 @@ func TestCurrentSchemaJSONBoundaries(t *testing.T) {
 		{"mount relative target", `"mounts":[{"type":"tmpfs","target":"x"}]`, `absolute`},
 		{"mount dotdot target", `"mounts":[{"type":"tmpfs","target":"/a/../b"}]`, `absolute`},
 		{"mount two mounts at", `"mounts":[{"type":"tmpfs","target":"/x"},{"type":"bind","source":"/h","target":"/x"}]`, `two mounts at`},
-		{"mount bind bad source", `"mounts":[{"type":"bind","source":"rel","target":"/x"}]`, `bind source`},
+		{"mount bind bad source", `"mounts":[{"type":"bind","source":"rel","target":"/x"}]`, `bind "rel" must be`},
 		{"mount bind relative source", `"mounts":[{"type":"bind","source":"./rel","target":"/x"},{"type":"bind","source":"../up","target":"/y"}]`, ""},
 		{"mount bind trailing slash", `"mounts":[{"type":"bind","source":"/h/","target":"/x"}]`, `normalized`},
 		{"mount bind volume field", `"mounts":[{"type":"bind","source":"/h","volume":"v","target":"/x"}]`, `volume`},

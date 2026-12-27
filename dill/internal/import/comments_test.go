@@ -9,7 +9,7 @@ import (
 // generated recipe. A line break in it ends the comment, and what follows is
 // Pkl: a mount the Compose file does not show where a reader looks for mounts.
 func TestComposeTextCannotLeaveAComment(t *testing.T) {
-	const planted = `["/planted"] = new BindMount { source = "/" }`
+	const planted = `["/planted"] { bind = "/" }`
 	for name, c := range map[string]struct {
 		compose string
 		opts    Options

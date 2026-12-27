@@ -246,13 +246,13 @@ func TestComposeFolders(t *testing.T) {
 	f.s.web.LocalData = "/var/lib/brine/local-agent/stacks"
 	const compose = "services:\n  a:\n    image: a\n    volumes: [\"./data:/data\"]\n"
 	_, body := f.post("/web/compose", composeForm(compose, "no"))
-	contains(t, body, `source = &#34;./data&#34;`, "/var/lib/brine/local-agent/stacks/shop", "&lt;deploy-dir&gt;/stacks/shop", "Add each file the app reads")
+	contains(t, body, `bind = &#34;./data&#34;`, "/var/lib/brine/local-agent/stacks/shop", "&lt;deploy-dir&gt;/stacks/shop", "Add each file the app reads")
 	_, body = f.post("/web/compose", composeForm(compose, "yes"))
 	contains(t, body, "Not converted", "needs the folder its Compose file is in")
 	form := composeForm(compose, "yes")
 	form.Set("folder", "/srv/old-shop")
 	_, body = f.post("/web/compose", form)
-	contains(t, body, `source = &#34;/srv/old-shop/data&#34;`)
+	contains(t, body, `bind = &#34;/srv/old-shop/data&#34;`)
 	if strings.Contains(body, "local-agent") {
 		t.Errorf("an absolute path said to be kept by Brine:\n%s", body)
 	}

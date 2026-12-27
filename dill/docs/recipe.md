@@ -3,7 +3,7 @@
 A recipe is a Pkl file that amends Dill's schema and says what runs: `name`, `services` and the rest, at the top. Dill reads `compose.pkl` unless `-f` names another file.
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "web"
 engine = "docker"
@@ -28,7 +28,7 @@ Unknown properties and duplicate keys are errors. A recipe may have `local` valu
 `dill:helpers` reads the variables of a stack, which are not part of the recipe:
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 import "dill:helpers" as dill
 
 services {
@@ -53,10 +53,10 @@ Names are capital letters, digits and `_`. In Brine they are the stack's Variabl
 
 ## The version in the first line
 
-`dill:schema@0.43.0` is Dill's schema, and the version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; nothing is downloaded or taken from Pkl's cache.
+`dill:schema@0.45.0` is Dill's schema, and the version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; nothing is downloaded or taken from Pkl's cache.
 
-- From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
-- Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
+- From **0.45.0** up to the program's own version: read, and a deployed stack stays as it is.
+- Newer: refused with "Written for Dill 0.46. This is 0.45: upgrade Dill."
 - Older: refused. The recipe is written another way since that version: change the
   first line to the version the message names, rewrite the rest as this page
   shows, then check the plan. It should change nothing.
@@ -67,7 +67,7 @@ New settings work with an old version, but only in a Dill that has them: raise t
 
 There are two short names, `dill:schema` and `dill:helpers`, and either may leave the version out. `dill:helpers` has the [variables](#variables) and, as `dill.restic` and `dill.rclone`, the ready-made [backup blocks](../../docs/offsite-backups.md).
 
-The long address `package://pkg.ushd.ca/dill@0.43.0#/dill.pkl` means exactly the same, and changing one into the other changes nothing in a deployed stack. Only Dill (0.43 or later) and Brine know the short names. For other editors and for `pkl` without Dill, write the long address: that package is published.
+The long address `package://pkg.ushd.ca/dill@0.45.0#/dill.pkl` means exactly the same, and changing one into the other changes nothing in a deployed stack. Only Dill (0.45 or later) and Brine know the short names. For other editors and for `pkl` without Dill, write the long address: that package is published.
 
 ## Files that recipes share
 
@@ -92,7 +92,7 @@ function app(image_: String, published_: Int): schema.Service = new {
 
 ```pkl
 // blog/compose.pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 import "../shared/web.pkl"
 
 name = "blog"
@@ -103,7 +103,7 @@ services { ["web"] = web.app("nginx:alpine", 8080) }
 
 ```pkl
 // shared/site.pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 services {
   ["web"] {
@@ -132,7 +132,7 @@ services {
 // shared/site.pkl
 open module site
 
-extends "dill:schema@0.43.0"
+extends "dill:schema@0.45.0"
 
 hidden published: Int = 8080
 hidden memory: DataSize = 128.mib
@@ -236,9 +236,13 @@ Argument lists (`entrypoint`, `command`, a health check's `test`, a snapshot's
 | `tty`, `stdinOpen` | Boolean | off | |
 | `stopSignal` | `SIG…` name | image, else SIGTERM | |
 | `stopGracePeriod` | whole seconds | engine (10 s) | Time before the kill |
-| `logging` | `JsonFileLogging`, `LocalLogging`, `JournaldLogging`, `NoLogging` | engine | |
+| `logging` | `logging { driver = "…" }` | engine | See below |
 
-`JsonFileLogging` and `LocalLogging` take `maxSize` (size), `maxFile` (1 to 1000) and `compress`; the last two need `maxSize`.
+`driver` is required: `"json-file"`, `"local"`, `"journald"` or `"none"`. `"json-file"` and `"local"` also take `maxSize` (size), `maxFile` (1 to 1000) and `compress`; the last two need `maxSize`.
+
+```pkl
+logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3; compress = true }
+```
 
 ### Lifecycle
 
@@ -249,7 +253,7 @@ Argument lists (`entrypoint`, `command`, a health check's `test`, a snapshot's
 | `dependsOn` | Mapping of `Dependency`, by service name | none | `dependsOn { ["db"] {} }` |
 | `healthcheck` | `HealthCheck` or `false` | image | `false` turns the image's check off |
 | `hooks` | `LifecycleHooks` | none | Run [jobs](jobs.md) |
-| `snapshot` | `ContainerSnapshot` | none | [Save data before an update](data.md#snapshots) |
+| `snapshot` | [`snapshot { }`](#snapshot) | none | [Save data before an update](data.md#snapshots) |
 
 `Dependency`:
 
@@ -303,27 +307,29 @@ Services with no dependency between them start in parallel, at most 4 at a time,
 | `dns` | distinct IPs | engine | |
 | `dnsSearch`, `dnsOptions` | distinct strings | engine | The three DNS properties exclude `"host"` and another service's network |
 
-A mount's key is its path in the container, absolute and other than `/`. It is a volume unless it says otherwise:
+A mount's key is its path in the container, absolute and other than `/`. It takes exactly one of `volume`, `bind` and `tmpfs = true`:
 
 ```pkl
 mounts {
   ["/data"] { volume = "data" }
-  ["/config"] = new BindMount { source = "./config"; readOnly = true }
-  ["/tmp"] = new TmpfsMount { size = 64.mib }
+  ["/config"] { bind = "./config"; readOnly = true }
+  ["/tmp"] { tmpfs = true; size = 64.mib }
 }
 ```
 
-| Mount | Properties |
-|---|---|
-| `VolumeMount` | `volume` (declared name), `readOnly` (false) |
-| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `readOnly` (false), `propagation`, `relabel`, `expect`, `owner` |
-| `TmpfsMount` | `size`, `mode` (0 to `0o7777`), `noexec`, `nosuid`, `nodev` (all true) |
+| Kind | Value | Other properties |
+|---|---|---|
+| `volume` | a declared name | `readOnly` (false) |
+| `bind` | a host path: absolute, or `./` and `../` relative to the recipe | `readOnly` (false), `propagation`, `relabel`, `expect`, `owner` |
+| `tmpfs` | `true` | `size`, `mode` (0 to `0o7777`), `noexec`, `nosuid`, `nodev` (all true) |
 
-- A bind never creates a missing host path; `up` fails. The exception is a paired host, or Brine, shipping the project: it makes the missing folder of a relative `source`, owned by root.
-- `owner { uid = 999; gid = 999 }` gives such a new folder to that user, for an image that does not run as root. Only for a relative `source`; a folder that is already there is never changed. The plan warns when a container's user is known not to be able to write the folder.
+A property of another kind is refused. A recipe that amends another turns a volume into a bind with `["/data"] { volume = null; bind = "/srv/data" }`.
+
+- A bind never creates a missing host path; `up` fails. The exception is a paired host, or Brine, shipping the project: it makes the missing folder of a relative `bind`, owned by root.
+- `owner { uid = 999; gid = 999 }` gives such a new folder to that user, for an image that does not run as root. Only for a relative `bind`; a folder that is already there is never changed. The plan warns when a container's user is known not to be able to write the folder.
 - `propagation` is `private`, `rprivate` (default), `shared`, `rshared`, `slave` or `rslave`. The `shared` and `slave` modes need a shared host mount; rootless Podman may refuse them.
 - `relabel = "shared"` or `"private"` gives the source, and all in it, the SELinux label containers may use, as `:z` and `:Z` do in Compose; a private one is for this container alone. Without SELinux it changes nothing. It is refused for folders of the system, such as `/etc`, `/usr`, `/home/NAME` and `/var/lib`, where a new label can stop the host from working. On Docker, a source that is missing when the engine starts the container again by itself is made empty.
-- `expect = new StorageMarker { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `source`. See [storage markers](data.md#storage-markers).
+- `expect { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `bind`. See [storage markers](data.md#storage-markers).
 
 `Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything. Nor can one service, except on `0.0.0.0` and `::` together.
 
@@ -337,9 +343,9 @@ mounts {
 | `memReservation` | size > 0, ≤ `memLimit` | |
 | `cpus` | number ≥ 0.01 | Cores, rounded down to 0.00001 |
 | `cpuShares` | 2 to 262144 | |
-| `cpuset` | Listing of CPU numbers and `CpuRange { first; last }` | |
+| `cpuset` | CPU numbers and inclusive ranges | `cpuset = "0,2,4-7"` |
 | `pidsLimit` | positive, or -1 (unlimited) | |
-| `ulimits` | Mapping: name to number or `Ulimit { soft; hard }` | -1 is unlimited. Names: `core cpu data fsize locks memlock msgqueue nice nofile nproc rss rtprio rttime sigpending stack` |
+| `ulimits` | Mapping: name to number or `{ soft; hard }`, as in `["nofile"] { soft = 1024; hard = 65536 }` | -1 is unlimited. Names: `core cpu data fsize locks memlock msgqueue nice nofile nproc rss rtprio rttime sigpending stack` |
 | `sysctls` | Mapping | Only `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `fs.mqueue.*`; no `net.*` with `"host"` or another service's network |
 | `devices` | Listing of `Device { hostPath; containerPath; permissions }` | `hostPath` under `/dev/`; permissions from `r w m`, default `rwm`. A folder such as `/dev/dri` gives all in it |
 | `gpus` | `"all"`, a number from 1 to 128, or Listing of names | NVIDIA only; see [GPUs](#gpus) |
@@ -387,7 +393,7 @@ AMD and Intel GPUs are `devices`. The user in the container must be allowed to o
   mounts {
     ["/config"] { volume = "jellyfin-config" }
     ["/cache"] { volume = "jellyfin-cache" }
-    ["/media"] = new BindMount { source = "/srv/media"; readOnly = true }
+    ["/media"] { bind = "/srv/media"; readOnly = true }
   }
 }
 ```
@@ -431,7 +437,9 @@ See [data](data.md).
 | `successExitCodes` | `0` | `= new Listing { 2 }` replaces; `{ 2 }` adds |
 | `attempts` | 1 | 1 to 5; only failures are retried |
 
-## ContainerSnapshot
+## Snapshot
+
+A service's `snapshot { }` block.
 
 | Property | Default | Meaning |
 |---|---|---|

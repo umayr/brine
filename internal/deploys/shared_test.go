@@ -22,7 +22,7 @@ import (
 
 // The example of docs/git.md.
 const (
-	sharedWeb = `import "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+	sharedWeb = `import "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 
 function app(name: String, port: Int, inside: Int): dill.Service = new {
   image = name
@@ -30,7 +30,7 @@ function app(name: String, port: Int, inside: Int): dill.Service = new {
   environment { ["TZ"] = "America/Toronto" }
 }
 `
-	blog = `amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+	blog = `amends "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 import "../shared/web.pkl"
 
 name = "blog"
@@ -41,7 +41,7 @@ services {
   }
 }
 `
-	alone = `amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+	alone = `amends "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 name = "alone"; engine = "docker"; services { ["web"] { image = "busybox"; restart = "no" } }
 `
 )

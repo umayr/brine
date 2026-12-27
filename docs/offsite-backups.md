@@ -12,7 +12,7 @@ rootless Podman does not get.
 ## A restic recipe
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 import "dill:helpers" as dill
 

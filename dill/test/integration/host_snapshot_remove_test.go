@@ -125,7 +125,7 @@ func TestHostApplySnapshotRemovalUnmounted(t *testing.T) {
 	}
 	mark()
 	block := strings.Replace(removeCopy, `["/backups"] { volume = "backups" }`,
-		`["/backups"] = new BindMount { source = "`+nas+`"; expect = new StorageMarker { id = "nas" } }`, 1)
+		`["/backups"] { bind = "`+nas+`"; expect { id = "nas" } }`, 1)
 	if block == removeCopy {
 		t.Fatal("the block's mount has changed")
 	}
@@ -204,7 +204,7 @@ func TestHostApplySnapshotRemovalNestedMount(t *testing.T) {
 	unmount := func() { _ = exec.Command("umount", below).Run() }
 	t.Cleanup(unmount)
 	const data = `["/data"] { volume = "data" }`
-	bind := data + `; ["/live"] = new BindMount { source = "` + live + `" }`
+	bind := data + `; ["/live"] { bind = "` + live + `" }`
 	block := copyData + `; remove { "sh"; "-c"; "if touch /live/top /live/sub/written 2>/dev/null || test -e /live/sub/written; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID" }`
 	use := func(image string) host.Request {
 		t.Helper()

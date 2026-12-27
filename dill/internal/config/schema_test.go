@@ -41,20 +41,20 @@ func confinedIn(t *testing.T, files map[string]string) *Confined {
 }
 
 func TestOwnSchemaIsUsed(t *testing.T) {
-	schema.UseRelease("Brine", "v0.45.0")
+	schema.UseRelease("Brine", "v0.47.0")
 	t.Cleanup(func() { schema.UseRelease("Dill", "") })
 	for name, files := range map[string]map[string]string{
-		"oldest": {"compose.pkl": amending("0.43.0") + oneService},
-		"patch":  {"compose.pkl": amending("0.44.7") + oneService},
-		"own":    {"compose.pkl": amending("0.45.0") + oneService},
-		"pinned": {"compose.pkl": amending("0.44.0::sha256:00") + oneService},
+		"oldest": {"compose.pkl": amending("0.45.0") + oneService},
+		"patch":  {"compose.pkl": amending("0.46.7") + oneService},
+		"own":    {"compose.pkl": amending("0.47.0") + oneService},
+		"pinned": {"compose.pkl": amending("0.46.0::sha256:00") + oneService},
 		// The entrypoint names no version, and the files it is built on name two.
 		"base": {"compose.pkl": "amends \"base.pkl\"\nimport \"other.pkl\"\nservices { [\"web\"] { image = other.image; restart = \"no\" } }\n",
-			"base.pkl":  amending("0.43.0"),
-			"other.pkl": "import \"package://pkg.ushd.ca/dill@0.44.0#/helpers.pkl\" as dill\nimage = (dill.restic) { address = \"/repo\"; image = \"busybox\" }.image\n"},
+			"base.pkl":  amending("0.45.0"),
+			"other.pkl": "import \"package://pkg.ushd.ca/dill@0.46.0#/helpers.pkl\" as dill\nimage = (dill.restic) { address = \"/repo\"; image = \"busybox\" }.image\n"},
 		"project": {"compose.pkl": "amends \"@dill/dill.pkl\"\n" + oneService,
-			"PklProject":           "amends \"pkl:Project\"\ndependencies { [\"dill\"] { uri = \"package://pkg.ushd.ca/dill@0.44.0\" } }\n",
-			"PklProject.deps.json": `{"schemaVersion":1,"resolvedDependencies":{"package://pkg.ushd.ca/dill@0":{"type":"remote","uri":"projectpackage://pkg.ushd.ca/dill@0.44.0","checksums":{"sha256":"00"}}}}`},
+			"PklProject":           "amends \"pkl:Project\"\ndependencies { [\"dill\"] { uri = \"package://pkg.ushd.ca/dill@0.46.0\" } }\n",
+			"PklProject.deps.json": `{"schemaVersion":1,"resolvedDependencies":{"package://pkg.ushd.ca/dill@0":{"type":"remote","uri":"projectpackage://pkg.ushd.ca/dill@0.46.0","checksums":{"sha256":"00"}}}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -68,12 +68,12 @@ func TestOwnSchemaIsUsed(t *testing.T) {
 }
 
 func TestSchemaVersionsThatAreRefused(t *testing.T) {
-	schema.UseRelease("Brine", "v0.43.0")
+	schema.UseRelease("Brine", "v0.45.0")
 	t.Cleanup(func() { schema.UseRelease("Dill", "") })
 	for version, want := range map[string]string{
-		"9.9.9":  "Written for Dill 9.9.9. This is 0.43: upgrade Brine.",
-		"0.44.0": "Written for Dill 0.44. This is 0.43: upgrade Brine.",
-		"0.42.0": "Written for Dill 0.42. This one reads 0.43 and later, which write recipes another way: change that to 0.43.0 and rewrite the rest as the recipe reference shows.",
+		"9.9.9":  "Written for Dill 9.9.9. This is 0.45: upgrade Brine.",
+		"0.46.0": "Written for Dill 0.46. This is 0.45: upgrade Brine.",
+		"0.44.0": "Written for Dill 0.44. This one reads 0.45 and later, which write recipes another way: change that to 0.45.0 and rewrite the rest as the recipe reference shows.",
 	} {
 		c := confinedIn(t, map[string]string{"compose.pkl": amending(version) + oneService})
 		_, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl"))

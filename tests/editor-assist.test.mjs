@@ -10,9 +10,9 @@ import { baseOf, createModel } from '../internal/web/assets/editor/model.js';
 import { check } from '../internal/web/assets/editor/checks.js';
 import { scan } from '../internal/web/assets/editor/scan.js';
 import { fileOf, fragment } from '../internal/web/assets/editor/state.js';
-import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, PROPERTY, REFERS, starts, template } from '../internal/web/assets/editor/words.js';
+import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, KINDS, PROPERTY, REFERS, ROWS, starts, template } from '../internal/web/assets/editor/words.js';
 
-const schema = 'dill:schema@0.43.0';
+const schema = 'dill:schema@0.45.0';
 const head = `amends "${schema}"\n\n`;
 
 // `|` marks the cursor.
@@ -68,15 +68,32 @@ test('values, units and blocks', () => {
   assert.ok(labels(inService('capAdd {\n      |'), { explicit: true }).includes('"NET_ADMIN"'));
   assert.ok(labels(inService('ulimits {\n      ["|"]')).includes('nofile'));
   assert.deepEqual(labels(inService('devices {\n      new |')), ['Device']);
-  assert.equal(labels(inService('logging = |'), { explicit: true })[0], 'new JsonFileLogging');
-  assert.deepEqual(labels(inService('mounts {\n      ["/x"] = new |')), ['VolumeMount', 'BindMount', 'TmpfsMount']);
-  assert.deepEqual(labels(inService('mounts {\n      ["/x"] = |'), { explicit: true }), ['new VolumeMount', 'new BindMount', 'new TmpfsMount']);
+  assert.match(chosen(inService('logging = |'), '{ … }', { explicit: true }), /\n {4}logging \{\n\s+driver = "json-file"/);
+  assert.deepEqual(labels(inService('mounts {\n      ["/x"] = |'), { explicit: true }), ['{ volume }', '{ bind }', '{ tmpfs }']);
+  assert.match(chosen(inService('mounts {\n      ["/x"] = |'), '{ bind }', { explicit: true }), /\["\/x"\] \{ bind = "\.\/config" \}/);
+  assert.match(chosen(inService('ulimits {\n      ["nofile"] = |'), '{ soft; hard }', { explicit: true }), /\["nofile"\] \{ soft = 1024; hard = 2048 \}/);
 });
 
 test('entries are written by name', () => {
   assert.match(chosen(inService('ports {\n      |'), '["…"]', { explicit: true }), /\["web"\] \{ target = 80; published = 8080 \}/);
-  assert.deepEqual(labels(inService('mounts {\n      |'), { explicit: true }), ['["…"]', '["…"] = new BindMount', '["…"] = new TmpfsMount']);
+  assert.deepEqual(labels(inService('mounts {\n      |'), { explicit: true }), ['["…"] { volume }', '["…"] { bind }', '["…"] { tmpfs }']);
   assert.ok(labels(inService('mounts {\n      ["/data"] {\n        |'), { explicit: true }).includes('volume'));
+});
+
+test('a mount offers what goes with its kind', () => {
+  const inside = written => labels(inService(`mounts {\n      ["/x"] {\n        ${written}|`), { explicit: true }).sort();
+  assert.deepEqual(inside(''), ['bind', 'readOnly', 'tmpfs', 'volume']);
+  assert.deepEqual(inside('volume = "data"\n        '), ['readOnly']);
+  assert.deepEqual(inside('bind = "/srv"\n        '), ['expect', 'owner', 'propagation', 'readOnly', 'relabel']);
+  assert.deepEqual(inside('tmpfs = true\n        '), ['mode', 'nodev', 'noexec', 'nosuid', 'size']);
+  // One turned from a volume into another kind.
+  assert.ok(inside('volume = null\n        ').includes('bind'));
+});
+
+test('every setting of a mount belongs to a kind', () => {
+  const placed = new Set([...Object.keys(KINDS), ...Object.values(KINDS).flat()]);
+  assert.deepEqual(Object.keys(data.classes.Mount.props).filter(name => !placed.has(name)), []);
+  assert.deepEqual([...placed].filter(name => !data.classes.Mount.props[name]), []);
 });
 
 test('names declared in the recipe are offered, without the service itself', () => {
@@ -169,17 +186,21 @@ test('every name written by hand is in the schema', () => {
   for (const [cls, names] of Object.entries(COMMON)) for (const name of names) assert.ok(model.propOf(cls, name), `COMMON ${cls}.${name}`);
   for (const [cls, words] of Object.entries(COMPOSE)) for (const [ours] of Object.values(words)) assert.ok(model.propOf(cls, ours), `COMPOSE ${cls}.${ours}`);
   for (const [cls, names] of Object.entries(REFERS)) for (const name of Object.keys(names)) assert.ok(model.propOf(cls, name), `REFERS ${cls}.${name}`);
-  for (const cls of Object.keys(BLOCKS)) assert.ok(model.has(cls), `BLOCKS ${cls}`);
+  for (const cls of [...Object.keys(BLOCKS), ...Object.keys(ROWS)]) assert.ok(model.has(cls), `BLOCKS ${cls}`);
   for (const name of Object.keys(PROPERTY)) assert.ok(model.propOf('Service', name), `PROPERTY ${name}`);
   for (const name of Object.keys(ENTRY)) assert.ok(['Recipe', 'Service', 'LifecycleHooks'].some(cls => model.propOf(cls, name)), `ENTRY ${name}`);
   assert.deepEqual(Object.keys(HELPERS).sort(), Object.keys(data.helpers).sort());
-  // Each template names only classes and settings the schema has.
+  // Each block of a class names only settings that it has, and no template
+  // names a class.
   const bare = text => template(text).replace(/\$\{(?:\d+:)?([^}]*)\}/g, '$1');
-  for (const text of [...Object.values(BLOCKS).map(b => b[0]), ...Object.values(PROPERTY), ...Object.values(ENTRY).flat().map(e => e[1])]) {
-    for (const block of scan(bare(text)).blocks.filter(b => b.type)) {
-      assert.ok(model.has(block.type), `${text}: ${block.type}`);
-      for (const name of block.set.keys()) assert.ok(model.propOf(block.type, name), `${text}: ${block.type}.${name}`);
-    }
+  const blocks = [...Object.entries(BLOCKS).map(([cls, b]) => [cls, b[0].replace(/^new /, '')]), ...Object.entries(ROWS).flatMap(([cls, rows]) => rows.map(r => [cls, r[1]]))];
+  for (const [cls, text] of blocks) {
+    const names = scan(`x ${bare(text)}`).blocks.filter(b => b.parent).flatMap(b => [...b.set.keys()]);
+    assert.ok(names.length, `${cls}: ${text}`);
+    for (const name of names) assert.ok(model.propOf(cls, name), `${cls}.${name}`);
+  }
+  for (const text of [...blocks.map(b => b[1]), ...Object.values(PROPERTY), ...Object.values(ENTRY).flat().map(e => e[1])]) {
+    assert.doesNotMatch(text, /new [A-Z]/);
   }
 });
 

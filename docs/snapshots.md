@@ -12,7 +12,7 @@ same disk. To send it to another machine, use the
 ## The recipe
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 services {
   ["app"] {

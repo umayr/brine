@@ -29,7 +29,7 @@ engine = "docker"; services {
 ["db"] { image = "postgres:" + read("env:VERSION"); restart = "no" }
 ["web"] { image = "busybox"
   restart = "no"; dependsOn { ["db"] {} }
-  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf" } } }
+  mounts { ["/etc/app.conf"] { bind = "./app.conf" } } }
 }
 `
 

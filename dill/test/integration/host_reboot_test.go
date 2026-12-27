@@ -115,10 +115,10 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 		r.inside("mkdir -p /mnt/nas && mount -t tmpfs tmpfs /mnt/nas && mkdir -p /mnt/nas/app /mnt/nas/volume && printf nas > /mnt/nas/app/.dill-storage && printf vol > /mnt/nas/volume/which")
 	}
 	attach()
-	volumes, files := "", `["/data"] = new BindMount { source = "/mnt/nas/volume"; expect = new StorageMarker { id = "vol"; file = "which" } }`
+	volumes, files := "", `["/data"] { bind = "/mnt/nas/volume"; expect { id = "vol"; file = "which" } }`
 	if r.kind == "docker" {
 		r.run("volume", "create", "-o", "type=none", "-o", "o=bind", "-o", "device=/mnt/nas/volume", "late_files")
-		volumes = `volumes { ["files"] { ownership = "external"; engineName = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
+		volumes = `volumes { ["files"] { ownership = "external"; engineName = "late_files"; expect { id = "vol"; file = "which" } } }`
 		files = `["/data"] { volume = "files" }`
 	}
 	root := t.TempDir()
@@ -133,7 +133,7 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 engine = "` + r.kind + `"
   ` + volumes + `
   services {
-    ["db"] ` + service(`restart = "always"; mounts { ["/data"] = new BindMount { source = "/mnt/nas/app"; expect = new StorageMarker { id = "nas" } } }`) + `
+    ["db"] ` + service(`restart = "always"; mounts { ["/data"] { bind = "/mnt/nas/app"; expect { id = "nas" } } }`) + `
     ["files"] ` + service(`restart = "unless-stopped"; mounts { `+files+` }`) + `
     ["web"] ` + service(`restart = "always"; dependsOn { ["db"] {} }`) + `
     ["other"] ` + service(`restart = "always"`) + `

@@ -281,7 +281,7 @@ flag or environment is changed there instead. A
 - **Write Pkl:** name it, edit the file it starts with, **Create**.
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "my-app"
 services {

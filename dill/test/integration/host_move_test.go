@@ -159,7 +159,7 @@ func newMoveFixture(t *testing.T) *moveFixture {
 services { ["app"] {
 image = "`+applyImage+`"; pullPolicy = "missing"
   command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
-  mounts { ["/data"] { volume = "data" }; ["/ext"] { volume = "ext" }; ["/files"] = new BindMount { source = "./files" } }
+  mounts { ["/data"] { volume = "data" }; ["/ext"] { volume = "ext" }; ["/files"] { bind = "./files" } }
 } } volumes { ["data"] { labels { ["kind"] = "test" } }; ["ext"] { ownership = "external"; engineName = "`+f.stack+`-ext" } }
 `)
 	t.Cleanup(func() {

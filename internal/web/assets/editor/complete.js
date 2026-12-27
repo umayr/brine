@@ -4,9 +4,9 @@ import { insertNewlineAndIndent } from '@codemirror/commands';
 import { Facet, Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blockAt, read, tokenAt } from './scan.js';
-import { namesIn } from './model.js';
+import { namesIn, suits } from './model.js';
 import { model, fileOf } from './state.js';
-import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, PROPERTY, REFERS, starts, template } from './words.js';
+import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, PROPERTY, REFERS, starts, template, ROWS } from './words.js';
 import { helpText } from './help-text.js';
 import { listLook } from './look.js';
 
@@ -42,8 +42,8 @@ function snippetOption(text, option, then) {
 }
 
 function blockOption(cls, prefix) {
-  const [text, detail] = BLOCKS[cls] || [`new ${cls} {\n\t\${}\n}`, ''];
-  return snippetOption(prefix ? text : text.replace(/^new /, ''), { label: prefix ? `new ${cls}` : cls, type: 'class', detail });
+  const [text, detail] = BLOCKS[cls] || ['new {\n\t${}\n}', ''];
+  return snippetOption(prefix ? text : text.replace(/^new /, ''), { label: prefix ? 'new { … }' : cls, type: 'class', detail });
 }
 
 // How a setting starts, and whether there is then something to pick.
@@ -70,7 +70,7 @@ function settings(model, file, cls, block, typed, word) {
   const written = name => block.set.has(name) && block.set.get(name).keyTok.from !== typed;
   const inherits = block.partial || block.spread || (cls === 'Recipe' && !file.whole);
   for (const [name, p] of Object.entries(model.propsOf(cls))) {
-    if (p.fixed || written(name)) continue;
+    if (p.fixed || written(name) || !suits(cls, block, name, inherits, typed)) continue;
     const required = !inherits && model.required(p), at = common.indexOf(name);
     const [text, then] = setting(model, cls, name, p);
     out.push(snippetOption(text, {
@@ -200,8 +200,8 @@ export function completionSource(context) {
   if (equals >= 0) {
     if (statement.length > equals + 2) return null;
     if (entryValue) {
-      const list = model.classesOf(entryValue);
-      return list.length ? { from, options: list.map(c => blockOption(c, true)) } : null;
+      const [cls] = model.classesOf(entryValue);
+      return cls ? { from, options: blockRows(cls, statement[equals - 1], named) } : null;
     }
     if (!p) return null;
     const expanded = model.expand(p.type);
@@ -215,9 +215,8 @@ export function completionSource(context) {
     const out = model.choices(p.type).map((l, i) => value(`"${l}"`, { detail: l === p.def ? 'default' : '', boost: 20 - Math.min(i, 19) }));
     if (expanded === 'Boolean') out.push(...['true', 'false'].map(l => value(l, { detail: String(p.def) === l ? 'default' : '' })));
     else if (/\bBoolean\b/.test(expanded)) out.push(value('false', { detail: 'off' }));
-    const classes = model.classesOf(p.type);
-    if (classes.length > 1) out.push(...classes.map(c => blockOption(c, true)));
-    else if (classes.length) out.push(...blockRows(classes[0], statement[0], named));
+    const [cls] = model.classesOf(p.type);
+    if (cls) out.push(...blockRows(cls, statement[0], named));
     return out.length ? { from, options: out } : null;
   }
 
@@ -267,6 +266,7 @@ function blockRows(cls, name, named) {
     if (others.length) return others.map(s => at(`{ service = "${s}" }`, ` { service = "${s}" }`, 'share its network'));
     return [at('{ service = "…" }', ' { service = "${db}" }', 'share a service’s network')];
   }
+  if (ROWS[cls]) return ROWS[cls].map(row => at(...row));
   const text = PROPERTY[name.v]?.slice(name.v.length) || ' {\n\t${}\n}';
   return [at('{ … }', text, 'a block')];
 }
@@ -280,9 +280,9 @@ export function nextStep(state, pos) {
     const inherits = block.partial || block.spread || (t.cls === 'Recipe' && !file.whole);
     const needed = inherits ? [] : Object.entries(model.propsOf(t.cls)).filter(([, p]) => model.required(p)).map(([n]) => n);
     const known = (COMMON[t.cls] || []).filter(n => model.propOf(t.cls, n));
-    return [...new Set([...needed, ...known])].filter(n => !block.set.has(n)).slice(0, 3);
+    return [...new Set([...needed, ...known])].filter(n => !block.set.has(n) && suits(t.cls, block, n, inherits)).slice(0, 3);
   }
-  if (t.list) return model.classesOf(t.list.of).map(c => 'new ' + c).slice(0, 2);
+  if (t.list) return model.classesOf(t.list.of).length ? ['new { … }'] : [];
   if (t.map) {
     const kind = refers(model, block, file);
     const free = kind ? namesOf(namesIn(read(state.doc)), kind).filter(n => !block.set.has(n) && n !== serviceOf(block, file)) : [];

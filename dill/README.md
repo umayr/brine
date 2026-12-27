@@ -22,7 +22,7 @@ A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/),
 `compose.pkl`:
 
 ```pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "web"
 engine = "docker"   // or podman; default: the one that answers

@@ -164,7 +164,7 @@ func TestStrictResourceTypesActualPkl(t *testing.T) {
 	svc, err := pklService(t, `
     capAdd { "NET_ADMIN"; "SYS_ADMIN" }
     devices { new { hostPath = "/dev/dri/card0" } new { hostPath = "/dev/fuse"; containerPath = "/dev/f"; permissions = "rw" } }
-    cpuset { 0; 2; new CpuRange { first = 4; last = 7 } }
+    cpuset = "0,2,4-7"
     memLimit = 1.5.gib
     memReservation = 512.mib
     cpus = 1.5
@@ -194,10 +194,10 @@ func TestStrictResourceTypesActualPkl(t *testing.T) {
 		"device relative dest":  `devices { new { hostPath = "/dev/null"; containerPath = "null" } }`,
 		"device duplicate":      `devices { new { hostPath = "/dev/a" } new { hostPath = "/dev/b"; containerPath = "/dev/a" } }`,
 		"device old string":     `devices { "/dev/null:/dev/null" }`,
-		"cpuset empty":          `cpuset {}`,
-		"cpuset string":         `cpuset = "0-1"`,
-		"cpuset negative":       `cpuset { -1 }`,
-		"cpuset reversed":       `cpuset { new CpuRange { first = 3; last = 1 } }`,
+		"cpuset empty":          `cpuset = ""`,
+		"cpuset list":           `cpuset { 0 }`,
+		"cpuset negative":       `cpuset = "-1"`,
+		"cpuset reversed":       `cpuset = "3-1"`,
 		"memLimit string":       `memLimit = "512m"`,
 		"memLimit too small":    `memLimit = 5.mib`,
 		"memReservation zero":   `memReservation = 0.b`,

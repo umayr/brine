@@ -1,7 +1,7 @@
 // The quick checks, made in the browser. Only what can be said without doubt;
 // Dill decides the rest.
 import { namesIn } from './model.js';
-import { COMPOSE, REFERS } from './words.js';
+import { COMPOSE, KINDS, REFERS } from './words.js';
 
 // Edits between two words, a swap of neighbours counting as one.
 function distance(a, b) {
@@ -84,8 +84,6 @@ export function check(text, info, model, file) {
     }
 
     if (!t.cls || (t.cls === 'Recipe' && !file.whole)) continue;
-    // An entry that does not say what it is may be another kind in its base.
-    if (t.assumed && (block.partial || (!file.whole && !file.fragment))) continue;
     const props = model.propsOf(t.cls);
     for (const [name, { keyTok, value }] of block.set) {
       const p = model.propOf(t.cls, name);
@@ -122,19 +120,23 @@ export function check(text, info, model, file) {
     const parent = types.get(block.parent);
     const defaulted = parent?.map && block.parent.blocksDefault;
     if (complete && !file.fragment && block.closed && !block.partial && !block.spread && !defaulted && block.name !== 'default') {
-      const missing = Object.entries(props).filter(([n, p]) => model.required(p) && !block.set.has(n)).map(([n]) => n);
+      // A mount needs one of the settings that say its kind, a volume as a rule.
+      const unsaid = t.cls === 'Mount' && !Object.keys(KINDS).some(n => block.set.has(n));
+      const missing = unsaid ? ['volume'] : Object.entries(props).filter(([n, p]) => model.required(p) && !block.set.has(n)).map(([n]) => n);
       if (missing.length) {
         const head = block.head[0] || { from: block.from };
         const what = t.cls === 'Service' && block.name ? `Service “${block.name}”` : t.cls;
         const first = missing[0], type = props[first].type;
+        const words = model.textChoices(type);
         const quoted = /String|Reference|Name|Path|Target|User|Hostname/.test(model.expand(type));
         // The line, and how far before its end the cursor goes.
         const [line, back] = model.container(type) ? [`${first} { "" }`, 3]
           : model.classesOf(type).length ? [`${first} {}`, 1]
+          : words ? [`${first} = "${words[0]}"`, 0]
           : quoted ? [`${first} = ""`, 1] : [`${first} = `, 0];
         const how = insertIn(block, line, `Add ${first}`);
         how.cursor = how.insert.indexOf(line) + line.length - back;
-        add(head.from, block.from + 1, `${what} needs ${missing.join(' and ')}.`, how);
+        add(head.from, block.from + 1, unsaid ? 'A mount needs volume, bind or tmpfs = true.' : `${what} needs ${missing.join(' and ')}.`, how);
       }
     }
 

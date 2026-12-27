@@ -16,7 +16,7 @@ func TestRuntimeFieldsActualPkl(t *testing.T) {
 	svc, err := pklService(t, `
     stopSignal = "SIGRTMIN+3"
     stopGracePeriod = 2.min
-    ulimits { ["nofile"] = new Ulimit { soft = 1024; hard = 2048 }; ["memlock"] = -1 }
+    ulimits { ["nofile"] { soft = 1024; hard = 2048 }; ["memlock"] = -1 }
     sysctls { ["net.ipv4.ip_forward"] = "1"; ["kernel.shmmax"] = "1000"; ["fs.mqueue.msg_max"] = "20" }
     tty = true
     stdinOpen = true
@@ -38,23 +38,23 @@ func TestRuntimeFieldsActualPkl(t *testing.T) {
 	}
 
 	for body, want := range map[string]string{
-		`stopSignal = "TERM"`:       "stopSignal",
-		`stopGracePeriod = 1500.ms`: "stopGracePeriod",
-		`stopGracePeriod = -1.s`:    "stopGracePeriod",
-		`ulimits { ["as"] = 1 }`:    "ulimits",
-		`ulimits { ["nofile"] = new Ulimit { soft = 2; hard = 1 } }`:  "soft",
-		`ulimits { ["nofile"] = new Ulimit { soft = -1; hard = 1 } }`: "soft",
-		`sysctls { ["kernel.panic"] = "1" }`:                          "sysctls",
-		`sysctls { ["vm.swappiness"] = "1" }`:                         "sysctls",
-		`sysctls { ["net.core.somaxconn"] = 1 }`:                      "sysctls",
-		"network = \"host\"\nsysctls { [\"net.ipv4.a\"] = \"1\" }":    "sysctls",
-		"network = \"host\"\ndns { \"10.0.0.1\" }":                    "dns",
-		"network { service = \"other\" }\ndnsSearch { \"a.test\" }":   "dnsSearch",
-		"network = \"host\"\ndnsOptions { \"ndots:1\" }":              "dnsOptions",
-		`dns { "resolver.example" }`:                                  "dns",
-		`dnsSearch { "bad domain" }`:                                  "dnsSearch",
-		`dnsOptions { "a b" }`:                                        "dnsOptions",
-		`shmSize = 0.b`:                                               "shmSize",
+		`stopSignal = "TERM"`:                                       "stopSignal",
+		`stopGracePeriod = 1500.ms`:                                 "stopGracePeriod",
+		`stopGracePeriod = -1.s`:                                    "stopGracePeriod",
+		`ulimits { ["as"] = 1 }`:                                    "ulimits",
+		`ulimits { ["nofile"] { soft = 2; hard = 1 } }`:             "soft",
+		`ulimits { ["nofile"] { soft = -1; hard = 1 } }`:            "soft",
+		`sysctls { ["kernel.panic"] = "1" }`:                        "sysctls",
+		`sysctls { ["vm.swappiness"] = "1" }`:                       "sysctls",
+		`sysctls { ["net.core.somaxconn"] = 1 }`:                    "sysctls",
+		"network = \"host\"\nsysctls { [\"net.ipv4.a\"] = \"1\" }":  "sysctls",
+		"network = \"host\"\ndns { \"10.0.0.1\" }":                  "dns",
+		"network { service = \"other\" }\ndnsSearch { \"a.test\" }": "dnsSearch",
+		"network = \"host\"\ndnsOptions { \"ndots:1\" }":            "dnsOptions",
+		`dns { "resolver.example" }`:                                "dns",
+		`dnsSearch { "bad domain" }`:                                "dnsSearch",
+		`dnsOptions { "a b" }`:                                      "dnsOptions",
+		`shmSize = 0.b`:                                             "shmSize",
 	} {
 		if _, err := pklService(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", body, err, want)

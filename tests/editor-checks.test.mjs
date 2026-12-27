@@ -13,7 +13,7 @@ const model = createModel(data);
 const run = (text, fragment = false) => check(text, scan(text), model, { ...baseOf(text), fragment });
 const messages = text => run(text).map(p => p.message);
 
-const HEAD = 'amends "dill:schema@0.43.0"\nimport "dill:helpers" as dill\n';
+const HEAD = 'amends "dill:schema@0.45.0"\nimport "dill:helpers" as dill\n';
 const stack = (services, extra = '') => `${HEAD}${extra}services {\n${services}\n}\n`;
 const web = body => stack(`  ["web"] {\n    image = "nginx"\n    ${body}\n  }`);
 
@@ -34,7 +34,7 @@ const quiet = {
   'a spread': stack('  ["a"] { ...common }', 'local common = new Dynamic { image = "x" }\n'),
   'a condition': web('when (dill.optional("X") != null) { restart = "always" } else { restart = "no" }'),
   'computed values': web('memLimit = 2 * 128.mib\n    restart = "un" + "less-stopped"\n    user = "\\(uid)"\n    cpuShares = dill.variable("SHARES", 512)\n    ports { ["web"] { target = 80; published = dill.variable("PORT", 8080) } }'),
-  'a file that amends another': 'amends "base.pkl"\nservices {\n  ["a"] {\n    mounts { ["/d"] { volume = "data" }; ["/e"] { source = "./e" } }\n    dependsOn { ["db"] {} }\n  }\n}\nextra = true\n',
+  'a file that amends another': 'amends "base.pkl"\nservices {\n  ["a"] {\n    mounts { ["/d"] { volume = "data" }; ["/e"] { bind = "./e" } }\n    dependsOn { ["db"] {} }\n  }\n}\nextra = true\n',
   'a helper module': 'value = 1\nservices { anything = true }\n',
   'declared by a variable': `${HEAD}local vols = new Mapping { ["a"] {} }\nvolumes = vols\nservices { ["a"] { image = "x"; mounts { ["/a"] { volume = "a" } } } }\n`,
   'a dependency that need not be there': web('dependsOn { ["gone"] { required = false } }'),
@@ -63,9 +63,11 @@ const loud = [
   ['an unknown network owner', web('network { service = "vpn" }'), /no service “vpn”/],
   ['an unknown job', web('hooks { beforeDown { "backup" } }'), /no job “backup”/],
   ['one port twice', web('ports { ["a"] { target = 1; published = 80 }; ["b"] { target = 2; published = 80 } }'), /Host port 80 is already used on line 6/],
+  ['a setting of the old form', web('mounts { ["/d"] { source = "./d" } }\n    logging { driver = "none" }').replace('source = "./d"', 'bind = "./d"; sourec = 1'), /Mount has no “sourec”/],
+  ['a missing driver', web('logging {}'), /Logging needs driver/],
   ['a missing image', stack('  ["a"] {\n  }'), /Service “a” needs image/],
   ['a missing setting of a port', web('ports { ["a"] { published = 80 } }'), /Port needs target/],
-  ['a missing setting of a mount', web('mounts { ["/d"] { readOnly = true } }'), /VolumeMount needs volume/],
+  ['a missing setting of a mount', web('mounts { ["/d"] { readOnly = true } }'), /A mount needs volume, bind or tmpfs = true/],
 ];
 for (const [name, text, message] of loud) {
   test(`reports ${name}, and its fix mends it`, () => {
@@ -94,11 +96,11 @@ test('unknown names are marked for every version of Dill\'s schema, not for a sc
 });
 
 test('the short name of the schema is known like its long address', () => {
-  const long = web('mounts { ["/d"] = new d.VolumeMount { volume = "data"; readonly = true } }').replace(HEAD, `${HEAD}import "package://pkg.ushd.ca/dill@0.33.0#/dill.pkl" as d\n`);
+  const long = web('mounts { ["/d"] = new d.Mount { volume = "data"; readonly = true } }').replace(HEAD, `${HEAD}import "package://pkg.ushd.ca/dill@0.33.0#/dill.pkl" as d\n`);
   const found = messages(long);
   assert.equal(found.length, 2, found.join('; '));
-  for (const name of ['dill:schema', 'dill:schema@0.43.0']) {
-    const short = long.replace(/^amends ".*"/, 'amends "dill:schema@0.43.0"').replace(/^import "package.*" as d$/m, `import "${name}" as d`);
+  for (const name of ['dill:schema', 'dill:schema@0.45.0']) {
+    const short = long.replace(/^amends ".*"/, 'amends "dill:schema@0.45.0"').replace(/^import "package.*" as d$/m, `import "${name}" as d`);
     assert.deepEqual(messages(short), found);
   }
 });

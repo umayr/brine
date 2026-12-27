@@ -104,7 +104,11 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 	// A mount is named by its path, as in the recipe; a device has no name there.
 	for _, v := range volumes {
 		if has(v.Source) {
-			return fmt.Sprintf("mounts[%q].source", v.Target)
+			key := "volume"
+			if v.Type == "bind" {
+				key = "bind"
+			}
+			return fmt.Sprintf("mounts[%q].%s", v.Target, key)
 		}
 	}
 	for i, d := range svc.Devices {

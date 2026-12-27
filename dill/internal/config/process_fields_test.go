@@ -23,10 +23,10 @@ func TestProcessFieldsActualPkl(t *testing.T) {
       new { hostname = "db.example.com"; address = "::1" }
       new { hostname = "gw"; address = "host-gateway" }
     }
-    logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }
+    logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3; compress = true }
     mounts {
-      ["/run"] = new TmpfsMount { size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }
-      ["/tmp"] = new TmpfsMount {}
+      ["/run"] { tmpfs = true; size = 64.mib; mode = 0o1777; noexec = false; nosuid = false; nodev = false }
+      ["/tmp"] { tmpfs = true }
     }`)
 	if err != nil {
 		t.Fatal(err)
@@ -49,15 +49,15 @@ func TestProcessFieldsActualPkl(t *testing.T) {
 	if !tmp.IsDefault() {
 		t.Fatalf("default tmpfs: %+v", tmp)
 	}
-	for _, driver := range []string{"new LocalLogging { maxSize = 1.gb; maxFile = 1000 }", "new JournaldLogging {}", "new NoLogging {}", "new JsonFileLogging {}", "new LocalLogging { maxSize = 1.b; compress = false }"} {
-		if _, err := pklService(t, "logging = "+driver); err != nil {
+	for _, driver := range []string{`driver = "local"; maxSize = 1.gb; maxFile = 1000`, `driver = "journald"`, `driver = "none"`, `driver = "json-file"`, `driver = "local"; maxSize = 1.b; compress = false`} {
+		if _, err := pklService(t, "logging { "+driver+" }"); err != nil {
 			t.Errorf("%s: %v", driver, err)
 		}
 	}
 	for _, body := range []string{`platform = "linux/amd64"`, `platform = "linux/riscv64"`, `workingDir = "/"`, `groupAdd { 4294967295 }`, `readOnlyRootFilesystem = false`,
 		`extraHosts { new { hostname = "a"; address = "192.168.1.1" } }`,
 		`extraHosts { new { hostname = "a-1.b-2.example"; address = "2001:db8::1" } }`,
-		`mounts { ["/x"] = new TmpfsMount { mode = 0 } }`, `mounts { ["/x"] = new TmpfsMount { mode = 0o7777; size = 1.b } }`} {
+		`mounts { ["/x"] { tmpfs = true; mode = 0 } }`, `mounts { ["/x"] { tmpfs = true; mode = 0o7777; size = 1.b } }`} {
 		if _, err := pklService(t, body); err != nil {
 			t.Errorf("accepted value rejected: %s: %v", body, err)
 		}
@@ -102,22 +102,24 @@ func TestProcessFieldsRejectedByPkl(t *testing.T) {
 		"host address bracket":  `extraHosts { new { hostname = "a"; address = "[::1]" } }`,
 		"host old string":       `extraHosts { "a:10.0.0.1" }`,
 		"host duplicate":        `extraHosts { new { hostname = "a"; address = "::1" } new { hostname = "a"; address = "::1" } }`,
-		"logging maxFile only":  `logging = new JsonFileLogging { maxFile = 3 }`,
-		"logging compress only": `logging = new LocalLogging { compress = true }`,
-		"logging maxFile zero":  `logging = new JsonFileLogging { maxSize = 1.mib; maxFile = 0 }`,
-		"logging maxFile big":   `logging = new JsonFileLogging { maxSize = 1.mib; maxFile = 1001 }`,
-		"logging size zero":     `logging = new JsonFileLogging { maxSize = 0.b }`,
-		"logging size string":   `logging = new JsonFileLogging { maxSize = "10m" }`,
-		"logging driver set":    `logging = new JsonFileLogging { driver = "local" }`,
-		"logging journald opt":  `logging = new JournaldLogging { maxSize = 1.mib }`,
-		"logging none opt":      `logging = new NoLogging { compress = true }`,
+		"logging maxFile only":  `logging { driver = "json-file"; maxFile = 3 }`,
+		"logging compress only": `logging { driver = "local"; compress = true }`,
+		"logging maxFile zero":  `logging { driver = "json-file"; maxSize = 1.mib; maxFile = 0 }`,
+		"logging maxFile big":   `logging { driver = "json-file"; maxSize = 1.mib; maxFile = 1001 }`,
+		"logging size zero":     `logging { driver = "json-file"; maxSize = 0.b }`,
+		"logging size string":   `logging { driver = "json-file"; maxSize = "10m" }`,
+		"logging driver wrong":  `logging { driver = "syslog" }`,
+		"logging no driver":     `logging { maxSize = 1.mib }`,
+		"logging empty":         `logging {}`,
+		"logging journald opt":  `logging { driver = "journald"; maxSize = 1.mib }`,
+		"logging none opt":      `logging { driver = "none"; compress = true }`,
 		"logging old mapping":   `logging = new Dynamic { driver = "json-file" }`,
-		"tmpfs size zero":       `mounts { ["/x"] = new TmpfsMount { size = 0.b } }`,
-		"tmpfs size string":     `mounts { ["/x"] = new TmpfsMount { size = "64m" } }`,
-		"tmpfs mode negative":   `mounts { ["/x"] = new TmpfsMount { mode = -1 } }`,
-		"tmpfs mode big":        `mounts { ["/x"] = new TmpfsMount { mode = 0o10000 } }`,
-		"tmpfs noexec string":   `mounts { ["/x"] = new TmpfsMount { noexec = "yes" } }`,
-		"bind tmpfs size":       `mounts { ["/x"] = new BindMount { source = "/h"; size = 1.mib } }`,
+		"tmpfs size zero":       `mounts { ["/x"] { tmpfs = true; size = 0.b } }`,
+		"tmpfs size string":     `mounts { ["/x"] { tmpfs = true; size = "64m" } }`,
+		"tmpfs mode negative":   `mounts { ["/x"] { tmpfs = true; mode = -1 } }`,
+		"tmpfs mode big":        `mounts { ["/x"] { tmpfs = true; mode = 0o10000 } }`,
+		"tmpfs noexec string":   `mounts { ["/x"] { tmpfs = true; noexec = "yes" } }`,
+		"bind tmpfs size":       `mounts { ["/x"] { bind = "/h"; size = 1.mib } }`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := pklService(t, body); err == nil {

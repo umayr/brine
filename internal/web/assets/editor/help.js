@@ -7,7 +7,7 @@ import { plain } from './help-text.js';
 
 const REFERENCE = 'https://github.com/umayr/brine/blob/main/dill/docs/recipe.md';
 // Where the recipe reference tells of each class.
-const SECTION = { Recipe: 'stack', Service: 'service', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'containersnapshot', Port: 'mounts-ports-networking', VolumeMount: 'mounts-ports-networking', BindMount: 'mounts-ports-networking', TmpfsMount: 'mounts-ports-networking', NetworkAttachment: 'mounts-ports-networking', Device: 'limits-and-privileges' };
+const SECTION = { Recipe: 'stack', Service: 'service', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'snapshot', Port: 'mounts-ports-networking', Mount: 'mounts-ports-networking', NetworkAttachment: 'mounts-ports-networking', Device: 'limits-and-privileges' };
 
 function about(state, token) {
   if (!token || token.t !== 'id') return null;

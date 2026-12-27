@@ -44,12 +44,12 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	recipe := func(value, expect, volumeExpect, extra, more string) {
 		f.recipeWith(`volumes { ["db"] { engineName = "`+f.stack+volume+`"; `+volumeExpect+` } }; `+extra, map[string]string{
 			"web": `image = "` + applyImage + `"; stopGracePeriod = 1.s; command { "sleep"; "300" }; environment { ["V"] = "` + value + `" }
-  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf"; readOnly = true }; ["/data"] = new BindMount { source = "` + nas + `"; ` + expect + ` }; ` + more + ` }`})
+  mounts { ["/etc/app.conf"] { bind = "./app.conf"; readOnly = true }; ["/data"] { bind = "` + nas + `"; ` + expect + ` }; ` + more + ` }`})
 		if err := os.WriteFile(filepath.Join(f.root, "app.conf"), []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const expect = `expect = new StorageMarker { id = "nas" }`
+	const expect = `expect { id = "nas" }`
 	request := func() host.Request {
 		r := f.request()
 		r.Recipe.BindRoot, r.Recipe.ShipBinds = bindRoot, true
@@ -139,10 +139,10 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	// exist and is not made, a hook job and a snapshot.
 	put("")
 	const db = ` ["/db"] { volume = "db" }`
-	recipe("two", expect, `expect = new StorageMarker { id = "db"; file = "which" }`,
-		`jobs { ["prepare"] { image = "`+applyImage+`"; command { "true" }; mounts { ["/in"] = new BindMount { source = "`+nas+`"; `+expect+` } } } };`,
+	recipe("two", expect, `expect { id = "db"; file = "which" }`,
+		`jobs { ["prepare"] { image = "`+applyImage+`"; command { "true" }; mounts { ["/in"] { bind = "`+nas+`"; `+expect+` } } } };`,
 		db+` }; hooks { beforeUp { ["prepare"] {} } }
-  snapshot { image = "`+applyImage+`"; save { "true" }; keep { count = 1 }; mounts { ["/backups"] = new BindMount { source = "`+nas+`"; `+expect+` } }`)
+  snapshot { image = "`+applyImage+`"; save { "true" }; keep { count = 1 }; mounts { ["/backups"] { bind = "`+nas+`"; `+expect+` } }`)
 	refused("all", nil, "it has no .dill-storage", "it has no which", "job prepare: it has no .dill-storage", "snapshot: it has no .dill-storage")
 	if _, err := runEngineRaw(t, f.env, "volume", "inspect", f.stack+volume); err == nil {
 		t.Fatal("the check made the volume")
@@ -156,6 +156,6 @@ func TestHostApplyStorageMarker(t *testing.T) {
 		t.Fatal(shipped())
 	}
 	runEngine(t, f.env, "exec", f.stack+"_web", "sh", "-c", "echo db > /db/which")
-	recipe("three", expect, `expect = new StorageMarker { id = "db"; file = "which" }`, "", db)
+	recipe("three", expect, `expect { id = "db"; file = "which" }`, "", db)
 	succeed()
 }

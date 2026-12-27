@@ -37,7 +37,7 @@ func expectBind(m Mount) error {
 		return nil
 	}
 	if !strings.HasPrefix(*m.Source, "/") {
-		return errors.New("expect needs an absolute source")
+		return errors.New("expect needs an absolute bind")
 	}
 	return m.Expect.validate()
 }

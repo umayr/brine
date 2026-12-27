@@ -122,7 +122,7 @@ function app(name: String, port: Int, inside: Int): schema.Service = new {
 
 ```pkl
 // blog/compose.pkl
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 import "../shared/web.pkl"
 
 name = "blog"

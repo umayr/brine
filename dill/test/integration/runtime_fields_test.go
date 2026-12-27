@@ -26,7 +26,7 @@ func TestDillRuntimeFields(t *testing.T) {
       entrypoint { "sh"; "-c"; "trap 'echo got-stop-signal' USR1; echo ready; while true; do sleep 1; done" }
       stopSignal = "%s"
       stopGracePeriod = %d.s
-      ulimits { ["nofile"] = new Ulimit { soft = %d; hard = 2048 }; ["core"] = 0 }
+      ulimits { ["nofile"] { soft = %d; hard = 2048 }; ["core"] = 0 }
       sysctls { ["net.core.somaxconn"] = "%s"; ["kernel.shm_rmid_forced"] = "1" }
       tty = true
       stdinOpen = true

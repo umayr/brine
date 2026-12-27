@@ -157,7 +157,7 @@ func (r *recipe) mount(m mount, declarations map[string]config.VolumeDeclaration
 	if _, ok := declarations[m.source]; ok {
 		out = short(key(m.target), setString("volume", m.source))
 	} else {
-		out = short(key(m.target)+" = new BindMount", set("source", r.source(m)))
+		out = short(key(m.target), set("bind", r.source(m)))
 	}
 	if m.readOnly {
 		out.body = append(out.body, set("readOnly", atom("true")))

@@ -57,7 +57,7 @@ jobs {
       find /backups -name 'app-*.tmp' -mtime +1 -delete
       """ }
     mounts {
-      ["/backups"] = new BindMount { source = "/mnt/nas/backups/app" }
+      ["/backups"] { bind = "/mnt/nas/backups/app" }
     }
   }
 }

@@ -538,8 +538,7 @@ func (f processFields) lines() []line {
 		out = append(out, hosts)
 	}
 	if l := f.logging; l != nil {
-		class := map[string]string{"json-file": "JsonFileLogging", "local": "LocalLogging", "journald": "JournaldLogging", "none": "NoLogging"}[l.Driver]
-		logging := short("logging = new " + class)
+		logging := short("logging", setString("driver", l.Driver))
 		if l.MaxSize != nil {
 			logging.body = append(logging.body, set("maxSize", atom(renderLogSize(*l.MaxSize))))
 		}
@@ -555,7 +554,7 @@ func (f processFields) lines() []line {
 }
 
 func tmpfsLine(target string, o config.TmpfsOptions) line {
-	out := short(key(target) + " = new TmpfsMount")
+	out := short(key(target), set("tmpfs", atom("true")))
 	if o.Size > 0 {
 		out.body = append(out.body, set("size", atom(renderMemory(o.Size))))
 	}

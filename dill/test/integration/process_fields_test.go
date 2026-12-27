@@ -91,11 +91,11 @@ func TestDillProcessFields(t *testing.T) {
         new { hostname = "db.example.test"; address = "::1" }
         new { hostname = "gw.example.test"; address = "host-gateway" }
       }
-      logging = new JsonFileLogging { maxSize = 10.mib }
+      logging { driver = "json-file"; maxSize = 10.mib }
       mounts {
-        ["/scratch"] = new TmpfsMount { size = 8.mib; mode = 0o750; noexec = %t }
-        ["/plain"] = new TmpfsMount {}
-        ["/open"] = new TmpfsMount { nosuid = false; nodev = false; noexec = false }
+        ["/scratch"] { tmpfs = true; size = 8.mib; mode = 0o750; noexec = %t }
+        ["/plain"] { tmpfs = true }
+        ["/open"] { tmpfs = true; nosuid = false; nodev = false; noexec = false }
       }`, platform, workingDir, noexec)
 	}
 	cleanupStack(t, bin, f.cfg, f.stack)
@@ -210,9 +210,9 @@ func TestDillLoggingByEngine(t *testing.T) {
 	if env.engine == "podman" {
 		// Rejected before any mutation: no container is created.
 		for _, logging := range []string{
-			`logging = new LocalLogging { maxSize = 1.mib }`,
-			`logging = new JsonFileLogging { maxSize = 1.mib; maxFile = 2 }`,
-			`logging = new JsonFileLogging { maxSize = 1.mib; compress = true }`,
+			`logging { driver = "local"; maxSize = 1.mib }`,
+			`logging { driver = "json-file"; maxSize = 1.mib; maxFile = 2 }`,
+			`logging { driver = "json-file"; maxSize = 1.mib; compress = true }`,
 		} {
 			f.write(t, logging)
 			out, err := exec.Command(bin, "-f", f.cfg, "--timeout", testTimeout(), "up").CombinedOutput()
@@ -225,7 +225,7 @@ func TestDillLoggingByEngine(t *testing.T) {
 		}
 		return
 	}
-	f.write(t, `logging = new LocalLogging { maxSize = 1.mib; maxFile = 4; compress = true }`)
+	f.write(t, `logging { driver = "local"; maxSize = 1.mib; maxFile = 4; compress = true }`)
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 	var logConfig struct {
 		Type   string
@@ -239,7 +239,7 @@ func TestDillLoggingByEngine(t *testing.T) {
 	}
 	assertNoopPlan(t, bin, f.cfg, 1)
 	first := f.containerID(t)
-	f.write(t, `logging = new LocalLogging { maxSize = 1.mib; maxFile = 5; compress = true }`)
+	f.write(t, `logging { driver = "local"; maxSize = 1.mib; maxFile = 5; compress = true }`)
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 	if f.containerID(t) == first {
 		t.Fatal("logging change did not replace the container")

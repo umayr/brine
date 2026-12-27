@@ -22,7 +22,7 @@ services {
     image = "busybox:" + read("env:VERSION")
     restart = "no"
     privileged = true
-    mounts { ["/data"] = new BindMount { source = "./data" } }
+    mounts { ["/data"] { bind = "./data" } }
     secrets { ["db"] {} }
   }
 }
@@ -198,12 +198,12 @@ services {
     hooks { beforeUp { ["migrate"] {} } }
     secrets { ["db"] {} }
     mounts {
-      ["/a"] = new BindMount { source = "/var/run/docker.sock" }
-      ["/b"] = new BindMount { source = "../../../../run/docker.sock"; readOnly = true }
-      ["/c"] = new BindMount { source = "/var/run" }
-      ["/d"] = new BindMount { source = "./data" }
-      ["/e"] = new BindMount { source = "../other"; readOnly = true }
-      ["/f"] = new BindMount { source = "/srv/media" }
+      ["/a"] { bind = "/var/run/docker.sock" }
+      ["/b"] { bind = "../../../../run/docker.sock"; readOnly = true }
+      ["/c"] { bind = "/var/run" }
+      ["/d"] { bind = "./data" }
+      ["/e"] { bind = "../other"; readOnly = true }
+      ["/f"] { bind = "/srv/media" }
       ["/g"] { volume = "plain" }
       ["/h"] { volume = "theirs" }
       ["/i"] { volume = "nfs" }

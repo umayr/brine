@@ -9,7 +9,7 @@ jobs {
     command { "sh"; "-c"; "psql -f /sql/schema.sql" }
     trigger = "manual"
     timeout = 5.min
-    mounts { ["/sql"] = new BindMount { source = "./sql"; readOnly = true } }
+    mounts { ["/sql"] { bind = "./sql"; readOnly = true } }
   }
 }
 services {

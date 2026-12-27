@@ -1,7 +1,7 @@
 /// The recipe of a stack: the containers that Dill runs together, and what they share.
 ///
 /// ```
-/// amends "dill:schema@0.43.0"
+/// amends "dill:schema@0.45.0"
 ///
 /// name = "web"
 /// services {
@@ -198,10 +198,9 @@ class Service extends Container {
   /// Toolkit. AMD and Intel GPUs are `devices`, such as /dev/dri.
   gpus: Gpus(gpusFit(this))?
 
-  /// CPUs the container may run on: CPU numbers and inclusive ranges, for
-  /// example `{ 0; 2; new CpuRange { first = 4; last = 7 } }`
-  /// renders as "0,2,4-7".
-  cpuset: Listing<UInt | CpuRange>(!isEmpty)?
+  /// CPUs the container may run on: CPU numbers and inclusive ranges, such as
+  /// "0,2,4-7".
+  cpuset: String(cpusetFits(this))?
 
   /// Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`.
   memLimit: DataSize(this >= 6.mib)?
@@ -242,7 +241,7 @@ class Service extends Container {
   stopGracePeriod: Duration(this >= 0.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
 
   /// Resource limits by name. A single number sets both the soft and hard limit.
-  ulimits: Mapping<UlimitName, Int(this >= -1) | Ulimit>?
+  ulimits: Mapping<UlimitName, *Ulimit | Int(this >= -1)>?
 
   /// Namespaced kernel parameters. `net.*` cannot be set with
   /// `network = "host"` or the network of another service.
@@ -271,7 +270,7 @@ class Service extends Container {
   dnsOptions: Listing<DnsOption>(isDistinct, network != "host", !(network is ServiceNetwork))?
 
   /// Container log driver and rotation. Omit for the engine default.
-  logging: Logging?
+  logging: Logging(loggingFits(this))?
 }
 
 /// The network of another service, shared.
@@ -314,20 +313,6 @@ class Port {
   hostIp: IpAddress(published != null)?
 }
 
-/// Mounts a volume declared in [volumes]. Ownership and the engine
-/// name come from that declaration: managed volumes are prefixed with the stack
-/// name (`<stack>_<volume>`) unless the declaration sets `engineName`; external volumes
-/// are used as-is and never created, labelled or removed.
-class VolumeMount {
-  fixed type: "volume" = "volume"
-
-  /// Key of a volume in [volumes]. It must be declared there.
-  volume: ResourceName
-
-  /// Mount without write access.
-  readOnly: Boolean = false
-}
-
 /// The user and group that own a folder Dill creates, as numbers.
 class FolderOwner {
   /// User ID.
@@ -336,18 +321,28 @@ class FolderOwner {
   gid: PosixId
 }
 
-/// Bind-mounts a host path.
-class BindMount {
-  fixed type: "bind" = "bind"
+/// One thing mounted at a path of the container. It takes exactly one of
+/// [volume], [bind] and `tmpfs = true`; a recipe that amends another changes
+/// which with `{ volume = null; bind = "/srv/data" }`.
+class Mount {
+  /// Key of a volume in [volumes]. It must be declared there. Ownership and the
+  /// engine name come from that declaration: managed volumes are prefixed with the
+  /// stack name (`<stack>_<volume>`) unless the declaration sets `engineName`;
+  /// external volumes are used as-is and never created, labelled or removed.
+  volume: ResourceName?
 
-  /// An absolute host path, or a relative path starting with "./" or "../",
-  /// resolved against the directory of the config file.
-  source: AbsolutePath | RelativePath
+  /// A file or folder of the host: an absolute path, or a relative path starting
+  /// with "./" or "../", resolved against the directory of the config file.
+  bind: (AbsolutePath | RelativePath)?
 
-  /// Mount without write access.
-  readOnly: Boolean = false
+  /// `true` for an in-memory filesystem. Dill always sets the exec, suid and dev
+  /// flags explicitly, so both engines mount it identically.
+  tmpfs: Boolean?
 
-  /// How mounts under the source propagate between host and container.
+  /// Mount a volume or a bind without write access. It is writable unless `true`.
+  readOnly: Boolean?
+
+  /// For a bind: how mounts under the source propagate between host and container.
   /// Omit for the engine default, which is "rprivate" (no propagation).
   /// "shared", "rshared", "slave" and "rslave" need the host source to be on a
   /// shared mount; an engine that cannot provide that rejects the request
@@ -355,22 +350,41 @@ class BindMount {
   /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
   propagation: BindPropagation?
 
-  /// Give the source, and all in it, the SELinux label that lets containers use
-  /// it, as `:z` ("shared") and `:Z` ("private", for this container alone) do in
-  /// Compose. Only needed on a host with SELinux, and changes nothing without it.
-  /// Refused for folders of the system, such as `/etc` and `/home`: a new label
-  /// on those can stop the host from working.
+  /// For a bind: give the source, and all in it, the SELinux label that lets
+  /// containers use it, as `:z` ("shared") and `:Z` ("private", for this
+  /// container alone) do in Compose. Only needed on a host with SELinux, and
+  /// changes nothing without it. Refused for folders of the system, such as
+  /// `/etc` and `/home`: a new label on those can stop the host from working.
   relabel: MountRelabel?
 
-  /// Refuse to create a container unless this marker file is at the root of the
-  /// source, as proof that the right storage is mounted there. Needs an absolute
-  /// `source`.
-  expect: StorageMarker(source.startsWith("/"))?
+  /// For a bind: refuse to create a container unless this marker file is at the
+  /// root of the source, as proof that the right storage is mounted there. Needs
+  /// an absolute [bind].
+  expect: StorageMarker(bind == null || bind.startsWith("/"))?
 
-  /// Who owns the folder when Dill creates it: an empty folder of a relative
-  /// `source`, made on a host that the project is shipped to. Without it the
-  /// folder belongs to root. A folder that is there already is never changed.
-  owner: FolderOwner(source.startsWith("."))?
+  /// For a bind: who owns the folder when Dill creates it: an empty folder of a
+  /// relative [bind], made on a host that the project is shipped to. Without it
+  /// the folder belongs to root. A folder that is there already is never changed.
+  owner: FolderOwner(bind == null || bind.startsWith("."))?
+
+  /// For a tmpfs: size limit, for example `64.mib`. Omit for the engine default.
+  size: DataSize(isPositive)?
+
+  /// For a tmpfs: permission bits of the mount point, for example `0o1777`.
+  mode: Int(isBetween(0, 0o7777))?
+
+  /// For a tmpfs: mount with `noexec`, so that no program can be executed from
+  /// it. Both engines mount tmpfs this way unless told otherwise; set false to
+  /// allow execution.
+  noexec: Boolean?
+
+  /// For a tmpfs: mount with `nosuid`, so that set-user-ID and set-group-ID bits
+  /// are ignored. It is on unless `false`.
+  nosuid: Boolean?
+
+  /// For a tmpfs: mount with `nodev`, so that device nodes on it are not
+  /// interpreted. It is on unless `false`.
+  nodev: Boolean?
 }
 
 /// A file that shows which storage is mounted. Create it once, on the storage
@@ -391,33 +405,41 @@ typealias MountRelabel = "shared" | "private"
 /// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
 typealias BindPropagation = "private" | "rprivate" | "shared" | "rshared" | "slave" | "rslave"
 
-/// An in-memory filesystem. Dill always sets the exec, suid and dev flags
-/// explicitly, so both engines mount it identically.
-class TmpfsMount {
-  fixed type: "tmpfs" = "tmpfs"
-
-  /// Size limit, for example `64.mib`. Omit for the engine default.
-  size: DataSize(isPositive)?
-
-  /// Permission bits of the mount point, for example `0o1777`.
-  mode: Int(isBetween(0, 0o7777))?
-
-  /// Mount with `noexec`: no program can be executed from the filesystem.
-  /// Both engines mount tmpfs this way unless told otherwise; set false to allow execution.
-  noexec: Boolean = true
-
-  /// Mount with `nosuid`: set-user-ID and set-group-ID bits are ignored.
-  nosuid: Boolean = true
-
-  /// Mount with `nodev`: device nodes on the filesystem are not interpreted.
-  nodev: Boolean = true
-}
-
-/// A volume, unless it says `= new BindMount { … }` or `= new TmpfsMount { … }`.
-typealias Mount = *VolumeMount | BindMount | TmpfsMount
-
 /// Mounts by their absolute path in the container.
-typealias Mounts = Mapping<MountTarget, Mount>
+typealias Mounts = Mapping<MountTarget, Mount(mountFits(this))>
+
+/// Refuses a setting that goes with another kind of mount, so none is ignored.
+local const function onlyFor(value, name: String, kind: String): Boolean =
+  value == null || throw("\(name) is for a \(kind).")
+
+/// Whether a mount names one thing to mount, and only what goes with it.
+local const function mountFits(m: Mount): Boolean =
+  let (kinds = List(m.volume != null, m.bind != null, m.tmpfs == true).filter((it) -> it).length)
+    if (kinds == 0)
+      throw("A mount needs one of volume, bind and tmpfs = true.")
+    else if (kinds > 1)
+      throw("A mount takes only one of volume, bind and tmpfs = true.")
+    else
+      (m.tmpfs != true || onlyFor(m.readOnly, "readOnly", "volume or a bind mount"))
+        && (
+          m.bind != null
+            || (
+              onlyFor(m.propagation, "propagation", "bind mount")
+                && onlyFor(m.relabel, "relabel", "bind mount")
+                && onlyFor(m.expect, "expect", "bind mount")
+                && onlyFor(m.owner, "owner", "bind mount")
+            )
+        )
+        && (
+          m.tmpfs == true
+            || (
+              onlyFor(m.size, "size", "tmpfs mount")
+                && onlyFor(m.mode, "mode", "tmpfs mount")
+                && onlyFor(m.noexec, "noexec", "tmpfs mount")
+                && onlyFor(m.nosuid, "nosuid", "tmpfs mount")
+                && onlyFor(m.nodev, "nodev", "tmpfs mount")
+            )
+        )
 
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,
 /// otherwise (including `healthcheck = false`) until it is started. "started": wait until it is
@@ -771,6 +793,19 @@ local const function gpusFit(gpus): Boolean =
           )
       )
 
+/// Whether a set of CPUs is written as numbers and ranges that do not run backwards.
+local const function cpusetFits(cpus: String): Boolean =
+  if (!cpus.matches(Regex(#"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*"#)))
+    throw("cpuset: write CPU numbers and ranges, such as \"0,2,4-7\".")
+  else
+    cpus
+      .split(",")
+      .every((part) ->
+        let (ends = part.split("-"))
+          ends.first.toInt() <= ends.last.toInt()
+            || throw("cpuset: the range \(part) ends before it starts.")
+      )
+
 /// An /etc/hosts entry.
 class ExtraHost {
   /// Host name to add to /etc/hosts.
@@ -780,47 +815,36 @@ class ExtraHost {
   address: IpAddress | "host-gateway"
 }
 
-/// Logs that rotate. `maxFile` and `compress` need `maxSize`.
-abstract class RotatingLogging {
+/// Where a container's output goes, and how its log files rotate. [maxSize],
+/// [maxFile] and [compress] are for "json-file" and "local"; the last two need
+/// [maxSize].
+class Logging {
   /// Size at which the log file rotates, for example `10.mib`.
   maxSize: DataSize(isPositive)?
 
   /// Number of log files to keep, 1 to 1000.
-  maxFile: Int(isBetween(1, 1000), maxSize != null)?
+  maxFile: Int(isBetween(1, 1000))?
 
   /// Compress rotated log files.
-  compress: Boolean(maxSize != null)?
+  compress: Boolean?
+
+  /// "json-file" or "local" for log files, "journald" for the host's journal, or
+  /// "none" to discard the output.
+  driver: "json-file" | "local" | "journald" | "none"
 }
 
-/// Rotating `json-file` logs.
-class JsonFileLogging extends RotatingLogging {
-  fixed driver: "json-file" = "json-file"
-}
+/// Whether the settings of logs go with their driver.
+local const function loggingFits(logging: Logging): Boolean =
+  if (logging.driver == "journald" || logging.driver == "none")
+    onlyLogFiles(logging.maxSize, "maxSize")
+      && onlyLogFiles(logging.maxFile, "maxFile")
+      && onlyLogFiles(logging.compress, "compress")
+  else
+    (logging.maxSize != null || logging.maxFile == null || throw("maxFile needs maxSize."))
+      && (logging.maxSize != null || logging.compress == null || throw("compress needs maxSize."))
 
-/// Rotating `local` logs.
-class LocalLogging extends RotatingLogging {
-  fixed driver: "local" = "local"
-}
-
-/// Logs in the host's journal.
-class JournaldLogging {
-  fixed driver: "journald" = "journald"
-}
-
-/// Discards container output.
-class NoLogging {
-  fixed driver: "none" = "none"
-}
-
-typealias Logging = JsonFileLogging | LocalLogging | JournaldLogging | NoLogging
-
-/// An inclusive range of CPU numbers.
-class CpuRange {
-  /// First CPU number.
-  first: UInt
-  /// Last CPU number, not below `first`.
-  last: UInt(this >= first)
-}
+local const function onlyLogFiles(value, name: String): Boolean =
+  value == null || throw("\(name) is for json-file and local logs.")
 
 /// Signals accepted by `stopSignal`, in their one canonical spelling.
 typealias Signal =
@@ -1057,12 +1081,46 @@ local const function listed(key: String) = (value) ->
   else
     value
 
-/// Renders a mount. The order of its properties is part of a label on running containers.
+/// Renders a mount. The order of its properties is part of a label on running
+/// containers, so each kind lists its own.
 local const function mount(path: String, value: Mount): Map =
-  let (fields = value.toMap())
-    fields.filter((name, _) -> List("type", "volume", "source").contains(name))
-      + Map("target", path)
-      + fields
+  if (value.volume != null)
+    Map(
+      "type", "volume",
+      "volume", value.volume,
+      "target", path,
+      "readOnly", value.readOnly ?? false,
+    )
+  else if (value.bind != null)
+    Map(
+      "type", "bind",
+      "source", value.bind,
+      "target", path,
+      "readOnly", value.readOnly ?? false,
+      "propagation", value.propagation,
+      "relabel", value.relabel,
+      "expect", value.expect,
+      "owner", value.owner,
+    )
+  else
+    Map(
+      "type", "tmpfs",
+      "target", path,
+      "size", value.size,
+      "mode", value.mode,
+      "noexec", value.noexec ?? true,
+      "nosuid", value.nosuid ?? true,
+      "nodev", value.nodev ?? true,
+    )
+
+/// Renders "0,2,4-7" as the numbers and ranges that it names.
+local const function cpus(value: String): List =
+  value
+    .split(",")
+    .map((part) ->
+      let (ends = part.split("-").map((end) -> end.toInt()))
+        if (ends.length == 1) ends.first else "\(ends.first)-\(ends.last)"
+    )
 
 /// Renders a health check in the engine's form.
 local const function health(check: HealthCheck): Map =
@@ -1100,6 +1158,7 @@ output {
       ["secrets"] = listed("name")
       ["ports"] = (value) -> value?.toMap()?.values
       ["mounts"] = (value) -> value?.toMap()?.entries?.map((it) -> mount(it.key, it.value))
+      ["cpuset"] = (value) -> if (value == null) null else cpus(value)
       ["healthcheck"] = (value) ->
         if (value is HealthCheck)
           health(value)
@@ -1113,7 +1172,6 @@ output {
       [Duration] = (d) -> new Dynamic { ["value"] = d.value; ["unit"] = d.unit }
       // Sizes as whole bytes.
       [DataSize] = (s) -> s.toUnit("b").value.toInt()
-      [CpuRange] = (r) -> "\(r.first)-\(r.last)"
     }
   }
 }

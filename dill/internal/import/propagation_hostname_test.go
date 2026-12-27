@@ -7,10 +7,10 @@ import (
 
 func TestPropagationAndHostnameRender(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"short ro,rslave", "volumes: ['/:/host:ro,rslave']", `["/host"] = new BindMount { source = "/"; readOnly = true; propagation = "rslave" }`},
-		{"short rslave", "volumes: ['/a:/b:rslave']", `source = "/a"; propagation = "rslave" }`},
+		{"short ro,rslave", "volumes: ['/:/host:ro,rslave']", `["/host"] { bind = "/"; readOnly = true; propagation = "rslave" }`},
+		{"short rslave", "volumes: ['/a:/b:rslave']", `bind = "/a"; propagation = "rslave" }`},
 		{"short rslave,ro", "volumes: ['/a:/b:rslave,ro']", `readOnly = true; propagation = "rslave" }`},
-		{"short rw,shared", "volumes: ['/a:/b:rw,shared']", `source = "/a"; propagation = "shared" }`},
+		{"short rw,shared", "volumes: ['/a:/b:rw,shared']", `bind = "/a"; propagation = "shared" }`},
 		{"short rprivate", "volumes: ['/a:/b:rprivate']", `propagation = "rprivate"`},
 		{"long form", "volumes:\n      - {type: bind, source: /a, target: /b, read_only: true, bind: {create_host_path: false, propagation: rshared}}", `readOnly = true; propagation = "rshared" }`},
 		{"hostname", "hostname: web-1.lan", `hostname = "web-1.lan"`},

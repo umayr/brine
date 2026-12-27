@@ -4,18 +4,25 @@ export const COMMON = {
   Service: ['image', 'ports', 'environment', 'mounts', 'restart', 'healthcheck', 'dependsOn', 'networks', 'command', 'memLimit', 'user', 'labels'],
   Recipe: ['name', 'engine', 'services', 'volumes', 'networks', 'secrets', 'jobs'],
   Port: ['target', 'published', 'protocol'],
-  VolumeMount: ['volume', 'readOnly'],
-  BindMount: ['source', 'readOnly'],
+  Mount: ['volume', 'bind', 'tmpfs', 'readOnly'],
+  Logging: ['driver', 'maxSize', 'maxFile'],
   HealthCheck: ['test', 'interval', 'timeout', 'retries', 'startPeriod'],
   Dependency: ['condition'],
   Job: ['image', 'command', 'trigger', 'environment', 'mounts'],
   ContainerSnapshot: ['image', 'save', 'restore', 'keep', 'mounts'],
 };
 
+// What only some kinds of mount take, by the setting that says the kind.
+export const KINDS = {
+  volume: ['readOnly'],
+  bind: ['readOnly', 'propagation', 'relabel', 'expect', 'owner'],
+  tmpfs: ['size', 'mode', 'noexec', 'nosuid', 'nodev'],
+};
+
 // The settings that name something the recipe declares, and the section that
 // declares it: as the value, or as the entries of the block.
 export const REFERS = {
-  VolumeMount: { volume: 'volumes' },
+  Mount: { volume: 'volumes' },
   ServiceNetwork: { service: 'services' },
   Service: { dependsOn: 'services', networks: 'networks', secrets: 'secrets' },
   Job: { dependsOn: 'services', afterJobs: 'jobs', secrets: 'secrets' },
@@ -23,15 +30,25 @@ export const REFERS = {
   LifecycleHooks: { beforeUp: 'jobs', afterUp: 'jobs', beforeDown: 'jobs', afterDown: 'jobs' },
 };
 
-// Text for a new block; ${…} marks a place to tab through.
+// The kinds of mount: the setting that says it, a usual path, what is written
+// and a word about it.
+const MOUNTS = [
+  ['volume', '${/var/lib/data}', 'volume = "${data}"', 'keep data in a volume'],
+  ['bind', '${/config}', 'bind = "${./config}"', 'use a folder from the host'],
+  ['tmpfs', '${/tmp}', 'tmpfs = true; size = ${64}.mib', 'a folder in memory'],
+];
+
+// Text for a new item of a list; ${…} marks a place to tab through.
 export const BLOCKS = {
-  VolumeMount: ['new VolumeMount { volume = "${data}" }', 'keep data in a volume'],
-  BindMount: ['new BindMount { source = "${./config}" }', 'use a folder from the host'],
-  TmpfsMount: ['new TmpfsMount { size = ${64}.mib }', 'a folder in memory'],
-  Device: ['new Device { hostPath = "/dev/${dri}" }', 'pass a device through'],
-  ExtraHost: ['new ExtraHost { hostname = "${nas}"; address = "${192.168.1.10}" }', 'add a hosts entry'],
-  JsonFileLogging: ['new JsonFileLogging { maxSize = ${10}.mib; maxFile = ${3} }', 'rotating log files'],
-  Ulimit: ['new Ulimit { soft = ${1024}; hard = ${2048} }', 'two limits'],
+  Device: ['new { hostPath = "/dev/${dri}" }', 'pass a device through'],
+  ExtraHost: ['new { hostname = "${nas}"; address = "${192.168.1.10}" }', 'add a hosts entry'],
+};
+
+// Blocks in place of `["name"] = `, by class: what the row says, the text and a
+// word about it.
+export const ROWS = {
+  Mount: MOUNTS.map(([kind, , body, note]) => [`{ ${kind} }`, ` { ${body} }`, note]),
+  Ulimit: [['{ soft; hard }', ' { soft = ${1024}; hard = ${2048} }', 'two limits']],
 };
 
 // Settings that start with more than an empty block.
@@ -39,6 +56,7 @@ export const PROPERTY = {
   healthcheck: 'healthcheck {\n\ttest = "${curl -fsS http://localhost/ || exit 1}"\n\tinterval = ${30}.s\n\ttimeout = ${5}.s\n\tretries = ${3}\n}',
   snapshot: 'snapshot {\n\timage = "${alpine}"\n\tsave { "${sh}"; "-c"; "${tar czf /backup/data.tgz /data}" }\n\tkeep { count = ${5} }\n}',
   gpus: 'gpus = "${all}"',
+  logging: 'logging {\n\tdriver = "${json-file}"\n\tmaxSize = ${10}.mib\n\tmaxFile = ${3}\n}',
 };
 
 // New entries of a mapping, by the mapping's name: what the row says, the text
@@ -52,11 +70,7 @@ export const ENTRY = {
   environment: [entry('["${KEY}"] = "${value}"', 'a variable')],
   labels: [entry('["${key}"] = "${value}"', 'a label')],
   ports: [entry('["${web}"] { target = ${80}; published = ${8080} }', 'publish a port')],
-  mounts: [
-    entry('["${/var/lib/data}"] { volume = "${data}" }', 'keep data in a volume'),
-    entry('["${/config}"] = new BindMount { source = "${./config}" }', 'use a folder from the host', '["…"] = new BindMount'),
-    entry('["${/tmp}"] = new TmpfsMount { size = ${64}.mib }', 'a folder in memory', '["…"] = new TmpfsMount'),
-  ],
+  mounts: MOUNTS.map(([kind, path, body, note]) => entry(`["${path}"] { ${body} }`, note, `["…"] { ${kind} }`)),
   dependsOn: [entry('["${db}"] {}', 'wait for another service')],
   secrets: [entry('["${db-password}"] {}', 'give the container a secret')],
   beforeUp: [entry('["${migrate}"] {}', 'run a job')],
@@ -70,7 +84,7 @@ export const COMPOSE = {
     container_name: ['containerName'], network_mode: ['network'], cap_add: ['capAdd'], cap_drop: ['capDrop'], extra_hosts: ['extraHosts'], pull_policy: ['pullPolicy'],
     stop_grace_period: ['stopGracePeriod', 'write 30.s'], stop_signal: ['stopSignal'], working_dir: ['workingDir'], shm_size: ['shmSize'], stdin_open: ['stdinOpen'],
     mem_reservation: ['memReservation'], pids_limit: ['pidsLimit'], cpu_shares: ['cpuShares'], group_add: ['groupAdd'], read_only: ['readOnlyRootFilesystem'],
-    dns_search: ['dnsSearch'], dns_opt: ['dnsOptions'], tmpfs: ['mounts', 'TmpfsMount'], security_opt: ['noNewPrivileges', 'only no-new-privileges'],
+    dns_search: ['dnsSearch'], dns_opt: ['dnsOptions'], tmpfs: ['mounts', 'tmpfs = true'], security_opt: ['noNewPrivileges', 'only no-new-privileges'],
     runtime: ['gpus', '"all", a number, or names'], pid: ['pidMode'], restart_policy: ['restart'], expose: ['ports', 'a port without published'],
   },
   HealthCheck: { start_period: ['startPeriod'] },

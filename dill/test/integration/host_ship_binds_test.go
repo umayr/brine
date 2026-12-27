@@ -19,7 +19,7 @@ func TestHostShipBinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do cat /etc/app.conf; sleep 1; done" }
-  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf"; readOnly = true }; ["/data"] = new BindMount { source = "./data" } }`})
+  mounts { ["/etc/app.conf"] { bind = "./app.conf"; readOnly = true }; ["/data"] { bind = "./data" } }`})
 	if err := os.WriteFile(filepath.Join(f.root, "app.conf"), []byte("one"), 0o600); err != nil {
 		t.Fatal(err)
 	}

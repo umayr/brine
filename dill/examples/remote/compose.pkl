@@ -1,4 +1,4 @@
-amends "dill:schema@0.43.0"
+amends "dill:schema@0.45.0"
 
 name = "remote"
 engine = "docker"

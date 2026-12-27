@@ -4,7 +4,7 @@ import "testing"
 
 func TestWithStackName(t *testing.T) {
 	t.Parallel()
-	const head = "amends \"dill:schema@0.43.0\"\n\nimport \"dill:helpers\" as dill\n"
+	const head = "amends \"dill:schema@0.45.0\"\n\nimport \"dill:helpers\" as dill\n"
 	for name, tc := range map[string]struct{ src, want string }{
 		"the placeholder": {
 			head + "\nname = \"my-app\"\nservices {}\n",

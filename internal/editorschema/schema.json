@@ -1,7 +1,7 @@
 {
   "classes": {
     "Recipe": {
-      "doc": "The recipe of a stack: the containers that Dill runs together, and what they share.\n\n```\namends \"dill:schema@0.43.0\"\n\nname = \"web\"\nservices {\n  [\"web\"] {\n    image = \"nginx:1.29\"\n    ports { [\"web\"] { target = 80; published = 8080 } }\n  }\n}\n```\n\nWhat has a name is an entry under it, so a recipe that amends another can change it:\n`services { [\"web\"] { ports { [\"web\"] { published = 9090 } } } }`.\nIn a list, `{ \"a\" }` adds and `= new Listing { \"a\" }` replaces.\n`services { default { restart = \"always\" } }` sets what every service has.\n\nA template with settings of its own `extends` this module and declares them `hidden`.",
+      "doc": "The recipe of a stack: the containers that Dill runs together, and what they share.\n\n```\namends \"dill:schema@0.45.0\"\n\nname = \"web\"\nservices {\n  [\"web\"] {\n    image = \"nginx:1.29\"\n    ports { [\"web\"] { target = 80; published = 8080 } }\n  }\n}\n```\n\nWhat has a name is an entry under it, so a recipe that amends another can change it:\n`services { [\"web\"] { ports { [\"web\"] { published = 9090 } } } }`.\nIn a list, `{ \"a\" }` adds and `= new Listing { \"a\" }` replaces.\n`services { default { restart = \"always\" } }` sets what every service has.\n\nA template with settings of its own `extends` this module and declares them `hidden`.",
       "props": {
         "name": {
           "type": "ResourceName?",
@@ -183,8 +183,8 @@
           "doc": "NVIDIA GPUs the container may use: `\"all\"`, a number of them, or named ones,\nsuch as `gpus { \"0\" }`. The host needs the driver and the NVIDIA Container\nToolkit. AMD and Intel GPUs are `devices`, such as /dev/dri."
         },
         "cpuset": {
-          "type": "Listing<UInt|CpuRange>?",
-          "doc": "CPUs the container may run on: CPU numbers and inclusive ranges, for\nexample `{ 0; 2; new CpuRange { first = 4; last = 7 } }`\nrenders as \"0,2,4-7\"."
+          "type": "String?",
+          "doc": "CPUs the container may run on: CPU numbers and inclusive ranges, such as\n\"0,2,4-7\"."
         },
         "memLimit": {
           "type": "DataSize?",
@@ -236,7 +236,7 @@
           "doc": "How long a stop waits after `stopSignal` before killing the container, in\nwhole seconds. Omit for the engine default (10 seconds)."
         },
         "ulimits": {
-          "type": "Mapping<UlimitName,Int|Ulimit>?",
+          "type": "Mapping<UlimitName,Ulimit|Int>?",
           "doc": "Resource limits by name. A single number sets both the soft and hard limit."
         },
         "sysctls": {
@@ -329,24 +329,6 @@
         }
       }
     },
-    "VolumeMount": {
-      "doc": "Mounts a volume declared in [volumes]. Ownership and the engine\nname come from that declaration: managed volumes are prefixed with the stack\nname (`<stack>_<volume>`) unless the declaration sets `engineName`; external volumes\nare used as-is and never created, labelled or removed.",
-      "props": {
-        "type": {
-          "type": "\"volume\"",
-          "fixed": true
-        },
-        "volume": {
-          "type": "ResourceName",
-          "doc": "Key of a volume in [volumes]. It must be declared there."
-        },
-        "readOnly": {
-          "type": "Boolean",
-          "doc": "Mount without write access.",
-          "def": false
-        }
-      }
-    },
     "FolderOwner": {
       "doc": "The user and group that own a folder Dill creates, as numbers.",
       "props": {
@@ -360,37 +342,60 @@
         }
       }
     },
-    "BindMount": {
-      "doc": "Bind-mounts a host path.",
+    "Mount": {
+      "doc": "One thing mounted at a path of the container. It takes exactly one of\n[volume], [bind] and `tmpfs = true`; a recipe that amends another changes\nwhich with `{ volume = null; bind = \"/srv/data\" }`.",
       "props": {
-        "type": {
-          "type": "\"bind\"",
-          "fixed": true
+        "volume": {
+          "type": "ResourceName?",
+          "doc": "Key of a volume in [volumes]. It must be declared there. Ownership and the\nengine name come from that declaration: managed volumes are prefixed with the\nstack name (`<stack>_<volume>`) unless the declaration sets `engineName`;\nexternal volumes are used as-is and never created, labelled or removed."
         },
-        "source": {
-          "type": "AbsolutePath|RelativePath",
-          "doc": "An absolute host path, or a relative path starting with \"./\" or \"../\",\nresolved against the directory of the config file."
+        "bind": {
+          "type": "AbsolutePath|RelativePath?",
+          "doc": "A file or folder of the host: an absolute path, or a relative path starting\nwith \"./\" or \"../\", resolved against the directory of the config file."
+        },
+        "tmpfs": {
+          "type": "Boolean?",
+          "doc": "`true` for an in-memory filesystem. Dill always sets the exec, suid and dev\nflags explicitly, so both engines mount it identically."
         },
         "readOnly": {
-          "type": "Boolean",
-          "doc": "Mount without write access.",
-          "def": false
+          "type": "Boolean?",
+          "doc": "Mount a volume or a bind without write access. It is writable unless `true`."
         },
         "propagation": {
           "type": "BindPropagation?",
-          "doc": "How mounts under the source propagate between host and container.\nOmit for the engine default, which is \"rprivate\" (no propagation).\n\"shared\", \"rshared\", \"slave\" and \"rslave\" need the host source to be on a\nshared mount; an engine that cannot provide that rejects the request\nbefore the container is created. \"rslave\" lets host mounts appear in the\ncontainer (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern)."
+          "doc": "For a bind: how mounts under the source propagate between host and container.\nOmit for the engine default, which is \"rprivate\" (no propagation).\n\"shared\", \"rshared\", \"slave\" and \"rslave\" need the host source to be on a\nshared mount; an engine that cannot provide that rejects the request\nbefore the container is created. \"rslave\" lets host mounts appear in the\ncontainer (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern)."
         },
         "relabel": {
           "type": "MountRelabel?",
-          "doc": "Give the source, and all in it, the SELinux label that lets containers use\nit, as `:z` (\"shared\") and `:Z` (\"private\", for this container alone) do in\nCompose. Only needed on a host with SELinux, and changes nothing without it.\nRefused for folders of the system, such as `/etc` and `/home`: a new label\non those can stop the host from working."
+          "doc": "For a bind: give the source, and all in it, the SELinux label that lets\ncontainers use it, as `:z` (\"shared\") and `:Z` (\"private\", for this\ncontainer alone) do in Compose. Only needed on a host with SELinux, and\nchanges nothing without it. Refused for folders of the system, such as\n`/etc` and `/home`: a new label on those can stop the host from working."
         },
         "expect": {
           "type": "StorageMarker?",
-          "doc": "Refuse to create a container unless this marker file is at the root of the\nsource, as proof that the right storage is mounted there. Needs an absolute\n`source`."
+          "doc": "For a bind: refuse to create a container unless this marker file is at the\nroot of the source, as proof that the right storage is mounted there. Needs\nan absolute [bind]."
         },
         "owner": {
           "type": "FolderOwner?",
-          "doc": "Who owns the folder when Dill creates it: an empty folder of a relative\n`source`, made on a host that the project is shipped to. Without it the\nfolder belongs to root. A folder that is there already is never changed."
+          "doc": "For a bind: who owns the folder when Dill creates it: an empty folder of a\nrelative [bind], made on a host that the project is shipped to. Without it\nthe folder belongs to root. A folder that is there already is never changed."
+        },
+        "size": {
+          "type": "DataSize?",
+          "doc": "For a tmpfs: size limit, for example `64.mib`. Omit for the engine default."
+        },
+        "mode": {
+          "type": "Int?",
+          "doc": "For a tmpfs: permission bits of the mount point, for example `0o1777`."
+        },
+        "noexec": {
+          "type": "Boolean?",
+          "doc": "For a tmpfs: mount with `noexec`, so that no program can be executed from\nit. Both engines mount tmpfs this way unless told otherwise; set false to\nallow execution."
+        },
+        "nosuid": {
+          "type": "Boolean?",
+          "doc": "For a tmpfs: mount with `nosuid`, so that set-user-ID and set-group-ID bits\nare ignored. It is on unless `false`."
+        },
+        "nodev": {
+          "type": "Boolean?",
+          "doc": "For a tmpfs: mount with `nodev`, so that device nodes on it are not\ninterpreted. It is on unless `false`."
         }
       }
     },
@@ -405,38 +410,6 @@
           "type": "String",
           "doc": "The file's name, at the root of the bind or volume.",
           "def": ".dill-storage"
-        }
-      }
-    },
-    "TmpfsMount": {
-      "doc": "An in-memory filesystem. Dill always sets the exec, suid and dev flags\nexplicitly, so both engines mount it identically.",
-      "props": {
-        "type": {
-          "type": "\"tmpfs\"",
-          "fixed": true
-        },
-        "size": {
-          "type": "DataSize?",
-          "doc": "Size limit, for example `64.mib`. Omit for the engine default."
-        },
-        "mode": {
-          "type": "Int?",
-          "doc": "Permission bits of the mount point, for example `0o1777`."
-        },
-        "noexec": {
-          "type": "Boolean",
-          "doc": "Mount with `noexec`: no program can be executed from the filesystem.\nBoth engines mount tmpfs this way unless told otherwise; set false to allow execution.",
-          "def": true
-        },
-        "nosuid": {
-          "type": "Boolean",
-          "doc": "Mount with `nosuid`: set-user-ID and set-group-ID bits are ignored.",
-          "def": true
-        },
-        "nodev": {
-          "type": "Boolean",
-          "doc": "Mount with `nodev`: device nodes on the filesystem are not interpreted.",
-          "def": true
         }
       }
     },
@@ -793,25 +766,8 @@
         }
       }
     },
-    "RotatingLogging": {
-      "doc": "Logs that rotate. `maxFile` and `compress` need `maxSize`.",
-      "props": {
-        "maxSize": {
-          "type": "DataSize?",
-          "doc": "Size at which the log file rotates, for example `10.mib`."
-        },
-        "maxFile": {
-          "type": "Int?",
-          "doc": "Number of log files to keep, 1 to 1000."
-        },
-        "compress": {
-          "type": "Boolean?",
-          "doc": "Compress rotated log files."
-        }
-      }
-    },
-    "JsonFileLogging": {
-      "doc": "Rotating `json-file` logs.",
+    "Logging": {
+      "doc": "Where a container's output goes, and how its log files rotate. [maxSize],\n[maxFile] and [compress] are for \"json-file\" and \"local\"; the last two need\n[maxSize].",
       "props": {
         "maxSize": {
           "type": "DataSize?",
@@ -826,60 +782,8 @@
           "doc": "Compress rotated log files."
         },
         "driver": {
-          "type": "\"json-file\"",
-          "fixed": true
-        }
-      }
-    },
-    "LocalLogging": {
-      "doc": "Rotating `local` logs.",
-      "props": {
-        "maxSize": {
-          "type": "DataSize?",
-          "doc": "Size at which the log file rotates, for example `10.mib`."
-        },
-        "maxFile": {
-          "type": "Int?",
-          "doc": "Number of log files to keep, 1 to 1000."
-        },
-        "compress": {
-          "type": "Boolean?",
-          "doc": "Compress rotated log files."
-        },
-        "driver": {
-          "type": "\"local\"",
-          "fixed": true
-        }
-      }
-    },
-    "JournaldLogging": {
-      "doc": "Logs in the host's journal.",
-      "props": {
-        "driver": {
-          "type": "\"journald\"",
-          "fixed": true
-        }
-      }
-    },
-    "NoLogging": {
-      "doc": "Discards container output.",
-      "props": {
-        "driver": {
-          "type": "\"none\"",
-          "fixed": true
-        }
-      }
-    },
-    "CpuRange": {
-      "doc": "An inclusive range of CPU numbers.",
-      "props": {
-        "first": {
-          "type": "UInt",
-          "doc": "First CPU number."
-        },
-        "last": {
-          "type": "UInt",
-          "doc": "Last CPU number, not below `first`."
+          "type": "\"json-file\"|\"local\"|\"journald\"|\"none\"",
+          "doc": "\"json-file\" or \"local\" for log files, \"journald\" for the host's journal, or\n\"none\" to discard the output."
         }
       }
     },
@@ -900,7 +804,6 @@
   "aliases": {
     "MountRelabel": "\"shared\"|\"private\"",
     "BindPropagation": "\"private\"|\"rprivate\"|\"shared\"|\"rshared\"|\"slave\"|\"rslave\"",
-    "Mount": "VolumeMount|BindMount|TmpfsMount",
     "Mounts": "Mapping<MountTarget,Mount>",
     "DependencyCondition": "\"ready\"|\"started\"|\"healthy\"|\"completed\"",
     "UpChange": "\"create\"|\"replace\"|\"createOrReplace\"",
@@ -909,7 +812,6 @@
     "DroppedCapability": "Capability|\"ALL\"",
     "DevicePermissions": "\"r\"|\"w\"|\"m\"|\"rw\"|\"rm\"|\"wm\"|\"rwm\"",
     "Gpus": "\"all\"|Int|Listing<String>",
-    "Logging": "JsonFileLogging|LocalLogging|JournaldLogging|NoLogging",
     "Signal": "\"SIGHUP\"|\"SIGINT\"|\"SIGQUIT\"|\"SIGILL\"|\"SIGTRAP\"|\"SIGABRT\"|\"SIGBUS\"|\"SIGFPE\"|\"SIGKILL\"|\"SIGUSR1\"|\"SIGSEGV\"|\"SIGUSR2\"|\"SIGPIPE\"|\"SIGALRM\"|\"SIGTERM\"|\"SIGSTKFLT\"|\"SIGCHLD\"|\"SIGCONT\"|\"SIGSTOP\"|\"SIGTSTP\"|\"SIGTTIN\"|\"SIGTTOU\"|\"SIGURG\"|\"SIGXCPU\"|\"SIGXFSZ\"|\"SIGVTALRM\"|\"SIGPROF\"|\"SIGWINCH\"|\"SIGIO\"|\"SIGPWR\"|\"SIGSYS\"|\"SIGRTMIN\"|\"SIGRTMIN+1\"|\"SIGRTMIN+2\"|\"SIGRTMIN+3\"|\"SIGRTMIN+4\"|\"SIGRTMIN+5\"|\"SIGRTMIN+6\"|\"SIGRTMIN+7\"|\"SIGRTMIN+8\"|\"SIGRTMIN+9\"|\"SIGRTMIN+10\"|\"SIGRTMIN+11\"|\"SIGRTMIN+12\"|\"SIGRTMIN+13\"|\"SIGRTMIN+14\"|\"SIGRTMIN+15\"|\"SIGRTMAX-14\"|\"SIGRTMAX-13\"|\"SIGRTMAX-12\"|\"SIGRTMAX-11\"|\"SIGRTMAX-10\"|\"SIGRTMAX-9\"|\"SIGRTMAX-8\"|\"SIGRTMAX-7\"|\"SIGRTMAX-6\"|\"SIGRTMAX-5\"|\"SIGRTMAX-4\"|\"SIGRTMAX-3\"|\"SIGRTMAX-2\"|\"SIGRTMAX-1\"|\"SIGRTMAX\"",
     "UlimitName": "\"core\"|\"cpu\"|\"data\"|\"fsize\"|\"locks\"|\"memlock\"|\"msgqueue\"|\"nice\"|\"nofile\"|\"nproc\"|\"rss\"|\"rtprio\"|\"rttime\"|\"sigpending\"|\"stack\"",
     "SysctlName": "String",

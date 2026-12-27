@@ -1,4 +1,5 @@
 // What the schema says about a place in a file.
+import { KINDS } from './words.js';
 const based = /^\s*(amends|extends)\s+"([^"]*)"/m;
 const imported = /^\s*import\s+"(?:[^"]*dill\.pkl|dill:schema(?:@[^"]*)?)"(?:\s+as\s+([A-Za-z_]\w*))?/gm;
 const helping = /^\s*import\s+"(?:[^"]*helpers\.pkl|dill:helpers(?:@[^"]*)?)"(?:\s+as\s+([A-Za-z_]\w*))?/m;
@@ -70,10 +71,8 @@ export function createModel(data) {
     const c = container(type);
     if (c) return c.kind === 'map' ? { map: c, type } : { list: c, type };
     const union = classesOf(type);
-    // A mount that does not say what it is, is of a volume.
-    const assumed = !(made && union.includes(made)) && union.length > 1 && union[0] === 'VolumeMount';
-    const cls = made && union.includes(made) ? made : union.length === 1 || assumed ? union[0] : null;
-    return { cls, union, type, assumed };
+    const cls = made && union.includes(made) ? made : union.length === 1 ? union[0] : null;
+    return { cls, union, type };
   }
 
   // What a block is: a class with settings, a mapping or a listing.
@@ -111,6 +110,23 @@ export function createModel(data) {
   }
 
   return { classes, helpers: data.helpers || {}, has: cls => has(classes, cls), propsOf, propOf, expand, literals, choices, textChoices, container, classesOf, typeOf, required, label };
+}
+
+// Which kind of mount a block says it is, apart from the word being typed.
+export function mountKind(block, typed) {
+  return Object.keys(KINDS).find(name => {
+    const entry = block.set.get(name), said = entry?.value?.[0]?.v;
+    return entry && entry.keyTok.from !== typed && said !== 'null' && !(name === 'tmpfs' && said === 'false');
+  });
+}
+
+// Whether a setting goes in a block. In a mount that depends on its kind; one
+// that gets settings from elsewhere and says no kind may be of any.
+export function suits(cls, block, name, inherits, typed) {
+  if (cls !== 'Mount') return true;
+  const kind = mountKind(block, typed);
+  if (kind) return KINDS[kind].includes(name) || name === kind;
+  return inherits || name in KINDS || name === 'readOnly';
 }
 
 // Names written in the file itself.

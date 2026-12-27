@@ -239,7 +239,7 @@ func (f runtimeFields) lines() []line {
 			if u := f.ulimits[name]; u.Soft == u.Hard {
 				limits.body = append(limits.body, set(key(name), atom(fmt.Sprint(u.Soft))))
 			} else {
-				limits.body = append(limits.body, short(key(name)+" = new Ulimit",
+				limits.body = append(limits.body, short(key(name),
 					set("soft", atom(fmt.Sprint(u.Soft))), set("hard", atom(fmt.Sprint(u.Hard)))))
 			}
 		}

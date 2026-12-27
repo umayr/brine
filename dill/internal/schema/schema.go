@@ -13,7 +13,7 @@ import (
 // Oldest is the oldest version of the schema that this one stands in for. Raise
 // it when the schema changes in a way that is not an addition, and say so in the
 // release notes.
-const Oldest = "0.43.0"
+const Oldest = "0.45.0"
 
 const address = "package://pkg.ushd.ca/dill@"
 

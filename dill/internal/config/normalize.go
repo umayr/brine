@@ -280,7 +280,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 			vm.Propagation = m.Propagation
 		}
 		if m.Source == nil {
-			return VolumeMount{}, fmt.Errorf("bind mount requires a source")
+			return VolumeMount{}, fmt.Errorf("bind mount requires a path")
 		}
 		if err := validateBindSource(*m.Source); err != nil {
 			return VolumeMount{}, err
@@ -290,7 +290,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		}
 		if o := m.Owner; o != nil {
 			if filepath.IsAbs(*m.Source) {
-				return VolumeMount{}, fmt.Errorf("owner needs a relative source: Dill creates no other")
+				return VolumeMount{}, fmt.Errorf("owner needs a relative bind: Dill creates no other folder")
 			}
 			if o.UID < 0 || o.GID < 0 || o.UID > 1<<31-1 || o.GID > 1<<31-1 {
 				return VolumeMount{}, fmt.Errorf("owner uid and gid must be from 0 to 2147483647")
@@ -421,7 +421,7 @@ func validateBindSource(p string) error {
 	if (strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")) && !strings.HasSuffix(p, "/") && !strings.Contains(p, "//") {
 		return nil
 	}
-	return fmt.Errorf("bind source %q must be an absolute path or start with ./ or ../", p)
+	return fmt.Errorf("bind %q must be an absolute path or start with ./ or ../", p)
 }
 
 // EngineName resolves the volume name used by the container engine.

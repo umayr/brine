@@ -55,9 +55,9 @@ printf nas-photos > /mnt/nas/photos/.dill-storage
 
 ```pkl
 mounts {
-  ["/data"] = new BindMount {
-    source = "/mnt/nas/photos"
-    expect = new StorageMarker { id = "nas-photos" }
+  ["/data"] {
+    bind = "/mnt/nas/photos"
+    expect { id = "nas-photos" }
   }
 }
 ```

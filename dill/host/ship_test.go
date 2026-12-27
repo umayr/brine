@@ -26,10 +26,10 @@ const shipRecipe = `amends "../dill.pkl"
 engine = "docker"; services {
 ["web"] { image = "busybox"
   restart = "no"
-  mounts { ["/etc/app.conf"] = new BindMount { source = "./conf/app.conf" }; ["/data"] = new BindMount { source = "./data" }; ["/abs"] = new BindMount { source = "/srv/abs" } } }
+  mounts { ["/etc/app.conf"] { bind = "./conf/app.conf" }; ["/data"] { bind = "./data" }; ["/abs"] { bind = "/srv/abs" } } }
 ["db"] { image = "busybox"
   restart = "no"
-  mounts { ["/sql"] = new BindMount { source = "./sql" } } }
+  mounts { ["/sql"] { bind = "./sql" } } }
 }
 `
 
