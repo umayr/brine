@@ -1,7 +1,7 @@
 # App catalog
 
 **Stacks → New stack** shows the apps. Press one, fill in its short form and press
-**Create and plan**: you get an ordinary stack with that recipe, its variables and
+**Create**: you get an ordinary stack with that recipe, its variables and
 its secrets, and its plan. **Nothing is deployed** until you apply it. What the
 form fills in by itself, such as the name and port, opens under the button. Only
 an owner can use the catalog.

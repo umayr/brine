@@ -16,7 +16,7 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
       await expect(page.getByLabel('Local port')).toHaveValue('5432');
       await entry.fill(name);
       expect(await fits()).toBe(true);
-      await page.getByRole('button', { name: 'Create and plan' }).click();
+      await page.locator('[data-create-submit]:visible').click();
     };
 
     await create();

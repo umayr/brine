@@ -44,10 +44,10 @@ above it only what you have to act on, such as a secret in plain text or a
 variable to set. What it [left out](../dill/docs/move-from-compose.md#left-out)
 and the other notes open behind one line. If it
 cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
-**Create and plan** saves the recipe, opens the stack's page and plans it, as every
+**Create** saves the recipe, opens the stack's page and plans it, as every
 other way to make a stack does. Where something is left to do first, such as
-variables to set or an old app to stop, the button is **Create stack** and the page
-says what is next.
+variables to set or an old app to stop, it plans nothing and the page says what
+is next.
 
 ### Secrets in a Compose file
 
@@ -102,7 +102,7 @@ services on New stack.
   password, key or token are listed so you can move them to
   [secrets](secrets.md).
 - What Dill cannot do is listed first, and what was left out is in the notes. Read
-  both: **Create stack** is still offered.
+  both: **Create** is still offered.
 - A recipe holds no file from the app's folder. A mounted folder stays where it
   is on the host.
 - A container that a systemd unit runs cannot be brought in while it runs under

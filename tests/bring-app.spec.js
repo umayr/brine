@@ -31,7 +31,7 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
     expect(await fits()).toBe(true);
     await page.screenshot({ path: `test-results/bring-${label}-2.png`, fullPage: true });
 
-    await result.getByRole('button', { name: 'Create stack' }).press('Enter');
+    await result.locator('[data-create-submit]').press('Enter');
     await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?brought=shop$`));
     const next = page.getByRole('status').filter({ hasText: 'Next: move the app over' });
     await expect(next).toContainText('docker compose -p shop stop');
