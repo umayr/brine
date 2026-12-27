@@ -25,6 +25,8 @@
 .ui-fig-spark .ui-spark-stale .ui-chart-line { stroke: var(--status-unknown); stroke-dasharray: 2 3; }
 .ui-fig-spark .ui-spark-stale .ui-chart-dot { display: none; }
 [data-stale] .ui-hosts .ui-fig { text-decoration: underline dotted; text-underline-offset: 3px; }
+/* A wide window keeps the figures by the name they belong to, not at the far side. */
+@media (min-width: 1441px) { .ui-lines.ui-hosts { grid-template-columns: [mark] 0.875rem [says] minmax(0, 28rem) var(--lines-figs) [acts] auto [end] 1fr; } }
 @media (max-width: 680px) {
   .ui-hosts { --lines-figs: repeat(3, 2.25rem); }
   .ui-lines-row:has(> .ui-host-link) { --row-height: 2.75rem; }

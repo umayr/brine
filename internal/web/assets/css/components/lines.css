@@ -34,6 +34,11 @@
 .ui-lines-wait > .ui-skeleton:nth-child(3n) { width: 6rem; }
 .ui-lines-wait > .ui-skeleton:nth-child(4n) { width: 12rem; }
 
+/* A wide window: figures and actions follow the names; the room left stands after them. */
+@media (min-width: 1441px) {
+  .ui-lines { grid-template-columns: [mark] 0.875rem [says] minmax(0, 44rem) var(--lines-figs) [acts] auto [end] minmax(0, 1fr); }
+  .ui-lines-plain { grid-template-columns: [says] minmax(0, 44rem) var(--lines-figs) [acts] auto [end] minmax(0, 1fr); }
+}
 @media (hover: none) { .ui-lines-acts .ui-button-ghost { opacity: 1; } }
 @media (max-width: 680px) {
   .ui-lines { column-gap: var(--space-2); }
