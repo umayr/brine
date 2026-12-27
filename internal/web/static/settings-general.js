@@ -15,7 +15,7 @@
   const warningText = get('warning-text');
   const regenerate = get('regenerate');
   const status = get('api-status');
-  const login = '/login?next=%2Fsettings%2Fgeneral';
+  let login = '/login?next=%2Fsettings%2Fgeneral';
   let request = null;
   let pending = null;
 
@@ -147,6 +147,9 @@
         warningText.textContent = 'Brine could not confirm the change will survive a restart. Check the credentials file before restarting.';
       }
       if (result.signed_out) {
+        // Sign-in says what was changed.
+        const changed = !payload.new_password ? 'username' : payload.username ? 'both' : 'password';
+        login += '&changed=' + changed;
         if (newPassword) newPassword.value = confirmPassword.value = '';
         if (!result.durability_uncertain) {
           location.replace(login);

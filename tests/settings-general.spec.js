@@ -112,6 +112,7 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await password.fill(original);
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?/);
+  await expect(page.locator('#login-note')).toHaveText('Your username and password were changed. Sign in again.');
   await other.reload();
   await expect(other).toHaveURL(/\/login\?/);
   expect(await apiStatus(token)).toBe(200);

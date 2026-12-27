@@ -695,6 +695,14 @@ const wrongPassword = "Invalid username or password."
 
 const tooManySignIns = "Too many sign-in attempts. Wait a few minutes, then try again."
 
+// signInChanged is what sign-in says after Settings changed it. The address,
+// changed=, only picks which.
+var signInChanged = map[string]string{
+	"password": "Your password was changed. Sign in again.",
+	"username": "Your username was changed. Sign in again.",
+	"both":     "Your username and password were changed. Sign in again.",
+}
+
 // renderLogin shows the sign-in page. It has the way to sign in and nothing else,
 // but for what helps now: why it did not work, and where a password is found.
 func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string, status int) {
@@ -728,6 +736,9 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		if errMsg == "" {
 			data.Error, data.Notice = ssoMessage(r.URL.Query().Get("sso"))
 		}
+	}
+	if notice := signInChanged[r.URL.Query().Get("changed")]; notice != "" {
+		data.Notice = notice
 	}
 	if r.URL.Query().Has("again") {
 		data.Notice = "That sign-in has ended. Sign in again."
@@ -1128,7 +1139,7 @@ func signInPage(title, body string) string {
 }
 
 var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
-    {{if .Notice}}<p class="login-note" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-note" role="status">You were signed out. What you had typed was not saved.</p>{{end}}
+    {{if .Notice}}<p id="login-note" class="login-note" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p id="login-note" class="login-note" role="status">You were signed out. What you had typed was not saved.</p>{{end}}
     {{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     {{if .SSO}}<a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
     <details class="login-more"{{if or .Error .First}} open{{end}}><summary>Use the owner password</summary>{{end}}
