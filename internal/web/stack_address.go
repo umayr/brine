@@ -96,6 +96,17 @@ func mainContainer(containers []engine.ContainerInfo) (engine.ContainerInfo, boo
 	return containers[0], true
 }
 
+// versionOf is the version a list gives a stack: the main container's tag, and
+// none where its services have different tags, as one of them would stand for
+// all.
+func versionOf(containers []engine.ContainerInfo, main engine.ContainerInfo) string {
+	version := imageTag(main.Image)
+	if slices.ContainsFunc(containers, func(c engine.ContainerInfo) bool { return imageTag(c.Image) != version }) {
+		return ""
+	}
+	return version
+}
+
 // imageTag is the tag an image reference names, or "" when it names none: a
 // version is never made up.
 func imageTag(ref string) string {

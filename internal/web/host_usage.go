@@ -3,7 +3,9 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,11 +13,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
-// CPU and memory of many containers at once, for a host's page: one read for each host, however many stacks it has and however
+// CPU and memory of many containers at once, for the wide Dashboard and a
+// host's page: one read for each host, however many stacks it has and however
 // many pages ask. A page asks only while it is wide, open and visible.
 
 const (
@@ -165,4 +171,130 @@ func (h *hostPages) hostUsagePart(w http.ResponseWriter, r *http.Request) {
 		view.Rows = view.Rows[:min(len(view.Rows), hostUsageShown)]
 	}
 	h.render(w, "host-usage", view)
+}
+
+// ---------------------------------------------------------------- the Dashboard
+
+// stackFigures are one stack's CPU and memory. Running is false for a stack
+// with nothing running, which has no figures; a figure that is empty while it
+// runs is not available.
+type stackFigures struct {
+	Host    string `json:"host"`
+	Stack   string `json:"stack"`
+	Running bool   `json:"running"`
+	CPU     string `json:"cpu"`
+	Memory  string `json:"memory"`
+}
+
+// figuresOf sums a stack's services. A sum that lacks a running container is
+// not shown as a total.
+func figuresOf(services []serviceUsage) (f stackFigures) {
+	var cpu *float64
+	var memory *uint64
+	noCPU, noMemory := false, false
+	for _, s := range services {
+		if s.Running == 0 {
+			continue
+		}
+		f.Running = true
+		if s.CPUPercent == nil {
+			noCPU = true
+		} else {
+			cpu = add(cpu, *s.CPUPercent)
+		}
+		if s.MemoryBytes == nil {
+			noMemory = true
+		} else {
+			memory = add(memory, *s.MemoryBytes)
+		}
+	}
+	if noCPU {
+		cpu = nil
+	}
+	if noMemory {
+		memory = nil
+	}
+	f.CPU, f.Memory = usageFigures(cpu, memory)
+	return f
+}
+
+// stacksUsage answers the CPU and memory of every stack the Dashboard shows.
+// A paired host's are for the same readers as its pages.
+func (h *homePages) stacksUsage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	scope, ok := h.scoped(w, r)
+	if !ok {
+		return
+	}
+	all, err := h.Stacks.List()
+	if err != nil {
+		http.Error(w, "Stacks could not be read", http.StatusInternalServerError)
+		return
+	}
+	paired := h.fleet != nil && auth.IsAccount(r)
+	on := map[string][]*store.Stack{}
+	for _, s := range all {
+		host := cmp.Or(s.Host, hostdeploy.LocalHost)
+		if scope.Covers(host) && (host == hostdeploy.LocalHost || paired) {
+			on[host] = append(on[host], s)
+		}
+	}
+	out := []stackFigures{}
+	type answer struct {
+		host string
+		read hostSamples
+		ok   bool
+	}
+	answers := make(chan answer, len(on))
+	for host, stacks := range on {
+		names := map[string]bool{}
+		for _, s := range stacks {
+			names[s.Name] = true
+		}
+		go func() {
+			eng, reads, note := h.usageEngine(r.Context(), host)
+			if eng == nil {
+				answers <- answer{host, hostSamples{note: note}, true}
+				return
+			}
+			key := host + "\x00" + strings.Join(slices.Sorted(maps.Keys(names)), ",")
+			read, ok := h.stacks.hostUsage.read(r.Context(), key, hostUsageFor, hostUsageTimeout, func(ctx context.Context) hostSamples {
+				return readHostSamples(ctx, eng, reads, func(c engine.ContainerInfo) bool { return names[c.Stack] })
+			})
+			answers <- answer{host, read, ok}
+		}()
+	}
+	for range on {
+		a := <-answers
+		if !a.ok {
+			return // the page has left
+		}
+		for _, s := range on[a.host] {
+			f := stackFigures{Running: true} // unread: not available, never nothing
+			if a.read.note == "" {
+				// deploys.ServiceContainers keeps samples' order only if they
+				// travel together.
+				byID := map[string]*engine.ContainerMetrics{}
+				var mine []engine.ContainerInfo
+				for i, c := range a.read.containers {
+					if c.Stack == s.Name {
+						mine, byID[c.ID] = append(mine, c), a.read.samples[i]
+					}
+				}
+				mine = deploys.ServiceContainers(s.Name, mine)
+				samples := make([]*engine.ContainerMetrics, len(mine))
+				for i, c := range mine {
+					samples[i] = byID[c.ID]
+				}
+				f = figuresOf(sumUsage(s.Name, mine, samples))
+			}
+			f.Host, f.Stack = a.host, s.Name
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, func(a, b stackFigures) int {
+		return cmp.Or(strings.Compare(a.Stack, b.Stack), strings.Compare(a.Host, b.Host))
+	})
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"stacks": out})
 }

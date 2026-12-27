@@ -58,6 +58,26 @@ test.describe('stacks', () => {
       }
     }
   });
+
+  test('each stack has its CPU and memory on a wide Dashboard, read once for all of them', async ({ page }) => {
+    const asked = [];
+    page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/usage')) asked.push(new URL(request.url()).pathname); });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(stacks + '/');
+    await expect(page.locator('[data-stack="homepage"]')).toBeVisible();
+    await page.waitForTimeout(2000);
+    expect(asked, 'a laptop asks nothing more').toEqual([]);
+
+    await page.setViewportSize({ width: 2170, height: 1380 });
+    const row = page.locator('[data-stack="homepage"]');
+    await expect(row.locator('[data-use="cpu"]')).toContainText('%');
+    await expect(row.locator('[data-use="memory"]')).toContainText('iB');
+    await page.locator('#view-table').click();
+    await expect(page.locator('table.ui-tv [data-stack="homepage"] [data-use="cpu"]')).toContainText('%');
+    await expect(page.locator('table.ui-tv th.ui-tv-use')).toHaveText(['CPU', 'Memory']);
+    expect(new Set(asked)).toEqual(new Set(['/web/usage']));
+    expect(asked.length).toBeLessThanOrEqual(2);
+  });
 });
 
 test.describe('hosts', () => {

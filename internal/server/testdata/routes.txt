@@ -160,6 +160,7 @@ GET /web/stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/volumes	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 PATCH /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 PATCH /api/stacks/{name}/git	owner	csrf	POST:405 PUT:405 DELETE:405
 POST /api/agent/check	nobody	-	GET:405 PUT:405 PATCH:405 DELETE:405

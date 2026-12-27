@@ -80,6 +80,7 @@ var routeRoles = map[string]Role{
 	"GET /web/containers":                           RoleViewer,
 	"GET /web/containers/{id}/metrics":              RoleViewer,
 	"GET /web/dashboard":                            RoleViewer,
+	"GET /web/usage":                                RoleViewer,
 	"GET /web/disk":                                 RoleViewer,
 	"GET /web/host-groups/{host}":                   RoleViewer,
 	"GET /web/hosts/stream":                         RoleViewer,
