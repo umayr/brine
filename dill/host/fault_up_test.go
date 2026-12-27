@@ -69,7 +69,8 @@ services {
 const unhurried = 30 * time.Second
 
 // rig is the stack as it is before the Up under test, with its plan. limit is
-// that Up's, short for a faulted one, as every hang is waited out.
+// that Up's, short for a faulted one, as every hang is waited out. It is only
+// the Up's: what is read before or after it takes what time it needs.
 func (c faultCase) rig(t *testing.T, limit time.Duration) (*upRig, host.Plan) {
 	t.Helper()
 	files := map[string]string{}
@@ -83,11 +84,12 @@ func (c faultCase) rig(t *testing.T, limit time.Duration) (*upRig, host.Plan) {
 	if c.file {
 		r.write("app/app.conf", "2")
 	}
-	r.rollback, r.timeout = c.rollback, limit
+	r.rollback = c.rollback
 	plan, err := r.plan()
 	if err != nil {
 		t.Fatal(err, detailOf(err))
 	}
+	r.timeout = limit
 	return r, plan
 }
 
@@ -263,6 +265,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 				r, plan := c.rig(t, time.Second)
 				res, err := r.apply(plan, at, how)
 				what := r.engine.faulted
+				r.timeout = unhurried // nothing is faulted now
 				if r.engine.overran != "" && unbounded(at) {
 					t.Errorf("no limit on %q", what)
 				}
@@ -272,7 +275,6 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 					}
 					return
 				}
-				r.timeout = unhurried // nothing is faulted now
 				if err := c.mixed(r); err != nil {
 					t.Fatalf("after %q at %q (%s %s): %v", how, what, res.Outcome, res.Reason, err)
 				}
