@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -32,8 +33,9 @@ type hostRecordView struct {
 	// Blocks says why nothing else can be planned while this request is not
 	// settled, and is "" once it is.
 	Blocks string
-	// Why is the reason in words.
-	Why string
+	// Why is the reason in words, and Brief the main reason of a failure in one
+	// line, which is seen without opening the line.
+	Why, Brief string
 	// Actor sent it at At. PlannedBy is who planned what Actor approved, where a
 	// second person was needed, and OnHost where it went, where that differs.
 	Actor, PlannedBy, OnHost string
@@ -175,6 +177,9 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 			v.Why = "A check failed on the host, so nothing was changed. Images may have been pulled."
 		}
 	}
+	if v.Level == levelWrong && rec.Outcome != hostdeploy.OutcomeSucceeded {
+		v.Brief = v.mainReason(rec)
+	}
 	if strings.Contains(v.Why, sentence(v.Detail)) {
 		v.Detail = ""
 	}
@@ -183,6 +188,29 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	}
 	v.HasLogs = v.Course.Reported() && whatIsLeft(rec) != "nothing changed"
 	return v
+}
+
+// mainReason picks from what the line opens to, so it says nothing that an
+// account could not read there, or "" when no reason is known.
+func (v *hostRecordView) mainReason(rec *hostdeploy.Record) string {
+	if rec.Reason == hostdeploy.Reason("check_failed") {
+		for _, c := range v.Checks { // failures are first
+			if c.Status == string(host.CheckFail) && c.Detail != "" {
+				return sentence(strings.TrimSpace(c.Kind+" "+c.Name) + ": " + c.Detail)
+			}
+		}
+	}
+	if v.Course.Reason != "" { // names the service and how it ended
+		return v.Course.Reason
+	}
+	if v.Why == noReason {
+		return ""
+	}
+	first, _, more := strings.Cut(firstLine(v.Why), ". ")
+	if more {
+		first += "."
+	}
+	return first
 }
 
 // readResult takes in what the host reported of each thing.

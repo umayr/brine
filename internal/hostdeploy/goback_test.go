@@ -137,13 +137,13 @@ func TestGoBackNeedsTheImages(t *testing.T) {
 		Plan:   encode(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Services: []string{"web"}}}}}),
 		Result: encode(&agentapi.DeployResult{Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Service: "web"}, State: "done", ImageId: "sha256:ran"}}})}
 	g := &GoBacks{host: "h1", engine: "e", snapshots: map[string]string{"s": "d"}}
-	for _, images := range []ImagePresence{nil, {"ran": true}} {
+	for _, images := range []ImagePresence{nil, {"ran": nil}} {
 		g.images = images
 		if _, _, err := g.Images(record); err != nil {
 			t.Fatal(images, err)
 		}
 	}
-	g.images = ImagePresence{"other": true}
+	g.images = ImagePresence{"other": nil}
 	if _, _, err := g.Images(record); err == nil || !strings.Contains(err.Error(), "no longer has the image") {
 		t.Fatal(err)
 	}

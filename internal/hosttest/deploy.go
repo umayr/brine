@@ -161,6 +161,8 @@ type DeployHost struct {
 	DataUnknown []*agentapi.UnknownData
 	// engineImages are the image IDs the host lists; nil is a listing that fails.
 	EngineImages []string
+	// EngineTags are their names, by ID.
+	EngineTags map[string][]string
 	// removals are the expired snapshots a plan that asks for it deletes. In any
 	// other they all wait, as Dill reports them.
 	Removals []*agentapi.PlannedRemoval
@@ -189,7 +191,7 @@ func (d *DeployHost) ListImages(context.Context, *agentapi.ListImagesRequest, ..
 	}
 	out := &agentapi.ListImagesResponse{}
 	for _, id := range d.EngineImages {
-		out.Images = append(out.Images, &agentapi.Image{Id: id})
+		out.Images = append(out.Images, &agentapi.Image{Id: id, Tags: d.EngineTags[id]})
 	}
 	return out, nil
 }

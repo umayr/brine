@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,8 @@ func TestPlainReport(t *testing.T) {
 		`network != "host"`:                              `p cannot be used with network = "host".`,
 		`!(network is ServiceNetwork)`:                   "p cannot be used with the network of another service.",
 		`matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]+"#))`: "p may only have letters, digits, _, . and -, and starts with a letter or digit.",
+		`matches(Regex(#"[a-z][a-z0-9-]{0,62}"#))`:       "p may only have lowercase letters, digits and -, starts with a lowercase letter, and has at most 63 characters.",
+		`matches(Regex(#"[a-z0-9][a-z0-9-]{0,62}"#))`:    "p may only have lowercase letters, digits and -, starts with a lowercase letter or digit, and has at most 63 characters.",
 		"own.rule(this)":                                 "Type constraint `own.rule(this)` violated.",
 	} {
 		if got := plainReport("Type constraint `" + source + "` violated.\n\nat dill#Port.p (x)"); !strings.HasPrefix(got, want+"\n") {
@@ -46,5 +49,28 @@ func TestPlainReport(t *testing.T) {
 	unknown, err := os.ReadFile("../../testdata/pkl-diagnostics/unparseable.stderr")
 	if err != nil || plainReport(string(unknown)) != string(unknown) {
 		t.Errorf("%v %s", err, plainReport(string(unknown)))
+	}
+}
+
+// The words are matched against the schema's own rules, so ask Pkl.
+func TestRefusedNamesActualPkl(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable")
+	}
+	const (
+		secret = "secrets may only have lowercase letters, digits and -, starts with a lowercase letter, and has at most 63 characters."
+		port   = "ports may only have lowercase letters, digits and -, starts with a lowercase letter or digit, and has at most 63 characters."
+	)
+	for body, want := range map[string]string{
+		`secrets { ["my_secret"] {} }`:                       secret,
+		`secrets { ["1st"] {} }`:                             secret,
+		`secrets { ["` + strings.Repeat("a", 64) + `"] {} }`: secret,
+		`ports { ["my_port"] { target = 80 } }`:              port,
+	} {
+		_, err := pklService(t, body)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "Type constraint") {
+			t.Errorf("%s: %v", body, err)
+		}
 	}
 }

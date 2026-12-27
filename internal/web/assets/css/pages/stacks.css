@@ -250,6 +250,9 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 #stack-deploy:has(> *) { margin-bottom: var(--space-1); }
 #panel-Overview:has(> #stack-deploy > *) > #stack-containers { margin-top: var(--space-4); }
 .stack-record-clock { margin-left: var(--space-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* The main reason of a failure, cut to two lines on a narrow screen, until what says it in full is open. */
+.stack-record-brief { display: -webkit-box; overflow: hidden; color: var(--text-default); font-size: var(--font-size-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.ui-opens[aria-expanded="true"] .stack-record-brief { display: none; }
 .stack-record-more:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); max-width: 60rem; padding: var(--space-3) var(--space-2) var(--space-6) calc(0.875rem + var(--space-2) + var(--stack-record-in, 0px)); }
 .stack-record-more > * { margin: 0; max-width: 100%; }
 .stack-record-more > p { max-width: 72ch; }
