@@ -187,7 +187,7 @@ func itemOf(row stackRow) stackItem {
 	if row.Git != nil {
 		source = "git " + row.Git.Branch
 	}
-	words := append([]string{row.Name, row.HostName, source, row.Address.Text}, row.Search...)
+	words := append([]string{row.Name, row.HostName, source, cmp.Or(row.Address.Text, row.Address.Port)}, row.Search...)
 	for _, app := range row.Address.Apps {
 		words = append(words, app.Text)
 	}
