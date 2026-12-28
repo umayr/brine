@@ -717,9 +717,10 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		SignedOut bool
 		SSO       string // where the provider button leads; "" for none
 		Notice    string
-		First     bool // nobody has used the password that this process made
-		Wrong     bool // the password was not right
-		Given     bool // the password comes from how Brine is started
+		First     bool   // nobody has used the password that this process made
+		Wrong     bool   // the password was not right
+		Given     bool   // the password comes from how Brine is started
+		User      string // the name as typed, kept after a wrong password
 	}{
 		Error:     errMsg,
 		Next:      safeNext(next),
@@ -727,6 +728,10 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		First:     a.unused.Load(),
 		Wrong:     errMsg == wrongPassword,
 		Given:     !a.CredentialFields().Password,
+	}
+	// Whatever the name, so that it tells nothing about which one exists.
+	if data.Wrong {
+		data.User = r.PostFormValue("user")
 	}
 	if a.oidc != nil {
 		data.SSO = ssoStartPath
@@ -1113,6 +1118,12 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// StaticURL is where the sign-in pages load a file under /static/ from. web,
+// which serves those files, sets it to an address that changes with the content.
+var StaticURL = func(name string) string { return "/static/" + name }
+
+var staticFuncs = template.FuncMap{"static": func(name string) string { return StaticURL(name) }}
+
 // signInPage is the card that signing in happens on.
 func signInPage(title, body string) string {
 	return `<!DOCTYPE html>
@@ -1124,10 +1135,10 @@ func signInPage(title, body string) string {
 <meta name="theme-color" content="" data-from="--surface-bg">
 <meta name="apple-mobile-web-app-title" content="Brine">
 <link rel="manifest" href="/static/phone/app.webmanifest">
-<link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">
-<script src="/static/theme.js"></script>
-<link href="/static/theme.css" rel="stylesheet">
-<link href="/static/vendor/brine.css" rel="stylesheet">
+<link rel="apple-touch-icon" href="{{static "phone/apple-touch-icon.png"}}">
+<script src="{{static "theme.js"}}"></script>
+<link href="{{static "theme.css"}}" rel="stylesheet">
+<link href="{{static "vendor/brine.css"}}" rel="stylesheet">
 </head>
 <body class="login-page">
   <main class="login-card">
@@ -1138,7 +1149,7 @@ func signInPage(title, body string) string {
 `
 }
 
-var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
+var loginTemplate = template.Must(template.New("login").Funcs(staticFuncs).Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
     {{if .Notice}}<p id="login-note" class="login-note" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p id="login-note" class="login-note" role="status">You were signed out. What you had typed was not saved.</p>{{end}}
     {{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     {{if .SSO}}<a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
@@ -1146,9 +1157,9 @@ var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign i
     <form method="post" action="/login">
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
-    <input id="user" name="user" autocomplete="username"{{if or .Wrong (not .SSO)}} autofocus{{end}} required>
+    <input id="user" name="user" autocomplete="username"{{with .User}} value="{{.}}"{{end}}{{if and (not .User) (or .Wrong (not .SSO))}} autofocus{{end}} required>
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <input id="password" name="password" type="password" autocomplete="current-password"{{if .User}} autofocus{{end}} required>
     <button type="submit"{{if .SSO}} class="login-quiet"{{end}}>Sign in</button>
     </form>
     {{if .Wrong}}<p class="login-hint">{{if .Given}}Lost it? It is set where Brine is started: <span class="mono">BRINE_AUTH_PASSWORD</span> or <span class="mono">--auth-password</span>.{{else}}Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.{{end}}</p>

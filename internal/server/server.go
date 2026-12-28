@@ -97,6 +97,7 @@ type Server struct {
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	keeper            *keeper // starts and restarts apps by itself; with webhooks
+	health            healthMemory
 	backup            *backup.Runner
 	history           metricshistory.History
 }

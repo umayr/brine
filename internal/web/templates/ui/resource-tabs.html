@@ -1,0 +1,6 @@
+{{/* ui/resource-tabs: the tabs of the Resources page, each a page of its own. Data: the page's data. */ -}}
+{{define "ui/resource-tabs"}}<nav class="ui-tabs" aria-label="Resources">
+  <a href="{{.At "/resources/images"}}"{{if eq .Page "resources/images"}} aria-current="page"{{end}}>Images</a>
+  <a href="{{.At "/resources/networks"}}"{{if eq .Page "resources/networks"}} aria-current="page"{{end}}>Networks</a>
+  <a href="{{.At "/resources/volumes"}}"{{if eq .Page "resources/volumes"}} aria-current="page"{{end}}>Volumes</a>
+</nav>{{end}}

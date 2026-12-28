@@ -2,25 +2,24 @@
      A page takes the bar for its own actions by giving its action group the classes ui-bar and ui-bar-actions (see
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
 {{define "ui/more-pages"}}{{$at := .Of.Page}}{{$class := .Class}}
-{{- if .Of.AuthEnabled}}<a class="{{$class}}" href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
-{{- if .Of.CanOwn}}<a class="{{$class}}" href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Building blocks</a>
-<a class="{{$class}}" href="/repositories"{{if eq $at "repositories"}} aria-current="page"{{end}}>Repositories</a>{{end}}
-<a class="{{$class}}" href="/resources"{{if eq $at "resources"}} aria-current="page"{{end}}>Networks and volumes</a>
-<a class="{{$class}}" href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}
+{{- if .Of.AuthEnabled}}<a{{with $class}} class="{{.}}"{{end}} href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
+{{- if .Of.CanOwn}}<a{{with $class}} class="{{.}}"{{end}} href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Building blocks</a>
+<a{{with $class}} class="{{.}}"{{end}} href="/repositories"{{if eq $at "repositories"}} aria-current="page"{{end}}>Repositories</a>{{end}}
+<a{{with $class}} class="{{.}}"{{end}} href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}
 {{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
   <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
   <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
   <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
   <a href="{{.At "/hosts"}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
-  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "repositories") (eq .Page "resources") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Section "resources") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "repositories") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
-    <a class="ui-sheet-row" href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
+    <a class="ui-sheet-row" href="{{.At "/resources"}}" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>
     <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
     {{template "ui/more-pages" (dict "Of" . "Class" "ui-sheet-row")}}
     <hr>
-    <button type="button" class="ui-sheet-row" data-theme-toggle>Light or dark</button>
+    {{template "ui/dark-mode" "ui-sheet-row"}}
     {{if .AuthEnabled}}
     <form method="post" action="/logout">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
@@ -31,5 +30,8 @@
     <button type="button" class="ui-button ui-sheet-close" data-sheet-close>Close</button>
   </div>
 </dialog>{{end}}
+{{/* ui/dark-mode: the switch between light and dark, as an entry of a menu. Data: the entry's class. Settings →
+     Appearance can also follow the system. */ -}}
+{{define "ui/dark-mode"}}<label class="{{.}}"><span>Dark mode</span><input type="checkbox" role="switch" class="ui-switch" data-theme-toggle></label>{{end}}
 {{/* ui/back: a detail page's way up, in the phone's header in place of the mark. Data: Href, Label. */ -}}
 {{define "ui/back"}}<a class="ui-shell-back" href="{{.Href}}">{{icon "chevron-right"}}<span>{{.Label}}</span></a>{{end}}

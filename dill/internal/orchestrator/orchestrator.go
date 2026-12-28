@@ -43,6 +43,7 @@ type LiveConfig struct {
 	ID             string    // immutable engine container ID; use for mutations after ownership checks
 	Created        time.Time `json:"-"` // zero when the engine gave none
 	Image          string
+	NameResolved   bool              `json:"-"` // Image is what the engine resolved the reference to, not the reference as written: Podman
 	ImageID        string            // engine image ID the container was created from
 	Env            map[string]string // KEY → value; only user-set vars
 	Ports          []config.PortBinding
@@ -122,6 +123,10 @@ type LiveConfig struct {
 	DNS          []string                 `json:",omitempty"`
 	DNSSearch    []string                 `json:",omitempty"`
 	DNSOptions   []string                 `json:",omitempty"`
+
+	// SecretVariables is the secret of each variable that Dill's helper sets.
+	// The helper is not among Entrypoint and Volumes.
+	SecretVariables map[string]string `json:",omitempty"`
 
 	// InspectedName is authoritative SDK evidence, never the requested lookup.
 	// Keep legacy serialized preview/hash representations unchanged.
@@ -299,6 +304,9 @@ type Engine interface {
 	// EnsureAddressedNetworks creates the networks among nets that declare a
 	// driver or subnets.
 	EnsureAddressedNetworks(ctx context.Context, stackName string, nets []config.ResolvedNetwork) error
+
+	// ImageCommands reads what a local image runs, for a container with secret variables.
+	ImageCommands
 
 	// SecretFilesSupported returns ErrSecretFilesUnsupported when the engine
 	// cannot mount secret files.

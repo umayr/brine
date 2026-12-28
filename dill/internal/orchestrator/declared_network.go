@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"net"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
 	"github.com/umayr/brine/dill/internal/config"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 // NetworkAttachment is one live attachment of a container to an engine network.
@@ -162,8 +164,21 @@ func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 }
 
 func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool, s *config.NetworkSettings) error {
-	_, err := d.cli.NetworkCreate(ctx, name, dockerNetworkOptions(labels, internal, s))
-	return err
+	create := func(picked *config.Subnet) error {
+		options := dockerNetworkOptions(labels, internal, s)
+		if picked != nil {
+			if options.IPAM == nil {
+				options.IPAM = &dockertypes.IPAM{}
+			}
+			options.IPAM.Config = append(options.IPAM.Config, dockertypes.IPAMConfig{Subnet: picked.Subnet, Gateway: picked.Gateway})
+		}
+		_, err := d.cli.NetworkCreate(ctx, name, options)
+		return err
+	}
+	if !ownRange(s) {
+		return create(nil)
+	}
+	return createRanged(ctx, d, name, d.networkRange, create)
 }
 
 func (p *PodmanEngine) inspectDeclaredNetwork(ctx context.Context, name string) (*networkEvidence, error) {
@@ -178,12 +193,25 @@ func (p *PodmanEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 }
 
 func (p *PodmanEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool, s *config.NetworkSettings) error {
-	spec, err := podmanNetworkSpec(name, labels, internal, s)
-	if err != nil {
+	create := func(picked *config.Subnet) error {
+		spec, err := podmanNetworkSpec(name, labels, internal, s)
+		if err != nil {
+			return err
+		}
+		if picked != nil {
+			subnet, err := nettypes.ParseCIDR(picked.Subnet)
+			if err != nil {
+				return fmt.Errorf("invalid subnet %q", picked.Subnet)
+			}
+			spec.Subnets = append(spec.Subnets, nettypes.Subnet{Subnet: subnet, Gateway: net.ParseIP(picked.Gateway)})
+		}
+		_, err = podmannetwork.Create(p.operationContext(ctx), spec)
 		return err
 	}
-	_, err = podmannetwork.Create(p.operationContext(ctx), spec)
-	return err
+	if !ownRange(s) {
+		return create(nil)
+	}
+	return createRanged(ctx, p, name, p.networkRange, create)
 }
 
 // PlanNetwork reports what applying r would do without mutating the engine.

@@ -10,8 +10,9 @@
       <label class="ui-label" for="network-name"><span class="ui-label-text">Name</span></label>
       <input id="network-name" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" spellcheck="false" autocomplete="off" autofocus>
     </div>
-    <details class="ui-dialog-field">
-      <summary>More</summary>
+    <div class="ui-dialog-field">
+      {{template "ui/opens" (dict "ID" "network-more" "Text" "More")}}
+      <div id="network-more" hidden>
       <div class="ui-field ui-dialog-field">
         <label class="ui-label" for="network-subnet"><span class="ui-label-text">Subnet</span></label>
         <input id="network-subnet" name="subnet" class="ui-input" placeholder="10.20.0.0/24" spellcheck="false" autocomplete="off" aria-describedby="network-subnet-hint">
@@ -23,11 +24,12 @@
       </div>
       <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="internal" value="1"><span class="ui-label-text">Internal</span><span class="ui-label-hint">No way out of the host.</span></label>
       <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="ipv6" value="1"><span class="ui-label-text">IPv6</span></label>
-    </details>
+    </div>
+    </div>
     <div id="network-dialog-result"></div>
     <div class="ui-dialog-actions">
       <button type="button" class="ui-button ui-button-ghost" data-network-close>Cancel</button>
-      <button type="submit" class="ui-button ui-button-primary">Make network</button>
+      <button type="submit" class="ui-button ui-button-primary">Create network</button>
     </div>
   </form>
 </dialog>

@@ -64,9 +64,8 @@ services {
 secrets { "api-key" }
 ```
 
-Add those lines inside what the recipe already has. Type the value on the
-stack's **Variables** tab, under **Secrets**: press the name, then **Type
-value**. Plan refuses until it is there. The app reads `/run/secrets/api-key`; an
+Add those lines inside what the recipe already has. On the stack's **Variables**
+tab, under **Secrets**, press **Set** and type the value. Plan refuses until it is there. The app reads `/run/secrets/api-key`; an
 app that reads another path, or runs as another user, needs `target`, `uid` or
 `gid` ([secrets](secrets.md)).
 
@@ -243,7 +242,7 @@ remove one.
 ## A missing shared network
 
 A plan of a recipe that names an external network the host does not have is
-refused, with **Make this network** ([shared networks](containers.md#shared-networks)).
+refused, with **Create network** ([shared networks](containers.md#shared-networks)).
 
 ## A container with its own address
 
@@ -370,7 +369,9 @@ images stay on the host** if you cancel. A successful update is a deploy.
 Brine says when the registry has another image under a service's tag than the one
 that runs: on the stack list and stack page, in
 `GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
-**Update**. Nothing is pulled or deployed by the check.
+**Update**. Nothing is pulled or deployed by the check. The Dashboard and the
+stack's page say **image update waiting**; **Review** on the stack's page plans
+the update.
 
 - Deployed stacks are checked every six hours or so, again after a deploy, and
   with **Check now**. **Settings → Updates** turns the background checks off. A
@@ -385,8 +386,8 @@ that runs: on the stack list and stack page, in
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.
 - A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
-  Update will not fetch it, so edit the digest in the recipe to the one shown in
-  the container's row.
+  Update will not fetch it, and Brine says **newer image, held by the recipe**:
+  edit the digest in the recipe to the one shown in the container's row.
 - **Cannot tell**, with the reason: a digest without a tag or a locally built
   image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
   have, too) or does not answer. **Not

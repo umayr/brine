@@ -20,16 +20,18 @@ type objectPages struct {
 }
 
 func (h *objectPages) routes(r router) {
-	r.short.Get("/images", h.imageList)
+	r.short.Get("/resources", h.resources)
+	r.short.Get("/resources/images", h.imageList)
+	r.short.Get("/resources/networks", h.networkPage)
+	r.short.Get("/resources/volumes", h.volumePage)
 	r.short.Get("/web/images", h.imageRows)
 	r.long.Post("/web/images/pull", h.imagePull)
 	r.long.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
 	r.long.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
-	r.short.Get("/images/disk", h.diskPage)
+	r.short.Get("/resources/disk", h.diskPage)
 	// The engine's disk usage call is slow on a big engine.
 	r.long.Get("/web/disk", h.diskUsage)
 	r.long.Post("/web/disk/remove", h.diskRemove)
-	r.short.Get("/resources", h.resourceInventory)
 	r.short.Get("/web/networks/new", h.networkForm)
 	// The host checks, then asks its engine.
 	r.long.Post("/web/networks", h.networkCreate)
@@ -39,7 +41,7 @@ func (h *objectPages) routes(r router) {
 
 func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 	data := &imageListData{
-		pageData:            h.head(r, "images"),
+		pageData:            h.head(r, "resources/images"),
 		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
 	if h.fleetOn(r) {
@@ -179,7 +181,7 @@ func (h *objectPages) imageRows(w http.ResponseWriter, r *http.Request) {
 	}
 	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
 	rows, unsure := imageUsers(images, containers)
-	h.render(w, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
+	h.renderPacked(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.

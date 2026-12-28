@@ -8,7 +8,7 @@ dill [global flags] <command> [command flags] [services]
 
 ## Global flags
 
-Most commands also accept the first five after the command name.
+Most commands also accept the first six after the command name.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -16,6 +16,7 @@ Most commands also accept the first five after the command name.
 | `-p NAME` | recipe's `name` | Stack name |
 | `--engine podman\|docker` | recipe's `engine` | [Without either](#which-engine-dill-talks-to), the one that answers |
 | `--engine-socket PATH` | [see below](#which-engine-dill-talks-to) | Absolute path or `unix:///path` |
+| `--network-range CIDR` | `10.213.0.0/16` | Where a new network gets addresses [when the engine has none left](networks.md#when-the-engine-has-no-address-range-left) |
 | `--env-file PATH` | none | Load `KEY=value` lines; the process environment wins |
 | `--timeout DUR` | `5m` | How long to wait for readiness. A pull has the longer of this and 1 h |
 | `--force-recreate` | off | Recreate unchanged containers |

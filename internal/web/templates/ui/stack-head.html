@@ -4,6 +4,7 @@
     <span id="stack-state">{{template "ui/stack-head-mark" .Overview.Head}}</span>
     <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "stack-facts" "Attr" (attr "data-key" "i" "aria-keyshortcuts" "i" "data-tip" "Target, source, last deploy (i)"))}}<span>{{$name}}</span></button></h1>
   </span>
+  {{if .Scope.Choices}}<span class="stack-head-target" data-stack-head-target><span>Target</span> <a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a></span>{{end}}
   {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-key="o" data-tip="Open the app (o)">{{.Address.Text}}{{icon "external-link"}}</a>{{end}}
 </div>
 <dl class="stack-fact-grid" id="stack-facts" hidden>

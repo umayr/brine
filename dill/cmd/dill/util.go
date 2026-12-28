@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -39,6 +40,7 @@ type commandOptions struct {
 	Engine            string
 	EngineSocket      string
 	EngineSocketSet   bool
+	NetworkRange      netip.Prefix
 	StackName         string
 	Quiet             bool
 	DryRun            bool
@@ -83,6 +85,15 @@ func addEngineSocketFlag(fs *flag.FlagSet, opts *commandOptions) {
 	})
 }
 
+// addNetworkRangeFlag refuses a range that cannot be used before anything is
+// done.
+func addNetworkRangeFlag(fs *flag.FlagSet, opts *commandOptions) {
+	fs.Func("network-range", "where a new network gets addresses when the engine has none left (default "+orchestrator.DefaultNetworkRange+")", func(value string) (err error) {
+		opts.NetworkRange, err = orchestrator.ParseNetworkRange(value)
+		return err
+	})
+}
+
 func addConfigFileFlag(fs *flag.FlagSet, opts *commandOptions) {
 	fs.Func("f", "path to the .pkl config file", func(v string) error {
 		if v == "-" {
@@ -105,6 +116,7 @@ func addConfigFlags(fs *flag.FlagSet, opts *commandOptions) {
 	addStackFlags(fs, opts)
 	addEngineFlag(fs, opts)
 	addEngineSocketFlag(fs, opts)
+	addNetworkRangeFlag(fs, opts)
 	fs.StringVar(&opts.EnvFile, "env-file", opts.EnvFile, "path to an env file to load before running")
 }
 

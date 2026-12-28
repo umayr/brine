@@ -15,7 +15,7 @@ func TestAnswersLimitTheBrowser(t *testing.T) {
 	inline := regexp.MustCompile(`<script(?: type="module")?(?: nonce="([^"]*)")?>`)
 	nonces := map[string]bool{}
 	for path, as := range map[string]*principal{
-		"/": &f.owner, "/stacks": &f.owner, "/images": &f.owner, "/settings/git": &f.owner, // pages
+		"/": &f.owner, "/stacks": &f.owner, "/resources/images": &f.owner, "/settings/git": &f.owner, // pages
 		"/login": nil, "/login/oidc": nil, "/api/v1/stacks": nil, "/stacks/none": &f.owner, "/static/ui.js": nil,
 	} {
 		w := f.get(path, as)

@@ -53,9 +53,9 @@ func (h *objectPages) diskPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := &diskPageData{pageData: h.head(r, "images"), HostID: id}
-	images := pageData{Scope: hostScope{ID: r.URL.Query().Get("host")}}.At("/images")
-	data.Crumbs = []Crumb{{Label: "Images", Href: images}, {Label: "Disk usage"}}
+	data := &diskPageData{pageData: h.head(r, "resources/disk"), HostID: id}
+	images := pageData{Scope: hostScope{ID: r.URL.Query().Get("host")}}.At("/resources/images")
+	data.Crumbs = []Crumb{{Label: "Resources", Href: images}, {Label: "Disk usage"}}
 	if h.fleetOn(r) {
 		names := h.hostNames(r.Context())
 		data.HostChoices = []scopeChoice{{ID: hostdeploy.LocalHost, Name: names[hostdeploy.LocalHost], Selected: id == hostdeploy.LocalHost}}

@@ -55,9 +55,11 @@ var routeRoles = map[string]Role{
 	"GET /hosts":                                    RoleViewer,
 	"GET /hosts/{id}":                               RoleViewer,
 	"GET /hosts/{id}/containers/{cid}":              RoleViewer,
-	"GET /images":                                   RoleViewer,
-	"GET /images/disk":                              RoleViewer,
 	"GET /resources":                                RoleViewer,
+	"GET /resources/disk":                           RoleViewer,
+	"GET /resources/images":                         RoleViewer,
+	"GET /resources/networks":                       RoleViewer,
+	"GET /resources/volumes":                        RoleViewer,
 	"GET /web/networks/new":                         RoleDeployer,
 	"POST /web/networks":                            RoleDeployer,
 	"GET /settings":                                 RoleViewer, // Appearance

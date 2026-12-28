@@ -1,14 +1,16 @@
 'use strict';
 const { expect } = require('@playwright/test');
 
-// What Networks & volumes says of a network and a volume that a container uses,
+// What the Networks and Volumes tabs say of a network and a volume that a container uses,
 // and of two that nothing uses. scripts/ci-container-attachments.cjs expects the
 // same of a real engine, before a release only: a page that changes fails here
-// first, on the pull request.
+// first, on the pull request. The page starts, and ends, on Networks.
 async function expectResources(page, { container, network, volume, unusedNetwork, unusedVolume }) {
   // By the resource's own name: a container's can be the same.
   const line = (list, name) => page.getByRole('region', { name: list }).locator('li[data-row]', { has: page.locator('.ui-lines-says b', { hasText: new RegExp(`^${name}$`) }) });
-  for (const [list, used, unused] of [['Networks', network, unusedNetwork], ['Volumes', volume, unusedVolume]]) {
+  const tab = name => page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name, exact: true }).click();
+  for (const [list, used, unused] of [['Volumes', volume, unusedVolume], ['Networks', network, unusedNetwork]]) {
+    await tab(list);
     await expect(line(list, used).locator('.ui-word')).toHaveCount(0);
     await line(list, used).locator('.ui-opens-row').click();
     await expect(line(list, used).locator('.ui-lines-more')).toContainText(container);

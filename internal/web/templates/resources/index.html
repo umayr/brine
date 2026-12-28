@@ -1,25 +1,26 @@
 {{template "layout.html" .}}
 
-{{define "title"}}Networks &amp; volumes — Brine{{end}}
+{{define "title"}}{{.Title}} — Brine{{end}}
 
 {{define "content"}}
 <div class="inv" data-inventory-view="resources">
-  <h1 id="resources-heading" class="sr-only" tabindex="-1">Networks &amp; volumes</h1>
+  <h1 id="resources-heading" class="sr-only" tabindex="-1">{{.Title}}</h1>
+  {{template "ui/resource-tabs" .}}
   <div class="ui-toolbar" data-inventory-controls="resources-lists">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search networks and volumes</span><input type="search" data-inventory-search data-filter placeholder="Filter networks and volumes" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search {{.List}}</span><input type="search" data-inventory-search data-filter placeholder="Filter {{.List}}" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <span class="ui-grow"></span>
-    {{if .Groups}}{{template "inventory-live"}}{{else}}<a class="ui-live" href="/resources">{{icon "refresh-cw"}}<span>Refresh</span></a>{{end}}
-    {{if .CanRun}}<button type="button" class="ui-button ui-button-outline" hx-get="/web/networks/new" hx-target="#network-dialog-slot">{{icon "plus"}}<span>New network</span></button>{{end}}
+    {{if .Groups}}{{template "inventory-live"}}{{else}}<a class="ui-live" href="{{.At (printf "/resources/%s" .List)}}">{{icon "refresh-cw"}}<span>Refresh</span></a>{{end}}
+    {{if and .CanRun (eq .List "networks")}}<button type="button" class="ui-button ui-button-outline" hx-get="/web/networks/new" hx-target="#network-dialog-slot">{{icon "plus"}}<span>New network</span></button>{{end}}
   </div>
   <div id="network-notice"></div>
   <div id="resources-lists"{{if .Groups}} data-groups{{end}}>
-    {{if .Groups}}{{range .Groups}}{{template "ui/host-group" .}}{{end}}{{else}}{{template "ui/resource-lines" .Net}}{{end}}
+    {{if .Groups}}{{range .Groups}}{{template "ui/host-group" .}}{{end}}{{else if eq .List "volumes"}}{{template "ui/volume-lines" .Net}}{{else}}{{template "ui/network-lines" .Net}}{{end}}
   </div>
   <div class="inv-foot" data-inventory-result hidden>
     <p role="status" data-inventory-summary></p>
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
   </div>
 </div>
-{{if .Groups}}<script src="/static/host-containers.js" defer></script>{{end}}
-{{if .CanRun}}{{template "network-slot"}}{{end}}
+{{if .Groups}}<script src="{{static "host-containers.js"}}" defer></script>{{end}}
+{{if and .CanRun (eq .List "networks")}}{{template "network-slot"}}{{end}}
 {{end}}

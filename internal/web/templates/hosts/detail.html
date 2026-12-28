@@ -15,7 +15,7 @@
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
       {{if $change}}
       {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
-      <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Remove host">Remove host</button>
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-host-revoke-open data-palette-action="Remove host">{{icon "x"}}<span>Remove host</span></button>
       {{end}}
     </header>
     <div class="hosts-facts" id="host-facts" hidden>
@@ -25,7 +25,7 @@
     {{if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
     {{- if $h.Upgrade}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
     {{- if and $h.LastSeen.ISO (not $h.Connected)}} <small>last seen {{template "ui/time" $h.LastSeen}}</small>{{end}}
-    {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/images/disk?host={{$h.ID}}">Disk usage</a>{{end}}
+    {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/resources/disk?host={{$h.ID}}">Disk usage</a>{{end}}
     {{- if $h.Upgrade}}{{template "ui/alert-more"}}{{else}}{{template "ui/alert-more" "host-why"}}{{end}}{{template "host-why" $h}}
     {{- with $h.Upgrade}}<div class="hosts-command-wrap" data-host-upgrade>
       <p>Run this on the host. It replaces the agent and keeps its pairing and access. An agent you started another way, such as with Compose, needs only the new image.</p>
@@ -84,7 +84,7 @@
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>
 {{end}}
-<script src="/static/hosts.js" defer></script>
+<script src="{{static "hosts.js"}}" defer></script>
 {{end}}
 
 {{define "host-chart"}}

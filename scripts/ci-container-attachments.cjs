@@ -78,7 +78,7 @@ async function main() {
     await expect(value('Sent')).toHaveText(/^\d+(\.\d+)? ([KMGT]?B)$/);
     await expect(fact('Restarts')).toHaveText('0');
     console.log('Packaged local live metrics: real Docker CPU, memory, network counters, restart count and health configuration rendered in Chromium.');
-    await page.goto(`${base}/resources`);
+    await page.goto(`${base}/resources/networks`);
     await expectResources(page, { container: name, network: name, volume: name, unusedNetwork: unused, unusedVolume: unused });
     console.log('Packaged resource inventory: real attached network and volume distinguished from separate engine-reported unused candidates.');
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');

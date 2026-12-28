@@ -84,7 +84,7 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 	stacks := h.brineStacks()
 	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, stacks, containers), stacks, false)
 	tree.offerBring(mayOf(r))
-	h.render(w, "container-tree", tree)
+	h.renderPacked(w, r, "container-tree", tree)
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action

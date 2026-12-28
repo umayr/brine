@@ -47,6 +47,15 @@ func (g *Graph) Preflight(ctx context.Context, o Options) error {
 	if err := resolveImages(ctx, o, changing); err != nil {
 		return err
 	}
+	for _, n := range changing {
+		var files []config.ResolvedSecret
+		if o.Start.Files != nil {
+			files = o.Start.Files.Mounts[n.name]
+		}
+		if err := orchestrator.PrepareVariables(ctx, o.Engine, n.svc.ImageRef(), n.svc.Entrypoint, n.svc.Command, files); err != nil {
+			return fmt.Errorf("service %q: %w", n.name, err)
+		}
+	}
 	for _, n := range nodes {
 		if !n.imageHealth {
 			continue

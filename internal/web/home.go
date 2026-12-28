@@ -444,12 +444,15 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 		if named[row.Name] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
 			continue
 		}
-		action := "Open"
-		if role.CanRun() && row.Updates > 0 {
+		action, href := "Open", stackHref(row.Name)
+		switch {
+		case role.CanRun() && row.Updates > 0:
 			action = "Review"
+		case role.CanOwn() && row.Words == wordsPinned && row.EditHref != "":
+			action, href = "Edit", row.EditHref
 		}
 		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), On: on[row.Name], Text: row.Words,
-			Actions: []alertAction{{Label: action, Href: stackHref(row.Name), Aria: action + ": " + row.Name}}})
+			Actions: []alertAction{{Label: action, Href: href, Aria: action + ": " + row.Name}}})
 		told[row.Name] = true
 		if row.Level == levelWaiting {
 			waiting[row.Name] = true
@@ -473,10 +476,11 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	// that the queue has their containers. A host with stacks is read as the
 	// Stacks page reads it; one without is only counted, so a recent read does.
 	ages := map[string]time.Duration{}
+	// Which hosts have stacks, the queue and the rows are of one reading.
+	inv := h.inventory()
 	if h.fleetOn(r) {
 		bound := map[string]bool{}
-		all, _ := h.Stacks.List()
-		for _, s := range all {
+		for _, s := range inv.stacks {
 			bound[s.Host] = true
 		}
 		for _, host := range h.fleet.dir.List() {
@@ -516,7 +520,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 			count.add(list, true)
 		}
 	}
-	snap := h.readAttention(r, reading...)
+	snap := h.attentionOf(r, inv, reading...)
 	in := snap.Input
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
 	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
@@ -665,5 +669,5 @@ func (h *homePages) dashboardBody(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render(w, "dashboard-body", h.dashboardRead(r, scope))
+	h.renderPacked(w, r, "dashboard-body", h.dashboardRead(r, scope))
 }

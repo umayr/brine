@@ -4,10 +4,12 @@
 // control the page already exposes (data-palette-action).
 
 import { reason } from './bar.js';
+import './nav.js';
 import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';
 import './entries.js';
+import './save-changed.js';
 import { rank, typed } from './rank.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -222,7 +224,7 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
 // The navigation's own links keep the host filter; a shortcut goes where they go.
 const navHref = path => $(`.ui-shell-nav a[data-nav-to="${path}"]`)?.getAttribute('href') || path;
-const chordTargets = () => ({ d: navHref('/'), s: navHref('/stacks'), c: navHref('/containers'), i: navHref('/images'), h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
+const chordTargets = () => ({ d: navHref('/'), s: navHref('/stacks'), c: navHref('/containers'), i: navHref('/resources'), h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 

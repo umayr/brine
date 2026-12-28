@@ -55,12 +55,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	stacks, err := h.Stacks.List()
-	if err != nil {
-		h.render(w, "stack-inventory-error", err.Error())
-		return
-	}
-	unreadable, err := h.Stacks.Unreadable()
+	stacks, unreadable, err := h.Stacks.ListAll()
 	if err != nil {
 		h.render(w, "stack-inventory-error", err.Error())
 		return
@@ -84,7 +79,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if g := chosen.Group(); g != nil {
 		groupName = g.Name
 	}
-	h.render(w, "stack-inventory", struct {
+	h.renderPacked(w, r, "stack-inventory", struct {
 		Stacks stacksView
 		// HostName and GroupName name what the list is filtered to.
 		HostName, GroupName string
@@ -206,7 +201,9 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
 	detail.QuadletStop = quadletStop(r)
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
-	h.deploys.addHostTarget(r.Context(), detail, stack)
+	// One read of the containers answers the whole page.
+	on, failure := h.stackReading(r.Context(), stack)
+	h.deploys.addHostTarget(r.Context(), detail, stack, on)
 	detail.LocalName = h.machineName(r.Context())
 	detail.Updates = h.updates.updatesFor(r, stack)
 	if auth.IsAccount(r) {
@@ -230,7 +227,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	if !role.CanOwn() {
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
-	h.fillStackPage(r, detail)
+	h.fillStackPage(r, detail, on, failure)
 	h.render(w, "stacks/detail.html", detail)
 }
 

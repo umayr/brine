@@ -278,8 +278,9 @@ func (h *hostPages) hostPalette(ctx context.Context) []palettePage {
 		out = append(out,
 			palettePage{Label: name, Href: hostsPath + "/" + host.ID, Group: "host"},
 			palettePage{Label: "Containers on " + name, Href: "/containers?host=" + host.ID, Group: "page"},
-			palettePage{Label: "Images on " + name, Href: "/images?host=" + host.ID, Group: "page"},
-			palettePage{Label: "Networks & volumes on " + name, Href: "/resources?host=" + host.ID, Group: "page"})
+			palettePage{Label: "Images on " + name, Href: "/resources/images?host=" + host.ID, Group: "page"},
+			palettePage{Label: "Networks on " + name, Href: "/resources/networks?host=" + host.ID, Group: "page"},
+			palettePage{Label: "Volumes on " + name, Href: "/resources/volumes?host=" + host.ID, Group: "page"})
 	}
 	return out
 }

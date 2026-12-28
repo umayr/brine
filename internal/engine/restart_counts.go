@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +19,8 @@ type RestartCountReader interface {
 }
 
 const (
-	restartCacheTTL       = 30 * time.Second // counts only change when a container restarts
+	restartCacheTTL       = 30 * time.Second // of a count whose container's Status does not say since when it is as it is
+	restartHold           = 3 * time.Minute  // of one whose Status shows no start or end since it was read
 	restartMaxInspects    = 32               // uncached inspects per call; the rest stay unknown until a later call
 	restartInspectWorkers = 8
 	restartCallTimeout    = 2 * time.Second
@@ -105,7 +107,38 @@ func restarting(c ContainerInfo) bool {
 	return c.State == "restarting" || strings.HasPrefix(c.Status, "Restarting") || c.State == "running" && startedRecently(c.Status) || c.State == "stopped"
 }
 
-// ReadRestartCounts serves fresh counts from a short cache, always refreshes
+// unchangedFor says that a list's Status shows the container started, or ended,
+// at least age ago, so that a count read age ago still holds. go-units words it
+// "3 minutes", "About an hour" or "2 days". Anything else is not known to.
+func unchangedFor(status string, age time.Duration) bool {
+	since, ok := strings.CutPrefix(status, "Up ")
+	if !ok && strings.HasPrefix(status, "Exited (") {
+		_, since, ok = strings.Cut(status, ") ")
+	}
+	if !ok {
+		return false
+	}
+	if strings.HasPrefix(since, "About an hour") {
+		return true
+	}
+	words := strings.Fields(since)
+	if len(words) < 2 {
+		return false
+	}
+	n, err := strconv.Atoi(words[0])
+	if err != nil {
+		return false
+	}
+	switch words[1] {
+	case "minutes":
+		return time.Duration(n)*time.Minute >= age
+	case "hours", "days", "weeks", "months", "years":
+		return true
+	}
+	return false
+}
+
+// ReadRestartCounts serves fresh counts from a cache, always refreshes
 // restarting containers, and inspects at most restartMaxInspects containers per
 // call in parallel: restarting first, then never-read, then the oldest samples.
 // A container that could not be refreshed keeps its last known value until it
@@ -156,7 +189,7 @@ func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []Conta
 			todo = append(todo, candidate{c.ID, 0, s.at})
 		case !cached:
 			todo = append(todo, candidate{c.ID, 1, time.Time{}})
-		case now.Sub(s.at) >= restartCacheTTL:
+		case now.Sub(s.at) >= restartHold || now.Sub(s.at) >= restartCacheTTL && !unchangedFor(c.Status, now.Sub(s.at)):
 			todo = append(todo, candidate{c.ID, 2, s.at})
 		}
 	}

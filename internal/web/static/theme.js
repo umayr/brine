@@ -56,6 +56,7 @@
     document.querySelectorAll('input[name="brine-accent"]').forEach(input => {
       input.checked = input.value === preferences.accent;
     });
+    document.querySelectorAll('[data-theme-toggle]').forEach(input => { input.checked = dark; });
     const warning = document.getElementById('preference-storage-warning');
     if (warning) warning.hidden = storageAvailable;
     window.dispatchEvent(new CustomEvent('brine:theme', {
@@ -87,6 +88,7 @@
   document.addEventListener('change', event => {
     const target = event.target;
     if (target.matches('input[name="brine-accent"]')) window.setBrineAccent(target.value);
+    if (target.matches('[data-theme-toggle]')) window.setBrineTheme(target.checked ? 'dark' : 'light');
   });
   document.addEventListener('click', event => {
     if (event.target.closest('[data-reset-appearance]')) window.resetBrinePreferences();

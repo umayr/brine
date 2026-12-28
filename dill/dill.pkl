@@ -82,6 +82,18 @@ local const function fixedAddressesFit(services: Mapping, networks: Mapping): Bo
             )
       )
 
+/// Refuses two secrets that set one variable, and one that `environment` sets too.
+local const function variablesFit(secrets: Mapping, environment: Mapping?): Boolean =
+  let (variables = secrets.toMap().values.map((g) -> g.variable).filterNonNull())
+  let (twice = variables.filter((v) -> variables.filter((other) -> other == v).length > 1))
+  let (also = variables.filter((v) -> environment?.containsKey(v) ?? false))
+    if (!twice.isEmpty)
+      throw("Two secrets set the variable \(twice.first). Each variable takes one secret.")
+    else if (!also.isEmpty)
+      throw("The variable \(also.first) is set by a secret and by environment. Keep one of them.")
+    else
+      true
+
 /// What a service, a job and the commands of a snapshot have in common.
 abstract class Container {
   /// Image to run, such as `nginx:1.27` or `ghcr.io/org/app:1.0`.
@@ -97,7 +109,7 @@ abstract class Container {
   environment: Mapping<EnvName, String>?
 
   /// Secrets to mount, read-only, by name. Each must be in the stack's [secrets].
-  secrets: Mapping<SecretName, SecretGrant> = new {
+  secrets: Mapping<SecretName, SecretGrant>(variablesFit(this, environment)) = new {
     default { name ->
       target = "/run/secrets/\(name)"
     }
@@ -462,7 +474,8 @@ class Dependency {
   onReplace: "none" | "restart" | "recreate" = "none"
 }
 
-/// A secret given to a service, job or snapshot command as a file.
+/// A secret given to a service, job or snapshot command as a file, and as a
+/// variable if one is named.
 class SecretGrant {
   /// Path of the secret file in the container. It is `/run/secrets/<name>` unless set.
   target: SecretTarget
@@ -472,6 +485,11 @@ class SecretGrant {
   gid: PosixId = 0
   /// File mode: owner read-only (0o400, the default) or owner and group read (0o440).
   mode: Int(this == 0o400 || this == 0o440) = 0o400
+  /// Also set this environment variable to what the file holds, less one trailing
+  /// newline, for an app that reads no files. The value is not in the container's
+  /// configuration: a helper reads the file as the container's user and then
+  /// becomes the app, so `docker exec` and health checks do not see it.
+  variable: EnvName?
 }
 
 /// A command that runs and finishes.

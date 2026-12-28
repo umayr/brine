@@ -73,7 +73,7 @@ func TestMakeNetwork(t *testing.T) {
 func TestRemoveNetwork(t *testing.T) {
 	t.Parallel()
 	rig, eng, id := networksRig(t)
-	page := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
+	page := rig.get("/web/host-groups/" + id + "?kind=resources&list=networks").Body.String()
 	for name, offered := range map[string]bool{"bridge": false, "busy": false, "byhand": true, "ours": true} {
 		if got := strings.Contains(page, `aria-label="Remove network `+name+`"`); got != offered {
 			t.Errorf("%s offered: %v", name, got)

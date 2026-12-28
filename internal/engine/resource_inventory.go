@@ -32,7 +32,7 @@ type NetworkResource struct {
 	Scope      string   `json:"scope"`
 	Subnets    []string `json:"subnets"`
 	Containers []string `json:"containers"`
-	// UnusedCandidate is an advisory engine claim, not permission to delete.
+	// UnusedCandidate is advisory, not permission to delete; nil is not known.
 	UnusedCandidate *bool `json:"unused_candidate"`
 	// MadeByBrine says that CreateNetwork made it.
 	MadeByBrine bool `json:"-"`
@@ -47,7 +47,7 @@ type VolumeResource struct {
 	Driver     string   `json:"driver"`
 	Scope      string   `json:"scope"`
 	Containers []string `json:"containers"`
-	// UnusedCandidate is an advisory engine claim, not permission to delete.
+	// UnusedCandidate is advisory, not permission to delete; nil is not known.
 	UnusedCandidate *bool `json:"unused_candidate"`
 	// Stack is the stack Dill made the volume for, by its labels.
 	Stack string `json:"-"`
@@ -186,9 +186,7 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				}
 			}
 			r.Subnets = uniqueSorted(r.Subnets)
-			if v := ids[n.ID]; known && (!v || len(r.Containers) == 0) {
-				r.UnusedCandidate = &v
-			}
+			r.UnusedCandidate = unusedCandidate(r.Containers, known, ids[n.ID], out.AttachmentsComplete)
 			out.Networks = append(out.Networks, r)
 		}
 		sort.Slice(out.Networks, func(i, j int) bool {
@@ -226,14 +224,26 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 			if v.Labels["dill.managed"] == "true" {
 				r.Stack = v.Labels["dill.stack"]
 			}
-			if candidate := names[v.Name]; known && (!candidate || len(r.Containers) == 0) {
-				r.UnusedCandidate = &candidate
-			}
+			r.UnusedCandidate = unusedCandidate(r.Containers, known, names[v.Name], out.AttachmentsComplete)
 			out.Volumes = append(out.Volumes, r)
 		}
 		sort.Slice(out.Volumes, func(i, j int) bool { return out.Volumes[i].Name < out.Volumes[j].Name })
 	}
 	return out
+}
+
+// unusedCandidate is false for what a container is known to use, whatever the
+// engine says: Docker calls a network dangling when only stopped containers are
+// on it. With no known user, "unused" needs the engine's list and every
+// container; otherwise it is nil, not known.
+func unusedCandidate(containers []string, known, dangling, allRead bool) *bool {
+	switch {
+	case len(containers) > 0:
+		return new(false)
+	case known && (allRead || !dangling):
+		return &dangling
+	}
+	return nil
 }
 
 func uniqueSorted(values []string) []string {

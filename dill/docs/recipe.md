@@ -356,7 +356,7 @@ A property of another kind is refused. A recipe that amends another turns a volu
 | `pidMode` | `"host"` | Shares the host's processes; needs authorization |
 | `secrets` | Mapping of `SecretGrant`, by secret name | `secrets { ["db-password"] {} }`; see [secrets](secrets.md) |
 
-`SecretGrant`: `target` (under `/run/secrets/`; `/run/secrets/<name>` unless set), `uid` and `gid` (0), `mode` (`0o400` default, or `0o440`).
+`SecretGrant`: `target` (under `/run/secrets/`; `/run/secrets/<name>` unless set), `uid` and `gid` (0), `mode` (`0o400` default, or `0o440`), `variable` (also [set this environment variable](secrets.md#as-a-variable) to the file's content).
 
 **Privileged services.** `privileged`, `pidMode = "host"` and a `capAdd` of `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN` or `DAC_READ_SEARCH` can take over the host. `dill up` refuses them unless you pass both `--allow-privileged` and `--engine-socket`, and the engine is local and rootful:
 

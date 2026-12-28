@@ -50,6 +50,7 @@ type activitySnapshot struct {
 
 func (h *activityPages) readActivity(ctx context.Context, now time.Time) activitySnapshot {
 	pendingAfter := h.Deploys.PendingAfter()
+	hostName := h.hostNamer()
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})
@@ -62,7 +63,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 	} else if reqs, err := h.hooks().Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
-		names := activityNames{HostNames: h.hostName}
+		names := activityNames{HostNames: hostName}
 		resolved := false
 		if resolver, ok := h.Triggers.(ActivityNameResolver); ok {
 			if sn, local, err := resolver.ActivityNames(); err == nil {
@@ -89,7 +90,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 			recs = append(recs, rows...)
 		}
-		rows := deployRecords(recs, h.hostName, now, pendingAfter)
+		rows := deployRecords(recs, hostName, now, pendingAfter)
 		if len(unread) > 0 {
 			add(srcDeploys, "Some deploys", "unavailable", "Not every deploy record of "+andWords(unread)+" could be read.", rows)
 		} else {
