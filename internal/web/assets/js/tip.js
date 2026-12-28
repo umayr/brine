@@ -1,5 +1,5 @@
 // The one tooltip, for every element with data-tip. Hover shows it after 350 ms, keyboard focus at once, and on a touch
-// screen a tap on a mark, pips or meter shows it (a tap elsewhere in the row still opens the row). Escape closes it and
+// screen a tap on a mark, pips, meter or port shows it (a tap elsewhere in the row still opens the row). Escape closes it and
 // does nothing else; scrolling and leaving close it. While shown, its target is described by it. Keyboard focus is focus
 // that Tab or an arrow moved: a button that gets the focus back after a press says nothing. A touch screen is told no keys.
 const box = document.createElement('div');
@@ -8,7 +8,7 @@ box.className = 'ui-tip';
 box.setAttribute('role', 'tooltip');
 box.hidden = true;
 
-const SYMBOLS = '.ui-mark, .ui-pips, .ui-meter';
+const SYMBOLS = '.ui-mark, .ui-pips, .ui-meter, [data-stack-port]';
 const DELAY = 350;
 let shown = null;
 let timer = 0;

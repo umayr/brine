@@ -15,6 +15,7 @@
         <div><dt>Status</dt><dd{{if .Stale}} class="ctr-stale"{{end}}>{{.Said}}</dd></div>
         <div><dt>Image</dt><dd class="ui-mono">{{template "ui/image-ref" .Image}}</dd></div>
         {{if .Ports}}<div><dt>Port{{if gt (len .Ports) 1}}s{{end}}</dt><dd class="ui-mono">{{join .Ports}}</dd></div>{{end}}
+        {{with .Address}}{{if .URL}}<div><dt>Address</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener noreferrer" data-container-address>{{.Text}}</a></dd></div>{{end}}{{end}}
         <div><dt>Container</dt><dd><a href="{{.Href}}">{{.Name}}</a></dd></div>
       </dl></div>
     </li>{{end}}

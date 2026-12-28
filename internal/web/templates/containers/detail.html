@@ -75,6 +75,7 @@
       <div><dt>State</dt><dd>{{.Container.State}}</dd></div>
       {{with restartCount .Container.RestartCount}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
       {{with .Container.Ports}}<div><dt>Ports</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
+      {{with containerAddress .Container.Labels}}{{if .URL}}<div><dt>Address</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener noreferrer" data-container-address>{{.Text}}</a></dd></div>{{end}}{{end}}
       <div><dt>ID</dt><dd class="ui-mono">{{.Container.ID}}</dd></div>
     </dl>
     {{if eq .Container.Networks nil}}<p class="ui-word ui-word-unknown">Networks not read</p>

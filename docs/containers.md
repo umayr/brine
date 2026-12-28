@@ -106,9 +106,9 @@ log viewer change the same.
 
 ## Address of a stack
 
-The stack list shows where a stack answers. Say so in the recipe, with a
-`brine.address` label on one of its services (adding it recreates that container
-at the next deploy):
+The stack lists and a stack's page link to its apps. Say where each answers in
+the recipe, with a `brine.address` label on its service (adding it recreates that
+container at the next deploy):
 
 ```pkl
 labels {
@@ -117,8 +117,10 @@ labels {
 ```
 
 An `http` or `https` address, or a bare host name (opened with `https`). Anything
-else, or one carrying a user name or password, is ignored. Without the label the
-list shows the first published port.
+else, or one carrying a user name or password, is ignored. A stack with several
+addresses lists them in a menu (`o` on its page), and search finds it by its
+services' names and addresses. With no address, the list shows the published port
+only when the stack has exactly one.
 
 ## Images, networks and volumes
 

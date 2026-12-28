@@ -86,7 +86,9 @@ func (i stackItem) DeployedUnix() int64 {
 }
 
 // AddressText is what the Address column shows and sorts by.
-func (i stackItem) AddressText() string { return cmp.Or(i.Address.Text, i.Address.Port) }
+func (i stackItem) AddressText() string {
+	return cmp.Or(i.Address.Text, i.Address.Port, i.Address.Several())
+}
 
 type stackGroup struct {
 	ID, Name string
@@ -181,7 +183,11 @@ func itemOf(row stackRow) stackItem {
 	if row.Git != nil {
 		source = "git " + row.Git.Branch
 	}
-	i.Filter = strings.Join([]string{row.Name, row.HostName, source, row.Address.Text}, " ")
+	words := append([]string{row.Name, row.HostName, source, row.Address.Text}, row.Search...)
+	for _, app := range row.Address.Apps {
+		words = append(words, app.Text)
+	}
+	i.Filter = strings.Join(words, " ")
 
 	return i
 }

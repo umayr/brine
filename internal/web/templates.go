@@ -56,6 +56,7 @@ var funcMap = template.FuncMap{
 	"containerClass":   classifyContainer,
 	"containerHealth":  containerHealth,
 	"restartCount":     restartCount,
+	"containerAddress": func(labels map[string]string) stackAddress { return serviceAddress(labels[addressLabel], nil) },
 	"toJSON":           toJSON,
 	"imageName":        imageName,
 	"imageRef":         splitImageRef,
