@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -132,6 +133,11 @@ func run(image string, mounts ...config.VolumeMount) orchestrator.HostContainer 
 	return orchestrator.HostContainer{ID: "o", Name: "other", Image: image, Running: true, Restart: "no", Mounts: mounts}
 }
 
+// at is a mount of a volume or folder at a path in the container.
+func at(kind, source, target string) config.VolumeMount {
+	return config.VolumeMount{Type: kind, Source: source, Target: target}
+}
+
 // deployed adds the stack's own containers.
 func deployed(c orchestrator.HostContainer) []orchestrator.HostContainer {
 	out := []orchestrator.HostContainer{c}
@@ -179,6 +185,14 @@ func TestFindAndWriters(t *testing.T) {
 		"a different app on shared media":  {c: run("example.test/player", bind("/srv/player"), bind("/srv/media"))},
 		"stopped, but started again":       {c: with(run("postgres:17", volume("shop_data")), stopped("always")), held: "db", written: "db"},
 		"stopped by a person":              {c: with(run("postgres:17", volume("shop_data")), stopped("unless-stopped"))},
+		// The released data check refused these: another image, or writing more.
+		"its name, another image, in place": {c: composed(run("example.test/pgvector", at("volume", "shop_data", "/var/lib/db")), "old", "db"), held: "db", written: "db"},
+		"its name, writing a backup too":    {c: composed(run("postgres:16", at("volume", "shop_data", "/var/lib/db"), bind("/srv/backup")), "old", "db"), held: "db", written: "db"},
+		"its name, the folder in place":     {c: composed(run("example.test/other", at("bind", "/srv/media", "/media"), bind("/srv/own")), "old", "web"), held: "web"},
+		"a unit of its name, in place": {c: with(run("example.test/pgvector", at("volume", "shop_data", "/var/lib/db")), func(c *orchestrator.HostContainer) {
+			c.Labels = map[string]string{"PODMAN_SYSTEMD_UNIT": "db.service"}
+		}), held: "db", written: "db"},
+		"its name, the volume elsewhere": {c: composed(run("example.test/pgvector", volume("shop_data")), "old", "db"), written: "db"},
 	} {
 		test.c.Name = cmp.Or(test.c.Name, "other")
 		e := &engine{containers: []orchestrator.HostContainer{test.c}}
@@ -495,5 +509,72 @@ func TestStopTimeHasToFit(t *testing.T) {
 		}) {
 			t.Errorf("%s: %+v", name, found)
 		}
+	}
+}
+
+// failingVolumes is a host where one volume's driver is down and another's does
+// not answer.
+type failingVolumes struct {
+	*engine
+	asked  []string
+	waited int // reads of a slow volume that were given time
+}
+
+func (e *failingVolumes) InspectVolume(ctx context.Context, name string) (*orchestrator.VolumeInfo, error) {
+	e.asked = append(e.asked, name)
+	if strings.HasPrefix(name, "slow") {
+		if ctx.Err() == nil {
+			e.waited++
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return nil, errors.New("plugin is not responding")
+}
+
+// A volume that cannot be read is known by its name, and stops no plan.
+func TestAVolumeThatCannotBeReadStopsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		others := []orchestrator.HostContainer{run("example.test/backup", volume("shop_data"))}
+		for i := range 20 {
+			others = append(others, run("example.test/other", volume(fmt.Sprintf("slow%d", i))))
+		}
+		others = append(others, run("postgres:17", volume("shop_data")))
+		others[len(others)-1].ID, others[len(others)-1].Name = "copy", "copy"
+		e := &failingVolumes{engine: &engine{containers: others}}
+		scope := takeover.Scope{Stack: "shop", Config: media()}
+		start := time.Now()
+		found, err := takeover.Find(context.Background(), e, scope)
+		if err != nil || len(found) != 1 || found[0].ID != "copy" {
+			t.Fatal(found, err)
+		}
+		// One slow volume does not use up the time of the others.
+		if e.waited < 2 {
+			t.Fatal("slow volumes waited for:", e.waited)
+		}
+		if writers, err := takeover.Writers(context.Background(), e, scope); err != nil || len(writers) != 2 {
+			t.Fatal(writers, err)
+		}
+		if took := time.Since(start); took > time.Minute {
+			t.Fatal("reading took", took)
+		}
+		// Where nothing is to be created, nothing can be held, and nothing is asked.
+		e.containers, e.asked = deployed(others[0]), nil
+		if found, err := takeover.Find(context.Background(), e, scope); err != nil || len(found) != 0 || len(e.asked) != 0 {
+			t.Fatal(found, err, e.asked)
+		}
+	})
+}
+
+// A folder of the system that the recipe mounts where the old one did is in its
+// place.
+func TestASharedSystemFileIsInItsPlace(t *testing.T) {
+	cfg := shop()
+	cfg.Services["db"].Mounts = append(cfg.Services["db"].Mounts, raw(`{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"}`)...)
+	c := held("a", "db")
+	c.Mounts = []config.VolumeMount{at("volume", "shop_data", "/var/lib/db"), at("bind", "/etc/localtime", "/etc/localtime")}
+	found := find(t, &engine{containers: []orchestrator.HostContainer{c}}, func(s *takeover.Scope) { s.Config = cfg })
+	if len(found) != 1 || found[0].Refused != "" {
+		t.Fatalf("%+v", found)
 	}
 }

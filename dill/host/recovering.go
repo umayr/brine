@@ -25,6 +25,9 @@ type recovering struct {
 	// and restart the containers that read them and were not set aside.
 	kept    *keptRecord
 	restart []string
+	// moving says that the take-over record has containers that did not end up
+	// anywhere yet.
+	moving bool
 }
 
 // checkRecover refuses fields that recover does not have.
@@ -85,6 +88,7 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 		return nil, &Error{Reason: ReasonStateUnavailable, Detail: err.Error()}
 	}
 	out.found = append(out.found, rec.Previous()...)
+	out.moving = len(rec.Moving) > 0
 	var gone []dag.Previous
 	if out.found, gone, err = dag.SplitGone(ctx, engine, out.found); err != nil {
 		return fail(err)
@@ -377,7 +381,8 @@ func (a *applyRun) recoverFiles(ctx context.Context, found *recovering) error {
 	if err := a.restartAll(ctx, found.restart); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(found.found, func(p dag.Previous) bool { return p.Taken != nil }) {
+	// Also with every old container removed by hand, the record has to be settled.
+	if found.moving {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		if err := takeover.Settle(c, a.engine, a.h.stateDir, a.engineID, a.stack, current); err != nil {

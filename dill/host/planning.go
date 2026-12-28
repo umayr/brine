@@ -633,13 +633,6 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return out, err
 	}
-	if out.writers, err = takeover.Writers(ctx, engine, takeover.Scope{Stack: ev.stack, Config: ev.cfg, Services: ev.request.Services, NoDeps: ev.request.NoDeps}); err != nil {
-		return out, err
-	}
-	// What is stopped for this up writes nothing beside it.
-	out.writers = slices.DeleteFunc(out.writers, func(w takeover.Writer) bool {
-		return slices.ContainsFunc(out.taken, func(t core.Taken) bool { return t.ID == w.ID })
-	})
 	// Only a note depends on it, so an engine that does not say stops no plan.
 	boots, err := engine.StartsUnlessStopped(ctx)
 	out.staysDown = err == nil && !boots
@@ -652,6 +645,23 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 			return out, err
 		}
 		out.disk = CheckDisk(facts.DataRoot, request.MinFreeDisk)
+	}
+	// The data check is of what this starts, and reading for it asks volume
+	// drivers, which a plan that starts nothing does not.
+	var started []string
+	for _, c := range changes(ev.cfg, ev.stack, p, out) {
+		if c.Resource.Kind == Container && startsContainer(c.Verb) {
+			started = append(started, c.Resource.Service)
+		}
+	}
+	if len(started) > 0 {
+		if out.writers, err = takeover.Writers(ctx, engine, takeover.Scope{Stack: ev.stack, Config: ev.cfg, Services: started, NoDeps: true}); err != nil {
+			return out, err
+		}
+		// What is stopped for this up writes nothing beside it.
+		out.writers = slices.DeleteFunc(out.writers, func(w takeover.Writer) bool {
+			return slices.ContainsFunc(out.taken, func(t core.Taken) bool { return t.ID == w.ID })
+		})
 	}
 	return out, nil
 }

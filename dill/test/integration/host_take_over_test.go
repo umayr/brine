@@ -543,26 +543,56 @@ func TestHostTakeOverStartsEachOldContainerThatCan(t *testing.T) {
 }
 
 // An old container that someone removed blocks neither the recovery nor what
-// comes after.
+// comes after, also when all of them are gone.
 func TestHostTakeOverRecoversWithoutARemovedContainer(t *testing.T) {
-	f, proxy := proxied(t)
-	app := startOldApp(f)
-	app.recipe(serve)
-	r, p, ids := app.request()
-	id := f.id()
-	if !app.killDuring(proxy, id, r, p, call(http.MethodPost, `/containers/[^/]+/start$`)) {
-		t.Fatal("the apply started nothing")
-	}
-	runEngine(t, f.env, "rm", "-f", app.db+".dill-taken-over")
-	app.recovers(id, r, host.RecoverPrevious)
-	if now, state, _ := app.container(app.web); now != ids[1] || state != "running" {
-		t.Fatal("web", now, state)
-	}
-	app.serves("old-data")
-	_, err := f.h.Plan(f.ctx, f.request())
-	failure, ok := errors.AsType[*host.Error](err)
-	if !ok || failure.Reason != host.ReasonCheckFailed || len(failure.Held) != 1 || failure.Held[0].ID != ids[1] {
-		t.Fatalf("planning after the recovery: %v %+v", err, failure)
+	for name, test := range map[string]struct {
+		to  host.RecoverChoice
+		all bool
+	}{
+		"one":               {to: host.RecoverPrevious},
+		"all, back":         {to: host.RecoverPrevious, all: true},
+		"all, keep the new": {to: host.RecoverCurrent, all: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, proxy := proxied(t)
+			app := startOldApp(f)
+			app.recipe(serve)
+			r, p, ids := app.request()
+			id := f.id()
+			start := call(http.MethodPost, `/containers/[^/]+/start$`)
+			var starts atomic.Int32
+			// Killed at the first start. Keeping the new ones needs both to
+			// be there: then it is killed while it waits for the second.
+			keep := test.to == host.RecoverCurrent
+			if !app.killDuring(proxy, id, r, p, func(request *http.Request) bool {
+				if start(request) {
+					return starts.Add(1) == 1 && !keep
+				}
+				return keep && starts.Load() == 2 && request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/containers/")
+			}) {
+				t.Fatal("the apply started nothing")
+			}
+			runEngine(t, f.env, "rm", "-f", app.db+".dill-taken-over")
+			if test.all {
+				runEngine(t, f.env, "rm", "-f", app.web+".dill-taken-over")
+			}
+			app.recovers(id, r, test.to)
+			// Nothing is left that refuses an up as interrupted.
+			_, err := f.h.Plan(f.ctx, f.request())
+			switch {
+			case !test.all:
+				if now, state, _ := app.container(app.web); now != ids[1] || state != "running" {
+					t.Fatal("web", now, state)
+				}
+				app.serves("old-data")
+				failure, ok := errors.AsType[*host.Error](err)
+				if !ok || failure.Reason != host.ReasonCheckFailed || len(failure.Held) != 1 || failure.Held[0].ID != ids[1] {
+					t.Fatalf("planning after the recovery: %v %+v", err, failure)
+				}
+			case err != nil:
+				t.Fatal("planning after the recovery:", err, failureDetail(err))
+			}
+		})
 	}
 }
 

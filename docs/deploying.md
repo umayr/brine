@@ -126,6 +126,9 @@ by one Dill did not make:
 
 - one with the service's container name;
 - one of the same service name or image that publishes the same port;
+- one of the same Compose or systemd service name that writes the same volume, or
+  the same folder outside the system's, at the same path in the container,
+  whatever its image;
 - one of the same image that writes a named volume of the service's, or nothing
   but the service's data;
 - one of the same service name in the Compose project of one of these.

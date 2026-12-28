@@ -158,8 +158,17 @@ type view struct {
 	stores    map[string]store // of volumes, by engine name
 }
 
-// look reads what the host has. It is nil where every container is Dill's.
-func (s Scope) look(ctx context.Context, engine orchestrator.Engine) (*view, error) {
+// Reading a volume asks its driver, which can be down or slow. One that is not
+// read in time is known by its name only: it is no reason to plan nothing on the
+// host.
+const (
+	volumeRead  = 5 * time.Second
+	volumeReads = 20 * time.Second // all of them
+)
+
+// look reads what the host has. It is nil where every container is Dill's, and
+// with holding also where no service is to be created, so that none can be held.
+func (s Scope) look(ctx context.Context, engine orchestrator.Engine, holding bool) (*view, error) {
 	all, err := engine.ListHostContainers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
@@ -168,6 +177,11 @@ func (s Scope) look(ctx context.Context, engine orchestrator.Engine) (*view, err
 		return nil, nil
 	}
 	v := &view{Scope: s, all: all, services: s.selected(), wants: map[string][]want{}, stores: map[string]store{}}
+	if holding && len(v.created()) == 0 {
+		return nil, nil
+	}
+	reads, cancel := context.WithTimeout(ctx, volumeReads)
+	defer cancel()
 	if v.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return nil, fmt.Errorf("list published ports: %w", err)
 	}
@@ -186,9 +200,7 @@ func (s Scope) look(ctx context.Context, engine orchestrator.Engine) (*view, err
 				if m.Declaration != nil {
 					declared = m.Declaration.DriverOptions
 				}
-				if err := v.inspect(ctx, engine, m.EngineName(s.Stack), declared); err != nil {
-					return nil, err
-				}
+				v.inspect(reads, engine, m.EngineName(s.Stack), declared)
 				item.store = v.stores[m.EngineName(s.Stack)]
 			}
 			v.wants[name] = append(v.wants[name], item)
@@ -197,28 +209,26 @@ func (s Scope) look(ctx context.Context, engine orchestrator.Engine) (*view, err
 	for _, c := range all {
 		for _, m := range c.Mounts {
 			if m.Type == "volume" && writes(m) && !ofDill(c) {
-				if err := v.inspect(ctx, engine, m.Source, nil); err != nil {
-					return nil, err
-				}
+				v.inspect(reads, engine, m.Source, nil)
 			}
 		}
 	}
-	return v, nil
+	// A deployment that was canceled meanwhile ends here.
+	return v, ctx.Err()
 }
 
 // inspect notes where a volume keeps its data. One that is a folder of the host
 // by its driver's options counts as that folder. declared are the options of one
 // that is not there yet.
-func (v *view) inspect(ctx context.Context, engine orchestrator.Engine, name string, declared map[string]string) error {
+func (v *view) inspect(ctx context.Context, engine orchestrator.Engine, name string, declared map[string]string) {
 	if _, seen := v.stores[name]; seen || name == "" {
-		return nil
+		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, volumeRead)
+	defer cancel()
 	info, err := engine.InspectVolume(ctx, name)
-	if err != nil {
-		return fmt.Errorf("inspect volume %s: %w", name, err)
-	}
 	options, mountpoint := declared, ""
-	if info != nil {
+	if err == nil && info != nil {
 		options, mountpoint = info.Options, info.Mountpoint
 	}
 	out := store{volume: name}
@@ -229,7 +239,6 @@ func (v *view) inspect(ctx context.Context, engine orchestrator.Engine, name str
 		out.folder = resolve(mountpoint)
 	}
 	v.stores[name] = out
-	return nil
 }
 
 func folderStore(folder string) store {
@@ -273,6 +282,16 @@ func (v *view) written(c orchestrator.HostContainer) []store {
 func (v *view) named(written []store, service string) bool {
 	return slices.ContainsFunc(v.wants[service], func(w want) bool {
 		return w.volume != "" && slices.ContainsFunc(written, func(had store) bool { return inside(had, w.store) })
+	})
+}
+
+// inPlace reports that a container writes a volume or folder of the service's
+// where the service will, in the container: a folder of the system aside.
+func (v *view) inPlace(c orchestrator.HostContainer, service string) bool {
+	return slices.ContainsFunc(c.Mounts, func(had config.VolumeMount) bool {
+		return writes(had) && slices.ContainsFunc(v.wants[service], func(w want) bool {
+			return path.Clean(had.Target) == path.Clean(w.mount.Target) && v.storeOf(had).same(w.store)
+		})
 	})
 }
 
@@ -341,8 +360,11 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 	if !starts(c) {
 		return ""
 	}
-	// The service Compose says it is goes first.
+	// The service Compose or the unit says it is goes first.
 	label := c.Labels[serviceLabel]
+	if unit := orchestrator.SystemdUnit(c.Labels); unit != "" {
+		label = strings.TrimSuffix(unit, ".service")
+	}
 	if at := slices.Index(created, label); at > 0 {
 		created = append([]string{label}, slices.Delete(created, at, at+1)...)
 	}
@@ -352,6 +374,7 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 		func(name string) bool {
 			return (label == name || image(name)) && samePort(c, v.services[name], append(slices.Clone(v.published), c.Ports...))
 		},
+		func(name string) bool { return label == name && v.inPlace(c, name) },
 		func(name string) bool { return image(name) && v.named(written, name) },
 		func(name string) bool { return image(name) && v.only(written, name) },
 	} {
@@ -367,6 +390,8 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 //
 //   - one with the container name of a service;
 //   - one of a service's name or image that publishes the same port;
+//   - one of a service's name, as Compose or a unit says it, that writes a volume
+//     or folder of the service's at the same path;
 //   - one of a service's image that writes a named volume of the service's, or
 //     nothing but the service's data;
 //   - one of a service's name in the Compose project of one of these.
@@ -375,7 +400,7 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 // folders on purpose, as do two instances of one app: what else writes a
 // service's data is [Writers]'.
 func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container, error) {
-	v, err := s.look(ctx, engine)
+	v, err := s.look(ctx, engine, true)
 	if err != nil || v == nil {
 		return nil, err
 	}
@@ -448,7 +473,7 @@ type Writer struct {
 // a named volume of a service's, and of its folders one of the same image, or
 // one that writes nothing but the service's data.
 func Writers(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Writer, error) {
-	v, err := s.look(ctx, engine)
+	v, err := s.look(ctx, engine, false)
 	if err != nil || v == nil {
 		return nil, err
 	}
@@ -532,7 +557,8 @@ func (v *view) refusal(c orchestrator.HostContainer, service string, held map[st
 		kept := v.storeOf(had)
 		var there, elsewhere bool
 		for _, w := range v.wants[service] {
-			if kept.same(w.store) {
+			// A folder of the system that both mount is in its place too.
+			if kept.same(w.store) || kept.folder != "" && kept.folder == w.folder {
 				there = there || path.Clean(w.mount.Target) == path.Clean(had.Target)
 				elsewhere = true
 			}
