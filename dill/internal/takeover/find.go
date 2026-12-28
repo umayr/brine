@@ -297,18 +297,42 @@ func ofDill(c orchestrator.HostContainer) bool {
 // next start, though someone stopped it.
 func starts(c orchestrator.HostContainer) bool { return c.Running || c.Restart == "always" }
 
-// holds is the service a container holds, or "". Only a service that has no
-// container of the stack yet can be held.
+// created are the services that have no container of the stack yet. Only those
+// can be held.
+func (v *view) created() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(v.services)), func(name string) bool { return !v.creates(name, v.all) })
+}
+
+// held are the containers that hold a service, by ID.
+func (v *view) held() map[string]string {
+	out := map[string]string{}
+	projects := map[string]bool{}
+	for _, c := range v.all {
+		if service := v.holds(c); service != "" {
+			out[c.ID] = service
+			projects[c.Labels[projectLabel]] = true
+		}
+	}
+	delete(projects, "")
+	// The rest of an app goes with it: a worker has neither a port nor data to
+	// be told by, and two of them would do each job twice.
+	created := v.created()
+	for _, c := range v.all {
+		service := c.Labels[serviceLabel]
+		if out[c.ID] == "" && projects[c.Labels[projectLabel]] && slices.Contains(created, service) &&
+			starts(c) && !ofDill(c) && !orchestrator.IsTakenName(c.Name) {
+			out[c.ID] = service
+		}
+	}
+	return out
+}
+
+// holds is the service a container holds by itself, or "".
 func (v *view) holds(c orchestrator.HostContainer) string {
 	if ofDill(c) || orchestrator.IsTakenName(c.Name) {
 		return ""
 	}
-	var created []string
-	for _, name := range slices.Sorted(maps.Keys(v.services)) {
-		if v.creates(name, v.all) {
-			created = append(created, name)
-		}
-	}
+	created := v.created()
 	for _, name := range created {
 		if v.services[name].EffectiveContainerName(v.Stack, name) == c.Name {
 			return name
@@ -344,7 +368,8 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 //   - one with the container name of a service;
 //   - one of a service's name or image that publishes the same port;
 //   - one of a service's image that writes a named volume of the service's, or
-//     nothing but the service's data.
+//     nothing but the service's data;
+//   - one of a service's name in the Compose project of one of these.
 //
 // Those but the first run, or are started by the engine again. Apps share
 // folders on purpose, as do two instances of one app: what else writes a
@@ -354,12 +379,7 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 	if err != nil || v == nil {
 		return nil, err
 	}
-	held := map[string]string{} // container ID to service
-	for _, c := range v.all {
-		if service := v.holds(c); service != "" {
-			held[c.ID] = service
-		}
-	}
+	held := v.held()
 	var out []Container
 	longest, total := -1, time.Duration(0)
 	for _, c := range v.all {

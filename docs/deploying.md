@@ -127,7 +127,8 @@ by one Dill did not make:
 - one with the service's container name;
 - one of the same service name or image that publishes the same port;
 - one of the same image that writes a named volume of the service's, or nothing
-  but the service's data.
+  but the service's data;
+- one of the same service name in the Compose project of one of these.
 
 Without **Take over**, Apply is refused while one of them runs, also from a
 token, a webhook or auto-deploy. A stopped one with restart policy `always`

@@ -450,6 +450,25 @@ func TestProjectNameAloneHoldsNothing(t *testing.T) {
 	}
 }
 
+// A worker has no port or data to be told by: it goes with the app it is of.
+func TestTheRestOfAnAppGoesWithIt(t *testing.T) {
+	db := compose("a", "old", "db", "example.test/db:1")
+	db.Mounts = []config.VolumeMount{{Type: "volume", Source: "shop_data", Target: "/var/lib/db"}}
+	recipe := func(s *takeover.Scope) { s.Config.Services["worker"] = &config.Service{Image: "example.test/worker:2"} }
+	worker := compose("bb", "old", "worker", "example.test/worker:1")
+	stopped := compose("ccc", "old", "worker", "example.test/worker:1")
+	stopped.Running = false
+	other := compose("dddd", "else", "worker", "example.test/worker:1")
+	extra := compose("eeeee", "old", "mail", "example.test/mail:1")
+	found := find(t, &engine{containers: []orchestrator.HostContainer{db, worker, stopped, other, extra}}, recipe)
+	if len(found) != 2 || found[0].ID != "a" || found[1].ID != "bb" || found[1].Service != "worker" || found[1].Refused != "" {
+		t.Fatalf("%+v", found)
+	}
+	if found := find(t, &engine{containers: []orchestrator.HostContainer{worker, other}}, recipe); len(found) != 0 {
+		t.Fatalf("a worker alone: %+v", found)
+	}
+}
+
 func TestStopTimeHasToFit(t *testing.T) {
 	app := func(web, db time.Duration) []takeover.Container {
 		a, b := held("a", "web"), held("bb", "db")
