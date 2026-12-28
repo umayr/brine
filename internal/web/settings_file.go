@@ -89,6 +89,7 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		return nil, errors.New("the update checks cannot be read")
 	}
 	f.Updates.Check, f.Updates.WaitDays = changed(checks.Enabled(), true), changed(checks.DefaultWait(), 0)
+	f.Updates.UpgradeAgents = changed(checks.UpgradesAgents(), true)
 
 	saved, err := h.Git.Settings.Read()
 	if err != nil {

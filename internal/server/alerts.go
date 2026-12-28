@@ -23,6 +23,11 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 	if id, ok := strings.CutPrefix(target.ID, hostTargetPrefix); ok {
 		name, paired := s.web.PairedHost(id)
 		out.HostID, out.Gone = id, !paired
+		if s.Hosts.Paired != nil {
+			if host, found := s.Hosts.Paired.Get(id); found && host.UpgradeFailed != "" {
+				out.Note = "Upgrading its agent did not work."
+			}
+		}
 		if name != "" {
 			out.Host = name
 		}

@@ -88,7 +88,7 @@ func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
 			t.Fatalf("the refusal does not say %q: %q", want, h.Refused)
 		}
 	}
-	if h.RefusedNote != "Agent v0.9.0, Brine v0.17.0" || !strings.HasSuffix(h.Upgrade, " agent") || h.PairedAt.IsZero() {
+	if h.RefusedNote != "Agent v0.9.0, Brine v0.17.0" || !strings.HasSuffix(h.Upgrade, " agent --self-upgrade") || h.PairedAt.IsZero() {
 		t.Fatalf("host %+v", h)
 	}
 	_, err := m.Client(h.ID)

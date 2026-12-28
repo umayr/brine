@@ -311,6 +311,7 @@ func (s *Server) work() {
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
 		s.workers.start("the reading of paired hosts", func(ctx context.Context) { watcher.Run(ctx, hostWatchInterval) })
 	}
+	s.workUpgrades()
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
 	// Scrapes never ask this machine's engine; this does, for them.

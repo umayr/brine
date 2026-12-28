@@ -77,8 +77,9 @@ type File struct {
 }
 
 type Updates struct {
-	Check    *bool `json:"check"`
-	WaitDays *int  `json:"waitDays"`
+	Check         *bool `json:"check"`
+	WaitDays      *int  `json:"waitDays"`
+	UpgradeAgents *bool `json:"upgradeAgents"`
 }
 
 type Reliability struct {

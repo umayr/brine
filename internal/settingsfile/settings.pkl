@@ -65,6 +65,9 @@ class Updates {
 
   /// Days that a new version waits before an update rule takes it.
   waitDays: Int(isBetween(0, 30))?
+
+  /// Upgrade agents by themselves after Brine is upgraded.
+  upgradeAgents: Boolean?
 }
 
 class Reliability {
