@@ -107,7 +107,6 @@ func main() {
 		}
 	}
 	pages.Fleet = fleet.New(pages.Paired)
-	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)
 	p.Names.Names = handler
 	if err != nil {
