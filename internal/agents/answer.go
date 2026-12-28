@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/textdiff"
 )
 
 // What an agent is told of a check and a plan is picked here, field by field.
@@ -36,6 +38,46 @@ type Asks struct {
 	Value    string `json:"value,omitempty"`
 }
 
+// FileChange is how a draft changes one file of the stack's saved source.
+type FileChange struct {
+	File string `json:"file"`
+	New  bool   `json:"new,omitempty"`
+	// Diff is the hunks of a unified diff, and Cut says that there is more.
+	Diff string `json:"diff,omitempty"`
+	Cut  bool   `json:"cut,omitempty"`
+	// NotCompared says why there is no diff: read_stack leaves the text out, so
+	// whether it differs is not said either.
+	NotCompared string `json:"not_compared,omitempty"`
+}
+
+// changes compares the files that were sent with the saved ones, each side as
+// read_stack gives it.
+func changes(p proposal) []FileChange {
+	before := map[string]File{}
+	for _, f := range shown(p.source) {
+		before[f.Name] = f
+	}
+	out, left := []FileChange{}, maxDiffText
+	for _, f := range shown(p.files()) {
+		if _, sent := p.Files[f.Name]; !sent {
+			continue
+		}
+		old, was := before[f.Name]
+		change := FileChange{File: f.Name, New: !was}
+		switch why := cmp.Or(old.Omitted, f.Omitted); {
+		case why != "":
+			change.NotCompared = why
+		case was && old.Text == f.Text:
+			continue
+		default:
+			change.Diff, change.Cut = textdiff.Unified(old.Text, f.Text, min(maxFileDiff, left))
+			left -= len(change.Diff)
+		}
+		out = append(out, change)
+	}
+	return out
+}
+
 // CheckAnswer is what an agent is told of a check.
 type CheckAnswer struct {
 	Valid  bool    `json:"valid"`
@@ -46,7 +88,9 @@ type CheckAnswer struct {
 	NotGiven []string `json:"variables_not_given,omitempty"`
 	NotSet   []string `json:"variables_not_set,omitempty"`
 	Asks     []Asks   `json:"asks_for,omitempty"`
-	Note     string   `json:"note,omitempty"`
+	// Changes is what a check of a draft that is not saved answers.
+	Changes []FileChange `json:"changed_files,omitempty"`
+	Note    string       `json:"note,omitempty"`
 }
 
 func checkAnswer(c checked) *CheckAnswer {
@@ -88,7 +132,9 @@ func (s *Service) Check(ctx context.Context, p auth.Proposer, in Input) (*CheckA
 	if err != nil {
 		return nil, err
 	}
-	return checkAnswer(c), nil
+	out := checkAnswer(c)
+	out.Changes = changes(got)
+	return out, nil
 }
 
 // PlanField is one difference of a container.

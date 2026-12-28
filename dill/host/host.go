@@ -60,6 +60,19 @@ func ParseNetworkRange(s string) (netip.Prefix, error) {
 	return orchestrator.ParseNetworkRange(s)
 }
 
+// RangeError says why no range of the network range gave a network. Nothing was
+// made.
+type RangeError = orchestrator.RangeError
+
+// CreateInRange makes a network that nobody gave a subnet, as a deploy does:
+// create is first asked, with the zero prefix, to leave the range to the engine,
+// and only when the engine has none left with a free one of block, which is
+// [DefaultNetworkRange] when not set. taken lists the subnets of the engine's
+// networks. picked is the range used, or zero when the engine chose.
+func CreateInRange(block netip.Prefix, taken func() ([]netip.Prefix, error), create func(netip.Prefix) error) (picked netip.Prefix, err error) {
+	return orchestrator.CreateInRange(block, taken, create)
+}
+
 // Host runs operations against one engine. It is safe for concurrent use.
 type Host struct {
 	state    *coordination.State

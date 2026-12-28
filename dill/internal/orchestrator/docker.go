@@ -289,6 +289,9 @@ func (d *DockerEngine) create(ctx context.Context, c *creation) (string, error) 
 	if err := c.read(); err != nil {
 		return "", err
 	}
+	if err := c.through(ctx, d); err != nil {
+		return "", err
+	}
 	settings, host := dockerSettings(c), dockerHost(c)
 	settings.ExposedPorts, host.PortBindings = portBindings(c.ports)
 	if err := d.mount(ctx, c, host); err != nil {
@@ -353,14 +356,14 @@ func (d *DockerEngine) mount(ctx context.Context, c *creation, host *container.H
 		return err
 	}
 	if c.probe != "" {
-		host.Mounts = append(host.Mounts, secretBinds(c.secrets)...)
+		host.Mounts = append(host.Mounts, secretBinds(c.files)...)
 		return nil
 	}
 	host.Binds = relabelledBinds(c.volumes)
 	for _, v := range c.svc.CarriedVolumes {
 		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
 	}
-	host.Mounts = slices.Concat(host.Mounts, secretBinds(c.secrets), d.holdMounts(c.svc.Holds, c.stack))
+	host.Mounts = slices.Concat(host.Mounts, secretBinds(c.files), d.holdMounts(c.svc.Holds, c.stack))
 	return nil
 }
 
@@ -369,8 +372,8 @@ func dockerSettings(c *creation) *container.Config {
 	out := &container.Config{
 		Image:      c.image,
 		Env:        make([]string, 0, len(svc.Environment)),
-		Entrypoint: strslice.StrSlice(svc.Entrypoint),
-		Cmd:        strslice.StrSlice(svc.Command),
+		Entrypoint: strslice.StrSlice(c.entrypoint),
+		Cmd:        strslice.StrSlice(c.command),
 		User:       svc.User,
 		WorkingDir: svc.WorkingDir,
 		Hostname:   svc.NormalizedHostname(),
@@ -735,7 +738,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 	}
 
-	return &LiveConfig{
+	live := &LiveConfig{
 		StopSignal:   info.Config.StopSignal,
 		StopTimeout:  info.Config.StopTimeout,
 		Ulimits:      ulimits,
@@ -805,7 +808,9 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Init:             init,
 		Cpuset:           info.HostConfig.Resources.CpusetCpus,
 		Resources:        res,
-	}, nil
+	}
+	live.readHelper()
+	return live, nil
 }
 
 func (d *DockerEngine) StartExisting(ctx context.Context, name string) error {

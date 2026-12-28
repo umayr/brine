@@ -114,7 +114,7 @@ func (r Root) addMounts(files *config.SecretFiles, stack string, cfg *config.Dil
 			}
 			mounts[w.Name] = append(mounts[w.Name], config.ResolvedSecret{
 				Name: g.Name, Source: config.SecretFileTarget, Revision: revisions[g.Name], Target: g.Target,
-				UID: g.UID, GID: g.GID, Mode: g.Mode,
+				UID: g.UID, GID: g.GID, Mode: g.Mode, Variable: g.Variable,
 				HostPath: path, HostUID: g.UID, HostGID: g.GID, HostMode: g.Mode,
 			})
 		}

@@ -161,6 +161,17 @@ func (r *snapshotRun) pull(ctx context.Context, selected map[string]*config.Serv
 				return fmt.Errorf("pull snapshot image of service %q failed", name)
 			}
 		}
+		spec, workload := selected[name].Snapshot, config.SnapshotWorkload(name)
+		if !config.HasSecretVariables(spec.Secrets) {
+			continue
+		}
+		_, secrets, err := jobStorage(r.files, workload, &config.Job{Secrets: spec.Secrets})
+		if err == nil {
+			err = orchestrator.PrepareVariables(ctx, r.engine, spec.Image, nil, spec.Save, secrets)
+		}
+		if err != nil {
+			return fmt.Errorf("service %q snapshot: %w", name, err)
+		}
 	}
 	return nil
 }
