@@ -22,6 +22,12 @@ test('one tooltip: keyboard focus shows it at once, Escape closes it and nothing
   await expect(tip).toHaveCount(0);
   await expect(pill).not.toHaveAttribute('aria-describedby', /.*/);
   await expect(page).toHaveURL(fixtures.urls.busy + '/attention');
+  // Focus that comes back after a press says nothing.
+  await pill.evaluate(el => el.blur());
+  await page.keyboard.press('Enter');
+  await pill.evaluate(el => el.focus());
+  await expect(pill).toBeFocused();
+  await expect(tip).toHaveCount(0);
   await pill.evaluate(el => el.blur());
   await pill.hover();
   await expect(tip).toHaveText('2 need attention');

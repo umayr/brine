@@ -30,6 +30,10 @@ func TestInspectedContainerNameEvidenceParity(t *testing.T) {
 				if live.ID != id || live.InspectedName != strings.TrimPrefix(actual, "/") {
 					t.Fatalf("actual identity substituted: %+v", live)
 				}
+				// The plan trusts another spelling of an image's name from Podman only.
+				if live.NameResolved != (adapter == "podman") {
+					t.Fatalf("image name resolved = %v", live.NameResolved)
+				}
 				wire, err := json.Marshal(live)
 				if err != nil {
 					t.Fatal(err)

@@ -1118,6 +1118,12 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// StaticURL is where the sign-in pages load a file under /static/ from. web,
+// which serves those files, sets it to an address that changes with the content.
+var StaticURL = func(name string) string { return "/static/" + name }
+
+var staticFuncs = template.FuncMap{"static": func(name string) string { return StaticURL(name) }}
+
 // signInPage is the card that signing in happens on.
 func signInPage(title, body string) string {
 	return `<!DOCTYPE html>
@@ -1129,10 +1135,10 @@ func signInPage(title, body string) string {
 <meta name="theme-color" content="" data-from="--surface-bg">
 <meta name="apple-mobile-web-app-title" content="Brine">
 <link rel="manifest" href="/static/phone/app.webmanifest">
-<link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">
-<script src="/static/theme.js"></script>
-<link href="/static/theme.css" rel="stylesheet">
-<link href="/static/vendor/brine.css" rel="stylesheet">
+<link rel="apple-touch-icon" href="{{static "phone/apple-touch-icon.png"}}">
+<script src="{{static "theme.js"}}"></script>
+<link href="{{static "theme.css"}}" rel="stylesheet">
+<link href="{{static "vendor/brine.css"}}" rel="stylesheet">
 </head>
 <body class="login-page">
   <main class="login-card">
@@ -1143,7 +1149,7 @@ func signInPage(title, body string) string {
 `
 }
 
-var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
+var loginTemplate = template.Must(template.New("login").Funcs(staticFuncs).Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
     {{if .Notice}}<p id="login-note" class="login-note" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p id="login-note" class="login-note" role="status">You were signed out. What you had typed was not saved.</p>{{end}}
     {{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     {{if .SSO}}<a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>

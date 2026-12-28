@@ -5,7 +5,7 @@
 
 {{define "content"}}
 <script type="module">
-import { createBrinePklEditor } from '/static/vendor/editor.js';
+import { createBrinePklEditor } from '{{static "vendor/editor.js"}}';
 
 document.addEventListener('DOMContentLoaded', () => {
   const ta = document.getElementById('recipe-body');

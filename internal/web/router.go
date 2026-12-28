@@ -42,7 +42,8 @@ func (h *Handler) Mount(r chi.Router) {
 		staticHandler = serveEmbedded(staticHandler)
 	}
 	// Require revalidation so a long-running browser session sees updated assets
-	// after a rebuild or upgrade. This applies to embedded and dev files alike.
+	// after a rebuild or upgrade. This applies to embedded and dev files alike,
+	// but for an embedded file asked for by its content (serveEmbedded).
 	r.Handle("/static/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		staticHandler.ServeHTTP(w, r)
