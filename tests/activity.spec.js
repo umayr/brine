@@ -82,12 +82,12 @@ test('Show more adds the older records under the ones shown', async ({ browser }
 
 test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity');
-  await page.getByRole('link', { name: /^Not known/ }).click();
+  await page.getByRole('link', { name: /^Unknown/ }).click();
   await expect(page).toHaveURL(/outcome=unknown/);
   const n = await rows(page).count();
   expect(n).toBeGreaterThanOrEqual(3);
   for (const outcome of await rows(page).evaluateAll(list => list.map(r => r.dataset.outcome))) expect(outcome).toBe('unknown');
-  await expect(page.getByRole('link', { name: /^Not known/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('link', { name: /^Unknown/ })).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByLabel('Stack', { exact: true }).selectOption('media');
   await expect(page).toHaveURL(/stack=media/);
@@ -130,7 +130,7 @@ test('j/k select rows and Enter opens the record in place', async ({ browser }) 
 test('a record says what is not known, every recorded field, and offers no recovery control', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?outcome=unknown&stack=media');
   const row = rows(page).filter({ hasText: 'Stack action' }).first();
-  await expect(row.locator('.ui-lines-says')).toContainText('Outcome not known');
+  await expect(row.locator('.ui-lines-says')).toContainText('Outcome unknown');
   const record = await opened(row);
   await expect(record).toContainText('Inspect the target');
   await expect(record.locator('[data-activity-fields]')).toContainText('Request ID');
