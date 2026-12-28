@@ -58,7 +58,7 @@ chosen stacks, or all, and one right.
 
 | Right | Allows |
 | --- | --- |
-| read | The stacks and their containers, their logs, requests and their results, image updates found, snapshots, backups and runs |
+| read | The stacks and their containers, their logs, requests and their results, image updates found, snapshots, backups, runs and what [needs attention](api.md#needs-attention) |
 | plan | Also: plan, which shows the values a deploy would change and replaces a plan that waits, and check for newer images |
 | deploy | Also: apply a plan, update, start, stop, restart and run jobs |
 

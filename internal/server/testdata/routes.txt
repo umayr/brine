@@ -22,6 +22,7 @@ GET /api/agent/stacks	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/stacks/{host}/{name}	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/stacks/{host}/{name}/logs	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/alerts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/attention	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/backup	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /api/catalog	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/containers/	viewer	-	POST:/api/containers PUT:/api/containers PATCH:/api/containers DELETE:/api/containers

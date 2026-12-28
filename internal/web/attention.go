@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -24,7 +25,8 @@ import (
 // Needs attention is what internal/findings judges to be wrong, as a page shows
 // it: its link and button, its order, and what a role may see. The items about
 // drafts, people and the switches are made here, as they are about who is
-// signed in and what the pages offer.
+// signed in and what the pages offer. attention_answer.go gives a program the
+// same.
 
 // Attention severities, as findings has them.
 const (
@@ -48,6 +50,11 @@ type attentionItem struct {
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
+	// code, about and sinceIs are what a program is told in place of the words
+	// and the link.
+	code    findings.Kind
+	about   findings.Subject
+	sinceIs findings.When
 }
 
 // peopleHref is where the items about people lead. None of them is a failure.
@@ -125,6 +132,8 @@ type attentionInput struct {
 	// Newcomers are those who signed in and wait for a role; for the owner
 	// only. It is no alert.
 	Newcomers []string
+	// PeopleUnread says they could not be read; a program is told so.
+	PeopleUnread bool
 }
 
 func stackHref(at string) string { return "/stacks/" + at }
@@ -151,8 +160,13 @@ func (in attentionInput) title(at string) string {
 
 // buildAttention turns what was read into the severity-ordered queue.
 func buildAttention(in attentionInput) []attentionItem {
+	return in.queue(findings.Judge(in.Facts, in.Now).Findings)
+}
+
+// queue is found and what a page adds to it, in the order of the queue.
+func (in attentionInput) queue(found []findings.Finding) []attentionItem {
 	items := in.ownItems()
-	for _, f := range findings.Judge(in.Facts, in.Now).Findings {
+	for _, f := range found {
 		items = append(items, in.item(f))
 	}
 
@@ -179,7 +193,8 @@ func (in attentionInput) ownItems() []attentionItem {
 	var items []attentionItem
 	add := func(item attentionItem) { items = append(items, item) }
 	if in.PeopleLow {
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: peopleHref, Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: peopleHref, Action: "Open", At: in.Now,
+			code: findings.PeopleListNearlyFull, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged})
 	}
 	if n := len(in.Newcomers); n > 0 {
 		// The title is never a person's name: the dashboard takes a title to be a stack's or a host's.
@@ -187,11 +202,13 @@ func (in attentionInput) ownItems() []attentionItem {
 		if n > 1 {
 			kind = fmt.Sprintf("%d people wait for a role", n)
 		}
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now,
+			code: findings.PeopleWaiting, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged})
 	}
 
 	if in.SwitchesDamaged {
-		add(attentionItem{Sev: attentionUnknown, Title: "Settings", Kind: "Switches unreadable", Reason: "switches.json cannot be used, so webhooks, the console and the Prometheus page are off and no backup is removed.", Href: "/settings/general", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionUnknown, Title: "Settings", Kind: "Switches unreadable", Reason: "switches.json cannot be used, so webhooks, the console and the Prometheus page are off and no backup is removed.", Href: "/settings/general", Action: "Open", At: in.Now,
+			code: findings.SwitchesUnreadable, about: findings.Subject{Name: "Settings"}, sinceIs: findings.Judged})
 	}
 	return append(items, in.Drafts...)
 }
@@ -199,7 +216,8 @@ func (in attentionInput) ownItems() []attentionItem {
 // item is a finding as the page shows it.
 func (in attentionInput) item(f findings.Finding) attentionItem {
 	item := attentionItem{Sev: string(f.Severity), Title: f.Subject.Name, Kind: f.Word, Reason: f.Reason, Since: f.Ended,
-		At: f.Since, AtLabel: atLabels[f.SinceIs], Meta: metaOf(f), Other: f.Other}
+		At: f.Since, AtLabel: atLabels[f.SinceIs], Meta: metaOf(f), Other: f.Other,
+		code: f.Kind, about: f.Subject, sinceIs: f.SinceIs}
 	if f.Subject.Stack != "" {
 		item.Title = in.title(f.Subject.Stack)
 	}
@@ -366,180 +384,10 @@ func (h *Handler) inventory() inventory {
 
 // attentionOf is readAttention with the stacks already read.
 func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...string) attentionSnapshot {
-	snap := attentionSnapshot{}
-	in := attentionInput{Now: time.Now().UTC()}
-	in.PendingAfter = h.Deploys.PendingAfter()
-	in.Names, in.Labels = namer(h.hostNamer()), map[string]string{}
-	for _, st := range inv.stacks {
-		in.Labels[h.at(st)] = h.label(st)
-	}
-	in.Drafts = h.accounts.draftAttention(r, in.Now)
-	snap.Stacks, in.Unreadable = inv.stacks, inv.unreadable
-	in.StacksRead = readOf(inv.err)
-	var unreadPlans bool
-	in.Waiting, unreadPlans = h.deploys.waitingPlans(snap.Stacks, in.Now)
-	for _, st := range snap.Stacks {
-		if m, err := h.moves.moveOf(st); err != nil || m != nil {
-			in.Moves = append(in.Moves, findings.Move{Stack: h.at(st), View: m, Err: err})
-		}
-	}
-	var err error
-	var local fleet.Reading
-	live := liveOf(r.Context())
-	if live != nil {
-		// One that has not answered yet is not one that failed.
-		local, err = live.local, live.containersErr
-	} else {
-		local, err = h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost)
-	}
-	switch {
-	case live != nil && live.reading:
-		in.ContainersRead = findings.Unread
-	case err != nil:
-		in.ContainersRead, in.Local, in.Machine = findings.Failed, local, h.machineName(r.Context())
-	default:
-		in.ContainersRead = findings.Done
-	}
-	// Only what this read gave is judged, never what an earlier one found.
-	if err == nil {
-		snap.Containers = slices.Clone(local.Containers)
-	}
-	// A restart count costs one inspect per container, so read it only for the
-	// containers that are restarting right now (the cache cap bounds the rest).
-	var looping []int
-	for i, c := range snap.Containers {
-		if classifyContainer(c).Class == "restarting" {
-			looping = append(looping, i)
-		}
-	}
-	if len(looping) > 0 {
-		subset := make([]engine.ContainerInfo, len(looping))
-		for j, i := range looping {
-			subset[j] = snap.Containers[i]
-		}
-		engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), subset)
-		for j, i := range looping {
-			snap.Containers[i].RestartCount = subset[j].RestartCount
-		}
-	}
-	if in.StacksRead == findings.Failed {
-		snap.Stacks = nil
-	} else {
-		// These are read stack by stack, so without the stacks none of them is.
-		in.AutoDeploysRead, in.WaitingRead, in.MovesRead = findings.Done, findings.Done, findings.Done
-		if unreadPlans {
-			in.WaitingRead = findings.Failed
-		}
-	}
-	in.Stacks, in.Containers = snap.Stacks, snap.Containers
-	in.AutoDeploys = map[string]deploys.AutoDeployStatus{}
-	for _, s := range in.Stacks {
-		if st := h.stacks.autoStatusOf(s); st != nil {
-			in.AutoDeploys[h.at(s)] = st.AutoDeployStatus
-		}
-	}
-	if h.fleetOn(r) {
-		in.HostsRead, in.Hosts = findings.Done, h.fleet.dir.List()
-		names := h.hostNames(r.Context())
-		for i := range in.Hosts {
-			in.Hosts[i].Name = names[in.Hosts[i].ID]
-		}
-		if len(in.Hosts) > 0 {
-			in.LocalName = names[hostdeploy.LocalHost]
-		}
-		in.HostContainers = map[string]fleet.Reading{}
-		for _, host := range in.Hosts {
-			if !slices.Contains(reading, host.ID) {
-				in.HostContainers[host.ID] = h.fleet.engines.Containers(host.ID)
-			}
-		}
-	}
-
-	if h.liveAllowed(r) {
-		in.Machine, in.Disks = h.machineName(r.Context()), map[string]*findings.Disk{}
-		for _, id := range append([]string{hostdeploy.LocalHost}, slices.Collect(maps.Keys(in.HostContainers))...) {
-			in.Disks[id] = h.hosts.diskRead(r.Context(), id)
-		}
-	}
-
-	in.Containers = h.Deploys.MarkedOn(hostdeploy.LocalHost, in.Stacks, in.Containers)
-	for id, on := range in.HostContainers {
-		on.Containers = h.Deploys.MarkedOn(id, in.Stacks, on.Containers)
-		in.HostContainers[id] = on
-	}
-
-	if auth.CookieAuthenticated(r) {
-		if _, release, ok := h.Auth.SessionContext(r); ok {
-			defer release()
-			if in.StacksRead == findings.Done {
-				var unreadRecords, unreadNotes bool
-				in.Deploys, unreadRecords = h.readDeploys(snap.Stacks)
-				in.Changed = h.stacks.changedStacks(snap.Stacks)
-				in.Noted, unreadNotes = h.readNoted(snap.Stacks)
-				in.DeploysRead = findings.Done
-				if unreadRecords || unreadNotes {
-					in.DeploysRead = findings.Failed
-				}
-			}
-			if h.hooks() != nil && auth.IsAccount(r) {
-				in.Triggers, err = h.hooks().Triggers(r.Context())
-				in.TriggersRead = readOf(err)
-				switch {
-				case in.StacksRead == findings.Failed:
-					// Without the stacks there are no schedules to judge.
-				case err != nil:
-					in.StackBackupsRead = findings.Failed
-				default:
-					var unreadRuns bool
-					in.StackBackups, unreadRuns = h.backups.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
-					in.StackBackupsRead = findings.Done
-					if unreadRuns {
-						in.StackBackupsRead = findings.Failed
-					}
-				}
-				in.Automation = h.hooks().Health()
-				in.Destinations, err = h.hooks().AlertDestinations(r.Context())
-				in.AlertsRead = readOf(err)
-				in.AlertsLost = h.hooks().AlertsLost()
-				in.Observing = true
-			}
-		}
-	}
-	in.SwitchesDamaged = auth.IsOwner(r) && h.Switches.Damaged() != nil
-	if h.backup() != nil {
-		in.BackupInterval = h.backup().Settings().Interval
-		in.Backups, err = h.backup().History()
-		in.BackupsRead = readOf(err)
-	}
-	if auth.IsOwner(r) {
-		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
-		in.Newcomers = h.newcomers()
-	}
-	if auth.IsAccount(r) {
-		st := h.Audit.Status()
-		in.Audit = &st
-	}
-	if h.hooks() != nil {
-		endpoints, err := h.hooks().Endpoints(r.Context())
-		var deliveries []webhooks.Delivery
-		if err == nil {
-			deliveries, err = h.hooks().Deliveries(r.Context(), "")
-		}
-		if in.DeliveriesRead = readOf(err); err == nil {
-			names := map[string]string{}
-			for _, ep := range endpoints {
-				names[ep.ID] = ep.Name
-			}
-			for _, d := range deliveries {
-				name, ok := names[d.EndpointID]
-				if !ok {
-					continue
-				}
-				in.Deliveries = append(in.Deliveries, findings.Delivery{Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
-			}
-		}
-	}
-
+	see, done := h.pageSight(r)
+	defer done()
+	in, containers := h.gather(r.Context(), see, inv, reading...)
+	snap := attentionSnapshot{Stacks: in.Stacks, Containers: containers}
 	snap.Input = in
 	snap.Items = buildAttention(in)
 	if !mayOf(r).CanOwn() {
@@ -568,6 +416,223 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	return snap
 }
 
+// sight is what of the facts whoever asks is given; what is not is not read.
+// The stacks, their containers, auto-deploys, moves and waiting plans are for
+// everyone who is let in.
+type sight struct {
+	// records are the deploy records, what the last checks found, the triggers
+	// and the stacks' backups.
+	records bool
+	// alerts are the alert destinations, deliveries the outgoing webhooks and
+	// backups Brine's backup of itself.
+	alerts, deliveries, backups bool
+	hosts, disks                bool
+	drafts, people, switches    bool
+	audit                       bool
+}
+
+// session reports whether r is of a browser session that lasts, and holds it
+// until done.
+func (h *homePages) session(r *http.Request) (ok bool, done func()) {
+	if auth.CookieAuthenticated(r) {
+		if _, release, ok := h.Auth.SessionContext(r); ok {
+			return true, release
+		}
+	}
+	return false, func() {}
+}
+
+// pageSight is what the pages and the pill show of r.
+func (h *homePages) pageSight(r *http.Request) (sight, func()) {
+	records, done := h.session(r)
+	return sight{records: records, alerts: records, deliveries: true, backups: true, hosts: h.fleetOn(r), disks: h.liveAllowed(r),
+		drafts: auth.IsOwner(r) && auth.CookieAuthenticated(r), people: auth.IsOwner(r), switches: auth.IsOwner(r), audit: auth.IsAccount(r)}, done
+}
+
+// gather reads what see gives of the facts, and asks no host. containers are
+// this machine's as its engine gave them.
+func (h *homePages) gather(ctx context.Context, see sight, inv inventory, reading ...string) (attentionInput, []engine.ContainerInfo) {
+	in := attentionInput{Now: time.Now().UTC()}
+	in.PendingAfter = h.Deploys.PendingAfter()
+	in.Names, in.Labels = namer(h.hostNamer()), map[string]string{}
+	for _, st := range inv.stacks {
+		in.Labels[h.at(st)] = h.label(st)
+	}
+	if see.drafts {
+		in.Drafts = h.accounts.draftAttention(in.Now)
+	}
+	var containers []engine.ContainerInfo
+	stacks := inv.stacks
+	in.Unreadable = inv.unreadable
+	in.StacksRead = readOf(inv.err)
+	var unreadPlans bool
+	in.Waiting, unreadPlans = h.deploys.waitingPlans(stacks, in.Now)
+	for _, st := range stacks {
+		if m, err := h.moves.moveOf(st); err != nil || m != nil {
+			in.Moves = append(in.Moves, findings.Move{Stack: h.at(st), View: m, Err: err})
+		}
+	}
+	var err error
+	var local fleet.Reading
+	live := liveOf(ctx)
+	if live != nil {
+		// One that has not answered yet is not one that failed.
+		local, err = live.local, live.containersErr
+	} else {
+		local, err = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
+	}
+	switch {
+	case live != nil && live.reading:
+		in.ContainersRead = findings.Unread
+	case err != nil:
+		in.ContainersRead, in.Local, in.Machine = findings.Failed, local, h.machineName(ctx)
+	default:
+		in.ContainersRead = findings.Done
+	}
+	// Only what this read gave is judged, never what an earlier one found.
+	if err == nil {
+		containers = slices.Clone(local.Containers)
+	}
+	// A restart count costs one inspect per container, so read it only for the
+	// containers that are restarting right now (the cache cap bounds the rest).
+	var looping []int
+	for i, c := range containers {
+		if classifyContainer(c).Class == "restarting" {
+			looping = append(looping, i)
+		}
+	}
+	if len(looping) > 0 {
+		subset := make([]engine.ContainerInfo, len(looping))
+		for j, i := range looping {
+			subset[j] = containers[i]
+		}
+		engine.AttachRestartCounts(ctx, h.Agent.Engine(), subset)
+		for j, i := range looping {
+			containers[i].RestartCount = subset[j].RestartCount
+		}
+	}
+	if in.StacksRead == findings.Failed {
+		stacks = nil
+	} else {
+		// These are read stack by stack, so without the stacks none of them is.
+		in.AutoDeploysRead, in.WaitingRead, in.MovesRead = findings.Done, findings.Done, findings.Done
+		if unreadPlans {
+			in.WaitingRead = findings.Failed
+		}
+	}
+	in.Stacks, in.Containers = stacks, containers
+	in.AutoDeploys = map[string]deploys.AutoDeployStatus{}
+	for _, s := range in.Stacks {
+		if st := h.stacks.autoStatusOf(s); st != nil {
+			in.AutoDeploys[h.at(s)] = st.AutoDeployStatus
+		}
+	}
+	if see.hosts {
+		in.HostsRead, in.Hosts = findings.Done, h.fleet.dir.List()
+		names := h.hostNames(ctx)
+		for i := range in.Hosts {
+			in.Hosts[i].Name = names[in.Hosts[i].ID]
+		}
+		if len(in.Hosts) > 0 {
+			in.LocalName = names[hostdeploy.LocalHost]
+		}
+		in.HostContainers = map[string]fleet.Reading{}
+		for _, host := range in.Hosts {
+			if !slices.Contains(reading, host.ID) {
+				in.HostContainers[host.ID] = h.fleet.engines.Containers(host.ID)
+			}
+		}
+	}
+
+	if see.disks {
+		in.Machine, in.Disks = h.machineName(ctx), map[string]*findings.Disk{}
+		for _, id := range append([]string{hostdeploy.LocalHost}, slices.Collect(maps.Keys(in.HostContainers))...) {
+			in.Disks[id] = h.hosts.diskRead(ctx, id)
+		}
+	}
+
+	in.Containers = h.Deploys.MarkedOn(hostdeploy.LocalHost, in.Stacks, in.Containers)
+	for id, on := range in.HostContainers {
+		on.Containers = h.Deploys.MarkedOn(id, in.Stacks, on.Containers)
+		in.HostContainers[id] = on
+	}
+
+	if see.records {
+		if in.StacksRead == findings.Done {
+			var unreadRecords, unreadNotes bool
+			in.Deploys, unreadRecords = h.readDeploys(stacks)
+			in.Changed = h.stacks.changedStacks(stacks)
+			in.Noted, unreadNotes = h.readNoted(stacks)
+			in.DeploysRead = findings.Done
+			if unreadRecords || unreadNotes {
+				in.DeploysRead = findings.Failed
+			}
+		}
+		if h.hooks() != nil {
+			in.Triggers, err = h.hooks().Triggers(ctx)
+			in.TriggersRead = readOf(err)
+			switch {
+			case in.StacksRead == findings.Failed:
+				// Without the stacks there are no schedules to judge.
+			case err != nil:
+				in.StackBackupsRead = findings.Failed
+			default:
+				var unreadRuns bool
+				in.StackBackups, unreadRuns = h.backups.readStackBackups(ctx, stacks, in.Triggers)
+				in.StackBackupsRead = findings.Done
+				if unreadRuns {
+					in.StackBackupsRead = findings.Failed
+				}
+			}
+			in.Automation = h.hooks().Health()
+			if !see.deliveries {
+				in.Automation.Delivery = ""
+			}
+			if see.alerts {
+				in.Destinations, err = h.hooks().AlertDestinations(ctx)
+				in.AlertsRead = readOf(err)
+				in.AlertsLost = h.hooks().AlertsLost()
+			}
+			in.Observing = true
+		}
+	}
+	in.SwitchesDamaged = see.switches && h.Switches.Damaged() != nil
+	if see.backups && h.backup() != nil {
+		in.BackupInterval = h.backup().Settings().Interval
+		in.Backups, err = h.backup().History()
+		in.BackupsRead = readOf(err)
+	}
+	if see.people {
+		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
+		in.Newcomers, in.PeopleUnread = h.newcomers()
+	}
+	if see.audit {
+		st := h.Audit.Status()
+		in.Audit = &st
+	}
+	if see.deliveries && h.hooks() != nil {
+		endpoints, err := h.hooks().Endpoints(ctx)
+		var deliveries []webhooks.Delivery
+		if err == nil {
+			deliveries, err = h.hooks().Deliveries(ctx, "")
+		}
+		if in.DeliveriesRead = readOf(err); err == nil {
+			names := map[string]string{}
+			for _, ep := range endpoints {
+				names[ep.ID] = ep.Name
+			}
+			for _, d := range deliveries {
+				name, ok := names[d.EndpointID]
+				if !ok {
+					continue
+				}
+				in.Deliveries = append(in.Deliveries, findings.Delivery{Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
+			}
+		}
+	}
+	return in, containers
+}
+
 // readOf is what became of a read that gave err.
 func readOf(err error) findings.Read {
 	if err != nil {
@@ -578,18 +643,18 @@ func readOf(err error) findings.Read {
 
 // newcomers are those who wait for an owner to give them a role. Where the
 // provider's groups give the roles, nobody does.
-func (h *Handler) newcomers() (out []string) {
+func (h *Handler) newcomers() (out []string, unread bool) {
 	if !h.Auth.OIDCEnabled() || h.Auth.ProviderGroups() {
-		return nil
+		return nil, false
 	}
 	// Unread, none is named; the People page says it cannot be read.
-	people, _ := h.Auth.People()
+	people, err := h.Auth.People()
 	for _, p := range people {
 		if p.Role == 0 && !p.Disabled {
 			out = append(out, personName(p.Handle))
 		}
 	}
-	return out
+	return out, err != nil
 }
 
 type attentionPageData struct {

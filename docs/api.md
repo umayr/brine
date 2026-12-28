@@ -207,6 +207,48 @@ Owner only; the metrics key gets `403`.
   `registry_password` (all or none, not Docker Hub), used once and not stored.
   Without `?host=` no credentials are accepted.
 
+## Needs attention
+
+`GET /api/attention` is what the **Needs attention** page shows, as JSON, from
+what Brine has already read: it asks no host.
+
+```json
+{
+  "all_clear": false,
+  "findings": [{
+    "kind": "deploy_failed",
+    "severity": "err",
+    "word": "Deploy failed, nothing changed",
+    "reason": "Pull access denied. Sent by admin to nas.",
+    "about": {"name": "web", "host": "local", "host_name": "nas", "stack": "local/web", "stack_id": "web"},
+    "since": "2026-12-28T17:04:05Z",
+    "since_is": "happened"
+  }],
+  "others": [],
+  "not_judged": [{"source": "disk", "host": "local", "host_name": "nas", "why": "not read"}]
+}
+```
+
+- `findings` are the worst first, in the page's order. `severity` is `err`,
+  `unknown` or `warn`; `kind` is a fixed word, `word` and `reason` are for people.
+  `about` has what applies of `name`, `host`, `host_name`, `stack` (`host/name`),
+  `stack_id`, `project`, `service`, `container` and `job`.
+- `since` is absent where it is not known. `since_is` says what the time is of. A
+  container that ended has the engine's own words in `ended`.
+- `others` are containers with a problem that are in none of Brine's stacks.
+- **An empty `findings` does not say that all is well.** `not_judged` names what
+  nothing is said of: `why` is `could not be read`, `not read`, `not visible to
+  this account` or `not visible to this token`. `all_clear` is `true` only when
+  `findings` and `not_judged` are both empty. What is switched off is not listed.
+
+| Who | Gets |
+|---|---|
+| Owner | All of it |
+| Deployer, viewer | All but Brine's own backup, outgoing webhooks, alert destinations, drafts, people waiting for a role and the switches |
+| [Limited token](security.md#limited-tokens) | Its stacks' findings only, with no `others`. What a host or Git said, and where a stack is moving to, is replaced by a fixed sentence |
+| [Agent](security.md#agents) | `403` |
+| Metrics key | `403` |
+
 ## Others
 
 | Route | Does |

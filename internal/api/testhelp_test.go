@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
@@ -46,6 +48,7 @@ func whole(t testing.TB, d Deps) *API {
 		d.Words = func(store.StackID, error) string { return "" }
 	}
 	d.DataUnknownNote = func(store.StackID) string { return "" }
+	d.Attention = func(*http.Request) findings.Answer { return findings.Answer{} }
 	if d.Disk == nil {
 		d.Disk = noDisk{}
 	}

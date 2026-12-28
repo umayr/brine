@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
@@ -42,6 +44,9 @@ type Deps struct {
 	// DataUnknownNote what it says of the stack's unknown data.
 	Words           func(stack store.StackID, err error) string
 	DataUnknownNote func(stack store.StackID) string
+	// Attention is what Needs attention holds for whoever sent r, gathered as for
+	// the page.
+	Attention func(r *http.Request) findings.Answer
 	// LocalOff says why stacks on this machine cannot deploy, one sentence without
 	// its full stop; "" where they can.
 	LocalOff string
@@ -80,7 +85,7 @@ func New(d Deps) (*API, error) {
 		missing bool
 	}{
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Versions", d.Versions == nil},
-		{"Deploys", d.Deploys == nil}, {"Words", d.Words == nil}, {"DataUnknownNote", d.DataUnknownNote == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
+		{"Deploys", d.Deploys == nil}, {"Words", d.Words == nil}, {"DataUnknownNote", d.DataUnknownNote == nil}, {"Attention", d.Attention == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
 		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
 		{"Marked", d.Marked == nil}, {"Fleet", d.Fleet == nil},
 	} {
@@ -129,6 +134,7 @@ func (a *API) Mount(r chi.Router) {
 	sh, ch, ih, rh, timeouts := &stackHandler{a}, &containerHandler{a}, &imageHandler{a}, &recipeHandler{a}, a.Timeouts
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", health)
+		r.With(httpx.Timeout(timeouts.Default)).Get("/attention", a.attention)
 		// Converts and stores nothing; not under /stacks, so no name is shadowed.
 		r.With(httpx.Timeout(timeouts.Default)).Post("/compose", sh.compose)
 

@@ -117,6 +117,7 @@ var routeClasses = map[string]string{
 	"GET /mcp":                            "propose",
 	"DELETE /mcp":                         "propose",
 	"GET /api/agent/stacks":               "propose",
+	"GET /api/attention":                  "viewer",
 	"GET /api/agent/stacks/{host}/{name}": "propose",
 	"GET /api/agent/stacks/{host}/{name}/logs": "propose",
 	"POST /api/agent/check":                    "propose",
