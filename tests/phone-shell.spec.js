@@ -72,9 +72,9 @@ test('More opens a sheet with the other pages, by keyboard alone, and Escape giv
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'More pages' });
   await expect(dialog.getByRole('link')).toHaveText(['Resources', 'Settings', 'Building blocks', 'Repositories', 'Runs']);
-  await expect(dialog.getByRole('button')).toHaveText(['Light or dark', 'Close']);
+  await expect(dialog.getByRole('button')).toHaveText(['Close']);
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
-  await dialog.getByRole('button', { name: 'Light or dark' }).press('Enter');
+  await dialog.locator('[data-theme-toggle]').press('Space');
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(theme);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

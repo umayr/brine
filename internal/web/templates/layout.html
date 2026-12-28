@@ -12,12 +12,12 @@
   <link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">
   <script src="/static/theme.js"></script>
   <link href="/static/theme.css" rel="stylesheet">
-  <link href="/static/vendor/brine.css?v=cleanup-1" rel="stylesheet">
+  <link href="/static/vendor/brine.css?v=shell-4" rel="stylesheet">
   <script src="/static/inventory-view.js" defer></script>
   <script src="/static/attention.js" defer></script>
   <script src="/static/vendor/htmx.min.js"></script>
   <script src="/static/ui.js"></script>
-  <script src="/static/vendor/app.js?v=shell-3" type="module" defer></script>
+  <script src="/static/vendor/app.js?v=shell-4" type="module" defer></script>
 
 </head>
 <body class="ui-app-body">
@@ -36,14 +36,11 @@
         <a href="{{.At "/resources"}}" data-nav-to="/resources" title="Resources (g i)" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>
         <a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
+        {{template "ui/more-pages" (dict "Of" . "Class" "")}}
       </nav>
-      <div class="ui-menu ui-shell-more">
+      <div class="ui-menu ui-shell-more" hidden>
         <button type="button" class="ui-button ui-button-ghost ui-button-icon" data-opens aria-expanded="false" aria-controls="shell-more" aria-label="More">{{icon "ellipsis"}}</button>
-        <nav class="ui-menu-pop" aria-label="More pages" id="shell-more" hidden>
-          {{template "ui/more-pages" (dict "Of" . "Class" "ui-menu-item")}}
-          <hr>
-          <button type="button" class="ui-menu-item" data-theme-toggle>Light or dark</button>
-        </nav>
+        <nav class="ui-menu-pop" aria-label="More pages" id="shell-more" hidden></nav>
       </div>
     </div>
     <div class="ui-shell-right">
@@ -55,13 +52,20 @@
       <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
         {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
       </button>
-      {{if .AuthEnabled}}<div class="ui-menu ui-shell-account">
-        {{template "ui/opens-start" (dict "ID" "shell-account")}}<span><span class="sr-only">Account </span>{{.User}}</span></button>
-        <form method="post" action="/logout" class="ui-menu-pop" id="shell-account" hidden>
-          <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <button type="submit" class="ui-menu-item">Sign out</button>
-        </form>
-      </div>{{end}}
+      <div class="ui-menu ui-shell-account">
+        {{template "ui/opens-start" (dict "ID" "shell-account")}}<span>{{if .AuthEnabled}}<span class="sr-only">Account </span>{{.User}}{{else}}Preferences{{end}}</span></button>
+        <div class="ui-menu-pop" id="shell-account" hidden>
+          {{template "ui/dark-mode" "ui-menu-item"}}
+          <hr>
+          {{range (settingsMenu "" false (or .CanOwn .Person)).Groups}}{{range .Pages}}<a class="ui-menu-item" href="{{.Href}}">{{.Label}}</a>
+          {{end}}{{end}}
+          {{- if .AuthEnabled}}<hr>
+          <form method="post" action="/logout">
+            <input type="hidden" name="_csrf" value="{{.CSRF}}">
+            <button type="submit" class="ui-menu-item">Sign out</button>
+          </form>{{end}}
+        </div>
+      </div>
     </div>
   </header>
   <main id="main-content" tabindex="-1" class="ui-app-main{{block "frame" .}}{{end}}"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
