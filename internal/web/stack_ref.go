@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -42,6 +44,14 @@ func (h *Handler) stackNamed(r *http.Request) (*store.Stack, error) {
 // findAt is the stack that a form or a list names by its "host/name".
 func (h *Handler) findAt(at string) (*store.Stack, error) {
 	return hosts.FindAt(h.Stacks, h, at)
+}
+
+// noStackAt says that a list names a stack that is not there.
+func noStackAt(at string) string {
+	if !strings.Contains(at, "/") {
+		return "Write the stack " + strconv.Quote(at) + " as host/name"
+	}
+	return "There is no stack " + strconv.Quote(at)
 }
 
 // addressed is the "host/name" of the address asked for.

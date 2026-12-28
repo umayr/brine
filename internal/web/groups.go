@@ -103,7 +103,7 @@ func (h *groupPages) members(names []string, old []groups.Member) ([]groups.Memb
 		case err != nil:
 			return nil, groups.Invalid(name + " cannot be read")
 		case identity == "":
-			return nil, groups.Invalid("There is no stack named " + strconv.Quote(name))
+			return nil, groups.Invalid(noStackAt(name))
 		default:
 			out = append(out, groups.Member{Stack: id, Name: nameOf(name), At: name, Identity: identity})
 		}
