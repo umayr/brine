@@ -67,8 +67,8 @@
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and past deploys keep the old name.")}}
         <input class="ui-input" id="host-rename" name="name" value="{{$h.Title}}" maxlength="64" required spellcheck="false" aria-describedby="host-rename-help">
+        {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
     </form>
     {{if $h.Local}}
     {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address.")}}

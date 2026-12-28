@@ -23,6 +23,8 @@
 .ctr-label[hidden] { display: none; }
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 @media (max-width: 680px) {
+  /* The page's buttons wrap to the right, not under the chips. */
+  .inv .ui-toolbar > a.ui-button-ghost { margin-inline-start: auto; }
   .inv .ui-filter { flex: 1 1 9rem; min-width: 0; }
   .inv .ui-live { order: -1; min-height: 2.75rem; }
 }
