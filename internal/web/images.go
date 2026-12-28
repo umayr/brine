@@ -67,27 +67,62 @@ type imageRow struct {
 // offer to remove a kept one.
 func (r imageRow) Kept() string { return engine.KeptLabel(r.Tags) }
 
-// Repository and Tag are the parts of the image's name, and OtherTags its
-// further names.
-func (r imageRow) Repository() string {
-	if len(r.Tags) == 0 {
-		return "untagged"
+// ref is the name the row is called by: the first that is not of a copy Brine
+// keeps, or "" for an image without one.
+func (r imageRow) ref() string {
+	for _, tag := range r.Tags {
+		if engine.KeptLabel([]string{tag}) == "" {
+			return tag
+		}
 	}
-	return strings.TrimSuffix(r.Tags[0], ":"+imageTag(r.Tags[0]))
+	return ""
+}
+
+// Repository and Tag are the parts of the shown name, which is short: a digest
+// is cut, and a kept copy's own name is words. OtherTags are the further names,
+// and FullName what the shown one leaves out.
+func (r imageRow) Repository() string {
+	ref := r.ref()
+	switch {
+	case len(r.Tags) == 0:
+		return "untagged"
+	case ref == "" && r.Kept() == "Kept for a snapshot":
+		return "kept image" // it may be the one in use
+	case ref == "":
+		return "old image, kept"
+	}
+	name, _, _ := strings.Cut(ref, "@")
+	return strings.TrimSuffix(name, ":"+imageTag(name))
 }
 
 func (r imageRow) Tag() string {
 	if len(r.Tags) == 0 {
-		return r.ID
+		return shortImage(r.ID)
 	}
-	return imageTag(r.Tags[0])
+	ref := r.ref()
+	if _, digest, ok := strings.Cut(ref, "@"); ok {
+		tag := imageTag(ref)
+		return tag + "@" + splitImageRef(digest).Head
+	}
+	return imageTag(ref)
 }
 
 func (r imageRow) OtherTags() []string {
-	if len(r.Tags) < 2 {
+	ref := r.ref()
+	if ref == "" {
 		return nil
 	}
-	return r.Tags[1:]
+	return slices.DeleteFunc(slices.Clone(r.Tags), func(tag string) bool { return tag == ref })
+}
+
+func (r imageRow) FullName() []string {
+	switch ref := r.ref(); {
+	case ref == "":
+		return r.Tags
+	case strings.Contains(ref, "@"):
+		return []string{ref}
+	}
+	return nil
 }
 
 // Search is what the filter box matches.

@@ -77,3 +77,26 @@ test('a stream that sends no line says so, and a failed one says nothing about t
   await expect(page.locator('#log-container .log-line')).toHaveText('<b>hello</b>');
   await expect(empty).toBeHidden();
 });
+
+test('a log says the date where the day changes, outside the text of its lines', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.EventSource = class {
+      constructor() { window.logStream = this; }
+      addEventListener() {}
+      close() {}
+    };
+  });
+  await page.goto(new URL('/containers/grafana', base).href);
+  await page.evaluate(() => {
+    const day = 86400000, now = Date.now();
+    const lines = [[now - 2 * day, 'old'], [now - 2 * day + 1, 'same day'], [now, 'today']].map(([at, text]) => [0, new Date(at).toISOString(), text, false]);
+    window.logStream.onmessage({ data: JSON.stringify({ lines }) });
+  });
+  const lines = page.locator('#log-container .log-line');
+  const dated = () => lines.evaluateAll(list => list.map(line => line.hasAttribute('data-new-day')));
+  expect(await dated()).toEqual([true, false, true]);
+  expect(await lines.first().textContent()).toMatch(/^\d\d:\d\d:\d\d\.\d{3} old$/);
+  // The first line shown says it, also when the filter hides the one before.
+  await page.locator('#log-filter').fill('same day');
+  await expect(lines.nth(1)).toHaveAttribute('data-new-day', '');
+});

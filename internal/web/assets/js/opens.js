@@ -32,11 +32,28 @@ export function reveal(element) {
 document.addEventListener('click', event => {
   const button = event.target.closest?.(OPENS);
   if (button) toggle(button);
-  // A menu closes when anything outside it is pressed.
+  // A menu closes when a link in it opens elsewhere, or anything outside it is pressed.
+  const chosenLink = event.target.closest?.('.ui-menu-pop a[target="_blank"]');
+  if (chosenLink) {
+    const opener = openerOf(chosenLink.closest('.ui-menu-pop').id);
+    if (opener) { toggle(opener, false); opener.focus(); }
+  }
   for (const menu of document.querySelectorAll('.ui-menu-pop[id]:not([hidden])')) {
     const opener = openerOf(menu.id);
     if (opener && opener !== button && !menu.contains(event.target)) toggle(opener, false);
   }
+});
+
+// The arrow keys move through the links of a menu with data-arrows, also from the button that opened it.
+document.addEventListener('keydown', event => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const menu = event.target.closest?.('.ui-menu')?.querySelector('.ui-menu-pop[data-arrows]:not([hidden])');
+  if (!menu) return;
+  const items = [...menu.querySelectorAll('.ui-menu-item')];
+  const at = items.indexOf(event.target);
+  const next = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[event.key];
+  event.preventDefault();
+  items.at(next % items.length).focus();
 });
 
 // Where the browser refuses an entry, the entry's help opens by itself.

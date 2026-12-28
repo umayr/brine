@@ -28,9 +28,10 @@ for (const theme of ['light', 'dark']) {
       await page.keyboard.press('Enter');
       await expect(page.getByRole('alert')).toHaveText('Invalid username or password.');
       await expect(page.getByText('Lost it?')).toBeVisible();
-      await expect(user).toBeFocused();
-      await expect(user).toHaveValue('');
+      await expect(pass).toBeFocused();
+      await expect(user).toHaveValue('admin');
       await expect(pass).toHaveValue('');
+      expect(page.url()).not.toContain('admin');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await context.close();
     });

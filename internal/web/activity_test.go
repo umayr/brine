@@ -228,14 +228,14 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	a := newActivityHarness(t, deploys)
 	count := func(body string) int { return strings.Count(body, "data-activity-row") }
 	first := a.session("/activity").Body.String()
-	if count(first) != activityPageSize || !strings.Contains(first, "1–50 of 120") || !strings.Contains(first, `rel="next"`) || strings.Contains(first, `rel="prev"`) {
+	if count(first) != activityPageSize || !strings.Contains(first, "Showing 50 of 120") || !strings.Contains(first, ">Show more</a>") {
 		t.Errorf("first page rows %d", count(first))
 	}
 	last := a.session("/activity?page=3").Body.String()
-	if count(last) != 20 || !strings.Contains(last, `rel="prev"`) || strings.Contains(last, `rel="next"`) {
+	if count(last) != 120 || strings.Contains(last, ">Show more</a>") {
 		t.Errorf("last page rows %d", count(last))
 	}
-	if beyond := a.session("/activity?page=999").Body.String(); count(beyond) != 20 {
+	if beyond := a.session("/activity?page=999").Body.String(); count(beyond) != 120 {
 		t.Error("an out-of-range page is clamped to the last page")
 	}
 	if junk := a.session("/activity?page=abc&outcome=bogus").Body.String(); count(junk) != activityPageSize {

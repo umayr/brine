@@ -115,7 +115,7 @@ func TestBackupPageStates(t *testing.T) {
 	t.Run("success lists newest first with schedule and retention", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: settings, records: []backup.Record{older, good}})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "3 snapshots", "/srv/backups", "destination is not writable", "Back up now"} {
+		for _, want := range []string{"Succeeded", ">Schedule<", "brine-snap-new", "Every day", "3 snapshots", "/srv/backups", "destination is not writable", "Back up now"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("missing %q", want)
 			}

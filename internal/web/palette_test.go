@@ -116,7 +116,7 @@ func TestPaletteShape(t *testing.T) {
 	if len(out.Unavailable) != 0 {
 		t.Fatalf("unavailable %v", out.Unavailable)
 	}
-	if len(out.Stacks) != 3 || out.Stacks[0] != (paletteStack{Name: "alpha", Href: "/stacks/alpha"}) {
+	if len(out.Stacks) != 3 || out.Stacks[0] != (paletteStack{Name: "alpha", Href: "/stacks/alpha", Also: "db web"}) {
 		t.Fatalf("stacks %+v", out.Stacks)
 	}
 	if len(out.Containers) != 3 || out.Containers[0] != (paletteContainer{Name: "web-1", Stack: "alpha", Href: "/containers/id1"}) {
