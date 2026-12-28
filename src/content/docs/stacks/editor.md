@@ -41,36 +41,10 @@ When the quick checks find nothing, Dill checks the entrypoint too, after you st
 
 The entrypoint is the file that Brine reads first, `compose.pkl` unless you change it.
 
-## Other files
+## More files
 
-A workspace stack can hold more Pkl files and plain files, such as `nginx.conf`. Press **Add file** next to the tabs, then **New** or **Upload**.
+Press **Add file** next to the tabs, then **New** or **Upload**. Open a file to find **Set as entrypoint** and **Delete file**. To use a file such as `nginx.conf`, see [add files your app mounts](/stacks/variables/#add-files-your-app-mounts).
 
-A service reads them with a relative path:
-
-```pkl
-amends "dill:schema@%VERSION%"
-
-name = "web"
-services {
-  ["web"] {
-    image = "docker.io/library/nginx:alpine"
-    mounts {
-      ["/etc/nginx/conf.d/default.conf"] { bind = "./nginx.conf"; readOnly = true }
-    }
-  }
-}
-```
-
-A deploy copies the file to the host and restarts the services that use a changed one. [Stack data](/stacks/data/) says where.
-
-:::caution
-Uploaded files can be read by other users on the host, so put keys in [secrets](/stacks/secrets/). Scripts also lose their executable bit.
-:::
-
-Open a file to find **Set as entrypoint** and **Delete file**.
-
-## Limits
-
-- A stack holds up to 128 files and 4 MiB, the Pkl files included.
-- Folders go up to 8 levels. A name cannot start with a dot or contain `..`.
 - A file that is not text can be downloaded and replaced, not edited.
+- **Validate** and **Format** do not work on a file in a folder.
+- The editor creates `.pkl` files at the top level only.

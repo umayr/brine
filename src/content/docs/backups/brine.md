@@ -19,9 +19,9 @@ Backups sit on the same disk as what they hold and are not encrypted. Copy them 
 
 **Not included:** containers, volumes and databases, the folders apps write under `local-agent/stacks`, other hosts' state, secret files, the provider policy, flags, external keys, token files and Git remotes.
 
-## Restore
+## Restore Brine from a backup
 
-The drill loads a backup into an empty folder and checks it. It starts no server. This is for the usual Docker install, with your release and backup name:
+The drill loads a backup into an empty folder and checks it. It starts no server. These commands are for the usual Docker install, with the container `brine` and its data in `/var/lib/brine`. Use the release that made the backup, and your backup's name:
 
 ```sh
 docker stop brine
@@ -56,7 +56,7 @@ With Podman, write `podman`. If you store webhooks or the audit log outside the 
 - Restore onto one machine only: two Brines from one backup share an identity.
 - Turn **Settings → Files** on again if you used it.
 
-A missing `hosts` folder in the data folder stops Brine from starting. Restore it, or remove it and pair every host again.
+If the `hosts` folder in the data folder is damaged, Brine does not start. Restore it, or move it away and pair every host again. If the folder is missing, Brine starts with no paired hosts.
 
 ## Check a backup
 

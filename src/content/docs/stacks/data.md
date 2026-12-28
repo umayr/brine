@@ -46,4 +46,4 @@ A host does one listing or download at a time. Another waits ten seconds and is 
 
 A file that an app writes while you download it can be part old and part new. To copy a database, use a [saved copy before updates](/backups/data/) or a [daily backup](/backups/daily/) instead.
 
-The settings are in a file that [Brine's backup](/backups/brine/) leaves out, so turn this on again after a restore.
+The settings are in a file that [Brine's backup](/backups/brine/) leaves out, so turn this on again after you restore Brine.

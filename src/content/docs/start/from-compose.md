@@ -36,7 +36,7 @@ If it says **Not converted**, each problem has its line and what to do. Nothing 
 
 `${VAR}` becomes a [variable](/stacks/variables/). Set those on the **Variables** tab before you plan. Variables are not for passwords.
 
-A new stack keeps relative paths inside its own folder. [Add the files](/stacks/editor/#other-files) that the app reads from there.
+A new stack keeps relative paths inside its own folder. [Add the files](/stacks/variables/#add-files-your-app-mounts) that the app reads from there.
 
 ## Move a running app
 
@@ -66,6 +66,6 @@ A secret's name takes lowercase letters, digits and `-`. Press **Set** for it un
 
 ## Quadlet files
 
-Paste or choose the `.container`, `.volume`, `.network` and `.pod` files together, in the same box. For units that run, give the **Quadlet folder on the host**.
+Paste or choose the `.container`, `.volume`, `.network` and `.pod` files together, in the same box. For units that run, answer **Yes, under systemd** and give the **Quadlet folder on the host**.
 
 The new stack's page shows a command that stops the units and moves their files away. Run it on the host before you plan. [From Quadlet](/dill/from-quadlet/) lists what converts.

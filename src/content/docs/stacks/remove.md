@@ -12,7 +12,9 @@ Turn an app off, or remove it. Each of these is planned, reviewed and then sent,
 | To also remove images and networks | **Teardown** | Volumes and files, unless you say otherwise |
 | To remove the stack from Brine | **Delete** | Every volume |
 
-**Start** and **Restart** run the containers that are stopped or running. They also write the stack's secrets, but they are not deploys. A single container has its own **Start**, **Stop** and **Restart**. **Emergency stop** stops it directly in the engine.
+Only the owner can use **Teardown** and **Delete**.
+
+**Start** and **Restart** run the containers that are stopped or running. They also write the stack's secrets, but they are not deploys. A single container has its own **Start**, **Stop** and **Restart**. On the **Containers** page, **Emergency stop** stops one directly in the engine.
 
 **Down** runs the stack's down jobs. **Teardown** skips them, asks you to type the stack's name, and keeps anything that something else uses. If the stack file cannot be read, Stop, Down and Teardown find containers by their labels, and the review says so.
 

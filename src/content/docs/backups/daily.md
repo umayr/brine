@@ -64,10 +64,10 @@ Only an owner signed in with a browser can set it. Webhooks must be on, as they 
 |---|---|
 | Succeeded, Failed | What the host reported |
 | Did not run | Refused before sending, for example the host was away |
-| Skipped | Not started within an hour of its time, or the last run is unknown |
+| Skipped | Not started within an hour of its time, for example Brine was not running, or the last run is unknown |
 | Unknown | No answer, also after 2 hours. Never sent again |
 
-An unknown run holds later ones. Check the host, then mark it under **Settings → Webhooks** and press **Unblock** in **History** if listed. Failures and overdue backups show under Attention.
+An unknown run holds later ones. Check the host, then mark it under **Settings → Webhooks** and press **Unblock** in **History** if listed. Failures and overdue backups show under **Needs attention**.
 
 ## Check a backup
 
@@ -87,8 +87,8 @@ docker run --rm --network none --user postgres -v /mnt/nas/backups/notes:/backup
 
 It restores into a temporary database in a container with no network, so the live data is untouched. `podman` works too. Keep the app's passwords somewhere other than this server.
 
-## Restore
+## Get the data back
 
-Brine does not restore backups. Find the file (the **Backup ID** names the run), restore it into an empty place and check it. Then stop what writes the data, put it back and start the app.
+No button brings back a daily backup of your own: [**Restore data**](/backups/data/#restore-data) is only for data saved before updates. Find the file (the **Backup ID** names the run), restore it into an empty place and check it. Then stop what writes the data, put it back and start the app.
 
 The API has `GET` and `POST /api/stacks/{host}/{name}/backup`. See the [API reference](/reference/api/).

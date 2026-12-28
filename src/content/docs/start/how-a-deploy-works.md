@@ -27,7 +27,7 @@ A failed check turns **Apply** off. [Plan and deploy](/stacks/deploy/) explains 
 |---|---|
 | **Deployed** | What the plan showed |
 | **Deploy failed, nothing changed** | What was there before |
-| **Deploy failed, rolled back** | The old containers again. Data is not restored |
+| **Deploy failed, rolled back** | The old containers again. Data stays as it is |
 | **Deploy failed**, with what broke | New containers may stay. Open the line to see each one |
 | **Deploy cancelled** | It stopped part way. Open the line to see what is left |
 | **Deploy outcome unknown** | Brine cannot tell |
@@ -35,7 +35,7 @@ A failed check turns **Apply** off. [Plan and deploy](/stacks/deploy/) explains 
 **Rollback** puts replaced containers back when a new one does not become ready. It is on by default. It can only wait for health if your stack file has a health check.
 
 :::caution
-A rollback never restores data. What the new version wrote to a volume stays there, and the old version may not read it.
+A rollback never changes data. What the new version wrote to a volume stays there, and the old version may not read it.
 :::
 
 ## Unknown
