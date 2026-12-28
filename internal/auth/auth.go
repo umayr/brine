@@ -717,9 +717,10 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		SignedOut bool
 		SSO       string // where the provider button leads; "" for none
 		Notice    string
-		First     bool // nobody has used the password that this process made
-		Wrong     bool // the password was not right
-		Given     bool // the password comes from how Brine is started
+		First     bool   // nobody has used the password that this process made
+		Wrong     bool   // the password was not right
+		Given     bool   // the password comes from how Brine is started
+		User      string // the name as typed, kept after a wrong password
 	}{
 		Error:     errMsg,
 		Next:      safeNext(next),
@@ -727,6 +728,10 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		First:     a.unused.Load(),
 		Wrong:     errMsg == wrongPassword,
 		Given:     !a.CredentialFields().Password,
+	}
+	// Whatever the name, so that it tells nothing about which one exists.
+	if data.Wrong {
+		data.User = r.PostFormValue("user")
 	}
 	if a.oidc != nil {
 		data.SSO = ssoStartPath
@@ -1146,9 +1151,9 @@ var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign i
     <form method="post" action="/login">
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
-    <input id="user" name="user" autocomplete="username"{{if or .Wrong (not .SSO)}} autofocus{{end}} required>
+    <input id="user" name="user" autocomplete="username"{{with .User}} value="{{.}}"{{end}}{{if and (not .User) (or .Wrong (not .SSO))}} autofocus{{end}} required>
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <input id="password" name="password" type="password" autocomplete="current-password"{{if .User}} autofocus{{end}} required>
     <button type="submit"{{if .SSO}} class="login-quiet"{{end}}>Sign in</button>
     </form>
     {{if .Wrong}}<p class="login-hint">{{if .Given}}Lost it? It is set where Brine is started: <span class="mono">BRINE_AUTH_PASSWORD</span> or <span class="mono">--auth-password</span>.{{else}}Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.{{end}}</p>
