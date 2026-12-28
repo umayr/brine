@@ -390,7 +390,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 		} else {
 			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			_, err = h.Agent.Engine().ListContainers(ctx)
+			_, err = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
 		}
 		switch {
 		case live != nil && live.reading:
@@ -535,9 +535,9 @@ func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, 
 		data.Limits = limitsHeld(h.Deploys.Requests.Limits, id)
 	}
 	if view.Local {
-		if all, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), all)
-			data.Summary.Unlimited = unlimitedSummary(all)
+		if read, err := h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost); err == nil {
+			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), read.Containers)
+			data.Summary.Unlimited = unlimitedSummary(read.Containers)
 		}
 	}
 	stacks, err := h.Stacks.List()

@@ -137,34 +137,42 @@ func (g hostGroup) URL() string {
 }
 
 // skeleton is a group before its first read.
-func (a *hostsAccess) skeleton(host hosts.Host, kind string) hostGroup {
-	return hostGroup{ID: host.ID, Name: host.Name, Kind: kind, State: groupLoading, Count: "—", Poll: true, Timeout: int(a.engines.Timeout / time.Second)}
+func (a *hostsAccess) skeleton(id, name, kind string) hostGroup {
+	return hostGroup{ID: id, Name: name, Kind: kind, Local: id == localGroupID, State: groupLoading, Count: "—", Poll: true, Timeout: int(a.engines.Timeout / time.Second)}
 }
 
-func localSkeleton(kind, name string) hostGroup {
-	return hostGroup{ID: localGroupID, Name: name, Kind: kind, Local: true, State: groupLoading, Count: "—", Poll: true}
-}
-
-// groupOf reads one kind of a paired host's inventory and says what to show.
+// groupOf reads one kind of a host's inventory and says what to show. host is a
+// paired one, or this machine with only its ID and name: it has no pairing to be
+// refused by or disconnected from.
 func (a *hostsAccess) groupOf(ctx context.Context, host hosts.Host, kind string) hostGroup {
-	g := hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Count: "—", Timeout: int(a.engines.Timeout / time.Second)}
-	g.LastSeen, g.HasSeen = hostStampOf(host.LastSeen)
-	why := changeRefusal(host)
-	if host.Refused != "" {
-		g.State, g.Message = groupRefused, host.Refused
-		return g
-	}
-	if !host.Connected {
-		g.State = groupDisconnected
-		if !g.HasSeen {
-			g.Message = "Not seen since Brine started"
+	g := hostGroup{ID: host.ID, Name: host.Name, Local: host.ID == localGroupID, Kind: kind, Count: "—", Timeout: int(a.engines.Timeout / time.Second)}
+	var engineID, why string
+	switch {
+	case g.Local:
+		engineID = a.engines.Here.EngineID()
+		if kind == kindResources && !engine.Offers[engine.ResourceInventoryReader](a.engines.Here.Engine()) {
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" does not report networks and volumes."
+			return g
 		}
-		return g
-	}
-	engineID := host.Description.GetEngine().GetId()
-	if host.Description != nil && engineID == "" {
-		g.State = groupUnavailable
-		return g
+	default:
+		g.LastSeen, g.HasSeen = hostStampOf(host.LastSeen)
+		why = changeRefusal(host)
+		if host.Refused != "" {
+			g.State, g.Message = groupRefused, host.Refused
+			return g
+		}
+		if !host.Connected {
+			g.State = groupDisconnected
+			if !g.HasSeen {
+				g.Message = "Not seen since Brine started"
+			}
+			return g
+		}
+		engineID = host.Description.GetEngine().GetId()
+		if host.Description != nil && engineID == "" {
+			g.State = groupUnavailable
+			return g
+		}
 	}
 
 	if a.engines.NoteEngine(host.ID, engineID) {
@@ -176,9 +184,14 @@ func (a *hostsAccess) groupOf(ctx context.Context, host hosts.Host, kind string)
 	if err != nil {
 		if last, at, ok := a.engines.Kept(host.ID, kind); ok {
 			g.State = groupStale
-			g.fill(host, last, why)
+			g.fill(last, why)
 			g.Images.Why, g.Images.Stale = "These may be out of date.", true
 			g.StaleSince = at.Local().Format("15:04")
+			return g
+		}
+		if g.Local {
+			// The engine here gives its own errors, which are not shown.
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
 		g.State = string(fleet.FailureOf(err))
@@ -187,20 +200,30 @@ func (a *hostsAccess) groupOf(ctx context.Context, host hosts.Host, kind string)
 		}
 		return g
 	}
+	// A paired host's agent sends restart counts with its containers.
+	if rows, ok := val.([]engine.ContainerInfo); ok && g.Local {
+		rows = slices.Clone(rows) // the fleet keeps the list it gave
+		engine.AttachRestartCounts(ctx, a.engines.Here.Engine(), rows)
+		val = rows
+	}
 	g.State = groupRows
-	g.fill(host, val, why)
+	g.fill(val, why)
 	return g
 }
 
 // fill puts what was read into the group.
-func (g *hostGroup) fill(host hosts.Host, val any, why string) {
+func (g *hostGroup) fill(val any, why string) {
 	switch v := val.(type) {
 	case []engine.ContainerInfo:
 		g.Containers = v
 		g.Count = fmt.Sprint(len(v))
 	case fleet.ImagesRead:
 		rows, unsure := imageUsers(v.Images, v.Containers)
-		g.Images = imageRowsData{Images: rows, UsedByUnavailable: unsure || v.UsedByDown, Host: host.ID, HostName: host.Name, Remote: true, Why: why}
+		g.Images = imageRowsData{Images: rows, UsedByUnavailable: unsure || v.UsedByDown, HostName: g.Name, Why: why}
+		// This machine's rows are removed through the API, and name no host.
+		if !g.Local {
+			g.Images.Host, g.Images.Remote = g.ID, true
+		}
 		g.Count = fmt.Sprint(len(v.Images))
 	case engine.ResourceInventory:
 		g.Resources = v
@@ -217,43 +240,4 @@ func resourceCount(inv engine.ResourceInventory, list string) string {
 		return fmt.Sprint(len(inv.Volumes))
 	}
 	return "—"
-}
-
-// localGroupOf reads this host's engine for one kind of inventory.
-func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGroup {
-	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Count: "—"}
-	eng := h.Agent.Engine()
-	switch kind {
-	case kindImages:
-		images, err := eng.ListImages(ctx)
-		if err != nil {
-			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
-			return g
-		}
-		containers, cerr := eng.ListContainers(ctx)
-		rows, unsure := imageUsers(images, containers)
-		g.Images = imageRowsData{Images: rows, HostName: g.Name, UsedByUnavailable: unsure || cerr != nil}
-		g.Count = fmt.Sprint(len(images))
-	case kindResources:
-		if !engine.Offers[engine.ResourceInventoryReader](eng) {
-			g.State, g.Message = groupFailed, "The engine of "+g.Name+" does not report networks and volumes."
-			return g
-		}
-		inv := eng.(engine.ResourceInventoryReader).ReadResourceInventory(ctx)
-		if inv.Networks == nil && inv.Volumes == nil {
-			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
-			return g
-		}
-		g.Resources = inv
-	default:
-		rows, err := eng.ListContainers(ctx)
-		if err != nil {
-			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
-			return g
-		}
-		engine.AttachRestartCounts(ctx, eng, rows)
-		g.Containers, g.Count = rows, fmt.Sprint(len(rows))
-	}
-	g.State = groupRows
-	return g
 }

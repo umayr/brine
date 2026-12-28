@@ -67,19 +67,20 @@ func networksOff(h hosts.Host) string {
 }
 
 // localNetworks is this machine's list. Its agent says who owns each network,
-// so its reading replaces the engine's own in inv.
-func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInventory) *networkList {
+// so its reading replaces the engine's own in inv, unless inv is stale: an
+// earlier reading, which the agent is then not asked to replace.
+func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInventory, stale bool) *networkList {
 	local, ok := h.localHost(r.Context())
 	if !ok {
 		list := h.newNetworkList(r, hostdeploy.LocalHost, h.machineName(r.Context()), *inv)
 		list.Off = "Networks can be changed only through Brine's own agent, which is not running."
 		return list
 	}
-	if local.Connected {
+	if local.Connected && !stale {
 		read := hostengine.New(h.Deploys.Requests.Dir, hostdeploy.LocalHost).ReadResourceInventory(r.Context())
 		inv.Networks, inv.AttachmentsComplete = read.Networks, read.AttachmentsComplete && inv.AttachmentsComplete
 	}
-	return h.networkList(r, local, h.machineName(r.Context()), *inv)
+	return h.networkList(r, local, h.machineName(r.Context()), *inv, stale)
 }
 
 func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
@@ -93,9 +94,14 @@ func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engin
 	return list
 }
 
-func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, inv engine.ResourceInventory) *networkList {
+// networkList is a host's list with what may be removed from it: nothing where
+// inv is stale, an earlier reading.
+func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, inv engine.ResourceInventory, stale bool) *networkList {
 	list := h.newNetworkList(r, on.ID, name, inv)
 	list.Off = networksOff(on)
+	if stale {
+		list.Off = "These may be out of date."
+	}
 	var named map[string][]store.StackID
 	engineID := on.Description.GetEngine().GetId()
 	if engineID != "" {

@@ -242,7 +242,11 @@ host, this one first; pick one in the header. A group says what is wrong:
 **Not connected** or **Refused** (no count, never 0), **Engine unavailable**, **No answer**
 (no reply in 5 seconds, with Retry) and **Not refreshed since HH:MM** (dimmed rows).
 A list a host could not give is *not readable*, not empty; **Use not fully known**
-marks partial container attachments.
+marks partial container attachments. Dimmed rows offer no change.
+
+This machine's group keeps its last rows the same way, as **Not refreshed since**,
+while Brine's own agent has told it the engine's ID. Without that agent, a list
+that cannot be read is *not readable*.
 
 - A host container page shows details, logs (up to 1,000 lines) and, on Docker,
   usage. **Start, Stop and Restart** work on containers Dill does not manage, where
