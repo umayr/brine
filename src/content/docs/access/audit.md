@@ -23,7 +23,7 @@ still fail. **Activity** shows the result.
 | **Accepted** | Brine took the request |
 | **Started**, with no other result | It may have been cut off, such as by a crash |
 | `auth.login`, then `auth.factor` that failed | Someone **knows the password**. If it was not you, change it |
-| `agent.call` | A [coding agent](/automation/agents/) called Brine. Alike reads are counted once an hour |
+| `agent.call` | A [coding agent](/automation/coding-agents/) called Brine. Alike reads are counted once an hour |
 
 It never records request contents, variables, secrets, codes, tokens, cookies or
 files.

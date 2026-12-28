@@ -109,7 +109,7 @@ may start, stop and restart, and the rest is the owner's.
 | `GET`, `POST /api/metrics-history/clear` | Clear host charts |
 | `GET /api/webhooks/requests?unresolved=1` | Unresolved requests |
 | `GET /api/alerts` | Alert destinations, without keys |
-| `/api/agent/…` | For tokens with the [Agent role](/automation/agents/) only |
+| `/api/agent/…` | For tokens with the [Agent role](/automation/coding-agents/) only |
 
 An unconfirmed change answers `202` with `"status":"unknown"`. Check the host before you
 try again.

@@ -23,7 +23,7 @@ file or an environment variable, never from a command line in a shared history.
 |---|---|
 | **Viewer**, **Deployer**, **Owner** | What that [role](/access/people/#roles) may, through the [API](/reference/api/) |
 | **Limited** | Only the stacks you choose, with one right below |
-| **Agent** | Only read chosen stacks and leave [drafts](/automation/agents/) |
+| **Agent** | Only read chosen stacks and leave [drafts](/automation/coding-agents/) |
 
 ## Limited tokens
 

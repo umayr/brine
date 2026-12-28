@@ -7,7 +7,7 @@ An orphan branch: only the site at https://umayr.github.io/brine/, built with As
 ## Writing
 
 - **For whom:** someone with a server at home who knows what a container is, and has not read any other page. Say what to do, then what they see, then what can go wrong.
-- **One page, one task or one thing.** 150 to 600 words; a reference may be longer. The first sentence says what the reader gets. No "In this page", no summary, no marketing.
+- **One page, one task or one thing.** 150 to 600 words; a reference may be longer. The first sentence says what the reader gets. Never "Here you learn", "In this page" or "After this page"; no summary, no marketing.
 - Simple English, short sentences, the active voice, "you". No em dashes. One idea in a paragraph of at most four lines. Prefer a table for choices, numbered steps for an order, and a code block for what is typed.
 - **Names exactly as the page shows them**, in bold: **Plan**, **Deploy**, **Settings → Alerts**. A path through pages has arrows.
 - **True for this release only.** No history, no "since v0…", no plans, no issue numbers. Check each fact in the source on `main`, not in memory.
