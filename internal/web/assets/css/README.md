@@ -90,7 +90,7 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/opens-button" (dict "ID" "let-in" "Text" "Let others in")}}
 ```
 
-**Empty**, `ui/empty`: what is not there, and the one action that changes it.
+**Empty**, `ui/empty`: what is not there, and the one action that changes it. Inside a part of a page, one line: `<p class="ui-none">No containers</p>`.
 
 ```html
 {{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks" "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
