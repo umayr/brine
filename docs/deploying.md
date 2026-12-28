@@ -112,15 +112,45 @@ services on New stack.
 Creating the stack changes nothing on the host. Then:
 
 1. Back up the volumes and folders.
-2. Stop the app where it runs now: in Portainer, or with
-   `docker compose -p NAME stop`. Never `down -v`.
-3. Plan and Apply.
+2. **Plan**. It names the old containers and offers [**Take over**](#take-over).
+3. Tick it, read the plan and **Apply**.
 4. Check the app and its data.
 
-To go back, **Stop** the stack, then start the old app in Portainer or with
-`docker compose -p NAME start`. Once you are sure, remove the old containers and
-**keep the volumes**: a container with restart `always` starts again after a
-reboot.
+### Take over
+
+**Take over** stops the old containers and starts the stack's in their place. If
+those are not healthy, or one without a health check ends or restarts within a
+few seconds, the old ones come back.
+
+It is offered on any stack whose services are held by containers Dill did not
+make: one with the same container name, or a running one of the same service in
+the same Compose project. That project is named like the stack, has one of those
+names, or publishes the same port from the same image, or writes the same data.
+Without **Take over**, Plan and Apply are refused.
+
+- Images are pulled, and secrets and storage checked, before anything stops.
+- The old containers stop one after another, are renamed
+  `NAME.dill-taken-over` and have their restart policy switched off. Volumes and
+  folders are used as they are; nothing is copied or removed.
+- All of them go or none: one left running could write the same data.
+- Not taken over: a container a systemd unit or Quadlet runs, one started with
+  `--rm`, Brine's own, one that shares its network with a container that stays,
+  one with an unnamed volume the stack file does not name, and a service with a
+  `beforeUp` or `afterUp` job.
+
+Afterwards Overview says how many old containers are kept. **Remove** (owner)
+removes those containers, never volumes, networks or images. To go back by hand,
+press **Down** on the stack, which keeps the volumes, then for each old
+container:
+
+```sh
+docker rename NAME.dill-taken-over NAME
+docker update --restart unless-stopped NAME   # or the policy it had
+docker start NAME
+```
+
+A take-over that was cut off, for example by a power cut, blocks the stack until
+you [recover](going-back.md#recover) it.
 
 ### Several apps at once
 

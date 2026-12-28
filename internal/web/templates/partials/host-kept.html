@@ -1,0 +1,14 @@
+{{/* host-kept is Overview's line about the containers a take-over left stopped. */ -}}
+{{define "host-kept"}}<div data-host-kept>
+{{if .Unread}}<p class="stack-help" data-host-kept-unknown>Whether old containers are kept on {{.HostName}} is unknown. {{.Unread}}</p>
+{{else}}{{with .Failed}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Not all removed</b>{{template "ui/alert-more"}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
+{{if .Containers}}<form hx-post="/web/stacks/{{.Stack}}/host/kept/remove" hx-target="#stack-kept" hx-swap="innerHTML" hx-disabled-elt="find button"{{if .CanRemove}} data-ask="Remove old containers" hx-confirm="Remove the old containers? Volumes, networks and images stay."{{end}}>
+  <p class="stack-help">{{len .Containers}} old container{{if ne (len .Containers) 1}}s{{end}} kept{{if .CanRemove}} <button type="submit" class="ui-button ui-button-ghost ui-button-xs">Remove</button>{{end}}</p>
+  {{range .Containers}}<input type="hidden" name="id" value="{{.Id}}">{{end}}
+</form>
+{{template "ui/opens" (dict "ID" "host-kept-back" "Text" "Going back by hand")}}<div id="host-kept-back" class="stack-help" hidden>
+  <p>Press <b>Down</b> on this stack, which keeps the volumes. Then on {{.HostName}}, for each (<span class="stack-mono">podman</span> where that runs them):</p>
+  <ul class="nf-compose-list">{{range .Containers}}<li class="stack-mono stack-break">docker rename {{.KeptAs}} {{.Name}} &amp;&amp; docker update --restart {{or .Restart "no"}} {{.Name}} &amp;&amp; docker start {{.Name}}</li>{{end}}</ul>
+  {{range .Containers}}{{if .Running}}<p class="stack-break"><span class="stack-mono">{{.KeptAs}}</span> runs: it may write the same data as this stack.</p>{{end}}{{end}}
+</div>{{end}}{{end}}
+</div>{{end}}

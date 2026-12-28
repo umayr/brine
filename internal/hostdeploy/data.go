@@ -34,6 +34,9 @@ var (
 
 	ErrRecreateRequest       = NewNotSent("only a person's deploy of the whole stack recreates every container")
 	ErrRemoveServicesRequest = NewNotSent("only a deploy of the whole stack removes what left the stack file")
+	ErrReplaceRequest        = NewNotSent("only a deploy of the stack that removes no service and restores no data takes over containers")
+	// ErrReplaceByPerson is an API token, or Brine by itself, asking to take over.
+	ErrReplaceByPerson = NamedForAPI("take_over_needs_person", NewNotSent("only a person, in the browser, takes over running containers"))
 	// ErrOwnerOnly is a deployer asking for what destroys, overrides or takes.
 	ErrOwnerOnly = NamedForAPI("owner_only", NewNotSent("only an owner may tear down, delete, restore or accept data, skip a save or take over"))
 )

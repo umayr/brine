@@ -13,6 +13,7 @@
   {{if .EngineAlignment.HasWarning}}{{template "ui/alert-open" (dict "Level" "wrong")}}{{template "ui/opens" (dict "ID" "stack-engine-more" "Text" "Engine mismatch")}}{{template "ui/alert-more" "stack-engine-more"}}<p>{{.EngineAlignment.Warning}} {{if .EngineAlignment.Host}}Plan is disabled until the file matches the host's engine.{{else}}Deploy, start, restart and plan are disabled until the file matches the runtime engine.{{end}}</p>{{template "ui/alert-end"}}{{end}}
   {{if .CanOwn}}{{template "ui/compose-steps" .}}{{if .BroughtProject}}{{template "ui/bring-steps" .}}{{end}}{{end}}
 </div>
+{{if .HostDeploy}}<div id="stack-kept" hx-get="/web/stacks/{{$name}}/host/kept" hx-trigger="load, brine:stack-changed from:body" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":20000}'></div>{{end}}
 {{if .Drift}}{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}{{end}}
 <div id="stack-host-news">{{if not .Overview.Failure}}{{with .Overview.Silent}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}{{end}}</div>
 {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-end"}}

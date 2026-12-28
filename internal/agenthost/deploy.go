@@ -33,6 +33,8 @@ type Deployer interface {
 	KeptImages(context.Context) (map[string]host.ImageUse, error)
 	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
 	HoldApplies() (func(), error)
+	KeptContainers(context.Context, string) ([]host.KeptContainer, error)
+	RemoveKept(context.Context, string, []string) ([]string, error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -440,7 +442,7 @@ func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
 		}
 		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
 	}
-	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, MoveId: refusal.MoveID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown)}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, MoveId: refusal.MoveID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown), Held: heldMessages(refusal.Held)}
 	for _, secret := range refusal.Secrets {
 		out.Secrets = append(out.Secrets, secretStateMessage(secret))
 	}

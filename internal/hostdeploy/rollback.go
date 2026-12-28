@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"slices"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -46,7 +47,30 @@ func (r *Record) request() *agentapi.DeployRequest {
 }
 
 // Rollback reports whether the request was reviewed with rollback.
-func (r *Record) Rollback() bool { return r.request().GetRollback() }
+func (r *Record) Rollback() bool {
+	req := r.request()
+	return req.GetRollback() || len(req.GetTakeOver()) > 0 // Dill always rolls a take-over back
+}
+
+// TakesOver are the names of the containers Dill did not make that the request
+// replaces, or their IDs where the plan does not name them.
+func (r *Record) TakesOver() []string {
+	ids := r.request().GetTakeOver()
+	if len(ids) == 0 {
+		return nil
+	}
+	names := map[string]string{}
+	if plan, err := PlanOf(r); err == nil {
+		for _, h := range plan.GetHeld() {
+			names[h.GetId()] = h.GetName()
+		}
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = cmp.Or(names[id], id)
+	}
+	return out
+}
 
 // Recover is the choice a recover request made, or "".
 func (r *Record) Recover() RecoverChoice {
@@ -80,7 +104,7 @@ func (r *Record) Replaces() bool {
 		return true
 	}
 	return slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
-		return c.GetResource().GetKind() == "container" && (c.GetVerb() == "recreate" || c.GetVerb() == "remove")
+		return c.GetResource().GetKind() == "container" && (c.GetVerb() == "recreate" || c.GetVerb() == "remove" || c.GetVerb() == "take_over")
 	}) || slices.ContainsFunc(ResultOf(r).GetResources(), func(x *agentapi.ResourceResult) bool { return x.GetState() == string(host.ResourceRestored) })
 }
 

@@ -157,7 +157,7 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 		t.Fatal(got, created.Body)
 	}
 	next := f.send(f.as(owner, false, http.MethodGet, created.Header().Get("HX-Redirect"))).Body.String()
-	contains(t, next, "docker compose -p shop stop db worker", "Take these services out")
+	contains(t, next, "These services stop", "Take these services out")
 
 	split := bringForm("tied")
 	split["project"], split["choose"], split["service"] = []string{"tied"}, []string{"yes"}, []string{"app"}

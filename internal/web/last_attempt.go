@@ -181,6 +181,13 @@ const noReason = "No reason was given."
 // container back, or "". Dill puts it in that container's detail, between words
 // that rolledBackNote already says.
 func restoredReason(rec *hostdeploy.Record) string {
+	// Of a take-over the container's detail says where it is, and the result's why.
+	if len(rec.TakesOver()) > 0 {
+		said, _, _ := strings.Cut(hostdeploy.ResultOf(rec).GetDetail(), "; rolled back: ")
+		if said != "" {
+			return strings.TrimSuffix(sentence(said), ".") + "."
+		}
+	}
 	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
 		if said, ok := strings.CutPrefix(r.GetDetail(), "the previous container is back: "); ok {
 			said, _, _ = strings.Cut(said, "; rolled back: ")

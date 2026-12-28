@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/engine"
 )
@@ -56,3 +57,7 @@ func (agentEngine) HostRoutes(context.Context, string) ([]engine.Route, error) {
 type idleDeployer struct{ agenthost.Deployer }
 
 func (idleDeployer) HoldApplies() (func(), error) { return func() {}, nil }
+func (idleDeployer) KeptContainers(context.Context, string) ([]host.KeptContainer, error) {
+	return nil, nil
+}
+func (idleDeployer) RemoveKept(context.Context, string, []string) ([]string, error) { return nil, nil }

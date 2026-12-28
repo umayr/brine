@@ -48,6 +48,8 @@ func (h *deployPages) routes(r router) {
 	r.Get("/web/stacks/{name}/host/status", h.hostStatus)
 	r.Get("/web/stacks/{name}/host/history", h.hostHistory)
 	r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
+	r.Get("/web/stacks/{name}/host/kept", h.hostKept)
+	r.Post("/web/stacks/{name}/host/kept/remove", h.hostRemoveKept)
 	r.Get("/web/stacks/{name}/drift", h.stackDrift)
 	r.Get("/web/stacks/{name}/jobs", h.stackJobs)
 	r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
@@ -171,7 +173,9 @@ type hostReviewData struct {
 	RemovesGone bool
 	// Recreates says it recreates every container, changed or not.
 	Recreates bool
-	TakeOver  bool
+	// Replaces offers to take over containers Dill did not make.
+	Replaces *takeOverOffer
+	TakeOver bool
 	// Approval is set where a second person is needed.
 	Approval *approvalView
 	// OwnerOnly leaves out what only an owner may choose.
@@ -269,10 +273,13 @@ func (d *hostReviewData) Choices() map[string]string {
 	out := map[string]string{
 		"action": string(d.ActionName), "recover": string(d.Recover), "goback": d.GoBack, "job": d.Job, "retry_job": on(d.Retry),
 		"skip": d.Data.SkipList, "restore": d.Data.RestoreList, "accept": d.Data.AcceptList, "remove": d.Data.RemoveChoice,
-		"prune": on(d.RemovesGone), "recreate": on(d.Recreates),
+		"prune": on(d.RemovesGone), "recreate": on(d.Recreates), "replace": "",
 	}
 	if d.Deploys {
 		out["rollback"] = cmp.Or(on(d.Rollback), "off")
+	}
+	if d.Replaces != nil && d.Replaces.Chosen {
+		out["replace"] = d.Replaces.IDs
 	}
 	if d.DeletesData {
 		out["volumes"] = "delete"
@@ -306,6 +313,8 @@ type hostNoticeData struct {
 	Recover         bool
 	// Unknown are the services a data_unknown refusal is over, with the ways on.
 	Unknown []unknownView
+	// Replaces offers to take over containers Dill did not make.
+	Replaces *takeOverOffer
 	// Network is an external network the host does not have, which may be made
 	// there before the same Plan is asked for again.
 	Network *missingNetwork
@@ -328,6 +337,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback = rec.Rollback()
 	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
+	if rec.ActionName() == hostdeploy.ActionUp {
+		d.Replaces = offerTakeOver(rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
+	}
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -706,6 +718,10 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
+	// Dill always puts the old containers back when a take-over fails.
+	if ids := r.PostFormValue("replace"); ids != "" {
+		in.Replace, in.Rollback = strings.Split(ids, ","), hostdeploy.Must
+	}
 	var notes []string
 	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
@@ -733,6 +749,14 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 			offerWithoutRollback(&n, action, err)
 		}
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
+		var refused *hostdeploy.Refused
+		if (action == "" || action == hostdeploy.ActionUp) && errors.As(err, &refused) {
+			if n.Replaces = offerTakeOver(stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
+				// The offer below says what stands in the way.
+				n.Title, n.Text = "Containers already run here", "Nothing was sent."
+				n.WithoutRollback, n.Diagnostics = "", nil
+			}
+		}
 		if name := missingExternalNetwork(err); name != "" {
 			n.Network = &missingNetwork{Host: host, Name: name, Action: string(action), Rollback: rollback}
 			n.Text = "The host has no network " + name + ", which the stack file names as external. Nothing was sent."

@@ -129,6 +129,12 @@ service HostService {
   // it. It changes nothing.
   rpc ListDataSnapshots(ListDataSnapshotsRequest) returns (ListDataSnapshotsResponse);
 
+  // KeptContainers lists what a take-over of the stack left stopped.
+  rpc KeptContainers(KeptContainersRequest) returns (KeptContainersResponse);
+  // RemoveKeptContainers removes those of them that are named and do not run:
+  // the containers only, never volumes, networks or images.
+  rpc RemoveKeptContainers(RemoveKeptContainersRequest) returns (RemoveKeptContainersResponse);
+
   // Secret files, for stacks that declare them. All need deploy, because they
   // evaluate recipes and reveal what is stored on the host.
   rpc SecretRequirements(SecretRequirementsRequest) returns (SecretRequirementsResponse);
@@ -1027,6 +1033,9 @@ message DeployRequest {
   // delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
   // volumes its plan lists to remove.
   bool delete_volumes = 23;
+  // take_over is host.Request.TakeOver: the IDs of containers Dill did not make
+  // that an up replaces, as a plan's held lists them.
+  repeated string take_over = 24;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -1093,6 +1102,60 @@ message Refusal {
   repeated UnknownData data_unknown = 7;
   // move_id is the move behind "stack_moving".
   string move_id = 8;
+  // held is host.Error.Held.
+  repeated HeldContainer held = 9;
+}
+
+// HeldContainer is host.Held: a container Dill did not make that holds a
+// service of the stack.
+message HeldContainer {
+  string id = 1;
+  string name = 2;
+  string service = 3;
+  // project is the Compose project it is of, or empty.
+  string project = 4;
+  bool running = 5;
+  // refused says why it cannot be taken over, or is empty.
+  string refused = 6;
+}
+
+message KeptContainersRequest {
+  string stack = 1;
+}
+
+message KeptContainers {
+  repeated KeptContainer items = 1;
+}
+
+// KeptContainer is host.KeptContainer: one a take-over left stopped.
+message KeptContainer {
+  string id = 1;
+  // name is the one it had, and kept_as the one it has now.
+  string name = 2;
+  string service = 3;
+  string kept_as = 4;
+  bool running = 5;
+  // restart is the restart policy it had.
+  string restart = 6;
+}
+
+message KeptContainersResponse {
+  oneof answer {
+    KeptContainers kept = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message RemoveKeptContainersRequest {
+  string stack = 1;
+  repeated string ids = 2;
+}
+
+message RemoveKeptContainersResponse {
+  // removed are the names the removed containers had.
+  repeated string removed = 1;
+  // refusal says why not all were.
+  Refusal refusal = 2;
 }
 
 message Diagnostic {
@@ -1159,6 +1222,8 @@ message DeployPlan {
   // imports and imports_unknown are host.Plan's.
   repeated string imports = 13;
   bool imports_unknown = 14;
+  // held is host.Plan.Held.
+  repeated HeldContainer held = 15;
 }
 
 message PlanCommands {

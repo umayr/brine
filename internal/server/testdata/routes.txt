@@ -151,6 +151,7 @@ GET /web/stacks/{name}/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/download	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/drift	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/host/history	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/kept	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/host/output	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/host/review	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/host/snapshots	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -343,6 +344,7 @@ POST /web/stacks/{name}/host/apply	deployer	csrf	GET:405 PUT:405 PATCH:405 DELET
 POST /web/stacks/{name}/host/cancel	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/host/discard	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/host/fence	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/kept/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/host/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/host/update-pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/logs/save	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

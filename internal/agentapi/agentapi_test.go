@@ -54,6 +54,7 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_RemoveSecret_FullMethodName:         true,
 		HostService_PullImage_FullMethodName:            true,
 		HostService_RemoveImage_FullMethodName:          true,
+		HostService_RemoveKeptContainers_FullMethodName: true,
 		HostService_CheckImageUpdate_FullMethodName:     true,
 		HostService_RemoveUnusedImage_FullMethodName:    true,
 		HostService_CheckRegistryLogin_FullMethodName:   true,

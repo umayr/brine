@@ -21,6 +21,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
@@ -81,6 +82,7 @@ type answerRig struct {
 	host *answerHost
 	out  *strings.Builder
 	ids  []string // request IDs in the order they were first seen
+	auth *auth.Authenticator
 }
 
 func newAnswerRig(t *testing.T, out *strings.Builder) *answerRig {
@@ -105,7 +107,7 @@ func newAnswerRig(t *testing.T, out *strings.Builder) *answerRig {
 	}
 	d.Agent = agent.NewLocalAgent(hosttest.NewEngine("d1", container), runner)
 	d.Hosts = &deploys.Hosts{Local: host, Paired: answerDir{host}}
-	return &answerRig{t: t, s: newServer(t, d), host: host, out: out}
+	return &answerRig{t: t, s: newServer(t, d), host: host, out: out, auth: d.Auth}
 }
 
 var (
