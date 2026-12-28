@@ -32,7 +32,7 @@ func (k *killedEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1.41/containers/json" {
 		var rows []string
 		for id, status := range k.status {
-			rows = append(rows, fmt.Sprintf(`{"Id":%q,"Names":["/%s"],"State":"exited","Status":%q}`, id, id, status))
+			rows = append(rows, fmt.Sprintf(`{"Id":%q,"Names":["/%s"],"State":"exited","Status":%q,"HostConfig":{"NetworkMode":"bridge"}}`, id, id, status))
 		}
 		fmt.Fprintf(w, "[%s]", strings.Join(rows, ","))
 		return

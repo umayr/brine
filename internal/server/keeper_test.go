@@ -67,7 +67,11 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
-func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string, alone bool) error {
+	// What has lost its network is sent without what it depends on.
+	if alone {
+		action += " alone"
+	}
 	if len(f.before) > 0 {
 		f.log = append(f.log, string(action)+" "+st.Name+" "+strings.Join(services, ","))
 		return f.fails
@@ -178,6 +182,55 @@ func TestKeeperTellsOfStorageThatGoesAndStopsNothing(t *testing.T) {
 	f.want(f.runs(20*time.Minute, appUp), "14 storage_late gone")
 	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 	f.want(f.runs(5*time.Minute, appUp), "4 storage_back")
+}
+
+func TestKeeperBringsBackWhatLostTheNetworkItShares(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	down := keptSample{lost: []string{"dl", "idx"}}
+	// Seen twice, so not at what is still at them.
+	f.want(f.runs(5*time.Second, down))
+	f.want(f.runs(5*time.Second, down), "0 start alone dl,idx")
+	f.want(f.runs(5*time.Second, appWell))
+	f.want(f.runs(2*time.Hour, appWell))
+	if f.kept != (webhooks.KeptApp{}) {
+		t.Error("tries kept after an hour of calm:", f.kept)
+	}
+	// One that runs without its network is restarted, and with it what is down.
+	f.want(f.runs(time.Minute, keptSample{stale: []string{"dl"}, lost: []string{"idx"}}), "0 restart alone idx,dl")
+	f.want(f.runs(time.Minute, appWell))
+}
+
+func TestKeeperBacksOffFromSharersThatDoNotComeBack(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.fails = errors.New("no")
+	f.want(f.runs(12*time.Hour, keptSample{lost: []string{"dl"}}), "0 start alone dl", "1 start alone dl", "6 start alone dl", "21 start alone dl", "81 start alone dl")
+}
+
+func TestKeeperBringsBackNothingItMayNot(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*fakeKeeping){
+		"a request is open":     func(f *fakeKeeping) { f.held = true },
+		"a person stopped it":   func(f *fakeKeeping) { f.may = deploys.ErrStoppedByPerson },
+		"an outcome is unknown": func(f *fakeKeeping) { f.may = errors.New("unknown") },
+		"the setting is off":    func(f *fakeKeeping) { f.set.StartHeld = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeKeeping(t)
+			change(f)
+			f.want(f.runs(time.Hour, keptSample{lost: []string{"dl"}, stale: []string{"idx"}}))
+		})
+	}
+}
+
+// What stays cut off, here as the setting is off, holds up nothing else.
+func TestKeeperStillRestartsTheUnhealthyBesideWhatStaysCutOff(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.set.StartHeld, f.set.Restart = false, true
+	got := f.runs(10*time.Minute, keptSample{stale: []string{"dl"}, unhealthy: []string{"web"}})
+	f.want(got, "5 restart web")
 }
 
 // Its storage went since the last look, which can be a while ago.

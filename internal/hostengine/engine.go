@@ -88,7 +88,7 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		Ports: c.GetPorts(), Labels: c.GetLabels(), Stack: c.GetStack(),
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
 		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(), MemoryLimit: c.MemoryLimit, ImageID: c.GetImageId(), ImageMounts: c.GetImageMounts(),
-		Killed: c.GetKilled(),
+		Killed: c.GetKilled(), NetworkOf: c.GetNetworkOf(), CutOff: c.GetCutOff(),
 	}
 	// The local engine reports empty lists here, never nil ones.
 	if info.Ports == nil {

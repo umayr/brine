@@ -12,6 +12,7 @@ amends "brine:settings"
 updates {
   check = true
   waitDays = 3
+  upgradeAgents = false
 }
 
 backup {

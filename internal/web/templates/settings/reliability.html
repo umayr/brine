@@ -9,7 +9,7 @@
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change these settings.</p>{{end}}
   <form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not .BrowserSession}} disabled{{end}}>
     <legend class="sr-only">Reliability</legend>
-    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
+    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late, and one that lost the network it shares with another. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
       <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-help"{{if .StartHeld}} checked{{end}}{{if .File.Reliability.StartWhenStorageIsBack}} disabled{{end}}>{{if .File.Reliability.StartWhenStorageIsBack}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-alert" "Label" "Alert when still waiting after")}}
