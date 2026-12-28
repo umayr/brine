@@ -50,12 +50,15 @@
 /* What removes something is quiet until it is pointed at. */
 .stack-quiet { --btn-fg: var(--text-muted); }
 .stack-quiet:hover { --btn-fg: var(--status-err); --btn-bg-hover: var(--status-err-fill); }
-@media (min-width: 681px) { .stack-actions > .stack-quiet > svg { display: none; } }
+.stack-removes { display: flex; flex-wrap: wrap; gap: inherit; margin-left: auto; }
+@media (min-width: 681px) { .stack-removes > .stack-quiet > svg { display: none; } }
 #stack-delete-result:empty { display: none; }
 #stack-delete-result { margin: 0 0 var(--space-3); color: var(--text-muted); }
 @media (max-width: 680px) {
   .stack-head-target { flex-basis: 100%; align-items: center; min-height: 2.75rem; padding-left: var(--space-6); }
   .stack-head-target a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  /* Its buttons are in the sheet behind More. */
+  .stack-removes { display: none; }
   .stack-address { min-height: 2.75rem; padding-left: var(--space-6); }
   .stack-fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
   .stack-fact-grid .ui-opens { min-height: 2.75rem; }
