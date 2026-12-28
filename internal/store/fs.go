@@ -208,7 +208,8 @@ func (s *FSStore) Find(host, name string) (*Stack, error) {
 }
 
 // FolderOf is the ID of the stack Unreadable or List calls name on host, also of
-// one that cannot be read, or empty where that is not one folder.
+// one that cannot be read, or empty where that is not one folder. As in Find, one
+// that says it is on this host goes before one that may be on any.
 func (s *FSStore) FolderOf(host, name string) (id StackID) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -216,16 +217,23 @@ func (s *FSStore) FolderOf(host, name string) (id StackID) {
 	if err != nil {
 		return ""
 	}
+	var says, may []StackID
 	for _, one := range folders {
-		if one.label() != name || !one.on(host) {
-			continue
+		switch {
+		case one.label() != name || !one.on(host):
+		case one.anyHost:
+			may = append(may, one.id)
+		default:
+			says = append(says, one.id)
 		}
-		if id != "" {
-			return ""
-		}
-		id = one.id
 	}
-	return id
+	if len(says) == 0 {
+		says = may
+	}
+	if len(says) != 1 {
+		return ""
+	}
+	return says[0]
 }
 
 // Label is what to call the stack in a log or a list: its name, or its ID where

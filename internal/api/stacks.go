@@ -103,7 +103,11 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Nothing else is known of these.
 	for _, stack := range broken {
-		listed = append(listed, map[string]any{"name": stack.Name, "unreadable": true})
+		entry := map[string]any{"name": stack.Name, "unreadable": true}
+		if !stack.HostUnknown {
+			entry["host"] = hosts.AddressName(h.Names, stack.Host)
+		}
+		listed = append(listed, entry)
 	}
 	writeJSON(w, http.StatusOK, listed)
 }
@@ -114,6 +118,16 @@ func writeStackLookupError(w http.ResponseWriter, name string, err error) {
 		return
 	}
 	writeError(w, http.StatusInternalServerError, "stack metadata unavailable; check local stack storage")
+}
+
+// unreadableAt is the ID of the folder that the address names, for one that
+// cannot be read, or empty where that is not one folder.
+func (h *stackHandler) unreadableAt(r *http.Request) store.StackID {
+	host, ok := hosts.ByAddressName(h.Names, chi.URLParam(r, "host"))
+	if !ok {
+		return ""
+	}
+	return h.Stacks.FolderOf(host, chi.URLParam(r, "name"))
 }
 
 // stackNamed is the stack that the address asked for names.
@@ -404,8 +418,10 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 	case opts.Confirm != name:
 		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
 	default:
+		// By host and name: another host may have a damaged stack of this name too.
+		id := h.unreadableAt(r)
 		broken, err := h.Stacks.Unreadable()
-		i := slices.IndexFunc(broken, func(s store.UnreadableStack) bool { return s.Name == name })
+		i := slices.IndexFunc(broken, func(s store.UnreadableStack) bool { return s.ID == id })
 		if err != nil || i < 0 {
 			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
 			return
@@ -422,7 +438,7 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 		h.dropVersions(r.Context(), broken[i].ID)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
-		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name}) != nil {
+		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name, Host: broken[i].Host}) != nil {
 			log.Printf("stack %s was deleted, but not all that Brine kept for it", name)
 		}
 		if h.Disk.UnreadableStackDeleted(broken[i].ID) != nil {

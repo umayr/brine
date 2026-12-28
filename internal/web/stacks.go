@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
@@ -90,9 +91,14 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 // unreadableStackPage is the page of a stack whose data cannot be read: what is
 // wrong, and Delete where the store can remove its folder.
 func (h *stackPages) unreadableStackPage(w http.ResponseWriter, r *http.Request, name string) {
+	// By host and name: another host may have a damaged stack of this name too.
+	var id store.StackID
+	if host, ok := hosts.ByAddressName(h, chi.URLParam(r, "host")); ok {
+		id = h.Stacks.FolderOf(host, name)
+	}
 	broken, err := h.Stacks.Unreadable()
 	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
-		return s.Name == name && s.Removable
+		return s.ID == id && s.Removable
 	})
 	h.render(w, "stacks/unreadable.html", &unreadableStackData{
 		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Ref: addressed(r), Removable: removable,

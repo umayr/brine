@@ -17,14 +17,17 @@ import (
 var ErrStackUnreadable = errors.New("stack data cannot be read")
 
 // UnreadableStack is a stack that List cannot describe. Name is its ID where
-// nothing says what it was named, and Host is "" where nothing says the host:
-// either way Find(Host, Name) is this folder. Removable is set when its data is missing or
+// nothing says what it was named. Host is "" and HostUnknown set where nothing
+// says the host: Find then gives this folder for any host that has no stack of
+// the name that can be read. Removable is set when its data is missing or
 // damaged, and not merely out of reach for now.
 type UnreadableStack struct {
 	ID        StackID
 	Name      string
 	Host      string
 	Removable bool
+	// HostUnknown: nothing says which host it is.
+	HostUnknown bool
 }
 
 // Unreadable lists the stacks whose data cannot be read.
@@ -47,7 +50,7 @@ func (s *FSStore) ListAll() ([]*Stack, []UnreadableStack, error) {
 	var broken []UnreadableStack
 	for _, one := range folders {
 		if one.err != nil {
-			broken = append(broken, UnreadableStack{one.id, one.label(), one.host, errors.Is(one.err, ErrStackUnreadable)})
+			broken = append(broken, UnreadableStack{one.id, one.label(), one.host, errors.Is(one.err, ErrStackUnreadable), one.anyHost})
 			continue
 		}
 		stacks = append(stacks, one.stack)
@@ -102,14 +105,16 @@ func (s *FSStore) scan() ([]stackFolder, error) {
 
 // readFolders reads every folder of a stack. Those that share a name on a host,
 // as a folder copied by hand would, are all unreadable, so that nothing acts on
-// the wrong one. One whose host is not known may be on any.
+// the wrong one. One whose host is not known may be on any, so no new stack
+// takes its name, but it makes none that can be read unreadable: that one got
+// the name while the other still said it was elsewhere.
 func (s *FSStore) readFolders() ([]stackFolder, error) {
 	entries, err := os.ReadDir(filepath.Join(s.dataDir, "stacks"))
 	if err != nil {
 		return nil, fmt.Errorf("read stacks dir: %w", err)
 	}
 	var out []stackFolder
-	named, anywhere := map[[2]string]int{}, map[string]bool{}
+	named := map[[2]string]int{}
 	for _, entry := range entries {
 		one := stackFolder{id: StackID(entry.Name())}
 		if !entry.IsDir() || ValidateStackID(one.id) != nil {
@@ -120,15 +125,13 @@ func (s *FSStore) readFolders() ([]stackFolder, error) {
 		} else {
 			one.name, one.host, one.anyHost = s.lastKnown(one.id)
 		}
-		if one.anyHost {
-			anywhere[one.name] = true
-		} else {
+		if !one.anyHost {
 			named[[2]string{one.host, one.name}]++
 		}
 		out = append(out, one)
 	}
 	for i := range out {
-		if one := &out[i]; one.err == nil && (named[[2]string{one.host, one.name}] > 1 || anywhere[one.name]) {
+		if one := &out[i]; one.err == nil && named[[2]string{one.host, one.name}] > 1 {
 			one.stack, one.err = nil, fmt.Errorf("two stacks are named %q", one.name)
 		}
 	}

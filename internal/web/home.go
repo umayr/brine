@@ -227,7 +227,13 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, at func(ho
 	v = stacksView{View: view, may: role}
 	defer func() { v.TableGroups = []stackGroup{{Items: v.Items}} }()
 	for _, s := range unreadable {
-		v.Items = append(v.Items, unreadableItem(at(s.Host, s.Name)))
+		host := s.Host
+		// A stack that can be read has its address to itself. One whose host
+		// nothing says is found under any other.
+		if s.HostUnknown && slices.ContainsFunc(rows, func(r stackRow) bool { return r.Host == "" && r.Name == s.Name }) {
+			host = "unknown"
+		}
+		v.Items = append(v.Items, unreadableItem(at(host, s.Name)))
 	}
 	for _, row := range rows {
 		v.Items = append(v.Items, itemOf(row))
