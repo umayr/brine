@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -419,5 +420,53 @@ func TestTeardownStoppedByACancelHasNotSucceeded(t *testing.T) {
 	}
 	if !slices.Equal(got, []ResourceState{ResourceDone, ResourceKept, ResourceNotAttempted, ResourceNotAttempted}) {
 		t.Error(got)
+	}
+}
+
+// unansweredStop does not answer for the stop of a, and stops b only once that
+// is known.
+type unansweredStop struct {
+	enginetest.Empty
+	bStopping, aDone chan struct{}
+	removed          []string
+}
+
+func (e *unansweredStop) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	return &orchestrator.LiveConfig{ID: name, SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": name}}, nil
+}
+func (e *unansweredStop) StopService(_ context.Context, id string) error {
+	if id == "a" {
+		<-e.bStopping
+		return context.DeadlineExceeded
+	}
+	close(e.bStopping)
+	<-e.aDone
+	return nil
+}
+func (e *unansweredStop) RemoveService(_ context.Context, id string) error {
+	e.removed = append(e.removed, id)
+	return nil
+}
+
+// Two containers of a down are stopped side by side. The result of one stop is
+// not known, so the other container is not removed any more.
+func TestDownRemovesNothingAfterAnUnknownStop(t *testing.T) {
+	t.Parallel()
+	one, two := leaving(Container, "a"), leaving(Container, "b")
+	engine := &unansweredStop{bStopping: make(chan struct{}), aDone: make(chan struct{})}
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"a": {}, "b": {}}}
+	live := &orchestrator.LiveConfig{SystemLabels: map[string]string{}}
+	a := tearingDown(t, engine, &core.StackRemoval{Intent: &orchestrator.RemovalIntent{
+		Resources: []orchestrator.OwnedResource{{Name: "a", Service: "a", ID: "a"}, {Name: "b", Service: "b", ID: "b"}},
+		Lives:     map[string]*orchestrator.LiveConfig{"a": live, "b": live}}}, one, two)
+	a.removal.Action, a.removal.Config = core.RemovalDown, cfg
+	a.known = map[string]string{"a": "a", "b": "b"}
+	// The unknown result ends the run, which is when b's stop returns.
+	var once sync.Once
+	a.stop = func() { once.Do(func() { close(engine.aDone) }) }
+	err := a.tearDown(context.Background())
+	if !errors.Is(err, orchestrator.ErrHalted) || len(engine.removed) != 0 || one.res.State != ResourceUnknown ||
+		two.res.State != ResourceFailed || !strings.Contains(two.res.Detail, "not known") {
+		t.Error(err, engine.removed, one.res, two.res)
 	}
 }

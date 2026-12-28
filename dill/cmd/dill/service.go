@@ -84,38 +84,44 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		}
 		return ""
 	}
-	var errs []error
-	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			errs = append(errs, err)
-			break
-		}
+	// A dry run names them in their order, and without a recipe nothing says
+	// which may be stopped together.
+	together := st.Config != nil && !opts.DryRun
+	errs := make([]error, len(names))
+	dag.SideBySide(ctx, together, len(names), func(i, j int) bool {
+		return order.Waits(order.DeclaredService(names[i]), order.DeclaredService(names[j]))
+	}, func(i int) func() error {
+		name := names[i]
 		if err := order.Check(order.DeclaredService(name)); err != nil {
-			errs = append(errs, err)
-			continue
+			errs[i] = err
+			return nil
 		}
 		if opts.DryRun {
 			fmt.Fprintf(opts.output(), "would stop %s\n", name)
-			continue
+			return nil
 		}
-		if !opts.Quiet {
-			display := strings.TrimPrefix(name, sn+"_")
-			printProgress(display, "stopping")
+		service := serviceForName(name)
+		return func() error {
+			if !opts.Quiet {
+				display := strings.TrimPrefix(name, sn+"_")
+				printProgress(display, "stopping")
+			}
+			id, err := orchestrator.OwnedID(ctx, engine, name, sn, service)
+			if err != nil || id == "" {
+				return err
+			}
+			if err := dag.StopWhole(ctx, engine, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+				return &orchestrator.ResourceError{Operation: "stop", Resource: name, ID: id, Err: err}
+			}
+			return nil
 		}
-		id, err := orchestrator.OwnedID(ctx, engine, name, sn, serviceForName(name))
+	}, func(i int, err error) bool {
 		if err != nil {
-			order.KeepPrerequisites(order.DeclaredService(name))
-			errs = append(errs, err)
-			continue
+			errs[i] = err
+			order.KeepPrerequisites(order.DeclaredService(names[i]))
 		}
-		if id == "" {
-			continue
-		}
-		if err := dag.StopWhole(ctx, engine, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
-			order.KeepPrerequisites(order.DeclaredService(name))
-			errs = append(errs, &orchestrator.ResourceError{Operation: "stop", Resource: name, ID: id, Err: err})
-		}
-	}
+		return err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+	})
 	return errors.Join(errs...)
 }
 

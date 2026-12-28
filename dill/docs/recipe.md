@@ -276,7 +276,7 @@ Podman needs its `podman-restart` service enabled, and rootless Podman lingering
 
 A declared check wins over the image's, and `healthcheck = false` never counts as healthy. Dill checks an image-only `HEALTHCHECK` before it changes containers, not in `plan` or `validate`. On Podman only Docker-format images can carry one. A finished `completed` dependency is not rerun unless it failed or changed. Cycles are errors.
 
-Services with no dependency between them start in parallel, at most 4 at a time, and each Dill process pulls at most 2 images at once. Stops and removals run one at a time, dependents first.
+Services with no dependency between them start in parallel, at most 4 at a time, and each Dill process pulls at most 2 images at once. `stop` and `down` take at most 4 containers at once, each only after all that depend on it are stopped (`stop`) or removed (`down`). `restart`, `rm` and `teardown`, and a `stop` or `down` without a recipe, go one at a time, dependents first.
 
 `HealthCheck`:
 

@@ -30,6 +30,16 @@ type RemovalIntent struct {
 	Lives map[string]*LiveConfig
 }
 
+// Shares says whether consumer used owner's network when it was read.
+func (i *RemovalIntent) Shares(consumer, owner OwnedResource) bool {
+	live := i.Lives[consumer.ID]
+	if live == nil {
+		return false
+	}
+	ref := sharedNetwork(live.NetworkMode)
+	return ref != "" && (ref == owner.ID || ref == owner.Name)
+}
+
 // DownHooks is the digest of the down hooks a container was applied with.
 func (i *RemovalIntent) DownHooks(id string) string {
 	return i.Lives[id].SystemLabels[config.DownHookLabel]
@@ -101,7 +111,13 @@ type LeavingContainer struct {
 	Check func(context.Context) (bool, error)
 	// Stop and Remove are nil where that is not asked.
 	Stop, Remove func(context.Context) error
+	// Halted, where containers are taken side by side, says that what a step on
+	// another did is not known, so none is made on this one any more.
+	Halted func() bool
 }
+
+// ErrHalted is why a container is left while another was taken at once with it.
+var ErrHalted = errors.New("left, as what was done to another container is not known")
 
 // Leaving is how a container of the intent is stopped and removed.
 func (i *RemovalIntent) Leaving(engine RemovalEngine, resource OwnedResource, stop, remove bool) LeavingContainer {
@@ -127,6 +143,9 @@ func (c LeavingContainer) Take(ctx context.Context) error {
 		}
 		if ok, err := c.Check(ctx); err != nil || !ok {
 			return err
+		}
+		if c.Halted != nil && c.Halted() {
+			return &ResourceError{step.name, c.Name, c.ID, ErrHalted}
 		}
 		if err := step.do(ctx); err != nil && !errors.Is(err, ErrNotFound) {
 			return &ResourceError{step.name, c.Name, c.ID, err}
