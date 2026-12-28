@@ -79,7 +79,14 @@
   .stack-tabbar [data-behind] { display: none; }
   .stack-more-tabs { display: block; }
   .stack-page .ui-live { min-height: 2.75rem; }
+  .stack-tabbar { gap: var(--space-2); }
   .stack-more-tabs:not(:has(button)) { display: none; }
+}
+
+/* No room for the word beside the tabs on the narrowest phones; it is still the button's name. */
+@media (max-width: 389px) {
+  .stack-tabbar > .ui-live > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-tabbar > .ui-live { min-width: 2.75rem; justify-content: center; }
 }
 
 /* overview: one line for each container, which opens to the rest */
