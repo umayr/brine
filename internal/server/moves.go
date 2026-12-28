@@ -29,7 +29,7 @@ func (w moveWork) Tell(m moves.Move, step moves.Step, why *moves.Reason) {
 	case moves.Survey, moves.Down, moves.Unlock, moves.BackOpen:
 		host = m.From.ID
 	}
-	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + string(step), Object: m.Name, Stack: m.Name, Host: host,
+	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + string(step), Object: m.Name, Stack: m.Name, StackID: m.Stack, Host: host,
 		Result: audit.ResultAccepted, Status: http.StatusOK, Op: m.ID}
 	if why != nil {
 		e.Result, e.Status, e.Options = audit.ResultInvalid, http.StatusConflict, []string{why.Code}

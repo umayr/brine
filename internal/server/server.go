@@ -236,6 +236,12 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
+	s.audit.SetStacks(func(name string) store.StackID {
+		if stack, err := s.Stacks.Find(name); err == nil {
+			return stack.ID
+		}
+		return ""
+	})
 	authn.SetStacks(func(name string) (store.StackID, time.Time, error) {
 		stack, err := s.Stacks.Find(name)
 		if err != nil {

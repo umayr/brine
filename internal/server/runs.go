@@ -389,7 +389,7 @@ func (r runSteps) audit(who runs.Person, action string, st *store.Stack) func(se
 	if host == "" {
 		host = audit.LocalHost
 	}
-	e := audit.Entry{Time: time.Now(), Actor: who.Name, Via: who.Via, Below: who.Below, Action: name, Object: st.Name, Stack: st.Name, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
+	e := audit.Entry{Time: time.Now(), Actor: who.Name, Via: who.Via, Below: who.Below, Action: name, Object: st.Name, Stack: st.Name, StackID: st.ID, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
 	r.s.audit.Record(e)
 	return func(sent bool) {
 		e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
