@@ -99,7 +99,8 @@ type keptApp struct {
 	turn    time.Time // since when only its turn in a group holds it back
 	started time.Time // when Brine last sent a start of it, until it is ready
 
-	cut []string // the services that were lost or stale at the last sample
+	cut   []string // the services that were lost or stale at the last sample
+	yield bool     // the last sample was spent on them, so this one is not
 
 	ill  map[string]time.Time // unhealthy services, and since when
 	well time.Time            // since when nothing is
@@ -107,8 +108,8 @@ type keptApp struct {
 
 // keeper starts apps whose storage was late after a reboot, once it is there,
 // brings back what lost the network it shares, and restarts apps that stay
-// unhealthy. It goes by the samples behind the
-// alerts of broken apps and reads no container itself.
+// unhealthy. It goes by the samples behind the alerts of broken apps and reads
+// no container itself.
 type keeper struct {
 	work keeperWork
 	now  func() time.Time
@@ -216,8 +217,12 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 		if !wasIll && len(a.ill) > 0 {
 			a.look = time.Time{} // it is not restarted if its storage is gone
 		}
+		// What stays cut off, as with the switch off, does not hold up the rest.
+		yield := a.yield
+		a.yield = false
 		switch {
-		case again:
+		case again && !yield:
+			a.yield = true
 			k.start(a, func() { k.reconnect(a) })
 		case len(s.down)+len(s.up) > 0 && !now.Before(a.look) && !k.looking[targetID]:
 			k.looking[targetID] = true
