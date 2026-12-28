@@ -145,3 +145,15 @@ func TestNetworksNeedSignInAndCSRF(t *testing.T) {
 		t.Errorf("%d networks", n)
 	}
 }
+
+// Engines take names that no stack can have.
+func TestANetworkMayHaveANameNoStackCan(t *testing.T) {
+	t.Parallel()
+	rig, _, id := networksRig(t)
+	for _, name := range []string{"proxy.internal", "Frontend"} {
+		w := rig.post("/web/networks", url.Values{"host": {id}, "name": {name}, "subnet": {""}})
+		if w.Header().Get("HX-Trigger") != "brine-network-made" {
+			t.Errorf("%s was not made: %s", name, w.Body)
+		}
+	}
+}

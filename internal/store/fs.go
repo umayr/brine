@@ -163,9 +163,10 @@ func (s *FSStore) List() ([]*Stack, error) {
 // Find is the one place that turns what a person or an address says, a stack's
 // name, into the stack. Everything else is by ID.
 func (s *FSStore) Find(name string) (*Stack, error) {
+	// No stack has a name that is none, such as a network's "proxy.internal".
 	// A folder whose name is lost goes by its ID, so that it can be deleted.
 	if ValidateStackID(StackID(name)) != nil {
-		return nil, ValidateStackName(name)
+		return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
