@@ -3,74 +3,94 @@ title: Back up to another machine
 description: Send saved data and daily backups to another machine with the restic or rclone blocks.
 ---
 
-Keep your app's data on another machine. Ready-made recipe blocks send [data saved before updates](/backups/data/) and [daily backups](/backups/daily/) with restic or rclone.
+Send your app's backups to another machine with restic or rclone.
 
-They need a rootful engine, since the passwords are [secrets](/stacks/secrets/).
+The blocks send [data saved before updates](/backups/data/) and [daily backups](/backups/daily/). They need a rootful engine.
 
-## restic
-
-```pkl title="compose.pkl"
-amends "dill:schema@%VERSION%"
-
-import "dill:helpers" as dill
-
-name = "notes"
-local offsite = (dill.restic) {
-  name = "notes" // the stack's name
-  address = "rest:http://192.168.1.10:8000/notes"
-  secretEnvironment { "RESTIC_REST_USERNAME"; "RESTIC_REST_PASSWORD" }
-  mounts { ["/data"] { volume = "data" } }
-}
-
-secrets = offsite.secrets
-jobs {
-  ["backup-tools"] = offsite.toolsJob
-  ["init"] = offsite.initJob
-  ["backup"] = offsite.backupJob
-}
-services {
-  ["app"] {
-    image = "docker.io/library/nginx:1.29"
-    mounts { ["/data"] { volume = "data" } }
-    hooks { beforeUp { ["backup-tools"] {} } }
-    snapshot = offsite.snapshot
-  }
-}
-volumes { ["data"] {}; ["backup-tools"] {} }
-```
-
-1. Set the secrets: `backup-password` (the repository's password), `backup-restic-rest-username` and `backup-restic-rest-password`.
-2. Deploy, then **Run job** `init` once. Until then every save and backup fails. On a stack that already runs, also run `backup-tools` once.
-3. For a daily backup, choose the job `backup` on the **Backups** tab.
+## Set up restic
 
 :::caution
 Keep a copy of the repository password somewhere else. Without it the backups cannot be read.
 :::
 
-The address must hold no password. Give cloud keys in `secretEnvironment`, such as `AWS_SECRET_ACCESS_KEY` (secret `backup-aws-secret-access-key`).
+1. Add the block to your recipe:
 
-## rclone
+   ```pkl title="compose.pkl"
+   amends "dill:schema@%VERSION%"
 
-Use `(dill.rclone)`, an `address` such as `"nas:backups"` and no `secretEnvironment`. The secret `backup-rclone` holds the `rclone.conf` that defines `nas`. Run `init` once. The host needs free disk for one archive of the data.
+   import "dill:helpers" as dill
 
-## Settings
+   name = "notes"
+   local offsite = (dill.restic) {
+     name = "notes" // the stack's name
+     address = "rest:http://192.168.1.10:8000/notes"
+     secretEnvironment { "RESTIC_REST_USERNAME"; "RESTIC_REST_PASSWORD" }
+     mounts { ["/data"] { volume = "data" } }
+   }
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `folder` | `/data` | What is saved and restored |
-| `keep` | 7 | Saved copies and backups kept |
-| `readDays` | 7 | How often a backup is read back in full; 1 is every time |
-| `before`, `after` | none | Shell run before a save and after a restore |
+   secrets = offsite.secrets
+   jobs {
+     ["backup-tools"] = offsite.toolsJob
+     ["init"] = offsite.initJob
+     ["backup"] = offsite.backupJob
+   }
+   services {
+     ["app"] {
+       image = "docker.io/library/nginx:1.29"
+       mounts { ["/data"] { volume = "data" } }
+       hooks { beforeUp { ["backup-tools"] {} } }
+       snapshot = offsite.snapshot
+     }
+   }
+   volumes { ["data"] {}; ["backup-tools"] {} }
+   ```
 
-## Pick a destination in Brine
+2. Set the secrets `backup-password`, `backup-restic-rest-username` and `backup-restic-rest-password`.
+3. Deploy, then press **Run job** on `init` once. Until then every save and backup fails.
+4. If the stack was already running, also run `backup-tools` once.
+5. For a daily backup, choose the job `backup` on the **Backups** tab.
 
-Under **Settings → Backup**, fill in **Add a destination** and press **Save destination**. On a stack's **Backups** tab, pick it and press **Choose**. It sets variables and secret bindings, so leave `address`, `keep`, `readDays` and `secretEnvironment` out of the recipe. Then **Plan**.
+Give each stack its own `address`. Two stacks of the same name that share one remove each other's backups, even from two hosts or two Brines.
 
-Two stacks with the same name, on two hosts or from two Brines, must not share a destination: they would remove each other's backups.
+## Use rclone instead
 
-## Back up a database
+Write `(dill.rclone)`, an `address` such as `"nas:backups"` and no `secretEnvironment`. Put the `rclone.conf` that defines `nas` in the secret `backup-rclone`. Run `init` once. The host needs free disk for one archive of the data.
 
-Dump while the database runs, and load the dump into the stopped service's volume on restore. With PostgreSQL:
+## Get the data back on another host
+
+**Restore data** works only on the host that saved the copy. If you lose it, deploy the stack on a new host and press **Stop**. Then fill its volume, here `notes_data`.
+
+:::caution
+These commands replace what is in the volume or database. Check the name and the ID first.
+:::
+
+With restic, type the three passwords and names when the shell waits:
+
+```sh
+read -rs RESTIC_PASSWORD; export RESTIC_PASSWORD
+read -r RESTIC_REST_USERNAME; export RESTIC_REST_USERNAME
+read -rs RESTIC_REST_PASSWORD; export RESTIC_REST_PASSWORD
+r() { docker run --rm -e RESTIC_PASSWORD -e RESTIC_REST_USERNAME -e RESTIC_REST_PASSWORD -v notes_data:/data docker.io/restic/restic:0.18.1 -r rest:http://192.168.1.10:8000/notes "$@"; }
+r snapshots
+r restore ID:/data --target /data --delete
+```
+
+Daily backups are tagged `backup-…` and saves before updates `dill-…`.
+
+With rclone, put your `rclone.conf` in the current folder:
+
+```sh
+rc() { docker run --rm -v "$PWD/rclone.conf:/rclone.conf:ro" -v fetched:/fetched docker.io/rclone/rclone:1.71.2 --config /rclone.conf "$@"; }
+rc lsf nas:backups/notes
+rc copy nas:backups/notes/backup-ID /fetched
+docker run --rm -v fetched:/fetched:ro -v notes_data:/data docker.io/library/alpine:3.22 sh -c 'cd /fetched && sha256sum -c data.tar.sha256 && find /data -mindepth 1 -delete && tar -xf data.tar -C /data'
+docker volume rm fetched
+```
+
+<details>
+<summary>Back up a PostgreSQL database</summary>
+
+This dumps the database while it runs. A restore loads the dump while the service is stopped.
 
 ```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
@@ -121,38 +141,14 @@ services {
 volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 ```
 
-## Get the data back on another machine
+</details>
 
-**Restore data** works only on the host that saved the copy. If you lose that host, deploy the stack on a new one and press **Stop**. Then fill its volume by hand. Here the volume is `notes_data`.
+<details>
+<summary>Get a database dump back on another host</summary>
 
-:::caution
-These commands replace what is in the volume. Check the volume's name and the ID first.
-:::
+Fetch the dump into a volume named `fetched`. With restic, mount `fetched:/fetched` in place of the data volume and restore `ID:/dump` to `/fetched`.
 
-With restic, type the three passwords and names when the shell waits:
-
-```sh
-read -rs RESTIC_PASSWORD; export RESTIC_PASSWORD
-read -r RESTIC_REST_USERNAME; export RESTIC_REST_USERNAME
-read -rs RESTIC_REST_PASSWORD; export RESTIC_REST_PASSWORD
-r() { docker run --rm -e RESTIC_PASSWORD -e RESTIC_REST_USERNAME -e RESTIC_REST_PASSWORD -v notes_data:/data docker.io/restic/restic:0.18.1 -r rest:http://192.168.1.10:8000/notes "$@"; }
-r snapshots
-r restore ID:/data --target /data --delete
-```
-
-In the list, daily backups are tagged `backup-…` and saves before updates `dill-…`.
-
-With rclone, put your `rclone.conf` in the current folder:
-
-```sh
-rc() { docker run --rm -v "$PWD/rclone.conf:/rclone.conf:ro" -v fetched:/fetched docker.io/rclone/rclone:1.71.2 --config /rclone.conf "$@"; }
-rc lsf nas:backups/notes
-rc copy nas:backups/notes/backup-ID /fetched
-docker run --rm -v fetched:/fetched:ro -v notes_data:/data docker.io/library/alpine:3.22 sh -c 'cd /fetched && sha256sum -c data.tar.sha256 && find /data -mindepth 1 -delete && tar -xf data.tar -C /data'
-docker volume rm fetched
-```
-
-For the database recipe, fetch the dump into a volume named `fetched`: with restic, mount `fetched:/fetched` in place of the data volume and restore `ID:/dump` to `/fetched`. Stop the app that uses the database, start the database and load the dump. `docker ps` shows its container's name:
+Stop the app that uses the database, start the database and load the dump. `docker ps` shows its container's name.
 
 ```sh
 docker run --rm -v fetched:/fetched:ro docker.io/library/alpine:3.22 cat /fetched/app.dump |
@@ -160,7 +156,26 @@ docker run --rm -v fetched:/fetched:ro docker.io/library/alpine:3.22 cat /fetche
 docker volume rm fetched
 ```
 
-## When something is wrong
+</details>
+
+<details>
+<summary>Change settings, or pick a destination in Brine</summary>
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `folder` | `/data` | What is saved and restored |
+| `keep` | 7 | Saved copies and backups kept |
+| `readDays` | 7 | How often a backup is read back in full; 1 is every time |
+| `before`, `after` | none | Shell run before a save and after a restore |
+
+The address must hold no password. Give cloud keys in `secretEnvironment`, such as `AWS_SECRET_ACCESS_KEY` (secret `backup-aws-secret-access-key`).
+
+To reuse a destination, open **Settings → Backup**, fill in **Add a destination** and press **Save destination**. On a stack's **Backups** tab, pick it, press **Choose**, then **Plan**. Leave `address`, `keep`, `readDays` and `secretEnvironment` out of the recipe.
+
+</details>
+
+<details>
+<summary>If a backup or restore fails</summary>
 
 | Case | Result |
 |---|---|
@@ -170,3 +185,5 @@ docker volume rm fetched
 | A run was cut off | A restic lock can block cleanup for 30 minutes |
 
 Removing an expired restic copy frees space at the next backup job. Without one, run `restic prune` yourself.
+
+</details>
