@@ -24,8 +24,9 @@ listed. Links are not followed. At most 20,000 files and folders, 8 folders deep
 and 200 stacks are searched, and files over 256 KiB are not read; the page says
 when something was left out.
 
-Tick folders, name each, choose its host and **Add**. Nothing is deployed and
-auto-deploy is off. Then:
+Tick folders, name each, choose its host and press **Add ticked**. Nothing is
+deployed and auto-deploy is off. An owner finds the repository's page again under
+**Repositories** (on a phone, behind **More**). Then:
 
 - The repository is fetched once per interval for all its stacks. A stack changes
   only when a file in its folder does, or one [it imports](#files-that-stacks-share),
@@ -42,8 +43,8 @@ auto-deploy is off. Then:
 
 **Switch a workspace stack** to one of the folders on the same page. Brine shows
 the difference first. Only the source changes: nothing is deployed, and the
-workspace's files stay, unused, in `<data-dir>/stacks/<name>/`. There is no
-switching back.
+workspace's files stay, unused, in the stack's folder under `<data-dir>/stacks/`.
+There is no switching back.
 
 Stacks made with their own address are not affected.
 
@@ -136,7 +137,8 @@ services {
 - The files come from the stack's own commit, and go to its host with the stack's
   folder. The plan lists what the recipe imports.
 - A change to a shared file is a change to each stack that imports it, and to no
-  other: those show **Not deployed**, and auto-deploy deploys those that have it on.
+  other: those show [changes not deployed](deploying.md), and auto-deploy deploys
+  those that have it on.
 - If what a stack imports cannot be listed, or it imports by a pattern (`import*`,
   `".../x.pkl"`), every new commit counts as a change to it.
 - Only an `import` of a `.pkl` file that Git tracks works: not `read("../x")`, a

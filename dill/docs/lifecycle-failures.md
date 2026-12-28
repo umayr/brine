@@ -8,8 +8,8 @@ Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning t
 | `up --rollback` was killed or says "rollback incomplete" | [`dill recover`](#up---rollback) |
 | A command was interrupted or lost the engine | [Treat as unknown](#unknown-outcomes) |
 | A job is unknown or still running | [Job outcomes](jobs.md#outcomes) |
-| Restore failed; data unknown | [Restore again or accept in Brine](data.md#restore) |
-| Brine refuses a stack after an unknown outcome | Inspect, then acknowledge the request in Brine |
+| Restore failed; data unknown | [Restore again, **Keep data** or **Start fresh** in Brine](data.md#restore) |
+| Brine refuses a stack after an unknown outcome | Inspect, then **Unblock** in Brine |
 
 ## `up` fails before it disrupts
 
@@ -45,7 +45,7 @@ Replaced containers are stopped and renamed `NAME.dill-previous`, kept until eve
 | "the update is live, but the previous container … was not removed" | `dill recover --current` |
 | Dill was killed: `plan` and `up` refuse the stack | `dill recover --previous` (old back) or `--current` (keep new, remove old) |
 
-`up --take-over` goes back the same way: the containers Dill did not make are renamed `NAME.dill-taken-over` and put back if the new ones are not healthy. After a killed one, `--previous` puts them back and `--current` keeps them, stopped.
+`up --take-over` goes back the same way: the containers Dill did not make are renamed `NAME.dill-taken-over` and put back if the new ones are not healthy. After a killed one, `--previous` puts them back and `--current` keeps them, stopped. Where no Brine agent runs on the engine, the record of a take-over is in the user's `$XDG_STATE_HOME/dill` (`~/.local/state/dill`): run `recover` as the same user, so not through `sudo` if `up` ran without it.
 
 `dill recover` without a flag only lists, and exits 2 if there is something to choose. It refuses a stack whose update, sent by Brine, also replaced bound files: recover that one in Brine, which puts files and containers back together. `--current` refuses a service with no replacement. **Until you recover, an engine restart can start an old `restart = "always"` container.**
 
@@ -68,4 +68,4 @@ What each signal does: [cancellation](capabilities.md#cancellation).
 
 ## Rootless Podman on AppArmor
 
-Seen on Ubuntu with Podman 5.7: removing a container reports `rootless netns: kill network process: permission denied` after it is gone, because the `pasta` profile denies the signal. Use a distribution package with a fixed policy; do not disable AppArmor. A rollback run through Brine then restores the containers but ends unknown: inspect and acknowledge.
+Seen on Ubuntu with Podman 5.7: removing a container reports `rootless netns: kill network process: permission denied` after it is gone, because the `pasta` profile denies the signal. Use a distribution package with a fixed policy; do not disable AppArmor. A rollback run through Brine then restores the containers but ends unknown: inspect, then **Unblock**.

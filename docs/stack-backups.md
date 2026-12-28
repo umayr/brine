@@ -130,7 +130,7 @@ read-only backups, then removes it, so the live database is untouched.
 
 A run waits for other work on the stack and may start up to an hour late. An
 unknown run holds later ones until you check the target and resolve it under
-**Settings → Webhooks** (unresolved requests), and acknowledge it in the stack's
+**Settings → Webhooks** (unresolved requests), and **Unblock** it in the stack's
 History if listed. A job with no known exit is retried only by you, with **Run
 job**. The newest run is kept while the schedule exists; older ones follow
 `--webhooks-retention`. Attention lists failed, not run, skipped, unknown and

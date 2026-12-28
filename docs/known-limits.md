@@ -109,8 +109,6 @@ with `"always"`, Docker would start after a reboot what you stopped.
   app where it is. A project of more than 100 containers is refused.
 - podman-compose does not record `depends_on`, so the recipe has none and the notes
   say so: add it yourself.
-- Several apps at once, or part of one, need a host agent of this version or
-  newer. An older one still brings in a whole app.
 - Podman does not say which GPUs a container asked for, and rootless Podman none
   of its devices: add `gpus` or `devices` to the recipe yourself.
 
@@ -190,7 +188,7 @@ with `"always"`, Docker would start after a reboot what you stopped.
 
 ## Docker 29 drops an image you build over
 - **You see:** after a build on the host, `docker ps` shows a bare image ID, and
-  **Go back to this version** says the image is not there.
+  **Go back** says the image is not there.
 - **Why:** with the containerd image store, building over a tag deletes the old
   image, even while a container runs it. The container still restarts, so
   rollback works, but Dill cannot keep the image.
@@ -224,8 +222,8 @@ with `"always"`, Docker would start after a reboot what you stopped.
 ## A full disk stops a deploy
 
 - **You see:** "request journal unavailable; inspection required", and
-  acknowledging fails too.
-- **Do:** free space, check what runs on the engine, then acknowledge.
+  **Unblock** fails too.
+- **Do:** free space, check what runs on the engine, then **Unblock**.
 
 ## A stack created with the clock ahead cannot be applied
 

@@ -79,8 +79,8 @@ has its own time limit (`timeout` in the block, else six hours).
 
 - The next plain deploy or update runs the **current** image on the restored data
   (saving first). To stay on the old image use
-  [Go back to this version](going-back.md#go-back-to-this-version), which by
-  itself restores no data.
+  [Go back](going-back.md#go-back-to-an-earlier-deploy), which by itself
+  restores no data.
 - A snapshot needs its image on the host. Without it there is no restore.
 - With no successful deploy on record (say the stack was deleted and remade), the
   current source is deployed instead, and the review says so.
@@ -99,7 +99,7 @@ review:
 | Keep data | Runs on whatever is there, maybe half restored |
 | Start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
 
-Acknowledge an unknown request first, after checking the host. A
+**Unblock** an unknown request first, after checking the host. A
 `dill-snapshot-` container may still be writing: stop it, then confirm. The host
 keeps this state by stack name, so deleting the stack or volume does not clear
 it. If the agent's state folder was lost there is no snapshot to offer, and only
@@ -151,9 +151,9 @@ snapshot.
 | State | Meaning |
 |---|---|
 | `remove_failed` | May be partly deleted; a later deploy retries |
-| `remove_unknown` | May be deleted or not, and the command may still run. The next deploy that saves, restores or removes for the service stops the leftover first, or is declined (`snapshot_failed`): stop the `dill-snapshot-` container yourself. Nothing to acknowledge |
+| `remove_unknown` | May be deleted or not, and the command may still run. The next deploy that saves, restores or removes for the service stops the leftover first, or is declined (`snapshot_failed`): stop the `dill-snapshot-` container yourself. Nothing to unblock |
 
 Once removal starts, the snapshot cannot be restored. If the block's mounts or
 environment change, a failed removal is not retried: delete the data yourself.
 If the agent stopped mid-way, the deploy's outcome is **unknown** and the stack
-takes no request until you acknowledge it.
+takes no request until you choose **Unblock**.

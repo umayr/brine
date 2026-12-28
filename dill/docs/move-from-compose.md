@@ -2,7 +2,7 @@
 
 Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: it [replaces the Compose ones](#5-switch) with its own, and there is downtime while it does.
 
-In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
+In [Brine](../../README.md), **Stacks → New stack → Paste Compose**, then **Convert**, does the import (steps 1 to 3) in the browser; [back up and switch](../../docs/deploying.md#take-over) there.
 
 With the command line, you need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
 
@@ -48,31 +48,48 @@ dill --env-file env -f compose.pkl plan
 
 | `kind` | What to do |
 |---|---|
-| `compose-container` | Stop and remove it in the window |
-| `foreign-container` | Check who owns it; remove it or set another `containerName` |
+| `compose-container` | Leave it: `--take-over` stops and keeps it ([step 5](#5-switch)). The report says to remove it; do not yet |
+| `foreign-container` | Check who owns it. If it is this app's, `--take-over` sees to it; else set another `containerName` |
 | `missing-external-volume`, `missing-external-network` | Create or restore it |
 | `unreferenced-compose-volume` | The data volume would be replaced by a new empty one: pin it as external |
 | `volume-conflict` | `up` would refuse it: pin it as external to keep the data |
 | `network-conflict` | Remove the unused network, or declare it external |
-| `port-in-use` | Stop the holder or change the port |
+| `port-in-use` | Stop the holder or change the port. Leave a holder that `--take-over` will stop |
 | `bind-check` | Check the path exists on the engine host; Dill cannot |
 
 ## 5. Switch
 
+Keep the Compose file, and remove nothing until the new stack is proven.
+
 1. **Back up** the volumes and bind-mounted paths. Dill does not back up data.
-2. Run `cutover` again. It lists what still has to change in the engine, such as the running Compose containers, which `--take-over` sees to. If the recipe declares a subnet, stop and remove the app through its owner instead, keeping the volumes, and remove Compose's network: its subnet is refused while that exists.
-3. Deploy and check the application and its data:
+2. Note each old container's restart policy: `docker inspect -f '{{.Name}} {{json .HostConfig.RestartPolicy}}' shop-web-1 shop-db-1`.
+3. Run `cutover` again. It lists what still has to change in the engine, such as the running Compose containers, which `--take-over` sees to. One exception: if the recipe declares a subnet, Compose's network has to go first, as its subnet is refused while that exists. Stop and remove the app through its owner, keeping the volumes, and remove that network. To go back then, run `down` as [below](#go-back) and deploy the Compose stack again.
+4. Deploy, and check the application and its data:
 
 ```sh
 dill --env-file env -f compose.pkl up --take-over
 dill --env-file env -f compose.pkl ps
 ```
 
-`--take-over` lists the containers that hold the recipe's services and asks. Where it cannot ask, name them all: `--take-over=shop-web-1,shop-db-1`. It stops them, renames them `NAME.dill-taken-over`, switches their restart policy off and starts Dill's. If those are not healthy, the old ones come back. Volumes are used as they are: each one a container writes must be mounted at the same path in its service, or the take-over is refused. Plain `up` is refused while the old ones run, and a stopped one with restart policy `always` counts as running: remove it or change its policy. A second copy of a service under another name is held too ([rules](../../docs/deploying.md#take-over)). A killed run is finished with [`dill recover`](lifecycle-failures.md#up---rollback). [What it will not take over](../../docs/deploying.md#take-over).
+`--take-over` lists the containers that hold the recipe's services and asks. Where it cannot ask, name them all: `--take-over=shop-web-1,shop-db-1`. It stops them, renames them `NAME.dill-taken-over`, switches their restart policy off and starts Dill's. If those are not healthy, the old ones come back. Volumes are used as they are: each one a container writes must be mounted at the same path in its service, or the take-over is refused. Plain `up` is refused while the old ones run, and a stopped one with restart policy `always` counts as running: take it over or change its policy. A second copy of a service under another name is held too ([rules](../../docs/deploying.md#take-over)). A killed run is finished with [`dill recover`](lifecycle-failures.md#up---rollback). [What it will not take over](../../docs/deploying.md#take-over).
 
 Pass `--env-file` on every later command too. A privileged service also needs `up --allow-privileged --engine-socket …` ([rules](recipe.md#limits-and-privileges)).
 
-**Roll back:** `dill --env-file env -f compose.pkl down`, then rename the old containers back and start them, or redeploy the Compose stack. Dill does not change external volumes, so the data is there, including writes made under Dill. `down` keeps Dill's networks; remove them when nothing uses them. Remove the old containers once you are sure: **not the volumes**. Never run both against the same data.
+### Go back
+
+```sh
+dill --env-file env -f compose.pkl down
+# then for each old container, what others depend on first
+docker rename shop-db-1.dill-taken-over shop-db-1
+docker update --restart unless-stopped shop-db-1   # the policy you noted
+docker start shop-db-1
+```
+
+Without the `update`, the container stays down after a reboot. Dill does not change external volumes, so the data is there, including writes made under Dill. `down` keeps Dill's networks; remove them when nothing uses them. Never run both against the same data.
+
+### When the new stack is proven
+
+Remove the old containers, `docker rm shop-db-1.dill-taken-over`: **not the volumes**.
 
 ## Rehearse beside the live stack
 
@@ -106,7 +123,7 @@ A variable's name is capital letters, digits and `_`. Another name is spelled th
 
 ## Env files
 
-Brine's **From Compose** asks for each file `env_file` names; `dill-import` does not read them. Each name stays the service's environment key and reads a variable of the stack; no value is written into the recipe. As in Compose, `environment` wins over `env_file`, a later file over an earlier one, and only `.env` also fills in `${...}`. A variable is named after the key in capitals. Where that name already holds another value, or is one the Compose file reads and `.env` does not set, it is named after the service too, and the recipe says so.
+In Brine, **Convert** asks for each file `env_file` names; `dill-import` does not read them. Each name stays the service's environment key and reads a variable of the stack; no value is written into the recipe. As in Compose, `environment` wins over `env_file`, a later file over an earlier one, and only `.env` also fills in `${...}`. A variable is named after the key in capitals. Where that name already holds another value, or is one the Compose file reads and `.env` does not set, it is named after the service too, and the recipe says so.
 
 A key with an empty value is left unset, unless the recipe takes empty and unset differently.
 

@@ -10,7 +10,8 @@ host that has not reported its engine since Brine started). Brine never falls
 back to running `dill` or to its own host.
 
 On the stack page an owner or a deployer, signed in with a browser, can plan,
-apply and cancel; only an owner can acknowledge an unknown outcome or move a stack. API tokens use [the API](api.md#actions).
+apply and cancel; only an owner can **Unblock** a stack after an unknown outcome,
+or move one. API tokens use [the API](api.md#actions).
 
 ## Start from a Compose file
 
@@ -71,7 +72,7 @@ app that reads another path, or runs as another user, needs `target`, `uid` or
 
 ### A stack that runs
 
-For a running stack, then back up, and either [**Take over**](#take-over) or
+For a running stack, back up first, then either [**Take over**](#take-over) or
 remove the old containers in Compose or Portainer **keeping the volumes**, and
 Plan and Apply. Plan is refused while an old container still holds a service. If
 the app then starts empty, the Compose folder was wrong: the data is still where
@@ -90,7 +91,7 @@ For an app already running under Compose or Portainer, you do not need its file.
 **Stacks → New stack → Bring in** lists what runs, and **Bring in** on an
 app's line on **Containers** does the same for that app: the recipe is written
 from its containers. It needs the owner, a host that allows
-deploys and an up-to-date agent. For [several apps](#several-apps-at-once), tick
+deploys. For [several apps](#several-apps-at-once), tick
 them on New stack and press **Review**; for [part of one](#part-of-an-app), choose its
 services on New stack.
 
@@ -233,9 +234,10 @@ A stack action that could do nothing is off and says why: Start when every
 container runs, Start, Stop, Restart and Down when the stack has none, and Update
 when it was never deployed either. When its state is not known, all are on.
 
-**Not deployed**, on the dashboard and Stacks, and **Changes not deployed**, on
-the stack's page, mean the saved source is not what the last successful deploy
-ran. Putting the files back as they were takes it away, and so does a plan of
+**changes not deployed**, on the dashboard and Stacks, and **Changes not
+deployed**, on the stack's page, mean the saved source is not what the last
+successful deploy ran. (**not deployed** means that the stack has no containers
+and nothing was ever sent.) Putting the files back as they were takes it away, and so does a plan of
 the whole stack that finds nothing to change, such as after a new comment. Brine
 makes that plan itself within moments of a change, once, and again after five
 minutes if the host did not answer. It leaves source that an agent wrote to a
@@ -567,8 +569,8 @@ a minute, for 20 stacks too; an update costs what pressing **Update** does.
 (`afterJobs`). Manual jobs that must already have succeeded are named, not run.
 A job run is in History but is not a deploy.
 
-An exit that is not known stays **unknown** and blocks the stack until you
-acknowledge it. The next run is refused until you choose **Plan a retry**; the
+An exit that is not known stays **unknown** and blocks the stack until you choose
+**Unblock**. The next run is refused until you choose **Plan a retry**; the
 job may already have run. Brine never retries by itself. A manual job named in
 `beforeUp` must have succeeded before that deploy.
 
