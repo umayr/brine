@@ -40,7 +40,7 @@ A service that you removed or renamed keeps its container, unless you tick **Als
 
 ## Results
 
-The plan gives way to progress, then to the result on **Overview**. Open the line for the reason, the steps and each container's output. [The outcomes](/start/how-a-deploy-works/#outcomes) say what each result leaves behind.
+The plan gives way to progress, then to the result on **Overview**. Open the line for the reason, the steps and each container's output. [The outcomes](/start/how-a-deploy-works/#read-the-result) say what each result leaves behind.
 
 ![A failed deploy that went back to the old containers](shot:deploy-rolled-back)
 

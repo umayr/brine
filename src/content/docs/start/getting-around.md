@@ -42,7 +42,7 @@ The main pages are on a bar at the bottom, the rest under **More**. A stack's ac
 
 ![The dashboard on a phone](shot:dashboard-phone)
 
-To give Brine an icon, open it in Safari and press **Share → Add to Home Screen**, or in Chrome on Android open the menu and press **Add to Home screen**. Your phone must be able to reach Brine, which the [install commands](/start/install/#sign-in-for-the-first-time) do not allow by themselves.
+To give Brine an icon, open it in Safari and press **Share → Add to Home Screen**, or in Chrome on Android open the menu and press **Add to Home screen**. Your phone must be able to reach Brine, which the [install commands](/start/install/#3-sign-in) do not allow by themselves.
 
 ## See what happened
 

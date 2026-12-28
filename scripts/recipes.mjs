@@ -9,7 +9,7 @@ const dill = process.env.DILL ?? 'dill';
 const { version } = JSON.parse(readFileSync('site.json', 'utf8'));
 const root = mkdtempSync(path.join(tmpdir(), 'recipes-'));
 const recipes = [];
-for (const page of globSync('src/content/docs/**/*.md')) {
+for (const page of globSync('src/content/docs/**/*.{md,mdx}')) {
   const folder = path.join(root, page.replace(/\W+/g, '-'));
   // Indented blocks are in a list.
   const blocks = [...readFileSync(page, 'utf8').matchAll(/^([ ]*)```pkl(?: title="([^"]+)")?\n([\s\S]*?)^\1```/gm)];

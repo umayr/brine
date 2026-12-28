@@ -1,17 +1,20 @@
 ---
-title: Install
-description: Run Brine with Docker, Compose, Unraid, Podman or systemd, and sign in for the first time.
+title: Install Brine
+description: Run Brine with Docker, Compose, Unraid, Podman or systemd, and sign in.
 ---
 
-Get Brine running on your server and sign in.
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-You need Linux on amd64 or arm64, with Docker 26 or newer or Podman 4.9 or newer. Choose [Docker](#docker), [Compose](#compose), [Unraid](#unraid), [Podman](#podman) or [systemd](#systemd).
+Run Brine on a Linux server with Docker 26 or Podman 4.9, or newer.
 
 :::danger
-Brine uses the engine's socket, and whoever controls that socket has root on the server. Do not open Brine to the internet without reading [Security](/access/security/).
+Whoever controls Brine has root on the server. Do not open it to the internet before you read [Security](/access/security/).
 :::
 
-## Docker
+## 1. Start it
+
+<Tabs>
+<TabItem label="Docker">
 
 ```sh
 sudo install -d -m 0700 /var/lib/brine
@@ -24,9 +27,10 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
 docker logs brine
 ```
 
-Keep the two folders at the same path inside and outside the container. With a named volume or two different paths, some stacks cannot be deployed. The long stop timeout lets a running deploy finish.
+Keep both folders at the same path inside and outside the container.
 
-## Compose
+</TabItem>
+<TabItem label="Compose">
 
 ```yaml title="compose.yaml"
 services:
@@ -50,9 +54,10 @@ docker compose up -d
 docker logs brine
 ```
 
-## Unraid
+Keep both folders at the same path inside and outside the container.
 
-Unraid keeps `/var/lib` in memory, so a reboot empties it. Use folders on your pool:
+</TabItem>
+<TabItem label="Unraid">
 
 ```sh
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
@@ -66,11 +71,12 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
 docker logs brine
 ```
 
-The Appdata Backup plugin stops containers while it runs, Brine too.
+Use folders on your pool, as here. Unraid empties `/var/lib` at every reboot.
 
-## Podman
+</TabItem>
+<TabItem label="Podman">
 
-These commands run Brine without root. Rootless Podman cannot use [secret files](/stacks/secrets/).
+This runs without root. Rootless Podman cannot use [secret files](/stacks/secrets/).
 
 ```sh
 systemctl --user enable --now podman.socket podman-restart.service
@@ -85,11 +91,17 @@ podman run -d --name brine --restart always --stop-timeout 200 \
 podman logs brine
 ```
 
-Containers start at boot only with `--restart always` and `podman-restart`. For rootful Podman, enable both units without `--user`, drop `-o`, use `sudo podman`, mount `/run/podman/podman.sock`, and also create and mount `/var/lib/dill/secrets`.
+<details>
+<summary>Run it as root</summary>
 
-## systemd
+Enable both units without `--user`, drop `-o`, use `sudo podman`, mount `/run/podman/podman.sock`, and also create and mount `/var/lib/dill/secrets`.
 
-Without a container, you need Docker, `git`, `ca-certificates` and a system with glibc (not Alpine).
+</details>
+
+</TabItem>
+<TabItem label="systemd">
+
+Download Brine and check it. Go on only if it says `OK`.
 
 ```sh
 version=v%VERSION%
@@ -101,7 +113,7 @@ curl -fsSL --remote-name-all $release/brine-linux-$arch $release/SHA256SUMS \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Continue only if it says `OK`:
+Install and start it:
 
 ```sh
 sudo install -m 0755 brine-linux-$arch /usr/local/bin/brine
@@ -115,26 +127,37 @@ sudo systemctl enable --now brine
 sudo journalctl -u brine
 ```
 
-To choose your own password, set `BRINE_AUTH_PASSWORD` in `/etc/brine/brine.env` and restart.
+You need Docker, `git`, `ca-certificates` and a system with glibc, not Alpine. Installed this way, Brine cannot write [secret files](/stacks/secrets/).
 
-The releases also have binaries for macOS. Download one with `curl`, run `chmod +x` on it, then start it.
+</TabItem>
+</Tabs>
 
-Installed with systemd, Brine cannot write secret files. Use a container if your stacks need them. For Podman, change `User`, `Group`, `ExecStart` and the socket in the unit.
+## 2. Copy the password
 
-## Sign in for the first time
+The log now shows the username `admin`, a password and an API token. Save them. Brine shows them once.
 
-The log shows the username `admin`, a password and an API token. It shows them once, so save them now.
+## 3. Sign in
 
-The commands above let only the server itself reach Brine. From another computer, open a tunnel and leave it running:
+1. On the server itself, open `http://localhost:8080`.
+2. From another computer, open a tunnel first and leave it running:
 
-```sh
-ssh -L 8080:localhost:8080 you@192.168.1.10
-```
+   ```sh
+   ssh -L 8080:localhost:8080 you@192.168.1.10
+   ```
 
-Open `http://localhost:8080` and sign in. You see **What do you want to run?**
+3. Sign in, and change the password in **Settings → General**.
 
 ![The sign-in page](shot:sign-in)
 
-To use Brine without a tunnel, put a proxy with TLS in front of it and add `--secure-cookies`. Change the password in **Settings → General**. If you lose it, see [Sign in](/access/sign-in/).
+Next, [run your first stack](/start/first-stack/).
 
-Next, [run your first stack](/start/first-stack/). Before you update Brine later, read [Upgrade](/reference/upgrade/).
+## Use it without a tunnel
+
+Put a proxy with HTTPS in front of Brine and add `--secure-cookies`.
+
+<details>
+<summary>Choose the password yourself</summary>
+
+Set `BRINE_AUTH_PASSWORD` in the container's environment, or in `/etc/brine/brine.env` with systemd, and restart. Lost it? See [Sign in](/access/sign-in/).
+
+</details>

@@ -19,6 +19,7 @@ export default defineConfig({
       customCss: ['./src/styles/brine.css'],
       sidebar,
       expressiveCode: {
+        defaultProps: { overridesByLang: { 'sh,text': { frame: 'none' } } },
         themes: ['github-dark-default', 'github-light-default'],
         styleOverrides: { borderRadius: '0.375rem', codeFontFamily: "'IBM Plex Mono', ui-monospace, monospace", codeBackground: ['#141414', '#ffffff'], borderColor: ['#2a2a2a', '#e3e3e3'], frames: { shadowColor: 'transparent' } },
       },

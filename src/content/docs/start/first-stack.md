@@ -36,7 +36,7 @@ Create the first account in Uptime Kuma now. Anyone who can reach the port could
 ## If it fails
 
 - **A check failed**, such as a port that is taken. Nothing was changed. Fix the cause and press **Plan** again.
-- **Deploy failed**. Open that line on **Overview** to see why. The [outcomes](/start/how-a-deploy-works/#outcomes) say what is left on the server.
+- **Deploy failed**. Open that line on **Overview** to see why. The [outcomes](/start/how-a-deploy-works/#read-the-result) say what is left on the server.
 
 ## Write your own
 
