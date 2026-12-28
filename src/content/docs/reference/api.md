@@ -6,8 +6,10 @@ description: The routes of Brine's API, with what they take and answer.
 Call Brine from a script. All routes are under `/api`.
 
 ```sh
-curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://192.168.1.10:8080/api/stacks
+curl -H "Authorization: Bearer $BRINE_API_TOKEN" https://brine.example.com/api/stacks
 ```
+
+On the server itself, use `http://localhost:8080`. From elsewhere, use [HTTPS](/access/security/#open-brine-to-your-network).
 
 Send the owner's API token or a [personal token](/access/tokens/). A browser session works too, with its CSRF token for changes. `/api/health` needs nothing.
 

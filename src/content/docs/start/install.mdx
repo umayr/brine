@@ -60,6 +60,7 @@ Keep both folders at the same path inside and outside the container.
 <TabItem label="Unraid">
 
 ```sh
+install -d -m 0700 /mnt/cache/appdata/brine
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \

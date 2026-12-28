@@ -10,7 +10,7 @@ const mistakes = [
 ];
 const steps = [
   { shot: 'plan', title: 'Before', text: 'You approve a plan, field by field. If the stack or the host changed since, it does not run.', alt: 'A plan that changes the image of one service' },
-  { shot: 'deploy-rolled-back', title: 'During', text: 'Data can be saved before an image changes. If the new containers fail, the old ones come back.', alt: 'A deploy that failed and went back to the old containers' },
+  { shot: 'deploy-rolled-back', title: 'During', text: 'Data can be saved before an image changes. If the new containers fail their health check, the old ones come back.', alt: 'A deploy that failed and went back to the old containers' },
   { shot: 'history', title: 'After', text: 'Each container has a result. When it cannot be known, Brine says unknown and waits for you.', alt: 'The history of a stack' },
 ];
 const areas = [

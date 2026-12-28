@@ -25,9 +25,8 @@ This copy is the only sure way back. An older Brine may refuse or lose what a ne
 
 | Installed with | Do |
 |---|---|
-| Docker or Podman | `docker rm brine`, then your `run` command with the new tag, the same flags and mounts |
+| Docker, Unraid or Podman | `docker rm brine`, then your `run` command with the new tag, the same flags and mounts |
 | Compose | Change the tag, then `docker compose up -d` |
-| Unraid | Change the tag in the template and apply |
 | systemd | [Download](/start/install/) the new `brine`, check its sum, install it over the old one, start the service |
 
 Then read Brine's log, sign in and check your stacks and history.

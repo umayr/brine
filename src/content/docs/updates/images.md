@@ -32,7 +32,7 @@ Brine looks for newer images by itself. The Dashboard then says **image update w
 A major version always waits for you.
 
 :::caution
-A rule updates without asking. [Save the data first](/backups/data/): a rollback does not bring data back.
+A rule updates without asking. Give each service a [health check](/recipes/services/#check-its-health), or a broken update may stay. [Save the data first](/backups/data/).
 :::
 
 ## Wait a few days

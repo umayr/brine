@@ -9,7 +9,7 @@ Manage a second server too, with one command and no open port on it.
 
 - Keep sign-in on. Brine started with `--no-auth` cannot add hosts.
 - Install Docker 26 or newer, or Podman 4.9 or newer, on the host.
-- Let the host reach Brine's web port, which listens on `127.0.0.1` only. Use a [proxy or tunnel](/access/security/#open-brine-to-your-network), or [`--bind`](/reference/flags/).
+- Let the host reach Brine's web port, which listens on `127.0.0.1` only. Use a [proxy or tunnel with HTTPS](/access/security/#open-brine-to-your-network).
 - On Podman, run `systemctl enable --now podman.socket podman-restart.service` on the host.
 
 ## Add the host
