@@ -71,7 +71,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 		}
 		if !resolved {
-			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names not known", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names unknown", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}

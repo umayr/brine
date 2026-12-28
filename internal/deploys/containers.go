@@ -120,6 +120,17 @@ func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 	return "unknown", nil
 }
 
+// classWords is the one word for each ContainerClass, as a line has it. A label
+// is the same with a capital.
+var classWords = map[string]string{
+	"running": "running", "unhealthy": "unhealthy", "restarting": "restarting", "waiting": "waiting for storage",
+	"failed": "crashed", "killed": "killed", "aside": "set aside", "paused": "paused",
+	"stopped": "stopped", "completed": "stopped", "unknown": "unknown",
+}
+
+// ClassWord is the word every page says for a class of ContainerClass.
+func ClassWord(class string) string { return classWords[class] }
+
 // ContainerSays is the one rule of what a container says of its stack. The
 // stack's row, its alert, the headline and the header's count all read it.
 // wrong is what is wrong with it, or empty; for the state "unknown" it is that
@@ -129,20 +140,16 @@ func ContainerSays(c engine.ContainerInfo) (state, wrong string) {
 	switch class {
 	case "running":
 		return "run", ""
-	case "unhealthy", "restarting":
-		return "warn", class
-	case "waiting":
-		return "warn", "waiting for storage"
+	case "unhealthy", "restarting", "waiting":
+		return "warn", ClassWord(class)
 	case "aside":
-		return "stop", "set aside"
+		return "stop", ClassWord(class)
 	case "stopped", "completed", "paused":
 		return "stop", ""
-	case "failed":
-		return "err", "crashed"
-	case "killed":
-		return "err", class
+	case "failed", "killed":
+		return "err", ClassWord(class)
 	}
-	return "unknown", "not known"
+	return "unknown", ClassWord("unknown")
 }
 
 // AppContainer is what a container of a stack says for the alert of a broken

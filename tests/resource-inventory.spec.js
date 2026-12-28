@@ -20,7 +20,7 @@ test('local read-only inventory distinguishes attachment and independent engine 
   await expect(page).toHaveURL(/\/resources\/volumes$/);
   await expect(line('Volumes', 'fixture-data').locator('.ui-word')).toHaveCount(0);
   await expect(line('Volumes', 'fixture-unused').locator('.ui-word')).toHaveText('probably unused');
-  await expect(line('Volumes', 'fixture-unknown').locator('.ui-word')).toHaveText('use not known');
+  await expect(line('Volumes', 'fixture-unknown').locator('.ui-word')).toHaveText('use unknown');
   await expect(page.getByRole('button', { name: 'Use not fully known' })).toBeVisible();
   await line('Volumes', 'fixture-unused').locator('.ui-opens-row').click();
   await expect(line('Volumes', 'fixture-unused')).toContainText('not proof that removing it is safe');

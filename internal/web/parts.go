@@ -44,12 +44,13 @@ func levelName(level string) string {
 	case "done":
 		return "Done"
 	}
-	return "Not known"
+	return "Unknown"
 }
 
 // pip is one container: State is run, stop, err (crashed), warn (unhealthy),
-// stale (last reported) or unknown, and Name is used in the sentence.
-type pip struct{ State, Name string }
+// stale (last reported) or unknown, and Says ("db killed") is used in the
+// sentence.
+type pip struct{ State, Says string }
 
 type pipsView struct {
 	Shown []pip
@@ -96,10 +97,8 @@ func pips(list []pip) pipsView {
 			running++
 		case "stop":
 			stopped++
-		case "err":
-			wrong = append(wrong, p.Name+" crashed")
-		case "warn":
-			wrong = append(wrong, p.Name+" unhealthy")
+		case "err", "warn":
+			wrong = append(wrong, p.Says)
 		case "unknown":
 			unknown++
 		default:
@@ -126,7 +125,7 @@ func pips(list []pip) pipsView {
 			parts = append(parts, fmt.Sprintf("%d last reported", stale))
 		}
 		if unknown > 0 {
-			parts = append(parts, fmt.Sprintf("%d not known", unknown))
+			parts = append(parts, fmt.Sprintf("%d unknown", unknown))
 		}
 		v.Label = fmt.Sprintf("%d containers: %s", n, strings.Join(append(parts, wrong...), ", "))
 	}

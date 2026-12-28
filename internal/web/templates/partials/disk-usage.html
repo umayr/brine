@@ -8,7 +8,7 @@
   <thead><tr><th scope="col">What</th><th scope="col">Count</th><th scope="col">Size</th></tr></thead>
   <tbody>
     <tr><th scope="row">Images</th>{{template "disk-amount" .Images}}</tr>
-    <tr><th scope="row">Unused images</th>{{with .Unused}}<td>{{with .Count}}{{.}}{{end}}</td><td>{{with .Bytes}}up to {{formatBytes .}}{{end}}</td>{{else}}<td colspan="2" class="ui-cell-muted">not known</td>{{end}}</tr>
+    <tr><th scope="row">Unused images</th>{{with .Unused}}<td>{{with .Count}}{{.}}{{end}}</td><td>{{with .Bytes}}up to {{formatBytes .}}{{end}}</td>{{else}}<td colspan="2" class="ui-cell-muted">unknown</td>{{end}}</tr>
     <tr><th scope="row">Stopped containers</th>{{template "disk-amount" .StoppedContainers}}</tr>
     <tr><th scope="row">Volumes</th>{{template "disk-amount" .Volumes}}</tr>
     <tr><th scope="row">Build cache</th>{{template "disk-amount" .BuildCache}}</tr>
