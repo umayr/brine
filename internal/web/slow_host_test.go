@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -129,5 +130,85 @@ func TestPairedStackPageOfAReadOnlyHost(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+}
+
+// A host that was not read has figures that are not available, never none, and
+// the other hosts keep theirs. The first read after it is back measures it.
+func TestUsageOfAHostThatCannotBeReadAndComesBack(t *testing.T) {
+	t.Parallel()
+	rig, st := quietRig(t)
+	rig.local.Add(stackContainer("app", "web", "running", "Up"))
+	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
+	addStack(t, st, "app", "")
+	addStack(t, st, "far", id)
+
+	far.SetDown(true)
+	// Read by a page, so the host is known to be failing.
+	if _, err := rig.handler.fleet.engines.read(t.Context(), id, kindContainers); err == nil || !rig.handler.fleet.engines.failing(id) {
+		t.Fatalf("not failing: %v", err)
+	}
+	got := dashboardFigures(t, rig.get("/web/usage"))
+	if f := got["far"]; !f.Running || f.CPU != "" || f.Memory != "" {
+		t.Errorf("unread: %+v", f)
+	}
+	if f := got["app"]; f.CPU == "" {
+		t.Errorf("the other host: %+v", f)
+	}
+	if body := rig.get("/web/hosts/" + id + "/usage").Body.String(); !strings.Contains(body, "Containers not readable") {
+		t.Errorf("host page: %s", body)
+	}
+
+	far.SetDown(false)
+	if f := dashboardFigures(t, rig.get("/web/usage"))["far"]; f.CPU != "1.5%" {
+		t.Errorf("back: %+v", f)
+	}
+}
+
+// A host known not to answer is not waited for as long as it may take.
+func TestUsageDoesNotWaitForAHostKnownToFail(t *testing.T) {
+	t.Parallel()
+	rig, st := quietRig(t)
+	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
+	addStack(t, st, "far", id)
+	far.SetDown(true)
+	_, _ = rig.handler.fleet.engines.read(t.Context(), id, kindContainers)
+	far.SetDown(false)
+	far.SetListDelay(time.Hour)
+
+	start := time.Now()
+	got := dashboardFigures(t, rig.get("/web/usage"))
+	if f := got["far"]; !f.Running || f.CPU != "" {
+		t.Errorf("unread: %+v", f)
+	}
+	rig.get("/web/hosts/" + id + "/usage")
+	if took := time.Since(start); took >= hostReadTimeout {
+		t.Errorf("waited %v", took)
+	}
+}
+
+// listTimeEngine records how long its list may take.
+type listTimeEngine struct {
+	engine.Engine
+	left time.Duration
+}
+
+func (e *listTimeEngine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	if at, ok := ctx.Deadline(); ok {
+		e.left = time.Until(at)
+	}
+	return nil, ctx.Err()
+}
+
+func TestUsageListIsBoundedAsAnyReadOfAHost(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), hostUsageTimeout)
+	defer cancel()
+	eng := &listTimeEngine{}
+	readHostSamples(ctx, eng, false, func(engine.ContainerInfo) bool { return true })
+	if eng.left <= 0 || eng.left > hostReadTimeout {
+		t.Errorf("the list may take %v", eng.left)
 	}
 }
