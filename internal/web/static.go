@@ -29,10 +29,13 @@ func ThemeCSS() string {
 	return string(css)
 }
 
-// A phone takes the manifest only under its own type, which not every system knows.
+// A phone takes the manifest only under its own type, and Go names no type for a
+// font; not every system knows either.
 func init() {
-	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
-		panic(err)
+	for ext, kind := range map[string]string{".webmanifest": "application/manifest+json", ".woff2": "font/woff2"} {
+		if err := mime.AddExtensionType(ext, kind); err != nil {
+			panic(err)
+		}
 	}
 }
 
