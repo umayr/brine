@@ -9,5 +9,5 @@ export const sidebar = [
   group('Alerts and automation', 'automation/alerts', 'automation/webhooks', 'automation/coding-agents', 'automation/command-line', 'automation/metrics'),
   group('Recipes', 'recipes/basics', 'recipes/services', 'recipes/networks', 'recipes/data', 'recipes/blocks', 'recipes/sharing', 'recipes/fields'),
   group('Dill', 'dill/start', 'dill/commands', 'dill/from-compose', 'dill/from-quadlet', 'dill/failures', 'dill/output'),
-  group('Reference', 'reference/flags', 'reference/settings-file', 'reference/api', 'reference/upgrade', 'reference/remove', 'reference/limits', 'reference/troubleshooting'),
+  group('Reference', 'reference/flags', 'reference/settings-file', 'reference/secret-stores', 'reference/api', 'reference/upgrade', 'reference/remove', 'reference/limits', 'reference/troubleshooting'),
 ];
