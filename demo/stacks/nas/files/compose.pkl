@@ -5,7 +5,7 @@ engine = "docker"
 
 services {
   ["filebrowser"] {
-    image = "docker.io/filebrowser/filebrowser:v2.63.23"
+    image = "docker.io/filebrowser/filebrowser:v2.63.22"
     ports { ["web"] { target = 80; published = 8086 } }
     mounts {
       ["/srv"] { bind = "/srv/nas/files" }

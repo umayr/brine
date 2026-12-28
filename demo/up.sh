@@ -35,7 +35,10 @@ chmod 700 "$state"
   openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile server.ext -out server.crt 2>/dev/null
   openssl genrsa -out signing.key 2048 2>/dev/null
 )
-python3 "$demo/repo.py" "$demo/stacks/repo" "$state/git/home/homelab.git"
+# The recipes, pinned to the schema of the version the lab runs.
+cp -R "$demo/stacks" "$state/stacks"
+find "$state/stacks" -name '*.pkl' -exec sed -i "s/dill:schema@[0-9.]*/dill:schema@$version/" {} +
+python3 "$demo/repo.py" "$state/stacks/repo" "$state/git/home/homelab.git"
 
 python3 - >"$state/credentials.json" <<'EOF'
 import json, secrets

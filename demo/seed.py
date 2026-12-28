@@ -23,7 +23,8 @@ def run(*command, stdin=None):
 
 
 def read(*path):
-    with open(os.path.join(demo, *path)) as f:
+    """a recipe from the copy that up.sh pins to the version in site.json"""
+    with open(os.path.join(sys.argv[1], *path)) as f:
         return f.read()
 
 
@@ -54,6 +55,9 @@ def pair():
         assert old in command, old
         command = command.replace(old, new)
     run("sudo", "sh", "-s", stdin=command)
+    # Moving a stack copies its data with Brine's image, which pi's engine needs.
+    image = subprocess.run(["docker", "inspect", "brine", "--format", "{{.Config.Image}}"], capture_output=True, text=True, check=True).stdout.strip()
+    run(*engine, "pull", "-q", image)
 
 
 def answer(method, path, body=None):
@@ -200,6 +204,8 @@ b.send_json("POST", f"/api/repositories/{repository['id']}/stacks",
             {"stacks": [{"folder": "notes", "name": "notes", "host": ""}, {"folder": "home", "name": "home", "host": ""}]})
 deploy("local", "notes")
 deploy("local", "home")
+# An owner lets Brine push to it: an edit of its stacks waits for a review and becomes one commit.
+b.post("/web/repositories/homelab/changes", [("allow_changes", "on")], htmx=True)
 
 say("ask the registries what is newer")
 for host, names in (("local", "media rss git monitoring photos files passwords notes home"), ("pi", "dns status ddns")):
@@ -278,7 +284,7 @@ b.post("/settings/agents", [("on", "on"), *[("tool", t) for t in ("guide", "list
 # The files stack needs a second person: maya's plan waits for the owner.
 say("a deploy that waits for a second person")
 b.post("/web/stacks/nas/files/approval/on", {"password": b.password}, htmx=True)
-change("local", "files", ("filebrowser/filebrowser:v2.63.23", "filebrowser/filebrowser:v2.63.22"))
+change("local", "files", ("filebrowser/filebrowser:v2.63.22", "filebrowser/filebrowser:v2.63.23"))
 # A first sign-in only asks for a role: she signs in again now that she has one.
 people["maya"] = b.person("maya").token_of_session()
 _, body, _ = people["maya"].post("/web/stacks/nas/files/host/plan", {"action": "up"}, htmx=True)
