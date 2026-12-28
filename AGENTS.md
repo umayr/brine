@@ -1,6 +1,6 @@
 # Brine's documentation site
 
-An orphan branch: only the site at https://umayr.github.io/brine/, built with Astro Starlight. The program is on `main`. A push here publishes.
+An orphan branch: only the site at https://brine.umayr.ca, built with Astro Starlight. The program is on `main`. A push here publishes.
 
 `npm run build` builds and checks links, headings, pictures and the sidebar (`BRINE_DRAFT=1` lets pictures be missing). `site.json` holds the release that the site describes.
 

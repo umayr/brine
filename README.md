@@ -1,10 +1,10 @@
 # Brine's documentation site
 
-The source of https://umayr.github.io/brine/. The program is on the [`main`](https://github.com/umayr/brine) branch.
+The source of https://brine.umayr.ca. The program is on the [`main`](https://github.com/umayr/brine) branch.
 
 ```sh
 npm ci
-npm run dev      # http://localhost:4321/brine/
+npm run dev      # http://localhost:4321
 npm run build    # also checks links and pictures
 ```
 

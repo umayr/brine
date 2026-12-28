@@ -3,7 +3,7 @@
 import { globSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const base = '/brine/';
+const base = '/';
 const pages = new Map(globSync('dist/**/*.html').map((file) => {
   const html = readFileSync(file, 'utf8');
   return [base + path.relative('dist', file).replace(/index\.html$/, ''), { file, html, ids: new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])) }];

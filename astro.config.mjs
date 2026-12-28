@@ -2,15 +2,12 @@ import { defineConfig } from 'astro/config';
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { sidebar } from './sidebar.mjs';
-import { pages, release, shots } from './scripts/markdown.mjs';
-
-const base = '/brine';
+import { release, shots } from './scripts/markdown.mjs';
 
 export default defineConfig({
-  site: 'https://umayr.github.io',
-  base,
+  site: 'https://brine.umayr.ca',
   trailingSlash: 'always',
-  markdown: { processor: unified({ remarkPlugins: [release], rehypePlugins: [[shots, { base }], [pages, { base }]] }) },
+  markdown: { processor: unified({ remarkPlugins: [release], rehypePlugins: [shots] }) },
   integrations: [
     starlight({
       title: 'brine',

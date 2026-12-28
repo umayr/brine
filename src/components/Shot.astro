@@ -9,7 +9,7 @@ const files = await Promise.all(['light', 'dark'].map(async (theme) => {
   const file = path.resolve('public/shots', `${name}-${theme}.webp`);
   if (!existsSync(file)) return null;
   const { width = 0, height = 0 } = await sharp(file).metadata();
-  return { theme, src: `${import.meta.env.BASE_URL.replace(/\/$/, '')}/shots/${name}-${theme}.webp`, width: Math.round(width / 2), height: Math.round(height / 2) };
+  return { theme, src: `/shots/${name}-${theme}.webp`, width: Math.round(width / 2), height: Math.round(height / 2) };
 }));
 ---
 {files.every(Boolean) ? (
