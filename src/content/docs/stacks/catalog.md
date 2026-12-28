@@ -63,6 +63,6 @@ Each app folder holds a `compose.pkl` and an `app.json`. The recipe needs a `nam
 
 A secret has no default. With `"generate": true`, Brine can make it up. `app.json` can be up to 16 KiB, and `"icon"` names one of Brine's own icons. A repository holds up to 100 apps, and you can add 10 catalogs. Removing one keeps the stacks made from it.
 
-## Your own snippets
+## Databases and a web service
 
 Ready-made PostgreSQL, Redis and web service stacks are among the apps too. Their ports listen on `127.0.0.1` only, so change `hostIp` in `main.pkl` to reach them from another machine. **Building blocks** in the [editor](/stacks/editor/) are snippets you can reuse.

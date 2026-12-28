@@ -3,7 +3,7 @@ title: Install
 description: Run Brine with Docker, Compose, Unraid, Podman or systemd, and sign in for the first time.
 ---
 
-This page gets Brine running on your server and signs you in.
+Get Brine running on your server and sign in.
 
 You need Linux on amd64 or arm64, with Docker 26 or newer or Podman 4.9 or newer. Choose [Docker](#docker), [Compose](#compose), [Unraid](#unraid), [Podman](#podman) or [systemd](#systemd).
 
@@ -117,7 +117,7 @@ sudo journalctl -u brine
 
 To choose your own password, set `BRINE_AUTH_PASSWORD` in `/etc/brine/brine.env` and restart.
 
-The releases also have binaries for macOS. Run `chmod +x` on the file, then start it.
+The releases also have binaries for macOS. Download one with `curl`, run `chmod +x` on it, then start it.
 
 Installed with systemd, Brine cannot write secret files. Use a container if your stacks need them. For Podman, change `User`, `Group`, `ExecStart` and the socket in the unit.
 

@@ -57,7 +57,24 @@ Brine cannot write it again. If the file is gone or the stack moves to another h
 
 ### Read it from Vault or Infisical
 
-First connect the store under **Settings → Secrets**, with **Add provider**. Then press **Bind**, choose the connection and give the path and property (Vault) or folder and key (Infisical).
+You connect the store with a file on Brine's machine, not on the **Settings → Secrets** page:
+
+```json title="/etc/brine/providers.json"
+{"version": 1, "providers": {"version": 1, "connections": {
+  "vault": {"vault": {
+    "endpoint": "https://vault.example.com:8200",
+    "mount": "kv",
+    "pathPrefix": "brine",
+    "tokenFile": {"path": "/etc/brine/vault-token"}
+  }}
+}}}
+```
+
+For Infisical, use `"infisical"` with `endpoint`, `projectId`, `environment`, `folder`, `clientIdFile` and `clientSecretFile`.
+
+1. Make both files owned by Brine's user, with mode `0600`.
+2. Start Brine with `--secret-providers /etc/brine/providers.json`. A container also needs both files mounted.
+3. In **Secrets** on the stack, press **Bind**. Choose the connection, give the path and property (Vault) or folder and key (Infisical), and press **Save binding**.
 
 ![Binding a secret to a provider or typing its value](shot:secret-bind)
 
@@ -81,8 +98,6 @@ Put a file at `/var/lib/dill/secrets/STACK/NAME` with a tool such as Vault Agent
 
 Removing a binding or a typed value deletes its file at the next operation. Deleting a stack keeps the files unless you tick **Also delete the secret files Brine wrote there**.
 
-## Flags and policy files
+## Keep the files in memory
 
-`--secrets-dir` moves the folder on Brine's host. Mount it at the same path inside the container. A folder under `/run` stays in memory: after a reboot, apps stay stopped until the files are written again and you start them.
-
-Providers can also come from a file, with `--secret-providers`. See [command-line flags](/reference/flags/).
+The [flag](/reference/flags/) `--secrets-dir` moves the folder on Brine's host. In a container, mount it at the same path inside. A folder under `/run` stays in memory: after a reboot, apps stay stopped until the files are written again and you start them.

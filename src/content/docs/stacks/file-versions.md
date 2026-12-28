@@ -3,7 +3,7 @@ title: File history
 description: See earlier versions of a stack's files, compare them and restore one.
 ---
 
-Every save keeps a version of your stack's files, so you can see what changed and go back to any version.
+Every save keeps a version of your stack's files, so you can see what changed and bring an old version back.
 
 A version holds the files and which one is the entrypoint. It does not hold variables, secrets, volumes or what your apps write. A file changed outside Brine is kept as a version before the next save, plan or restore.
 
@@ -30,7 +30,7 @@ Until you do, schedules, webhook triggers, runs, backups and the API are refused
 
 A restore does nothing if something changed since you opened the review, or if it would overwrite a file in the folder that is not part of the stack.
 
-To run an earlier deploy again without changing your files, use [Go back](/stacks/going-back/).
+**Restore** changes files only. To run an earlier deploy again, use [**Go back**](/stacks/going-back/). To put an app's data back, use [**Restore data**](/backups/data/#restore-data).
 
 ## Clear history
 

@@ -49,9 +49,9 @@ Unlike the buttons on a container's line, **Plan**, **Update**, **Restart**, **S
 | **Update** | Pulls newer [images](/updates/images/), then plans |
 | **Restart**, **Stop**, **Start** | Acts on containers that exist |
 | **Run job** | Runs one of the stack's [jobs](/stacks/jobs/) |
-| **Restore** | Puts earlier files back. Deploys nothing |
+| **Restore** | Puts [earlier files](/stacks/file-versions/) back, not data. Deploys nothing. Owner only, not for Git stacks |
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
-| **Teardown**, **Delete** | [Removes more](/stacks/remove/) |
+| **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
 
 A button that could do nothing is off and says why. An owner or a deployer can plan, apply and cancel.
 
@@ -77,4 +77,4 @@ Without the label, a stack that publishes one TCP port shows the port, such as `
 
 ## History
 
-**History** lists each request and who started it. Open one for its steps, output and changes. A deploy that can be repeated has [**Go back**](/stacks/going-back/).
+**History** lists each request and who started it. Open one for its steps, output and changes. A deploy that can be run again has a [**Go back**](/stacks/going-back/) button.

@@ -3,58 +3,92 @@ title: Git
 description: Keep a stack's files in a Git repository, deploy new commits automatically and push changes from Brine.
 ---
 
-Keep your stack files in Git and let Brine deploy new commits.
+Keep your stack files in a Git repository and let Brine deploy what you commit.
 
 :::caution
-Git runs as Brine's user, with its files and network, and this is not a sandbox. Use only repositories and credentials you trust.
+Git runs as Brine's user, with access to its files and network. Add only repositories and logins that you trust.
 :::
 
-## Add a private repository's login
+## Add a stack from a repository
 
-Under **Settings → Git**, save a user name and token for HTTPS, or an SSH private key without a passphrase. For SSH, also paste the server's host key (from `ssh-keyscan`) and check its fingerprint. A login is used only for its host and never shown again. [Backups of Brine](/backups/brine/) contain it.
+1. For a private repository, [save its login](#private-repositories) first.
+2. Choose **New stack → Clone Git**.
+3. Give the address and a name. Branch, folder and entrypoint are optional.
+4. Press **Create**. Then **Plan** and apply.
 
-## Create a stack from a repository
+The address starts with `https` or `ssh`, or is a folder on Brine's machine. It must hold no password. Tick **Read-only** to turn off editing and pushing. If creating times out, check whether the stack exists before you try again.
 
-Choose **New stack → Clone Git** and give the address, a name and, if you need them, branch, folder and entrypoint. Addresses use `https`, `ssh` or a local path, without a password in them. **Read-only** turns off the editor and push. If creating times out, check whether the stack exists before you try again.
+## Get new commits
 
-On the stack's **Compose** tab, **Pull latest** fetches the newest commit. It keeps your uncommitted edits, and stops if a commit changes the same file.
+On the stack's **Compose** tab, press **Pull latest**, then **Plan** and apply. Your uncommitted edits stay. If a new commit changes the same file, nothing is pulled.
 
 ## Deploy new commits by itself
 
-In **Git settings** on the **Compose** tab, tick **Auto-deploy new commits** and press **Save settings**. Brine checks every 5 minutes (at least 1), and at once on a [push webhook](/automation/webhooks/).
+1. On the **Compose** tab, open **Git settings**.
+2. Tick **Auto-deploy new commits** and press **Save settings**.
 
-Each commit is deployed once, without review. A failed one is not sent again. An uncommitted change stops the pull. Deploys that need a person, such as a take-over, are never automatic.
+:::caution
+Auto-deploy runs each new commit without a review, and turning it on can deploy the newest one at once. Anyone who can push to the branch can then run containers on your host.
+:::
 
-**Last auto-deploy** shows **Succeeded**, **Failed**, **Refused** (nothing was sent, so it is tried again) or **Unknown**. A deploy declined for a passing reason, such as a busy stack, is sent up to three times. **Waiting for a person** means that another version was deployed since this commit was sent.
+Brine looks every 5 minutes, or as you set **Poll interval**. A [push webhook](/automation/webhooks/) makes it look at once. An uncommitted change stops the pull. A change that needs a person, such as a take-over, is never deployed this way.
 
-A stack that went back stays there until a new commit. Switching auto-deploy off and on deploys the branch's newest commit.
+| **Last auto-deploy** | What happens next |
+|---|---|
+| **Succeeded** | Nothing until a new commit |
+| **Failed** | It is not sent again. Commit a fix, or deploy by hand |
+| **Refused** | Nothing was sent. Brine tries again |
+| **Unknown** | Check the host and [unblock the stack](/stacks/deploy/#unknown-outcome) |
+| **Waiting for a person** | Another version was deployed since. Turn auto-deploy off and on, or deploy by hand |
 
-## Many stacks in one repository
+After you use [**Go back**](/stacks/going-back/), the stack stays on the earlier deploy until a new commit.
 
-Choose **Add every stack in a repository** on the new-stack form. Brine lists folders that hold `compose.pkl` or `main.pkl`. Tick them, name them, pick hosts and press **Add ticked**. Nothing is deployed and auto-deploy is off.
+## Add many stacks from one repository
+
+1. Choose **New stack → Clone Git → Add every stack in a repository**.
+2. Give the address. Brine lists the folders that hold a `compose.pkl` or `main.pkl` stack file.
+3. Tick folders, name them, choose their hosts and press **Add ticked**.
+
+Nothing is deployed, and auto-deploy is off. These stacks are read-only. Find the repository again under **Repositories**.
 
 ![A Git repository's page with its stacks](shot:git-repository)
 
-These stacks are read-only and share one fetch. A folder that disappears is marked **gone**, and its app keeps running. Find the page again under **Repositories**. **Switch a workspace stack to a folder** there changes where a stack's files come from, and cannot be undone.
-
-To move the repository, change **Address** and press **Review**. A stack whose files differ there waits until you apply its plan.
-
-A stack can import `.pkl` files from elsewhere in the repository, such as `import "../shared/web.pkl"`. A commit to that file changes every stack that imports it. See [sharing recipe files](/recipes/sharing/).
+- A folder that disappears is marked **gone**. Its app keeps running.
+- Stacks can [share files](/recipes/sharing/). A commit to a shared file changes every stack that imports it.
+- To move the repository, change **Address**, press **Review**, then **Change**. A stack whose files differ there waits until you apply its plan.
+- **Switch a workspace stack** moves one of your own stacks to a folder of the repository. This cannot be undone.
 
 ## Change files from Brine
 
-On the repository's page, tick **Allow changes from Brine**. The saved login then needs write access. Edit the stack's `.pkl` files, press **Review**, write a message and press **Push**.
+For a stack with its own address, edit it and press **Push**. A push is refused if it holds a file that looks secret, such as `.env` or `*.key`.
+
+For stacks from a repository's page:
+
+1. On that page, tick **Allow changes from Brine**. The saved login then needs write access.
+2. Edit a stack's `.pkl` files.
+3. Press **Review**, write a message and press **Push**.
 
 ![The review of a push from the editor to Git](shot:git-push)
 
-Plans keep using the repository's files until you push. A push is never forced or merged. If someone else changed the same file, choose **Keep mine** or discard yours.
+Plans use the repository's files until you push. Brine never forces or merges. If someone else changed the same file, choose **Keep mine** or discard your change.
 
-A stack with its own address has **Push** too. It refuses names that look secret, such as `.env` or `*.key`.
+## Private repositories
 
-## When the branch was rewritten
+Under **Settings → Git**, save one of these. It is used only for its host and is never shown again. [Backups of Brine](/backups/brine/) contain it.
 
-Pulls stop. **Use the remote's version** lists what would be lost, then replaces it, and turns auto-deploy off.
+| For | Save |
+|---|---|
+| HTTPS | A user name and a token |
+| SSH | A private key without a passphrase, and the server's host key. Check the fingerprint |
 
-## Submodules
+This prints the host key:
 
-Tick **Fetch submodules** for a repository or stack. They may come from the repository's host or the **Submodule hosts** in **Settings → Git**. Git LFS files are not fetched, and a folder that holds them is not deployed.
+```sh
+ssh-keyscan git.example.com
+```
+
+## Less common
+
+- If the branch was rewritten, pulls stop. **Use the remote's version** lists what you would lose, replaces it and turns auto-deploy off.
+- Tick **Fetch submodules** to fetch them. They may come from the same host, or from a host in **Submodule hosts** in **Settings → Git**.
+- Git LFS files are not fetched, and a folder that holds them is not deployed.

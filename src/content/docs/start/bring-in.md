@@ -10,7 +10,7 @@ For an app under Compose or Portainer, Brine writes the stack file from its cont
 ## Make the stack
 
 1. Press **New stack**, then **Bring in 3 running** (your own number). Or press **Bring in** on the app's line on **Containers**.
-2. Tick the apps and press **Review**.
+2. Untick the apps that you do not want and press **Review**.
 3. Read what Brine lists for each one. It says what it cannot do and what it left out.
 4. Press **Create** for one app, or **Make 3 stacks** for several (20 at most).
 
@@ -57,9 +57,9 @@ Use the old container's name, its volumes' names marked `external`, and the same
 
 ## One part of an app
 
-Open the app on its own and untick the services that you want to leave. They keep running. Remove the moved services from the old Compose file, or the next `docker compose up` starts them again.
+Review one app on its own and untick the services that you want to leave. They keep running. Remove the moved services from the old Compose file, or the next `docker compose up` starts them again.
 
-## Go back by hand
+## Return to the old containers
 
 Press **Down** on the stack, which keeps the volumes. Then for each old container:
 

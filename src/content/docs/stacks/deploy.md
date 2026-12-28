@@ -31,8 +31,10 @@ A plan shows only the options that apply.
 | **Delete expired snapshots after this succeeds** | Deletes old saved data |
 
 :::caution
-Deleted snapshots cannot be brought back. A stack that uses existing volumes starts with their data, so remove or rename them on the host first if you want to start empty.
+Deleted snapshots cannot be brought back.
 :::
+
+If you use the existing data, the app starts with what is in the volumes. To start empty, give the volume another name in your stack file.
 
 A service that you removed or renamed keeps its container, unless you tick **Also remove**.
 
@@ -60,7 +62,7 @@ If a job ended with no known result, Brine offers **Plan a retry**. Check what t
 
 The outcome stays unknown in **History**. If the host has no record of the request, **Mark not received** makes it refuse that request from then on.
 
-If an update or take-over was cut off, the page says **An update was interrupted**. **Unblock** first, then [recover](/stacks/going-back/).
+If an update or take-over was cut off, the page says **An update was interrupted**. **Unblock** first, then [recover](/stacks/going-back/#recover-finishes-a-cut-off-update).
 
 ## Drift
 

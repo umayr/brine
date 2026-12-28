@@ -14,10 +14,9 @@ name = "notes"
 jobs {
   ["migrate"] {
     image = "postgres:17"
-    command { "sh"; "-c"; "psql -f /sql/schema.sql" }
+    command { "sh"; "-c"; "psql -v ON_ERROR_STOP=1 -f /sql/schema.sql" }
     environment { ["PGHOST"] = "db"; ["PGUSER"] = "postgres"; ["PGPASSWORD"] = "example-only" }
     dependsOn { "db" }
-    trigger = "manual"
     timeout = 5.min
     mounts { ["/sql"] { bind = "./sql"; readOnly = true } }
   }
@@ -26,24 +25,28 @@ services {
   ["db"] {
     image = "postgres:17"
     environment { ["POSTGRES_PASSWORD"] = "example-only" }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+  }
+  ["web"] {
+    image = "nginx:1.29"
+    hooks { beforeUp { ["migrate"] {} } }
   }
 }
+volumes { ["db"] {} }
 ```
 
-Use a [secret](/stacks/secrets/) for a real password, and add `sql/schema.sql` to the stack's [files](/stacks/variables/).
+Use a [secret](/stacks/secrets/) for a real password, and add `sql/schema.sql` to the stack's [files](/stacks/variables/#add-files-your-app-mounts).
+
+## Choose when it runs
+
+A service's `hooks` run a job around it: `beforeUp`, `afterUp`, `beforeDown` or `afterDown`. The two down hooks take a plain list: `beforeDown { "drain" }`.
 
 | `trigger` | When it runs |
 |---|---|
 | `"eachDeployment"` (default) | When a hook's service is created or replaced |
 | `"manual"` | Only when you ask |
 
-To run a job around a service, name it in the service's `hooks`: `beforeUp`, `afterUp`, `beforeDown` or `afterDown`:
-
-```pkl
-services { ["web"] { hooks { beforeUp { ["migrate"] {} } } } }
-```
-
-A manual job in `beforeUp` or in another job's `afterJobs` must have succeeded for this version first. Otherwise the deploy is refused and changes nothing. `dependsOn` services must be running.
+A manual job cannot be in `afterUp` or in a down hook. In `beforeUp`, or in another job's `afterJobs`, it must have succeeded for this version first. Otherwise the deploy is refused and changes nothing.
 
 ## Run a job
 

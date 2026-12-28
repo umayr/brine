@@ -8,8 +8,8 @@ Keep settings such as a port or a domain outside your recipe, and add config fil
 ## Set a variable
 
 1. Open the stack's **Variables** tab.
-2. Press **Add variable**, or set one of those the recipe reads and you have not set yet.
-3. Press **Save**, then **Plan** and apply. Saving deploys nothing.
+2. For a new one, type its name and value and press **Add variable**. For one that the recipe reads and you have not set, type the value and press **Save**.
+3. Press **Plan** and apply. Saving a variable deploys nothing.
 
 ![Variables of a stack](shot:variables)
 
@@ -50,19 +50,34 @@ One value can be 16 KiB, and all variables of all stacks together 8 MiB.
 
 ## Add files your app mounts
 
-Put a file such as `nginx.conf` in the stack and mount it with `./nginx.conf`. In the editor, press **+** beside the files to add or upload one. A Git stack takes its files from the repository.
+Put a file such as `nginx.conf` in the stack and mount it by a relative path. In [the editor](/stacks/editor/), press **Add file**, then **New** or **Upload**. A Git stack takes its files from the repository.
 
-- A stack holds up to 128 files and 4 MiB, recipe included, in at most 8 folder levels. Names cannot start with a dot.
+```pkl title="compose.pkl"
+amends "dill:schema@%VERSION%"
+
+name = "web"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    mounts {
+      ["/etc/nginx/conf.d/default.conf"] { bind = "./nginx.conf"; readOnly = true }
+    }
+  }
+}
+```
+
+- Other users on the host can read these files. Put keys and passwords in [secrets](/stacks/secrets/).
 - Uploaded files are not executable. Run a script through its program, such as `sh /scripts/start.sh`.
-- Do not put keys or passwords in these files. Use secrets.
+- A stack holds up to 128 files and 4 MiB, `.pkl` files included, in at most 8 folder levels.
+- Each name starts with a letter or a digit.
 
 ## Folders your app writes
 
-A source such as `./data` is a folder of the stack's own on the host:
+A source such as `./data` is a folder inside the stack's own folder on the host:
 
-| Host | Folder |
+| Host | The stack's folder |
 |---|---|
-| The one Brine runs on | `/var/lib/brine/local-agent/stacks/STACK/` |
+| The one Brine runs on | `local-agent/stacks/STACK/` in Brine's data folder, usually `/var/lib/brine` |
 | A [paired host](/hosts/add/) | `/var/lib/brine-agent/deploy/stacks/STACK/` |
 
 Brine creates a missing folder and never empties or removes it. Deleting the stack leaves it too.

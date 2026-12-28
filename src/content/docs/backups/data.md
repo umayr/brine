@@ -1,6 +1,6 @@
 ---
 title: Save data before updates
-description: Save a service's data before an update changes its image, and restore it if the update goes wrong.
+description: Save a service's data before an update changes its image, and put it back if the update goes wrong.
 ---
 
 Have a copy of an app's data taken before each update, and put it back when you need to.
@@ -38,17 +38,25 @@ Keep the checksum, so that a damaged copy never replaces your data. The service 
 
 Before a deploy or update that replaces the service with another image. The plan lists each save and how long the service may be down. **Update … without saving it** skips it once. A failed save stops the update. Nothing is saved on a schedule.
 
-## Restore
+## Restore data
+
+**Restore data** puts an app's data back. It is not [**Restore**](/stacks/file-versions/), which brings back files.
 
 On **History**, find the copy under **Saved data** and press **Restore data** (owner only). Type the stack's name and apply.
 
 ![The review of restoring a service's saved data](shot:restore-data)
 
 :::danger
-A restore replaces the data with the saved copy. Everything written after the copy was made is lost.
+It replaces the data with the saved copy. Everything written after the copy was made is lost.
 :::
 
-Brine deploys the whole stack with this service on the saved image, keeps a safety copy of the current data and runs your `restore`. Other volumes, services, variables, secrets and files are not restored. It needs the image still on the host. The next normal deploy updates the image again, so use [Go back](/stacks/going-back/) if you must stay on the old one.
+This is a deploy of the whole stack, from the files of the last deploy that succeeded. Brine then:
+
+1. Keeps a safety copy of the current data.
+2. Stops the service and the services that depend on it.
+3. Runs your `restore` and starts this service on the saved image.
+
+Only what your `restore` writes is put back. The image must still be on the host. The next normal deploy updates the image again, so use [**Go back**](/stacks/going-back/) if you must stay on the old one.
 
 ## If a restore fails
 

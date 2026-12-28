@@ -11,11 +11,11 @@ Under **Settings → Groups**, add a group, choose its stacks and move them up o
 
 ![A group of stacks](shot:groups)
 
-On **Stacks**, pick a group to see only its stacks, or press **By group**. **Plan**, **Update**, **Restart**, **Stop** and **Start** under a group open a new run in that order. A stop goes from the last stack to the first. The run keeps the list it was saved with.
+On **Stacks**, pick a group to see only its stacks, or press **By group**. **Plan**, **Update**, **Restart**, **Stop** and **Start** under a group open a new run in that order. Nothing is sent until you press **Run**, as below. A stop goes from the last stack to the first.
 
 ## Set up a run
 
-A run is one action over several stacks: deploy, update, restart, stop, start or back up. Open **Runs** in the menu next to **Settings** (under **More** on a phone), press **New run**, pick the stacks and order them, then **Save run**. You can give it a daily time and time zone.
+A run is one action over several stacks: deploy, update, restart, stop, start or back up. Open **Runs** in the menu next to **Settings** (under **More** on a phone), press **New run**, pick the stacks and order them, then **Save run**. The run keeps this list, even if the group changes. You can give it a daily time and time zone.
 
 ![A run over several stacks with its steps](shot:runs)
 
@@ -33,7 +33,7 @@ A step that fails, is refused, needs a second person or ends unknown stops the r
 
 An update rolls back a failed step where the host can. It deletes no expired saved data and removes no service. Do those on the stack's page.
 
-An update run skips stopped stacks (**Skipped: stopped**). Press **Update** on the stack's page to update one. A crashed stack is not stopped, so it is updated.
+An update run marks a stopped stack **Skipped**. Press **Update** on the stack's page to update one. A crashed stack is not stopped, so it is updated.
 
 ## Scheduled runs
 

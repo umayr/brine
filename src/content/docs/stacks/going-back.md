@@ -1,58 +1,61 @@
 ---
 title: Go back and recover
-description: Undo a failed deploy, finish an update that was cut off, or run an earlier deploy again.
+description: Undo a failed deploy, run an earlier deploy again or finish an update that was cut off.
 ---
 
-Here you get an app back to containers that worked. Pick what you want to do:
+Get an app back to containers that worked, after a bad deploy or an update that was cut off.
 
-| You want | Use |
-|---|---|
-| A failing deploy to undo itself | [Rollback](#rollback) |
-| To settle an update that was cut off | [Recover](#recover) |
-| To run an earlier successful deploy again | [Go back](#go-back) |
-| Your files as they were, without deploying | [File history](/stacks/file-versions/) |
-| A service's saved data back | [Restore data](/backups/data/) |
+Three names look alike and do different things:
+
+| Button | What it brings back | Deploys |
+|---|---|---|
+| **Go back** | An earlier deploy | Yes, after you review it |
+| **Restore** | Earlier [versions of your files](/stacks/file-versions/) | No |
+| **Restore data** | A service's [saved data](/backups/data/) | Yes, after you review it |
 
 :::caution
-Rollback, Recover and Go back change containers, never your data. What a newer version wrote to a volume or database stays, and an older version may not read it.
+Rollback, Recover and **Go back** change containers, never data. What a newer version wrote to a volume or database stays, and an older version may not read it.
 :::
 
-## Rollback
+## Rollback undoes a failing deploy
 
-**Roll back if it fails, except data** is ticked by default on a deploy or update plan. Brine keeps the old containers until every service you deploy is ready. If one fails, takes too long or you cancel, it puts them back.
+**Roll back if it fails, except data** is ticked in a plan. If a service fails, takes too long or you cancel, Brine puts the old containers back. The result reads **Deploy failed, rolled back**.
 
 ![A deploy that failed and went back to the old containers](shot:deploy-rolled-back)
 
-The result reads **Deploy failed, rolled back**. A file that a service binds goes back with its container.
+- Give each service a health check in your stack file. A health check that only the image has is not waited for.
+- Some stacks cannot be rolled back, such as those with jobs that run on deploy or with a shared network. Brine says why and offers a plan without rollback.
+- If Brine cannot tell whether the old containers are back, the result is unknown. Check the host, then press **Unblock**.
 
-- "Ready" means the health check in your recipe. A health check that only the image declares is not waited for.
-- Some stacks cannot be rolled back, such as those with jobs that run on deploy, or with a shared network. Brine says why and offers a plan without it. If that deploy fails, new containers stay as they are.
-- If Brine cannot tell whether all containers are back, the outcome is unknown and the stack is blocked. Check the host, then press **Unblock**.
+### Automatic deploys
 
-Automatic deploys (Git, webhooks, schedules) have their own switch. Press the stack's name, then **Change** beside **Updates**, and set **Roll back a failed automatic deploy**. It is on for new stacks, and only an owner can change it.
+Git auto-deploy, webhooks, schedules and update rules follow their own setting. Press the stack's name, **Change** beside **Updates**, and find **Roll back a failed automatic deploy**. It is on for new stacks, and only the owner can change it.
 
-With it on, a stack that cannot be rolled back is not deployed at all. If the old copy of a bound file cannot be kept (it is missing, or they total over 64 MiB), the update runs without rollback and says so.
+While it is on, a stack that cannot be rolled back is not deployed at all. One case differs: if Brine cannot keep the old copy of a mounted file, it deploys without rollback and says so.
 
-## Recover
+## Go back runs an earlier deploy
 
-If an update or a take-over is killed halfway, the old containers stay set aside and Brine refuses to deploy the stack. Press **Unblock** first if a request is unknown. Then, on the stack's page, choose:
+1. Open the **History** tab and press **Go back to …** beside a deploy that succeeded.
+2. Read the plan and apply it.
 
-- **Recover previous containers** puts the old containers and bound files back.
-- **Recover current containers** keeps the new ones.
-
-Read the list of containers and files, then apply. This works even when your stack files are broken. Brine never removes set-aside containers or their images by itself.
-
-## Go back
-
-On **History**, **Go back to …** deploys an earlier successful deploy again, with the same files and image versions. The button names what it goes back to. Nothing is pulled, and you review the plan like any deploy.
+It uses that deploy's files and images, and pulls nothing.
 
 ![The review of going back to an earlier deploy](shot:going-back)
 
-- Variables and secrets are the current ones. The review names variables that changed.
+- Your files stay as they are, so the next **Plan** offers the newer version again. To put the old files back too, press **Restore** on the stack's page. Git stacks have no **Restore**.
+- Variables and secrets are today's. The review names variables that changed.
 - Jobs that run on deploy run again.
-- Your files do not change. **Restore** on the stack's page brings them back too (not for Git stacks).
-- If Git auto-deploy is on, the review offers to pause it. Otherwise the next commit deploys the newer version again.
-- If you saved data around that time, the review offers to restore it, unticked.
-- While an old version runs, Brine does not check it for newer images.
+- With Git auto-deploy on, leave the offer to pause it ticked, or a new commit replaces what you went back to.
+- If Brine saved data at that time, the review offers to restore it. It is not ticked.
 
-If there is no button, **History** says what is missing: the image, the files, or an agent that can do it. Brine keeps two replaced images for each service on the host so that you can go back. Do not prune a host that Brine deploys to.
+If there is no button, **History** says what is missing. Brine keeps two replaced images for each service, so do not prune images on a host that Brine deploys to.
+
+## Recover finishes a cut-off update
+
+An update or take-over that stops halfway leaves the old containers aside. The stack's page says **An update was interrupted**, and Brine does not deploy the stack.
+
+1. If the request is unknown, press **Unblock**.
+2. Press **Recover previous containers** to put the old ones back, or **Recover current containers** to keep the new ones.
+3. Read the list of containers and files, then apply.
+
+This works even when your stack files are broken.

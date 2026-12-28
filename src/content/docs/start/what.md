@@ -15,9 +15,9 @@ An app is a **stack**: its containers, volumes and networks, written in one file
 |---|---|
 | While you write | Refuses a misspelled setting, a wrong value or a port used twice |
 | Before a deploy | Shows a plan of what changes. Nothing runs until you apply it |
-| When a deploy fails | Puts the old containers back, where it can. Data is not restored |
+| When a deploy fails | Puts the old containers back, where it can. Data stays as it is |
 | When the result is not known | Says **unknown** and waits for you. It does not guess or retry |
-| Later | Goes back to an earlier deploy, and tells you when a host was changed outside Brine |
+| Later | Runs an earlier deploy again with **Go back**, and tells you when a host was changed outside Brine |
 
 You do not have to write every file yourself. Pick an app from the [catalog](/stacks/catalog/), [paste a Compose file](/start/from-compose/), or [bring in apps that run already](/start/bring-in/).
 
