@@ -64,6 +64,9 @@ type upEngine struct {
 	// once, or nil for one that stays up, and logs is what a container wrote.
 	ends func(*upContainer) *upEnd
 	logs string
+	// fullPools refuses a network that names no subnet, as an engine does
+	// whose own address pools are used up.
+	fullPools bool
 }
 
 type upEnd struct {
@@ -324,6 +327,11 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 			IPAM   json.RawMessage
 		}
 		json.Unmarshal(body, &request)
+		if e.fullPools && !strings.Contains(string(request.IPAM), `"Subnet"`) {
+			w.WriteHeader(http.StatusInternalServerError)
+			reply(map[string]any{"message": "all predefined address pools have been fully subnetted"})
+			return
+		}
 		e.base.networks[request.Name] = request.Labels
 		if e.base.ipam == nil {
 			e.base.ipam = map[string]json.RawMessage{}
@@ -485,7 +493,7 @@ type upRig struct {
 	timeout        time.Duration
 }
 
-func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
+func newUpRig(t *testing.T, recipe string, files map[string]string, set ...func(*host.Options)) *upRig {
 	t.Helper()
 	pkl := pklOptions(t)
 	engine := newUpEngine(t)
@@ -496,6 +504,9 @@ func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
 		t.Fatal(err)
 	}
 	options.SecretsDir = filepath.Join(secrets, "files")
+	for _, change := range set {
+		change(&options)
+	}
 	h, err := host.Open(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)

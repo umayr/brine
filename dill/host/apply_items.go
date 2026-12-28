@@ -146,7 +146,7 @@ func (a *applyRun) done(it *item) {
 	a.begin(it)
 	it.res.State = ResourceDone
 	a.did.leave(it.res.Resource, StepDone, "")
-	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", "")
+	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
 	a.save()
 }
 

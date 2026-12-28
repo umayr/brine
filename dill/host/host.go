@@ -1,7 +1,9 @@
 package host
 
 import (
+	"cmp"
 	"context"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -21,7 +23,7 @@ const (
 )
 
 // Options locates everything a [Host] uses. All fields are required, and none
-// has a default.
+// has a default, but where a field says otherwise.
 type Options struct {
 	Engine EngineKind
 	// Socket is the engine's local endpoint, as unix:///absolute/path.
@@ -43,6 +45,19 @@ type Options struct {
 	// [Host.ListFiles]. Its error says why there is none. Unset, this Host does
 	// neither.
 	MoveImage func(context.Context) (string, error) `json:"-"`
+	// NetworkRange is where a network gets its addresses from when the engine
+	// has none of its own left, as [ParseNetworkRange] reads it. Empty is
+	// [DefaultNetworkRange].
+	NetworkRange string
+}
+
+// DefaultNetworkRange is used when no other network range is set.
+const DefaultNetworkRange = orchestrator.DefaultNetworkRange
+
+// ParseNetworkRange reads a range to take networks' addresses from: a private
+// IPv4 range from /8 to /24.
+func ParseNetworkRange(s string) (netip.Prefix, error) {
+	return orchestrator.ParseNetworkRange(s)
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
@@ -61,6 +76,8 @@ type Host struct {
 
 	live    sync.Map // request ID to *applyRun, while it runs
 	written writtenOutput
+
+	networkRange netip.Prefix
 }
 
 // Open checks the options and connects to the engine. The only change it
@@ -85,6 +102,10 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if !isUnix || options.Engine != Docker && options.Engine != Podman || options.KeepImages < 0 {
 		return nil, &Error{Reason: ReasonInvalidRequest}
 	}
+	networkRange, err := ParseNetworkRange(cmp.Or(options.NetworkRange, DefaultNetworkRange))
+	if err != nil {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: err.Error()}
+	}
 	// Opening waits briefly for another process that is creating the folder,
 	// and for the engine to answer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -97,7 +118,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	h := &Host{keepImages: options.KeepImages, moveImage: options.MoveImage, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
+	h := &Host{networkRange: networkRange, keepImages: options.KeepImages, moveImage: options.MoveImage, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
 		pkl: ValidateOptions{PklPath: options.PklPath}}
 	if _, err := h.Info(ctx); err != nil {
 		state.Close()

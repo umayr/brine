@@ -107,7 +107,7 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()
-	res, err = apply(a, ctx)
+	res, err = apply(a, a.notingRange(ctx))
 	if res.Outcome == OutcomeSucceeded && a.ev != nil {
 		a.noteCommands()
 	}
