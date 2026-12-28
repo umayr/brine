@@ -55,6 +55,7 @@ var evaluators = map[string]string{
 	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
 	// step is queued as a trigger of the stack.
 	"runs.worker.plan":             refused,
+	"server.runSteps.backup":       refused,
 	"runs.Service.Start":           refused,
 	"web.runPages.runPlanForm":     refused,
 	"web.runPages.runPlanAPI":      refused,
@@ -66,7 +67,7 @@ var evaluators = map[string]string{
 	"web.editorPages.validateCopy":   unevaluated,
 	"web.repositoryPages.draftCopy":  unevaluated + "; it holds the stack's pending change too, which a person typed",
 	"web.editorPages.stackLiveCheck": unevaluated,
-	"web.deployPages.stackJobs":      unevaluated,
+	"web.Handler.recipeJobs":         unevaluated,
 	"deploys.Service.checkSource":    "evaluates nothing; Service.upload refuses it if an agent writes just then",
 
 	// Secret files, which a stack needs before a person can plan it.
