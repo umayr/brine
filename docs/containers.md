@@ -30,8 +30,8 @@ Every page, alert and [run](runs.md#stopped-stacks) goes by one rule:
 | The engine gives no code | Unknown |
 
 137 is a killed program, which is also how a stop ends when the program ignores it.
-It was stopped when Brine stopped its stack, when Podman says that someone stopped
-it, or when Docker leaves it down although its restart policy is `always` or
+It was stopped when Brine stopped it or its stack, when Podman says that someone
+stopped it, or when Docker leaves it down although its restart policy is `always` or
 `unless-stopped`: Docker starts such a container again after a crash. If the
 engine cannot be asked, it stays **Killed**. See the
 [limits](known-limits.md#stopped-or-killed).

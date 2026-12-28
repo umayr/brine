@@ -81,7 +81,9 @@ machine, the plan says so and goes on.
 ## When Brine does nothing
 
 - a request on the stack is open, or its outcome is unknown
-- you stopped the stack
+- you stopped the stack. A service you stopped on its own is left stopped, and so
+  is one that shares its network; Brine goes on with the others, and while one is
+  stopped it starts and restarts them without what they depend on
 - the stack is being moved to another host
 - its state or these settings cannot be read
 - an agent wrote its source and nobody has [reviewed it](security.md#agents)
