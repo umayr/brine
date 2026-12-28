@@ -1,13 +1,47 @@
 ---
-title: Security
-description: Know what Brine can reach, open it safely to your network and protect its data folder.
+title: Secure Brine
+description: Open Brine safely to your network and protect its data folder.
 ---
 
-Treat Brine's sign-in like a root login: access to the engine socket is root on
-that machine, and **whoever signs in as the owner controls every host with Deploy
-access**.
+Open Brine to your network safely, and protect its data.
 
-## Who reaches what
+Treat its sign-in like root: the owner controls every host with **Deploy** access.
+
+## Open Brine to your network
+
+As installed, only the server itself reaches Brine. Brine does not do HTTPS itself.
+
+:::caution
+Never sign in or send a token over plain HTTP from another machine. Anyone on the way can read it.
+:::
+
+1. [Change a password that others know, and add a second factor](/access/sign-in/).
+2. Put a reverse proxy or tunnel with HTTPS in front. It must keep `Host` and `Origin`, allow WebSockets and not log `Sec-WebSocket-Protocol`.
+3. Start Brine with `--secure-cookies`, then sign in over HTTPS.
+4. Name the proxy with `--trusted-proxy 192.168.1.10`. Name only one that sets `X-Forwarded-For` itself.
+
+If the proxy is on another machine, use a tunnel or a network you trust between them.
+
+:::danger
+Never put a proxy in front of `--no-auth`, which turns off sign-in. Use it only on a loopback address, on your own machine, for development.
+:::
+
+## Protect the data
+
+The data folder holds keys, saved logins and password hashes. Encrypt [backups of Brine](/backups/brine/) before they leave the server, as they hold them too.
+
+A restore brings back revoked tokens and disabled people. After it, regenerate the API token, revoke the metrics key, revoke old [tokens](/access/tokens/) again and disable people again.
+
+Keep passwords out of recipes and project files. Run only Git repositories you trust.
+
+## What a host learns
+
+Plan and deploy send a host the stack's variables and **all** shared variables. Keep a value that not every host may see on the stack, or make it a [secret](/stacks/secrets/).
+
+An agent that [upgrades itself](/hosts/settings/#upgrade-agents) runs what its image's repository publishes. Consider leaving **Upgrade by itself** off on a read-only host.
+
+<details>
+<summary>Who can reach what</summary>
 
 | Who | Reaches |
 |---|---|
@@ -19,69 +53,10 @@ access**.
 | The metrics key | `GET /metrics` only |
 | A host's agent | Its own connection, proven with its key |
 
-## Open Brine to your network
+</details>
 
-As installed, only the server itself reaches Brine. Brine does not do HTTPS
-itself. To reach it from elsewhere, do these in order:
-
-1. [Change the password if others know it, and add a second factor](/access/sign-in/).
-2. Put a reverse proxy or tunnel with HTTPS in front. It must keep the `Host` and
-   `Origin` headers, allow WebSockets and not log `Sec-WebSocket-Protocol`.
-3. Start Brine with `--secure-cookies`. After that, sign in over HTTPS.
-4. Name the proxy with `--trusted-proxy 192.168.1.10`.
-
-:::caution
-Never sign in or send a token over plain HTTP from another machine: anyone on the
-way can read it. If the proxy runs on another machine, keep its path to Brine on a
-network you trust, or use a tunnel.
-:::
-
-With the proxy named, sign-in limits and the audit log see real addresses. Use the
-address that Brine sees the proxy come from: in a container, that may be the
-gateway of the engine's network. The [audit log](/access/audit/) shows it. Name
-only proxies that set `X-Forwarded-For` themselves.
-
-Never use `--no-auth`, except on your own machine for development. It turns off
-sign-in, and Brine refuses it unless it listens on a loopback address. Never put a
-proxy in front of it.
-
-## Protect the data
-
-The data folder holds keys, saved logins and password hashes. Brine refuses to
-start unless:
-
-- it is a real folder, not a symlink, owned by Brine's user with mode `0700`;
-- no parent folder is writable by group or others (so not under `/tmp`);
-- no access list (ACL) grants access.
-
-Brine also refuses an NFS, SMB or FUSE folder when it cannot tell whether a file
-has an ACL.
-
-:::caution
-[Backups of Brine](/backups/brine/) hold these secrets too, so encrypt them before
-they leave the server. A restore brings back revoked tokens and disabled people.
-:::
-
-After a restore, regenerate the API token, revoke the metrics key, revoke old
-[tokens](/access/tokens/) again and disable people again.
-
-Keep passwords out of recipes and project files, and run only Git repositories you
-trust.
-
-## What a host learns
-
-To plan or deploy, Brine sends the host the stack's variables and **all** shared
-variables, also those the recipe does not read. Keep a value that not every host
-may see on the stack itself, or make it a [secret](/stacks/secrets/).
-
-A read-only host never sends environment values, though it sends container logs as
-they are. A deploy host does send values when an owner brings a running app in.
-
-A host's agent that [upgrades itself](/hosts/settings/#upgrades) takes a newer
-release from the repository its own image came from. Whoever can publish there
-decides what runs, so consider leaving this off on a read-only host.
-
-## Lost access
+<details>
+<summary>You lost a password, token or key</summary>
 
 | Lost | Do |
 |---|---|
@@ -91,3 +66,21 @@ decides what runs, so consider leaving this off on a read-only host.
 | A webhook secret | **Rotate secret** on the trigger or endpoint |
 | A Git or registry login | Save a new one in **Settings**, and revoke the old one at its server |
 | The `hosts` folder in the data folder | Restore it, or remove and add every host again |
+
+</details>
+
+<details>
+<summary>Brine refuses its data folder, or the proxy's address is wrong</summary>
+
+The data folder must be a real folder, not a symlink, owned by Brine's user with mode `0700`. No parent folder may be writable by group or others, so not under `/tmp`. No access list (ACL) may grant access. Brine also refuses an NFS, SMB or FUSE folder when it cannot tell whether a file has an ACL.
+
+For `--trusted-proxy`, give the address that Brine sees the proxy come from. In a container, that may be the gateway of the engine's network. The [audit log](/access/audit/) shows it.
+
+</details>
+
+<details>
+<summary>What a read-only host receives</summary>
+
+A read-only host is never sent environment values, though it sends container logs as they are. A deploy host does send values when an owner brings a running app in.
+
+</details>

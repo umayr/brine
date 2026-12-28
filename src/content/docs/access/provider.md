@@ -3,55 +3,43 @@ title: Sign in with a provider
 description: Let other people sign in through Authelia, Authentik, Keycloak or another OpenID Connect provider.
 ---
 
-Other people can sign in to Brine with their account at your OpenID Connect
-provider. The owner password keeps working, even when the provider is down.
+Let others sign in with your OpenID Connect provider, such as Authelia.
+
+:::caution
+With an `https` `--public-url`, nobody can sign in over plain HTTP any more. A passkey from another address stops working, so keep your recovery codes at hand.
+:::
 
 ## Set it up
 
-:::caution
-With an `https` `--public-url`, nobody can sign in at a plain HTTP address any
-more. A passkey that you added at another address stops working, so keep your
-recovery codes at hand.
-:::
+1. At the provider, add a client with the redirect URI `https://brine.example.com/login/oidc/callback`.
+2. Put the client secret in a file owned by Brine's user, mode `0600` or `0400`, not a symlink.
+3. Start Brine with these flags. The first four go together:
 
-1. At the provider, add a client for Brine with the redirect URI
-   `https://brine.example.com/login/oidc/callback`.
-2. Put the client secret in a file owned by Brine's user, mode `0600` or `0400`,
-   not a symlink.
-3. Start Brine with these flags. The first four go together.
+   ```sh
+   brine --public-url https://brine.example.com \
+     --oidc-issuer https://auth.example.com \
+     --oidc-client-id brine --oidc-client-secret-file /run/secrets/brine-oidc \
+     --oidc-owner-group brine-owners --oidc-viewer-group brine-viewers
+   ```
 
-| Flag | Value |
-|---|---|
-| `--public-url` | The address people open Brine at |
-| `--oidc-issuer` | The provider's issuer, exactly as it states it |
-| `--oidc-client-id` | Brine's client ID |
-| `--oidc-client-secret-file` | Path of the secret file |
-| `--oidc-owner-group`, `--oidc-deployer-group`, `--oidc-viewer-group` | Groups that give each [role](/access/people/) |
-| `--oidc-groups-claim` | Claim that lists groups; `groups` unless set |
+4. Open Brine at that address and press **Sign in with SSO**.
 
-```sh
-brine --public-url https://brine.example.com \
-  --oidc-issuer https://auth.example.com \
-  --oidc-client-id brine --oidc-client-secret-file /run/secrets/brine-oidc \
-  --oidc-owner-group brine-owners --oidc-viewer-group brine-viewers
-```
+In a container, add the flags after the image name, and mount the secret file. Write the issuer exactly as the provider states it.
 
-In a container, add the flags after the image name, and mount the secret file into
-the container. Addresses are `https`; `http` works only for loopback. For a
-certificate from your own CA, set the variable `SSL_CERT_FILE` to a bundle that
-holds it.
+The group flags give each [role](/access/people/); `--oidc-deployer-group` adds deployers. Without group flags, a new person waits until [you give them a role](/access/people/#give-roles).
 
-The sign-in page now has **Sign in with SSO**, and the password is under **Use the
-owner password**. Open Brine at the `--public-url` address.
+The owner password still works, under **Use the owner password**, even when the provider is down.
 
-Without the group flags, a new person has no access until
-[you give them a role](/access/people/#give-roles).
+## If it fails
 
-## Authelia
+The page only says that sign-in failed. Brine's log and the [audit log](/access/audit/) say why.
 
-These settings are tried with Authelia 4.39.28. Put them under
-`identity_providers.oidc`, which also needs `hmac_secret` and an RSA key in
-`jwks`. Brine reads groups from UserInfo, so you need no claims policy.
+If you change `--oidc-issuer`, the people you had, and their tokens, lose access.
+
+<details>
+<summary>Your provider is Authelia</summary>
+
+These settings are tried with Authelia 4.39.28. Put them under `identity_providers.oidc`, which also needs `hmac_secret` and an RSA key in `jwks`. You need no claims policy.
 
 ```yaml title="configuration.yml"
 clients:
@@ -69,10 +57,12 @@ clients:
     token_endpoint_auth_method: 'client_secret_basic'
 ```
 
-## Authentik and Keycloak
+</details>
 
-These steps follow each product's documentation and are not tried against a
-running server.
+<details>
+<summary>Your provider is Authentik or Keycloak</summary>
+
+These steps follow each product's documentation and are not tried against a running server.
 
 | | Authentik | Keycloak |
 |---|---|---|
@@ -81,16 +71,18 @@ running server.
 | Groups | In the default `profile` scope | Add a *Group Membership* mapper: claim `groups`, *Full group path* off, in ID token or UserInfo |
 | Issuer | `https://auth.example.com/application/o/<slug>/` with the slash | `https://auth.example.com/realms/<realm>` |
 
-## Sign in again
+</details>
 
-When someone from the provider makes a token, gives the owner role or turns a
-protection off, Brine asks for the owner password or for **Sign in again**. That
-is a sign-in at the provider within the last ten minutes. If the provider cannot
-prove that time (`auth_time`), only the password works.
+<details>
+<summary>You use your own certificate, another groups claim or plain HTTP</summary>
 
-## If it fails
+For a certificate from your own CA, set the variable `SSL_CERT_FILE` to a bundle that holds it. `--oidc-groups-claim` names the claim that lists groups; it is `groups` unless set. Addresses are `https`; `http` works only for loopback.
 
-The page only says that sign-in failed. Brine's log and the
-[audit log](/access/audit/) say why.
+</details>
 
-If you change `--oidc-issuer`, the people you had, and their tokens, lose access.
+<details>
+<summary>Brine asks you to sign in again</summary>
+
+People from the provider meet this when they make a token, give the owner role or turn a protection off. Enter the owner password, or press **Sign in again**: a sign-in at the provider within the last ten minutes. If the provider cannot prove that time (`auth_time`), only the password works.
+
+</details>

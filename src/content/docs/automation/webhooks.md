@@ -1,15 +1,11 @@
 ---
-title: Webhooks and schedules
+title: Schedules and webhooks
 description: Start stack actions on a schedule, from a signed request or a Git push, and receive Brine's events.
 ---
 
-**Incoming** triggers run an action on a stack. **Outgoing** endpoints tell your
-own service what happened. Both are under **Settings → Webhooks**. It is on at
-first and needs sign-in.
+Run stack actions on a schedule or request, and receive events.
 
-The switch there is also for [alerts](/automation/alerts/) and for
-[starting apps again](/stacks/keep-running/). While it is off, Brine sends and
-starts nothing, and keeps your setup.
+Set up both under **Settings → Webhooks**.
 
 ![Settings, Webhooks with a trigger and a schedule](shot:webhooks)
 
@@ -17,11 +13,9 @@ starts nothing, and keeps your setup.
 
 1. Open **Settings → Webhooks → Incoming** and press **Add trigger**.
 2. Type a **Name**, choose the **Stack** and the **Action**.
-3. For a schedule, set **Daily at** and **Time zone**. Leave **Daily at** empty for
-   a signed webhook.
-4. Set **Ends**, in UTC, if the trigger should stop working on a date.
-5. Press **Save** and confirm. For a webhook, copy the address and the secret,
-   which is shown once.
+3. For a schedule, set **Daily at** and **Time zone**. For a webhook, leave **Daily at** empty.
+4. Press **Save** and confirm.
+5. For a webhook, copy the address and the secret. The secret is shown once.
 
 | Action | Does |
 |---|---|
@@ -32,17 +26,9 @@ starts nothing, and keeps your setup.
 | **Git sync** | Pulls only. Blocked by uncommitted edits to tracked files |
 | **Git push** | Runs the stack's auto-deploy when GitHub, Forgejo or Gitea reports a push |
 
-A trigger never takes a stack down, and runs only on the host it was made for.
-Brine does not retry a refused action; it shows in **Activity**. A deploy may
-replace a review that you have open.
-
-A scheduled action may start up to an hour late. If Brine was down at that time,
-it runs only if Brine is back within the hour.
-
 ## Send a signed request
 
-The body holds only an ID that you choose. The signature is HMAC-SHA256 of the
-timestamp, a dot and the body, keyed with the secret's text.
+Sign the timestamp, a dot and the body with HMAC-SHA256. The body holds only an ID that you choose.
 
 ```sh
 body='{"id":"release-42"}'
@@ -55,23 +41,12 @@ curl https://brine.example.com/hooks/TRIGGER_ID \
   -d "$body"
 ```
 
-The answer is `202` with a record of the request. If you send the same ID again,
-with a new timestamp and signature, you get the record and nothing runs. Your
-clock may be off by five minutes. A trigger takes 5 requests a minute unless you
-change **Requests a minute**.
+## Deploy on a Git push
 
-## Git push
-
-Turn on [auto-deploy](/stacks/git/) first. Add a trigger with **Git push**. In the
-repository's webhook settings, add its address and secret, with content type
-`application/json` and push events only. The stack's Git URL must use the host
-name that GitHub, Forgejo or Gitea sends.
-
-## Requests with no known result
-
-Such a request holds its stack: its triggers and schedules do not run. Check the
-host, then open **Incoming → Unresolved requests** and press **Release the
-stack**. This retries nothing.
+1. Turn on [auto-deploy](/stacks/git/).
+2. Add a trigger with **Git push**.
+3. In the repository's webhook settings, add its address and secret.
+4. Choose content type `application/json` and push events only.
 
 ## Send events to your service
 
@@ -79,14 +54,42 @@ stack**. This retries nothing.
 2. Set **Name**, **Address**, **Stacks** and **Tell it when**.
 3. Press **Save** and copy the secret.
 
-The address must use HTTPS. For a private network, start Brine with
-`--webhooks-allow-private-cidr`. A loopback address is never allowed.
+The address must use HTTPS. In your service, check each event's signature before you act.
 
-Each event carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
-`Brine-Signature`, signed as above with the endpoint's secret. Check the signature
-on the raw bytes, and the time. Ignore an event ID that you have seen: an event
-can arrive twice and out of order.
+<details>
+<summary>A trigger does not run</summary>
 
-Only a 2xx answer counts. Events never carry files, values, secrets or logs.
-**Deliveries** shows what was sent. A new address for an endpoint makes a new
-secret.
+**Settings → Webhooks** must be on, as at first, and needs sign-in. A scheduled action may start up to an hour late. If Brine was down then, it runs only if Brine is back within the hour.
+
+A request with no known result holds its stack's triggers. Check the host, open **Incoming → Unresolved requests** and press **Release the stack**. This retries nothing. A refused action is not retried; **Activity** shows it.
+
+A trigger runs only on the host it was made for, and never takes a stack down. A deploy may replace a review that you have open.
+
+</details>
+
+<details>
+<summary>A request or a Git push is refused, or you want an end date</summary>
+
+The answer to a request is `202` with a record of it. The same ID again, newly signed, returns that record and runs nothing. Your clock may be off by five minutes. A trigger takes 5 requests a minute unless you change **Requests a minute**.
+
+The stack's Git URL must use the host name that GitHub, Forgejo or Gitea sends. Set **Ends**, in UTC, to stop a trigger on a date.
+
+</details>
+
+<details>
+<summary>Check an event, or send to your own network</summary>
+
+Each event carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and `Brine-Signature`, signed as above with the endpoint's secret. Check the signature on the raw bytes, and the time. Ignore an event ID that you have seen: events can arrive twice and out of order.
+
+Only a 2xx answer counts. Events never carry files, values, secrets or logs. **Deliveries** shows what was sent. A new address makes a new secret.
+
+For a private network, start Brine with `--webhooks-allow-private-cidr`. A loopback address is never allowed.
+
+</details>
+
+<details>
+<summary>You want to pause everything</summary>
+
+Turn **Settings → Webhooks** off. Brine then sends and starts nothing, and keeps your setup. This also stops [alerts](/automation/alerts/) and [starting apps again](/stacks/keep-running/).
+
+</details>

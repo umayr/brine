@@ -1,60 +1,38 @@
 ---
-title: Password and second factor
-description: Sign in as the owner, add a passkey or one-time codes, and get back in when you lose them.
+title: Secure your sign-in
+description: Change the owner password, add a passkey or one-time codes, and get back in when you lose them.
 ---
 
-Brine has one local owner, who signs in with a user name and a password. Protect
-that sign-in with a second factor, and know how to get back in.
+Protect the owner sign-in with a second factor, and get back in.
 
-![The sign-in page](shot:sign-in)
+## Change the password
 
-The user name is `admin`. On its first start Brine prints a password in its log,
-once. Change both under **Settings → General → Sign-in**. A new password needs at
-least 15 characters. If a flag or a variable such as `BRINE_AUTH_PASSWORD` sets
-the value, change it there.
+Brine has one local owner, `admin`. It printed the password in its log, once, on its first start.
 
-If you change sign-in in Settings, Brine signs out every session and stops the
-[metrics key](/automation/metrics/). A restart of Brine signs you out too.
+Change the user name and password under **Settings → General → Sign-in**. A new password needs at least 15 characters. Every session is signed out, and the [metrics key](/automation/metrics/) stops.
 
 ## Add a second factor
 
-Open **Settings → General → Second factor** and press **Add factor**.
+1. Open **Settings → General → Second factor** and press **Add factor**.
+2. Choose a factor:
 
-| Factor | Works |
-|---|---|
-| **One-time codes** | Everywhere, plain HTTP too. From an authenticator app |
-| **Passkey** | Over HTTPS or at `localhost`, not at an IP address |
+   | Factor | Works |
+   |---|---|
+   | **One-time codes** | Everywhere, plain HTTP too. From an authenticator app |
+   | **Passkey** | Over HTTPS or at `localhost`, not at an IP address |
+
+3. Save the ten recovery codes. Brine shows them only now, and each signs you in once.
+4. Turn on **Require a second factor**.
 
 ![Setting up a second factor](shot:second-factor)
 
-Your first factor gives you ten recovery codes. Each signs you in once. Brine
-shows them only now, so save them. **New codes** replaces them.
+A passkey works at one name only, so [set up HTTPS](/access/security/#open-brine-to-your-network) first. [API tokens](/access/tokens/) work without a second factor.
 
-Turn on **Require a second factor** so that a sign-in without one opens only the
-page that adds it. The second factor guards your password sign-in only:
-[API tokens](/access/tokens/) work without it.
-
-A passkey works at one name only. That is the name in `--public-url` if you set
-it, and otherwise the address you used when you added the passkey. Set up
-[HTTPS](/access/security/#open-brine-to-your-network) first, then add it there. At
-any other address use a one-time or recovery code.
-
-## When sign-in fails
-
-| What happens | Why |
-|---|---|
-| A code is refused | The clocks of server and phone differ by more than 30 seconds, or the code was used |
-| You start again after the password | You had five minutes and five tries for the second step |
-| No one-time codes are accepted | Ten wrong ones in an hour. Passkeys and recovery codes still work |
-| Too many attempts | 20 tries in 5 minutes from one address |
-
-Behind a reverse proxy, everyone shares one address and can lock each other out.
-[Name the proxy](/access/security/#open-brine-to-your-network) to Brine.
+Behind a proxy, [name it to Brine](/access/security/#open-brine-to-your-network). Otherwise everyone shares one sign-in limit and can lock each other out.
 
 ## Lost the password
 
-Stop Brine, reset the password as the user that runs Brine, then start it again.
-In a container:
+Run this as the user that runs Brine. In a container:
 
 ```sh
 docker stop brine
@@ -63,8 +41,16 @@ docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
 docker start brine
 ```
 
-Use your own data folder if it is elsewhere, and `podman` on Podman. With
-systemd:
+Use your own data folder if it is elsewhere, and `podman` on Podman. Brine prints a new password once. Your second factors and API token stay, and the metrics key stops.
+
+## Lost the second factor
+
+Use a recovery code. With none left, reset as above, with `--reset-second-factor` instead of `--reset-owner-password`. It removes every factor and recovery code.
+
+<details>
+<summary>You run Brine with systemd or with an audit folder</summary>
+
+With systemd:
 
 ```sh
 sudo systemctl stop brine
@@ -72,16 +58,31 @@ sudo -u brine /usr/local/bin/brine --reset-owner-password --data-dir /var/lib/br
 sudo systemctl start brine
 ```
 
-Brine prints a new password once. It keeps the user name, the API token and your
-second factors, and it stops the metrics key.
+To reset the second factor with `--audit-dir` set, add that flag to the command too.
 
-## Lost the second factor
+</details>
 
-Use a recovery code. If you have none, reset the same way, with
-`--reset-second-factor` instead of `--reset-owner-password`. This removes every
-factor and recovery code. The password and **Require a second factor** stay. If
-you run Brine with `--audit-dir`, add it to this command too.
+<details>
+<summary>A sign-in fails</summary>
 
-## Next
+| What happens | Why |
+|---|---|
+| A code is refused | The clocks of server and phone differ by more than 30 seconds, or the code was used |
+| You start again after the password | You had five minutes and five tries for the second step |
+| No one-time codes are accepted | Ten wrong ones in an hour. Passkeys and recovery codes still work |
+| Too many attempts | 20 tries in 5 minutes from one address |
+
+</details>
+
+<details>
+<summary>A setting or passkey is not as you expect</summary>
+
+If a flag or a variable such as `BRINE_AUTH_PASSWORD` sets the user name or password, change it there. A restart of Brine signs you out.
+
+A passkey's name is the one in `--public-url`, or else the address where you added it. At any other address, use a one-time or recovery code.
+
+**New codes** replaces your recovery codes. A password reset keeps the user name. A second-factor reset keeps the password and **Require a second factor**.
+
+</details>
 
 Let others in with [your own provider](/access/provider/).
