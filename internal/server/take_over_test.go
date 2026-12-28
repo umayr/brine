@@ -108,7 +108,7 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 			}
 		}
 	}
-	audited("", "take over", "shop-web-1")
+	audited("", "take over", `"object":"shop-web-1"`, `"stack":"paired"`)
 
 	// Deleting the stack leaves them on the host, and its question names them.
 	const note = "/web/stacks/h1/paired/volumes"
@@ -143,7 +143,7 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 	if w := owner("POST", remove, ids); w.Code != http.StatusOK || len(rig.host.Kept) != 0 {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
-	audited("stack.remove_kept", "shop-web-1")
+	audited("stack.remove_kept", `"object":"shop-web-1"`, `"stack":"paired"`)
 }
 
 // The containers a take-over left stopped and renamed have no labels of Dill's,

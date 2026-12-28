@@ -144,9 +144,11 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 					one := e
 					one.Object, one.Host = o.name, o.host
 					// Each is its own stack, not the one noted last.
-					one.Stack, one.StackID = "", ""
-					if o.made {
-						one.Stack, one.StackID = o.name, store.stackID(o.host, o.name)
+					if !o.container {
+						one.Stack, one.StackID = "", ""
+						if o.made {
+							one.Stack, one.StackID = o.name, store.stackID(o.host, o.name)
+						}
 					}
 					if !o.made && e.Result == ResultAccepted {
 						one.Result = ResultInvalid
@@ -247,18 +249,31 @@ type madeObject struct {
 	host string
 	name string
 	made bool
+	// container is set for one of the request's stack.
+	container bool
 }
 
 // NoteEach adds a stack of a request that acts on several, on the host it is
-// for, "" being this machine, and whether it was done. The request is then recorded once for each of them. Outside an audited
-// request it does nothing.
-func NoteEach(ctx context.Context, host, object string, made bool) {
+// for, "" being this machine, and whether it was done. The request is then
+// recorded once for each of them. Outside an audited request it does nothing.
+func NoteEach(ctx context.Context, host, stack string, made bool) {
+	noteEach(ctx, madeObject{host: host, name: stack, made: made})
+}
+
+// NoteContainer is NoteEach for a container that a request about one stack acts
+// on: its entry names that stack.
+func NoteContainer(ctx context.Context, host, name string) {
+	noteEach(ctx, madeObject{host: host, name: name, made: true, container: true})
+}
+
+func noteEach(ctx context.Context, o madeObject) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
 	if !ok {
 		return
 	}
+	o.host, o.name = noteText(cmp.Or(o.host, LocalHost)), noteText(o.name)
 	n.mu.Lock()
-	n.each = append(n.each, madeObject{noteText(cmp.Or(host, LocalHost)), noteText(object), made})
+	n.each = append(n.each, o)
 	n.mu.Unlock()
 }
 

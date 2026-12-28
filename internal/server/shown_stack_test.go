@@ -78,4 +78,7 @@ func TestAPageThatShowsAnotherStackNowIsRefused(t *testing.T) {
 	if strings.Contains(w.Body.String(), shownOther) {
 		t.Error("a token is told of the page", w.Body)
 	}
+	if w := send("POST", "/logout", "local/app app"); w.Code != http.StatusSeeOther {
+		t.Errorf("signing out: %d %s", w.Code, w.Body)
+	}
 }

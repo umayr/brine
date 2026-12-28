@@ -300,7 +300,7 @@ func postedResult(r *http.Request) *string {
 }
 
 func (h *catalogPages) showRecipe(w http.ResponseWriter, r *http.Request, status int, stack *store.Stack, s stackRecipe, show recipeShow) {
-	d := &recipePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))), Ref: h.at(stack), Stack: stack.Name,
+	d := &recipePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))).showing(h.at(stack), stack.ID), Ref: h.at(stack), Stack: stack.Name,
 		AppName: s.App.Name, From: s.From(), Note: show.note, Problems: show.problems}
 	var m recipeMerge
 	signedIn := auth.CookieAuthenticated(r)
