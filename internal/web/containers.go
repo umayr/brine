@@ -64,6 +64,7 @@ func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request)
 	}
 	attachRestarts(r.Context(), h.Agent.Engine(), c)
 	h.render(w, "containers/detail.html", &containerDetailData{
+		Ask:              askToRestart(r.Context(), h.Agent.Engine(), *c),
 		pageData:         h.head(r, "containers").under("/containers"),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.marked(localGroupID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
@@ -212,6 +213,19 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 	*c = row[0]
 }
 
+// askToRestart is restartQuestion for a container's own page. A list that
+// cannot be read asks nothing: the restart does the same.
+func askToRestart(ctx context.Context, eng engine.Engine, c engine.ContainerInfo) string {
+	if !engine.DillAssociated(&c) {
+		return ""
+	}
+	list, err := eng.ListContainers(ctx)
+	if err != nil {
+		return ""
+	}
+	return restartQuestion(list, c)
+}
+
 type containerListData struct {
 	pageData
 	// Groups is empty unless hosts are paired; the page is then the plain list.
@@ -224,6 +238,8 @@ type containerDetailData struct {
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
 	MetricsAvailable bool
+	// Ask is asked before a restart of one whose network others share.
+	Ask string
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer
 }

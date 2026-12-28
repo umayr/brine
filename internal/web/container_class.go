@@ -38,6 +38,7 @@ var containerClasses = map[string]containerClassification{
 	"unhealthy":  {Group: "problems", Tone: "warn", Label: "Unhealthy"},
 	"restarting": {Group: "problems", Tone: "warn", Label: "Restarting"},
 	"waiting":    {Group: "problems", Tone: "warn", Label: "Waiting for storage"},
+	"cutoff":     {Group: "problems", Tone: "warn", Label: "No network"},
 	"failed":     {Group: "problems", Tone: "err", Label: "Exited"},
 	"killed":     {Group: "problems", Tone: "err", Label: "Killed"},
 	"aside":      {Group: "stopped", Tone: "warn", Label: "Set aside by update"},

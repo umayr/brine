@@ -324,6 +324,12 @@ message Container {
   // killed says why a container that ended with exit code 137 was killed: "stop"
   // when someone stopped it, "out_of_memory", or empty when that is not known.
   string killed = 17;
+  // network_of is the ID of the container whose network this one shares, empty
+  // for one with a network of its own.
+  string network_of = 18;
+  // cut_off says that it has lost that network: "owner_down" while the other
+  // does not run, "due" once a start or restart would reach it, or empty.
+  string cut_off = 19;
 }
 
 message InspectContainerRequest {

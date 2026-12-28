@@ -47,6 +47,8 @@ type PlanInput struct {
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
 	Services []string
+	// NoDeps leaves what those services depend on as it is, running or not.
+	NoDeps bool
 	// Job names the job the job action runs. RetryJob lets Dill start it again
 	// when its last attempt has no known exit: a person's explicit choice, never
 	// set by Brine itself.
@@ -144,7 +146,7 @@ const MaxJobName = 256
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.Stack, Services: in.Services, Pull: pullPolicy(in.Action, in.Pulled)}
+	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.Stack, Services: in.Services, NoDeps: in.NoDeps, Pull: pullPolicy(in.Action, in.Pulled)}
 	waits := false // for health; Dill refuses a timeout on the other actions
 	switch in.Action {
 	case ActionUp, ActionUpdate:

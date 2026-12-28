@@ -1387,7 +1387,13 @@ type Container struct {
 	ImageMounts []string `protobuf:"bytes,16,rep,name=image_mounts,json=imageMounts,proto3" json:"image_mounts,omitempty"`
 	// killed says why a container that ended with exit code 137 was killed: "stop"
 	// when someone stopped it, "out_of_memory", or empty when that is not known.
-	Killed        string `protobuf:"bytes,17,opt,name=killed,proto3" json:"killed,omitempty"`
+	Killed string `protobuf:"bytes,17,opt,name=killed,proto3" json:"killed,omitempty"`
+	// network_of is the ID of the container whose network this one shares, empty
+	// for one with a network of its own.
+	NetworkOf string `protobuf:"bytes,18,opt,name=network_of,json=networkOf,proto3" json:"network_of,omitempty"`
+	// cut_off says that it has lost that network: "owner_down" while the other
+	// does not run, "due" once a start or restart would reach it, or empty.
+	CutOff        string `protobuf:"bytes,19,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1537,6 +1543,20 @@ func (x *Container) GetImageMounts() []string {
 func (x *Container) GetKilled() string {
 	if x != nil {
 		return x.Killed
+	}
+	return ""
+}
+
+func (x *Container) GetNetworkOf() string {
+	if x != nil {
+		return x.NetworkOf
+	}
+	return ""
+}
+
+func (x *Container) GetCutOff() string {
+	if x != nil {
+		return x.CutOff
 	}
 	return ""
 }
@@ -12969,7 +12989,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xa3\x05\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xdb\x05\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -12989,7 +13009,10 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\rholds_storage\x18\x0e \x01(\bR\fholdsStorage\x12\x19\n" +
 	"\bimage_id\x18\x0f \x01(\tR\aimageId\x12!\n" +
 	"\fimage_mounts\x18\x10 \x03(\tR\vimageMounts\x12\x16\n" +
-	"\x06killed\x18\x11 \x01(\tR\x06killed\x1a9\n" +
+	"\x06killed\x18\x11 \x01(\tR\x06killed\x12\x1d\n" +
+	"\n" +
+	"network_of\x18\x12 \x01(\tR\tnetworkOf\x12\x17\n" +
+	"\acut_off\x18\x13 \x01(\tR\x06cutOff\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +

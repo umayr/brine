@@ -165,6 +165,7 @@ func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Requ
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.marked(host.ID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: remoteMetrics(host, h.fleet.engines.Engine(host.ID)),
+		Ask:              askToRestart(ctx, h.fleet.engines.Engine(host.ID), *c),
 		ConsoleAvailable: h.console.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
 			HostID: host.ID, HostName: host.Name, Why: why,

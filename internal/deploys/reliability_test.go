@@ -40,7 +40,7 @@ func TestMayKeep(t *testing.T) {
 		t.Fatal("deployed:", err)
 	}
 	applies := r.host.Applies
-	if err := r.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}); err != nil || r.host.Applies != applies+1 {
+	if err := r.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}, false); err != nil || r.host.Applies != applies+1 {
 		t.Fatal("restart:", err)
 	}
 	if err := may(); err != nil {

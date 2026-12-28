@@ -68,9 +68,10 @@ func (s *Service) CheckStorage(ctx context.Context, st *store.Stack) (*agentapi.
 }
 
 // Keep starts or restarts services of a stack as a person would, and waits for
-// it. An error is anything but a success.
-func (s *Service) Keep(ctx context.Context, name string, action hostdeploy.Action, services []string) error {
-	out, err := s.RunServices(ctx, name, keeperActor, action, services)
+// it. An error is anything but a success. alone leaves what they depend on as it
+// is, so that nothing a person stopped is started with them.
+func (s *Service) Keep(ctx context.Context, name string, action hostdeploy.Action, services []string, alone bool) error {
+	out, err := s.automate(ctx, name, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone}, nil)
 	if err == nil && (out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded) {
 		err = fmt.Errorf("%s did not succeed", action)
 	}

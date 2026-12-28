@@ -72,7 +72,7 @@ type ctrMember struct {
 // ctrClassWords is how a group counts its members that are not fine.
 var ctrClassWords = map[string]string{
 	"unhealthy": "unhealthy", "restarting": "restarting", "failed": "crashed", "killed": "killed", "aside": "set aside",
-	"waiting": "waiting for storage", "stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
+	"waiting": "waiting for storage", "cutoff": "without network", "stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
 }
 
 // containerTree groups a host's containers. stale marks them as the last ones a

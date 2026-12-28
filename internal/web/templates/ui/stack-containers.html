@@ -54,7 +54,7 @@
   </div>
 </li>{{end}}
 
-{{define "stack-row-act"}}<button type="button" class="ui-button {{if .Stands}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" aria-label="{{.Label}} {{.Row.Name}}" data-stack-action data-stack-container-action hx-post="{{.Row.Base}}/{{.Do}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>{{end}}
+{{define "stack-row-act"}}<button type="button" class="ui-button {{if .Stands}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" aria-label="{{.Label}} {{.Row.Name}}" data-stack-action data-stack-container-action{{if and (eq .Do "restart") .Row.Ask}} data-ask="Restart" hx-confirm="{{.Row.Ask}}"{{end}} hx-post="{{.Row.Base}}/{{.Do}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>{{end}}
 
 {{define "stack-row-update"}}{{$u := .}}
   {{- with .Versions}}{{range .Newer}}<div><dt>Newer</dt><dd><span class="stack-mono">{{.Tag}}</span>, {{.Step}}{{if $u.MayChange}} {{template "stack-change-version" (dict "Stack" $u.Stack "Service" $u.Service.Service "Tag" .Tag "Text" "Change version" "Aria" (printf "Change %s to %s" $u.Service.Service .Tag))}}{{end}}</dd></div>{{end}}

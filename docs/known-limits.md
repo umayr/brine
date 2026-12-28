@@ -122,6 +122,14 @@ with `"always"`, Docker would start after a reboot what you stopped.
   or ipvlan children.
 - **Do:** attach a second, bridge network for what the host must reach.
 
+## A container can lose the network it shares
+
+- **You see:** after the engine or the other container restarts, a container with
+  another's network is down (`cannot join network`), or runs without a network.
+- **Why:** the engine restarts by its own policy and leaves the sharer as it is.
+- **Do:** [Brine brings it back](reliability.md#apps-that-share-anothers-network)
+  for a stack it deployed. Restart any other one yourself, after its owner.
+
 ## A fixed address can already be in use
 
 - **You see:** a container that answers only sometimes.

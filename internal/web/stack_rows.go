@@ -306,7 +306,7 @@ var downWords = []string{"crashed", "killed", "restarting"}
 
 // saidOfOne is what is wrong with one container, after its name.
 var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
+	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "no network": "has no network", "not known": "state not known",
 }
 
 func saidRank(s saying) int {
