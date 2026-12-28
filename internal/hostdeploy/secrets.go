@@ -131,6 +131,9 @@ func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClien
 	if err != nil {
 		return nil, err
 	}
+	if err := s.keptForOldCopy(ctx, c, stack, name, host); err != nil {
+		return nil, err
+	}
 	return s.Secrets.Prepare(ctx, stack, name, secretTarget(host), open, requirements)
 }
 
@@ -201,6 +204,9 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 	}
 	required, err := s.requirements(ctx, c, in)
 	if err != nil {
+		return err
+	}
+	if err := s.keptForOldCopy(ctx, c, in.Stack, in.name, in.Host); err != nil {
 		return err
 	}
 	return s.Secrets.Type(ctx, in.Stack, in.name, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
@@ -320,5 +326,34 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack store.StackID, ho
 	if err != nil {
 		return err
 	}
+	if err := s.keptForOldCopy(ctx, c, stack, name, host); err != nil {
+		return err
+	}
 	return s.Secrets.RemoveWritten(ctx, stack, name, secretTarget(host), hostWriter{c})
+}
+
+// errOldCopy says why a stack's secret files are left as they are.
+var errOldCopy = &secretfiles.Error{Reason: "a stack of this name was moved off this host, and its old copy's secret files are still here. End the unfinished move first"}
+
+// keptForOldCopy refuses to write or remove secret files under a stack's name
+// while another stack's are there for the old copy of a move: the host holds
+// that move's mark until someone ends it there. Without files of another stack
+// the host is not asked.
+func (s *Service) keptForOldCopy(ctx context.Context, c agentapi.HostServiceClient, stack store.StackID, name, at string) error {
+	left, err := s.Secrets.Store.Left(stack, secretTarget(at))
+	if err != nil || !left {
+		return err
+	}
+	answer, err := c.MoveStatus(ctx, &agentapi.MoveStatusRequest{Stack: name})
+	if err != nil {
+		return secretfiles.ErrUnavailable
+	}
+	state, refusal := answer.GetAnswer().GetState(), answer.GetAnswer().GetRefusal()
+	switch {
+	case state == nil && refusal != nil && refusal.GetReason() != "not_found":
+		return secretfiles.ErrUnavailable
+	case state.GetState() == "", state.GetState() == host.MoveFinished, state.GetState() == host.MoveCancelled:
+		return nil
+	}
+	return errOldCopy
 }

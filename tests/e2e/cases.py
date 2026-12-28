@@ -644,8 +644,8 @@ class SecretsBrine(Brine):
     """Brine with a volume of secret files at the path the engine has it at, so
     that both mount the same files"""
 
-    def __init__(self, case, image):
-        super().__init__(case, image)
+    def __init__(self, case, image, **kwargs):
+        super().__init__(case, image, **kwargs)
         self.volume = case.note("volume", case.prefix + "-secrets")
         self.engine.run("volume", "create", self.volume)
         self.secrets_dir = self.engine.run("volume", "inspect", self.volume, "--format", "{{.Mountpoint}}")
@@ -1094,7 +1094,9 @@ POSTGRES = "docker.io/library/postgres:17-alpine"
 
 def move(case):
     """a database moves to the paired host and back, with Brine killed while it copies"""
-    brine = Brine(case, case.options.image, agents=True)
+    # Secret files need a rootful engine.
+    files = case.engine.kind == "docker"
+    brine = (SecretsBrine if files else Brine)(case, case.options.image, agents=True)
     host = Paired(case, brine)  # skips where there is no second engine
     brine.start()
     host.start()
@@ -1213,6 +1215,78 @@ services {{
     serves(old)
     ensure(sql(old, content) == want, "the old copy is as it was")
     ensure(new.checksums("bak") == blob, "the new host keeps its data")
+    if files:
+        secret_left_behind(case, brine, host)
+
+
+def secret_left_behind(case, brine, host):
+    """a new stack of the name on the old host does not get a moved stack's secret files"""
+    case.engine.pull(BUSYBOX)
+    moved, twin = case.stack(brine, "vault"), case.stack(brine, "vault")
+    recipe = f'''amends "dill.pkl"
+
+name = "{moved.name}"
+engine = "{case.engine.kind}"
+secrets {{ "pw" }}
+services {{
+  ["app"] {{
+    image = "{BUSYBOX}"
+    pullPolicy = "never"
+    command {{ "sleep"; "3600" }}
+    secrets {{ ["pw"] {{ target = "/run/secrets/pw" }} }}
+  }}
+}}
+'''
+
+    def make(s):
+        status, body = brine.api("POST", "/api/stacks", {"name": s.name, "pkl_content": recipe})
+        ensure(status == 201, f"created {s.name}", (status, body))
+        s.schema(case.options.dill_pkl)
+
+    def kept_file():
+        return case.engine.run("run", "--rm", "-v", f"{brine.volume}:/s:ro", BUSYBOX, "sh", "-c",
+                               f"test ! -e /s/{moved.name}/pw || cat /s/{moved.name}/pw")
+
+    make(moved)
+    value = secret(secrets.token_hex(12))
+    status, body, _ = brine.post(f"/stacks/{moved.at}/managed-secrets/typed",
+                                 {"action": "save", "name": "pw", "revision": "0", "value": value})
+    ensure(status == 200 and kept_file() == value, "typed the secret", (status, page_text(body)[:600]))
+    moved.ok()
+
+    def post(at, action, **form):
+        status, body, _ = brine.post(f"/web/stacks/{at}/move/{action}", form)
+        ensure(status == 200, f"{action} is accepted", (status, page_text(body)[:600]))
+
+    def review(at):
+        post(at, "review", host=host.host)
+        return wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{at}/move")), 120, "the review")
+
+    page = review(moved.at)
+    reviewed = re.search(r'name="review" value="([^"]+)"', page)
+    ensure(reviewed, "the review offers to move", page_text(page)[:1500])
+    post(moved.at, "start", review=reviewed.group(1), confirm=moved.name)
+
+    def last():
+        return json.loads(brine.api("GET", f"/api/stacks/{moved.at}/move")[1])
+    wait_for(lambda: last()["state"] == "done" or last().get("waits_for_person"), 120, "the move to be done", every=0.5)
+    ensure(last()["state"] == "done", "the move is done", last())
+    moved.host = host.host
+    ensure(kept_file() == value, "the old copy keeps its secret file")
+
+    make(twin)
+    plan = twin.plan()
+    ensure(not plan["request"] and "moved off this host" in plan["text"], "the new stack is refused the file", plan["text"][:900])
+    ensure(kept_file() == value, "it is as it was")
+    page = review(twin.at)
+    marked = re.search(r'move/unmark"[\s\S]*?name="host" value="([^"]+)"', page)
+    ensure(marked, "the review offers to end the move", page_text(page)[:1500])
+    post(twin.at, "unmark", host=marked.group(1), confirm=twin.name)
+    plan = twin.plan()
+    ensure(kept_file() == "", "once the move is ended the file is removed before the new stack's plan", plan["text"][:900])
+    ensure(not plan["request"] or not twin.containers(), "and it does not start with it")
+    answer = twin.op()
+    ensure(answer["outcome"] != "success" and not twin.containers(), "it does not start without a value of its own", answer["raw"])
 
 
 # Name, function. The order is the order they start in: the slowest first.
