@@ -14,6 +14,8 @@ session, and `GET /api/alerts` lists them without their keys.
 | Webhook | your URL | bearer token, optional |
 
 A webhook gets `{title, message, link, alerts: [{kind, stack, host, message, link}]}`.
+The alert of a [broken app](#an-app-broke) also has `services` and
+`service_words`, the word for each service in the same order.
 **Test** sends one message at once and says why it failed.
 
 Addresses follow the [webhook rules](webhooks.md#outgoing-events): HTTPS only, and
@@ -107,8 +109,12 @@ group is told of every stack.
 
 A container of one of your stacks is unhealthy, restarting again and again, or
 ended with an error, and has been for two minutes: one message names the stack's
-broken services. **Needs attention** judges a container by the same rule. Another
-service breaking is told too.
+broken services and what happened to each, such as `notes killed` or
+`web and db crashed, cache unhealthy`. **Needs attention** judges a container by
+the same rule and says the same word. A service whose containers differ gets one:
+crashed, killed, restarting, unhealthy, then any other, in that order. The word is
+the one when the alert is made: a service that goes from restarting to crashed is
+not told again. Another service breaking is told too.
 
 A container that is in none of Brine's stacks is never told. On the Dashboard and
 in Needs attention it is listed under **Other containers**, and the count in the

@@ -145,7 +145,7 @@ func (s *apps) KeptApp(ctx context.Context, stackID, targetID string) (KeptApp, 
 func (s *apps) KeepApp(ctx context.Context, stack, target Resource, k KeptApp, told, reason string, services []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if told != "" {
-			if e := s.publishApp(ctx, tx, told, stack, target, reason, services); e != nil {
+			if e := s.publishApp(ctx, tx, told, stack, target, reason, services, nil); e != nil {
 				return e
 			}
 		}
