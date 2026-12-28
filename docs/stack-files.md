@@ -24,8 +24,7 @@ variable deploys nothing. Shared variables are visible to every stack, and their
 values are [sent to every host](security.md#hosts) that runs one.
 
 A value can be 16 KiB, and the variables of all stacks together 8 MiB. Past that
-a save is refused and says so: remove or shorten some. Brine 0.39 and older read
-only 1 MiB, so with more than that [go back](upgrading.md#go-back) with a copy.
+a save is refused and says so: remove or shorten some.
 
 ## Files a stack binds
 

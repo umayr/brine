@@ -67,7 +67,7 @@ New settings work with an old version, but only in a Dill that has them: raise t
 
 There are two short names, `dill:schema` and `dill:helpers`, and either may leave the version out. `dill:helpers` has the [variables](#variables) and, as `dill.restic` and `dill.rclone`, the ready-made [backup blocks](../../docs/offsite-backups.md).
 
-The long address `package://pkg.ushd.ca/dill@0.45.0#/dill.pkl` means exactly the same, and changing one into the other changes nothing in a deployed stack. Only Dill (0.45 or later) and Brine know the short names. For other editors and for `pkl` without Dill, write the long address: that package is published.
+The long address `package://pkg.ushd.ca/dill@0.45.0#/dill.pkl` means exactly the same, and changing one into the other changes nothing in a deployed stack. Only Dill and Brine know the short names. For other editors and for `pkl` without Dill, write the long address: that package is published.
 
 ## Files that recipes share
 

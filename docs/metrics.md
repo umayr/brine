@@ -123,8 +123,7 @@ is the reading of now, or before there is one the last recorded, with its time. 
   `--metrics-history-max-pages` or when a write fails, the pages say why nothing
   is recorded, and recording goes on by itself once there is room.
 - The owner can set there how many days are kept: older samples are deleted at
-  once and every hour. An older Brine does not know the setting and deletes
-  nothing.
+  once and every hour.
 - The owner clears samples older than 7, 30, 90 or 180 days or 1 year, per host
   or all, after a preview. The file does not shrink. API:
   `GET /api/metrics-history/clear?host=&older_than_days=` to preview,
