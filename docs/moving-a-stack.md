@@ -52,6 +52,11 @@ takes the app down on the new host and sets the target back. The old host has th
 data as it was at the move: **what was written since is lost to it**, and stays on
 the new host.
 
+A new stack of the same name on the old host does not start there either, and can
+change or delete nothing: the old data is kept under that name. Only **End the
+unfinished move**, offered when such a stack reviews a move, hands it the data,
+and says so first. Delete or copy the data before that, or choose another name.
+
 Brine refuses, before anything is changed:
 
 - hosts of another engine kind (Docker and Podman) or CPU type, one that is not

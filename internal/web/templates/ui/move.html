@@ -101,6 +101,7 @@
   {{range .Marked}}<details class="move-more"><summary>End the unfinished move on {{.Name}}</summary>
     <form method="post" action="/web/stacks/{{$ref}}/move/unmark" class="move-form">
       <p>{{.Name}} keeps this stack from starting, because of a move that Brine no longer leads. Go on only if the stack does not run on another host: otherwise it may run on both, with different data. If {{.Name}} was the new host of that move, what was copied there is deleted.</p>
+      <p data-move-old-data>If that move took a stack of this name off {{.Name}}, its data is still there: the stack here then uses it, a deploy changes it, and Teardown can delete it.</p>
       <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="host" value="{{.ID}}">
       {{template "move-confirm" (dict "ID" (print "move-unmark-" .ID) "Stack" $stack)}}
       <button type="submit" class="ui-button ui-button-outline ui-button-danger">End move</button>

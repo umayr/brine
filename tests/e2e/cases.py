@@ -754,18 +754,22 @@ def recipes(case):
 def keep(brine, names):
     """has Brine keep everything that it knows a stack by, for every stack of names,
     and gives the token limited to each"""
-    for path, body in (("/api/groups", {"name": "kept", "stacks": names}),
-                       ("/api/runs", {"name": "kept", "action": "restart", "stacks": names})):
-        status, answer = brine.api("POST", path, body)
+    def owner(path, body):
+        """JSON as the signed-in owner's browser sends it: no token may make these"""
+        brine.get("/")
+        status, answer, _ = http_call("POST", brine.base + path, json.dumps(body).encode(), {
+            "Content-Type": "application/json", "Origin": brine.base, "X-CSRF-Token": brine._csrf}, brine._opener)
         ensure(status in (200, 201), f"POST {path}", (status, answer))
+
+    owner("/api/groups", {"name": "kept", "stacks": names})
+    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": names})
     options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
     tokens = {}
     for name in names:
         option = options[name]
-        status, answer = brine.api("POST", "/api/webhooks/triggers", {
+        owner("/api/webhooks/triggers", {
             "name": name, "stack_id": option["stack_id"], "target_id": option["target_id"],
             "action": "plan", "enabled": True, "requests_per_minute": 6})
-        ensure(status == 201, "saved a trigger", (status, answer))
         status, body, _ = brine.post(f"/web/stacks/{name}/update-rule", {
             "steps": "minor", "wait": "3", "days": "mon", "from": "00:00", "until": "00:00", "zone": "UTC"})
         ensure(status == 200 and "minor" in page_text(body), "saved an update rule", (status, page_text(body)[:600]))
@@ -812,7 +816,7 @@ def kept(brine, tokens):
         rule = read(f"/api/stacks/{at[name]}/update-rule")
         ensure(rule.get("rule") and "minor" in rule["rule"]["steps"], "the update rule", rule)
         for other in tokens:
-            status, _, _ = http_call("GET", f"{brine.base}/api/stacks/{at[other]}",
+            status, _, _ = http_call("GET", f"{brine.base}/api/stacks/{at[other]}/containers",
                                      headers={"Authorization": "Bearer " + tokens[name]})
             ensure((status == 200) == (other == name), f"the token of {name} on {at[other]}", status)
 
@@ -1100,7 +1104,7 @@ def move(case):
     case.engine.copy_images(host.engine, [POSTGRES])
     # The same stack, as each engine has it.
     old, new = case.stack(brine), case.stack(brine, engine=host.engine)
-    status, body = brine.api("POST", "/api/stacks", {"name": old.name, "pkl_content": f'''amends "dill.pkl"
+    recipe = f'''amends "dill.pkl"
 
 name = "{old.name}"
 engine = "{case.engine.kind}"
@@ -1117,7 +1121,8 @@ services {{
     }}
   }}
 }}
-'''})
+'''
+    status, body = brine.api("POST", "/api/stacks", {"name": old.name, "pkl_content": recipe})
     ensure(status == 201, "created the stack", (status, body))
     old.schema(case.options.dill_pkl)
 
@@ -1170,6 +1175,25 @@ services {{
     ends("done")
     old.host = new.host = host.host
     ensure(not old.containers() and not new.containers(), "neither host has started it")
+
+    # A new stack of the name on the old host gets nowhere near what stayed there.
+    twin = case.stack(brine)
+    status, body = brine.api("POST", "/api/stacks", {"name": twin.name, "pkl_content": recipe})
+    ensure(status == 201, "made a stack of the name on the old host", (status, body))
+    twin.schema(case.options.dill_pkl)
+    answer = twin.op()
+    ensure(answer["outcome"] != "success" and "stack_moving" in answer["raw"], "it does not start", answer["raw"])
+    review = twin.plan(action="teardown", volumes="delete")
+    ensure(not review["request"] and "mov" in review["text"], "deleting data is refused", review["text"][:900])
+    twin.op("down")  # it keeps volumes, so it needs no refusal
+    status, body, _ = brine.post(f"/web/stacks/{twin.at}/move/review", {"host": host.host})
+    ensure(status == 200, "asked for a review of it", (status, page_text(body)[:600]))
+    reviewed = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{twin.at}/move")), 120, "the review")
+    ensure('id="move-start"' not in reviewed, "it cannot be moved", page_text(reviewed)[:900])
+    ensure("data-move-old-data" in reviewed, "ending the move says what it hands over", page_text(reviewed)[:1500])
+    ensure(old.checksums("bak") == blob and not old.containers(), "the old copy is as it was")
+    status, body = brine.api("DELETE", f"/api/stacks/{twin.at}", {"remove_containers": False})
+    ensure(status == 204, "removed its record", (status, body))
 
     target("")  # this machine
     answer = old.op()
