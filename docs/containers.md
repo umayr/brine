@@ -183,8 +183,8 @@ you open the view or press **Refresh**, which can take a while. What the engine
 does not report reads **not reported** (Podman's build cache, for one).
 
 An owner can remove unused images there. They are listed with their sizes, all
-chosen except those no stack here ran; untick any and press **Remove chosen
-images**. Images share layers, so a removal frees **up to** the sizes shown.
+chosen except those no stack here ran; untick any and press
+**Remove**. Images share layers, so a removal frees **up to** the sizes shown.
 On Podman, an image built there can leave its build steps behind as images
 without a name: they are listed at the next review.
 Volumes, containers and build cache are only shown.
@@ -257,7 +257,7 @@ by default**, set per machine:
 
 - Brine's own host: **Console** under Settings on its page in **Hosts**, or
   `--console`;
-- a host: tick **Allow consoles** in **Add a host**, or in **Change** on its page, and run the new command
+- a host: tick **Allow consoles** in **Add host**, or in **Change** on its page, and run the new command
   (needs deploy access).
 
 Needs a browser sign-in and either HTTPS with `--secure-cookies` or plain HTTP on

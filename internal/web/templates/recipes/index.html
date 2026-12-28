@@ -6,7 +6,7 @@
 <div class="ui-head">
   <h1 class="ui-head-title">Building blocks</h1>{{if .ByCategory}}<span class="ui-head-count">{{.Count}}</span>{{end}}
   <span class="ui-head-spacer"></span>
-  <a href="/recipes/new" class="ui-button ui-button-outline" data-palette-action="New building block">{{icon "plus"}}<span>New building block</span></a>
+  <a href="/recipes/new" class="ui-button ui-button-outline" data-palette-action="New building block" aria-label="New building block">{{icon "plus"}}<span>New</span></a>
 </div>
 
 {{if .ByCategory}}
@@ -32,7 +32,7 @@
 </ul>
 <p id="recipes-none" class="ui-table-empty" role="status" hidden>No building blocks match the filter.</p>
 {{else}}
-{{template "ui/empty" (dict "Icon" "braces" "Title" "No building blocks yet" "ActionLabel" "New building block" "ActionHref" "/recipes/new")}}
+{{template "ui/empty" (dict "Icon" "braces" "Title" "No building blocks yet" "ActionLabel" "New" "ActionHref" "/recipes/new")}}
 {{end}}
 
 <script>

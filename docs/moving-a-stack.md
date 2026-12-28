@@ -42,7 +42,7 @@ after Brine restarts.
 
 **The old data stays.** Brine never deletes it; the page shows what to delete by
 hand, and the old host does not start the stack meanwhile
-([how](hosts.md#a-stack-that-moves-with-its-data)). **Return**
+([how](hosts.md#a-stack-that-moves-with-its-data)). **Move back**
 takes the app down on the new host and sets the target back. The old host has the
 data as it was at the move: **what was written since is lost to it**, and stays on
 the new host.

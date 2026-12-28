@@ -51,12 +51,12 @@
 </section>
 {{end}}
 {{if and $own .CanReturn}}
-<details class="move-more"><summary>Return</summary>
+<details class="move-more"><summary>Move back</summary>
   <form method="post" action="/web/stacks/{{$stack}}/move/return" class="move-form">
     <p>The app is taken down on {{.To.Name}} and the stack goes back to {{.From.Name}}, with the data as it was{{if not .DownAt.IsZero}} {{template "stack-time" .DownAt}}{{end}}. <b>Everything written on {{.To.Name}} since then is lost to it</b>: it stays in the volumes there, and Brine does not bring it back.</p>
     <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}">
     {{template "move-confirm" (dict "ID" "move-return-confirm" "Stack" $stack)}}
-    <button type="submit" class="ui-button ui-button-outline ui-button-danger">Return</button>
+    <button type="submit" class="ui-button ui-button-outline ui-button-danger">Move back</button>
   </form></details>
 {{end}}
 {{end}}

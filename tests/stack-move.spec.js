@@ -84,7 +84,7 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
   await expect(page.locator('.move-command')).toHaveText('docker volume rm notes_db');
   await looks(page, info, 'moved');
 
-  await press(page.locator('summary', { hasText: 'Return' }));
+  await press(page.locator('summary', { hasText: 'Move back' }));
   await expect(page.locator('details[open]')).toContainText('Everything written on barn');
   await page.getByLabel('Type notes to continue').first().fill('notes');
   await page.getByLabel('Type notes to continue').first().press('Enter');
