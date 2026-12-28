@@ -24,7 +24,7 @@
       {{with .Note}}<span class="group-member-note">{{.}}</span>{{end}}
     </li>{{end}}
   </ol>{{end}}
-  {{with .Missing}}<p class="set-note">Not stacks here: {{range $i, $name := .}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</p>{{end}}
+  {{with .Missing}}<p class="set-note">Not stacks here: {{range $i, $name := .}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}{{if $.Rule}}. No update rule of this group is removed meanwhile.{{end}}</p>{{end}}
 
   {{if .FromFile}}{{if .Rule}}<p class="set-note">Update rule: {{.RuleForm.Form.Text}}</p>{{end}}{{else}}<div>
   {{template "ui/opens" (dict "ID" (printf "group-choose-%s" .ID) "Text" "Choose stacks" "Open" (not .Members))}}

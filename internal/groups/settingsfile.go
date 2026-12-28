@@ -3,8 +3,12 @@ package groups
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Fix has the groups of the settings file, each the stacks of its name in order,
@@ -17,7 +21,8 @@ func (s *Service) Fix(file map[string][]string) {
 	_, _ = s.List() // resolves the names for Identities
 }
 
-// CheckFile refuses a group of the settings file as Save would.
+// CheckFile refuses a group of the settings file as Save would, and a member
+// that does not say a stack's host and name.
 func CheckFile(name string, stacks []string) error {
 	switch {
 	case strings.TrimSpace(name) != name || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }):
@@ -26,6 +31,12 @@ func CheckFile(name string, stacks []string) error {
 		return Invalid("A group holds at most 50 stacks")
 	case len(slices.Compact(slices.Sorted(slices.Values(stacks)))) != len(stacks):
 		return Invalid("List each stack once")
+	}
+	for _, member := range stacks {
+		host, name, ok := strings.Cut(member, "/")
+		if !ok || !hosts.ValidName(host) && !store.ValidHostID(host) || store.ValidateStackName(name) != nil {
+			return Invalid(fmt.Sprintf(`%q is not a stack's host and name, such as "nas/web"`, member))
+		}
 	}
 	return nil
 }

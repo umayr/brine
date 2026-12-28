@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -182,4 +185,43 @@ func TestGroupRulesReachEachStack(t *testing.T) {
 	testutil.OK(t, g.Delete(b.ID, b.Version))
 	s.web.SyncGroupRules(ctx)
 	has(a.ID, "02:00")
+}
+
+// A member of the settings file that is not found, or cannot be read, deletes
+// no rule. Taking it out of the file does.
+func TestAMissingMemberOfAFileGroupKeepsItsRules(t *testing.T) {
+	t.Parallel()
+	s, _, _, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	rule := &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "23:00", Zone: "UTC"}
+	a, err := s.groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "example", Identity: tr.StackID}}, Rule: rule})
+	testutil.OK(t, err)
+	_, at, err := groups.Stacks(s.Stacks, hostNames{s}).Stack("example")
+	testutil.OK(t, err)
+	has := func(file []string, want bool) {
+		t.Helper()
+		s.groups.Fix(map[string][]string{"media": file})
+		s.web.SyncGroupRules(ctx)
+		got, err := s.webhooks.UpdateRule(ctx, tr.StackID)
+		testutil.OK(t, err)
+		if (got != nil && got.Group == a.ID) != want {
+			t.Errorf("%v: rule %+v", file, got)
+		}
+	}
+	has([]string{at}, true)
+	// As after its host was renamed.
+	has([]string{"attic/example"}, true)
+	meta := filepath.Join(s.Config.DataDir, "stacks", "example", "meta.json")
+	data, err := os.ReadFile(meta)
+	testutil.OK(t, err)
+	testutil.Write(t, meta, "{")
+	has([]string{at}, true)
+	testutil.Write(t, meta, string(data))
+	has(nil, false)
+
+	for _, member := range []string{"example", "local/", "/example", "a b/example", "local/example/more"} {
+		if err := groups.CheckFile("media", []string{member}); err == nil || !strings.Contains(err.Error(), strconv.Quote(member)) {
+			t.Errorf("%q: %v", member, err)
+		}
+	}
 }
