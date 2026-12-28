@@ -14,7 +14,7 @@
   </table>{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No repository connected" "Text" "Connect one to add every stack in it.")}}{{end}}
   <section class="repo-section" aria-labelledby="repo-connect">
     <h2 id="repo-connect" class="ui-section-title">Connect a repository</h2>
-    <form class="ui-form" hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">
+    <form hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">
       {{template "ui/row" (dict "For" "repo-url" "Label" "Address" "Help" "A private repository uses the credential saved for its host in Settings → Git.")}}
       <input class="ui-input ui-mono" id="repo-url" aria-describedby="repo-url-help" name="url" required autocapitalize="off" spellcheck="false" placeholder="https://github.com/you/homelab.git">
       {{template "ui/row-end"}}
@@ -30,9 +30,9 @@
       {{template "ui/row" (dict "For" "repo-submodules" "Label" "Fetch submodules" "Help" "Fetched from the repository's own host, and the hosts in Settings → Git.")}}
       <input type="checkbox" class="ui-switch" id="repo-submodules" aria-describedby="repo-submodules-help" name="submodules" value="on"{{if .Defaults.Submodules}} checked{{end}}>
       {{template "ui/row-end"}}
-      {{if .Defaults.Err}}<p class="ui-form-hint">The defaults in Settings → Git cannot be read.</p>{{end}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Connect</button></div>
-      <div id="repo-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+      {{if .Defaults.Err}}<p class="ui-note">The defaults in Settings → Git cannot be read.</p>{{end}}
+      <div class="ui-save"><button type="submit" class="ui-button ui-button-primary">Connect</button></div>
+      <div id="repo-result" role="status" aria-live="polite"></div>
     </form>
   </section>
 </div>
