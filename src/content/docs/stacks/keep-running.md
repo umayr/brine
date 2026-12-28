@@ -3,71 +3,88 @@ title: Keep apps running
 description: Let Brine start apps when late storage arrives, restart unhealthy ones and fix shared networks.
 ---
 
-Let Brine bring an app back when it did not start or stopped working.
+Have Brine bring back an app that did not start or stopped working.
 
-## Choose what Brine does
-
-Open **Settings → Reliability**:
+Open **Settings → Reliability** and choose:
 
 | Setting | Default |
 |---|---|
 | **Start apps when storage is back** | On. **Alert when still waiting after** 10 minutes |
 | **Restart unhealthy apps** | Off. After 5 minutes, at most 3 **Tries** |
 
-A stack can differ: press its name, then **Change** beside **Reliability**. Only an owner signed in with a browser can change these. Webhooks must be on, which they are by default.
+For one stack, press its name, then **Change** beside **Reliability**. Only an owner signed in with a browser can change these. Webhooks must be on, as they are by default.
 
-## Storage that is late after a reboot
+## Wait for late storage
 
-A NAS can be mounted later than Docker or Podman starts, and an app would then run on an empty folder. Put a marker file on the storage once, readable by all:
+A NAS can be mounted after Docker or Podman starts. The app then runs on an empty folder.
 
-```sh
-printf nas-photos > /mnt/nas/photos/.dill-storage
-```
+1. Put a marker file on the storage, readable by all:
 
-Then tell the recipe to expect it:
+   ```sh
+   printf nas-photos > /mnt/nas/photos/.dill-storage
+   ```
 
-```pkl title="compose.pkl"
-amends "dill:schema@%VERSION%"
+2. Add `expect` to the mount:
 
-name = "photos"
-services {
-  ["web"] {
-    image = "nginx:1.29"
-    mounts { ["/data"] { bind = "/mnt/nas/photos"; expect { id = "nas-photos" } } }
-  }
-}
-```
+   ```pkl title="compose.pkl"
+   amends "dill:schema@%VERSION%"
 
-A deploy, start or restart is refused if the marker is missing or wrong. After a reboot, the app shows **waiting for storage**, and Brine starts it once the right marker is there.
+   name = "photos"
+   services {
+     ["web"] {
+       image = "nginx:1.29"
+       mounts { ["/data"] { bind = "/mnt/nas/photos"; expect { id = "nas-photos" } } }
+     }
+   }
+   ```
 
-- A stack deployed without this protection is not held back until you recreate its containers. **Change** beside **Reliability** then offers **Hold until storage is there**.
-- Brine (and the agent on a paired host) must run when the storage comes back.
-- Storage that vanishes while an app runs gives an alert within about 15 minutes. Nothing is stopped.
-- It does not work for stacks with a `privileged` service or a shared network, or for volumes on Podman before 5.4.
-- A restore that empties the folder must not delete the marker.
-- On Podman, mount an NFS export on the host and use a folder on it.
+3. **Plan** and apply.
+4. If **Change** beside **Reliability** offers **Hold until storage is there**, press it. Until then, a reboot does not wait for the storage.
 
-## Apps that share a network
-
-A service with `network { service = "vpn" }` uses the network of `vpn`. If `vpn` restarts alone, the others run without a network and show **no network**. With **Start apps when storage is back** on, Brine restarts them once `vpn` runs. Restarting or updating `vpn` through Brine restarts them too.
+If the marker is missing or wrong, a deploy, start or restart is refused. After a reboot, the app shows **waiting for storage**. Brine starts it once the right marker is there.
 
 ## Restart unhealthy apps
 
-A service with a health check that keeps failing for the time you set is restarted. The second try comes at least 15 minutes later, further ones an hour apart. After the last, you get an [alert](/automation/alerts/). An hour of health or a deploy starts the count again.
+Turn on **Restart unhealthy apps**. Brine then restarts a service whose health check keeps failing. After the last try, you get an [alert](/automation/alerts/). A service without a health check is never restarted.
 
-A service without a health check is never restarted.
+## Fix "no network"
 
-## When Brine does nothing
+A service with `network { service = "vpn" }` uses the network of `vpn`. If `vpn` restarts alone, that service shows **no network**.
+
+Keep **Start apps when storage is back** on, and Brine restarts it once `vpn` runs.
+
+<details>
+<summary>If waiting for storage does not work</summary>
+
+- It does not work for stacks with a `privileged` service or a shared network.
+- It does not work for volumes on Podman before 5.4.
+- On Podman, mount an NFS export on the host and use a folder on it.
+- Brine must run when the storage comes back, and on a paired host the agent too.
+- A restore that empties the folder must not delete the marker.
+- Storage that vanishes while an app runs gives an alert within about 15 minutes. Nothing is stopped.
+
+</details>
+
+<details>
+<summary>If Brine does not start or restart an app</summary>
+
+Brine does nothing in these cases:
 
 - You stopped the stack, or it is being moved.
 - A request on it is open or its outcome is unknown.
-- Brine never deployed it, or an agent changed its files and nobody has planned them.
-- The agent on the host is too old: the page says **not supported**.
+- Brine never deployed it.
+- An agent changed its files, and nobody has planned them.
+- The agent on the host is too old. The page says **not supported**.
 
-Each start and restart shows in **History** as **Brine (reliability)**.
+The second restart comes at least 15 minutes after the first, later ones an hour apart. An hour of health or a deploy starts the count again. **History** shows each start and restart as **Brine (reliability)**.
 
-## Limits and free disk
+</details>
 
-**Settings → Reliability** also has **Limits for apps without their own**: a memory limit, a process limit and the size and number of log files, for containers whose recipe sets none. They are off until you set them, because an app gets them by being recreated at its next deploy. **Plan** shows each change.
+<details>
+<summary>Limit apps, or if a deploy says the disk is full</summary>
 
-A deploy that creates a container, or an image pull, is refused when the engine's disk has less than 2 GiB free. Change the amount there, or set 0 to check nothing.
+**Settings → Reliability** has **Limits for apps without their own**: memory, processes, and size and number of log files. They are off until you set them. An app gets them when its next deploy recreates it, and **Plan** shows the change.
+
+With less than 2 GiB free on the engine's disk, an image pull or a deploy that creates a container is refused. Change the amount there, or set 0 to check nothing.
+
+</details>
