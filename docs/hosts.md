@@ -106,6 +106,7 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 | `--pkl` | `DILL_PKL_PATH`, else the one inside `brine` | Pkl program |
 | `--allow-console` | off | Allow consoles |
 | `--keep-images` | `2` | Replaced images kept per service |
+| `--network-range` | `10.213.0.0/16` | Addresses for a new network [when the engine has none left](../dill/docs/networks.md#when-the-engine-has-no-address-range-left). Join and upgrade commands carry Brine's own `--network-range` |
 | `--shutdown-wait` | `3m` | Wait for running deploys on SIGTERM |
 
 - **Mount `--deploy-dir` at the same path inside the agent's container and on the

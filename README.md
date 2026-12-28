@@ -326,6 +326,7 @@ Where a flag says "Settings", an owner switches it there; a flag or the
 | `--secrets-dir` | `/var/lib/dill/secrets` | Where Dill reads [secret files](docs/secrets.md) |
 | `--secret-providers` | none | Absolute path of the provider policy ([secrets](docs/secrets.md)) |
 | `--keep-images` | `2` | Replaced images kept per service for [going back](docs/going-back.md). `0` keeps none; kept ones stay until a teardown |
+| `--network-range` | `10.213.0.0/16` | Addresses for a deploy's new network [when the engine has none left](dill/docs/networks.md#when-the-engine-has-no-address-range-left). Join commands carry it |
 | `--console` | off, Settings | [Console](docs/containers.md#console) on Brine's own host |
 | `--agent-image` | this release's | Image that paired hosts run |
 | `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner user name |
