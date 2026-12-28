@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/store"
 )
 
 var errVariableSession = errors.New("session unavailable")
@@ -65,7 +66,7 @@ type stackVariablesData struct {
 
 func (h *secretPages) stackVariables(ctx context.Context, name, message string) stackVariablesData {
 	data := stackVariablesData{Error: message}
-	shared, local, err := h.Agent.Dill().Variables.Snapshot(name)
+	shared, local, err := h.Agent.Dill().Variables.Snapshot(store.TmpID(name))
 	if err != nil {
 		data.Unavailable = true
 		return data
@@ -140,7 +141,7 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	sort.Strings(names)
 	local := make(map[string]map[string]string, len(names))
 	for _, stack := range names {
-		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(stack)
+		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(store.TmpID(stack))
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
@@ -191,7 +192,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
+	if err := h.Agent.Dill().Variables.SetContext(r.Context(), store.TmpID(stack), name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)
 			return

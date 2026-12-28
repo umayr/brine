@@ -177,7 +177,7 @@ func main() {
 		{"", "APP_DOMAIN", "example.test"}, {"", "TIMEZONE", "UTC"},
 		{"homepage", "APP_DOMAIN", "homepage.example.test"},
 	} {
-		if err := variables.Set(item.stack, item.name, item.value, false); err != nil {
+		if err := variables.Set(store.TmpID(item.stack), item.name, item.value, false); err != nil {
 			log.Fatal(err)
 		}
 	}

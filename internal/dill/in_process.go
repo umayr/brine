@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/store"
 )
 
 // stackOf is the name the recipe is deployed as and the variables it is
@@ -22,7 +23,7 @@ func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
 	}
 	var variables map[string]string
 	if r.Variables != nil {
-		if variables, err = r.Variables.Effective(stack); err != nil {
+		if variables, err = r.Variables.Effective(store.TmpID(stack)); err != nil {
 			return "", nil, errors.New("configuration variables unavailable")
 		}
 	}

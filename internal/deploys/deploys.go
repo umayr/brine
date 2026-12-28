@@ -350,7 +350,7 @@ func (s *Service) Variables(stack string) (map[string]string, error) {
 	if s.dill.Variables == nil {
 		return map[string]string{}, nil
 	}
-	return s.dill.Variables.Effective(stack)
+	return s.dill.Variables.Effective(store.TmpID(stack))
 }
 
 // Source is the stack's project as a deploy sends it. notes, when it is not nil,

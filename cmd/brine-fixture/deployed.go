@@ -82,7 +82,7 @@ func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *stor
 	if err != nil {
 		return err
 	}
-	vars, err := variables.Effective(rec.Stack)
+	vars, err := variables.Effective(store.TmpID(rec.Stack))
 	if err != nil {
 		return err
 	}

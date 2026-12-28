@@ -29,7 +29,10 @@ func fixture(t *testing.T) (*Store, *store.FSStore) {
 }
 func TestEffectiveAndPersistence(t *testing.T) {
 	s, stacks := fixture(t)
-	for _, v := range []struct{ scope, key, value string }{{"", "DOMAIN", "shared"}, {"", "COMMON", "global"}, {"app", "DOMAIN", "local"}, {"app", "EMPTY", ""}} {
+	for _, v := range []struct {
+		scope      store.StackID
+		key, value string
+	}{{"", "DOMAIN", "shared"}, {"", "COMMON", "global"}, {"app", "DOMAIN", "local"}, {"app", "EMPTY", ""}} {
 		if err := s.Set(v.scope, v.key, v.value, false); err != nil {
 			t.Fatal(err)
 		}
@@ -100,9 +103,9 @@ func TestRejectInvalidAndCorrupt(t *testing.T) {
 
 func TestHundredsOfStacksShareTheFile(t *testing.T) {
 	s, _ := fixture(t)
-	d := document{Global: map[string]string{}, Stacks: map[string]stackValues{}}
+	d := document{Global: map[string]string{}, Stacks: map[store.StackID]stackValues{}}
 	for i := range 505 {
-		d.Stacks[fmt.Sprintf("stack-%d", i)] = stackValues{CreatedAt: "2026-12-01T00:00:00Z", Values: map[string]string{"NOTE": strings.Repeat("x", MaxValueBytes)}}
+		d.Stacks[store.StackID(fmt.Sprintf("stack-%d", i))] = stackValues{CreatedAt: "2026-12-01T00:00:00Z", Values: map[string]string{"NOTE": strings.Repeat("x", MaxValueBytes)}}
 	}
 	if err := s.save(t.Context(), d); err != nil {
 		t.Fatal(err)

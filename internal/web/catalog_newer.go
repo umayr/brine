@@ -163,7 +163,7 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 	case store.IsBinary([]byte(m.Mine)) || len(m.Mine) > maxReviewBytes:
 		return refuse("The stack's entrypoint " + m.File + " is not text that can be shown.")
 	}
-	global, own, err := h.Agent.Dill().Variables.Snapshot(stack.Name)
+	global, own, err := h.Agent.Dill().Variables.Snapshot(stack.ID)
 	if err != nil {
 		return refuse("The stack's variables cannot be read.")
 	}
@@ -473,7 +473,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
 	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), store.TmpID(name), key, answers.Variables[key], false, authority); err != nil {
 			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
 			return
 		}

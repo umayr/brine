@@ -151,7 +151,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		t.Fatal(err)
 	}
 	for _, v := range [][3]string{{"app", "IMAGE", givenValue}, {"app", "UNREAD", otherValue}, {"other", "IMAGE", otherValue}, {"", "GLOBAL", otherValue}} {
-		testutil.OK(t, variables.Set(v[0], v[1], v[2], false))
+		testutil.OK(t, variables.Set(store.TmpID(v[0]), v[1], v[2], false))
 	}
 	runner := dill.New()
 	runner.Variables = variables

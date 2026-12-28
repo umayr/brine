@@ -218,7 +218,7 @@ func (h *editorPages) templateSettings(ctx context.Context, stack, file string) 
 // variableNames are a stack's variable names, as a recipe asks dill:helpers for
 // them, or none when they cannot be read. Values stay on the Variables tab.
 func (h *editorPages) variableNames(stack string) []string {
-	variables, err := h.Agent.Dill().Variables.Effective(stack)
+	variables, err := h.Agent.Dill().Variables.Effective(store.TmpID(stack))
 	if err != nil {
 		return nil
 	}
@@ -402,7 +402,7 @@ func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
 func (h *editorPages) renderValid(ctx context.Context, w http.ResponseWriter, stack, edited, content string) {
 	said := "No problems"
 	files, folder, _ := h.Deploys.RepositoryModules(ctx, stack, h.editorReadFile)
-	set, setErr := h.Agent.Dill().Variables.Effective(stack)
+	set, setErr := h.Agent.Dill().Variables.Effective(store.TmpID(stack))
 	if files != nil && setErr == nil {
 		if edited != "" {
 			files[path.Join(folder, edited)] = content

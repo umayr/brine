@@ -84,7 +84,7 @@ type destinationsData struct {
 
 // stackVariablesOf is the stack's own variables, not the shared ones.
 func (h *backupPages) stackVariablesOf(stack string) (map[string]string, error) {
-	_, local, err := h.Agent.Dill().Variables.Snapshot(stack)
+	_, local, err := h.Agent.Dill().Variables.Snapshot(store.TmpID(stack))
 	return local, err
 }
 
@@ -370,7 +370,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 		values = chosen.Values()
 	}
 	for _, variable := range destinations.Variables {
-		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, variable, values[variable], chosen == nil, nil); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), store.TmpID(name), variable, values[variable], chosen == nil, nil); err != nil {
 			return http.StatusServiceUnavailable, partly + " " + sentence(err.Error()) + "."
 		}
 	}
