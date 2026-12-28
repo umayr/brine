@@ -411,6 +411,21 @@ func (h *updatePages) foundFor(r *http.Request, stack *store.Stack) map[string]*
 	return out
 }
 
+// Offered is the version To names where the page can write it into the stack
+// file, or "".
+func (u *rowUpdate) Offered() string {
+	to := u.To()
+	if !u.MayChange || u.Versions == nil {
+		return ""
+	}
+	for _, n := range u.Versions.Newer {
+		if n.Tag == to {
+			return to
+		}
+	}
+	return ""
+}
+
 // Unclear is why it could not be told whether there is something newer, or "".
 func (u *rowUpdate) Unclear() string {
 	switch {

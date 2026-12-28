@@ -124,6 +124,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-newer { display: inline-flex; align-items: center; gap: var(--space-1); }
 .stack-row-newer svg { width: 0.75rem; height: 0.75rem; color: var(--text-dim); }
 .stack-row-newer b { color: var(--text-default); font-weight: var(--font-weight-medium); }
+button.stack-row-newer { min-height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
+button.stack-row-newer:hover b { color: var(--accent); }
 .stack-row-words { font-size: var(--font-size-base); }
 .stack-figure-hot { color: var(--status-warn); }
 .stack-figure-stale { color: var(--status-unknown); text-decoration: underline dotted; }
@@ -152,7 +154,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 @media (max-width: 680px) {
   .stack-rows-head { display: none; }
   /* The name, its figures or its one button; the words under the name, and the actions under what is opened. */
-  a.stack-row-app { min-height: 2.75rem; }
+  a.stack-row-app, button.stack-row-newer { min-height: 2.75rem; }
   .stack-row { --row-height: 3.5rem; grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
   .stack-row-fig { color: var(--text-muted); font-size: var(--font-size-sm); }
   .stack-row-words { flex-basis: 100%; font-size: var(--font-size-sm); }

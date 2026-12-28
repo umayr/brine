@@ -46,6 +46,9 @@ for (const theme of ['dark', 'light']) {
       // The page's notice and the container's row name it, without a reload.
       await expect(page.locator('#stack-update')).toContainText('Image update waiting');
       await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
+      // The newer version opens the row on the button that writes it.
+      await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
+      await expect(page.getByRole('button', { name: 'Change db to 16.3' })).toBeFocused();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
       await page.goto(`${base}/stacks`);
