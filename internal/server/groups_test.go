@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,7 +36,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
 	token := f.token(t, "ci", auth.RoleOwner)
-	good := `{"name":"media","note":"","stacks":["db","web"]}`
+	good := `{"name":"media","note":"","stacks":["local/db","local/web"]}`
 	tokened := withToken(token, http.MethodPost, "/api/groups")
 	tokened.Body, tokened.ContentLength = io.NopCloser(strings.NewReader(good)), int64(len(good))
 	tokened.Header.Set("Content-Type", "application/json")
@@ -43,7 +46,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 		"deployer":                  jsonAs(f, deployer, true, http.MethodPost, "/api/groups", good),
 		"no CSRF":                   jsonAs(f, owner, false, http.MethodPost, "/api/groups", good),
 		"a token":                   tokened,
-		"a stack that is not there": jsonAs(f, owner, true, http.MethodPost, "/api/groups", `{"name":"x","stacks":["gone"]}`),
+		"a stack that is not there": jsonAs(f, owner, true, http.MethodPost, "/api/groups", `{"name":"x","stacks":["local/gone"]}`),
 	} {
 		if w := f.send(r); w.Code < 300 {
 			t.Errorf("%s saved a group: %d", name, w.Code)
@@ -83,7 +86,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	}
 
 	// Moved, then shown by the page, the list and a new run.
-	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
+	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"local/web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", w.Code, w.Body)
 	}
 	if names, err := f.s.groups.Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
@@ -99,7 +102,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if page := get("/settings/groups"); !strings.Contains(page, "Move db up") || !strings.Contains(page, "Remove the group media?") {
 		t.Error("the groups page")
 	}
-	if page := get("/runs?group=" + id + "&action=stop"); !strings.Contains(page, `value="web" checked`) || strings.Index(page, `value="web" checked`) > strings.Index(page, `value="db" checked`) || !strings.Contains(page, `value="Stop media"`) {
+	if page := get("/runs?group=" + id + "&action=stop"); !strings.Contains(page, `value="local/web" checked`) || strings.Index(page, `value="local/web" checked`) > strings.Index(page, `value="local/db" checked`) || !strings.Contains(page, `value="Stop media"`) {
 		t.Error("the new run is not the group's")
 	}
 	only := get("/web/stacks?group=" + id)
@@ -182,4 +185,43 @@ func TestGroupRulesReachEachStack(t *testing.T) {
 	testutil.OK(t, g.Delete(b.ID, b.Version))
 	s.web.SyncGroupRules(ctx)
 	has(a.ID, "02:00")
+}
+
+// A member of the settings file that is not found, or cannot be read, deletes
+// no rule. Taking it out of the file does.
+func TestAMissingMemberOfAFileGroupKeepsItsRules(t *testing.T) {
+	t.Parallel()
+	s, _, _, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	rule := &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "23:00", Zone: "UTC"}
+	a, err := s.groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "example", Identity: tr.StackID}}, Rule: rule})
+	testutil.OK(t, err)
+	_, at, err := groups.Stacks(s.Stacks, hostNames{s}).Stack("example")
+	testutil.OK(t, err)
+	has := func(file []string, want bool) {
+		t.Helper()
+		s.groups.Fix(map[string][]string{"media": file})
+		s.web.SyncGroupRules(ctx)
+		got, err := s.webhooks.UpdateRule(ctx, tr.StackID)
+		testutil.OK(t, err)
+		if (got != nil && got.Group == a.ID) != want {
+			t.Errorf("%v: rule %+v", file, got)
+		}
+	}
+	has([]string{at}, true)
+	// As after its host was renamed.
+	has([]string{"attic/example"}, true)
+	meta := filepath.Join(s.Config.DataDir, "stacks", "example", "meta.json")
+	data, err := os.ReadFile(meta)
+	testutil.OK(t, err)
+	testutil.Write(t, meta, "{")
+	has([]string{at}, true)
+	testutil.Write(t, meta, string(data))
+	has(nil, false)
+
+	for _, member := range []string{"example", "local/", "/example", "a b/example", "local/example/more"} {
+		if err := groups.CheckFile("media", []string{member}); err == nil || !strings.Contains(err.Error(), strconv.Quote(member)) {
+			t.Errorf("%q: %v", member, err)
+		}
+	}
 }

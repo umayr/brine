@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -215,7 +216,7 @@ test('what a Git remote says is no end of a push', () => {
 // The push of the stack page (stack-push.js), run against the elements of context.
 async function pushStack(context) {
   const source = read('internal/web/static/stack-push.js');
-  Object.assign(context, {name: 'test', byId: context.document.getElementById, holdStackActions: () => () => {}, Event});
+  Object.assign(context, {name: 'test', at: 'local/test', byId: context.document.getElementById, holdStackActions: () => () => {}, Event});
   context.document.dispatchEvent = () => {}; // an open plan closes
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('function setActionStatus('), source.lastIndexOf('})();')), context);
@@ -416,7 +417,7 @@ test('log filtering is case-insensitive and can restore previously hidden lines'
 
 test('container log EventSource closes when it ends and goes on after it was lost', () => {
   const source = read('internal/web/static/log-viewer.js');
-  function harness() {
+  function harness(shown) {
     const elements = {
       'container-logs': { dataset: { logUrl: '/web/containers/x/logs' }, querySelector: () => ({ addEventListener() {} }), hasAttribute: () => false },
       'log-container': { childElementCount: 0, replaceChildren() {}, classList: { toggle() {} } },
@@ -431,7 +432,7 @@ test('container log EventSource closes when it ends and goes on after it was los
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
-    const document = { getElementById: id => elements[id], visibilityState: 'visible', addEventListener: (_, seen) => { document.seen = seen; } };
+    const document = { getElementById: id => elements[id], visibilityState: 'visible', addEventListener: (_, seen) => { document.seen = seen; }, querySelector: () => shown ? { content: shown } : null };
     const waits = [];
     class EventSource {
       static CLOSED = 2;
@@ -449,6 +450,8 @@ test('container log EventSource closes when it ends and goes on after it was los
   }
   const said = status => status.lastElementChild.textContent;
   const marked = status => status.firstElementChild.className;
+  // A stack's page says which stack it shows with its stream too.
+  assert.equal(new URL(harness('lab/web id1').stream.url, 'http://brine.test/').searchParams.get('_stack'), 'lab/web id1');
   {
     const { status, stream, waits, follow } = harness();
     assert.equal(said(status), 'connecting');
@@ -577,12 +580,12 @@ test('a script that finds the session gone goes to sign-in and back', async () =
   const source = fs.readFileSync(path.join(__dirname, '../internal/web/static/ui.js'), 'utf8');
   const run = async response => {
     let went = '';
-    const window = { URL, fetch: async () => response, location: { pathname: '/stacks/web', search: '?tab=history', hash: '#a', assign: to => { went = to; } } };
+    const window = { URL, fetch: async () => response, location: { pathname: stackPath('web'), search: '?tab=history', hash: '#a', assign: to => { went = to; } } };
     require('node:vm').runInNewContext(source, { window, URL, module: {} });
     await window.fetch('/x');
     return went;
   };
-  const back = '/login?signedout=1&next=' + encodeURIComponent('/stacks/web?tab=history#a');
+  const back = '/login?signedout=1&next=' + encodeURIComponent(`${stackPath('web')}?tab=history#a`);
   const answer = (url, marked, redirected) => ({ url: 'http://brine.test' + url, redirected, headers: { get: () => (marked ? '1' : null) } });
   assert.equal(await run(answer('/api/webhooks/', true, false)), back);
   assert.equal(await run(answer('/login?next=%2Fx', false, true)), back);

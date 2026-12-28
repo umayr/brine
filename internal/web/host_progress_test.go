@@ -70,8 +70,8 @@ func TestAFailedPullIsSaidOnce(t *testing.T) {
 	r.host.Outcome, r.host.Reason, r.host.Detail = "failed", "image_unavailable", "pull image: "+said
 	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "image", Name: "example/none"}, Verb: "pull", State: "failed", Reason: "image_unavailable", Detail: said}}
 	id := requestID(t, r.plan(nil))
-	progress := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}).Body.String()
-	record := r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil).Body.String()
+	progress := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}).Body.String()
+	record := r.do("GET", "/web/stacks/local/web/host/status?request="+id, r.session, nil).Body.String()
 	if strings.Contains(progress, said) || strings.Count(withoutBrief(record), said) != 1 {
 		t.Fatalf("progress %q, record said it %d times:\n%s", progress, strings.Count(record, said), record)
 	}

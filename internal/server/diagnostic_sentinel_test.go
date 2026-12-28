@@ -86,21 +86,21 @@ func TestDiagnosticSentinelAuthenticatedProducerToHTTP(t *testing.T) {
 		{"GET", "/web/containers/demo/logs", "engine", true},
 		{"GET", "/api/containers/failure/logs", "engine-error-redacted", false},
 		{"GET", "/web/containers/failure/logs", "engine-error", false},
-		{"GET", "/api/stacks/demo/validate", "stack", false},
-		{"POST", "/web/stacks/demo/validate", "stack", false},
-		{"GET", "/api/stacks/demo/plan", "stack", false},
-		{"POST", "/api/stacks/demo/up", "stack", true},
-		{"POST", "/api/stacks/demo/start", "stack", true},
-		{"POST", "/api/stacks/demo/restart", "stack", true},
-		{"POST", "/api/stacks/demo/stop", "stack", true},
-		{"POST", "/api/stacks/demo/down", "stack", true},
-		{"POST", "/api/stacks/demo/teardown", "stack", true},
+		{"GET", "/api/stacks/local/demo/validate", "stack", false},
+		{"POST", "/web/stacks/local/demo/validate", "stack", false},
+		{"GET", "/api/stacks/local/demo/plan", "stack", false},
+		{"POST", "/api/stacks/local/demo/up", "stack", true},
+		{"POST", "/api/stacks/local/demo/start", "stack", true},
+		{"POST", "/api/stacks/local/demo/restart", "stack", true},
+		{"POST", "/api/stacks/local/demo/stop", "stack", true},
+		{"POST", "/api/stacks/local/demo/down", "stack", true},
+		{"POST", "/api/stacks/local/demo/teardown", "stack", true},
 	} {
 		t.Run(row.path, func(t *testing.T) {
 			beforeEngine := eng.calls
 			request := func(authorized bool) *httptest.ResponseRecorder {
 				var body io.Reader
-				if row.path == "/api/stacks/demo/teardown" {
+				if row.path == "/api/stacks/local/demo/teardown" {
 					body = strings.NewReader(`{"confirm":"demo"}`)
 				}
 				r := httptest.NewRequest(row.method, row.path, body)

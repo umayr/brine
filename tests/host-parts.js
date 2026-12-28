@@ -2,7 +2,7 @@
 // ui/host-record.html, for the tests that script the answers.
 const id = 'a'.repeat(32);
 
-const review = (stack, { button = 'Apply to this host', fields = '' } = {}) => `<section class="stack-plan stack-host-review" data-host-review data-stack="${stack}" data-request="${id}" data-changes="1">
+const review = (stack, { button = 'Apply to this host', fields = '' } = {}) => `<section class="stack-plan stack-host-review" data-host-review data-stack="local/${stack}" data-request="${id}" data-changes="1">
   <h2 class="sr-only" tabindex="-1" data-plan-heading>Plan</h2>
   <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${id}">${fields}<div data-host-refusal role="status"></div>
   <button type="submit" data-host-apply-button><span>${button}</span></button><button type="button" data-host-discard>Discard</button></form></section>`;

@@ -189,6 +189,9 @@
     asked = single() ? [] : [...hidden];
     for (const name of asked) next.searchParams.append('hide', name);
     if (again) for (const [name, at] of marks) next.searchParams.append('after', `${at.at}~${at.lines}~${name}`);
+    // An event stream takes no header: see layout.html.
+    const shown = document.querySelector('meta[name="brine-stack"]')?.content;
+    if (shown) next.searchParams.set('_stack', shown);
     return next.pathname + next.search;
   }
   // again goes on after a stream that was lost.
@@ -358,7 +361,7 @@
     button.disabled = true;
     note.textContent = 'Saving…';
     try {
-      const response = await fetch(`/web/stacks/${encodeURIComponent(stack)}/logs/save`, {
+      const response = await fetch(`/web/stacks/${stack}/logs/save`, {
         method: 'POST', body, headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
       });
       if (!response.ok || response.redirected) {
@@ -376,7 +379,7 @@
       const file = await response.blob();
       const last = (await file.slice(-600).text()).trimEnd().split('\n').pop();
       if (!last.startsWith('# ')) throw new Error('cut off');
-      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack}-logs.log`;
+      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack.split('/').pop()}-logs.log`;
       download(file, name);
       note.textContent = last.startsWith('# NOT WHOLE') ? last.slice(2) : 'Saved. ' + last.slice(2);
     } catch (_) {

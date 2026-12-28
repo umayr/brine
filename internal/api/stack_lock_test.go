@@ -26,6 +26,7 @@ func TestStackUpdateSharesDeploymentLock(t *testing.T) {
 		defer close(done)
 		r := httptest.NewRequest("PUT", "/", strings.NewReader(`{"pkl_content":"new"}`))
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		h.update(httptest.NewRecorder(), r)

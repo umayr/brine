@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
@@ -220,6 +218,7 @@ type recipeConflict struct {
 type recipePageData struct {
 	pageData
 	Stack, AppName, From string
+	Ref                  string // the stack's "host/name"
 	// Note is what just happened, and Refused why nothing can be taken.
 	Note, Refused string
 	Problems      []string
@@ -242,8 +241,7 @@ const maxRecipeForm = 3*maxReviewBytes + 30*typedSecretBody
 // recipeRequest holds the stack and reads how it stands. done releases it.
 func (h *catalogPages) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *store.Stack, s stackRecipe, done func(), ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -302,7 +300,7 @@ func postedResult(r *http.Request) *string {
 }
 
 func (h *catalogPages) showRecipe(w http.ResponseWriter, r *http.Request, status int, stack *store.Stack, s stackRecipe, show recipeShow) {
-	d := &recipePageData{pageData: h.head(r, "stacks").under("/stacks/" + stack.Name), Stack: stack.Name,
+	d := &recipePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))).showing(h.at(stack), stack.ID), Ref: h.at(stack), Stack: stack.Name,
 		AppName: s.App.Name, From: s.From(), Note: show.note, Problems: show.problems}
 	var m recipeMerge
 	signedIn := auth.CookieAuthenticated(r)
@@ -490,7 +488,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteObject(r.Context(), name)
-	location := "/stacks/" + url.PathEscape(name)
+	location := stackHref(addressed(r))
 	if unwritten := h.writeSecrets(r, session, stack.ID, answers.Secrets); len(unwritten) > 0 {
 		location += "?" + url.Values{"secret": unwritten}.Encode()
 	}
@@ -523,7 +521,7 @@ func (h *catalogPages) recipeSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteTarget(r.Context(), stack.Host, stack.Name, "")
-	http.Redirect(w, r, "/stacks/"+url.PathEscape(stack.Name), http.StatusSeeOther)
+	http.Redirect(w, r, stackHref(h.at(stack)), http.StatusSeeOther)
 }
 
 // ---------------------------------------------------------------- API

@@ -1,7 +1,8 @@
 const {test,expect}=require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 const base=process.env.BRINE_FIXTURE_BASE_URL;
 test('stack workspace separates source, runtime and variables without hiding actions',async({page})=>{
- await page.goto(base+'/stacks/media');
+ await page.goto(base+stackPath('media'));
  const tab=name=>page.getByRole('tab',{name,exact:true});
  await expect(tab('Overview')).toHaveAttribute('aria-selected','true');
  await expect(page.locator('#stack-containers')).toBeVisible(); await expect(page.locator('.pk-panel:visible')).toHaveCount(0);
@@ -22,8 +23,8 @@ test('stack workspace separates source, runtime and variables without hiding act
  await expect(page.locator('#stack-containers')).toBeVisible();
 });
 test('Plan preserves the response while browsing and closing returns to where it was asked for',async({page})=>{
- await page.route('**/web/stacks/media/host/plan',route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));
- await page.goto(base+'/stacks/media');await page.locator('#host-plan-button').click();
+ await page.route(`**${webStackPath('media')}/host/plan`,route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));
+ await page.goto(base+stackPath('media'));await page.locator('#host-plan-button').click();
  const tab=page.getByRole('tab',{name:'Plan',exact:true});
  const close=page.locator('#plan-result').getByRole('button',{name:'Close',exact:true});
  await expect(close).toBeFocused();await expect(page.locator('#plan-result')).toContainText('Synthetic result');
@@ -36,7 +37,7 @@ test('Plan preserves the response while browsing and closing returns to where it
 test('without a signed-in owner the stack page asks for nothing it would be refused', async ({ page }) => {
   const refused = [];
   page.on('response', r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
-  await page.goto(`${base}/stacks/homepage?tab=history`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=history`);
   await expect(page.locator('#stack-history-owner')).toBeVisible();
   await page.waitForLoadState('networkidle');
   expect(refused).toEqual([]);

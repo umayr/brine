@@ -20,7 +20,7 @@ func TestCreateFilesTellsTheObserver(t *testing.T) {
 		}
 		return MetadataCommit{ID: "head-1", Done: func(err error) { done = append(done, err) }}, nil
 	})
-	if _, err := st.CreateFiles("app", "main.pkl", map[string]string{"main.pkl": "x"}); err != nil {
+	if _, err := st.CreateFiles("", "app", "main.pkl", map[string]string{"main.pkl": "x"}); err != nil {
 		t.Fatal(err)
 	}
 	stack, err := st.Get("app")
@@ -36,7 +36,7 @@ func TestCreateFilesIsCreateOnlyAndAllOrNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateFiles("app", "main.pkl", map[string]string{"main.pkl": "one", "inputs.pkl": "two"}); err != nil {
+	if _, err := st.CreateFiles("", "app", "main.pkl", map[string]string{"main.pkl": "one", "inputs.pkl": "two"}); err != nil {
 		t.Fatal(err)
 	}
 	stack, err := st.Get("app")
@@ -50,7 +50,7 @@ func TestCreateFilesIsCreateOnlyAndAllOrNothing(t *testing.T) {
 		}
 	}
 
-	if _, err := st.CreateFiles("app", "main.pkl", map[string]string{"main.pkl": "other"}); err == nil {
+	if _, err := st.CreateFiles("", "app", "main.pkl", map[string]string{"main.pkl": "other"}); err == nil {
 		t.Fatal("replaced a stack")
 	}
 	if got, _ := st.ReadFile("app", "main.pkl"); got != "one" {
@@ -67,7 +67,7 @@ func TestCreateFilesIsCreateOnlyAndAllOrNothing(t *testing.T) {
 		"../escape":   {"main.pkl": "x"},
 		".hidden-new": {"main.pkl": "x"},
 	} {
-		if _, err := st.CreateFiles(name, "main.pkl", files); err == nil {
+		if _, err := st.CreateFiles("", name, "main.pkl", files); err == nil {
 			t.Errorf("%s was created", name)
 		}
 	}

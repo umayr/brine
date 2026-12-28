@@ -34,7 +34,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	get := func() string { return r.do("GET", "/web/stacks/web/backups", r.session, nil).Body.String() }
+	get := func() string { return r.do("GET", "/web/stacks/local/web/backups", r.session, nil).Body.String() }
 	// There is nothing to prove, or to warn of, before a backup succeeded.
 	const unproven = "data-backup-unproven"
 	if body := get(); strings.Contains(body, unproven) || !strings.Contains(body, "data-backup-off") {
@@ -49,57 +49,57 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 	form := url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"Europe/London"}, "max_age_hours": {"36"}}
 	// Only the owner's browser session changes anything; the owner's token may
 	// run one and read it, as with jobs.
-	for _, path := range []string{"/web/stacks/web/backups", "/web/stacks/web/backups/run", "/web/stacks/web/backups/remove"} {
+	for _, path := range []string{"/web/stacks/local/web/backups", "/web/stacks/local/web/backups/run", "/web/stacks/local/web/backups/remove"} {
 		for who, headers := range map[string]map[string]string{"signed out": nil, "token": hostsBearer()} {
 			if w := r.do("POST", path, headers, form); w.Code < 400 {
 				t.Fatalf("%s %s: %d", who, path, w.Code)
 			}
 		}
 	}
-	for _, path := range []string{"/web/stacks/web/backups", "/api/stacks/web/backup"} {
+	for _, path := range []string{"/web/stacks/local/web/backups", "/api/stacks/local/web/backup"} {
 		if w := r.do("GET", path, nil, nil); w.Code < 300 {
 			t.Fatalf("signed out %s: %d", path, w.Code)
 		}
 	}
-	if w := r.do("POST", "/api/stacks/web/backup", nil, nil); w.Code < 400 {
+	if w := r.do("POST", "/api/stacks/local/web/backup", nil, nil); w.Code < 400 {
 		t.Fatalf("signed out run: %d", w.Code)
 	}
 	if rows, _ := svc.Triggers(context.Background()); len(rows) != 0 {
 		t.Fatal("a refused request saved", rows)
 	}
-	if w := r.post("/web/stacks/web/backups/run", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no backup schedule") {
+	if w := r.post("/web/stacks/local/web/backups/run", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no backup schedule") {
 		t.Fatalf("run unset: %d %s", w.Code, w.Body.String())
 	}
 	d.refuse = true
-	if w := r.post("/web/stacks/web/backups", form); w.Code != http.StatusForbidden {
+	if w := r.post("/web/stacks/local/web/backups", form); w.Code != http.StatusForbidden {
 		t.Fatalf("refused target: %d %s", w.Code, w.Body.String())
 	}
 	d.refuse = false
 	bad := url.Values{"job": {"backup"}, "at": {"3am"}, "zone": {"UTC"}, "max_age_hours": {"36"}}
-	if w := r.post("/web/stacks/web/backups", bad); w.Code != http.StatusBadRequest {
+	if w := r.post("/web/stacks/local/web/backups", bad); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad time: %d", w.Code)
 	}
 
-	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") || !strings.Contains(w.Body.String(), "No run yet") {
+	if w := r.post("/web/stacks/local/web/backups", form); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") || !strings.Contains(w.Body.String(), "No run yet") {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 {
+	if w := r.post("/web/stacks/local/web/backups", form); w.Code != 200 {
 		t.Fatalf("save again: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.post("/web/stacks/web/backups/run", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "queued. Refresh to see its result.") {
+	if w := r.post("/web/stacks/local/web/backups/run", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "queued. Refresh to see its result.") {
 		t.Fatalf("run: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.do("POST", "/api/stacks/web/backup", hostsBearer(), nil); w.Code != http.StatusConflict {
+	if w := r.do("POST", "/api/stacks/local/web/backup", hostsBearer(), nil); w.Code != http.StatusConflict {
 		t.Fatalf("busy: %d %s", w.Code, w.Body.String())
 	}
-	body := r.do("GET", "/api/stacks/web/backup", hostsBearer(), nil).Body.String()
+	body := r.do("GET", "/api/stacks/local/web/backup", hostsBearer(), nil).Body.String()
 	for _, want := range []string{`"job":"backup"`, `"status":"accepted"`, `"restore_proven":false`, `"backup_id":"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("API lacks %s: %s", want, body)
 		}
 	}
 
-	if w := r.post("/web/stacks/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "No backup scheduled") {
+	if w := r.post("/web/stacks/local/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "No backup scheduled") {
 		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -166,7 +166,7 @@ func TestStackBackupMetrics(t *testing.T) {
 	r.handler.Metrics = true
 	lacks(t, r.scrape(), "brine_stack_backup_readable{", "brine_stack_last_backup")
 
-	if w := r.post("/web/stacks/web/backups", url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}); w.Code != 200 {
+	if w := r.post("/web/stacks/local/web/backups", url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	body := r.scrape()
@@ -191,7 +191,7 @@ func TestStackBackupMetrics(t *testing.T) {
 		d.result, d.ran = result, cancel
 		stopped := make(chan error, 1)
 		go func() { stopped <- svc.RunTriggers(ctx, d) }()
-		r.post("/web/stacks/web/backups/run", nil)
+		r.post("/web/stacks/local/web/backups/run", nil)
 		for running := true; running; {
 			select {
 			case err := <-stopped:
@@ -205,7 +205,7 @@ func TestStackBackupMetrics(t *testing.T) {
 					t.Fatal(err)
 				}
 				if ctx.Err() == nil && last.Status != "accepted" && last.Status != "running" {
-					r.post("/web/stacks/web/backups/run", nil)
+					r.post("/web/stacks/local/web/backups/run", nil)
 				}
 			}
 		}
@@ -214,7 +214,7 @@ func TestStackBackupMetrics(t *testing.T) {
 	body = run(webhooks.TriggerResult{Status: "rejected", Reason: "host_busy"})
 	hasSamples(t, body, `brine_stack_last_backup_info{host="local",stack="web",result="did_not_run"} 1`, `brine_stack_last_backup_timestamp_seconds{host="local",stack="web"} `)
 	lacks(t, body, "brine_stack_last_backup_success")
-	if page := r.do("GET", "/web/stacks/web/backups", r.session, nil).Body.String(); !strings.Contains(page, "The host was busy with other uploads.") {
+	if page := r.do("GET", "/web/stacks/local/web/backups", r.session, nil).Body.String(); !strings.Contains(page, "The host was busy with other uploads.") {
 		t.Fatal(page)
 	}
 	body = run(webhooks.TriggerResult{Status: "completed", Outcome: "success"})

@@ -17,7 +17,7 @@ func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
 	t.Parallel()
 	s := auditServer(t)
 	testutil.Create(t, s.Stacks, "web", "saved")
-	const path = "/web/stacks/web/validate"
+	const path = "/web/stacks/local/web/validate"
 	body := url.Values{"live": {"1"}, "pkl_content": {"draft"}}.Encode()
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 

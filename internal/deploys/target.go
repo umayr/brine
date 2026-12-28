@@ -81,6 +81,10 @@ func (s *Service) LeaveLostHost(ctx context.Context, stack *store.Stack, to, con
 		return false, ErrConfirmName
 	}
 	change := func() error {
+		// Refused before auto-deploy is touched.
+		if err := s.stacks.NameFree(to, stack.Name, stack.ID); err != nil {
+			return err
+		}
 		if stack.Git != nil && stack.Git.AutoDeploy {
 			if err := s.PauseAutoDeploy(stack.ID); err != nil {
 				return err

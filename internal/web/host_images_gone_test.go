@@ -13,7 +13,7 @@ func TestUnknownDataOffersNoRestoreWithoutItsImage(t *testing.T) {
 	r := foreignUnknown(t, "paired", "web")
 	r.host.EngineImages = []string{"sha256:old"} // the safety copy's is sha256:new
 	r.plan(nil)
-	page := r.page("/stacks/web")
+	page := r.page("/stacks/local/web")
 	for _, want := range []string{"data-unknown-retry", "data-unknown-accept", "image of the safety copy is no longer on"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q: %s", want, page)

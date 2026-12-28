@@ -17,7 +17,7 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	}
 	f.log(t)
 
-	note := request(f.s, http.MethodGet, "/web/stacks/example/volumes", "", bearer)
+	note := request(f.s, http.MethodGet, "/web/stacks/local/example/volumes", "", bearer)
 	for _, want := range []string{"\nSecret files and uploaded project files stay on ", "\nImages left there stay; Teardown removes them.", "\nSaved data stays where the stack file's save command put it."} {
 		if !strings.Contains(note.Body.String(), want) {
 			t.Errorf("note lacks %q: %s", want, note.Body)
@@ -28,11 +28,11 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	}
 
 	body := `{"remove_containers":true,"remove_secret_files":true}`
-	if w := request(f.s, http.MethodDelete, "/api/stacks/example", body, nil); w.Code != http.StatusUnauthorized || f.log(t) != "" {
+	if w := request(f.s, http.MethodDelete, "/api/stacks/local/example", body, nil); w.Code != http.StatusUnauthorized || f.log(t) != "" {
 		t.Fatalf("anonymous delete: %d", w.Code)
 	}
 	f.host.refuseRemove = true
-	w := request(f.s, http.MethodDelete, "/api/stacks/example", body, bearer)
+	w := request(f.s, http.MethodDelete, "/api/stacks/local/example", body, bearer)
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "was not deleted") {
 		t.Fatalf("failed removal: %d %s", w.Code, w.Body)
 	}
@@ -41,7 +41,7 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	}
 	f.log(t)
 	f.host.refuseRemove = false
-	if w := request(f.s, http.MethodDelete, "/api/stacks/example", body, bearer); w.Code != http.StatusNoContent {
+	if w := request(f.s, http.MethodDelete, "/api/stacks/local/example", body, bearer); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	if calls := f.log(t); !strings.Contains(calls, "secrets remove db-password") {

@@ -17,8 +17,8 @@
       </form>{{end}}</span>
       <div class="ui-lines-more" id="{{$id}}-more" hidden>{{template "resource-why" .UsageSignal}}<dl class="ui-lines-facts">
         {{with .Containers}}<div class="ui-lines-phone"><dt>Containers</dt><dd>{{join .}}</dd></div>{{end}}
-        {{if .UsedBy}}<div><dt>Stack{{if gt (len .UsedBy) 1}}s{{end}}</dt><dd>{{range $i, $s := .UsedBy}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{end}}
-        {{if .External}}<div><dt>Named by</dt><dd>{{range $i, $s := .External}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{else if not $l.NamedKnown}}<div><dt>Named by</dt><dd>unknown</dd></div>{{end}}
+        {{if .UsedBy}}<div><dt>Stack{{if gt (len .UsedBy) 1}}s{{end}}</dt><dd>{{range $i, $s := .UsedBy}}{{if $i}}, {{end}}<a href="/stacks/{{$l.Prefix}}/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{end}}
+        {{if .External}}<div><dt>Named by</dt><dd>{{range $i, $s := .External}}{{if $i}}, {{end}}<a href="/stacks/{{$l.Prefix}}/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{else if not $l.NamedKnown}}<div><dt>Named by</dt><dd>unknown</dd></div>{{end}}
         {{with .Subnets}}<div><dt>Subnet{{if gt (len .) 1}}s{{end}}</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
         {{template "resource-kind" .}}
         <div><dt>ID</dt><dd class="ui-mono">{{shortID .ID}}</dd></div>

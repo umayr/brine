@@ -38,7 +38,7 @@ func TestVariablesRoutes(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	for _, tc := range []struct{ path, value string }{{"/variables", "shared"}, {"/stacks/app/variables", "local"}} {
+	for _, tc := range []struct{ path, value string }{{"/variables", "shared"}, {"/stacks/local/app/variables", "local"}} {
 		w := post(tc.path, url.Values{"name": {"DOMAIN"}, "value": {tc.value}, "action": {"save"}})
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("save %s: %d %s", tc.path, w.Code, w.Body.String())
@@ -52,7 +52,7 @@ func TestVariablesRoutes(t *testing.T) {
 		t.Fatalf("shared save: %d", w.Code)
 	}
 	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/local/app", nil))
 	for _, want := range []string{"<code>DOMAIN</code>", "local", `aria-label="Delete stack value for DOMAIN"`, "Shared: shared", "<code>REGION</code>", "north", "Shared variables"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("stack page missing %q: %d %s", want, w.Code, w.Body.String())
@@ -78,10 +78,10 @@ func TestVariablesRoutes(t *testing.T) {
 			t.Fatalf("shared page missing %q", want)
 		}
 	}
-	if w = post("/stacks/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "REGION") {
+	if w = post("/stacks/local/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "REGION") {
 		t.Fatalf("invalid stack variable: %d", w.Code)
 	}
-	if w = post("/stacks/app/variables", url.Values{"name": {"DOMAIN"}, "action": {"delete"}}); w.Code != 303 {
+	if w = post("/stacks/local/app/variables", url.Values{"name": {"DOMAIN"}, "action": {"delete"}}); w.Code != 303 {
 		t.Fatal(w.Code)
 	}
 	got, _ = v.Effective("app")
@@ -89,7 +89,7 @@ func TestVariablesRoutes(t *testing.T) {
 		t.Fatal("shared fallback missing")
 	}
 	w = httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/local/app", nil))
 	if !strings.Contains(w.Body.String(), `aria-label="Shared value for DOMAIN" value="shared" disabled>`) {
 		t.Fatal("the shared value is not shown in place of the removed one")
 	}
@@ -99,7 +99,7 @@ func TestVariablesRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/local/app", nil))
 	body = w.Body.String()
 	for _, want := range []string{`data-offered="PORT"`, "Not set · default 8080", `data-offered="HOST"`} {
 		if !strings.Contains(body, want) {

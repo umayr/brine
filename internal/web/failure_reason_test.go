@@ -43,7 +43,7 @@ func TestAFailedDeployShowsItsMainReason(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
 			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Did, r.host.ResultChecks = tc.outcome, tc.reason, tc.detail, tc.steps, tc.checks
 			r.apply(t, r.plan(nil))
-			line := deployLine(t, r.page("/stacks/web"))
+			line := deployLine(t, r.page("/stacks/local/web"))
 			got := ""
 			if m := briefLine.FindStringSubmatch(line); m != nil {
 				got = m[1]

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -236,6 +237,9 @@ type Work interface {
 	// Against is what in Brine stands against the move. asked says whether the
 	// hosts can be asked too.
 	Against(ctx context.Context, m Move) (reasons []Reason, asked bool)
+	// Claim runs take while no other stack has the name of m on host, one of
+	// its two, and lets none get it meanwhile.
+	Claim(m Move, host string, take func() error) error
 	Survey(ctx context.Context, m Move, measuring func(*agentapi.MoveItem)) (*agentapi.MoveSurvey, error)
 	Check(ctx context.Context, m Move, survey *agentapi.MoveSurvey) (*agentapi.MoveTarget, error)
 	// Down sends an ordinary down of the stack to host. planned is given its
@@ -260,6 +264,7 @@ type Service struct {
 	work Work
 	now  func() time.Time
 	save func(path string, data []byte) error
+	held atomic.Pointer[[]heldName] // what Holds reads
 
 	mu sync.Mutex
 	// all is by stack. unread are the stacks whose file cannot be read, and
@@ -288,6 +293,7 @@ func Open(dir string, work Work) *Service {
 		s.broken = !errors.Is(err, os.ErrNotExist)
 		return s
 	}
+	defer s.publish()
 	for _, e := range entries {
 		stack, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
@@ -388,12 +394,39 @@ func (s *Service) write(m *Move) error {
 	return nil
 }
 
+// heldName is a name that a running move keeps on one of its hosts.
+type heldName struct {
+	host, name string
+	stack      store.StackID
+}
+
+// publish keeps what Holds reads, which takes no lock. The caller holds s.mu.
+func (s *Service) publish() {
+	var held []heldName
+	for _, m := range s.all {
+		if m.Active() {
+			held = append(held, heldName{m.From.ID, m.Name, m.Stack}, heldName{m.To.ID, m.Name, m.Stack})
+		}
+	}
+	s.held.Store(&held)
+}
+
+// Holds reports whether a running move of another stack than except keeps the
+// name on the host: it ends there, or may be put back there.
+func (s *Service) Holds(host, name string, except store.StackID) bool {
+	held := s.held.Load()
+	return held != nil && slices.ContainsFunc(*held, func(h heldName) bool {
+		return h.host == host && h.name == name && h.stack != except
+	})
+}
+
 // put saves m and has it worked on. The caller holds s.mu.
 func (s *Service) put(m *Move) error {
 	if err := s.write(m); err != nil {
 		return err
 	}
 	s.all[m.Stack] = m
+	s.publish()
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.start(m.Stack)
@@ -473,18 +506,21 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 	if reasons, _ := s.work.Against(ctx, m); slices.ContainsFunc(reasons, func(r Reason) bool { return !r.Warning }) {
 		return ErrRefused
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.free(in.Stack); err != nil {
-		return err
-	}
-	now := s.now().UTC()
-	m.By, m.Started, m.Turn, m.State, m.Step = in.By, now, now, Moving, Survey
-	if err := s.put(&m); err != nil {
-		return err
-	}
-	delete(s.reviews, in.Stack)
-	return nil
+	// The name is free on the target until the move says that it holds it.
+	return s.work.Claim(m, m.To.ID, func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err := s.free(in.Stack); err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		m.By, m.Started, m.Turn, m.State, m.Step = in.By, now, now, Moving, Survey
+		if err := s.put(&m); err != nil {
+			return err
+		}
+		delete(s.reviews, in.Stack)
+		return nil
+	})
 }
 
 // free refuses a stack that no move can begin for. The caller holds s.mu.
@@ -582,13 +618,15 @@ func (s *Service) Return(ctx context.Context, stack store.StackID, id, confirm s
 		return err
 	}
 	defer release()
-	return s.change(stack, func(m *Move) error {
-		if m.ID != id || !m.Returnable() {
-			return ErrNoReturn
-		}
-		m.State, m.Step, m.Why, m.Request, m.Ended = Returning, BackDown, nil, "", time.Time{}
-		m.BackID, m.By, m.Turn = newID(), by, s.now().UTC()
-		return nil
+	return s.work.Claim(*m, m.From.ID, func() error {
+		return s.change(stack, func(m *Move) error {
+			if m.ID != id || !m.Returnable() {
+				return ErrNoReturn
+			}
+			m.State, m.Step, m.Why, m.Request, m.Ended = Returning, BackDown, nil, "", time.Time{}
+			m.BackID, m.By, m.Turn = newID(), by, s.now().UTC()
+			return nil
+		})
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 
 // driftView is a check of deploys.Drift, in the page's words.
 type driftView struct {
+	Ref   string
 	Stack string
 	may
 	deploys.Drift
@@ -58,6 +59,7 @@ func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := h.driftView(mayOf(r), stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	view.Ref = h.at(stack)
 	if !view.CanRun() {
 		// What a plan would change, and why it failed, can quote the source.
 		view.Changes, view.More, view.Why = nil, 0, ""

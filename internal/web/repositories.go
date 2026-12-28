@@ -55,17 +55,17 @@ func (h *repositoryPages) routes(r router) {
 	r.short.Post("/api/repositories/{id}/switch", found(h.apiRepositorySwitch))
 	r.short.Post("/web/repositories/{id}/changes", h.repositoryAllowChanges)
 	r.short.Put("/api/repositories/{id}/changes", h.apiRepositoryAllowChanges)
-	r.short.Post("/web/stacks/{name}/change/discard", h.changeAct("", h.discardChange))
-	r.short.Delete("/api/stacks/{name}/change", h.apiChangeAct(h.discardChange))
-	r.short.Put("/api/stacks/{name}/change/files/{filename}", h.apiChangeAct(h.writeChange))
-	r.short.Delete("/api/stacks/{name}/change/files/{filename}", h.apiChangeAct(h.deleteChange))
+	r.short.Post("/web/stacks/{host}/{name}/change/discard", h.changeAct("", h.discardChange))
+	r.short.Delete("/api/stacks/{host}/{name}/change", h.apiChangeAct(h.discardChange))
+	r.short.Put("/api/stacks/{host}/{name}/change/files/{filename}", h.apiChangeAct(h.writeChange))
+	r.short.Delete("/api/stacks/{host}/{name}/change/files/{filename}", h.apiChangeAct(h.deleteChange))
 	// These fetch the repository.
-	r.long.Get("/stacks/{name}/change", h.changePage)
-	r.long.Post("/web/stacks/{name}/change/keep", h.changeAct("/change", h.keepChange))
-	r.long.Post("/web/stacks/{name}/change/push", h.changeAct("", h.pushChange))
-	r.long.Get("/api/stacks/{name}/change", h.apiChange)
-	r.long.Post("/api/stacks/{name}/change/keep", h.apiChangeAct(h.keepChange))
-	r.long.Post("/api/stacks/{name}/change/push", h.apiChangeAct(h.pushChange))
+	r.long.Get("/stacks/{host}/{name}/change", h.changePage)
+	r.long.Post("/web/stacks/{host}/{name}/change/keep", h.changeAct("/change", h.keepChange))
+	r.long.Post("/web/stacks/{host}/{name}/change/push", h.changeAct("", h.pushChange))
+	r.long.Get("/api/stacks/{host}/{name}/change", h.apiChange)
+	r.long.Post("/api/stacks/{host}/{name}/change/keep", h.apiChangeAct(h.keepChange))
+	r.long.Post("/api/stacks/{host}/{name}/change/push", h.apiChangeAct(h.pushChange))
 }
 
 // Connected repositories: the pages and /api/repositories. Every route is the
@@ -155,25 +155,26 @@ func (h *repositoryPages) syncRepository(ctx context.Context, id string, useRemo
 	for _, stack := range moved {
 		h.RepositoryMoved(stack)
 		if st, err := h.Stacks.Get(stack); err == nil {
-			names = append(names, st.Name)
+			names = append(names, h.at(st))
 		}
 	}
 	return names, err
 }
 
 func (h *repositoryPages) switchStack(w http.ResponseWriter, r *http.Request, id, stack, folder, token string) error {
-	if store.ValidateStackName(stack) != nil {
+	st, err := h.findAt(stack)
+	if err != nil {
 		return &repos.FieldError{Field: "stack", Problem: "no such stack can be read"}
 	}
 	// Whoever switches the source changed what a plan of the stack reads.
-	if st, err := h.Stacks.Find(stack); err == nil && st.Git == nil {
+	if st.Git == nil {
 		made, ok := h.changing(w, r, st.ID)
 		if !ok {
 			return errResponded
 		}
 		defer made()
 	}
-	return h.Repos.Switch(r.Context(), id, stack, folder, token)
+	return h.Repos.Switch(r.Context(), id, st.ID, folder, token)
 }
 
 var errResponded = errors.New("already answered")
@@ -223,7 +224,7 @@ func (h *repositoryPages) repositoryView(id string) (repositoryView, error) {
 	if err != nil {
 		return repositoryView{}, err
 	}
-	rows, err := h.Repos.Rows(repo)
+	rows, err := h.Repos.Rows(repo, h.at)
 	if err != nil {
 		return repositoryView{}, errors.New("the stacks cannot be read")
 	}
@@ -331,10 +332,11 @@ type switchView struct {
 }
 
 func (h *repositoryPages) compareSwitch(ctx context.Context, id, stack, folder string) (switchView, error) {
-	if store.ValidateStackName(stack) != nil {
+	st, err := h.findAt(stack)
+	if err != nil {
 		return switchView{}, &repos.FieldError{Field: "stack", Problem: "no such stack can be read"}
 	}
-	c, err := h.Repos.Compare(ctx, id, stack, folder)
+	c, err := h.Repos.Compare(ctx, id, st.ID, folder)
 	if err != nil {
 		return switchView{}, err
 	}
@@ -381,8 +383,10 @@ type repositoryDetailData struct {
 	Repository repos.Repository
 	Rows       []repos.Row
 	Hosts      []targetChoice
-	// Workspace names the stacks that can be switched.
-	Workspace []string
+	// Workspace are the stacks that can be switched, and Labels names each stack
+	// of the rows by its "host/name".
+	Workspace []stackLink
+	Labels    map[string]string
 	Every     string
 	Interval  string
 	Crumbs    []Crumb
@@ -416,8 +420,12 @@ func (h *repositoryPages) repositoryDetail(w http.ResponseWriter, r *http.Reques
 	}
 	var rows []repos.Row
 	var stacks []*store.Stack
+	labels := map[string]string{}
 	if err == nil {
-		rows, err = h.Repos.Rows(repo)
+		rows, err = h.Repos.Rows(repo, func(st *store.Stack) string {
+			labels[h.at(st)] = h.label(st)
+			return h.at(st)
+		})
 	}
 	if err == nil {
 		stacks, err = h.Stacks.List()
@@ -428,10 +436,11 @@ func (h *repositoryPages) repositoryDetail(w http.ResponseWriter, r *http.Reques
 	}
 	d := &repositoryDetailData{pageData: h.head(r, "repositories").under("/repositories"), Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
 		Interval: cmp.Or(repo.PollInterval, defaultInterval), Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}, MayAllow: auth.CookieAuthenticated(r)}
+	d.Labels = labels
 	d.Modules.List, d.Modules.Err = h.Repos.Submodules(repo.ID)
 	for _, st := range stacks {
 		if st.Git == nil {
-			d.Workspace = append(d.Workspace, st.Name)
+			d.Workspace = append(d.Workspace, h.link(st))
 		}
 	}
 	h.render(w, "repositories/detail.html", d)
@@ -520,6 +529,6 @@ func (h *repositoryPages) repositorySwitch(w http.ResponseWriter, r *http.Reques
 	case err != nil:
 		h.repositoryAlert(w, err)
 	default:
-		w.Header().Set("HX-Redirect", "/stacks/"+stack)
+		w.Header().Set("HX-Redirect", stackHref(stack))
 	}
 }

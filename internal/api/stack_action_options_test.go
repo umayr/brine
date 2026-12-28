@@ -22,9 +22,9 @@ func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
 	for _, action := range []struct {
 		method, path, option string
 	}{
-		{http.MethodDelete, "/api/stacks/demo", "remove_containers"},
-		{http.MethodDelete, "/api/stacks/demo", "confirm"},
-		{http.MethodPost, "/api/stacks/demo/teardown", "confirm"},
+		{http.MethodDelete, "/api/stacks/local/demo", "remove_containers"},
+		{http.MethodDelete, "/api/stacks/local/demo", "confirm"},
+		{http.MethodPost, "/api/stacks/local/demo/teardown", "confirm"},
 	} {
 		t.Run(action.method+" "+action.option, func(t *testing.T) {
 			router, st, sourceChecks := newStackActionTestRouter(t)
@@ -85,7 +85,7 @@ func TestStackActionsAcceptOptionalOptions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router, st, _ := newStackActionTestRouter(t)
 			w := &deadlineRecorder{httptest.NewRecorder()}
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/stacks/demo", tc.body("remove_containers")))
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/stacks/local/demo", tc.body("remove_containers")))
 			if w.Code != http.StatusNoContent {
 				t.Errorf("delete status = %d, want 204", w.Code)
 			}
@@ -115,7 +115,7 @@ func TestTeardownRequiresExactStackConfirmationBeforeAdmission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router, _, sourceChecks := newStackActionTestRouter(t)
 			w := &deadlineRecorder{httptest.NewRecorder()}
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/teardown", strings.NewReader(tc.body)))
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/local/demo/teardown", strings.NewReader(tc.body)))
 			if w.Code != tc.status || *sourceChecks != tc.checks {
 				t.Fatalf("teardown status %d, source checks %d; want %d and %d", w.Code, *sourceChecks, tc.status, tc.checks)
 			}

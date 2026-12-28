@@ -54,7 +54,7 @@ func TestAuditRowsInWords(t *testing.T) {
 // A group is named by what it is called now, and by its ID once it is gone.
 func TestAuditRowsNameTheGroup(t *testing.T) {
 	h := newHandler(t, Deps{})
-	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks))
+	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks, h))
 	g, err := h.Groups.Save(groups.Group{Name: "Media"})
 	testutil.OK(t, err)
 	rows := []auditRow{
@@ -85,9 +85,9 @@ func TestAuditRowsNameTheHost(t *testing.T) {
 func TestApplyingAStopSaysSoInTheAuditLog(t *testing.T) {
 	t.Parallel()
 	r := deployedRig(t)
-	id := requestID(t, r.post("/web/stacks/web/host/plan", url.Values{"action": {"stop"}}).Body.String())
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"stop"}}).Body.String())
 	store := audit.Open(t.TempDir(), 0)
-	req := httptest.NewRequest(http.MethodPost, "/web/stacks/web/host/apply", strings.NewReader(url.Values{"request": {id}}.Encode()))
+	req := httptest.NewRequest(http.MethodPost, r.onHost("/web/stacks/local/web/host/apply"), strings.NewReader(url.Values{"request": {id}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for k, v := range r.session {
 		req.Header.Set(k, v)

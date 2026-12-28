@@ -26,6 +26,7 @@ func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
 	h := newHandler(t, Deps{Stacks: st, Recipes: testutil.Recipes(t, "")})
 	r := httptest.NewRequest("GET", "/", nil)
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "test")
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()

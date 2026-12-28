@@ -79,7 +79,7 @@ func (h *bringPages) bringSeveralRead(w http.ResponseWriter, r *http.Request) (a
 		case seen[name]:
 			problem = "Another app here has this name."
 		default:
-			if _, err := h.Stacks.Find(name); err == nil {
+			if err := h.Stacks.NameFree(storedHost(on), name, ""); err != nil {
 				problem = "A stack named " + name + " exists."
 			}
 		}
@@ -153,11 +153,11 @@ func (h *bringPages) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 			made, one.Why = h.makeBrought(r, bringTarget(on), app.Name, string(running.Result.Pkl), running, start)
 		}
 		if made {
-			one.Href = broughtLink(app, dill.Running{})
+			one.Href = broughtLink(h.atOf(on, app.Name), app, dill.Running{})
 		} else {
 			left = append(left, app.Project)
 		}
-		audit.NoteEach(r.Context(), app.Name, made)
+		audit.NoteEach(r.Context(), bringTarget(on), app.Name, made)
 		out.Made = append(out.Made, one)
 	}
 	if len(left) > 0 {

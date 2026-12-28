@@ -32,24 +32,25 @@ import (
 type editorPages struct{ *Handler }
 
 func (h *editorPages) routes(r router) {
-	r.short.Get("/stacks/{name}/edit", h.stackEditor)
-	r.short.Put("/web/stacks/{name}", h.stackUpdate)
-	r.short.Post("/web/stacks/{name}/validate", h.stackValidate)
-	r.short.Post("/web/stacks/{name}/validate/saved", h.stackValidateSaved)
-	r.short.Post("/web/stacks/{name}/fmt", h.stackFmt)
-	r.short.Post("/web/stacks/{name}/files", h.stackFileCreate)
-	r.short.Post("/web/stacks/{name}/files/upload", h.stackFileUpload)
-	r.short.Get("/web/stacks/{name}/download", h.stackFileDownload)
-	r.short.Put("/web/stacks/{name}/files/{filename}", h.stackFileUpdate)
-	r.short.Delete("/web/stacks/{name}/files/{filename}", h.stackFileDelete)
-	r.short.Post("/web/stacks/{name}/entrypoint", h.stackSetEntrypoint)
-	r.short.Put("/web/stacks/{name}/git", h.stackGitUpdateSource)
-	r.long.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
-	r.long.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
-	r.long.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
+	r.short.Get("/stacks/{host}/{name}/edit", h.stackEditor)
+	r.short.Put("/web/stacks/{host}/{name}", h.stackUpdate)
+	r.short.Post("/web/stacks/{host}/{name}/validate", h.stackValidate)
+	r.short.Post("/web/stacks/{host}/{name}/validate/saved", h.stackValidateSaved)
+	r.short.Post("/web/stacks/{host}/{name}/fmt", h.stackFmt)
+	r.short.Post("/web/stacks/{host}/{name}/files", h.stackFileCreate)
+	r.short.Post("/web/stacks/{host}/{name}/files/upload", h.stackFileUpload)
+	r.short.Get("/web/stacks/{host}/{name}/download", h.stackFileDownload)
+	r.short.Put("/web/stacks/{host}/{name}/files/{filename}", h.stackFileUpdate)
+	r.short.Delete("/web/stacks/{host}/{name}/files/{filename}", h.stackFileDelete)
+	r.short.Post("/web/stacks/{host}/{name}/entrypoint", h.stackSetEntrypoint)
+	r.short.Put("/web/stacks/{host}/{name}/git", h.stackGitUpdateSource)
+	r.long.Post("/web/stacks/{host}/{name}/git/pull", h.stackGitPull)
+	r.long.Post("/web/stacks/{host}/{name}/git/remote", h.stackGitRemoteReview)
+	r.long.Post("/web/stacks/{host}/{name}/git/remote/apply", h.stackGitRemoteApply)
 }
 
 type stackEditorData struct {
+	Ref        string // the stack's "host/name"
 	NestedFile bool
 	// ActiveFileURL is ActiveFile as one path segment.
 	ActiveFileURL string
@@ -90,7 +91,7 @@ type stackEditorData struct {
 
 func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -174,7 +175,8 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 	byCategory, _ := h.Recipes.ListByCategory()
 
 	h.render(w, "stacks/editor.html", &stackEditorData{
-		pageData:           h.head(r, "stacks").under("/stacks/" + url.PathEscape(name)),
+		Ref:                addressed(r),
+		pageData:           h.head(r, "stacks").under(stackHref(addressed(r))).showing(addressed(r), stack.ID),
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         store.IsNestedModule(activeFile),
@@ -185,7 +187,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Pending:            pending,
 		Changed:            len(change.Files) > 0,
 		FileSize:           size,
-		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
+		DownloadURL:        "/web/stacks/" + addressed(r) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
 		NestedListWarning:  nestedListWarning,
 		PklContent:         content,
@@ -294,14 +296,14 @@ func (h *editorPages) refuseStaleSave(w http.ResponseWriter, r *http.Request, id
 		return false
 	}
 	h.render(w, "file-conflict", struct{ Hash, ReloadURL string }{
-		now, "/stacks/" + url.PathEscape(name) + "/edit?file=" + url.QueryEscape(filename),
+		now, stackHref(addressed(r)) + "/edit?file=" + url.QueryEscape(filename),
 	})
 	return true
 }
 
 func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -328,7 +330,7 @@ func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, id, name, opened, pkl) {
 		return
 	}
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name, func(st *store.Stack, by string) error {
+	if h.repositories.pendingEdit(w, r, "/stacks/"+addressed(r), func(st *store.Stack, by string) error {
 		w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
 		return h.Repos.WriteFile(r.Context(), st, opened, pkl, by)
 	}) {
@@ -351,13 +353,12 @@ func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
-	w.Header().Set("HX-Redirect", "/stacks/"+name)
+	w.Header().Set("HX-Redirect", stackHref(addressed(r)))
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -439,8 +440,7 @@ func (h *editorPages) renderValid(ctx context.Context, w http.ResponseWriter, st
 // stackValidateSaved checks what is saved, and reads nothing the request
 // carries: it is the check of those who may not send text to be evaluated.
 func (h *editorPages) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -529,8 +529,7 @@ func firstLine(report string) string {
 }
 
 func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -576,8 +575,7 @@ func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -595,7 +593,7 @@ func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Filename is required")
 		return
 	}
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name+"/edit?file="+url.QueryEscape(filename), func(st *store.Stack, by string) error {
+	if h.repositories.pendingEdit(w, r, "/stacks/"+addressed(r)+"/edit?file="+url.QueryEscape(filename), func(st *store.Stack, by string) error {
 		if _, err := h.editorReadFile(id, filename); err == nil {
 			return fmt.Errorf("%s is already a file of the stack", filename)
 		}
@@ -613,13 +611,13 @@ func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Redirect to editor with the new file active.
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
+	w.Header().Set("HX-Redirect", stackHref(addressed(r))+"/edit?file="+url.QueryEscape(filename))
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -650,8 +648,7 @@ func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -661,7 +658,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name+"/edit", func(st *store.Stack, by string) error {
+	if h.repositories.pendingEdit(w, r, "/stacks/"+addressed(r)+"/edit", func(st *store.Stack, by string) error {
 		return h.Repos.DeleteFile(r.Context(), st, filename, by)
 	}) {
 		return
@@ -675,7 +672,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit")
+	w.Header().Set("HX-Redirect", stackHref(addressed(r))+"/edit")
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -684,7 +681,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 // that is already kept.
 func (h *editorPages) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -726,7 +723,7 @@ func (h *editorPages) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteObject(r.Context(), name+"/"+filename)
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
+	w.Header().Set("HX-Redirect", stackHref(addressed(r))+"/edit?file="+url.QueryEscape(filename))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -751,8 +748,7 @@ func (h *editorPages) shippedFile(ctx context.Context, id store.StackID, filenam
 
 // stackFileDownload sends a kept file as the bytes it holds, never as a page.
 func (h *editorPages) stackFileDownload(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -781,8 +777,7 @@ func (h *editorPages) stackFileDownload(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -811,7 +806,7 @@ func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request)
 // stackGitPull pulls from origin and shows the result.
 func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -838,7 +833,7 @@ func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.Git, h.Stacks, id, repoDir, stack.Git)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
-		h.render(w, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
+		h.render(w, "git-remote-offer", map[string]any{"Stack": name, "Ref": addressed(r), "Message": "Git pull: " + err.Error() + "."})
 		return
 	}
 	if err != nil {
@@ -858,8 +853,7 @@ func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
 
 // stackGitUpdateSource saves updated git source settings.
 func (h *editorPages) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}

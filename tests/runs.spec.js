@@ -41,8 +41,8 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.getByLabel('Action').selectOption('restart');
     // Ticked in this order, then one is moved by its arrow.
     const pick = page.getByRole('group', { name: 'Stacks, in order' });
-    for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: stack, exact: true }).press('Space');
-    const up = pick.getByRole('button', { name: 'Move shop up', exact: true });
+    for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: new RegExp(`^${stack} on `) }).press('Space');
+    const up = pick.getByRole('button', { name: /^Move shop on \S+ up$/ });
     await up.press('Enter');
     await expect(up).toBeFocused();
     await expect(up).toHaveAttribute('aria-disabled', 'true');

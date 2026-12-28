@@ -115,7 +115,7 @@ func (r *rig) states(id string) map[string]string {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	rows, err := r.s.Rows(repo)
+	rows, err := r.s.Rows(repo, func(st *store.Stack) string { return st.Name })
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range [][2]string{{"missing", "web"}, {"web", "nothing"}} {
-		if _, err := r.s.Compare(ctx, id, bad[0], bad[1]); err == nil {
+		if _, err := r.s.Compare(ctx, id, store.StackID(bad[0]), bad[1]); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -462,7 +462,7 @@ func TestSwitch(t *testing.T) {
 	}
 
 	// One that is held for an agent's source stays so: nobody has applied it.
-	if _, err := r.stacks.CreateAgentFiles("drafted", "compose.pkl", map[string]string{"compose.pkl": recipe}); err != nil {
+	if _, err := r.stacks.CreateAgentFiles("", "drafted", "compose.pkl", map[string]string{"compose.pkl": recipe}); err != nil {
 		t.Fatal(err)
 	}
 	if c, err = r.s.Compare(ctx, id, "drafted", "web"); err != nil {

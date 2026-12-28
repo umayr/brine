@@ -27,6 +27,8 @@ import (
 type networkList struct {
 	may
 	Host, HostName string
+	// Prefix is the host in its stacks' addresses.
+	Prefix string
 	// Off says why none can be removed here.
 	Off string
 	// AttachmentsComplete and NamedKnown say that the containers and the stacks
@@ -81,7 +83,7 @@ func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInvento
 }
 
 func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
-	list := &networkList{may: mayOf(r), Host: id, HostName: name, AttachmentsComplete: inv.AttachmentsComplete, Volumes: inv.Volumes}
+	list := &networkList{may: mayOf(r), Host: id, Prefix: h.addressName(id), HostName: name, AttachmentsComplete: inv.AttachmentsComplete, Volumes: inv.Volumes}
 	if inv.Networks != nil {
 		list.Rows = make([]networkRow, len(inv.Networks))
 		for i, n := range inv.Networks {
@@ -241,7 +243,7 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, "unknown", "Nothing was created: the stacks could not be read.")
 		return
 	}
-	named, err := h.Stacks.Find(request.Name)
+	named, err := h.Stacks.Find(storedHost(id), request.Name)
 	if err != nil && !errors.Is(err, store.ErrStackNotFound) {
 		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
 		return

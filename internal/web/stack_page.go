@@ -52,7 +52,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 		return []alertButton{{Kind: "plan", Label: "Plan"}}
 	}
-	page := "/stacks/" + url.PathEscape(stack.Name)
+	page := stackHref(h.at(stack))
 	history := []alertAction{{Label: "History", Href: page + "?tab=history"}}
 	if stack.Host != "" && h.fleet != nil && d.Silent == "" {
 		if host, paired := h.fleet.dir.Get(stack.Host); paired && accessOf(host).ReadOnly {
@@ -187,7 +187,7 @@ func (h *stackPages) pageRow(r *http.Request, stack *store.Stack, on hostReading
 // newsOfRecords is the page's news for a read of the containers alone, so that
 // the head's mark does not forget what the records say.
 func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackAlert {
-	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
+	d := &stackDetailData{Stack: stack, Ref: h.at(stack), HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
 	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.deploys.waitingOf(stack.ID)

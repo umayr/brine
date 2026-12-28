@@ -268,8 +268,8 @@ let selected = 0;
 
 const capital = word => word[0].toUpperCase() + word.slice(1);
 const stackOf = path => {
-  const found = /^\/stacks\/([^/]+)$/.exec(path);
-  return found && found[1] !== 'new' ? decodeURIComponent(found[1]) : '';
+  const found = /^\/stacks\/[^/]+\/([^/]+)$/.exec(path); // /stacks/<host>/<name>
+  return found ? decodeURIComponent(found[1]) : '';
 };
 
 // ---- what was opened last, in this browser
@@ -376,7 +376,7 @@ function typedActions(query, { current, actions, stacks }) {
   // By name only: "stop sonarr" must not offer to stop the whole stack a service is in.
   const list = rank(stacks.map(stack => ({ ...stack, also: '' })), meant.stack, current).flatMap(stack => meant.verbs
     // On the page one is on, what has no button there is not offered, nor listed twice.
-    .filter(verb => stack.name !== current || ($(BUTTONS[verb]) && (meant.stack || !offered.has(verb))))
+    .filter(verb => stack.href !== location.pathname || ($(BUTTONS[verb]) && (meant.stack || !offered.has(verb))))
     .map(verb => ({
       name: `${capital(verb)} ${stack.name}`, kind: 'action',
       hint: SHOWN_ONLY.includes(verb) ? 'opens the stack' : 'action',
@@ -391,7 +391,7 @@ function buildItems(query) {
   if (!query.trim()) {
     const byHref = new Map([...all.stacks, ...all.containers].map(thing => [thing.href, thing]));
     let last = recent().filter(href => href !== location.pathname).map(href => byHref.get(href)).filter(Boolean);
-    if (!last.length) last = all.stacks.filter(stack => stack.name !== all.current);
+    if (!last.length) last = all.stacks.filter(stack => stack.href !== location.pathname);
     return [...last.slice(0, RECENT_CAP), ...all.actions, ...all.pages.filter(page => page.keys?.length)];
   }
   const found = rank(listed, query, all.current);

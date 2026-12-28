@@ -19,7 +19,7 @@ func TestRoutesThatEvaluateSentTextAreTheOwners(t *testing.T) {
 	text := url.Values{"pkl_content": {"x = 1\n"}, "compose": {"services: {}\n"}, "name": {"new"}, "filecontent": {"x = 1\n"}}
 	for _, live := range []string{"", "1"} {
 		text.Set("live", live)
-		for _, path := range []string{"/web/stacks/web/validate", "/web/stacks/web/fmt", "/web/compose", "/web/compose/stacks", "/web/stacks"} {
+		for _, path := range []string{"/web/stacks/local/web/validate", "/web/stacks/local/web/fmt", "/web/compose", "/web/compose/stacks", "/web/stacks"} {
 			if w := f.send(f.submit(deployer, path, text)); w.Code != http.StatusForbidden {
 				t.Errorf("%s live %q: %d %.200s", path, live, w.Code, w.Body)
 			}

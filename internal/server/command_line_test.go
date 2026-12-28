@@ -41,12 +41,12 @@ func TestTheCommandLineWithALimitedToken(t *testing.T) {
 		}
 	}
 
-	if out := brine(reads, 0, "stacks"); !strings.Contains(out, "app ") || strings.Contains(out, "other") {
+	if out := brine(reads, 0, "stacks"); !strings.Contains(out, "local/app ") || strings.Contains(out, "other") {
 		t.Error(out)
 	}
 	brine(reads, 0, "runs")
-	has(brine(reads, 0, "status", "app"), "Last request: none")
-	for _, args := range [][]string{{"plan", "app"}, {"restart", "app"}, {"update", "app"}, {"status", "other"}, {"status", "absent"}, {"logs", "other"}} {
+	has(brine(reads, 0, "status", "local/app"), "Last request: none")
+	for _, args := range [][]string{{"plan", "local/app"}, {"restart", "local/app"}, {"update", "local/app"}, {"status", "local/other"}, {"status", "local/absent"}, {"logs", "local/other"}} {
 		brine(reads, 3, args...)
 	}
 	if rig.host.appliesNow() != 0 {
@@ -57,18 +57,18 @@ func TestTheCommandLineWithALimitedToken(t *testing.T) {
 	var plan struct {
 		RequestID string `json:"request_id"`
 	}
-	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan))
-	brine(deploys, 0, "plan", "app")
-	has(brine(deploys, 3, "apply", "app", plan.RequestID), "review_replaced")
-	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan))
-	has(brine(deploys, 0, "apply", "app", plan.RequestID), "app: apply done")
-	brine(deploys, 3, "apply", "app", plan.RequestID)
-	has(brine(deploys, 0, "update", "app"), "app: update done")
-	has(brine(deploys, 0, "restart", "app"), "app: restart done")
+	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "local/app", "--json")), &plan))
+	brine(deploys, 0, "plan", "local/app")
+	has(brine(deploys, 3, "apply", "local/app", plan.RequestID), "review_replaced")
+	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "local/app", "--json")), &plan))
+	has(brine(deploys, 0, "apply", "local/app", plan.RequestID), "local/app: apply done")
+	brine(deploys, 3, "apply", "local/app", plan.RequestID)
+	has(brine(deploys, 0, "update", "local/app"), "local/app: update done")
+	has(brine(deploys, 0, "restart", "local/app"), "local/app: restart done")
 	if sent := rig.host.appliesNow(); sent != 3 {
 		t.Error("sent", sent)
 	}
-	has(brine(reads, 0, "status", "app"), "Last request: restart", "success", "token:d")
+	has(brine(reads, 0, "status", "local/app"), "Last request: restart", "success", "token:d")
 	rig.host.verb = "none"
-	brine(deploys, 5, "plan", "app")
+	brine(deploys, 5, "plan", "local/app")
 }

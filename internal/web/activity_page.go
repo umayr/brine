@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"sort"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // activityPages are what happened, and the audit log.
@@ -51,6 +54,10 @@ type activitySnapshot struct {
 func (h *activityPages) readActivity(ctx context.Context, now time.Time) activitySnapshot {
 	pendingAfter := h.Deploys.PendingAfter()
 	hostName := h.hostNamer()
+	// The addresses of many records are named from one reading too.
+	at := func(host, name string) string {
+		return stackHref(hosts.StackAt(namer(hostName), storedHost(host), name))
+	}
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})
@@ -94,7 +101,13 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 			recs = append(recs, rows...)
 		}
-		rows := deployRecords(recs, hostName, now, pendingAfter)
+		rows := deployRecords(recs, hostName, func(rec *hostdeploy.Record) string {
+			// Where the stack is now, which a move changes.
+			if st, err := h.Stacks.Get(cmp.Or(rec.StackID, store.StackID(rec.Stack))); err == nil {
+				return at(st.Host, st.Name)
+			}
+			return at(rec.Host, rec.Stack)
+		}, now, pendingAfter)
 		if len(unread) > 0 {
 			add(srcDeploys, "Some deploys", "unavailable", "Not every deploy record of "+andWords(unread)+" could be read.", rows)
 		} else {

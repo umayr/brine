@@ -75,30 +75,30 @@ func TestWhatIsAskedByNameActsOnThatStackOnly(t *testing.T) {
 		return len(list)
 	}
 
-	answered(t, f, http.MethodPut, "/web/stacks/a", asForm, url.Values{"pkl_content": {"// of a\n"}}.Encode())
+	answered(t, f, http.MethodPut, "/web/stacks/local/a", asForm, url.Values{"pkl_content": {"// of a\n"}}.Encode())
 	if read("b") != "// of a\n" || read("a") != "name = \"b\"\n" {
 		t.Fatalf("saved: %q %q", read("b"), read("a"))
 	}
 	if versions("b") == 0 || versions("a") != 0 {
 		t.Fatalf("versions: %d %d", versions("b"), versions("a"))
 	}
-	answered(t, f, http.MethodPost, "/stacks/a/variables", asForm, url.Values{"name": {"PORT"}, "value": {"1"}, "action": {"save"}}.Encode())
+	answered(t, f, http.MethodPost, "/stacks/local/a/variables", asForm, url.Values{"name": {"PORT"}, "value": {"1"}, "action": {"save"}}.Encode())
 	if own("b")["PORT"] != "1" || len(own("a")) != 0 {
 		t.Fatalf("variables: %v %v", own("b"), own("a"))
 	}
-	got := answered(t, f, http.MethodGet, "/api/stacks/a", asJSON, "")
+	got := answered(t, f, http.MethodGet, "/api/stacks/local/a", asJSON, "")
 	if !strings.Contains(got, `"name":"a"`) || !strings.Contains(got, "// of a") {
 		t.Fatal(got)
 	}
 
-	answered(t, f, http.MethodPost, "/api/groups", asJSON, `{"name":"g","stacks":["a"]}`)
+	answered(t, f, http.MethodPost, "/api/groups", asJSON, `{"name":"g","stacks":["local/a"]}`)
 	groups, err := f.s.groups.List()
 	testutil.OK(t, err)
 	if len(groups) != 1 || len(groups[0].Stacks) != 1 || groups[0].Stacks[0].Stack != "b" || groups[0].Stacks[0].Name != "a" {
 		t.Fatalf("group: %+v", groups)
 	}
 
-	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["a"]}`)
+	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["local/a"]}`)
 	runList, err := f.s.runs.List()
 	testutil.OK(t, err)
 	if len(runList) != 1 || len(runList[0].Run.Stacks) != 1 || runList[0].Run.Stacks[0].Stack != "b" {
@@ -149,11 +149,11 @@ func TestWhatIsAskedByNameActsOnThatStackOnly(t *testing.T) {
 		}
 	}
 
-	answered(t, f, http.MethodDelete, "/api/stacks/a", asJSON, "")
-	if _, err := stacks.Find("a"); !errors.Is(err, store.ErrStackNotFound) {
+	answered(t, f, http.MethodDelete, "/api/stacks/local/a", asJSON, "")
+	if _, err := stacks.Find("", "a"); !errors.Is(err, store.ErrStackNotFound) {
 		t.Fatal(err)
 	}
-	if st, err := stacks.Find("b"); err != nil || st.ID != "a" || read("a") != "name = \"b\"\n" {
+	if st, err := stacks.Find("", "b"); err != nil || st.ID != "a" || read("a") != "name = \"b\"\n" {
 		t.Fatal("the other stack was touched", err)
 	}
 	if list, err := records.List("a"); err != nil || len(list) != 1 {
@@ -178,12 +178,12 @@ func TestNoAnswerShowsAStacksID(t *testing.T) {
 	// ID as Brine makes them, which no page shows by chance.
 	f.s.Stacks.SetNewID(func(string) store.StackID { return "_0123456789abcdef0123456789abcdef" })
 	answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
-	st, err := f.s.Stacks.Find("web")
+	st, err := f.s.Stacks.Find("", "web")
 	testutil.OK(t, err)
 	id := string(st.ID)
-	answered(t, f, http.MethodPut, "/web/stacks/web", asForm, url.Values{"pkl_content": {"// two\n"}}.Encode())
-	answered(t, f, http.MethodPost, "/stacks/web/variables", asForm, url.Values{"name": {"PORT"}, "value": {"1"}, "action": {"save"}}.Encode())
-	answered(t, f, http.MethodPost, "/api/groups", asJSON, `{"name":"g","stacks":["web"]}`)
+	answered(t, f, http.MethodPut, "/web/stacks/local/web", asForm, url.Values{"pkl_content": {"// two\n"}}.Encode())
+	answered(t, f, http.MethodPost, "/stacks/local/web/variables", asForm, url.Values{"name": {"PORT"}, "value": {"1"}, "action": {"save"}}.Encode())
+	answered(t, f, http.MethodPost, "/api/groups", asJSON, `{"name":"g","stacks":["local/web"]}`)
 
 	var paths []string
 	testutil.OK(t, chi.Walk(f.s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

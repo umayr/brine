@@ -7,16 +7,16 @@ import (
 )
 
 func TestPinnedImageOffersTheRecipe(t *testing.T) {
-	row := stackRow{Stack: &store.Stack{Name: "comics"}, PinOutdated: 1}
+	row := stackRow{Stack: &store.Stack{Name: "comics"}, At: "local/comics", PinOutdated: 1}
 	row.Level, row.Words = levelWaiting, wordsPinned
 	for _, c := range []struct {
 		role         may
 		edit         string
 		action, href string
 	}{
-		{may{}, "/stacks/comics/edit", "Edit", "/stacks/comics/edit"},
-		{may{}, "", "Open", "/stacks/comics"},
-		{may{belowDeployer: true, belowOwner: true}, "/stacks/comics/edit", "Open", "/stacks/comics"},
+		{may{}, "/stacks/local/comics/edit", "Edit", "/stacks/local/comics/edit"},
+		{may{}, "", "Open", "/stacks/local/comics"},
+		{may{belowDeployer: true, belowOwner: true}, "/stacks/local/comics/edit", "Open", "/stacks/local/comics"},
 	} {
 		row.EditHref = c.edit
 		alerts, _, _, _, _ := dashboardNews(nil, []stackRow{row}, false, c.role)

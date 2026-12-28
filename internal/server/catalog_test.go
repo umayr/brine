@@ -151,7 +151,7 @@ func TestCatalogFormWritesSecrets(t *testing.T) {
 	}
 	form := url.Values{"_csrf": {f.csrf}, "plan": {"yes"}, "stack": {"reader"}, "input_port": {"8080"}, "input_admin": {"root"}, "input_admin-password": {typedMarker}}
 	code, body, header := f.post("/web/catalog/brine/miniflux", form)
-	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/reader?plan=1" {
+	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/local/reader?plan=1" {
 		t.Fatal(code, header, body)
 	}
 	sent := f.sent()
@@ -174,7 +174,7 @@ func TestCatalogFormWritesSecrets(t *testing.T) {
 	f.host.refuseWrite = true
 	form.Set("stack", "second")
 	_, _, header = f.post("/web/catalog/brine/miniflux", form)
-	if got := header.Get("HX-Redirect"); got != "/stacks/second?secret=admin-password&secret=db-password" {
+	if got := header.Get("HX-Redirect"); got != "/stacks/local/second?secret=admin-password&secret=db-password" {
 		t.Fatal(got)
 	}
 
@@ -244,7 +244,7 @@ func TestCatalogFromGit(t *testing.T) {
 		t.Fatal(settings)
 	}
 	_, body, header = f.post("/web/catalog/"+id+"/uptime-kuma", url.Values{"_csrf": {f.csrf}, "stack": {"theirs"}})
-	if header.Get("HX-Redirect") != "/stacks/theirs" {
+	if header.Get("HX-Redirect") != "/stacks/local/theirs" {
 		t.Fatal(body)
 	}
 	for _, path := range []string{"/refresh", "/remove"} {

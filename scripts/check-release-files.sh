@@ -44,6 +44,6 @@ request() { # method, path, body
 for _ in $(seq 1 60); do request GET /api/health '' 2>/dev/null | grep -q ok && break || sleep 1; done
 body=${recipe//\"/\\\"}
 request POST /api/stacks "{\"name\":\"alone\",\"pkl_content\":\"${body//$'\n'/\\n}\"}" | grep -q '"name":"alone"'
-request GET /api/stacks/alone/validate '' | grep -q '"valid":true' || { cat /tmp/log; exit 1; }
+request GET /api/stacks/local/alone/validate '' | grep -q '"valid":true' || { cat /tmp/log; exit 1; }
 grep -F "using Pkl $pkl " /tmp/log | grep -qF "at $HOME/data/pkl/$pkl/pkl"
 echo "the released programs work alone"

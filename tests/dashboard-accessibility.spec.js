@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const big = process.env.BRINE_BIG_FIXTURE_BASE_URL;
 
@@ -37,7 +38,7 @@ for (const colorScheme of ['light', 'dark']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true });
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(new URL('/stacks/sandbox', big).href);
+      await expect(page).toHaveURL(new URL(stackPath('sandbox'), big).href);
     });
   }
 }

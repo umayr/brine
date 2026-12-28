@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
+const { apiStackPath, stackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
-const path = '/api/stacks/repo/git/push';
+const path = `${apiStackPath('repo')}/git/push`;
 
 for (const [outcome, expected] of [
   ['unterminated', 'unknown'], ['network loss', 'unknown'], ['body read failure', 'unknown'],
@@ -36,7 +37,7 @@ for (const [outcome, expected] of [
         };
       }, path);
     }
-    await page.goto(new URL('/stacks/repo', base).href);
+    await page.goto(new URL(stackPath('repo'), base).href);
     const opener = page.getByRole('button', { name: 'Push', exact: true });
     await opener.focus();
     await page.keyboard.press('Enter');

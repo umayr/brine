@@ -1,12 +1,13 @@
 const fs = require('fs');
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = () => process.env.BRINE_FIXTURE_BASE_URL;
 const shots = process.env.BRINE_SHOT_DIR;
 const HEAD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n\n';
 const service = body => `${HEAD}name = "media"\nengine = "docker"\nservices {\n  ["web"] {\n    ${body}\n  }\n}\n`;
 
-async function open(page, path = '/stacks/homepage/edit') {
+async function open(page, path = `${stackPath('homepage')}/edit`) {
   await page.goto(new URL(path, base()).href);
   await expect(page.locator('.cm-content').first()).toBeVisible();
 }
@@ -104,7 +105,7 @@ test('a name from the file is offered inside its quotes', async ({ page }) => {
 for (const [width, height] of [[1280, 800], [390, 844]]) {
   test(`a recipe is written from an empty page with completion, by keyboard (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.route('**/web/stacks/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
+    await page.route('**/web/stacks/*/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
     await open(page);
     await draft(page, '|');
     const key = name => page.keyboard.press(name);
@@ -324,7 +325,7 @@ test('one schema serves every version of Dill\'s, and marks no name of another',
   // The fixture's Dill check reports made-up problems for any draft the quick
   // checks pass. This test is about the quick checks, so Dill finds nothing, and
   // its line shows that they have run and left nothing.
-  await page.route('**/web/stacks/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
+  await page.route('**/web/stacks/*/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
   await open(page);
   const clean = () => expect(page.locator('.ed-dill')).toHaveText('Checked by Dill: no problems.');
   const misspelt = service('image = "nginx"\n      restrat = "always"|');

@@ -30,7 +30,7 @@ func TestAPIRefusesAnEndlessBody(t *testing.T) {
 	mount(t, r, Deps{Stacks: st})
 	for method, path := range map[string]string{
 		http.MethodPost: "/api/stacks",
-		http.MethodPut:  "/api/stacks/demo/files/compose.pkl",
+		http.MethodPut:  "/api/stacks/local/demo/files/compose.pkl",
 	} {
 		read := &io.LimitedReader{R: endless{}, N: 1 << 30}
 		req := httptest.NewRequest(method, path, io.MultiReader(strings.NewReader(`{"content":"`), read))

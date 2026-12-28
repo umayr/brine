@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 
@@ -20,7 +21,8 @@ import (
 // one it no longer has. It is called at every change of a group or a rule, and
 // once a minute for what else changes: a stack's target, or whether it can have
 // a rule. Nothing is changed while the groups or the rules cannot be read, or
-// for a stack that cannot be. It reads Brine's own files and database only.
+// for a stack that cannot be, and no rule of a group is removed while one of the
+// settings file's members of it is not found. It reads Brine's own files and database only.
 func (h *Handler) SyncGroupRules(ctx context.Context) {
 	if h.hooks() == nil {
 		return
@@ -49,8 +51,13 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 			derived[t.StackID] = t
 		}
 	}
-	members := map[string]groups.Member{}
+	members, unsure := map[string]groups.Member{}, map[string]bool{}
 	for _, g := range all {
+		// A member of the settings file that is not found, or cannot be read,
+		// may be any stack that has the group's rule.
+		if g.Rule != nil && (len(g.Missing) > 0 || slices.ContainsFunc(g.Stacks, func(m groups.Member) bool { return m.Identity == "" })) {
+			unsure[g.ID] = true
+		}
 		for _, m := range g.Stacks {
 			if g.Rule != nil {
 				members[m.Identity] = m
@@ -62,7 +69,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 		known = *last
 	}
 	for id, t := range derived {
-		if _, ok := members[id]; !ok {
+		if _, ok := members[id]; !ok && !unsure[t.Group] {
 			h.groups.dropRule(ctx, t)
 		}
 	}
@@ -173,7 +180,7 @@ func (h *groupPages) stackRuleGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	v := h.updates.updateRuleView(r.Context(), st)
 	switch {
-	case chi.RouteContext(r.Context()).RoutePattern() != "/api/stacks/{name}/update-rule/group":
+	case chi.RouteContext(r.Context()).RoutePattern() != "/api/stacks/{host}/{name}/update-rule/group":
 		h.updates.renderUpdateRule(w, problem, v)
 	case problem != "":
 		hooksReply(w, code, map[string]string{"error": problem})

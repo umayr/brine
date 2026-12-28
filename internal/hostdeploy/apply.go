@@ -175,7 +175,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if names := rec.TakesOver(); len(names) > 0 {
 		audit.NoteOption(ctx, "take over")
 		for _, name := range names {
-			audit.NoteEach(ctx, name, true)
+			audit.NoteContainer(ctx, rec.Host, name)
 		}
 	}
 	if rec.DeletesData() {

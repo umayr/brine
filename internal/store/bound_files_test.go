@@ -233,7 +233,7 @@ func TestGitStackKeepsOnlyPklFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateFromGit("repo", "repo", &store.GitSource{URL: "https://example.invalid/repo.git"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("repo", "", "repo", &store.GitSource{URL: "https://example.invalid/repo.git"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.WriteFile("repo", "nginx.conf", "x"); err == nil {

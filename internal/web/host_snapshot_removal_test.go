@@ -99,10 +99,10 @@ func TestRemovalChoiceNeedsACSRFTokenAndASession(t *testing.T) {
 	t.Parallel()
 	r := removalRig(t, "paired")
 	form := url.Values{"action": {"up"}, "remove": {"on"}}
-	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, form); w.Code != 403 {
+	if w := r.do("POST", "/web/stacks/local/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, form); w.Code != 403 {
 		t.Fatalf("without a CSRF token: %d", w.Code)
 	}
-	if w := r.do("POST", "/web/stacks/web/host/plan", nil, form); w.Code == 200 {
+	if w := r.do("POST", "/web/stacks/local/web/host/plan", nil, form); w.Code == 200 {
 		t.Fatalf("without a session: %d", w.Code)
 	}
 	if len(r.host.PlanReqs) != 0 {
@@ -137,7 +137,7 @@ func TestUpdateRemovalChoice(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
 			withRemovals(r)
-			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
+			_, review, _ := pullAnswer(r.post("/web/stacks/local/web/host/update-pull", url.Values{}))
 			if hasAll(t, "review", review, `data-removal="`+expiredID+`"`); !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")
 			}
@@ -147,7 +147,7 @@ func TestUpdateRemovalChoice(t *testing.T) {
 				t.Fatal("still asked, or pulled again")
 			}
 			hasAll(t, "pull step", r.plan(url.Values{"action": {"update"}, "remove": {"off"}}), `name="remove" value="off"`)
-			r.post("/web/stacks/web/host/update-pull", url.Values{"remove": {"off"}})
+			r.post("/web/stacks/local/web/host/update-pull", url.Values{"remove": {"off"}})
 			if r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("the pull dropped the choice")
 			}
@@ -195,7 +195,7 @@ func TestUnattendedDeployAsks(t *testing.T) {
 func TestAutomaticDeploySettingSaysItDeletes(t *testing.T) {
 	t.Parallel()
 	r := removalRig(t, "paired")
-	hasAll(t, "stack page", r.page("/stacks/web"), "deletes expired snapshots, for good, where the stack file has a remove command")
+	hasAll(t, "stack page", r.page("/stacks/local/web"), "deletes expired snapshots, for good, where the stack file has a remove command")
 }
 
 // A removal that failed or has no known end leaves the deploy succeeded, is
@@ -299,7 +299,7 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 				r.host.Outcome, r.host.Reason = hostdeploy.OutcomeDeclined, "snapshot_failed"
 				r.host.Detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
 				id := requestID(t, review)
-				r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
+				r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
 				history := r.history()
 				hasAll(t, "history", history, "Deploy failed, nothing changed", "Nothing was changed", todo, "then try again", "without saving it is not held back", "dill-snapshot-1 is still running")
 				hasNone(t, "history", history, "/host/acknowledge")

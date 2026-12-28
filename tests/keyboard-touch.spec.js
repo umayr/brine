@@ -1,10 +1,11 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const bigBase = process.env.BRINE_BIG_FIXTURE_BASE_URL;
 const at = path => new URL(path, base).href;
 
 test('the way out of the editor is said beside it, and works', async ({ page }) => {
-  await page.goto(at('/stacks/observability/edit'));
+  await page.goto(at(`${stackPath('observability')}/edit`));
   const editor = page.locator('.cm-content').first();
   await expect(editor).toHaveAccessibleDescription('Esc then Tab leaves the editor');
   // Said to who came by keyboard, not to who clicked.
@@ -36,7 +37,7 @@ test('replicas are in the order of their numbers', async ({ page }) => {
 
 test('at 390 px nothing to tap is lower than 24 px', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  for (const path of ['/', '/stacks/observability', '/stacks/observability?tab=logs', '/containers/grafana', '/settings/git']) {
+  for (const path of ['/', stackPath('observability'), `${stackPath('observability')}?tab=logs`, '/containers/grafana', '/settings/git']) {
     await page.goto(at(path));
     await page.waitForLoadState('networkidle');
     const low = await page.locator('summary, .stack-panel-toggle, .ui-opens').evaluateAll(all =>
@@ -61,13 +62,13 @@ test('after an action by keyboard the focus is on the row that was drawn again',
   let answer;
   const answered = new Promise(resolve => { answer = resolve; });
   await page.route('**/web/containers/*/stop*', async route => { await answered; stopped = true; return route.fulfill({ status: 200, body: '' }); });
-  await page.route('**/web/stacks/observability/containers', async route => {
+  await page.route(`**${webStackPath('observability')}/containers`, async route => {
     const read = await route.fetch();
     const body = await read.text();
     // The first row's container is stopped: Start is all it offers.
     await route.fulfill({ response: read, body: stopped ? body.replace(/<button[^>]*\/restart"[^>]*>Restart<\/button>/, '').replace(/aria-label="Stop ([^>]*)\/stop"([^>]*)>Stop</, 'aria-label="Start $1/start"$2>Start<') : body });
   });
-  await page.goto(at('/stacks/observability'));
+  await page.goto(at(stackPath('observability')));
   await page.waitForLoadState('networkidle');
   const row = page.locator('#stack-containers [data-row]').first();
   await row.getByRole('button', { name: 'Stop' }).focus();
@@ -90,7 +91,7 @@ test('a failed action is said even if the list was drawn again meanwhile', async
   let answer;
   const answered = new Promise(resolve => { answer = resolve; });
   await page.route('**/web/containers/*/stop*', async route => { await answered; return route.fulfill({ status: 409, contentType: 'text/plain', body: 'The stack is busy.' }); });
-  await page.goto(at('/stacks/observability'));
+  await page.goto(at(stackPath('observability')));
   await page.waitForLoadState('networkidle');
   const button = await page.locator('#stack-containers [data-row]').first().getByRole('button', { name: 'Stop' }).elementHandle();
   await button.click();

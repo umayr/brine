@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Planning is an authenticated operation, so this runs against the signed-in fixture.
 const baseURL = process.env.BRINE_VISUAL_BASE_URL;
@@ -28,7 +29,7 @@ for (const theme of ['dark', 'light']) {
     test(`the review marks a manual hook and leaves an ordinary hook alone: ${theme} ${label}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize(size);
-      await page.goto(new URL('/stacks/homepage', baseURL).href);
+      await page.goto(new URL(stackPath('homepage'), baseURL).href);
       await page.locator('#host-plan-button').click();
       const review = page.locator('#plan-result [data-host-review]');
       await expect(review).toBeVisible();

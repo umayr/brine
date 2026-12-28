@@ -23,7 +23,7 @@ func TestGitURLCredentialsAreNeverReturned(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "demo")
 	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
-	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: stored, Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: stored, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.UpdateGitStatus("demo", "", "fatal: unable to access '"+stored+"'", time.Now()))
@@ -31,6 +31,7 @@ func TestGitURLCredentialsAreNeverReturned(t *testing.T) {
 	call := func(name string, handle http.HandlerFunc, method, body string) {
 		t.Helper()
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		req := httptest.NewRequest(method, "/", strings.NewReader(body))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))

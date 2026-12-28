@@ -1,14 +1,14 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Stack}} — Brine{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s?tab=files" .Stack) "Label" .Stack)}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s?tab=files" .Ref) "Label" .Stack)}}{{end}}
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="stack-page">
-  <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Stack}}?tab=files">{{.Stack}}</a><span aria-hidden="true">/</span><span aria-current="page">Download</span></nav>
+  <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Ref}}?tab=files">{{.Stack}}</a><span aria-hidden="true">/</span><span aria-current="page">Download</span></nav>
   <div class="ui-head stack-head"><h1 class="ui-head-title">Nothing was downloaded</h1></div>
   {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Problem}}</span>{{template "ui/alert-end"}}
-  <a class="ui-button ui-button-outline" href="/stacks/{{.Stack}}?tab=files">Back to Files</a>
+  <a class="ui-button ui-button-outline" href="/stacks/{{.Ref}}?tab=files">Back to Files</a>
 </div>
 {{end}}

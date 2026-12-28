@@ -35,7 +35,7 @@ func TestStacksAreFoundByNameAndKeptByID(t *testing.T) {
 	write(t, s, "b", `{"name":"a"}`)
 	write(t, s, "a", `{"name":"b"}`)
 	for name, id := range map[string]StackID{"a": "b", "b": "a"} {
-		st, err := s.Find(name)
+		st, err := s.Find("", name)
 		if err != nil || st.ID != id || st.Name != name {
 			t.Fatalf("find %s: %+v %v", name, st, err)
 		}
@@ -56,14 +56,14 @@ func TestStacksAreFoundByNameAndKeptByID(t *testing.T) {
 	if err := s.Delete("b"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Find("a"); !errors.Is(err, ErrStackNotFound) {
+	if _, err := s.Find("", "a"); !errors.Is(err, ErrStackNotFound) {
 		t.Fatal(err)
 	}
 	made, err := s.Create("a", "new")
 	if err != nil || made.ID == "a" || made.ID == "b" || !newIDRe.MatchString(string(made.ID)) || ValidateStackName(string(made.ID)) == nil {
 		t.Fatalf("made again: %+v %v", made, err)
 	}
-	if found, err := s.Find("b"); err != nil || found.ID != "a" {
+	if found, err := s.Find("", "b"); err != nil || found.ID != "a" {
 		t.Fatal("the other stack was touched", err)
 	}
 }
@@ -77,7 +77,7 @@ func TestAnUnclearNameActsOnNoStack(t *testing.T) {
 	}
 	write(t, s, "web", `{"name":"web"}`)
 	write(t, s, "copy", `{"name":"web"}`)
-	if st, err := s.Find("web"); err == nil {
+	if st, err := s.Find("", "web"); err == nil {
 		t.Fatalf("found %+v", st)
 	}
 	if list, err := s.List(); err != nil || len(list) != 0 {
@@ -95,7 +95,7 @@ func TestAnUnclearNameActsOnNoStack(t *testing.T) {
 	if _, err := s.Create("db", "x"); err != nil {
 		t.Fatal("a folder without a name stopped another name", err)
 	}
-	if _, err := s.Find(unnamed); !errors.Is(err, ErrStackUnreadable) || s.FolderOf(unnamed) != unnamed {
+	if _, err := s.Find("", unnamed); !errors.Is(err, ErrStackUnreadable) || s.FolderOf("", unnamed) != unnamed {
 		t.Fatal("the folder cannot be found", err)
 	}
 	if err := s.DeleteUnreadable(unnamed); err != nil {
@@ -163,7 +163,7 @@ func BenchmarkFind(b *testing.B) {
 		}
 		b.Run(fmt.Sprintf("Find of %d", n), func(b *testing.B) {
 			for b.Loop() {
-				_, _ = s.Find("stack-7")
+				_, _ = s.Find("", "stack-7")
 			}
 		})
 		b.Run(fmt.Sprintf("Get of %d", n), func(b *testing.B) {

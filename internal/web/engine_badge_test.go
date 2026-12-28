@@ -19,7 +19,7 @@ func TestEngineBadgeState(t *testing.T) {
 	if got := state(); got != "Working" {
 		t.Fatalf("answering agent: %s", got)
 	}
-	w := r.do("GET", "/stacks/web", r.session, nil)
+	w := r.do("GET", "/stacks/local/web", r.session, nil)
 	if body := w.Body.String(); w.Code != 200 || strings.Contains(body, "shell-engine") {
 		t.Fatalf("header: %d %s", w.Code, body)
 	}
@@ -27,7 +27,7 @@ func TestEngineBadgeState(t *testing.T) {
 	if got := state(); got != "Unknown" {
 		t.Fatalf("agent not answering: %s", got)
 	}
-	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, `ui-mark-unknown" role="img" aria-label="Unknown"`) || !strings.Contains(body, `<span>docker</span></button>`) || !strings.Contains(body, "has not said how the engine is") {
+	if body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String(); !strings.Contains(body, `ui-mark-unknown" role="img" aria-label="Unknown"`) || !strings.Contains(body, `<span>docker</span></button>`) || !strings.Contains(body, "has not said how the engine is") {
 		t.Fatalf("header with an engine that is not known: %s", body)
 	}
 }

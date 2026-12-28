@@ -30,7 +30,7 @@ func TestAViewerReadsADeployWithoutItsPlan(t *testing.T) {
 	testutil.OK(t, rig.s.deploys.Requests.Store.Save(rec))
 	for role, shown := range map[auth.Role]bool{auth.RoleViewer: false, auth.RoleDeployer: true, auth.RoleOwner: true} {
 		who := rig.session(t, "sso:"+role.String(), role)
-		for _, path := range []string{"/stacks/app", "/web/stacks/app/host/history", "/web/stacks/app/host/status?request=" + rec.RequestID, "/web/stacks/app/host/status?in=history&request=" + rec.RequestID} {
+		for _, path := range []string{"/stacks/local/app", "/web/stacks/local/app/host/history", "/web/stacks/local/app/host/status?request=" + rec.RequestID, "/web/stacks/local/app/host/status?in=history&request=" + rec.RequestID} {
 			r := fixtureRequest(http.MethodGet, path, "")
 			r.AddCookie(who.cookie)
 			w := rig.send(r)
@@ -66,7 +66,7 @@ func TestAViewerReadsThatVariablesChangedWithoutTheirNames(t *testing.T) {
 	}
 	for role, named := range map[auth.Role]bool{auth.RoleViewer: false, auth.RoleDeployer: true, auth.RoleOwner: true} {
 		who := rig.session(t, "sso:"+role.String(), role)
-		for _, path := range []string{"/web/stacks/app/host/history", "/web/stacks/app/host/status?request=" + last.RequestID, "/web/stacks/app/host/status?in=history&request=" + last.RequestID} {
+		for _, path := range []string{"/web/stacks/local/app/host/history", "/web/stacks/local/app/host/status?request=" + last.RequestID, "/web/stacks/local/app/host/status?in=history&request=" + last.RequestID} {
 			r := fixtureRequest(http.MethodGet, path, "")
 			r.AddCookie(who.cookie)
 			w := rig.send(r)

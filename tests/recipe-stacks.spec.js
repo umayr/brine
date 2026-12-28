@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The one fixture that lets a stack be created from a recipe.
 const base = process.env.BRINE_RECIPES_BASE_URL;
@@ -21,7 +22,7 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
 
     await create();
     // Its secret is still to be set, so nothing is planned.
-    await expect(page).toHaveURL(new URL(`/stacks/${name}?secret=pg-password`, base).href);
+    await expect(page).toHaveURL(new URL(`${stackPath(name)}?secret=pg-password`, base).href);
     const missing = page.getByRole('status').filter({ hasText: '1 secret missing' });
     await missing.getByRole('button', { name: '1 secret missing' }).press('Enter');
     await expect(missing).toContainText('pg-password');

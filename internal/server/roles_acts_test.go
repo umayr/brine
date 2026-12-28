@@ -84,7 +84,7 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 			func(path string) *http.Request { return withToken(token, http.MethodGet, path) },
 		}
 	}
-	page := f.send(accounts[auth.RoleOwner][0]("/stacks/web")).Body.String()
+	page := f.send(accounts[auth.RoleOwner][0]("/stacks/local/web")).Body.String()
 	if !strings.Contains(page, sourceSentinel) || !strings.Contains(page, valueSentinel) {
 		t.Fatal("the owner's stack page shows neither: this test would prove nothing")
 	}
@@ -97,7 +97,7 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 		path := strings.NewReplacer("{name}", "web", "{filename}", "compose.pkl", "{id}", "c1").Replace(pattern)
 		paths = append(paths, routePath(path))
 	}
-	for _, path := range append(paths, "/stacks/web?tab=compose", "/stacks/web?tab=variables") {
+	for _, path := range append(paths, "/stacks/local/web?tab=compose", "/stacks/local/web?tab=variables") {
 		for role, forbidden := range map[auth.Role][]string{auth.RoleViewer: {sourceSentinel, valueSentinel}, auth.RoleDeployer: {valueSentinel}} {
 			for _, as := range accounts[role] {
 				body := f.send(as(path)).Body.String()
@@ -110,17 +110,17 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 		}
 	}
 	// The page a viewer gets offers nothing it may not do.
-	viewer := f.send(accounts[auth.RoleViewer][0]("/stacks/web")).Body.String()
-	for _, control := range []string{`id="host-plan-button"`, `id="stack-delete-button"`, "panel-Compose", "panel-Variables", "/stacks/web/edit"} {
+	viewer := f.send(accounts[auth.RoleViewer][0]("/stacks/local/web")).Body.String()
+	for _, control := range []string{`id="host-plan-button"`, `id="stack-delete-button"`, "panel-Compose", "panel-Variables", "/stacks/local/web/edit"} {
 		if strings.Contains(viewer, control) {
 			t.Errorf("viewer's stack page has %s", control)
 		}
 	}
-	deployer := f.send(accounts[auth.RoleDeployer][0]("/stacks/web")).Body.String()
+	deployer := f.send(accounts[auth.RoleDeployer][0]("/stacks/local/web")).Body.String()
 	if !strings.Contains(deployer, `id="host-plan-button"`) || !strings.Contains(deployer, "panel-Compose") {
 		t.Error("deployer's stack page lacks Plan or Compose")
 	}
-	for _, control := range []string{`id="stack-delete-button"`, "panel-Variables", "/stacks/web/edit"} {
+	for _, control := range []string{`id="stack-delete-button"`, "panel-Variables", "/stacks/local/web/edit"} {
 		if strings.Contains(deployer, control) {
 			t.Errorf("deployer's stack page has %s", control)
 		}
@@ -176,7 +176,7 @@ func TestRefusedReadsAreAudited(t *testing.T) {
 	f := withStack(t)
 	token := f.token(t, "wall", auth.RoleViewer)
 	const wrong = auth.TokenPrefix + "not-a-real-token"
-	if w := f.send(withToken(token, http.MethodGet, "/api/stacks/web?q=SENTINEL-query")); w.Code != http.StatusForbidden {
+	if w := f.send(withToken(token, http.MethodGet, "/api/stacks/local/web?q=SENTINEL-query")); w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
 	}
 	if w := f.send(withToken(wrong, http.MethodGet, "/api/stacks")); w.Code != http.StatusUnauthorized {
@@ -187,7 +187,7 @@ func TestRefusedReadsAreAudited(t *testing.T) {
 	if n := strings.Count(log, `"action":"auth.refused"`); n != 2 {
 		t.Errorf("%d refusals recorded, want 2:\n%s", n, log)
 	}
-	if !strings.Contains(log, `"actor":"token:wall"`) || !strings.Contains(log, `"object":"/api/stacks/{name}`) {
+	if !strings.Contains(log, `"actor":"token:wall"`) || !strings.Contains(log, `"object":"/api/stacks/{host}/{name}`) {
 		t.Errorf("refusal does not say who and what:\n%s", log)
 	}
 	for _, secret := range []string{token, wrong, "SENTINEL-query"} {

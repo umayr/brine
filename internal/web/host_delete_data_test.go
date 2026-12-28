@@ -54,7 +54,7 @@ func TestTeardownDeletesDataOnlyWhenTheReviewAsks(t *testing.T) {
 			id := requestID(t, review)
 			audited := audit.Middleware(store, r.router.(chi.Routes))(r.router)
 			apply := func(confirm string) *httptest.ResponseRecorder {
-				req := httptest.NewRequest(http.MethodPost, "/web/stacks/web/host/apply", strings.NewReader(url.Values{"request": {id}, "confirm": {confirm}}.Encode()))
+				req := httptest.NewRequest(http.MethodPost, r.onHost("/web/stacks/local/web/host/apply"), strings.NewReader(url.Values{"request": {id}, "confirm": {confirm}}.Encode()))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				for k, v := range r.session {
 					req.Header.Set(k, v)
@@ -108,7 +108,7 @@ func TestDeletingAProtectedStackIsRefusedBeforeTheDialog(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	testutil.OK(t, r.store.SetApproval("web", true, "local"))
-	w := r.do("GET", "/web/stacks/web/volumes", r.session, nil)
+	w := r.do("GET", "/web/stacks/local/web/volumes", r.session, nil)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "needs a second person") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
@@ -120,7 +120,7 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 	r.store.SetHost("web", "h1")
 	note := func() string {
 		t.Helper()
-		w := r.do("GET", "/web/stacks/web/volumes", r.session, nil)
+		w := r.do("GET", "/web/stacks/local/web/volumes", r.session, nil)
 		if w.Code != 200 {
 			t.Fatalf("note: %d %s", w.Code, w.Body.String())
 		}
@@ -140,7 +140,7 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 	if got := note(); got != "Which volumes stay on edge is unknown." {
 		t.Errorf("unreadable: %q", got)
 	}
-	if w := r.do("GET", "/web/stacks/web/volumes", hostsBearer(), nil); w.Code != 200 && w.Code != 403 {
+	if w := r.do("GET", "/web/stacks/local/web/volumes", hostsBearer(), nil); w.Code != 200 && w.Code != 403 {
 		t.Errorf("token: %d", w.Code)
 	}
 }

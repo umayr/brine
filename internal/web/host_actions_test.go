@@ -26,7 +26,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	for id, action := range map[string]string{"host-start-button": "start", "host-restart-button": "restart", "host-teardown-button": "teardown"} {
 		if b := button(t, body, id); !strings.Contains(b, `"action":"`+action+`"`) || !strings.Contains(b, "data-host-plan-button") {
 			t.Fatalf("%s: %s", id, b)
@@ -34,7 +34,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 	}
 
 	for i, action := range []string{"start", "restart"} {
-		w := r.post("/web/stacks/web/host/plan", url.Values{"action": {action}})
+		w := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {action}})
 		review := w.Body.String()
 		label := strings.ToUpper(action[:1]) + action[1:]
 		if w.Code != 200 || !strings.Contains(review, ">"+label+"</h2>") || !strings.Contains(review, label+" on edge") || strings.Contains(review, `name="confirm"`) {
@@ -44,7 +44,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 		if req.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) || req.GetRecipe() == nil {
 			t.Fatalf("%s sent as %v with recipe %v", action, req.GetAction(), req.GetRecipe())
 		}
-		if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}}); w.Code != 200 || r.host.Applies != i+1 {
+		if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}}); w.Code != 200 || r.host.Applies != i+1 {
 			t.Fatalf("%s apply: %d applies=%d %s", action, w.Code, r.host.Applies, w.Body.String())
 		}
 	}
@@ -55,7 +55,7 @@ func TestHostDownSaysWhatItKeeps(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}).Body.String()
+	review := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"down"}}).Body.String()
 	if !strings.Contains(review, "Removes the containers of web. Keeps its images, volumes, networks and files.") {
 		t.Fatalf("review: %s", review)
 	}
@@ -67,7 +67,7 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
+	w := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
 	if w.Code != 200 || !strings.Contains(review, ">Teardown</h2>") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {
 		t.Fatalf("review: %d %s", w.Code, review)
@@ -77,13 +77,13 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	}
 	id := requestID(t, review)
 	for _, typed := range []string{"", "Web", "web ", "other"} {
-		w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {typed}})
+		w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {typed}})
 		if w.Code != 409 || w.Header().Get("X-Brine-Host-Apply") != "not-sent" || r.host.Applies != 0 || !strings.Contains(w.Body.String(), "exact name") {
 			t.Fatalf("typed %q: %d %s applies=%d", typed, w.Code, w.Body.String(), r.host.Applies)
 		}
 	}
 	// A refused confirmation leaves the review as it was, so it can still be sent.
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != 1 {
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != 1 {
 		t.Fatalf("exact name: %d %s applies=%d", w.Code, w.Body.String(), r.host.Applies)
 	}
 }
@@ -96,14 +96,14 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
 	testutil.Create(t, r.store, "dock", "amends \"x\"\nengine = \"docker\"\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
-	body := r.do("GET", "/stacks/dock", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {
 		if b := button(t, body, id); !strings.Contains(b, " disabled") {
 			t.Fatalf("%s is not disabled on a mismatched stack: %s", id, b)
 		}
 	}
 	for _, action := range []string{"start", "restart", "teardown"} {
-		if w := r.post("/web/stacks/dock/host/plan", url.Values{"action": {action}}); !strings.Contains(w.Body.String(), "Engine mismatch") || len(r.host.PlanReqs) != 0 {
+		if w := r.post("/web/stacks/local/dock/host/plan", url.Values{"action": {action}}); !strings.Contains(w.Body.String(), "Engine mismatch") || len(r.host.PlanReqs) != 0 {
 			t.Fatalf("%s of a mismatched stack: %s", action, w.Body.String())
 		}
 	}
@@ -115,7 +115,7 @@ func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
-	body := r.page("/stacks/web")
+	body := r.page("/stacks/local/web")
 	r.host.Existing = nil
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button", "stack-delete-button"} {
 		button(t, body, id)
@@ -130,16 +130,16 @@ func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 			t.Fatalf("%s does not say it is reviewed first: %s", id, b)
 		}
 	}
-	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
+	w := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
 	if w.Code != 200 || !strings.Contains(review, "Teardown on synthetic") || !strings.Contains(review, `name="confirm"`) {
 		t.Fatalf("review: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 409 || r.host.Applies != 0 {
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != 409 || r.host.Applies != 0 {
 		t.Fatalf("teardown without the name: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != 1 {
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != 1 {
 		t.Fatalf("teardown: %d %s", w.Code, w.Body.String())
 	}
 }

@@ -233,7 +233,7 @@ func TestInProcessValidation(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte(inProcessCases["valid"]), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		stack, err := st.CreateFromGit("brine-parity", "brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
+		stack, err := st.CreateFromGit("brine-parity", "", "brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
 		if err != nil {
 			t.Fatal(err)
 		}

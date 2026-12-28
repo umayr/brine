@@ -201,6 +201,7 @@ func TestMailIsSentOverEachEncryption(t *testing.T) {
 					f.user, f.password = user, "pass word"
 				}
 				s, now := mailService(t, f)
+				s.cfg.NameAlert = namedBlog
 				addDestination(t, s, f.input())
 				publish(t, s, deployEvent("evt_1", "failure", "execution_failed"))
 				drain(t, s, now)
@@ -214,11 +215,11 @@ func TestMailIsSentOverEachEncryption(t *testing.T) {
 				m, e := mail.ReadMessage(strings.NewReader(messages[0]))
 				testutil.OK(t, e)
 				text, page := mailParts(t, m)
-				if !strings.Contains(page, "Open the stack") || !strings.Contains(page, `href="https://brine.example.com/stacks/blog?tab=history"`) {
+				if !strings.Contains(page, "Open the stack") || !strings.Contains(page, `href="https://brine.example.com/stacks/local/blog?tab=history"`) {
 					t.Fatal(page)
 				}
 				if m.Header.Get("Subject") == "" || m.Header.Get("From") != "Brine <brine@example.com>" || m.Header.Get("To") != "<a@example.com>, <b@example.org>" ||
-					!strings.HasPrefix(text, "blog on nas: deploy failed. Open the stack's History before retrying.\n\nhttps://brine.example.com/stacks/blog?tab=history\n\n--\n") {
+					!strings.HasPrefix(text, "blog on nas: deploy failed. Open the stack's History before retrying.\n\nhttps://brine.example.com/stacks/local/blog?tab=history\n\n--\n") {
 					t.Fatalf("%v %q", m.Header, text)
 				}
 			})

@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/registrylogin"
 )
 
@@ -37,7 +38,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 	}
 	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Maker: auth.LocalOwner, Proposal: auth.Proposal{New: true}}
 	for _, name := range []string{"homepage", "status"} {
-		st, err := stacks.Find(name)
+		st, err := stacks.Find("", name)
 		if err != nil {
 			return err
 		}
@@ -55,6 +56,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 		{Stack: "journal", New: true, Files: map[string]string{"compose.pkl": recipe("journal", "services { [\"web\"] { image = \"example/journal:1\" } }\n")}},
 		{Stack: "wiki", New: true, Files: map[string]string{"compose.pkl": recipe("wiki", "services { [\"web\"] { image = \"example/wiki:1\" } }\n")}},
 	} {
+		in.Host = hosts.LocalName
 		if _, err := service.SaveDraft(context.Background(), bot, "", in, ""); err != nil {
 			return fmt.Errorf("seed a draft of %s: %w", in.Stack, err)
 		}

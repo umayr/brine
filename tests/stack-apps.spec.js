@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { startScenarios } = require('./helpers/scenario-fixture.cjs');
 const { testPort } = require('./helpers/ports.cjs');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A stack with several apps: each has its own link, behind one menu.
 let fixtures;
@@ -133,7 +134,7 @@ test('a phone opens the app, or the menu, from the end of the row', async ({ pag
 });
 
 test('o opens the one app of a stack', async ({ page }) => {
-  await open(page, '/stacks/observability');
+  await open(page, stackPath('observability'));
   await page.context().route('https://grafana.example.test/**', route => route.fulfill({ body: 'the app' }));
   const popup = page.waitForEvent('popup');
   await page.keyboard.press('o');
@@ -141,7 +142,7 @@ test('o opens the one app of a stack', async ({ page }) => {
 });
 
 test('i opens the details of a stack and closes them', async ({ page }) => {
-  await open(page, '/stacks/observability');
+  await open(page, stackPath('observability'));
   const facts = page.locator('#stack-facts');
   await expect(facts).toBeHidden();
   await page.keyboard.press('i');
@@ -166,7 +167,7 @@ test('a phone on Stacks, which is a table, has the sign at the end of the row', 
 for (const width of [1440, 390]) {
   test(`the stack's page links each app at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await open(page, '/stacks/media');
+    await open(page, stackPath('media'));
     for (const name of names) await expect(page.locator(`#container-media-${name} [data-service-address]`)).toBeVisible();
     await expect(page.locator('#container-media-indexer [data-service-port]')).toHaveText(':9117');
     const button = page.locator('#stack-apps-button');

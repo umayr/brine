@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A wide desktop window: the bar and the page share their sides, lists and charts
 // grow, and what only such a window shows is read only there. The stacks are
@@ -49,7 +50,7 @@ test.describe('stacks', () => {
 
   test('nothing scrolls sideways from a phone to a 4K screen', async ({ page }) => {
     test.setTimeout(90000);
-    for (const path of ['/', '/stacks', '/stacks/observability', '/containers', '/resources/images', '/stacks/new', '/stacks/observability/edit']) {
+    for (const path of ['/', '/stacks', stackPath('observability'), '/containers', '/resources/images', '/stacks/new', `${stackPath('observability')}/edit`]) {
       await page.setViewportSize({ width: 390, height: 900 });
       await page.goto(stacks + path);
       for (const width of [390, 680, 1024, 1440, 1441, 1700, 2170, 3840]) {
@@ -81,7 +82,7 @@ test.describe('stacks', () => {
 
   test('logs stand beside the containers on a very wide window, and are the Logs tab\'s', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(stacks + '/stacks/observability');
+    await page.goto(stacks + stackPath('observability'));
     await expect(page.locator('#stack-containers')).toBeVisible();
     await expect(page.locator('#container-logs')).toBeHidden();
 

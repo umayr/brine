@@ -391,7 +391,7 @@
           : t.enabled
             ? ""
             : "disabled",
-      stack = data.stack_names?.[t.stack_id],
+      stack = data.stack_names?.[t.stack_id], // its "host/name"
       id = `hooks-address-${esc(t.id)}`,
       // A stack's backups and its own updates are changed on its page.
       own = {
@@ -407,7 +407,7 @@
       ? ""
       : own
         ? stack
-          ? `<a class="ui-button ui-button-ghost ui-button-sm" href="/stacks/${encodeURIComponent(stack)}${own[1]}">${own[0]}</a>`
+          ? `<a class="ui-button ui-button-ghost ui-button-sm" href="/stacks/${esc(stack)}${own[1]}">${own[0]}</a>`
           : ""
         : action("Edit", "edit-trigger", t.id, "ghost", t.name) +
           (expired(t)
@@ -459,12 +459,13 @@
     );
     return found
       ? `${found.stack_name} on ${found.target_name}`
-      : `${data.stack_names?.[t.stack_id] || t.stack_id} on ${t.target_id} (not reached)`;
+      : `${shortName(t.stack_id) || t.stack_id} on ${t.target_id} (not reached)`;
   }
+  const shortName = (id) => data.stack_names?.[id]?.split("/").pop();
   function stackLabel(id) {
     return (
       data.options.find((o) => o.stack_id === id)?.stack_name ||
-      data.stack_names?.[id] ||
+      shortName(id) ||
       id
     );
   }

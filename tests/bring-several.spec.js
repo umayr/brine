@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Another tool's Compose projects on this machine: "shop" (db, web, worker),
 // "blog", "lab", which uses what Dill cannot do, and "media", the name of a
@@ -91,7 +92,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
 
       await made.getByRole('link', { name: `blog-${width}` }).press('Enter');
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('tick Take over');
-      await page.goto(`${base}/stacks/blog-${width}`);
+      await page.goto(`${base}${stackPath(`blog-${width}`)}`);
       await expect(page.locator('[data-update-rule-text]')).toContainText('Europe/London');
       await expect(page.locator('[data-update-rule-text]')).toContainText('waits 3 days');
     });
@@ -124,7 +125,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(result).toContainText('outside this stack by web');
       await result.getByLabel('Update by itself').press('Space');
       await result.locator('[data-create-submit]').press('Enter');
-      await expect(page).toHaveURL(new RegExp(`/stacks/data-${width}\\?brought=shop&service=db&service=worker$`));
+      await expect(page).toHaveURL(new RegExp(`${stackPath(`data-${width}`)}\\?brought=shop&service=db&service=worker$`));
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('Take these services out of the Compose file');
       await shot(page, 'next');
     });

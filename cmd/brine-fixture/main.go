@@ -220,39 +220,39 @@ func main() {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			// A backup schedule changes only the fixture's own webhook store.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
-				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
+				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
-			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
+			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed")
 			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
-			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
+			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/validate" || r.URL.Path == "/web/stacks/local/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
 			// update's pull reaches the synthetic agent, which fetches nothing.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// The rollback fixture's apply answers a fixed result and runs nothing.
-			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
+			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/host/apply" || r.URL.Path == "/web/stacks/local/library/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || strings.HasPrefix(r.URL.Path, "/web/compose/running") || strings.HasPrefix(r.URL.Path, "/web/compose/several") || r.URL.Path == "/settings/general/brought-in" || r.URL.Path == "/web/stacks")
 			// A catalog added from the test's own repository, a stack of it edited,
 			// and its newer recipe reviewed.
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
-				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
+				strings.HasPrefix(r.URL.Path, "/stacks/local/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/library/updates" || r.URL.Path == "/web/stacks/local/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/local/"+photosStack+"/reliability")
 			// The files and their versions are the fixture's own.
-			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/" + versionsStack, "POST /web/stacks/" + versionsStack + "/host/apply", "POST /stacks/" + versionsStack + "/restore", "POST /web/stacks/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
+			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/local/" + versionsStack, "POST /web/stacks/local/" + versionsStack + "/host/apply", "POST /stacks/local/" + versionsStack + "/restore", "POST /web/stacks/local/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
-			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
+			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
 			// Saving logs reads them.
 			logsOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/logs/save")
 			// Its files are in memory, and the setting is the fixture's own.
-			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/data"))
+			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
 			// Networks are only kept in the fixture's memory.
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
@@ -355,6 +355,7 @@ func main() {
 		}
 	}
 	handler, err := web.New(pages)
+	p.Names.Names = handler
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -419,7 +420,7 @@ var stacks *store.FSStore
 
 // idOf is the ID of the stack of that name, or the name for one that is gone.
 func idOf(name string) store.StackID {
-	if st, err := stacks.Find(name); err == nil {
+	if st, err := stacks.Find("", name); err == nil {
 		return st.ID
 	}
 	return store.StackID(name)
@@ -435,7 +436,7 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
 		return "", err
 	}
-	_, err = st.CreateFromGit(store.StackID(name), name, src, "compose.pkl")
+	_, err = st.CreateFromGit(store.StackID(name), "", name, src, "compose.pkl")
 	return repo, err
 }
 

@@ -77,10 +77,10 @@ async function main() {
     const image = index ? alias : 'docker.io/library/alpine:3.22';
     const project = `amends "dill.pkl"\nname = "${name}"\nengine = "docker"\nservices {\n ["web"] {\n  image = "${image}"\n${index ? '  pullPolicy = "never"\n' : ''}  command { "sh"; "-c"; "sleep 180" }\n  mounts { ["/state"] { volume = "state" } }\n }\n}\nvolumes { ["state"] { engineName = "${volume}" } }\n`;
     await request(base, '/api/stacks/', 'POST', { name, pkl_content: project });
-    await request(base, `/api/stacks/${name}/files/dill.pkl`, 'PUT', { content: schema });
+    await request(base, `/api/stacks/local/${name}/files/dill.pkl`, 'PUT', { content: schema });
     // Track the unique volume before deployment so partial failures are cleaned too.
     owned.volumes.add(volume);
-    const up = await request(base, `/api/stacks/${name}/up`, 'POST');
+    const up = await request(base, `/api/stacks/local/${name}/up`, 'POST');
     assert.match(up, /\[brine:done\]/, 'deployment lacks terminal success marker');
     const ids = docker('ps', '-aq', '--filter', `label=dill.stack=${name}`).split(/\s+/).filter(Boolean);
     assert.equal(ids.length, 1, 'expected one Dill-owned service container');
@@ -95,13 +95,13 @@ async function main() {
     console.log(`${name}: service=${ids[0]} network=${network} volume=${volume}`);
     // Local stacks deploy through Brine's own agent: Down and Teardown are
     // reviewed on the stack page, then applied once.
-    await page.goto(`${base}/stacks/${name}`);
+    await page.goto(`${base}/stacks/local/${name}`);
     let posts = 0;
     const action = index ? 'teardown' : 'down';
-    const listener = req => { if (req.method() === 'POST' && new URL(req.url()).pathname === `/web/stacks/${name}/host/apply`) posts++; };
+    const listener = req => { if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith(`/${name}/host/apply`)) posts++; };
     page.on('request', listener);
     if (index) {
-      const unconfirmed = await fetch(`${base}/api/stacks/${name}/teardown`, {
+      const unconfirmed = await fetch(`${base}/api/stacks/local/${name}/teardown`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: '{}', signal: AbortSignal.timeout(10000),
       });

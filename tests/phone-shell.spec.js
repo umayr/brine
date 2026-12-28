@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // The phone's shell: its header, the bar at the thumb, the two sheets and the plan's bar. Every stack of this fixture
 // deploys through an agent; answers to plans are scripted here and the page script is real.
@@ -7,7 +8,7 @@ const signedIn = process.env.BRINE_UPDATE_BASE_URL;
 test.skip(!base, 'Requires the local deploy fixture');
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-const stack = () => new URL('/stacks/observability', base).href;
+const stack = () => new URL(stackPath('observability'), base).href;
 const bar = page => page.locator('.ui-bar:visible');
 const words = locator => locator.evaluateAll(all => all.filter(el => el.getClientRects().length).map(el => el.querySelector('span')?.textContent.trim() || el.textContent.trim()));
 const places = page => words(page.locator('.ui-bar-nav > *'));
@@ -31,7 +32,7 @@ async function signIn(page, at = signedIn) {
   await page.waitForURL(url => url.pathname !== '/login');
 }
 
-const review = `<section class="stack-plan stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}" data-changes="1">
+const review = `<section class="stack-plan stack-host-review" data-host-review data-stack="local/observability" data-request="${'a'.repeat(32)}" data-changes="1">
   <h2 class="sr-only" tabindex="-1" data-plan-heading>Plan</h2>
   <div style="height:1200px">changes</div>
   <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${'a'.repeat(32)}">
@@ -150,13 +151,13 @@ test('an action that is off says why and sends nothing, on the bar and in the sh
 
 test('actions in the sheet keep their request, CSRF token and confirmation', async ({ page }) => {
   const plans = [];
-  await page.route('**/web/stacks/observability/host/plan', route => {
+  await page.route(`**${webStackPath('observability')}/host/plan`, route => {
     plans.push({ body: route.request().postData(), token: route.request().headers()['x-csrf-token'] });
     return route.fulfill({ body: review, contentType: 'text/html' });
   });
   test.skip(!signedIn, 'Requires the signed-in fixture');
   await signIn(page);
-  const url = new URL('/stacks/observability', signedIn).href;
+  const url = new URL(stackPath('observability'), signedIn).href;
   await page.goto(url);
   const token = await page.locator('meta[name="csrf-token"]').getAttribute('content');
   expect(token).toBeTruthy();
@@ -182,7 +183,7 @@ test('actions in the sheet keep their request, CSRF token and confirmation', asy
 for (const [label, size] of [['upright', { width: 390, height: 844 }], ['on its side', { width: 667, height: 375 }]]) {
   test(`a plan's bar is Apply and Discard, never covering the plan's end, ${label}`, async ({ page }) => {
     await page.setViewportSize(size);
-    await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({ body: review, contentType: 'text/html' }));
+    await page.route(`**${webStackPath('observability')}/host/plan`, route => route.fulfill({ body: review, contentType: 'text/html' }));
     await page.goto(stack());
     await page.locator('#host-plan-button').click();
     const apply = page.locator('[data-host-apply-button]');
@@ -203,7 +204,7 @@ for (const [label, size] of [['upright', { width: 390, height: 844 }], ['on its 
 }
 
 test('the on-screen keyboard leaves the bar and the field being typed in both in sight', async ({ page }) => {
-  await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({ body: review, contentType: 'text/html' }));
+  await page.route(`**${webStackPath('observability')}/host/plan`, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.goto(stack());
   await page.locator('#host-plan-button').click();
   const field = page.getByRole('textbox', { name: 'Type observability to confirm' });
@@ -220,8 +221,8 @@ test('the on-screen keyboard leaves the bar and the field being typed in both in
 
 test('a applies a plan by keyboard', async ({ page }) => {
   let applied = 0;
-  await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({ body: review, contentType: 'text/html' }));
-  await page.route('**/web/stacks/observability/host/apply', route => { applied++; return route.fulfill({ body: 'Refused for the test' }); });
+  await page.route(`**${webStackPath('observability')}/host/plan`, route => route.fulfill({ body: review, contentType: 'text/html' }));
+  await page.route(`**${webStackPath('observability')}/host/apply`, route => { applied++; return route.fulfill({ body: 'Refused for the test' }); });
   await page.goto(stack());
   await page.locator('#host-plan-button').click();
   await expect(page.locator('[data-plan-heading]')).toBeFocused();

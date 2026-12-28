@@ -37,7 +37,7 @@ func (s *Service) RemoveKept(ctx context.Context, stack, host string, ids []stri
 		return nil, err
 	}
 	for _, name := range resp.GetRemoved() {
-		audit.NoteEach(ctx, name, true)
+		audit.NoteContainer(ctx, host, name)
 	}
 	if resp.GetRefusal() != nil {
 		return resp.GetRemoved(), &Refused{Refusal: resp.GetRefusal()}

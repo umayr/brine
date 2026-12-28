@@ -41,7 +41,7 @@ func (r *deployRig) stack(t *testing.T) *store.Stack {
 func TestReliabilitySettings(t *testing.T) {
 	t.Parallel()
 	r, svc := reliabilityRig(t)
-	const all, own = "/settings/reliability", "/web/stacks/web/reliability"
+	const all, own = "/settings/reliability", "/web/stacks/local/web/reliability"
 	ctx := t.Context()
 	st := r.stack(t)
 	id := webhooks.StackID(st.ID, st.CreatedAt)
@@ -61,7 +61,7 @@ func TestReliabilitySettings(t *testing.T) {
 	if w := r.do("GET", all, nil, nil); w.Code < 300 {
 		t.Errorf("signed out read: %d", w.Code)
 	}
-	if w := r.post("/web/stacks/other/reliability", mine); w.Code != 404 {
+	if w := r.post("/web/stacks/local/other/reliability", mine); w.Code != 404 {
 		t.Errorf("another stack: %d", w.Code)
 	}
 	for name, value := range map[string]string{"minutes": "0", "tries": "11", "alert_minutes": "many"} {
@@ -106,7 +106,7 @@ func TestReliabilityNeedsWebhooks(t *testing.T) {
 	if w := r.post("/settings/reliability", url.Values{"minutes": {"5"}}); w.Code < 300 {
 		t.Errorf("all stacks: %d", w.Code)
 	}
-	if w := r.post("/web/stacks/web/reliability", nil); !strings.Contains(w.Body.String(), "webhooks are off") {
+	if w := r.post("/web/stacks/local/web/reliability", nil); !strings.Contains(w.Body.String(), "webhooks are off") {
 		t.Errorf("one stack: %s", w.Body.String())
 	}
 }
@@ -147,7 +147,7 @@ func TestStackPageSaysWhatWaits(t *testing.T) {
 	r.remake(t, func(d *deploys.Deps) {
 		d.Waits = func(*store.Stack) ([]string, time.Time) { return waits, since }
 	})
-	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+	page := func() string { return r.do("GET", "/stacks/local/web", r.session, nil).Body.String() }
 	hasAll(t, "waiting", page(), "waiting for storage", "Waiting for storage: web")
 	waits = nil
 	hasNone(t, "only stopped", page(), "waiting for storage", "Waiting for storage")

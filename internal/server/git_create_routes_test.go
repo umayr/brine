@@ -79,7 +79,7 @@ func TestGitCreateRoutes(t *testing.T) {
 					if route == "api" && w.Code != http.StatusCreated {
 						t.Fatalf("status %d: %s", w.Code, w.Body.String())
 					}
-					if route == "web" && w.Header().Get("HX-Redirect") != "/stacks/demo" {
+					if route == "web" && w.Header().Get("HX-Redirect") != "/stacks/local/demo" {
 						t.Fatalf("redirect %q body %s", w.Header().Get("HX-Redirect"), w.Body.String())
 					}
 					stack, err := st.Get("demo")

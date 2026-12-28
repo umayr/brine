@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 
@@ -9,7 +10,7 @@ test('shared variables have their own navigation and stack panel shows inheritan
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('APP_DOMAIN', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'APP_DOMAIN' })).toHaveValue('example.test');
-  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
   const panel = page.locator('#variables');
   await expect(panel.getByRole('heading', { name: 'Variables' })).toBeVisible();
   await expect(panel.getByText('Shared: example.test')).toBeVisible();
@@ -41,7 +42,7 @@ test('stack panel uses the updated stylesheet even if the old URL is stale', asy
     if (!url.search) return route.fulfill({ status: 200, contentType: 'text/css', body: '/* stale stylesheet */' });
     return route.continue();
   });
-  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
   const href = await page.locator('link[rel="stylesheet"][href*="/static/vendor/brine.css"]').getAttribute('href');
   expect(new URL(href, base).search).not.toBe('');
   const panel = page.locator('#variables');
@@ -51,7 +52,7 @@ test('stack panel uses the updated stylesheet even if the old URL is stale', asy
 
 test('variable controls fit a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
   await expect(page.locator('#variables')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.goto(`${base}/variables`);
@@ -75,12 +76,12 @@ test('deleting a variable asks first and names who loses it', async ({ page }) =
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(shared).toBeFocused();
   expect(posts).toBe(0);
-  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
   await page.getByRole('button', { name: 'Delete stack value for APP_DOMAIN' }).click();
   await expect(dialog).toContainText('Delete the value of APP_DOMAIN for homepage?');
   await expect(dialog).toContainText('homepage then uses the shared value.');
   expect(posts).toBe(0);
-  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/stacks/homepage/variables'));
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith(`${stackPath('homepage')}/variables`));
   await dialog.getByRole('button', { name: /^Delete / }).click();
   expect((await sent).postData()).toContain('action=delete');
 });

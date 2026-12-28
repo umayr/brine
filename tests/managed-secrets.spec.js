@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_MANAGED_SECRETS_BASE_URL;
 test.skip(!base, 'Requires the managed secrets fixture');
@@ -11,7 +12,7 @@ async function open(page) {
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
-  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
   const panel = page.getByRole('region', { name: 'Secrets', exact: true });
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.getByText('db-password', { exact: true })).toBeVisible();

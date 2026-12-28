@@ -53,8 +53,8 @@ func logRig(t *testing.T, eng *stackLogEngine) http.Handler {
 	testutil.Create(t, stacks, "web", "x = 1\n")
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Stacks: stacks})
 	r := chi.NewRouter()
-	r.Get("/web/stacks/{name}/logs", h.logs.stackLogs)
-	r.Post("/web/stacks/{name}/logs/save", h.logs.stackLogsSave)
+	r.Get("/web/stacks/{host}/{name}/logs", h.logs.stackLogs)
+	r.Post("/web/stacks/{host}/{name}/logs/save", h.logs.stackLogsSave)
 	return r
 }
 
@@ -79,7 +79,7 @@ func TestStackLogsMergeByTime(t *testing.T) {
 	h := logRig(t, eng)
 	get := func(query string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs"+query, nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/local/web/logs"+query, nil))
 		return w
 	}
 	body := get("?follow=0&tail=100").Body.String()
@@ -106,7 +106,7 @@ func TestStackLogsMergeByTime(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/missing/logs", nil))
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/local/missing/logs", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("missing stack: %d", w.Code)
 	}
@@ -126,7 +126,7 @@ func TestStackLogsGoOnAfterALostStream(t *testing.T) {
 	h := logRig(t, eng)
 	get := func(after string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs?follow=0&after="+url.QueryEscape(after), nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/local/web/logs?follow=0&after="+url.QueryEscape(after), nil))
 		return w
 	}
 	body := get("2026-01-02T00:00:01Z~1~web-app").Body.String()
@@ -177,7 +177,7 @@ func TestStackLogsFollowJoinsAndIsBounded(t *testing.T) {
 	logQuiet = time.Second
 	defer func() { logQuiet = was }()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/web/stacks/web/logs", nil))
+	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/web/stacks/local/web/logs", nil))
 	body := w.Body.String()
 	if !strings.Contains(body, `"label":"web-30","name":"web-30","service":"web-30","unfollowed":true`) {
 		t.Fatalf("the rest are not named: %s", body)
@@ -202,7 +202,7 @@ func TestSavedStackLogs(t *testing.T) {
 	h := logRig(t, eng)
 	save := func(stack string, form url.Values) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("POST", "/web/stacks/"+stack+"/logs/save", strings.NewReader(form.Encode()))
+		r := httptest.NewRequest("POST", "/web/stacks/local/"+stack+"/logs/save", strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		h.ServeHTTP(w, r)
 		return w
@@ -248,7 +248,7 @@ func TestStackLogsSayWhatWasSkipped(t *testing.T) {
 	}
 	eng := &stackLogEngine{containers: []engine.ContainerInfo{logContainer("web", "web-app", "app")}, logs: map[string]string{"web-app-id": text.String()}}
 	w := httptest.NewRecorder()
-	logRig(t, eng).ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs?follow=0", nil))
+	logRig(t, eng).ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/local/web/logs?follow=0", nil))
 	if body := w.Body.String(); !strings.Contains(body, `"skipped":100`) || strings.Contains(body, `"line 99"`) || !strings.Contains(body, `"line 100"`) {
 		t.Fatalf("skipped: %.300s", body)
 	}

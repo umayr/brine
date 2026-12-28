@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The rollback fixture's "photos" waits for storage that is late, and "music"
 // was deployed before Brine held apps back. Nothing is run on an engine.
@@ -71,7 +72,7 @@ test('an app that waits for its storage says so, and has its own setting', async
   await open(page, '/stacks');
   await expect(page.locator('#stack-row-photos')).toContainText('waiting for storage');
   await looks(page, 'list', info, async () => {});
-  await page.goto(`${base}/stacks/photos`);
+  await page.goto(`${base}${stackPath('photos')}`);
   const line = page.locator('#stack-reliability');
   const edit = page.getByRole('button', { name: 'Change reliability' });
   const dialog = page.getByRole('dialog', { name: 'Reliability' });
@@ -99,7 +100,7 @@ test('an app that waits for its storage says so, and has its own setting', async
 });
 
 test('an app from before is held back by a reviewed recreate', async ({ page }, info) => {
-  await open(page, '/stacks/music');
+  await open(page, stackPath('music'));
   await page.locator('h1 .ui-opens').press('Enter');
   await page.getByRole('button', { name: 'Change reliability' }).press('Enter');
   await page.getByRole('button', { name: 'Hold until storage is there' }).focus();

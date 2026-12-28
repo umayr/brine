@@ -252,18 +252,18 @@ func (h *bringPages) bringCreate(w http.ResponseWriter, r *http.Request) {
 	case problem != "":
 		h.renderAlert(w, "error", "The stack was created. "+problem)
 	default:
-		w.Header().Set("HX-Redirect", broughtLink(app, running))
+		w.Header().Set("HX-Redirect", broughtLink(h.atOf(bringTarget(r.PostFormValue("host")), app.Name), app, running))
 		w.WriteHeader(http.StatusOK)
 	}
 }
 
 // broughtLink is the page of a stack just made, with what is left to do.
-func broughtLink(app dill.App, running dill.Running) string {
+func broughtLink(at string, app dill.App, running dill.Running) string {
 	query := url.Values{"brought": {app.Project}}
 	if len(app.Services) < len(running.Services) {
 		query["service"] = app.Services
 	}
-	return "/stacks/" + app.Name + "?" + query.Encode()
+	return stackHref(at) + "?" + query.Encode()
 }
 
 var composeService = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)

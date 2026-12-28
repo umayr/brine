@@ -40,7 +40,10 @@ func newLimitedRig(t *testing.T) *limitedRig {
 	if err := rig.a.EnableLimitedTokens(rig.dir); err != nil {
 		t.Fatal(err)
 	}
-	rig.a.SetStacks(func(name string) (store.StackID, time.Time, error) {
+	rig.a.SetStacks(func(host, name string) (store.StackID, time.Time, error) {
+		if host != "local" {
+			name += "-on-" + host
+		}
 		made, ok := rig.stacks[name]
 		if !ok {
 			return "", made, errors.New("no such stack")
@@ -79,7 +82,7 @@ func (rig *limitedRig) file() string {
 // try sends one request with the token and answers its status.
 func (rig *limitedRig) try(token, route, stack string) int {
 	method, pattern, _ := strings.Cut(route, " ")
-	r := httptest.NewRequest(method, strings.NewReplacer("{name}", stack, "{id}", "abc", "{filename}", "compose.pkl").Replace(pattern), nil)
+	r := httptest.NewRequest(method, strings.NewReplacer("{host}", "local", "{name}", stack, "{id}", "abc", "{filename}", "compose.pkl").Replace(pattern), nil)
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("Authorization", "Bearer "+token)
 	return rig.serve(r, nil)
@@ -119,6 +122,9 @@ func TestALimitedTokenReachesItsRightsOfItsStacksOnly(t *testing.T) {
 			}
 			// A stack that is not the token's and one that is not there are the
 			// same, whatever the token may do.
+			if code := rig.try(bound, strings.Replace(route, "{host}", "edge", 1), "web"); code != http.StatusNotFound {
+				t.Errorf("%s of %s for the name on another host: %d", right, route, code)
+			}
 			for _, stack := range []string{"db", "absent"} {
 				if code := rig.try(bound, route, stack); code != http.StatusNotFound {
 					t.Errorf("%s of %s for %s: %d", right, route, stack, code)
@@ -133,12 +139,12 @@ func TestALimitedTokenStaysWithItsStackNotItsName(t *testing.T) {
 	rig := newLimitedRig(t)
 	token := rig.must("ci", onWeb(RightDeploy))
 	rig.stacks["web"] = webMade.Add(time.Nanosecond)
-	if code := rig.try(token, "GET /api/stacks/{name}/plan", "web"); code != http.StatusNotFound {
+	if code := rig.try(token, "GET /api/stacks/{host}/{name}/plan", "web"); code != http.StatusNotFound {
 		t.Error("a later stack of the name:", code)
 	}
 	rig.stacks["web"] = webMade
 	rig.a.SetStacks(nil)
-	if code := rig.try(token, "GET /api/stacks/{name}/plan", "web"); code != http.StatusNotFound {
+	if code := rig.try(token, "GET /api/stacks/{host}/{name}/plan", "web"); code != http.StatusNotFound {
 		t.Error("without knowing when it was made:", code)
 	}
 }

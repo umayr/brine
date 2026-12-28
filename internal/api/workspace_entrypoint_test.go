@@ -22,8 +22,8 @@ func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
 	router := chi.NewRouter()
 	mount(t, router, Deps{Stacks: st})
 	for _, tc := range []struct{ path, field string }{
-		{"/api/stacks/empty/files/compose.pkl", "content"},
-		{"/api/stacks/empty", "pkl_content"},
+		{"/api/stacks/local/empty/files/compose.pkl", "content"},
+		{"/api/stacks/local/empty", "pkl_content"},
 	} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
@@ -66,7 +66,7 @@ func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
 		testutil.OK(t, json.Unmarshal(w.Body.Bytes(), dst))
 	}
 	var detail stackResponse
-	get("/api/stacks/legacy", &detail)
+	get("/api/stacks/local/legacy", &detail)
 	if detail.Entrypoint != "compose.pkl" || detail.PklPath != legacy.PklPath {
 		t.Errorf("legacy detail entrypoint = %q, path = %q", detail.Entrypoint, detail.PklPath)
 	}

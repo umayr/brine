@@ -94,7 +94,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	}
 	// Brine's own agent plans and applies the action for this one service, as the
 	// stack's actions run; what a person would have to review is refused.
-	stack, err := h.Stacks.Find(t.Stack)
+	stack, err := h.Stacks.Find("", t.Stack)
 	if err != nil {
 		writeError(w, http.StatusConflict, "Owning stack is not registered in Brine; no action was taken")
 		return true
@@ -139,7 +139,7 @@ func (h *containerHandler) hostServiceRun(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return false
 	}
-	st, err := h.Stacks.Find(stackName)
+	st, err := h.Stacks.Find(rm.host.ID, stackName)
 	if err != nil || st == nil || st.Name != stackName || st.Host != rm.host.ID {
 		return false
 	}

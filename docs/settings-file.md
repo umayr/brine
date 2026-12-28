@@ -23,8 +23,8 @@ backup {
 
 groups {
   ["home"] {
-    "files"
-    "photos"
+    "local/files" // host/name; local is Brine's own host
+    "local/photos"
   }
 }
 
@@ -51,6 +51,9 @@ read or has a mistake stops the start, and the message names the line.
 - A group, an alert destination or a destination for stacks in the file takes the
   place of a saved one of the same name. What the file cannot name of it stays: a
   group's note and update rule, and which stacks an alert is about.
+- A group's stacks are each `host/name`, or the start stops. One that no host has
+  is shown on the group, and no update rule of the group is removed until it is
+  found or taken out of the file.
 - An option on the command line wins over the file.
 - **Settings → General → Export** writes the present settings as such a file. Of
   the switches below it writes those that differ from the default.

@@ -256,7 +256,7 @@ func TestSubmoduleThatFailsLeavesTheCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = CreateStack(context.Background(), st, r, "app", &store.GitSource{URL: s.url + "/app.git", Branch: "main", Submodules: true}, "compose.pkl")
+	_, err = CreateStack(context.Background(), st, r, "", "app", &store.GitSource{URL: s.url + "/app.git", Branch: "main", Submodules: true}, "compose.pkl")
 	if !strings.Contains(CreateFailure(err), "submodule lib") {
 		t.Fatal(CreateFailure(err))
 	}

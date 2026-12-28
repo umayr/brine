@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { apiStackPath, stackPath } = require('./helpers/stack.cjs');
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 
 test('stack inventory loading, empty, network failure and retry', async ({ page }) => {
@@ -51,9 +52,9 @@ test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }
 });
 
 test('a stack deleted from its page leaves a message and an empty list', async ({ page }) => {
-  await page.route('**/api/stacks/homepage', route => route.fulfill({ status: 204 }));
+  await page.route(`**${apiStackPath('homepage')}`, route => route.fulfill({ status: 204 }));
   await page.route('**/web/stacks', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div data-stack-empty><p>No stacks yet</p></div>' }));
-  await page.goto(new URL('/stacks/homepage', baseURL).href);
+  await page.goto(new URL(stackPath('homepage'), baseURL).href);
   await page.locator('#stack-delete-button').click();
   const ask = page.locator('#confirm-modal');
   await ask.getByRole('textbox').fill('homepage');

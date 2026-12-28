@@ -119,13 +119,13 @@ func TestAlertPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := renderPart(t, "ui/alert", map[string]any{
-		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/x", "On": "on attic", "Text": "Degraded", "Why": `exit "1"`,
+		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/local/x", "On": "on attic", "Text": "Degraded", "Why": `exit "1"`,
 		"At": time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), "AtLabel": "read",
-		"Actions": []alertAction{{Label: "Open", Href: "/stacks/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
+		"Actions": []alertAction{{Label: "Open", Href: "/stacks/local/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
 		"Attr":    attrs,
 	})
 	assertPart(t, out, []string{
-		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/x">&lt;b&gt;x</a>`,
+		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/local/x">&lt;b&gt;x</a>`,
 		"<i>on attic</i>", "<span>Degraded</span>", "<small>read ", `datetime="2026-12-01T10:00:00Z"`,
 		`class="ui-opens" aria-expanded="false" aria-controls="why-b-x-on-attic-degraded"`, `<div class="ui-alert-more" id="why-b-x-on-attic-degraded" hidden><p>exit &#34;1&#34;</p>`, `data-attention="err"`,
 		"ui-button-outline", "ui-button-ghost", `aria-label="Open: x"`,

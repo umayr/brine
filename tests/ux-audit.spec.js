@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const authBase = process.env.BRINE_VISUAL_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
@@ -6,7 +7,7 @@ const password = process.env.BRINE_VISUAL_PASSWORD;
 for (const width of [390, 1440]) {
   test(`stack Delete is quiet, in sight and separated from Teardown at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(new URL('/stacks/homepage', base).href);
+    await page.goto(new URL(stackPath('homepage'), base).href);
     const actions = page.getByRole('group', { name: 'Stack actions' });
     const phone = width <= 680;
     if (phone) await actions.getByRole('button', { name: 'More' }).click();
@@ -36,7 +37,7 @@ for (const width of [390, 1440]) {
 }
 
 test('Git working tree shows a concise state with the raw detail in a disclosure', async ({ page }) => {
-  await page.goto(new URL('/stacks/media?tab=compose', base).href);
+  await page.goto(new URL(`${stackPath('media')}?tab=compose`, base).href);
   const state = page.locator('[data-git-state]');
   await expect(state).toHaveText(/^(Clean|Uncommitted changes|Unavailable)$/);
   if (await state.textContent() === 'Unavailable') {
@@ -71,14 +72,14 @@ test('container console controls and stack Compose edit link have 24px touch tar
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);
   }
-  await page.goto(new URL('/stacks/homepage?tab=compose', base).href);
+  await page.goto(new URL(`${stackPath('homepage')}?tab=compose`, base).href);
   const box = await page.locator('#panel-Compose').getByRole('link', { name: 'edit' }).boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(24);
   expect(box.height).toBeGreaterThanOrEqual(24);
 });
 
 test('stack editor, new stack and snippets pages have a level-one heading', async ({ page }) => {
-  for (const [route, name] of [['/stacks/new', 'New stack'], ['/stacks/homepage/edit', 'homepage'], ['/recipes', 'Building blocks']]) {
+  for (const [route, name] of [['/stacks/new', 'New stack'], [`${stackPath('homepage')}/edit`, 'homepage'], ['/recipes', 'Building blocks']]) {
     await page.goto(new URL(route, base).href);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
   }

@@ -193,7 +193,7 @@ func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {
 // holds the stack's.
 func (h *stackHandler) readRequests(w http.ResponseWriter, r *http.Request, read func(stack store.StackID) (any, error)) {
 	privateResponse(w)
-	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
+	stack, err := h.stackNamed(r)
 	if err != nil {
 		writeStackLookupError(w, chi.URLParam(r, "name"), err)
 		return

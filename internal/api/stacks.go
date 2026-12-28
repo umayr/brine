@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -58,11 +60,12 @@ type stackResponse struct {
 
 // stackReadMetadata reports the effective entrypoint, and a Git URL without its
 // user and password, without changing stored metadata.
-func stackReadMetadata(stack *store.Stack) *store.Stack {
-	if stack == nil || (stack.Entrypoint != "" && stack.SourceHistory == nil && stack.EventHead == "" && stack.Git == nil) {
-		return stack
+func (h *API) stackReadMetadata(stack *store.Stack) *store.Stack {
+	if stack == nil {
+		return nil
 	}
 	metadata := *stack
+	metadata.Host = hosts.AddressName(h.Names, stack.Host)
 	metadata.Git = stack.Git.Redacted()
 	metadata.EventHead = ""
 	metadata.SourceHistory = nil
@@ -79,7 +82,7 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	metadata := slices.Clone(stacks)[:0]
 	for _, stack := range stacks {
 		if auth.MayStack(r.Context(), stack.ID, stack.CreatedAt) {
-			metadata = append(metadata, stackReadMetadata(stack))
+			metadata = append(metadata, h.stackReadMetadata(stack))
 		}
 	}
 	// Which stack an unreadable one is, is not known, so a token for chosen
@@ -100,7 +103,11 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Nothing else is known of these.
 	for _, stack := range broken {
-		listed = append(listed, map[string]any{"name": stack.Name, "unreadable": true})
+		entry := map[string]any{"name": stack.Name, "unreadable": true}
+		if !stack.HostUnknown {
+			entry["host"] = hosts.AddressName(h.Names, stack.Host)
+		}
+		listed = append(listed, entry)
 	}
 	writeJSON(w, http.StatusOK, listed)
 }
@@ -113,10 +120,26 @@ func writeStackLookupError(w http.ResponseWriter, name string, err error) {
 	writeError(w, http.StatusInternalServerError, "stack metadata unavailable; check local stack storage")
 }
 
+// unreadableAt is the ID of the folder that the address names, for one that
+// cannot be read, or empty where that is not one folder.
+func (h *stackHandler) unreadableAt(r *http.Request) store.StackID {
+	host, ok := hosts.ByAddressName(h.Names, chi.URLParam(r, "host"))
+	if !ok {
+		return ""
+	}
+	return h.Stacks.FolderOf(host, chi.URLParam(r, "name"))
+}
+
+// stackNamed is the stack that the address asked for names.
+func (h *stackHandler) stackNamed(r *http.Request) (*store.Stack, error) {
+	return hosts.FindStack(h.Stacks, h.Names, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
+}
+
 // stackAt is the ID of the stack the address names. It answers the request when
 // no stack can be told.
-func (h *stackHandler) stackAt(w http.ResponseWriter, name string) (store.StackID, bool) {
-	stack, err := h.Stacks.Find(name)
+func (h *stackHandler) stackAt(w http.ResponseWriter, r *http.Request) (store.StackID, bool) {
+	name := chi.URLParam(r, "name")
+	stack, err := h.stackNamed(r)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return "", false
@@ -126,7 +149,7 @@ func (h *stackHandler) stackAt(w http.ResponseWriter, name string) (store.StackI
 
 func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -145,11 +168,14 @@ func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "unable to read stack configuration")
 		return
 	}
-	writeJSON(w, http.StatusOK, stackResponse{Stack: stackReadMetadata(stack), PklContent: &pkl})
+	writeJSON(w, http.StatusOK, stackResponse{Stack: h.stackReadMetadata(stack), PklContent: &pkl})
 }
 
 type createRequest struct {
-	Name       string `json:"name"`
+	Name string `json:"name"`
+	// Host is the host's name as a stack's address has it; without one the
+	// stack is on Brine's own machine.
+	Host       string `json:"host"`
 	PklContent string `json:"pkl_content"`
 	// Compose, when given, is what the stack is converted from: the values of
 	// its env files are saved with the stack, and pkl_content may be left out.
@@ -163,6 +189,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Compose != nil {
+		req.Compose.Host = cmp.Or(req.Host, req.Compose.Host)
 		h.createFromCompose(w, r, req.Name, req.PklContent, *req.Compose)
 		return
 	}
@@ -170,7 +197,12 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and pkl_content are required")
 		return
 	}
-	stack, err := h.Stacks.Create(req.Name, pkl.WithStackName(req.PklContent, req.Name))
+	host, ok := h.newStackHost(req.Host)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "host: there is no such host")
+		return
+	}
+	stack, err := h.Stacks.CreateFiles(host, req.Name, "compose.pkl", map[string]string{"compose.pkl": pkl.WithStackName(req.PklContent, req.Name)})
 	if err != nil {
 		status := http.StatusBadRequest
 		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
@@ -179,13 +211,13 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
-	audit.NoteMade(r.Context(), stack.Name, stack.ID)
+	audit.NoteMade(r.Context(), stack.Host, stack.Name, stack.ID)
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	h.Versions.Saved(r.Context(), stack.ID, auth.By(r.Context()), history.API)
-	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
+	writeJSON(w, http.StatusCreated, h.stackReadMetadata(stack))
 }
 
 type updateRequest struct {
@@ -193,8 +225,7 @@ type updateRequest struct {
 }
 
 func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -228,7 +259,7 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, stackReadMetadata(stack))
+	writeJSON(w, http.StatusOK, h.stackReadMetadata(stack))
 }
 
 const maxStackActionOptionsBytes = 4096
@@ -276,7 +307,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	found, err := h.Stacks.Find(name)
+	found, err := h.stackNamed(r)
 	if errors.Is(err, store.ErrStackUnreadable) {
 		h.deleteUnreadable(w, r, name, opts)
 		return
@@ -387,8 +418,10 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 	case opts.Confirm != name:
 		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
 	default:
+		// By host and name: another host may have a damaged stack of this name too.
+		id := h.unreadableAt(r)
 		broken, err := h.Stacks.Unreadable()
-		i := slices.IndexFunc(broken, func(s store.UnreadableStack) bool { return s.Name == name })
+		i := slices.IndexFunc(broken, func(s store.UnreadableStack) bool { return s.ID == id })
 		if err != nil || i < 0 {
 			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
 			return
@@ -405,7 +438,7 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 		h.dropVersions(r.Context(), broken[i].ID)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
-		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name}) != nil {
+		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name, Host: broken[i].Host}) != nil {
 			log.Printf("stack %s was deleted, but not all that Brine kept for it", name)
 		}
 		if h.Disk.UnreadableStackDeleted(broken[i].ID) != nil {
@@ -617,7 +650,7 @@ type deleteOptions struct {
 func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -673,7 +706,7 @@ func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) withStack(w http.ResponseWriter, r *http.Request, do func(*store.Stack)) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -704,7 +737,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -728,7 +761,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -748,7 +781,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -791,9 +824,13 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (list []engine.ContainerInfo, rm *remote, ok bool) {
 	name := chi.URLParam(r, "name")
 	var all []engine.ContainerInfo
-	host := ""
 	// A name no stack has is still asked about: containers carry it on the host.
-	stack, err := h.Stacks.Find(name)
+	host, known := hosts.ByAddressName(h.Names, chi.URLParam(r, "host"))
+	if !known {
+		writeError(w, http.StatusNotFound, "stack not found")
+		return nil, nil, false
+	}
+	stack, err := h.stackNamed(r)
 	if err == nil {
 		unlock, admitted := h.readStack(w, r, stack.ID)
 		if !admitted {
@@ -858,9 +895,8 @@ func (h *stackHandler) containerLogs(w http.ResponseWriter, r *http.Request) {
 // --- Stack file management ---
 
 func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
 	const unavailable = "Stack file list unavailable; check the stack name and local workspace storage"
-	found, err := h.Stacks.Find(name)
+	found, err := h.stackNamed(r)
 	if err != nil {
 		writeError(w, http.StatusNotFound, unavailable)
 		return
@@ -879,8 +915,7 @@ func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -921,8 +956,7 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -974,8 +1008,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -998,8 +1031,7 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -1027,6 +1059,22 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// newStackHost is the host a body names for a new stack, by the name or ID its
+// address has; none is Brine's own machine.
+func (h *stackHandler) newStackHost(name string) (string, bool) {
+	if name == "" {
+		return "", true
+	}
+	id, ok := hosts.ByAddressName(h.Names, name)
+	if ok && id != "" {
+		ok = h.Paired != nil
+		if ok {
+			_, ok = h.Paired.Get(id)
+		}
+	}
+	return id, ok
+}
+
 // --- Git operations ---
 
 // createFromGit clones a remote repo and registers the stack.
@@ -1043,21 +1091,22 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	stack, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, req.Name, &req.Git, req.Entrypoint)
+	stack, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, req.Host, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
-	audit.NoteMade(r.Context(), stack.Name, stack.ID)
+	audit.NoteMade(r.Context(), stack.Host, stack.Name, stack.ID)
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
+	writeJSON(w, http.StatusCreated, h.stackReadMetadata(stack))
 }
 
 type gitCreate struct {
 	Name       string
+	Host       string // the host's ID, "" for Brine's own machine
 	Entrypoint string // filename within folder, default compose.pkl
 	Git        store.GitSource
 	Submodules *bool // nil is the default in Settings → Git
@@ -1069,6 +1118,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	var req gitCreate
 	var body struct {
 		Name       string          `json:"name"`
+		Host       string          `json:"host"`
 		Git        json.RawMessage `json:"git"`
 		Entrypoint string          `json:"entrypoint"`
 	}
@@ -1098,7 +1148,11 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	if err := store.ValidateNewStackName(body.Name); err != nil {
 		return req, fmt.Errorf("name: %w", err)
 	}
-	if _, err := h.Stacks.Find(body.Name); err == nil {
+	var known bool
+	if req.Host, known = h.newStackHost(body.Host); !known {
+		return req, errors.New("host: there is no such host")
+	}
+	if err := h.Stacks.NameFree(req.Host, body.Name, ""); err != nil {
 		return req, errors.New("name: a stack of that name already exists")
 	}
 	if src.Folder != "" && !filepath.IsLocal(src.Folder) {
@@ -1117,8 +1171,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 
 // gitInfo returns the git source configuration and sync status.
 func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -1153,8 +1206,7 @@ func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 
 // gitPull fetches and merges from origin.
 func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -1196,8 +1248,7 @@ const maxGitPushOptionsBytes = 64 * 1024
 // gitPushStack admits a request to commit and push a Git stack, holding the
 // stack's lock.
 func (h *stackHandler) gitPushStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repoDir string, unlock func(), ok bool) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -1335,8 +1386,7 @@ func writeActionStatus(w http.ResponseWriter, action string, err error) {
 
 // gitUpdateSource updates the git source configuration (branch, folder, auto_deploy, etc.).
 func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -1411,7 +1461,7 @@ func (h *stackHandler) setAutoRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}

@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="csrf-token" content="{{.CSRF}}">
+  {{- with .Shown}}
+  <meta name="brine-stack" content="{{.}}">{{end}}
   <meta name="htmx-config" content='{"allowEval":false}'>
   <title>{{block "title" .}}Brine{{end}}</title>
   <meta name="theme-color" content="" data-from="--surface-panel">
@@ -212,6 +214,25 @@
     if (token) e.detail.headers['X-CSRF-Token'] = token;
   });
 
+  // A stack's page says which stack it shows with each of its requests, so that
+  // Brine refuses one once that address is another stack's.
+  const shownStack = document.querySelector('meta[name="brine-stack"]')?.content;
+  if (shownStack) {
+    document.addEventListener('htmx:configRequest', (e) => { e.detail.headers['X-Brine-Stack'] = shownStack; });
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      if (new URL(input.url || input, location.href).origin !== location.origin) return send(input, init);
+      const headers = new Headers(init.headers || input.headers);
+      headers.set('X-Brine-Stack', shownStack);
+      return send(input, { ...init, headers });
+    };
+    // A plain form takes no header.
+    document.addEventListener('submit', ({ target: form }) => {
+      if (form.method !== 'post' || form.querySelector(':scope > input[name="_stack"]')) return;
+      form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: '_stack', value: shownStack }));
+    }, true);
+  }
+
   // A notice that leaves by itself; one with a reason (why) stays until its cross is pressed.
   function showToast(msg, type = 'info', why = '') {
     const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'waiting', '', why);
@@ -306,10 +327,10 @@
   // What a delete question says of the stack's volumes. Anything but Brine's
   // own sentence is unknown, never "none". A second press waits for the first.
   let askingVolumes = false;
-  function withStackVolumes(name, ask) {
+  function withStackVolumes(at, ask) {
     if (askingVolumes) return;
     askingVolumes = true;
-    fetch(`/web/stacks/${name}/volumes`, { signal: AbortSignal.timeout(15000) })
+    fetch(`/web/stacks/${at}/volumes`, { signal: AbortSignal.timeout(15000) })
       .then(async res => res.status === 409 ? [null, await res.text()] : res.ok && !res.redirected ? [await res.text(), res.headers.has('X-Brine-Secret-Files')] : Promise.reject())
       .catch(() => ['Which volumes stay is unknown.', false])
       .then(([note, secrets]) => {
