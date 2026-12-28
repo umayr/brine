@@ -20,23 +20,35 @@ type UnreadableStack struct {
 
 // Unreadable lists the stacks whose data cannot be read.
 func (s *FSStore) Unreadable() ([]UnreadableStack, error) {
+	_, out, err := s.ListAll()
+	return out, err
+}
+
+// ListAll is List and Unreadable from one reading of the stacks, for a caller
+// that needs both. A folder of stacks that cannot be read, or is missing, is an
+// error, as it is to Unreadable.
+func (s *FSStore) ListAll() ([]*Stack, []UnreadableStack, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	entries, err := os.ReadDir(filepath.Join(s.dataDir, "stacks"))
 	if err != nil {
-		return nil, fmt.Errorf("read stacks dir: %w", err)
+		return nil, nil, fmt.Errorf("read stacks dir: %w", err)
 	}
-	var out []UnreadableStack
+	stacks := make([]*Stack, 0, len(entries))
+	var broken []UnreadableStack
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() || ValidateStackName(name) != nil {
 			continue
 		}
-		if _, err := s.readMeta(name); err != nil {
-			out = append(out, UnreadableStack{name, errors.Is(err, ErrStackUnreadable)})
+		stack, err := s.readMeta(name)
+		if err != nil {
+			broken = append(broken, UnreadableStack{name, errors.Is(err, ErrStackUnreadable)})
+			continue
 		}
+		stacks = append(stacks, stack)
 	}
-	return out, nil
+	return stacks, broken, nil
 }
 
 // DeleteUnreadable removes the folder of a stack whose data is missing or

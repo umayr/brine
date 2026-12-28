@@ -782,22 +782,37 @@ type attentionSnapshot struct {
 // reading names paired hosts that have not answered this request: nothing is
 // said of their containers.
 func (h *homePages) readAttention(r *http.Request, reading ...string) attentionSnapshot {
+	return h.attentionOf(r, h.inventory(), reading...)
+}
+
+// inventory is one reading of the stacks, for a request that uses it in more
+// than one place.
+type inventory struct {
+	stacks     []*store.Stack
+	unreadable []store.UnreadableStack
+	err        error
+}
+
+func (h *Handler) inventory() inventory {
+	stacks, unreadable, err := h.Stacks.ListAll()
+	return inventory{stacks, unreadable, err}
+}
+
+// attentionOf is readAttention with the stacks already read.
+func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	in.PendingAfter = h.Deploys.PendingAfter()
 	in.Drafts = h.accounts.draftAttention(r, in.Now)
-	var err error
-	snap.Stacks, err = h.Stacks.List()
-	if err == nil {
-		in.Unreadable, err = h.Stacks.Unreadable()
-	}
-	in.StacksUnavailable = err != nil
+	snap.Stacks, in.Unreadable = inv.stacks, inv.unreadable
+	in.StacksUnavailable = inv.err != nil
 	in.Waiting = h.deploys.waitingPlans(snap.Stacks, in.Now)
 	for _, st := range snap.Stacks {
 		if item, ok := h.moves.moveAttention(st, in.Now); ok {
 			in.Moves = append(in.Moves, item)
 		}
 	}
+	var err error
 	live := liveOf(r.Context())
 	if live != nil {
 		// One that has not answered yet is not one that failed.
