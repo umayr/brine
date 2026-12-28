@@ -1013,16 +1013,29 @@ def runs(case):
         ensure(planned["state"] == "planned", "every stack is planned", planned)
         return execution
 
+    sent = [0, 0]  # how often each stack's step succeeded, over every time asked
+
     def go():
-        execution = wait_for(plan, 180, "the engine to answer the plan")
-        ask("POST", path + "/start", {"execution": execution}, 202)
-        done = wait_for(lambda: latest("running"), 600, "the run to end")
-        ensure(done["state"] == "done", "the run succeeds", done)
-        return [step["state"] for step in done["steps"]]
+        def ran():
+            execution = wait_for(plan, 180, "the engine to answer the plan")
+            ask("POST", path + "/start", {"execution": execution}, 202)
+            done = wait_for(lambda: latest("running"), 600, "the run to end")
+            for i, step in enumerate(done["steps"]):
+                sent[i] += step["state"] == "succeeded"
+            # As op does: a host that was not ready was sent nothing, so ask again.
+            if done["state"] == "stopped" and any(
+                    step["state"] == "refused" and step.get("reason", "").startswith("host_not_ready")
+                    for step in done["steps"]):
+                return None
+            ensure(done["state"] == "done", "the run succeeds", done)
+            return [step["state"] for step in done["steps"]]
+        return wait_for(ran, 300, "the host to be ready for the run")
 
     starts = one.starts(), two.starts()
     ensure(go() == ["succeeded", "succeeded"], "both restarted")
-    wait_for(lambda: (one.starts(), two.starts()) == (starts[0] + 1, starts[1] + 1), 60, "one more start each")
+    # A run that was asked again restarted again the stacks it had reached.
+    restarted = starts[0] + sent[0], starts[1] + sent[1]
+    wait_for(lambda: (one.starts(), two.starts()) == restarted, 60, "one more start for each restart")
     ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
                       "stacks": [one.at, two.at]}, 200)
     one.build(2, writes=False)
