@@ -34,6 +34,8 @@ const (
 	MaxLogLines     = 500
 	maxLogBytes     = 64 << 10
 	maxFileText     = 512 << 10 // of all files of one stack
+	maxFileDiff     = 16 << 10
+	maxDiffText     = 64 << 10 // of all diffs of one check
 )
 
 // Problem is a refusal in words for whoever asked, that holds nothing they may
@@ -247,6 +249,24 @@ func (s *Service) source(st *store.Stack) (map[string]string, error) {
 	return out, nil
 }
 
+// shown are files as an agent reads them, by name. It is the one place that
+// decides which text is left out.
+func shown(files map[string]string) []File {
+	out := []File{}
+	size := 0
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		f := File{Name: name, Text: files[name]}
+		switch size += len(f.Text); {
+		case store.IsBinary([]byte(f.Text)):
+			f.Text, f.Omitted = "", "it is not text"
+		case size > maxFileText:
+			f.Text, f.Omitted = "", "the stack's files are too large to send whole"
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // ReadStack is one stack's files and containers.
 func (s *Service) ReadStack(ctx context.Context, p auth.Proposer, name string) (*StackView, error) {
 	st, err := s.stack(ctx, p, name)
@@ -262,21 +282,10 @@ func (s *Service) ReadStack(ctx context.Context, p auth.Proposer, name string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &StackView{StackRef: refOf(st), Entrypoint: st.EffectiveEntrypoint(), Target: "this machine", Files: []File{},
+	out := &StackView{StackRef: refOf(st), Entrypoint: st.EffectiveEntrypoint(), Target: "this machine", Files: shown(files),
 		Digest: drafts.SourceDigest(st.EffectiveEntrypoint(), files), Variables: shortNames(drafts.Reads(files)), Drafts: []DraftRef{}}
 	if st.Host != "" {
 		out.Target = "a paired host"
-	}
-	size := 0
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		f := File{Name: name, Text: files[name]}
-		switch size += len(f.Text); {
-		case store.IsBinary([]byte(f.Text)):
-			f.Text, f.Omitted = "", "it is not text"
-		case size > maxFileText:
-			f.Text, f.Omitted = "", "the stack's files are too large to send whole"
-		}
-		out.Files = append(out.Files, f)
 	}
 	if out.Containers, err = s.containers(ctx, st); err != nil {
 		out.Containers, out.Unread = nil, "the host did not answer, so what runs is not known"

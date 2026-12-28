@@ -338,7 +338,7 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 	files := map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_IMAGE")`) + "// " + draftText + "\n"}
 	in := draftOf("app", files)
 	in["source_digest"], in["note"] = read.Digest, "a note"
-	if got := rig.ok(token, "POST", "/api/agent/check", in); got["valid"] != true || strings.Contains(fmt.Sprint(got), givenValue) || !strings.Contains(fmt.Sprint(got["asks_for"]), "<IMAGE>") {
+	if got := rig.ok(token, "POST", "/api/agent/check", in); got["valid"] != true || strings.Contains(fmt.Sprint(got), givenValue) || !strings.Contains(fmt.Sprint(got["asks_for"]), "<IMAGE>") || !strings.Contains(fmt.Sprint(got["changed_files"]), "+// "+draftText) {
 		t.Fatal(got)
 	}
 	files["compose.pkl"] = proposeRecipe(`"example.test/web:2"`)

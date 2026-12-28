@@ -192,6 +192,10 @@ with `source_digest` from step 1 and a `note` that says what changes and why. Fo
 a stack that does not exist yet add `"new":true`. Then give the person the
 `review` address from the answer.
 
+A check's `changed_files` has a diff of
+each against the saved file: see that only what you meant changed. A diff marked
+`cut` is not whole.
+
 - **Stand-ins:** unless the token may read variables' values, a check uses made-up
   ones and says so, and a draft that reads variables is planned only for the person.
 - **Say what you read.** Write `dill.variable("NAME", default)`,

@@ -114,7 +114,7 @@ var tools = []Tool{
 	{
 		Name: ToolCheckDraft, Title: "Check a draft",
 		Allows:      "Have files checked as a recipe, without saving them.",
-		description: "Evaluate files over a stack's own without saving anything. Says what is wrong and what the recipe asks of the host. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
+		description: "Evaluate files over a stack's own without saving anything. Says what is wrong, what the recipe asks of the host, and in changed_files a unified diff of each file against the saved one. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
 		schema:      `{"type":"object","properties":{` + draftFields + `},"required":["stack","files"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			var in Input
