@@ -48,7 +48,7 @@ dill --env-file env -f compose.pkl plan
 
 | `kind` | What to do |
 |---|---|
-| `compose-container` | Leave it: `--take-over` stops and keeps it ([step 5](#5-switch)). The report says to remove it; do not yet |
+| `compose-container` | Leave it: `--take-over` stops and keeps it ([step 5](#5-switch)). |
 | `foreign-container` | Check who owns it. If it is this app's, `--take-over` sees to it; else set another `containerName` |
 | `missing-external-volume`, `missing-external-network` | Create or restore it |
 | `unreferenced-compose-volume` | The data volume would be replaced by a new empty one: pin it as external |
