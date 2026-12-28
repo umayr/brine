@@ -6,6 +6,22 @@
 (function () {
   const LIMIT = 50;
 
+  // What each swap drew, so that the same answer again is left alone and nothing under the reader
+  // moves. Rows whose elements or text have changed since are drawn again; a clock running is not a
+  // change.
+  const drawn = new WeakMap(); // element to the answer it shows
+  const touched = records => records.some(record => !(record.target.nodeType === 1 ? record.target : record.target.parentElement)?.closest('time'));
+  function keep(element, answer) {
+    const shown = { answer, changed: false };
+    shown.observer = new MutationObserver(records => { shown.changed ||= touched(records); });
+    shown.observer.observe(element, { childList: true, characterData: true, subtree: true });
+    drawn.set(element, shown);
+  }
+  function shows(element, answer) {
+    const shown = drawn.get(element);
+    return shown?.answer === answer && !shown.changed && !touched(shown.observer.takeRecords());
+  }
+
   function init(view) {
     const controls = view.querySelector('[data-inventory-controls]');
     const body = document.getElementById(controls.dataset.inventoryControls);
@@ -116,16 +132,28 @@
       if (grouped ? elt.matches('[data-host-group]') && elt.contains(document.activeElement)
         : elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
     });
+    const answers = new WeakMap(); // request to the answer it is about to draw
     body.addEventListener('htmx:beforeSwap', event => {
-      const target = event.detail.target;
+      const { target, xhr, serverResponse } = event.detail;
       if (grouped && target.matches('[data-host-group]') && event.detail.requestConfig?.elt === target && target.contains(document.activeElement)) {
         event.detail.shouldSwap = false;
       } else if (target === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
         event.detail.shouldSwap = false;
+      } else if (event.detail.shouldSwap && (grouped ? target.matches('[data-host-group]') : target === body)) {
+        // A group that is still being read asks again because its new markup says to.
+        if (!(grouped && /\bload\b/.test(target.getAttribute('hx-trigger'))) && shows(target, serverResponse)) {
+          event.detail.shouldSwap = false;
+          window.brineFormatTimes?.(target); // "Last seen" still moves
+        } else answers.set(xhr, serverResponse);
       }
     });
     new MutationObserver(render).observe(body, { childList: true });
-    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) render(); });
+    body.addEventListener('htmx:afterSwap', event => {
+      const { target, xhr } = event.detail;
+      const element = target === body ? body : document.getElementById(target.id);
+      if (element && answers.has(xhr)) { keep(element, answers.get(xhr)); answers.delete(xhr); }
+      if (target === body) render();
+    });
 
     initLive(view, body);
     render();

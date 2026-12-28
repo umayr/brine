@@ -5,7 +5,7 @@ knows Dill's schema.
 
 A dot on a file's tab means it is not saved. **Save** writes the file and
 deploys nothing: **Plan** on the stack's page comes next. If the file changed
-after you opened it, Save says so and lets you load the new one or save over it.
+after you opened it, Save says so and lets you load the new one or **Overwrite** it.
 **Validate** and **Format** work on the text in the editor, saved or not.
 
 - **Suggestions** as you type, with settings not yet set first. `Ctrl+Space`

@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Images, Networks & volumes and the counts across paired hosts
+// Images, networks, volumes and the counts across paired hosts
 // (cmd/brine-fixture-hosts --containers). Synthetic engines behind the real agent.
 const base = process.env.BRINE_HOSTS_INVENTORY_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
@@ -41,7 +41,7 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 const hostId = async (page, name) => (await group(page, name).getAttribute('data-host-group'));
 
 test('images are grouped by host, and the same image has its own size on each', async ({ browser }) => {
-  const { page, context } = await open(browser, '/images');
+  const { page, context } = await open(browser, '/resources/images');
   // The count follows the name once the host has answered.
   const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
   expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
@@ -63,9 +63,9 @@ test('images are grouped by host, and the same image has its own size on each', 
 });
 
 test('?host= narrows the images page to one host', async ({ browser }) => {
-  const { page, context } = await open(browser, '/images');
+  const { page, context } = await open(browser, '/resources/images');
   const id = await hostId(page, 'beta');
-  await page.goto(new URL('/images?host=' + id, base).href);
+  await page.goto(new URL('/resources/images?host=' + id, base).href);
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   await settled(page, 'beta', 'rows');
   expect(await hostId(page, 'beta')).toBe(id);
@@ -73,7 +73,7 @@ test('?host= narrows the images page to one host', async ({ browser }) => {
 });
 
 test('the pull dialog has a Host select with unavailable hosts disabled and the reason', async ({ browser }) => {
-  const { page, context } = await open(browser, '/images');
+  const { page, context } = await open(browser, '/resources/images');
   await page.getByRole('button', { name: 'Pull image' }).click();
   const select = page.locator('#pull-host');
   await expect(select.locator('option', { hasText: 'beta' })).toBeDisabled();
@@ -94,7 +94,7 @@ test('the pull dialog has a Host select with unavailable hosts disabled and the 
 });
 
 test('a forced pull to a read-only host is refused, with a non-ASCII name intact', async ({ browser }) => {
-  const { page, context } = await open(browser, '/images');
+  const { page, context } = await open(browser, '/resources/images');
   await page.getByRole('button', { name: 'Pull image' }).click();
   await page.locator('#pull-host').evaluate(el => {
     const option = [...el.options].find(o => o.textContent.startsWith('nås-ü'));
@@ -109,7 +109,7 @@ test('a forced pull to a read-only host is refused, with a non-ASCII name intact
 });
 
 test('networks and volumes are grouped, an unreadable list is not an empty one', async ({ browser }) => {
-  const { page, context } = await open(browser, '/resources');
+  const { page, context } = await open(browser, '/resources/volumes');
   for (const name of ['synthetic', 'alpha', 'beta', 'nås-ü 🚀']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha')).toContainText('probably unused');
   await expect(group(page, 'beta')).toContainText('Volumes not readable');
@@ -117,7 +117,11 @@ test('networks and volumes are grouped, an unreadable list is not an empty one',
   await expect(group(page, 'ephemeral')).toContainText('No volumes');
   await expect(group(page, 'nås-ü 🚀')).toContainText('Use not fully known');
   await expect(page.getByRole('button', { name: /remove|delete|prune/i })).toHaveCount(0);
-  await snap(page, 'resources-1440-dark');
+  await snap(page, 'volumes-1440-dark');
+  await page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name: 'Networks' }).click();
+  await settled(page, 'alpha', 'rows');
+  await expect(group(page, 'alpha')).toContainText('probably unused');
+  await snap(page, 'networks-1440-dark');
   await context.close();
 });
 
@@ -149,7 +153,7 @@ test('the dashboard and attention show hosts that are not answering', async ({ b
 
 for (const theme of ['dark', 'light']) {
   test(`390 px in the ${theme} theme`, async ({ browser }) => {
-    for (const [url, shot] of [['/images', 'images'], ['/resources', 'resources'], ['/', 'dashboard']]) {
+    for (const [url, shot] of [['/resources/images', 'images'], ['/resources/networks', 'networks'], ['/resources/volumes', 'volumes'], ['/', 'dashboard']]) {
       const { page, context } = await open(browser, url, { theme, width: 390, height: 844 });
       if (url !== '/') await settled(page, 'alpha', 'rows');
       else await expect(page.locator('#headline-behind')).toContainText('hosts answer.', { timeout: 20000 });
@@ -172,7 +176,7 @@ test('the palette lists each host for the owner', async ({ browser }) => {
   const { page, context } = await open(browser, '/');
   const pages = await (await context.request.get(new URL('/web/palette', base).href)).json();
   const labels = pages.pages.map(p => p.label);
-  for (const l of ['Containers on alpha', 'Images on alpha', 'Networks & volumes on alpha']) expect(labels).toContain(l);
+  for (const l of ['Containers on alpha', 'Images on alpha', 'Networks on alpha', 'Volumes on alpha']) expect(labels).toContain(l);
   await page.close();
   await context.close();
 });

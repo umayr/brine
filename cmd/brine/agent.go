@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -29,6 +30,26 @@ var keepImages = 2
 
 const keepImagesUsage = "how many replaced images to keep for each service, so that an earlier version can be deployed again. 0 keeps none; those already kept stay until a teardown"
 
+// networkRange is --network-range of "brine agent" for a paired host, and of
+// brine for its own agent and for the join commands it makes.
+var networkRange = host.DefaultNetworkRange
+
+const networkRangeUsage = "private IPv4 range, /8 to /24, that a new network gets its addresses from when the engine has none left"
+
+// checkNetworkRange refuses at start a range that no deploy could use.
+func checkNetworkRange() error {
+	if _, err := host.ParseNetworkRange(networkRange); err != nil {
+		return fmt.Errorf("--network-range: %w", err)
+	}
+	return nil
+}
+
+// networkBlock is networkRange as checkNetworkRange has let it through.
+func networkBlock() netip.Prefix {
+	block, _ := host.ParseNetworkRange(networkRange)
+	return block
+}
+
 // runAgent is "brine agent": it connects this host to a Brine server and does
 // what that server asks, as far as the host allows.
 func runAgent(args []string) error {
@@ -41,6 +62,7 @@ func runAgent(args []string) error {
 	pklName := flags.String("pkl", "", "the Pkl program Dill evaluates projects with (default: DILL_PKL_PATH, then the one inside brine or, in a build without one, pkl in PATH)")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	flags.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
+	flags.StringVar(&networkRange, "network-range", networkRange, networkRangeUsage)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -55,6 +77,9 @@ func runAgent(args []string) error {
 	}
 	if keepImages < 0 {
 		return errors.New("--keep-images must be 0 or more")
+	}
+	if err := checkNetworkRange(); err != nil {
+		return err
 	}
 	kind, path := agentapi.EngineKind_ENGINE_KIND_DOCKER, "/var/run/docker.sock"
 	switch *engineName {
@@ -95,7 +120,7 @@ func runAgent(args []string) error {
 	log.Printf("brine agent %s", version)
 	service := &agenthost.Service{
 		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
-		Engine: containers, Kind: kind, Logf: log.Printf, AllowConsole: *allowConsole,
+		Engine: containers, Kind: kind, Logf: log.Printf, AllowConsole: *allowConsole, NetworkRange: networkBlock(),
 	}
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
@@ -213,7 +238,7 @@ func deployOpener(dir, secrets, pkl, pklDir, engineName, socket string, bindRoot
 	open = func(ctx context.Context) (*agenthost.Deploying, error) {
 		h, err := host.Open(ctx, host.Options{
 			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
-			PklPath: pklPath, KeepImages: keepImages, MoveImage: image,
+			PklPath: pklPath, KeepImages: keepImages, NetworkRange: networkRange, MoveImage: image,
 		})
 		if err != nil {
 			return nil, err

@@ -32,7 +32,7 @@ test.describe('stacks', () => {
   for (const width of [1440, 2170, 3840]) {
     test(`the bar and the page share their sides (${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 });
-      for (const path of ['/', '/stacks', '/containers', '/images']) {
+      for (const path of ['/', '/stacks', '/containers', '/resources/images']) {
         await page.goto(stacks + path);
         await expect(page.locator('.ui-app-main > *').first()).toBeVisible();
         const at = await edges(page);
@@ -49,7 +49,7 @@ test.describe('stacks', () => {
 
   test('nothing scrolls sideways from a phone to a 4K screen', async ({ page }) => {
     test.setTimeout(90000);
-    for (const path of ['/', '/stacks', '/stacks/observability', '/containers', '/images', '/stacks/new', '/stacks/observability/edit']) {
+    for (const path of ['/', '/stacks', '/stacks/observability', '/containers', '/resources/images', '/stacks/new', '/stacks/observability/edit']) {
       await page.setViewportSize({ width: 390, height: 900 });
       await page.goto(stacks + path);
       for (const width of [390, 680, 1024, 1440, 1441, 1700, 2170, 3840]) {

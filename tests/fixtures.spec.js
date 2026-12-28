@@ -11,7 +11,7 @@ for (const theme of ['light', 'dark']) {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      for (const [name, route] of [['overview', '/'], ['stacks', '/stacks'], ['stack', '/stacks/observability'], ['editor', '/stacks/observability/edit'], ['containers', '/containers'], ['images', '/images'], ['settings', '/settings']]) {
+      for (const [name, route] of [['overview', '/'], ['stacks', '/stacks'], ['stack', '/stacks/observability'], ['editor', '/stacks/observability/edit'], ['containers', '/containers'], ['images', '/resources/images'], ['settings', '/settings']]) {
         const response = await page.goto(new URL(route, baseURL).href);
         expect(response.status(), route).toBe(200);
         await expect(page.locator('main')).toBeVisible();

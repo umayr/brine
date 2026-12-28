@@ -39,6 +39,20 @@ func (e recorded) EnsureAddressedNetworks(ctx context.Context, stack string, net
 	}
 	return nil
 }
+
+// notingRange puts on a network's result that Dill picked its range, and why.
+// A network is made by its own step or with the first container that joins it,
+// so this is for every call of an Apply.
+func (a *applyRun) notingRange(ctx context.Context) context.Context {
+	return orchestrator.ReportNetworkRanges(ctx, func(network, note string) {
+		a.with(func() {
+			if it := a.byKey[key(Network, network)]; it != nil {
+				it.res.Detail = note
+			}
+		})
+	})
+}
+
 func (e recorded) EnsureVolume(ctx context.Context, name, stack string) error {
 	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.Engine.EnsureVolume(c, name, stack) })
 }

@@ -141,6 +141,7 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
+	flag.StringVar(&networkRange, "network-range", networkRange, networkRangeUsage)
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key (default: off, switched in Settings)")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
@@ -199,6 +200,9 @@ func parseFlags() (*config.Config, *offline, error) {
 	}
 	if keepImages < 0 {
 		return nil, nil, fmt.Errorf("--keep-images must be 0 or more")
+	}
+	if err := checkNetworkRange(); err != nil {
+		return nil, nil, err
 	}
 	return cfg, asked, nil
 }
@@ -400,7 +404,7 @@ func publishedImage() string {
 // host on the engine that own, Brine's own agent, serves is refused; own is nil
 // where that agent did not start.
 func openHosts(cfg *config.Config, own *localAgent) (*hosts.Manager, error) {
-	o := hosts.Options{Image: agentImage(cfg), Version: version, Logf: log.Printf}
+	o := hosts.Options{Image: agentImage(cfg), Version: version, NetworkRange: networkRange, Logf: log.Printf}
 	if own != nil {
 		o.OwnEngine = own.OwnEngine
 	}

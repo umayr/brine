@@ -20,6 +20,7 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions, file
 	if err != nil {
 		return nil, err
 	}
+	orchestrator.SetNetworkRange(engine, opts.NetworkRange)
 	if files.Any() && !files.Unread {
 		if err := engine.SecretFilesSupported(ctx); err != nil {
 			_ = engine.Close()

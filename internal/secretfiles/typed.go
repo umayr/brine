@@ -22,8 +22,8 @@ var (
 const (
 	reasonNotGranted  = "no service in the current source is granted it"
 	statusPresent     = "present"
-	reasonUnconfirmed = "not known whether it was written; type it again"
-	reasonElsewhere   = "it was typed for another host; type it again"
+	reasonUnconfirmed = "not known whether it was written; set it again"
+	reasonElsewhere   = "it was typed for another host; set it again"
 )
 
 // checkTyped refuses an operation whose typed file is not as it was left.
@@ -39,7 +39,7 @@ func checkTyped(ctx context.Context, stack, target string, writer Writer, b Bind
 	case err != nil || status == "" || status == "unavailable":
 		return &Error{r.Name, "file status unknown"}
 	case status != statusPresent:
-		return &Error{r.Name, "file " + status + "; type it again"}
+		return &Error{r.Name, "file " + status + "; set it again"}
 	case !managed:
 		return &Error{r.Name, ErrExternal.Error()}
 	}

@@ -170,3 +170,53 @@ func TestReadRestartCountsCapsInspectsPerCall(t *testing.T) {
 		t.Fatalf("second call: %d counts, %d inspects in total, want %d each", len(got), inspects.Load(), len(list))
 	}
 }
+
+// A count is read again as soon as the status shows a start or an end it was
+// not read after, and in any case after restartHold. A status that does not say
+// is as before.
+func TestReadRestartCountsKeepsACountUntilANewStart(t *testing.T) {
+	const minute = time.Minute
+	for _, c := range []struct {
+		state, status string
+		age           time.Duration // of the cached count
+		again         bool
+	}{
+		// Nothing has happened since it was read.
+		{"running", "Up 2 hours", 40 * time.Second, false},
+		{"running", "Up About an hour (healthy)", 2 * minute, false},
+		{"running", "Up 3 days (unhealthy)", restartHold - time.Second, false},
+		{"running", "Up 2 minutes", minute, false},
+		{"paused", "Up 2 weeks (Paused)", minute, false},
+		{"exited", "Exited (1) 5 months ago", minute, false},
+		// The limit.
+		{"running", "Up 2 years", restartHold, true},
+		{"exited", "Exited (0) 2 days ago", restartHold, true},
+		// It started, or ended, after it was read.
+		{"running", "Up 2 minutes", 150 * time.Second, true},
+		{"exited", "Exited (1) 2 minutes ago", 150 * time.Second, true},
+		// Between restarts, or only just started: at once, however new the count.
+		{"running", "Up 3 seconds", time.Second, true},
+		{"running", "Up About a minute", time.Second, true},
+		{"restarting", "Restarting (1) 2 seconds ago", time.Second, true},
+		{"stopped", "Exited (1) 3 seconds ago", time.Second, true},
+		// A status that does not say since when.
+		{"exited", "Exited (1) 3 seconds ago", restartCacheTTL, true},
+		{"running", "running", restartCacheTTL, true},
+		{"running", "", restartCacheTTL, true},
+		{"created", "Created", restartCacheTTL, true},
+		{"running", "running", restartCacheTTL - time.Second, false},
+	} {
+		e, inspects := restartEngine(t, func(id string) string {
+			return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":8}`, id)
+		})
+		e.restartCache = map[string]restartSample{"a": {count: 3, at: time.Now().Add(-c.age)}}
+		got := e.ReadRestartCounts(context.Background(), []ContainerInfo{{ID: "a", State: c.state, Status: c.status}})
+		want := uint64(3)
+		if c.again {
+			want = 8
+		}
+		if got["a"] != want || (inspects.Load() == 1) != c.again {
+			t.Errorf("%s %q read %v ago: count %d, %d inspects", c.state, c.status, c.age, got["a"], inspects.Load())
+		}
+	}
+}

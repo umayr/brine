@@ -73,7 +73,7 @@ func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, contain
 	service := &agenthost.Service{
 		Version: version, DillVersion: version, Self: ownContainerID(),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
-		OwnDataFolder: true,
+		OwnDataFolder: true, NetworkRange: networkBlock(),
 	}
 	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost, service.HelperImage(publishedImage()))
 	if err != nil {

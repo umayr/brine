@@ -34,6 +34,8 @@ const (
 	// hostUsageFor is how long a reading is served again. It is longer than a
 	// stack's, as there is more to read.
 	hostUsageFor = 10 * time.Second
+	// containersUnread is said of a host whose containers were not read.
+	containersUnread = "The containers could not be read."
 )
 
 // hostSamples is one reading of a host: the containers asked for and, in the
@@ -65,15 +67,28 @@ func (h *Handler) usageEngine(ctx context.Context, host string) (eng engine.Engi
 	case !paired.Connected:
 		return nil, false, hostDownText(paired)
 	}
+	// A host whose last read failed is asked again, and waited for only as
+	// long as a page's first read waits: one that is back is measured now.
+	if h.fleet.engines.failing(host) {
+		wait, cancel := context.WithTimeout(ctx, liveWait)
+		defer cancel()
+		if _, err := h.fleet.engines.read(wait, host, kindContainers); err != nil {
+			return nil, false, containersUnread
+		}
+	}
 	eng = h.fleet.engines.Engine(host)
 	return eng, remoteMetrics(paired, eng), ""
 }
 
 // readHostSamples reads the running containers that want keeps.
 func readHostSamples(ctx context.Context, eng engine.Engine, reads bool, want func(engine.ContainerInfo) bool) hostSamples {
-	all, err := eng.ListContainers(ctx)
+	// A host that does not answer holds the others' figures no longer than any
+	// read of a host's containers may take.
+	listCtx, cancel := context.WithTimeout(ctx, hostReadTimeout)
+	all, err := eng.ListContainers(listCtx)
+	cancel()
 	if err != nil {
-		return hostSamples{note: "The containers could not be read."}
+		return hostSamples{note: containersUnread}
 	}
 	out := hostSamples{all: len(all)}
 	out.containers = slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return !want(c) })

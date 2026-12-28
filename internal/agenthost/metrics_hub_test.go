@@ -13,11 +13,17 @@ import (
 // is: each one keeps the schedule it joined with.
 func TestAViewerDoesNotShiftAnotherStreamsSamples(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, viewerBesideRecorder)
+}
+
+func viewerBesideRecorder(t *testing.T) {
 	var hub metricsHub
 	read := func(context.Context) hostSample { return hostSample{at: time.Now()} }
 	const interval = 200 * time.Millisecond
 	recorder, leave := hub.join(interval, read)
 	defer leave()
+	done := make(chan struct{})
+	defer close(done)
 	start := time.Now()
 	var got []time.Time
 	viewerJoined, viewerLeft := false, false
@@ -33,7 +39,12 @@ func TestAViewerDoesNotShiftAnotherStreamsSamples(t *testing.T) {
 			viewer, l := hub.join(20*time.Millisecond, read)
 			leaveViewer, viewerJoined = l, true
 			go func() {
-				for range viewer {
+				for {
+					select {
+					case <-viewer:
+					case <-done:
+						return
+					}
 				}
 			}()
 		case viewerJoined && !viewerLeft && since > 530*time.Millisecond:
@@ -47,7 +58,7 @@ func TestAViewerDoesNotShiftAnotherStreamsSamples(t *testing.T) {
 	for i, at := range got {
 		// Each reading is on the recorder's own schedule from when it joined.
 		want := start.Add(time.Duration(i) * interval)
-		if d := at.Sub(want); d < -interval/dueSoon-5*time.Millisecond || d > 60*time.Millisecond {
+		if d := at.Sub(want); d < -interval/dueSoon || d > 0 {
 			t.Fatalf("reading %d at %v, due at %v (off by %v); all: %v", i, at.Sub(start), want.Sub(start), d, offsets(got, start))
 		}
 	}

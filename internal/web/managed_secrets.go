@@ -38,7 +38,7 @@ type managedSecretRow struct {
 	// Binding is a managed row's, which its form starts from.
 	Binding secretfiles.Binding
 	// Typed is a typed value, by whom and when. Retype says why it has to be
-	// typed again.
+	// set again.
 	Typed   bool
 	By      string
 	At      time.Time
@@ -138,11 +138,11 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 		switch {
 		case !deploys:
 		case b.Target != hostdeploy.SecretTarget(host):
-			row.Retype = "Typed for another host. Type it again for " + d.Where + "."
+			row.Retype = "Typed for another host. Set it again for " + d.Where + "."
 		case !b.Confirmed:
-			row.Retype = "Not known whether it was written. Type it again."
+			row.Retype = "Not known whether it was written. Set it again."
 		case row.Status != "" && row.Status != "present":
-			row.Retype = "Type it again."
+			row.Retype = "Set it again."
 		}
 	}
 	if deploys {

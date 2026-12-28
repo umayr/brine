@@ -106,7 +106,7 @@ On the stack's **Variables** tab, the **Secrets** panel lists granted secrets,
 whether Brine manages them, and the file status Dill reports for Brine's own host
 (unknown for hosts that are not connected, read-only or silent). In a secret's
 row, **Bind** it to a connection and reference, or
-[type the value](#type-a-value); **Bind another name** is for one the source does
+**Set** its [value](#type-a-value); **Bind another name** is for one the source does
 not grant. An Infisical folder starts as the connection's own. A new stack that
 still lacks a secret says so, and so does a Plan refused for one. Secret and stack
 names match
@@ -120,7 +120,7 @@ Any other is **external**: Brine never writes, replaces or removes it.
 ## Type a value
 
 An owner can type the value of a granted secret (1 to 65536 bytes, several lines
-allowed). **Save** writes it at once to the stack's host with the grant's owner and
+allowed): **Set**, or **Change** once there is one. **Save value** writes it at once to the stack's host with the grant's owner and
 mode. Nothing is deployed or restarted; **Plan** shows which services are
 recreated. No provider is needed.
 
@@ -130,12 +130,12 @@ recreated. No provider is needed.
   Brine says if it ends in a newline or space.
 - Open Brine over HTTPS. Otherwise the value crosses the network unencrypted.
 - Success means the host answered so. With no answer the page says **not known**,
-  and nothing runs on that file until you type it again.
+  and nothing runs on that file until you set it again with **Change**.
 - Brine cannot write it again. Plan, Deploy, Start, Restart, jobs, triggers and
   schedules refuse, naming the secret, when the file is missing or its owner or
-  mode no longer matches, or after the stack moves to another host: type it again.
-- To switch a secret from typed to bound, remove the value first. Typing over a
-  binding replaces it.
+  mode no longer matches, or after the stack moves to another host: set it again.
+- To switch a secret from typed to bound, remove the value first. Setting a value
+  over a binding replaces it.
 - On a stack that [needs a second person](deploying.md#needs-a-second-person),
   typing counts as changing a secret binding.
 
@@ -197,7 +197,7 @@ the container for stacks with secrets.
 (`--secrets-dir /run/dill/secrets`, mounted at the same path). Values never touch
 disk, but the engine starts containers at boot before Brine writes files again: a
 service with a missing file stays stopped, even afterwards, until you start it
-from its stack's page. Typed values must be typed again. Files you placed must be
+from its stack's page. Typed values must be set again. Files you placed must be
 placed again, and the provider
 login is still on Brine's disk.
 

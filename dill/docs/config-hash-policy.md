@@ -13,7 +13,7 @@ For contributors. The `dill.config-hash` container label is how Dill decides a r
 
 Not covered: `pullPolicy`, hooks (their own `dill.down-hooks-sha256` label), volume driver, options and labels, the recipe's path, and image content (reported as `image_id`).
 
-A service with secrets uses `SecretServiceConfigHash`: the payload plus, per grant, name, target, owner, mode and a **digest of the secret file's content**, so a changed file recreates the service.
+A service with secrets uses `SecretServiceConfigHash`: the payload plus, per grant, name, target, owner, mode, the `variable` if one is named (omitted otherwise) and a **digest of the secret file's content**, so a changed file recreates the service.
 
 ## Adding a field
 

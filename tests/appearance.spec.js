@@ -157,8 +157,8 @@ for (const theme of ['light', 'dark']) {
       await page.locator(`[data-pref="theme:${theme}"]`).click();
       // At phone width the entry is in the sheet behind More.
       if (width <= 680) await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' }).click();
-      const menu = width <= 680 ? page.getByRole('dialog', { name: 'More pages' }) : page.getByRole('navigation', { name: 'Main navigation' });
-      const settings = menu.getByRole('link', { name: 'Settings', exact: true });
+      else await page.locator('.ui-shell-more > button').click();
+      const settings = page.locator(width <= 680 ? '#places-sheet a[href="/settings"]' : '#shell-more a[href="/settings"]');
       await expect(settings).toBeVisible();
       await expect(settings).toHaveAttribute('aria-current', 'page');
       const box = await settings.boundingBox();
@@ -176,3 +176,9 @@ for (const theme of ['light', 'dark']) {
     }
   });
 }
+
+test('the three weights of the mono font load',async({page})=>{
+ await page.goto(url('/settings'));
+ const faces=await page.evaluate(()=>Promise.all([400,500,600].map(async weight=>(await document.fonts.load(`${weight} 12px "IBM Plex Mono"`)).map(face=>face.weight+' '+face.status))));
+ expect(faces).toEqual([['400 loaded'],['500 loaded'],['600 loaded']]);
+});

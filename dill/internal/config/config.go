@@ -172,4 +172,7 @@ type SecretGrant struct {
 	UID    int64  `json:"uid"`
 	GID    int64  `json:"gid"`
 	Mode   int64  `json:"mode"`
+	// Variable is the environment variable that also gets the file's content, if any.
+	// Omitted from digests when unset so that they stay as they are.
+	Variable string `json:"variable,omitempty"`
 }

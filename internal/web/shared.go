@@ -152,6 +152,24 @@ func (h *Handler) hostName(id string) string {
 	return id
 }
 
+// hostNamer is hostName for a request that names many: the names are read once,
+// by the first that needs them, and not for each record.
+func (h *Handler) hostNamer() func(id string) string {
+	var names map[string]string
+	return func(id string) string {
+		if h.fleet == nil && id != hostdeploy.LocalHost {
+			return id
+		}
+		if names == nil {
+			names = h.hostNames(context.Background())
+		}
+		if name, ok := names[id]; ok {
+			return name
+		}
+		return "its removed host"
+	}
+}
+
 // HostName returns the display name of a paired host.
 func (h *Handler) HostName(id string) string { return h.hostName(id) }
 

@@ -26,7 +26,7 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
     sent = new URLSearchParams(route.request().postData());
     return route.fulfill({ status: 200, contentType: 'text/html', body: 'held' });
   });
-  await result.getByRole('button', { name: 'Save over it' }).click();
+  await result.locator('[data-save-over]').click();
   await expect(result).toHaveText('held');
   expect(sent.get('base')).toBe(opened);
   expect(sent.get('pkl_content')).toContain('// draft');
@@ -39,7 +39,7 @@ test('on a phone the buttons of a stale save stay above the bottom bar', async (
   await page.locator('.cm-content').focus();
   await page.keyboard.type('// draft ');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const over = page.locator('#edit-result').getByRole('button', { name: 'Save over it' });
+  const over = page.locator('#edit-result [data-save-over]');
   await expect(over).toBeVisible();
   // The check of the text answers later, under the notice.
   await expect(page.locator('.ed-said')).not.toBeEmpty();

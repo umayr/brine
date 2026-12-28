@@ -39,7 +39,7 @@ type metricPages struct {
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {
 	mu    sync.Mutex // one scrape at a time
-	cache map[string]cachedSummary
+	cache map[store.StackID]cachedSummary
 
 	lookMu sync.Mutex
 	look   localLook
@@ -117,13 +117,13 @@ type cachedSummary struct {
 func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, error) {
 	stamp, err := h.Deploys.Requests.Store.Stamp(st.ID)
 	if errors.Is(err, fs.ErrNotExist) {
-		delete(h.data.cache, st.Name)
+		delete(h.data.cache, st.ID)
 		return stackSummary{}, nil
 	}
 	if err != nil {
 		return stackSummary{}, err
 	}
-	if c, ok := h.data.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
+	if c, ok := h.data.cache[st.ID]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
 	recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
@@ -135,11 +135,11 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 		return stackSummary{}, err
 	}
 	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.Deploys.PendingAfter())
-	delete(h.data.cache, st.Name)
+	delete(h.data.cache, st.ID)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
 	if time.Since(stamp) > 2*time.Second {
-		h.data.cache[st.Name] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
+		h.data.cache[st.ID] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
 	}
 	return s, nil
 }
@@ -350,7 +350,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	h.data.mu.Lock()
 	defer h.data.mu.Unlock()
 	if h.data.cache == nil {
-		h.data.cache = map[string]cachedSummary{}
+		h.data.cache = map[store.StackID]cachedSummary{}
 	}
 	e := exposition{}
 	e.add("brine_build_info", 1, "version", version)
@@ -396,7 +396,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 		return e.bytes()
 	}
 	backups := h.backups.backupMetrics()
-	present := map[string]bool{}
+	present := map[store.StackID]bool{}
 	for _, st := range stacks {
 		hostID := st.Host
 		if hostID == "" {
@@ -406,14 +406,14 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 		if !known {
 			continue // its host is no longer paired
 		}
-		present[st.Name] = true
+		present[st.ID] = true
 		h.stackMetrics(e, st, hostID, label, containers, now)
 		h.updateMetrics(e, st, "host", label, "stack", st.Name)
 		backups(e, st, "host", label, "stack", st.Name)
 	}
-	for name := range h.data.cache {
-		if !present[name] {
-			delete(h.data.cache, name)
+	for id := range h.data.cache {
+		if !present[id] {
+			delete(h.data.cache, id)
 		}
 	}
 	return e.bytes()

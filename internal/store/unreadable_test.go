@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -45,5 +46,42 @@ func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 	}
 	if got, err := s.Unreadable(); err != nil || len(got) != 0 {
 		t.Fatalf("after: %+v %v", got, err)
+	}
+}
+
+// ListAll is List and Unreadable from one reading, and fails as Unreadable
+// does where the stacks' folder cannot be read.
+func TestListAllIsListAndUnreadable(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, err := newNameStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"good", "bad"} {
+		if _, err := s.Create(name, "// "+name+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "stacks", "bad", "meta.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, err := s.Unreadable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stacks, unreadable, err := s.ListAll()
+	if err != nil || !reflect.DeepEqual(stacks, listed) || !reflect.DeepEqual(unreadable, broken) || len(stacks) != 1 || len(unreadable) != 1 || !unreadable[0].Removable {
+		t.Fatal(stacks, unreadable, err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "stacks")); err != nil {
+		t.Fatal(err)
+	}
+	if stacks, unreadable, err := s.ListAll(); err == nil || stacks != nil || unreadable != nil {
+		t.Fatal("a missing folder of stacks reads as none", stacks, unreadable, err)
 	}
 }

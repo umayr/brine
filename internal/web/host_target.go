@@ -104,8 +104,9 @@ func (h *deployPages) targetRefusal(stack *store.Stack, err error) string {
 	return ""
 }
 
-// addHostTarget fills the stack page's host fields.
-func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
+// addHostTarget fills the stack page's host fields. on is the page's read of the
+// stack's containers.
+func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack, on hostReading) {
 	if h.Deploys.PairedOn() {
 		for _, host := range h.fleet.dir.List() {
 			name := host.Name
@@ -142,17 +143,24 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 	}
 	d.HostName = h.hostName(id)
 	// If the host cannot be asked, nothing beyond Plan is offered and the page
-	// says why.
-	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	if err := h.Deploys.Requests.Deployable(askCtx, id); err != nil {
+	// says why. A paired host whose containers were just not read is one, and
+	// is not waited for again.
+	if stack.Host != "" && !on.known {
 		d.HostActionsUnknown = true
 	} else {
-		d.HostCanUpdate, d.HostCanStart, d.HostCanStop, d.HostCanRestart, d.HostCanDown = true, true, true, true, true
-		d.HostCanTeardown, d.HostCanRunJob, d.HostCanRecover = true, true, true
-	}
-	cancel()
-	if all, err := h.Deploys.Containers(ctx, id); err == nil {
-		d.SetAside = setAsideNames(all[stack.Name])
+		askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if err := h.Deploys.Requests.Deployable(askCtx, id); err != nil {
+			d.HostActionsUnknown = true
+		} else {
+			d.HostCanUpdate, d.HostCanStart, d.HostCanStop, d.HostCanRestart, d.HostCanDown = true, true, true, true, true
+			d.HostCanTeardown, d.HostCanRunJob, d.HostCanRecover = true, true, true
+		}
+		cancel()
+		if stack.Host != "" {
+			d.SetAside = setAsideNames(on.by[stack.Name])
+		} else if all, err := h.Deploys.Containers(ctx, id); err == nil {
+			d.SetAside = setAsideNames(all[stack.Name])
+		}
 	}
 	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update

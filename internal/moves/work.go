@@ -279,7 +279,7 @@ func (s *Service) down(ctx context.Context, m Move, at Host, next func(*Move)) e
 			return s.advance(m, func(m *Move) { m.Request = ""; next(m) })
 		case rec.Unresolved():
 			return &Reason{Code: "down_unknown", Host: at.Name, Detail: "whether the stack is down there is not known",
-				Remedy: "open the stack's History, see what became of the down and acknowledge it, then go on here: Brine takes the stack down again"}
+				Remedy: "open the stack's History, see what became of the down and acknowledge it, then continue here: Brine takes the stack down again"}
 		default:
 			return &Reason{Code: "down_failed", Host: at.Name, Detail: "the down did not succeed: " + string(rec.Outcome) + ", " + string(rec.Reason),
 				Remedy: "see the stack's History for why"}
@@ -368,7 +368,7 @@ func (s *Service) copyItem(ctx context.Context, m Move) error {
 	}
 	item := m.Items[next]
 	if item.Tries >= maxTries {
-		return &Reason{Code: "copy_interrupted", Kind: item.Kind, Name: item.Name, Detail: fmt.Sprintf("its copy was cut short %d times", item.Tries), Remedy: "see that both hosts stay connected, then go on"}
+		return &Reason{Code: "copy_interrupted", Kind: item.Kind, Name: item.Name, Detail: fmt.Sprintf("its copy was cut short %d times", item.Tries), Remedy: "see that both hosts stay connected, then continue"}
 	}
 	compare := states[next] == host.MoveWritten
 	if err := s.advance(m, func(m *Move) {

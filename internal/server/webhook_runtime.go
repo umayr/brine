@@ -31,6 +31,15 @@ func containerHealth(c *engine.ContainerInfo) webhooks.Observation {
 	return unavailable()
 }
 
+// observedHealth is the health observed of a listed container. what is what was
+// read of it, or nil; one that names another container or state says nothing.
+func observedHealth(listed engine.ContainerInfo, what *engine.ContainerInfo) webhooks.Observation {
+	if what == nil || what.ID != listed.ID || what.State != listed.State {
+		return unavailable()
+	}
+	return containerHealth(what)
+}
+
 // Aggregate only fully observed membership. Unchecked containers do not prove
 // health. Non-running, missing or unrecognized health values remain unavailable.
 func aggregateHealth(containers []engine.ContainerInfo, health []webhooks.Observation) webhooks.Observation {
@@ -90,7 +99,7 @@ type runtimeSample struct {
 	target    webhooks.Resource
 	listed    []engine.ContainerInfo
 	listErr   error
-	inspected map[string]*engine.ContainerInfo // by ID; those that could be read
+	inspected map[string]*engine.ContainerInfo // by ID; see readHealth
 	// deploys says whether the stack's containers on this target are its own.
 	deploys func(*store.Stack) bool
 }
@@ -99,9 +108,13 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 	readCtx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	listed, e := s.Agent.Engine().ListContainers(readCtx)
+	target := webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.Agent.Dill().Engine}
+	var inspected map[string]*engine.ContainerInfo
+	if e == nil {
+		inspected = s.readHealth(readCtx, s.Agent.Engine(), target.ID, listed)
+	}
 	return s.observeRuntime(ctx, runtimeSample{
-		target: webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.Agent.Dill().Engine},
-		listed: listed, listErr: e, inspected: inspectAll(readCtx, s.Agent.Engine(), listed),
+		target: target, listed: listed, listErr: e, inspected: inspected,
 		// A stack that deploys to a paired host does not own this machine's
 		// containers, whatever their name says.
 		deploys: func(st *store.Stack) bool { return st.Host == "" },
@@ -154,7 +167,7 @@ func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
 	var inspected map[string]*engine.ContainerInfo
 	if read.Err == nil {
 		readCtx, cancel := context.WithTimeout(ctx, inspectTimeout)
-		inspected = inspectAll(readCtx, read.Engine, read.Containers)
+		inspected = s.readHealth(readCtx, read.Engine, hostTargetID(read.Host.ID), read.Containers)
 		cancel()
 	}
 	paired, connected := read.Current()
@@ -181,7 +194,9 @@ func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
 }
 
 // forgetApps starts the times of a target's apps again: it could not be read.
+// What was remembered of its containers goes too.
 func (s *Server) forgetApps(targetID string) {
+	s.health.keep(targetID, nil)
 	s.webhooks.ForgetApps(targetID)
 	if s.keeper != nil {
 		s.keeper.forget(targetID)
@@ -244,11 +259,7 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 		}
 		base.Type = "container.state_changed"
 		read(base, reported(c.State))
-		inspected := sample.inspected[c.ID]
-		h := unavailable()
-		if inspected != nil && inspected.ID == c.ID && inspected.State == c.State {
-			h = containerHealth(inspected)
-		}
+		h := observedHealth(c, sample.inspected[c.ID])
 		base.Type = "container.health_changed"
 		read(base, h)
 		if st != nil {

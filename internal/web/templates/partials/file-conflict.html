@@ -1,3 +1,3 @@
 {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}{{template "ui/opens" (dict "ID" "conflict-why" "Text" (or (and .Hash "Not saved: file changed") "Not saved: file deleted"))}}{{template "ui/alert-buttons"}}{{if .Hash}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.ReloadURL}}">Load the new one</a>{{end}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-save-over="{{.Hash}}">Save over it</button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-save-over="{{.Hash}}">Overwrite</button>
     {{- template "ui/alert-more" "conflict-why"}}<p>It happened after you opened it. Your text is still in the editor.</p>{{template "ui/alert-end"}}

@@ -9,6 +9,7 @@
   background: var(--menu-bg); border: var(--border-width) solid var(--menu-line); border-radius: var(--radius-xl); box-shadow: var(--shadow-menu);
 }
 .ui-menu-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); color: var(--text-default); text-align: left; cursor: pointer; }
+:is(.ui-menu-item, .ui-sheet-row) > .ui-switch { margin-left: auto; }
 .ui-menu-item:hover { background: var(--menu-hover); text-decoration: none; }
 .ui-menu-item[aria-current] { color: var(--accent); }
 .ui-menu-pop hr { margin: var(--space-2) 0; border-top: var(--border-width) solid var(--line-default); }

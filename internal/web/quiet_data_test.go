@@ -353,7 +353,7 @@ func TestAFullDiskNeedsYou(t *testing.T) {
 	report(9)
 	for path, wants := range map[string][]string{
 		"/hosts":               {"1 needs you", ">disk 91%<"},
-		"/hosts/" + id:         {`data-host-state="disk 91%"`, `href="/images/disk?host=` + id},
+		"/hosts/" + id:         {`data-host-state="disk 91%"`, `href="/resources/disk?host=` + id},
 		"/web/dashboard":       {"1 needs you", "Disk 91%"},
 		"/web/attention/count": {`data-count="1"`, `data-level="wrong"`},
 	} {

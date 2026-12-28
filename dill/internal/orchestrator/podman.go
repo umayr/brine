@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"sort"
@@ -81,6 +82,8 @@ type PodmanEngine struct {
 	conn      context.Context
 	socket    string
 	networkMu sync.Mutex // serialises declared-network creation across services
+	// networkRange is set by [SetNetworkRange].
+	networkRange netip.Prefix
 }
 
 func (p *PodmanEngine) EngineName() string { return "podman" }
@@ -251,6 +254,9 @@ func (p *PodmanEngine) create(ctx context.Context, c *creation) (string, error) 
 	if err := c.read(); err != nil {
 		return "", err
 	}
+	if err := c.through(ctx, p); err != nil {
+		return "", err
+	}
 	s := podmanSpec(c)
 	var err error
 	if s.Labels, err = c.labels(); err != nil {
@@ -311,7 +317,7 @@ func (p *PodmanEngine) mount(ctx context.Context, c *creation, s *specgen.SpecGe
 	if err := p.addMounts(ctx, s, c.name, c.volumes, c.stack, c.probe); err != nil {
 		return err
 	}
-	addSecretBinds(s, c.secrets)
+	addSecretBinds(s, c.files)
 	if c.probe != "" {
 		return nil
 	}
@@ -339,9 +345,9 @@ func podmanSpec(c *creation) *specgen.SpecGenerator {
 		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
 	}
 	s.Env = svc.Environment
-	s.Entrypoint = svc.Entrypoint
-	if len(svc.Command) > 0 {
-		s.Command = svc.Command
+	s.Entrypoint = c.entrypoint
+	if len(c.command) > 0 {
+		s.Command = c.command
 	}
 	if svc.ReadOnlyRootFilesystem {
 		s.ReadOnlyFilesystem = &yes
@@ -1012,6 +1018,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Resources:        res,
 	}
 	p.readRuntimeFields(data, live)
+	live.readHelper()
 	return live, nil
 }
 
@@ -1049,17 +1056,10 @@ func (p *PodmanEngine) EnsureNetwork(ctx context.Context, name string) error {
 		logger.Debug("network already exists", "name", name)
 		return nil
 	}
-	// DNS must be enabled explicitly: the REST API defaults it to off, which
-	// would leave service names unresolvable on the implicit stack network.
-	_, err = podmannetwork.Create(p.operationContext(ctx), &nettypes.Network{
-		Name:       name,
-		Driver:     "bridge",
-		DNSEnabled: true,
-		Labels: map[string]string{
-			"dill.managed": "true",
-			"dill.stack":   name,
-		},
-	})
+	err = p.createDeclaredNetwork(ctx, name, map[string]string{
+		"dill.managed": "true",
+		"dill.stack":   name,
+	}, false, nil)
 	if err != nil {
 		return fmt.Errorf("creating network %s: %w", name, err)
 	}

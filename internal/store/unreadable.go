@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -26,19 +27,30 @@ type UnreadableStack struct {
 
 // Unreadable lists the stacks whose data cannot be read.
 func (s *FSStore) Unreadable() ([]UnreadableStack, error) {
+	_, out, err := s.ListAll()
+	return out, err
+}
+
+// ListAll is List and Unreadable from one reading of the stacks, for a caller
+// that needs both. A folder of stacks that cannot be read, or is missing, is an
+// error, as it is to Unreadable.
+func (s *FSStore) ListAll() ([]*Stack, []UnreadableStack, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	folders, err := s.scan()
+	folders, err := s.readFolders()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []UnreadableStack
+	stacks := make([]*Stack, 0, len(folders))
+	var broken []UnreadableStack
 	for _, one := range folders {
 		if one.err != nil {
-			out = append(out, UnreadableStack{one.id, cmp.Or(one.name, string(one.id)), errors.Is(one.err, ErrStackUnreadable)})
+			broken = append(broken, UnreadableStack{one.id, cmp.Or(one.name, string(one.id)), errors.Is(one.err, ErrStackUnreadable)})
+			continue
 		}
+		stacks = append(stacks, one.stack)
 	}
-	return out, nil
+	return stacks, broken, nil
 }
 
 // DeleteUnreadable removes the folder of a stack whose data is missing or
@@ -68,14 +80,21 @@ type stackFolder struct {
 	err   error
 }
 
-// scan reads every stack. Those that share a name, as a folder copied by hand
-// would, are all unreadable, so that nothing acts on the wrong one.
+// scan reads every stack, of which there are none without a folder of stacks.
 func (s *FSStore) scan() ([]stackFolder, error) {
+	folders, err := s.readFolders()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return folders, err
+}
+
+// readFolders reads every folder of a stack. Those that share a name, as a
+// folder copied by hand would, are all unreadable, so that nothing acts on the
+// wrong one.
+func (s *FSStore) readFolders() ([]stackFolder, error) {
 	entries, err := os.ReadDir(filepath.Join(s.dataDir, "stacks"))
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("read stacks dir: %w", err)
 	}
 	var out []stackFolder

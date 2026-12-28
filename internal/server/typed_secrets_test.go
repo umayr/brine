@@ -267,9 +267,9 @@ func TestTypedSecretSurvivesOperations(t *testing.T) {
 		external bool
 		words    string
 	}{
-		"missing":                    {"missing", false, "db-password (file missing; type it again)"},
-		"owner":                      {"owner_mismatch", false, "db-password (file owner_mismatch; type it again)"},
-		"mode":                       {"mode_mismatch", false, "db-password (file mode_mismatch; type it again)"},
+		"missing":                    {"missing", false, "db-password (file missing; set it again)"},
+		"owner":                      {"owner_mismatch", false, "db-password (file owner_mismatch; set it again)"},
+		"mode":                       {"mode_mismatch", false, "db-password (file mode_mismatch; set it again)"},
 		"replaced by another writer": {"present", true, "external file"},
 		"unchecked":                  {"unavailable", false, "status unknown"},
 	} {
@@ -306,7 +306,7 @@ func TestTypedSecretIsOfOneTarget(t *testing.T) {
 		t.Fatalf("%+v\n%s", result, calls)
 	}
 	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": f.cookie}).Body.String()
-	if !strings.Contains(panel, "Typed for another host. Type it again for this host.") {
+	if !strings.Contains(panel, "Typed for another host. Set it again for this host.") {
 		t.Fatal(panel)
 	}
 }

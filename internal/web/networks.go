@@ -130,7 +130,7 @@ func (h *objectPages) stacksOn(id string) (map[store.StackID]time.Time, error) {
 	return out, nil
 }
 
-// missingNetwork is what the "Make this network" offer needs: the network, and
+// missingNetwork is what the "Create network" offer needs: the network, and
 // the Plan to ask for again.
 type missingNetwork struct{ Host, Name, Action, Rollback string }
 
@@ -231,14 +231,14 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 	if request.Subnet == "" {
 		var err error
 		if request.Range, err = h.readNetworkRange(); err != nil {
-			h.networkNotice(w, "unknown", "Nothing was made: the range in Settings → General cannot be read. Give a subnet, or save the range again.")
+			h.networkNotice(w, "unknown", "Nothing was created: the range in Settings → General cannot be read. Give a subnet, or save the range again.")
 			return
 		}
 	}
 	// A stack's own network has its name, and Dill would take this one for it.
 	stacks, err := h.stacksOn(id)
 	if err != nil {
-		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
+		h.networkNotice(w, "unknown", "Nothing was created: the stacks could not be read.")
 		return
 	}
 	named, err := h.Stacks.Find(request.Name)
@@ -253,7 +253,7 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	change, err := h.Deploys.Requests.CreateNetwork(r.Context(), id, request)
-	if h.networkAnswer(w, r, change, err, "made") {
+	if h.networkAnswer(w, r, change, err, "created") {
 		w.Header().Set("HX-Trigger", "brine-network-made")
 	}
 }

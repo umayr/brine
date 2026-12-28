@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -248,6 +249,9 @@ type Record struct {
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
+
+	// decoded is set by the store, and shared by the copies of one version.
+	decoded *decoded
 }
 
 // TakeOverError is ErrNeedsTakeOver with the volumes it is about, for a caller
@@ -285,7 +289,7 @@ func (r *Record) NeedsTakeOver() error {
 // PulledFirst reports whether the record is an update whose images were pulled
 // before it was planned.
 func (r *Record) PulledFirst() bool {
-	return r.ActionName() == ActionUpdate && r.request().GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
+	return r.ActionName() == ActionUpdate && r.peek().GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
 }
 
 // Sent is when the request was sent, or made when that was not kept.
@@ -313,7 +317,7 @@ func (r *Record) Services() []string {
 	default:
 		return nil
 	}
-	return r.request().GetServices()
+	return slices.Clone(r.peek().GetServices())
 }
 
 // Job is the job a job request runs, and whether it was asked to retry it; ""
@@ -322,7 +326,7 @@ func (r *Record) Job() (name string, retry bool) {
 	if r.ActionName() != ActionJob {
 		return "", false
 	}
-	req := r.request()
+	req := r.peek()
 	return req.GetJobName(), req.GetRetryJob()
 }
 
@@ -451,7 +455,7 @@ func (s *Store) Save(r *Record) error {
 	}
 	r.Version = 1
 	r.UpdatedAt = s.now().UTC()
-	data, err := json.MarshalIndent(r, "", "  ")
+	data, err := json.Marshal(r) // not indented, which took a third more here and in the cache
 	if err != nil {
 		return err
 	}
@@ -515,6 +519,7 @@ func (s *Store) read(path string, stack store.StackID, id string) (*Record, erro
 	if r.StackID != stack {
 		return nil, ErrUnreadable
 	}
+	r.decoded = &decoded{request: r.Request, plan: r.Plan, result: r.Result}
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	if s.cache == nil {
@@ -528,6 +533,13 @@ func (s *Store) forget(path string) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	delete(s.cache, path)
+}
+
+// forgetStack drops the stack's records from the cache.
+func (s *Store) forgetStack(dir string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	maps.DeleteFunc(s.cache, func(path string, _ cached) bool { return filepath.Dir(path) == dir })
 }
 
 // Stamp changes whenever the stack's records do: each is written or removed

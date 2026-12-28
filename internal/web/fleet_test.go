@@ -42,7 +42,7 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		t.Errorf("the summary is not loaded once on open")
 	}
 	body := rig.get("/web/hosts/" + id + "/summary").Body.String()
-	for _, want := range []string{"Containers <b>3 running, 1 stopped, 1 unhealthy</b>", "Images <b>2</b>", "Networks <b>1</b>", "Volumes <b>0</b>", `href="/containers?host=` + id + `"`, `href="/images?host=` + id + `"`, `href="/resources?host=` + id + `"`} {
+	for _, want := range []string{"Containers <b>3 running, 1 stopped, 1 unhealthy</b>", "Images <b>2</b>", "Networks <b>1</b>", "Volumes <b>0</b>", `href="/containers?host=` + id + `"`, `href="/resources/images?host=` + id + `"`, `href="/resources/networks?host=` + id + `"`, `href="/resources/volumes?host=` + id + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
@@ -169,14 +169,14 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
 	var after paletteResponse
 	_ = json.Unmarshal(rig.get("/web/palette").Body.Bytes(), &after)
-	if len(after.Pages) != len(before.Pages)+5 {
+	if len(after.Pages) != len(before.Pages)+6 {
 		t.Fatalf("pages %d -> %d", len(before.Pages), len(after.Pages))
 	}
 	got := map[string]bool{}
 	for _, p := range after.Pages {
 		got[p.Label] = true
 	}
-	for _, l := range []string{"alpha", "Containers on alpha", "Images on alpha", "Networks & volumes on alpha"} {
+	for _, l := range []string{"alpha", "Containers on alpha", "Images on alpha", "Networks on alpha", "Volumes on alpha"} {
 		if !got[l] {
 			t.Errorf("missing %q", l)
 		}
