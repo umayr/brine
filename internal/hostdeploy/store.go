@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -447,7 +448,7 @@ func (s *Store) Save(r *Record) error {
 	}
 	r.Version = 1
 	r.UpdatedAt = s.now().UTC()
-	data, err := json.MarshalIndent(r, "", "  ")
+	data, err := json.Marshal(r) // not indented, which took a third more here and in the cache
 	if err != nil {
 		return err
 	}
@@ -518,6 +519,13 @@ func (s *Store) forget(path string) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	delete(s.cache, path)
+}
+
+// forgetStack drops the stack's records from the cache.
+func (s *Store) forgetStack(dir string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	maps.DeleteFunc(s.cache, func(path string, _ cached) bool { return filepath.Dir(path) == dir })
 }
 
 // Stamp changes whenever the stack's records do: each is written or removed

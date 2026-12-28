@@ -64,14 +64,47 @@ func TestRecordFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "record.json", got)
+	var indented bytes.Buffer
+	testutil.OK(t, json.Indent(&indented, got, "", "  "))
+	golden(t, "record.json", indented.Bytes())
+	if len(got) >= indented.Len() || bytes.Contains(got, []byte("\n")) {
+		t.Errorf("the record is saved indented:\n%s", got)
+	}
 	read, err := s.Load("web", rec.RequestID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := json.MarshalIndent(read, "", "  ")
+	again, err := json.Marshal(read)
 	if err != nil || !bytes.Equal(again, got) {
 		t.Errorf("read back as %s, %v", again, err)
+	}
+	// Earlier releases indented their records.
+	testutil.OK(t, os.WriteFile(filepath.Join(s.dir, "web", rec.RequestID+".json"), indented.Bytes(), 0o600))
+	earlier, err := s.Load("web", rec.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err = json.Marshal(earlier); err != nil || !bytes.Equal(again, got) {
+		t.Errorf("an indented record is read as %s, %v", again, err)
+	}
+}
+
+// The records of a deleted stack are not kept in memory; they can still be read.
+func TestDeletedStackIsForgotten(t *testing.T) {
+	t.Parallel()
+	s := NewStore(t.TempDir())
+	for _, stack := range []string{"web", "web-2"} {
+		testutil.OK(t, s.Save(&Record{RequestID: strings.Repeat("a", 32), Stack: stack, State: StateRecorded}))
+		if _, err := s.List(stack); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.OK(t, s.MarkDeleted("web"))
+	if len(s.cache) != 1 {
+		t.Errorf("%d records are kept, want that of web-2 only", len(s.cache))
+	}
+	if again, err := s.List("web"); err != nil || len(again) != 1 {
+		t.Errorf("records of the deleted stack: %v, %v", again, err)
 	}
 }
 

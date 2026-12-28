@@ -388,6 +388,7 @@ func (s *Store) MarkDeleted(stack string) error {
 	if err != nil {
 		return err
 	}
+	s.forgetStack(dir)
 	f, err := os.OpenFile(filepath.Join(dir, deletedMark), os.O_CREATE|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // it has no records
