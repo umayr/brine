@@ -61,6 +61,10 @@ type agentState struct {
 
 // Agent is the host's end of the link.
 type Agent struct {
+	// Connected, when set before Run, is called each time Brine accepts the
+	// agent.
+	Connected func()
+
 	dir      string
 	identity *Identity
 	state    agentState // used by OpenAgent and then only by Run
@@ -161,6 +165,9 @@ func (a *Agent) Run(ctx context.Context, service agentapi.HostServiceServer) err
 		conn, err := a.connect(ctx)
 		if err == nil {
 			a.logf("connected to %s", a.state.Current.URL)
+			if a.Connected != nil {
+				a.Connected()
+			}
 			select {
 			case listener.conns <- conn:
 			case <-ctx.Done():

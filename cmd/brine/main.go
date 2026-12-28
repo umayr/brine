@@ -30,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/selfupgrade"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/store"
 )
@@ -105,6 +106,9 @@ func run() error {
 	pkl.UseVersion(version)
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		return runAgent(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == selfupgrade.Command {
+		return runUpgradeHelper(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "licenses" {
 		fmt.Print(host.PklLicenses())

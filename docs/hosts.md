@@ -105,6 +105,7 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 | `--deploy-dir` | `<state-dir>/deploy` | Dill's state, secret files, uploaded projects |
 | `--pkl` | `DILL_PKL_PATH`, else the one inside `brine` | Pkl program |
 | `--allow-console` | off | Allow consoles |
+| `--self-upgrade` | off | Let Brine [upgrade the agent](#upgrade) |
 | `--keep-images` | `2` | Replaced images kept per service |
 | `--shutdown-wait` | `3m` | Wait for running deploys on SIGTERM |
 
