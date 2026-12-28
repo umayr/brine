@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"maps"
 	"net/http/httptest"
 	"slices"
@@ -101,6 +102,17 @@ func TestAnAgentHasNoAccessToTheSameNameOnAnotherHost(t *testing.T) {
 	}
 	if w := rig.do(token, "GET", "/api/agent/stacks/local/app", nil); w.Code != 200 {
 		t.Errorf("its own stack: %d %s", w.Code, w.Body)
+	}
+	// A host that has a stack of the name and one that has none answer alike.
+	for _, at := range []string{"%s/app", "%s/app/logs?container=app-web"} {
+		answers := map[string]string{}
+		for _, host := range []string{"h1", "h2"} {
+			w := rig.do(token, "GET", "/api/agent/stacks/"+fmt.Sprintf(at, host), nil)
+			answers[host] = w.Result().Status + w.Body.String()
+		}
+		if answers["h1"] != answers["h2"] {
+			t.Errorf("%s tells which hosts have the stack: %v", at, answers)
+		}
 	}
 	if len(rig.host.logs) != 0 {
 		t.Error("the host was asked")

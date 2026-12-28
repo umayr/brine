@@ -3,7 +3,6 @@ package auth
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -135,17 +134,14 @@ func (a *Authenticator) permitsProposal(r *http.Request, p *Proposer) bool {
 }
 
 // listed reports whether the stack that has the host and name is one of stacks.
-// Where the host has no such stack, the name they were listed by counts, and
-// reading says that there is none.
+// A host with no stack of the name is answered as one with another stack of it,
+// so that a token cannot tell which it is.
 func (a *Authenticator) listed(stacks []BoundStack, host, name string) bool {
 	if a.stackNamed == nil {
 		return false
 	}
 	// One that cannot be read still has its ID, and reading says what is wrong.
-	id, _, err := a.stackNamed(host, name)
-	if errors.Is(err, store.ErrStackNotFound) {
-		return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name })
-	}
+	id, _, _ := a.stackNamed(host, name)
 	return id != "" && slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Ref() == id })
 }
 

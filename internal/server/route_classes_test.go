@@ -608,6 +608,8 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		tokens[role] = f.token(t, role.String()+"-token", role)
 	}
 	stack, _ := strings.CutPrefix(routePath("/{name}"), "/")
+	// A token that proposes is admitted only to a stack that is there.
+	testutil.Create(t, f.s.Stacks, stack, "// walked\n")
 	proposer, elsewhere := f.proposeToken(t, "agent", stack), f.proposeToken(t, "another-agent", stack+"-2")
 
 	for _, route := range routes {
