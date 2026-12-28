@@ -48,6 +48,9 @@ const (
 	VerbPull     Verb = "pull"   // of an image
 	VerbUpdate   Verb = "update" // of a shipped file whose content changes
 	VerbSave     Verb = "save"   // of a service's data
+	// VerbTakeOver stops a container Dill did not make and keeps it under
+	// another name, so that its service's container can be created.
+	VerbTakeOver Verb = "take_over"
 	// VerbRestore puts a container an update set aside back under its own name,
 	// and starts it if it was running then. Only [Recover] has it.
 	VerbRestore Verb = "restore"
@@ -129,6 +132,9 @@ type Plan struct {
 	// Removals has an entry for each service whose snapshot block has a remove
 	// command, in name order.
 	Removals []SnapshotRemoval `json:",omitempty"`
+	// Held are the containers Dill did not make that hold services of an [Up]'s
+	// stack, which [Request.TakeOver] takes over.
+	Held []Held `json:",omitempty"`
 	// DataUnknown lists the services a restore left with unknown data.
 	DataUnknown []DataUnknown `json:",omitempty"`
 	// Images are those the recipe of an [Up] uses, unchanged services

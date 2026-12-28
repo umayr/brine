@@ -133,9 +133,11 @@ nothing private is left in the file.
 
 Its data must come along, and two copies must never write to it at once.
 [Move a Compose stack](../dill/docs/move-from-compose.md) is the procedure: keep
-the volumes by their real names with `ownership = "external"`, back up, and let
-the person stop the old containers, **keeping the volumes**. Never suggest
-`docker compose down -v` or a prune.
+the volumes by their real names with `ownership = "external"` and back up.
+**The person does the [take-over](deploying.md#take-over), never you:** write the
+recipe, then ask them to Plan, tick **Take over** and Apply, or to stop the old
+containers, **keeping the volumes**. Never suggest `docker compose down -v` or a
+prune.
 
 ## Check it
 

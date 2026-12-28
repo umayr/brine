@@ -36,7 +36,7 @@ const (
 	ResourceNotNeeded ResourceState = "not_needed"
 	// ResourceRestored: the update failed, and the container that was replaced
 	// is back, as it was. ContainerID and ImageID are its own. Only a request
-	// with [Request.Rollback] has it.
+	// with [Request.Rollback] or [Request.TakeOver] has it.
 	ResourceRestored ResourceState = "restored"
 )
 

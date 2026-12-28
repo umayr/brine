@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -68,6 +69,12 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // DeployHost is a host agent as far as deploying goes.
 type DeployHost struct {
 	agentapi.HostServiceClient
+	// Kept are the containers a take-over left stopped, and KeptErr why they
+	// cannot be listed.
+	Kept    []*agentapi.KeptContainer
+	KeptErr error
+	// Held are what a plan says holds the stack's services.
+	Held          []*agentapi.HeldContainer
 	UploadRefusal error
 	// rootless is a rootless Podman engine.
 	Rootless bool
@@ -203,6 +210,25 @@ func (d *DeployHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapsh
 	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: d.Saved}}}, nil
 }
 
+func (d *DeployHost) KeptContainers(context.Context, *agentapi.KeptContainersRequest, ...grpc.CallOption) (*agentapi.KeptContainersResponse, error) {
+	if d.KeptErr != nil {
+		return nil, d.KeptErr
+	}
+	return &agentapi.KeptContainersResponse{Answer: &agentapi.KeptContainersResponse_Kept{Kept: &agentapi.KeptContainers{Items: d.Kept}}}, nil
+}
+
+func (d *DeployHost) RemoveKeptContainers(_ context.Context, in *agentapi.RemoveKeptContainersRequest, _ ...grpc.CallOption) (*agentapi.RemoveKeptContainersResponse, error) {
+	out := &agentapi.RemoveKeptContainersResponse{}
+	d.Kept = slices.DeleteFunc(d.Kept, func(k *agentapi.KeptContainer) bool {
+		if !slices.Contains(in.GetIds(), k.GetId()) {
+			return false
+		}
+		out.Removed = append(out.Removed, k.GetName())
+		return true
+	})
+	return out, nil
+}
+
 func (d *DeployHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
 	if d.VolumesErr != nil {
 		return nil, d.VolumesErr
@@ -272,7 +298,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.Checks
 		plan.Images = &agentapi.PlanImages{Items: d.Images}

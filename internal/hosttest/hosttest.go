@@ -231,6 +231,10 @@ func (l *Lab) Close() {
 type idleDeployer struct{ agenthost.Deployer }
 
 func (idleDeployer) HoldApplies() (func(), error) { return func() {}, nil }
+func (idleDeployer) KeptContainers(context.Context, string) ([]host.KeptContainer, error) {
+	return nil, nil
+}
+func (idleDeployer) RemoveKept(context.Context, string, []string) ([]string, error) { return nil, nil }
 
 func (idleDeployer) Info(context.Context) (host.Info, error) {
 	return host.Info{}, errors.New("this host does not deploy")

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/cutover"
@@ -90,6 +91,12 @@ func (p *readOnlyProbe) DeleteVolume(_ context.Context, name string) (string, er
 func (p *readOnlyProbe) RenameContainer(_ context.Context, id, _ string) error {
 	return p.mutated("RenameContainer " + id)
 }
+func (p *readOnlyProbe) SetRestartPolicy(_ context.Context, id, _ string, _ int) error {
+	return p.mutated("SetRestartPolicy " + id)
+}
+func (p *readOnlyProbe) StopWithin(_ context.Context, id string, _ time.Duration) error {
+	return p.mutated("StopWithin " + id)
+}
 func (p *readOnlyProbe) TagImage(_ context.Context, id, _, _ string) error {
 	return p.mutated("TagImage " + id)
 }
@@ -149,9 +156,9 @@ func TestProbeCoversEveryMutator(t *testing.T) {
 		"TaggedImages": true, "RunState": true, "ImageUser": true, "ImageCommand": true, "WaitJob": true, "InspectJob": true, "ListJobs": true,
 		"StateMarkers": true, "Identity": true, "HostIdentity": true, "EngineName": true, "CLIEndpoint": true, "DiagnosticVersion": true,
 		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
-		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeMounts": true, "ListComposeContainers": true,
+		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeContainers": true,
 		"CheckNetworkAttachments": true, "CheckNetworkAddressing": true, "CheckDevices": true, "PlanVolume": true, "PlanNetwork": true,
-		"SecretFilesSupported": true, "StartsUnlessStopped": true, "HostFacts": true}
+		"SecretFilesSupported": true, "StartsUnlessStopped": true, "ListHostContainers": true, "HostFacts": true}
 	probe := newProbe()
 	typ := reflect.TypeFor[orchestrator.Engine]()
 	for method := range typ.Methods() {

@@ -77,6 +77,10 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
 	}
+	// Nor does an API token send the take-over a person reviewed.
+	if len(rec.TakesOver()) > 0 && !personHere(ctx) {
+		return nil, ErrReplaceByPerson
+	}
 	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
 		return nil, err
 	}
@@ -168,6 +172,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		}
 	}
 	// From here the request may reach the host whatever happens to this call.
+	if names := rec.TakesOver(); len(names) > 0 {
+		audit.NoteOption(ctx, "take over")
+		for _, name := range names {
+			audit.NoteEach(ctx, name, true)
+		}
+	}
 	if rec.DeletesData() {
 		audit.NoteOption(ctx, "delete data")
 		audit.NoteVolumes(ctx, rec.DeletedVolumes())

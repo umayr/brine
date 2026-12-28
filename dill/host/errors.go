@@ -47,9 +47,9 @@ const (
 	ReasonDataLeftBehind Reason = "data_left_behind"
 
 	// ReasonUpdateInterrupted is a stack where an update with [Request.Rollback]
-	// was killed before it could put the previous containers back or remove
-	// them. Nothing is changed. A [Recover] settles it, or dill recover on the
-	// host.
+	// or [Request.TakeOver] was killed before it could put the previous
+	// containers back or remove them. Nothing is changed. A [Recover] settles
+	// it, or dill recover on the host.
 	ReasonUpdateInterrupted Reason = "update_interrupted"
 	// ReasonCheckFailed is an Apply where a [Check] failed under the locks.
 	// Nothing is changed. Checks lists those that failed, and Detail names
@@ -122,6 +122,8 @@ type Error struct {
 	DataUnknown []DataUnknown
 	// MoveID is the move behind ReasonStackMoving.
 	MoveID string
+	// Held are, of a refused [Up], the containers that could be taken over.
+	Held []Held
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging

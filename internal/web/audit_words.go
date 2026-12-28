@@ -231,6 +231,7 @@ var auditActions = map[string]string{
 	"stack.recipe.skip":          "Skip new recipe for",
 	"stack.recover":              "Recover",
 	"stack.reliability.set":      "Change reliability of",
+	"stack.remove_kept":          "Remove kept containers of",
 	"stack.restart":              "Restart",
 	"stack.restore":              "Restore",
 	"stack.start":                "Start",

@@ -158,7 +158,7 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if engine.SetAsideUses(containers, id) {
-			writeError(w, http.StatusConflict, "A container an update set aside uses this image; recover its stack first. Nothing was removed")
+			writeError(w, http.StatusConflict, "A container kept by an update or a take-over uses this image; recover its stack or remove the kept containers first. Nothing was removed")
 			return
 		}
 	}

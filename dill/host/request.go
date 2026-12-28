@@ -134,6 +134,10 @@ type Request struct {
 	// service in a shared network, lifecycle jobs, or a shipped file whose
 	// previous content cannot be kept.
 	Rollback bool `json:",omitempty"`
+	// TakeOver are the IDs of containers Dill did not make whose services an Up
+	// creates in their place: all of [Plan.Held]. See "Taking over running
+	// containers" in the package documentation.
+	TakeOver []string `json:",omitempty"`
 	// Recover is the choice a [Recover] needs, and no other action takes. There
 	// is no default: Dill cannot tell which containers are good.
 	Recover RecoverChoice `json:",omitempty"`

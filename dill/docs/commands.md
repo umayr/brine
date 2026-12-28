@@ -29,7 +29,7 @@ Most commands also accept the first six after the command name.
 
 | Command | Flags | Does |
 |---|---|---|
-| `up [service…]` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--min-free-disk`, [host defaults](#host-defaults), `--quiet`, `--dry-run` | Create or update |
+| `up [service…]` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--take-over[=names]`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--min-free-disk`, [host defaults](#host-defaults), `--quiet`, `--dry-run` | Create or update |
 | `plan` | `--prune`, `--format text\|json`, `--secrets-dir`, [host defaults](#host-defaults) | Show what `up` would do; exit 1 if anything would change |
 | `diff` | as `plan` | Same, but services left out of the recipe show as removals even without `--prune`; exit 0 on drift |
 | `down [service…]` | `--quiet`, `--dry-run` | Stop and remove containers; keeps networks and volumes |

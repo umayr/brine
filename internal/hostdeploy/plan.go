@@ -102,6 +102,9 @@ type DeployOptions struct {
 	// Recreate recreates every container, changed or not. Only a person's
 	// review sets it.
 	Recreate bool
+	// Replace are containers Dill did not make that this deploy takes over, by
+	// ID, as a review listed them. Only a person's review sets it.
+	Replace []string
 	// SkipSnapshots replaces these services without saving them: a person's
 	// choice on a review.
 	SkipSnapshots []string
@@ -156,7 +159,7 @@ func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
 	case ActionUp, ActionUpdate:
 		waits = true
 		req.Rollback, req.RemoveSnapshots = in.Rollback == Must, in.RemoveSnapshots == Must
-		req.Prune, req.ForceRecreate = in.RemoveServices, in.Recreate
+		req.Prune, req.ForceRecreate, req.TakeOver = in.RemoveServices, in.Recreate, in.Replace
 		req.SkipSnapshots, req.Restore, req.AcceptData = in.SkipSnapshots, in.Restore, in.AcceptData
 	case ActionStart:
 		waits = true
@@ -205,6 +208,10 @@ func (in *PlanInput) check(ctx context.Context) error {
 		return ErrRemoveServicesRequest
 	case in.Recreate && (!up || data):
 		return ErrRecreateRequest
+	case len(in.Replace) > 0 && (in.Action != ActionUp || data || in.RemoveServices):
+		return ErrReplaceRequest
+	case len(in.Replace) > 0 && !personHere(ctx):
+		return ErrReplaceByPerson
 	case in.DeleteData && in.Action != ActionTeardown:
 		return ErrDeleteDataRequest
 	case (in.Action == ActionTeardown || data || len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || len(in.TakeOverVolumes) > 0) && !auth.OwnerAct(ctx):
