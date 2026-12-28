@@ -1,0 +1,18 @@
+amends "dill:schema@0.45.0"
+
+name = "home"
+engine = "docker"
+
+services {
+  ["glance"] {
+    image = "docker.io/glanceapp/glance:v0.8.9"
+    ports { ["web"] { target = 8080; published = 8088 } }
+    mounts { ["/app/config/glance.yml"] { bind = "./glance.yml"; readOnly = true } }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:8080/api/healthz" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://home.example.com" }
+  }
+}

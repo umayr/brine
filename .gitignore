@@ -4,3 +4,4 @@ dist/
 .worktree/
 .DS_Store
 demo/state/
+__pycache__/

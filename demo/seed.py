@@ -1,0 +1,276 @@
+"""Fill the lab through Brine's API and pages: hosts, stacks and their history.
+demo/up.sh runs it once, against the Brine it just started."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+from brine import Brine, text_of, wait_for
+
+demo = os.path.dirname(os.path.abspath(__file__))
+b = Brine(sys.argv[1])
+b.login()
+
+
+def say(what):
+    print("  " + what, flush=True)
+
+
+def run(*command, stdin=None):
+    subprocess.run(command, check=True, input=stdin, text=True, stdout=subprocess.DEVNULL)
+
+
+def read(*path):
+    with open(os.path.join(demo, *path)) as f:
+        return f.read()
+
+
+# ---- hosts
+
+
+def pair():
+    say("Brine's own host is nas; pair pi, an agent on the rootful Podman")
+    b.post("/hosts/local/name", {"name": "nas"})
+    _, body, _ = b.post("/hosts/join", {"name": "pi", "access": "deploy", "console": "1", "self_upgrade": "1",
+                                        "engine": "podman", "brine_url": "http://127.0.0.1:8080"})
+    command = json.loads(body)["command"]
+    # Brine listens on this machine only, so the agent uses its network.
+    assert " podman run " in command
+    run("sudo", "sh", "-s", stdin=command.replace(" podman run ", " podman run --network host "))
+
+
+def answer(method, path, body=None):
+    """one API call, asked again while the host is not ready for it"""
+    def once():
+        status, text = b.api(method, path, body)
+        return None if "(host_not_ready" in text or "(host_not_deployable" in text else (status, text)
+    return wait_for(once, f"the host to be ready for {path}")
+
+
+def stack(host, name, *files):
+    folder = ("stacks", "nas" if host == "local" else host, name)
+    wait_for(lambda: b.api("POST", "/api/stacks", {"name": name, "host": host, "pkl_content": read(*folder, "compose.pkl")})[0] == 201,
+             f"{name} to be made", 60)
+    for file in files:
+        b.api("PUT", f"/api/stacks/{host}/{name}/files/{file}", {"content": read(*folder, file)}, ok=(200, 204))
+
+
+def save(host, name, content, file="compose.pkl"):
+    b.api("PUT", f"/api/stacks/{host}/{name}/files/{file}", {"content": content}, ok=(200, 204))
+
+
+def change(host, name, *pairs):
+    """edit the stack's recipe: each pair replaces the first text with the second"""
+    text = b.api("GET", f"/api/stacks/{host}/{name}/files/compose.pkl", ok=(200,))[1]
+    text = json.loads(text)["content"] if text.startswith("{") else text
+    for old, new in pairs:
+        if old not in text:
+            raise SystemExit(f"demo: {old!r} is not in {name}")
+        text = text.replace(old, new, 1)
+    save(host, name, text)
+
+
+def secret(host, name, key, value):
+    """type a secret's value, as on the stack's Variables tab"""
+    panel = b.get(f"/web/stacks/{host}/{name}/managed-secrets")
+    revision = re.search(r'name="revision" value="([^"]*)"', panel).group(1)
+    b.post(f"/stacks/{host}/{name}/managed-secrets/typed",
+           {"revision": revision, "name": key, "action": "save", "value": value}, htmx=True)
+
+
+def plan(host, name, **body):
+    """a saved review, waiting on the stack's page"""
+    status, text = answer("POST", f"/api/stacks/{host}/{name}/plan", body or None)
+    if status != 200:
+        raise SystemExit(f"demo: the plan of {name}: {status} {text[:600]}")
+    return json.loads(text)
+
+
+def variable(host, name, key, value):
+    b.post(f"/stacks/{host}/{name}/variables", {"name": key, "value": value, "action": "save"})
+
+
+def deploy(host, name, expect="done", **body):
+    say(f"deploy {name}" + ("" if expect == "done" else ", which fails"))
+    status, text = answer("POST", f"/api/stacks/{host}/{name}/up", body or None)
+    if f"[brine:{expect}]" not in text:
+        raise SystemExit(f"demo: {name} did not end {expect}: {status}\n{text[-2000:]}")
+
+
+pair()
+
+
+# ---- stacks
+
+say("make the stacks")
+stack("local", "media")
+stack("local", "rss")
+stack("local", "git")
+stack("local", "monitoring", "prometheus.yml")
+stack("local", "photos")
+stack("local", "files")
+stack("local", "passwords")
+stack("pi", "dns")
+stack("pi", "status")
+stack("pi", "ddns")
+secret("local", "rss", "db-password", "made-up-database-password")
+secret("local", "rss", "admin-password", "made-up-admin-password")
+secret("local", "git", "db-password", "made-up-database-password")
+variable("local", "media", "TZ", "Europe/Berlin")
+variable("local", "media", "MUSIC_SCAN", "@every 1h")
+variable("local", "rss", "ADMIN_USERNAME", "maya")
+variable("local", "rss", "POLLING_MINUTES", "30")
+
+
+# ---- first deploys
+
+# An older image under the tag of the newer one, so that an update is waiting.
+run("docker", "pull", "-q", "docker.io/vaultwarden/server:1.37.5-alpine")
+run("docker", "tag", "vaultwarden/server:1.37.5-alpine", "vaultwarden/server:1.38.0-alpine")
+
+change("local", "media", ("navidrome:0.65.0", "navidrome:0.64.2"))
+for name in ("media", "rss", "git", "monitoring", "photos", "files", "passwords"):
+    deploy("local", name)
+for name in ("dns", "status", "ddns"):
+    deploy("pi", name)
+
+# ---- a few more deploys
+
+change("local", "media", ("navidrome:0.64.2", "navidrome:0.65.0"))
+deploy("local", "media")
+change("local", "rss", ('["POLLING_FREQUENCY"]', '["CLEANUP_ARCHIVE_UNREAD_DAYS"] = "90"\n      ["POLLING_FREQUENCY"]'))
+deploy("local", "rss")
+# A newer database image: its data is saved first.
+change("local", "rss", ("postgres:17.11-alpine\"\n    environment", "postgres:17.12-alpine\"\n    environment"),
+       ("postgres:17.11-alpine", "postgres:17.12-alpine"))
+deploy("local", "rss")
+
+change("local", "git", ('["FORGEJO__security__INSTALL_LOCK"] = "true"',
+                        '["FORGEJO__security__INSTALL_LOCK"] = "true"\n      ["FORGEJO__service__DISABLE_REGISTRATION"] = "true"'))
+deploy("local", "git")
+
+# Grafana is pointed at a database that is not there: the deploy fails, and the
+# old containers are put back.
+monitoring = read("stacks", "nas", "monitoring", "compose.pkl")
+change("local", "monitoring", ('["GF_SERVER_ROOT_URL"]', '["GF_DATABASE_TYPE"] = "postgres"\n      ["GF_DATABASE_HOST"] = "db.example.com:5432"\n      ["GF_SERVER_ROOT_URL"]'))
+deploy("local", "monitoring", expect="error", rollback=True)
+save("local", "monitoring", monitoring.replace("retention.time=30d", "retention.time=60d"))
+deploy("local", "monitoring")
+
+
+# ---- jobs and backups
+
+say("back up rss, as its daily schedule would")
+b.post("/web/stacks/nas/rss/backups", {"job": "backup", "at": "03:30", "zone": "Europe/Berlin", "max_age_hours": "36"}, htmx=True)
+
+
+def backed_up():
+    answer("POST", "/api/stacks/local/rss/backup")
+
+    def ended():
+        found = json.loads(b.api("GET", "/api/stacks/local/rss/backup", ok=(200,))[1])
+        return (found.get("last") or {}).get("status") not in (None, "queued", "running", "accepted", "sent") and found
+    return wait_for(ended, "the backup to end")
+
+
+print(json.dumps(backed_up())[:600])
+answer("POST", "/api/stacks/local/rss/job", {"job": "backup"})
+
+
+# ---- the stacks of a Git repository
+
+say("connect the repository and deploy its stacks")
+repository = b.send_json("POST", "/api/repositories", {"url": "https://git.example.com/home/homelab.git", "branch": "main"})
+b.send_json("POST", f"/api/repositories/{repository['id']}/stacks",
+            {"stacks": [{"folder": "notes", "name": "notes", "host": ""}, {"folder": "home", "name": "home", "host": ""}]})
+deploy("local", "notes")
+deploy("local", "home")
+
+
+# ---- containers that Brine does not manage
+
+say("start apps with Compose, for Bring in")
+for name in ("linkding", "wiki", "sync"):
+    run("docker", "compose", "-p", name, "-f", os.path.join(demo, "unmanaged", name + ".yml"), "up", "-d", "--quiet-pull")
+b.api("POST", "/api/stacks", {"name": "linkding", "compose": {"host": "local", "project": "linkding"}}, ok=(201,))
+
+
+# ---- groups, runs, schedules, alerts
+
+say("groups, a run, a schedule, a trigger and an alert destination")
+for name, note, stacks in [
+        ("media", "Films, music and photos", ["local/media", "local/photos"]),
+        ("apps", "What the family opens", ["local/home", "local/files", "local/notes", "local/passwords"]),
+        ("network", "Keeps the house online", ["pi/dns", "pi/status", "local/monitoring"])]:
+    b.send_json("POST", "/api/groups", {"name": name, "note": note, "stacks": stacks})
+evening = b.send_json("POST", "/api/runs", {"name": "Restart the apps", "action": "restart",
+                                              "stacks": ["local/home", "local/files", "local/notes"]})
+runs = evening.get("id") or evening["run"]["id"]
+execution = b.send_json("POST", f"/api/runs/{runs}/plan")["execution"]
+
+
+def execution_state():
+    found = b.send_json("GET", f"/api/runs/{runs}")
+    return next(e for e in (found.get("executions") or found["run"]["executions"]) if e["id"] == execution)
+
+
+wait_for(lambda: execution_state()["state"] == "planned", "the run to be planned")
+b.send_json("POST", f"/api/runs/{runs}/start", {"execution": execution})
+wait_for(lambda: execution_state()["state"] not in ("running", "planned"), "the run to end", 300)
+
+options = b.send_json("GET", "/api/webhooks")["options"]
+
+
+def trigger(name, stack, action, at=None):
+    found = next(o for o in options if o["stack_name"] in (stack, "local/" + stack, "nas/" + stack))
+    value = {"name": name, "stack_id": found["stack_id"], "target_id": found["target_id"], "action": action,
+             "requests_per_minute": 10, "no_end_date": True, "enabled": True}
+    if at:
+        value["schedule"] = {"at": at, "zone": "Europe/Berlin"}
+    b.send_json("POST", "/api/webhooks/triggers", value)
+
+
+trigger("Update the reader from CI", "rss", "update")
+trigger("Restart files every night", "files", "restart", "04:30")
+
+
+# ---- people, tokens, agents, approval
+
+say("people, tokens and an agent token")
+people = {name: b.person(name) for name in ("maya", "jonas", "sam")}
+page = b.get("/settings/people")
+for name, role in (("maya", "deployer"), ("jonas", "viewer"), ("sam", "viewer")):
+    row = re.search(r'name="handle" value="(sso:%s)"[\s\S]*?name="subject" value="([^"]*)"' % name, page) \
+        or re.search(r'name="subject" value="([^"]*)"[\s\S]{0,200}?name="handle" value="(sso:%s)"' % name, page)
+    handle, subject = (row.group(1), row.group(2)) if row.group(1).startswith("sso:") else (row.group(2), row.group(1))
+    b.post("/settings/people/role", {"handle": handle, "subject": subject, "role": role, "password": b.password})
+
+b.post("/settings/tokens", {"name": "ci-deploys", "role": "deployer", "days": "90", "password": b.password})
+b.post("/settings/tokens", {"name": "home-dashboard", "role": "viewer", "days": "365", "password": b.password})
+b.post("/settings/agents", [("on", "on"), *[("tool", t) for t in ("guide", "list_stacks", "read_stack", "check_draft", "save_draft")],
+                            ("password", b.password)])
+
+# The files stack needs a second person: maya's plan waits for the owner.
+say("a deploy that waits for a second person")
+b.post("/web/stacks/nas/files/approval/on", {"password": b.password}, htmx=True)
+change("local", "files", ("filebrowser/filebrowser:v2.63.23", "filebrowser/filebrowser:v2.63.22"))
+# A first sign-in only asks for a role: she signs in again now that she has one.
+people["maya"] = b.person("maya").token_of_session()
+_, body, _ = people["maya"].post("/web/stacks/nas/files/host/plan", {"action": "up"}, htmx=True)
+
+
+# ---- what waits
+
+say("leave a plan, a missing secret and an alert destination")
+change("local", "media", ("navidrome:0.65.0", "navidrome:0.66.0"), ("memLimit = 256.mib", "memLimit = 384.mib"))
+plan("local", "media")
+change("local", "git", ('["FORGEJO__security__INSTALL_LOCK"] = "true"',
+                        '["FORGEJO__security__INSTALL_LOCK"] = "true"\n      ["FORGEJO__mailer__ENABLED"] = "true"'),
+       ('["db-password"] { variable = "FORGEJO__database__PASSWD" }',
+        '["db-password"] { variable = "FORGEJO__database__PASSWD" }\n      ["mailer-password"] { variable = "FORGEJO__mailer__PASSWD" }'),
+       ('secrets { "db-password" }', 'secrets {\n  "db-password"\n  "mailer-password"\n}'))
+b.post("/settings/alerts", [("kind", "ntfy"), ("name", "phone"), ("address", "http://ntfy.example.com/nas-alerts"),
+                            ("private", "on"), ("kinds", "deploy_failed"), ("kinds", "app_broke"), ("kinds", "rollback"),
+                            ("kinds", "host"), ("kinds", "backup_failed")], htmx=True)

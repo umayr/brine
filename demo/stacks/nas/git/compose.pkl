@@ -1,0 +1,52 @@
+amends "dill:schema@0.45.0"
+
+name = "git"
+engine = "docker"
+secrets { "db-password" }
+
+services {
+  ["forgejo"] {
+    image = "codeberg.org/forgejo/forgejo:17.0.5"
+    dependsOn { ["db"] { condition = "healthy" } }
+    environment {
+      ["FORGEJO__database__DB_TYPE"] = "postgres"
+      ["FORGEJO__database__HOST"] = "db:5432"
+      ["FORGEJO__database__NAME"] = "forgejo"
+      ["FORGEJO__database__USER"] = "forgejo"
+      ["FORGEJO__server__ROOT_URL"] = "https://git.example.com/"
+      ["FORGEJO__security__INSTALL_LOCK"] = "true"
+    }
+    secrets { ["db-password"] { variable = "FORGEJO__database__PASSWD" } }
+    ports {
+      ["web"] { target = 3000; published = 3000 }
+      ["ssh"] { target = 22; published = 2222 }
+    }
+    mounts { ["/data"] { volume = "data" } }
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:3000/api/healthz" }
+      startPeriod = 30.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://git.example.com" }
+  }
+  ["db"] {
+    image = "docker.io/library/postgres:17.11-alpine"
+    environment {
+      ["POSTGRES_USER"] = "forgejo"
+      ["POSTGRES_DB"] = "forgejo"
+      ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password"
+    }
+    secrets { ["db-password"] {} }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+    healthcheck {
+      test { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "forgejo" }
+      startPeriod = 10.s
+      interval = 5.s
+    }
+  }
+}
+
+volumes {
+  ["data"] {}
+  ["db"] {}
+}

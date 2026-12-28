@@ -1,0 +1,54 @@
+amends "dill:schema@0.45.0"
+
+name = "monitoring"
+engine = "docker"
+
+services {
+  ["prometheus"] {
+    image = "docker.io/prom/prometheus:v3.17.0"
+    command {
+      "--config.file=/etc/prometheus/prometheus.yml"
+      "--storage.tsdb.path=/prometheus"
+      "--storage.tsdb.retention.time=30d"
+    }
+    ports { ["web"] { target = 9090; published = 9090 } }
+    mounts {
+      ["/etc/prometheus/prometheus.yml"] { bind = "./prometheus.yml"; readOnly = true }
+      ["/prometheus"] { volume = "prometheus" }
+    }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:9090/-/healthy" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://prometheus.example.com" }
+  }
+  ["grafana"] {
+    image = "docker.io/grafana/grafana:13.3.4"
+    dependsOn { ["prometheus"] { condition = "healthy" } }
+    environment {
+      ["GF_SERVER_ROOT_URL"] = "https://grafana.example.com"
+      ["GF_ANALYTICS_REPORTING_ENABLED"] = "false"
+    }
+    ports { ["web"] { target = 3000; published = 3001 } }
+    mounts { ["/var/lib/grafana"] { volume = "grafana" } }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:3000/api/health" }
+      startPeriod = 20.s
+      interval = 5.s
+      retries = 3
+    }
+    labels { ["brine.address"] = "https://grafana.example.com" }
+  }
+  ["node-exporter"] {
+    image = "docker.io/prom/node-exporter:v1.13.1"
+    command { "--path.rootfs=/host" }
+    mounts { ["/host"] { bind = "/"; readOnly = true } }
+    memLimit = 64.mib
+  }
+}
+
+volumes {
+  ["prometheus"] {}
+  ["grafana"] {}
+}

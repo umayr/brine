@@ -1,0 +1,20 @@
+amends "dill:schema@0.45.0"
+
+name = "notes"
+engine = "docker"
+
+services {
+  ["memos"] {
+    image = "docker.io/neosmemo/memos:0.31.0"
+    ports { ["web"] { target = 5230; published = 5230 } }
+    mounts { ["/var/opt/memos"] { volume = "data" } }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:5230/healthz" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://notes.example.com" }
+  }
+}
+
+volumes { ["data"] {} }

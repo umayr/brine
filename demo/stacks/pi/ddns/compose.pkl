@@ -1,0 +1,24 @@
+amends "dill:schema@0.45.0"
+
+name = "ddns"
+engine = "podman"
+
+// Broken on purpose: it gives up a while after it starts, so the lab has an app
+// that needs a look.
+services {
+  ["updater"] {
+    image = "docker.io/library/alpine:3.24.4"
+    restart = "no"
+    stopGracePeriod = 1.s
+    command {
+      "sh"
+      "-c"
+      """
+      echo "ddns: checking the address of home.example.com"
+      sleep 40
+      echo "ddns: update refused: 401 Unauthorized (the token has expired)" >&2
+      exit 1
+      """
+    }
+  }
+}

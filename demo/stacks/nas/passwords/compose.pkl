@@ -1,0 +1,24 @@
+amends "dill:schema@0.45.0"
+
+name = "passwords"
+engine = "docker"
+
+services {
+  ["vaultwarden"] {
+    image = "docker.io/vaultwarden/server:1.38.0-alpine"
+    environment {
+      ["DOMAIN"] = "https://vault.example.com"
+      ["SIGNUPS_ALLOWED"] = "false"
+    }
+    ports { ["web"] { target = 80; published = 8087 } }
+    mounts { ["/data"] { volume = "data" } }
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:80/alive" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://vault.example.com" }
+  }
+}
+
+volumes { ["data"] {} }

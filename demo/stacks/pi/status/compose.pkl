@@ -1,0 +1,20 @@
+amends "dill:schema@0.45.0"
+
+name = "status"
+engine = "podman"
+
+services {
+  ["uptime-kuma"] {
+    image = "docker.io/louislam/uptime-kuma:2.5.13"
+    ports { ["web"] { target = 3001; published = 3002 } }
+    mounts { ["/app/data"] { volume = "data" } }
+    healthcheck {
+      test { "node"; "/app/extra/healthcheck.js" }
+      startPeriod = 30.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://status.example.com" }
+  }
+}
+
+volumes { ["data"] {} }

@@ -1,0 +1,22 @@
+amends "dill:schema@0.45.0"
+
+name = "files"
+engine = "docker"
+
+services {
+  ["filebrowser"] {
+    image = "docker.io/filebrowser/filebrowser:v2.63.23"
+    ports { ["web"] { target = 80; published = 8086 } }
+    mounts {
+      ["/srv"] { bind = "/srv/nas/files" }
+      ["/database"] { volume = "database" }
+      ["/config"] { volume = "config" }
+    }
+    labels { ["brine.address"] = "https://files.example.com" }
+  }
+}
+
+volumes {
+  ["database"] {}
+  ["config"] {}
+}

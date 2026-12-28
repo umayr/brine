@@ -1,0 +1,57 @@
+amends "dill:schema@0.45.0"
+
+import "dill:helpers" as dill
+
+name = "media"
+engine = "docker"
+
+local tz = dill.variable("TZ", "Europe/Berlin")
+
+services {
+  ["jellyfin"] {
+    image = "docker.io/jellyfin/jellyfin:10.11.11"
+    environment {
+      ["TZ"] = tz
+      ["JELLYFIN_PublishedServerUrl"] = "https://media.example.com"
+    }
+    ports { ["web"] { target = 8096; published = 8096 } }
+    mounts {
+      ["/config"] { volume = "jellyfin-config" }
+      ["/cache"] { volume = "jellyfin-cache" }
+      ["/media"] { bind = "/srv/nas/media"; readOnly = true }
+    }
+    memLimit = 1.gib
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:8096/health" }
+      startPeriod = 30.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://media.example.com" }
+  }
+  ["navidrome"] {
+    image = "docker.io/deluan/navidrome:0.65.0"
+    environment {
+      ["TZ"] = tz
+      ["ND_SCANSCHEDULE"] = dill.variable("MUSIC_SCAN", "@every 6h")
+      ["ND_LOGLEVEL"] = "info"
+    }
+    ports { ["web"] { target = 4533; published = 4533 } }
+    mounts {
+      ["/data"] { volume = "navidrome" }
+      ["/music"] { bind = "/srv/nas/media/music"; readOnly = true }
+    }
+    memLimit = 256.mib
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:4533/ping" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://music.example.com" }
+  }
+}
+
+volumes {
+  ["jellyfin-config"] {}
+  ["jellyfin-cache"] {}
+  ["navidrome"] {}
+}
