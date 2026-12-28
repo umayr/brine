@@ -55,6 +55,7 @@ Nothing is retried automatically. Inspect before retrying.
 
 - A failed or cancelled **create** may have reached the engine without returning an ID, so the container may exist. The Podman client also retries requests on transport errors, so one failure is not proof that no earlier create happened.
 - **`stop`, `down`, `rm` killed, or ended by a second Ctrl-C:** the engine may still finish the request. Check `dill ps`; running the command again is safe.
+- **`stop` or `down` lost the engine:** up to four containers were being stopped at once, so up to four can be stopped or unknown, not only one. No other stop is begun after that, and what an unknown container depends on is not touched.
 - **`teardown --delete-volumes`:** an error other than a refusal means [volume data may be partly gone](data.md#delete-a-stacks-data).
 - **`cp`, `exec` interrupted:** a copy may be partial, and the process in the container may still run.
 
