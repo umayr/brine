@@ -224,6 +224,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 		})
 	case "ephemeral":
 		eng.AddImage(img("alpine:3.20", 8))
+		eng.AddImage(img("busybox:1.36", 4)) // nothing uses it
 		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
 	case "slow":
 		eng.AddImage(img("example/app:1", 55))

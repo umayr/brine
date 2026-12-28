@@ -8,6 +8,11 @@
   {{template "ui/resource-tabs" .}}
   <div class="ui-toolbar" data-inventory-controls="{{if .Groups}}images-groups{{else}}images-body{{end}}">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <div class="ui-chips" role="group" aria-label="Filter images">
+      <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count></span></button>
+      <button type="button" class="ui-chip" data-chip="unused" aria-pressed="false" hidden>Unused<span class="ui-chip-count" data-chip-count></span></button>
+    </div>
+    {{if .CanOwn}}{{template "images-remove-unused" .}}{{end}}
     <span class="ui-grow"></span>
     {{if .Groups}}{{template "inventory-live"}}{{end}}
     <a class="ui-button ui-button-ghost" href="{{.At "/resources/disk"}}">Disk usage</a>
@@ -30,6 +35,14 @@
 <script src="{{static "host-containers.js"}}" defer></script>
 <script src="{{static "host-images.js"}}" defer></script>
 {{end}}
+
+{{/* Beside the Unused chip while it is chosen: the review that Disk usage has, of the host it names. Nothing is removed
+     from here. */ -}}
+{{define "images-remove-unused"}}{{if eq (len .RemoveOn) 1}}{{with index .RemoveOn 0}}<a class="ui-button ui-button-outline ui-button-sm" data-chip-action="unused" data-chip-host="{{if .Name}}{{.ID}}{{end}}" href="/resources/disk?host={{.ID}}" hidden>Remove unused{{with .Name}} on {{.}}{{end}}</a>{{end}}
+    {{- else if .RemoveOn}}<div class="ui-menu inv-remove" data-chip-action="unused" hidden>
+      {{template "ui/opens-button" (dict "ID" "images-remove-unused" "Text" "Remove unused")}}
+      <nav class="ui-menu-pop" id="images-remove-unused" aria-label="Remove unused images" data-arrows hidden>{{range .RemoveOn}}<a class="ui-menu-item" data-chip-host="{{.ID}}" href="/resources/disk?host={{.ID}}">On {{.Name}}</a>{{end}}</nav>
+    </div>{{end}}{{end}}
 
 {{define "images-pull-dialog"}}
   <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title">

@@ -62,6 +62,29 @@ test('images are grouped by host, and the same image has its own size on each', 
   await context.close();
 });
 
+test('Remove unused names the host whose review it opens', async ({ browser }) => {
+  for (const [width, theme] of [[1440, 'dark'], [390, 'light']]) {
+    const { page, context } = await open(browser, '/resources/images', { width, theme });
+    for (const name of ['alpha', 'beta', 'ephemeral']) await settled(page, name, 'rows');
+    const [alpha, beta, ephemeral] = [await hostId(page, 'alpha'), await hostId(page, 'beta'), await hostId(page, 'ephemeral')];
+    await page.locator('[data-chip="unused"]').press('Enter');
+    const opener = page.locator('[aria-controls="images-remove-unused"]');
+    await opener.press('Enter');
+    const menu = page.locator('#images-remove-unused');
+    await expect(menu.locator(`a[href="/resources/disk?host=${ephemeral}"]`)).toHaveText('On ephemeral');
+    // A host is not offered when its agent only reads, or nothing there is known to be unused.
+    await expect(menu.locator(`a[href="/resources/disk?host=${beta}"]`)).toHaveCount(0);
+    await expect(menu.locator(`a[href="/resources/disk?host=${alpha}"]`)).toBeHidden();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await noOverflow(page);
+    await snap(page, `images-remove-unused-${width}-${theme}`);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(opener).toBeFocused();
+    await context.close();
+  }
+});
+
 test('?host= narrows the images page to one host', async ({ browser }) => {
   const { page, context } = await open(browser, '/resources/images');
   const id = await hostId(page, 'beta');
