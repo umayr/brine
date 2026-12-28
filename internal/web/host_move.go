@@ -509,7 +509,7 @@ func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem
 	item := attentionItem{Title: st.Name, Href: stackPath(st.Name) + "/move", Action: "Open move", At: now}
 	switch m, err := h.moveOf(st); {
 	case err != nil:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move unknown", sentence(err.Error())+"."
+		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move outcome unknown", sentence(err.Error())+"."
 	case m != nil && m.Waits():
 		item.Sev, item.Kind, item.Reason = attentionErr, "Move waits for you", sentence(m.Why.Error())+"."
 	case m != nil && m.Active():

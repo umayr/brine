@@ -141,7 +141,7 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range list {
 		cl := classifyContainer(c)
 		m := ctrMember{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID,
-			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: c.Status + healthNote(c), Stale: stale, Other: other}
+			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: cmp.Or(c.Status, c.State) + healthNote(c), Stale: stale, Other: other}
 		if host != localGroupID {
 			m.RowID, m.Href = "hc-"+host+"-"+c.ID, "/hosts/"+host+"/containers/"+c.ID
 		}

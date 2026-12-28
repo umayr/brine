@@ -641,7 +641,7 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
 			}
 		}
-		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: "Update interrupted", Reason: reason,
+		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: capitalize(deploys.ClassWord("aside")), Reason: reason,
 			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(s.Name), Action: "Recover", At: at, AtLabel: "read"})
 	}
 	return items

@@ -34,7 +34,7 @@ func capitalize(s string) string {
 }
 
 // containerClasses is how each class stands on a page. Its label is
-// deploys.ClassWord, unless classifyContainer says more.
+// deploys.ClassWord; what the engine reported stands beside it.
 var containerClasses = map[string]containerClassification{
 	"running":    {Group: "running", Tone: "ok"},
 	"unhealthy":  {Group: "problems", Tone: "warn"},
@@ -54,18 +54,6 @@ func classifyContainer(c engine.ContainerInfo) containerClassification {
 	out := containerClasses[class]
 	out.Class, out.ExitCode = class, code
 	out.Label = capitalize(deploys.ClassWord(class))
-	switch {
-	case class == "aside":
-		out.Label = "Set aside by update"
-	case class == "failed" && c.State == "dead":
-		out.Label = "Dead"
-	case class == "stopped" && c.State == "created":
-		out.Label = "Created"
-	case class == "unknown" && c.State == "exited":
-		out.Label = "Exited, code unknown"
-	case class == "unknown" && c.State != "" && c.State != "unreachable":
-		out.Label = capitalize(c.State)
-	}
 	return out
 }
 

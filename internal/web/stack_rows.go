@@ -346,7 +346,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
 	if _, aside := bad["set aside"]; aside {
 		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, "update interrupted"})
+		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
 	}
 	for _, level := range []string{levelWrong, levelUnknown} {
 		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
