@@ -73,6 +73,17 @@ func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 				return fmt.Errorf("pull job %q image failed", n)
 			}
 		}
+		// A job that may run has the image that its secret variables are read from.
+		if !config.HasSecretVariables(j.Secrets) {
+			return nil
+		}
+		_, secrets, err := jobStorage(r.cfg.Files, n, j)
+		if err == nil {
+			err = orchestrator.PrepareVariables(ctx, r.engine, j.ImageRef(), j.Entrypoint, j.Command, secrets)
+		}
+		if err != nil {
+			return fmt.Errorf("job %q: %w", n, err)
+		}
 		return nil
 	})
 }

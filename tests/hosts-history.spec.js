@@ -68,7 +68,8 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   await page.getByRole('button', { name: '1 h' }).click();
   await expect(page.getByRole('button', { name: '1 h' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('average');
+  // The heading stays the reading of now, whatever range the chart shows.
+  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('');
   await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/^\d+(\.\d)?%$/);
   // The 15 minutes with nothing recorded are a hatched band, never a zero line.
   await expect(card(page, 'cpu').locator('svg text', { hasText: 'not recorded' })).toBeVisible();
@@ -78,7 +79,7 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   await expect(tip).toContainText('Not recorded');
   tip = await hoverAt(page, 0.9);
   await expect(tip).toContainText('%');
-  await expect(tip).not.toContainText('Not recorded');
+  await expect(tip).not.toContainText(/Not recorded|average/);
   // Keyboard reading.
   await card(page, 'cpu').locator('[data-chart]').focus();
   await page.keyboard.press('ArrowLeft');
@@ -95,7 +96,6 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   await expect(await hoverAt(page, (7 * 24 - 33) / (7 * 24))).toContainText('Not recorded');
 
   await page.getByRole('button', { name: 'Live', exact: true }).click();
-  await expect(card(page, 'cpu').locator('[data-sub]')).not.toHaveText('average');
   await expect(card(page, 'cpu').locator('[data-chart] svg path.ui-chart-line').first()).toBeVisible();
   await expect(card(page, 'cpu').locator('svg text', { hasText: 'not recorded' })).toHaveCount(0);
   await noOverflow(page);
@@ -113,8 +113,7 @@ test('a paired host charts its own history; one with nothing recorded says so', 
 
   await page.goto(new URL('/hosts/' + nodeB, base).href);
   await page.getByRole('button', { name: '1 h' }).click();
-  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('not recorded');
-  await expect(card(page, 'cpu').locator('[data-value]')).toHaveText('');
+  await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/%$/);
   await expect(card(page, 'cpu').locator('svg path.ui-chart-line')).toHaveCount(0);
   await expect(card(page, 'cpu').locator('svg text', { hasText: 'not recorded' })).toBeVisible();
   await context.close();
@@ -123,7 +122,8 @@ test('a paired host charts its own history; one with nothing recorded says so', 
 test('history on a narrow screen and in light theme', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts/local', { theme: 'light', width: 390 });
   await page.getByRole('button', { name: '24 h' }).click();
-  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('average');
+  await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/%$/);
+  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('');
   await expect(page.getByRole('button', { name: '7 d' })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: test.info().outputPath('history-light-narrow.png'), fullPage: true });

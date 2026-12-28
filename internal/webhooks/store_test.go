@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,36 @@ func TestFullQueueHoldsNoAlertBack(t *testing.T) {
 	}
 	if n := delivered(); n != 2 {
 		t.Fatalf("%d deliveries after there was room", n)
+	}
+}
+
+// The oldest goes first, and events of one moment as they were stored, whatever
+// their IDs.
+func TestWaitingEventsKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := testService(t, 1)
+	at := clock(s, time.Now())
+	ep, _ := testEndpoint(t, s)
+	publish(t, s, testEvent("evt_fill"))
+	for _, id := range []string{"evt_z", "evt_m", "evt_a"} {
+		publish(t, s, testEvent(id))
+	}
+	*at = at.Add(-time.Minute)
+	publish(t, s, testEvent("evt_older"))
+	*at = at.Add(time.Hour)
+	var got []string
+	for range 4 {
+		if _, e := s.db.Exec("UPDATE deliveries SET status='delivered'"); e != nil {
+			t.Fatal(e)
+		}
+		testutil.OK(t, s.deliverWaiting(ctx))
+		var id string
+		testutil.OK(t, s.db.QueryRow("SELECT event_id FROM deliveries WHERE status='pending' AND endpoint_id=?", ep.ID).Scan(&id))
+		got = append(got, id)
+	}
+	if want := []string{"evt_older", "evt_z", "evt_m", "evt_a"}; !slices.Equal(got, want) {
+		t.Errorf("delivered in the order %v, want %v", got, want)
 	}
 }
 
@@ -289,6 +320,7 @@ func TestCountsAndPruneFindTheirRowsByIndex(t *testing.T) {
 	}{
 		{requestsSince, "incoming_recent (trigger_id=? AND created>?)", []any{"trg_a", 0}},
 		{pruneEvents, "delivery_event (event_id=?)", []any{0}},
+		{oldestWaiting, "SEARCH events USING INDEX sqlite_autoindex_events_1 (id=?)", nil},
 	} {
 		rows, e := s.db.Query("EXPLAIN QUERY PLAN "+c.query, c.args...)
 		if e != nil {

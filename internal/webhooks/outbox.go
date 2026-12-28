@@ -126,9 +126,14 @@ func (s *outbox) deliverWaiting(ctx context.Context) error {
 	return nil
 }
 
+// oldestWaiting asks for each waiting event by its ID: a plain JOIN lets SQLite
+// read every stored event instead, once a second. Events of one moment are
+// taken as they were stored.
+const oldestWaiting = "SELECT payload FROM waiting_events CROSS JOIN events USING(id) ORDER BY created,events.rowid LIMIT 1"
+
 func (s *outbox) deliverOldest(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var event Event
-	e := one(ctx, tx, "SELECT payload FROM waiting_events JOIN events USING(id) ORDER BY created LIMIT 1").into(jsonColumn{&event})
+	e := one(ctx, tx, oldestWaiting).into(jsonColumn{&event})
 	if errors.Is(e, ErrNotFound) {
 		return false, nil
 	}

@@ -254,6 +254,9 @@ func (p *PodmanEngine) create(ctx context.Context, c *creation) (string, error) 
 	if err := c.read(); err != nil {
 		return "", err
 	}
+	if err := c.through(ctx, p); err != nil {
+		return "", err
+	}
 	s := podmanSpec(c)
 	var err error
 	if s.Labels, err = c.labels(); err != nil {
@@ -314,7 +317,7 @@ func (p *PodmanEngine) mount(ctx context.Context, c *creation, s *specgen.SpecGe
 	if err := p.addMounts(ctx, s, c.name, c.volumes, c.stack, c.probe); err != nil {
 		return err
 	}
-	addSecretBinds(s, c.secrets)
+	addSecretBinds(s, c.files)
 	if c.probe != "" {
 		return nil
 	}
@@ -342,9 +345,9 @@ func podmanSpec(c *creation) *specgen.SpecGenerator {
 		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
 	}
 	s.Env = svc.Environment
-	s.Entrypoint = svc.Entrypoint
-	if len(svc.Command) > 0 {
-		s.Command = svc.Command
+	s.Entrypoint = c.entrypoint
+	if len(c.command) > 0 {
+		s.Command = c.command
 	}
 	if svc.ReadOnlyRootFilesystem {
 		s.ReadOnlyFilesystem = &yes
@@ -1015,6 +1018,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Resources:        res,
 	}
 	p.readRuntimeFields(data, live)
+	live.readHelper()
 	return live, nil
 }
 

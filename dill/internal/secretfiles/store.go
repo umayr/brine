@@ -5,10 +5,14 @@ package secretfiles
 // os.Root is not used: it follows symlinks that stay inside the root.
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -19,6 +23,7 @@ const (
 	tempPrefix = ".tmp-"
 	dirMode    = 0711
 	markerMode = 0700
+	helperMode = 0755
 )
 
 func reason(err error) Error {
@@ -408,4 +413,53 @@ func (r Root) Remove(stack, name string) (bool, error) {
 		}
 	}
 	return exists, nil
+}
+
+// HelperDir is the folder of the helpers, beside the stacks. No stack can have the name.
+const HelperDir = ".helpers"
+
+// WriteHelper puts a program that containers mount into the secrets directory,
+// under a name made from its content, and returns its path. A container runs
+// it as its own user, so anyone may read and run it and only its owner write it.
+func (r Root) WriteHelper(data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	name := "env-" + hex.EncodeToString(sum[:16])
+	path := filepath.Join(r.path, HelperDir, name)
+	dir, err := r.stack(HelperDir, true)
+	if err != nil {
+		return "", err
+	}
+	defer unix.Close(dir)
+	if fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0); err == nil {
+		file := os.NewFile(uintptr(fd), name)
+		defer file.Close()
+		var st unix.Stat_t
+		if unix.Fstat(fd, &st) == nil && kind(st) == unix.S_IFREG && uint32(st.Mode)&07777 == helperMode {
+			if found, err := io.ReadAll(io.LimitReader(file, int64(len(data))+1)); err == nil && bytes.Equal(found, data) {
+				return path, nil
+			}
+		}
+	}
+	temp := tempPrefix + rand.Text()
+	fd, err := unix.Openat(dir, temp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return "", reason(err)
+	}
+	// Gone already after a successful rename.
+	defer unix.Unlinkat(dir, temp, 0)
+	file := os.NewFile(uintptr(fd), temp)
+	_, err = file.Write(data)
+	if err == nil {
+		err = unix.Fchmod(fd, helperMode)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err != nil || closeErr != nil {
+		return "", Unavailable
+	}
+	if unix.Renameat(dir, temp, dir, name) != nil || syncDir(dir) != nil {
+		return "", Unavailable
+	}
+	return path, nil
 }
