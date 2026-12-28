@@ -1,0 +1,17 @@
+pages:
+  - name: Home
+    columns:
+      - size: full
+        widgets:
+          - type: bookmarks
+            groups:
+              - title: Apps
+                links:
+                  - title: Media
+                    url: https://media.example.com
+                  - title: Photos
+                    url: https://photos.example.com
+                  - title: Reader
+                    url: https://reader.example.com
+                  - title: Git
+                    url: https://git.example.com

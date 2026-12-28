@@ -1,0 +1,29 @@
+amends "dill:schema@0.45.0"
+
+name = "dns"
+engine = "docker"
+
+services {
+  ["adguard"] {
+    image = "docker.io/adguard/adguardhome:v0.107.80"
+    ports {
+      ["web"] { target = 3000; published = 8053 }
+      ["dns"] { target = 53; published = 5300; protocol = "udp" }
+    }
+    mounts {
+      ["/opt/adguardhome/work"] { volume = "work" }
+      ["/opt/adguardhome/conf"] { volume = "conf" }
+    }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:3000/" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://dns.example.com" }
+  }
+}
+
+volumes {
+  ["work"] {}
+  ["conf"] {}
+}

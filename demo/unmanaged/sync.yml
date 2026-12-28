@@ -1,0 +1,8 @@
+services:
+  syncthing:
+    image: docker.io/syncthing/syncthing:2.1.7
+    restart: unless-stopped
+    ports: ["8384:8384"]
+    volumes: ["config:/var/syncthing"]
+volumes:
+  config:

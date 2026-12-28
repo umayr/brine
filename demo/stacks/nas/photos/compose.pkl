@@ -1,0 +1,30 @@
+amends "dill:schema@0.45.0"
+
+name = "photos"
+engine = "docker"
+
+services {
+  ["gallery"] {
+    image = "docker.io/bpatrik/pigallery2:3.5.2-alpine"
+    environment { ["NODE_ENV"] = "production" }
+    ports { ["web"] { target = 80; published = 8085 } }
+    mounts {
+      ["/app/data/config"] { volume = "config" }
+      ["/app/data/db"] { volume = "db" }
+      ["/app/data/tmp"] { volume = "thumbnails" }
+      ["/app/data/images"] { bind = "/srv/nas/photos"; readOnly = true }
+    }
+    healthcheck {
+      test { "wget"; "-q"; "--spider"; "http://127.0.0.1:80/heartbeat" }
+      startPeriod = 20.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://photos.example.com" }
+  }
+}
+
+volumes {
+  ["config"] {}
+  ["db"] {}
+  ["thumbnails"] {}
+}

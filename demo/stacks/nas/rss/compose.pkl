@@ -1,0 +1,94 @@
+amends "dill:schema@0.45.0"
+
+import "dill:helpers" as dill
+
+name = "rss"
+engine = "docker"
+secrets {
+  "admin-password"
+  "db-password"
+}
+
+services {
+  ["miniflux"] {
+    image = "docker.io/miniflux/miniflux:2.3.6"
+    dependsOn { ["db"] { condition = "healthy" } }
+    environment {
+      ["DATABASE_URL"] = "host=db user=miniflux dbname=miniflux sslmode=disable"
+      ["RUN_MIGRATIONS"] = "1"
+      ["CREATE_ADMIN"] = "1"
+      ["ADMIN_USERNAME"] = dill.variable("ADMIN_USERNAME", "admin")
+      ["POLLING_FREQUENCY"] = dill.variable("POLLING_MINUTES", "60")
+      ["BASE_URL"] = "https://reader.example.com/"
+    }
+    // The passwords reach Miniflux as variables, and never its configuration.
+    secrets {
+      ["admin-password"] { variable = "ADMIN_PASSWORD"; uid = 65534 }
+      ["db-password"] { variable = "PGPASSWORD"; uid = 65534 }
+    }
+    ports { ["web"] { target = 8080; published = 8083 } }
+    healthcheck {
+      test { "/usr/bin/miniflux"; "-healthcheck"; "auto" }
+      startPeriod = 10.s
+      interval = 10.s
+    }
+    labels { ["brine.address"] = "https://reader.example.com" }
+  }
+  ["db"] {
+    image = "docker.io/library/postgres:17.11-alpine"
+    environment {
+      ["POSTGRES_USER"] = "miniflux"
+      ["POSTGRES_DB"] = "miniflux"
+      ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password"
+    }
+    // Read by PostgreSQL as a file.
+    secrets { ["db-password"] { uid = 65534 } }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+    healthcheck {
+      test { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "miniflux" }
+      startPeriod = 10.s
+      interval = 5.s
+    }
+    // The database is saved before an update replaces it.
+    snapshot {
+      image = "docker.io/library/alpine:3.24.4"
+      save { "sh"; "-c"; "tar -czf /backups/$DILL_SNAPSHOT_ID.tar.gz -C /data ." }
+      restore { "sh"; "-c"; "find /data -mindepth 1 -delete && tar -xzf /backups/$DILL_SNAPSHOT_ID.tar.gz -C /data" }
+      mounts {
+        ["/data"] { volume = "db" }
+        ["/backups"] { volume = "snapshots" }
+      }
+      keep { count = 5 }
+    }
+  }
+}
+
+jobs {
+  // The daily backup: see the Backups tab.
+  ["backup"] {
+    trigger = "manual"
+    image = "docker.io/library/postgres:17.11-alpine"
+    dependsOn { "db" }
+    secrets { ["db-password"] { uid = 65534 } }
+    command {
+      "sh"
+      "-c"
+      """
+      set -eu
+      export PGPASSWORD="$(cat /run/secrets/db-password)"
+      file="/backups/miniflux-$(date +%F-%H%M%S).dump"
+      pg_dump -h db -U miniflux -Fc -f "$file.tmp" miniflux
+      mv "$file.tmp" "$file"
+      find /backups -name 'miniflux-*.dump' -mtime +14 -delete
+      echo "Saved $(du -h "$file" | cut -f1) to ${file#/backups/}"
+      """
+    }
+    mounts { ["/backups"] { volume = "dumps" } }
+  }
+}
+
+volumes {
+  ["db"] {}
+  ["snapshots"] {}
+  ["dumps"] {}
+}
