@@ -5,10 +5,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 func listening(protocol string, port int, ips ...string) visibility {
@@ -213,55 +215,30 @@ func TestCheckFailureNamesWhatFailed(t *testing.T) {
 	}
 }
 
+// The data check warns of what writes the data of a service that is started,
+// and refuses nothing.
 func TestDataChecks(t *testing.T) {
 	t.Parallel()
-	cfg := &config.DillConfig{
-		Volumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "old_data"}},
-		Services: map[string]*config.Service{"db": {ContainerName: "kept", Mounts: []json.RawMessage{
-			json.RawMessage(`{"type":"volume","volume":"data","target":"/var/lib/data"}`),
-			json.RawMessage(`{"type":"bind","source":"/srv/old/conf","target":"/conf"}`),
-			json.RawMessage(`{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"}`),
-		}}},
+	starts := []Change{{Verb: VerbCreate, Resource: Resource{Kind: Container, Name: "new-db", Service: "db"}},
+		{Verb: VerbNone, Resource: Resource{Kind: Container, Name: "new-web", Service: "web"}}}
+	got := dataChecks(starts, []takeover.Writer{
+		{Name: "old-db-1", Project: "old", Service: "db", For: "db", Volume: "old_data", Running: true},
+		{Name: "backup", For: "db", Folder: "/srv/old"},
+		{Name: "systemd-db", Unit: "db.service", For: "db", Volume: "old_data", Running: true},
+		{Name: "old-web-1", For: "web", Volume: "old_data", Running: true},
+	})
+	if len(got) != 3 {
+		t.Fatalf("checks = %#v", got)
 	}
-	starts := []Change{{Verb: VerbCreate, Resource: Resource{Kind: Container, Name: "new-db", Service: "db"}}}
-	running := func(service, kind, name, source string, readOnly bool) orchestrator.ComposeMount {
-		return orchestrator.ComposeMount{Container: "old-db-1", Project: "old", Service: service, Type: kind, Name: name, Source: source, ReadOnly: readOnly}
-	}
-	unit := func(name, container string) orchestrator.ComposeMount {
-		return orchestrator.ComposeMount{Container: container, Unit: name + ".service", Service: name, Type: "volume", Name: "old_data"}
-	}
-	for name, test := range map[string]struct {
-		changes []Change
-		mount   orchestrator.ComposeMount
-		fails   string
-		status  CheckStatus
-	}{
-		"same volume":                {starts, running("db", "volume", "old_data", "/engine/old_data", false), "old_data", CheckFail},
-		"same folder":                {starts, running("db", "bind", "", "/srv/old/conf", false), "/srv/old/conf", CheckFail},
-		"folder of a virtual engine": {starts, running("db", "bind", "", "/host_mnt/srv/old/conf", false), "/srv/old/conf", CheckFail},
-		"another volume":             {starts, running("db", "volume", "other_data", "", false), "", ""},
-		"another folder":             {starts, running("db", "bind", "", "/srv/copy/conf", false), "", ""},
-		"renamed service, volume":    {starts, running("database", "volume", "old_data", "", false), "old_data", CheckUnknown},
-		"renamed, only read there":   {starts, running("database", "volume", "old_data", "", true), "", ""},
-		"folder of another service":  {starts, running("database", "bind", "", "/srv/old/conf", false), "", ""},
-		"only read there":            {starts, running("db", "volume", "old_data", "", true), "", ""},
-		"unit of the same name":      {starts, unit("db", "systemd-db"), "old_data", CheckFail},
-		"unit of the kept container": {starts, unit("database", "kept"), "old_data", CheckFail},
-		"unit of another service":    {starts, unit("database", "other"), "old_data", CheckUnknown},
-		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), "", ""},
-		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), "", ""},
+	for i, want := range []struct{ name, detail, remedy string }{
+		{"old_data", "of Compose project old, service db, is running", "unless both are meant to share it"},
+		{"/srv/old", "restart policy always", "change its restart policy"},
+		{"old_data", "of systemd unit db.service is running", "stop that unit"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			got := dataChecks(cfg, "new", test.changes, []orchestrator.ComposeMount{test.mount})
-			if test.fails == "" {
-				if len(got) != 0 {
-					t.Fatalf("checks = %#v, want none", got)
-				}
-				return
-			}
-			if len(got) != 1 || got[0].ID != CheckData || got[0].Status != test.status || got[0].Resource.Name != test.fails {
-				t.Fatalf("checks = %#v, want one failure of %s", got, test.fails)
-			}
-		})
+		c := got[i]
+		if c.ID != CheckData || c.Status != CheckUnknown || c.Resource.Name != want.name ||
+			!strings.Contains(c.Detail, want.detail) || !strings.Contains(c.Remedy, want.remedy) {
+			t.Errorf("check %d = %#v", i, c)
+		}
 	}
 }

@@ -71,11 +71,11 @@ app that reads another path, or runs as another user, needs `target`, `uid` or
 
 ### A stack that runs
 
-For a running stack, then back up, remove the old containers in Compose or
-Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
-remove or adopt them. Plan fails while a Compose container of the same service
-still writes to a volume or folder of the stack. If the app then starts empty,
-the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
+For a running stack, then back up, and either [**Take over**](#take-over) or
+remove the old containers in Compose or Portainer **keeping the volumes**, and
+Plan and Apply. Plan is refused while an old container still holds a service. If
+the app then starts empty, the Compose folder was wrong: the data is still where
+it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
 
 **Quadlet files** go in the same box: choose or drop the `.container`, `.volume`,
@@ -121,21 +121,32 @@ Creating the stack changes nothing on the host. Then:
 those are not healthy, or one without a health check ends or restarts within a
 few seconds, the old ones come back.
 
-It is offered on any stack whose services are held by containers Dill did not
-make: one with the same container name, or a running one of the same service in
-the same app. A Compose project is the same app when it has one of those names,
-writes the same data, or publishes the same port from the same image; one named
-like the stack needs only the image or the port. The review shows each
-container's service, image and data. Without **Take over**, Apply is refused
-while one of them runs, also from a token, a webhook or auto-deploy.
+It is offered for a service that has no container of the stack yet and is held
+by one Dill did not make:
+
+- one with the service's container name;
+- one of the same service name or image that publishes the same port;
+- one of the same image that writes a named volume of the service's, or nothing
+  but the service's data.
+
+Without **Take over**, Apply is refused while one of them runs, also from a
+token, a webhook or auto-deploy. A stopped one with restart policy `always`
+counts as running, since the engine starts it again: take it over, remove it or
+change its policy (`docker update --restart no NAME`). The review shows each
+container's service, image and data.
+
+Apps share folders on purpose, so other writers of a service's data refuse
+nothing. The plan's checks name them as unknown: any other writer of a named
+volume of the service, one of another image that writes only the service's
+data, and one of the same image that shares some folders. Folders are compared
+after following the symlinks Dill can see, and a volume that is a host folder
+counts as that folder.
 
 - Images are pulled, and secrets and storage checked, before anything stops.
 - The old containers stop one after another, are renamed
   `NAME.dill-taken-over` and have their restart policy switched off. Volumes and
   folders are used as they are; nothing is copied or removed.
-- All of them go or none: one left running could write the same data. A running
-  container that writes a volume or folder of a new service, and that no service
-  replaces, refuses the take-over: stop it, or add it to the recipe.
+- All of them go or none: one left running could write the same data.
 - The old data has to be where it was: each volume or folder a container writes
   needs the same mount, at the same path, in its service.
 - Each container gets its own stop time. All of them together have to fit in the
@@ -145,7 +156,7 @@ while one of them runs, also from a token, a webhook or auto-deploy.
   and a service with a `beforeUp` or `afterUp` job.
 - If the old ones come back, every container the take-over made is removed first,
   also of services the recipe adds. While one cannot be removed, no old one is
-  started.
+  started. Each old one that can start does, and the others are named.
 
 Afterwards Overview says how many old containers are kept. **Remove** (owner)
 removes those containers, never volumes, networks or images. Deleting the stack
@@ -160,7 +171,8 @@ docker start NAME
 ```
 
 A take-over that was cut off, for example by a power cut, blocks the stack until
-you [recover](going-back.md#recover) it.
+you [recover](going-back.md#recover) it. An old container that was removed since
+is left out.
 
 ### Several apps at once
 

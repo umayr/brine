@@ -563,8 +563,8 @@ type observed struct {
 	published []orchestrator.PublishedPort
 	sight     visibility
 	// composed is what running Compose containers have mounted.
-	composed []orchestrator.ComposeMount
-	users    runUsers
+	writers []takeover.Writer
+	users   runUsers
 	// taken are the containers the request takes over, and takenHost those of
 	// them in the host's network.
 	taken     []core.Taken
@@ -633,12 +633,12 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return out, err
 	}
-	if out.composed, err = engine.ListComposeMounts(ctx); err != nil {
+	if out.writers, err = takeover.Writers(ctx, engine, takeover.Scope{Stack: ev.stack, Config: ev.cfg, Services: ev.request.Services, NoDeps: ev.request.NoDeps}); err != nil {
 		return out, err
 	}
 	// What is stopped for this up writes nothing beside it.
-	out.composed = slices.DeleteFunc(out.composed, func(m orchestrator.ComposeMount) bool {
-		return slices.ContainsFunc(out.taken, func(t core.Taken) bool { return t.Name == m.Container })
+	out.writers = slices.DeleteFunc(out.writers, func(w takeover.Writer) bool {
+		return slices.ContainsFunc(out.taken, func(t core.Taken) bool { return t.ID == w.ID })
 	})
 	// Only a note depends on it, so an engine that does not say stops no plan.
 	boots, err := engine.StartsUnlessStopped(ctx)

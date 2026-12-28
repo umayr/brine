@@ -10,6 +10,7 @@ import (
 	"math"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ type HostContainer struct {
 	Restart             string
 	RestartRetries      int
 	NetworkMode         string
+	// Ports are the host ports it is set to publish, also while it is stopped.
+	Ports []PublishedPort
 	// Mounts have as Source the volume's name or the bind's path.
 	Mounts []config.VolumeMount
 }
@@ -95,6 +98,11 @@ func (d *DockerEngine) ListHostContainers(ctx context.Context) ([]HostContainer,
 			Restart: string(info.HostConfig.RestartPolicy.Name), RestartRetries: info.HostConfig.RestartPolicy.MaximumRetryCount,
 			NetworkMode: string(info.HostConfig.NetworkMode)}
 		item.StartedAt, _ = time.Parse(time.RFC3339Nano, info.State.StartedAt)
+		for port, bindings := range info.HostConfig.PortBindings {
+			for _, binding := range bindings {
+				item.Ports = appendBound(item.Ports, item.Name, string(port), binding.HostPort)
+			}
+		}
 		for _, m := range info.Mounts {
 			item.Mounts = append(item.Mounts, hostMount(string(m.Type), m.Name, m.Source, m.Destination, m.RW))
 		}
@@ -126,6 +134,11 @@ func (p *PodmanEngine) ListHostContainers(ctx context.Context) ([]HostContainer,
 			Running:    data.State.Running || data.State.Restarting || data.State.Paused,
 			AutoRemove: data.HostConfig.AutoRemove, StartedAt: data.State.StartedAt, StopTimeout: stopGrace(&timeout),
 			NetworkMode: data.HostConfig.NetworkMode, Restarts: int(data.RestartCount)}
+		for port, bindings := range data.HostConfig.PortBindings {
+			for _, binding := range bindings {
+				item.Ports = appendBound(item.Ports, item.Name, port, binding.HostPort)
+			}
+		}
 		if policy := data.HostConfig.RestartPolicy; policy != nil {
 			item.Restart, item.RestartRetries = policy.Name, int(policy.MaximumRetryCount)
 		}
@@ -151,6 +164,16 @@ func stopGrace(seconds *int) time.Duration {
 		return NoStopLimit
 	}
 	return time.Duration(*seconds) * time.Second
+}
+
+// appendBound adds the host port of a binding of "80/tcp", if it names one.
+func appendBound(ports []PublishedPort, name, inside, host string) []PublishedPort {
+	n, err := strconv.Atoi(host)
+	if err != nil || n == 0 {
+		return ports
+	}
+	_, protocol, _ := strings.Cut(inside, "/")
+	return append(ports, PublishedPort{Container: name, Port: n, Protocol: cmp.Or(protocol, "tcp")})
 }
 
 // SystemFolder reports a host folder that holds the system, not an app's data.

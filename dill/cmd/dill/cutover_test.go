@@ -156,7 +156,7 @@ func TestProbeCoversEveryMutator(t *testing.T) {
 		"TaggedImages": true, "RunState": true, "ImageUser": true, "ImageCommand": true, "WaitJob": true, "InspectJob": true, "ListJobs": true,
 		"StateMarkers": true, "Identity": true, "HostIdentity": true, "EngineName": true, "CLIEndpoint": true, "DiagnosticVersion": true,
 		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
-		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeMounts": true, "ListComposeContainers": true,
+		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeContainers": true,
 		"CheckNetworkAttachments": true, "CheckNetworkAddressing": true, "CheckDevices": true, "PlanVolume": true, "PlanNetwork": true,
 		"SecretFilesSupported": true, "StartsUnlessStopped": true, "ListHostContainers": true, "HostFacts": true}
 	probe := newProbe()

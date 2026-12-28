@@ -63,6 +63,3 @@ func (Empty) ListHostContainers(context.Context) ([]orchestrator.HostContainer, 
 func (Empty) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }
-func (Empty) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
-	return nil, nil
-}

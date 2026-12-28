@@ -1,9 +1,11 @@
 package takeover_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +24,11 @@ type engine struct {
 	containers []orchestrator.HostContainer
 	published  []orchestrator.PublishedPort
 	removed    []string
+	volumes    map[string]*orchestrator.VolumeInfo
+}
+
+func (e *engine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
+	return e.volumes[name], nil
 }
 
 func (e *engine) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
@@ -73,6 +80,13 @@ func compose(id, project, service, image string) orchestrator.HostContainer {
 
 func raw(s string) []json.RawMessage { return []json.RawMessage{json.RawMessage(s)} }
 
+// held is a Compose container under the name the recipe gives its service.
+func held(id, service string) orchestrator.HostContainer {
+	c := compose(id, "shop", service, "example.test/"+service+":1")
+	c.Name = map[string]string{"web": "shop_web", "db": "shop-db"}[service]
+	return c
+}
+
 // shop is a recipe of a web server on port 8080 and a database with a volume.
 func shop() *config.DillConfig {
 	declared := map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "shop_data"}}
@@ -96,65 +110,160 @@ func find(t *testing.T, e *engine, change func(*takeover.Scope)) []takeover.Cont
 	return found
 }
 
-func names(found []takeover.Container) string {
-	var out []string
-	for _, c := range found {
-		out = append(out, c.Name+"="+c.Service)
-	}
-	return strings.Join(out, " ")
+// media is shop with a database of its own image and folders for the web server.
+func media() *config.DillConfig {
+	cfg := shop()
+	cfg.Services["db"].Image = "postgres:17"
+	cfg.Services["web"].Mounts = append(raw(`{"type":"bind","source":"/srv/shop/config","target":"/config"}`),
+		raw(`{"type":"bind","source":"/srv/media","target":"/media"}`)...)
+	return cfg
 }
 
-func TestFind(t *testing.T) {
-	// The project has the stack's name.
-	e := &engine{containers: []orchestrator.HostContainer{
-		compose("aa", "shop", "web", "example.test/web:1"),
-		compose("b", "shop", "db", "example.test/db:1"),
-		compose("c", "shop", "cache", "example.test/cache:1"), // no service of the recipe
-		compose("d", "other", "web", "example.test/web:1"),    // another app
-	}}
-	if got := names(find(t, e, nil)); got != "shop-db-1=db shop-web-1=web" {
-		t.Fatal("by project:", got)
-	}
-	if got := names(find(t, e, func(s *takeover.Scope) { s.Services, s.NoDeps = []string{"web"}, true })); got != "shop-web-1=web" {
-		t.Fatal("selected:", got)
-	}
+func bind(source string) config.VolumeMount {
+	return config.VolumeMount{Type: "bind", Source: source, Target: "/in" + source}
+}
 
-	// Another project is the same app when it holds the port with the image.
-	// Then its other services of the recipe go too.
-	moved := []orchestrator.HostContainer{compose("a", "old", "web", "example.test/web:1"), compose("bb", "old", "db", "other.test/db")}
-	e = &engine{containers: moved, published: []orchestrator.PublishedPort{{Container: "old-web-1", Port: 8080, Protocol: "tcp"}}}
-	if got := names(find(t, e, nil)); got != "old-web-1=web old-db-1=db" {
-		t.Fatal("by port:", got)
-	}
-	moved[0].Image = "example.test/proxy"
-	if got := names(find(t, e, nil)); got != "" {
-		t.Fatal("a port held by another program:", got)
-	}
-	// Or when it writes the same data.
-	moved[1].Mounts = []config.VolumeMount{{Type: "volume", Source: "shop_data", Target: "/var/lib/db"}}
-	if got := names(find(t, e, nil)); got != "old-db-1=db old-web-1=web" && got != "old-web-1=web old-db-1=db" {
-		t.Fatal("by data:", got)
-	}
+func volume(name string) config.VolumeMount {
+	return config.VolumeMount{Type: "volume", Source: name, Target: "/x"}
+}
 
-	// A container with the service's name holds it, running or not.
-	named := compose("a", "", "", "anything")
-	named.Name, named.Running, named.Labels = "shop-db", false, nil
-	if got := names(find(t, &engine{containers: []orchestrator.HostContainer{named}}, nil)); got != "shop-db=db" {
-		t.Fatal("by name:", got)
+// run is a container started by hand.
+func run(image string, mounts ...config.VolumeMount) orchestrator.HostContainer {
+	return orchestrator.HostContainer{ID: "o", Name: "other", Image: image, Running: true, Restart: "no", Mounts: mounts}
+}
+
+// deployed adds the stack's own containers.
+func deployed(c orchestrator.HostContainer) []orchestrator.HostContainer {
+	out := []orchestrator.HostContainer{c}
+	for _, service := range []string{"web", "db"} {
+		out = append(out, orchestrator.HostContainer{ID: service, Name: "own-" + service,
+			Labels: map[string]string{"dill.stack": "shop", "dill.service": service}})
 	}
-	// Dill's own and the kept ones are not asked about.
-	own := named
-	own.Labels = map[string]string{"dill.managed": "true"}
-	kept := compose("k", "shop", "web", "example.test/web:1")
-	kept.Name, kept.Running = orchestrator.TakenName(kept.Name), false
-	if got := names(find(t, &engine{containers: []orchestrator.HostContainer{own, kept}}, nil)); got != "" {
-		t.Fatal("own or kept:", got)
+	return out
+}
+
+// What holds a service that is to be created, what is only said to write its
+// data, and what is left alone.
+func TestFindAndWriters(t *testing.T) {
+	composed := func(c orchestrator.HostContainer, project, service string) orchestrator.HostContainer {
+		c.Labels = map[string]string{"com.docker.compose.project": project, "com.docker.compose.service": service}
+		return c
+	}
+	with := func(c orchestrator.HostContainer, change func(*orchestrator.HostContainer)) orchestrator.HostContainer {
+		change(&c)
+		return c
+	}
+	port := []orchestrator.PublishedPort{{Port: 8080, Protocol: "tcp"}}
+	stopped := func(restart string) func(*orchestrator.HostContainer) {
+		return func(c *orchestrator.HostContainer) { c.Running, c.Restart = false, restart }
+	}
+	socket := bind("/var/run/docker.sock")
+	for name, test := range map[string]struct {
+		c             orchestrator.HostContainer
+		publishes     bool
+		held, written string // the services
+	}{
+		"the service's name":               {c: with(run("anything"), func(c *orchestrator.HostContainer) { c.Name = "shop-db"; stopped("no")(c) }), held: "db"},
+		"a name and an image alone":        {c: composed(run("example.test/web:1"), "shop", "web")},
+		"the same service and port":        {c: composed(run("example.test/proxy"), "old", "web"), publishes: true, held: "web"},
+		"the same image and port":          {c: run("example.test/web:1"), publishes: true, held: "web"},
+		"a port alone":                     {c: run("example.test/proxy"), publishes: true},
+		"the same image on the volume":     {c: run("docker.io/library/postgres:16", volume("shop_data"), bind("/srv/own")), held: "db", written: "db"},
+		"nothing but its data":             {c: composed(run("example.test/web:1", bind("/srv/shop/config"), socket), "old", "app"), held: "web", written: "web"},
+		"a folder inside, the same image":  {c: run("example.test/web:1", bind("/srv/media/in")), held: "web", written: "web"},
+		"another image on the volume":      {c: run("example.test/backup", volume("shop_data")), written: "db"},
+		"another image with only its data": {c: run("example.test/pgvector", bind("/srv/media")), written: "web"},
+		"a second instance":                {c: composed(run("example.test/web:1", bind("/srv/other/config"), bind("/srv/media")), "two", "web"), written: "web"},
+		"the same image on a folder above": {c: run("example.test/web:1", bind("/srv")), written: "web"},
+		"another app's same service name":  {c: composed(run("example.test/photos", bind("/srv/media/photos"), bind("/srv/photos")), "photos", "web")},
+		"a different app on shared media":  {c: run("example.test/player", bind("/srv/player"), bind("/srv/media"))},
+		"stopped, but started again":       {c: with(run("postgres:17", volume("shop_data")), stopped("always")), held: "db", written: "db"},
+		"stopped by a person":              {c: with(run("postgres:17", volume("shop_data")), stopped("unless-stopped"))},
+	} {
+		test.c.Name = cmp.Or(test.c.Name, "other")
+		e := &engine{containers: []orchestrator.HostContainer{test.c}}
+		if test.publishes {
+			port[0].Container, e.published = test.c.Name, port
+		}
+		scope := takeover.Scope{Stack: "shop", Config: media()}
+		writers := func() string {
+			list, err := takeover.Writers(context.Background(), e, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var services []string
+			for _, w := range list {
+				services = append(services, w.For)
+			}
+			return strings.Join(slices.Compact(services), " ")
+		}
+		var services []string
+		for _, c := range find(t, e, func(s *takeover.Scope) { s.Config = media() }) {
+			services = append(services, c.Service)
+		}
+		if got := strings.Join(services, " "); got != test.held {
+			t.Errorf("%s: holds %q, want %q", name, got, test.held)
+		}
+		if got := writers(); test.held == "" && got != test.written || test.written != "" && !strings.Contains(got, test.written) {
+			t.Errorf("%s: writers of %q, want %q", name, got, test.written)
+		}
+		// A stack that is deployed is never held up.
+		e.containers = deployed(test.c)
+		if found := find(t, e, func(s *takeover.Scope) { s.Config = media() }); len(found) != 0 {
+			t.Errorf("%s, deployed: %+v", name, found)
+		}
+	}
+}
+
+// A stopped one's port is known from how it was made.
+func TestFindAStoppedContainerByItsPort(t *testing.T) {
+	c := run("example.test/web:1")
+	c.Running, c.Restart = false, "always"
+	c.Ports = []orchestrator.PublishedPort{{Container: "other", Port: 8080, Protocol: "tcp"}}
+	found := find(t, &engine{containers: []orchestrator.HostContainer{c}}, nil)
+	if len(found) != 1 || !strings.Contains(found[0].Beside(), "change its restart policy") {
+		t.Fatalf("%+v", found)
+	}
+}
+
+// Folders are compared as the host has them: through symlinks, and a volume that
+// is a folder of the host as that folder.
+func TestFindTheSameFolderByAnotherWay(t *testing.T) {
+	dir := t.TempDir()
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "link")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	cfg := shop()
+	cfg.Services["web"].Mounts = raw(fmt.Sprintf(`{"type":"bind","source":%q,"target":"/www"}`, filepath.Join(link, "new")))
+	backed := &orchestrator.VolumeInfo{Name: "old", Options: map[string]string{"o": "bind", "type": "none", "device": real}, Mountpoint: "/engine/old/_data"}
+	for name, mount := range map[string]config.VolumeMount{
+		"a symlink":            bind(filepath.Join(real, "new")),
+		"a volume on a folder": volume("old"),
+	} {
+		c := run("example.test/web:1", mount)
+		e := &engine{containers: []orchestrator.HostContainer{c}, volumes: map[string]*orchestrator.VolumeInfo{"old": backed}}
+		if name == "a volume on a folder" {
+			// It holds the service's folder, so it writes it and more.
+			list, err := takeover.Writers(context.Background(), e, takeover.Scope{Stack: "shop", Config: cfg})
+			if err != nil || len(list) != 1 || list[0].For != "web" {
+				t.Errorf("%s: %+v %v", name, list, err)
+			}
+			continue
+		}
+		if found := find(t, e, func(s *takeover.Scope) { s.Config = cfg }); len(found) != 1 || found[0].Service != "web" {
+			t.Errorf("%s: %+v", name, found)
+		}
 	}
 }
 
 func TestRefused(t *testing.T) {
 	web := func() orchestrator.HostContainer {
-		return compose("aaaaaaaaaaaaaaaa", "shop", "web", "example.test/web:1")
+		c := held("aaaaaaaaaaaaaaaa", "web")
+		return c
 	}
 	unnamed := strings.Repeat("ab", 32)
 	beside := compose("bbbbbbbbbbbbbbbb", "other", "vpn", "example.test/vpn")
@@ -194,9 +303,6 @@ func TestRefused(t *testing.T) {
 		"a kept name is taken": {want: "earlier take-over", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
 			return []orchestrator.HostContainer{{ID: "k", Name: orchestrator.TakenName(c.Name)}}
 		}},
-		"already the stack's": {want: "already has a container", change: func(*orchestrator.HostContainer) []orchestrator.HostContainer {
-			return []orchestrator.HostContainer{{ID: "d", Name: "shop-web", Labels: map[string]string{"dill.stack": "shop", "dill.service": "web"}}}
-		}},
 	} {
 		c := web()
 		var others []orchestrator.HostContainer
@@ -218,7 +324,7 @@ func TestRefused(t *testing.T) {
 
 func TestChooseWantsExactlyWhatHolds(t *testing.T) {
 	found := find(t, &engine{containers: []orchestrator.HostContainer{
-		compose("a", "shop", "web", "example.test/web:1"), compose("bb", "shop", "db", "example.test/db:1")}}, nil)
+		held("a", "web"), held("bb", "db")}}, nil)
 	for _, ids := range [][]string{{"a"}, {"a", "bb", "c"}, {"a", "c"}} {
 		if _, err := takeover.Choose(found, ids); !errors.Is(err, takeover.ErrChanged) {
 			t.Error(ids, err)
@@ -228,7 +334,7 @@ func TestChooseWantsExactlyWhatHolds(t *testing.T) {
 
 func TestRecord(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
-	web, db := compose("a", "shop", "web", "example.test/web:1"), compose("bb", "shop", "db", "example.test/db:1")
+	web, db := held("a", "web"), held("bb", "db")
 	e := &engine{containers: []orchestrator.HostContainer{web, db}}
 	found := find(t, e, nil)
 	taken, err := takeover.Choose(found, []string{"a", "bb"})
@@ -309,52 +415,6 @@ func TestRecord(t *testing.T) {
 	}
 }
 
-// writer is a running container that writes what is mounted at target.
-func writer(id, kind, source, target string) orchestrator.HostContainer {
-	return orchestrator.HostContainer{ID: id, Name: id, Image: "example.test/" + id, Running: true,
-		Mounts: []config.VolumeMount{{Type: kind, Source: source, Target: target}}}
-}
-
-// Whatever its name or labels, what writes a new service's data is named.
-func TestFindAnyWriter(t *testing.T) {
-	cfg := shop()
-	cfg.Services["web"].Mounts = raw(`{"type":"bind","source":"/srv/shop/media","target":"/media"}`)
-	other := compose("o", "jobs", "nightly", "example.test/nightly")
-	other.Mounts = []config.VolumeMount{{Type: "bind", Source: "/srv/shop/media/in", Target: "/in"}}
-	for name, c := range map[string]orchestrator.HostContainer{
-		"a plain run on the volume":    writer("backup", "volume", "shop_data", "/x"),
-		"a folder above":               writer("sync", "bind", "/srv/shop", "/x"),
-		"another project, folder in":   other,
-		"the very folder, other names": writer("index", "bind", "/srv/shop/media/", "/x"),
-	} {
-		e := &engine{containers: []orchestrator.HostContainer{c}}
-		found := find(t, e, func(s *takeover.Scope) { s.Config = cfg })
-		if len(found) != 1 || !strings.Contains(found[0].Refused, "no service of the recipe replaces it") {
-			t.Errorf("%s: %+v", name, found)
-			continue
-		}
-		var refused *takeover.Refused
-		if _, err := takeover.Choose(found, []string{c.ID}); !errors.As(err, &refused) {
-			t.Errorf("%s: %v", name, err)
-		}
-		// A stack that has its containers shares folders as before.
-		for service := range cfg.Services {
-			e.containers = append(e.containers, orchestrator.HostContainer{ID: service, Name: "shop-own-" + service,
-				Labels: map[string]string{"dill.stack": "shop", "dill.service": service}})
-		}
-		if found := find(t, e, func(s *takeover.Scope) { s.Config = cfg }); len(found) != 0 {
-			t.Errorf("%s, deployed: %+v", name, found)
-		}
-	}
-	// Reading it, and a socket or a tmpfs, is no writing.
-	reader := writer("reader", "volume", "shop_data", "/x")
-	reader.Mounts[0].ReadOnly = true
-	sock := writer("proxy", "bind", "/var/run/docker.sock", "/var/run/docker.sock")
-	if found := find(t, &engine{containers: []orchestrator.HostContainer{reader, sock}}, nil); len(found) != 0 {
-		t.Fatalf("%+v", found)
-	}
-}
-
 // The new container must not start empty.
 func TestRefusedWhenDataWouldBeLeftBehind(t *testing.T) {
 	db := func(mounts ...config.VolumeMount) []takeover.Container {
@@ -367,7 +427,7 @@ func TestRefusedWhenDataWouldBeLeftBehind(t *testing.T) {
 		"nothing mounted": {Type: "volume", Source: "shop_data", Target: "/var/lib/other"},
 		"a folder":        {Type: "bind", Source: "/srv/old", Target: "/var/lib/db"},
 	} {
-		if found := db(m); len(found) != 1 || !strings.Contains(found[0].Refused, "at "+m.Target+" in service db") {
+		if found := db(m); len(found) != 1 || !strings.Contains(found[0].Refused, m.Target) || !strings.Contains(found[0].Refused, "service db") {
 			t.Errorf("%s: %+v", name, found)
 		}
 	}
@@ -392,7 +452,7 @@ func TestProjectNameAloneHoldsNothing(t *testing.T) {
 
 func TestStopTimeHasToFit(t *testing.T) {
 	app := func(web, db time.Duration) []takeover.Container {
-		a, b := compose("a", "shop", "web", "example.test/web:1"), compose("bb", "shop", "db", "example.test/db:1")
+		a, b := held("a", "web"), held("bb", "db")
 		a.StopTimeout, b.StopTimeout = web, db
 		return find(t, &engine{containers: []orchestrator.HostContainer{a, b}},
 			func(s *takeover.Scope) { s.Timeout = 10 * time.Minute })

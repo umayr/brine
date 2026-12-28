@@ -105,28 +105,24 @@ func takeOverRecord(ctx context.Context, engine orchestrator.Engine, kind, stack
 }
 
 // refuseBeside refuses an up without --take-over while a container Dill did
-// not make runs and holds a service: the two would run at once.
+// not make holds a service and runs, or is started by the engine again: the two
+// would run at once.
 func refuseBeside(ctx context.Context, engine orchestrator.Engine, scope takeover.Scope) error {
 	found, err := takeover.Find(ctx, engine, scope)
 	if err != nil {
 		return err
 	}
-	var running []string
+	var beside []string
 	for _, c := range found {
-		if !c.Running {
-			continue
+		if why := c.Beside(); why != "" {
+			beside = append(beside, c.Name+": "+why)
 		}
-		why := c.Refused
-		if why == "" {
-			why = "it holds service " + c.Service
-		}
-		running = append(running, c.Name+" ("+why+")")
 	}
-	if len(running) == 0 {
+	if len(beside) == 0 {
 		return nil
 	}
-	return fmt.Errorf("containers Dill did not make are running for this stack, and nothing was changed: %s. Stop them, or run `dill up --take-over`",
-		strings.Join(running, "; "))
+	return fmt.Errorf("containers Dill did not make hold services of this stack, and nothing was changed. %s. Or run `dill up --take-over`",
+		strings.Join(beside, ". "))
 }
 
 // chooseTakeOver lists the containers that hold the stack's services and are not

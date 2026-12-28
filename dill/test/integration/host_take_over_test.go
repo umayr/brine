@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +32,8 @@ type oldApp struct {
 	hostPort int
 	// worker is a service the recipe adds to the app.
 	worker bool
+	// conf is a folder the database mounts beside its volume, or "".
+	conf string
 }
 
 // removeNow removes a container, if there is one, without waiting for it to
@@ -75,6 +79,9 @@ func (a *oldApp) recipe(web string) {
 	a.f.t.Helper()
 	db := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }`, a.db, applyImage)
 	server := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; %s; mounts { ["/www"] { volume = "data" } }; ports { ["web"] { target = 80; published = %d; hostIp = "127.0.0.1" } }; dependsOn { ["db"] {} }`, a.web, applyImage, web, a.hostPort)
+	if a.conf != "" {
+		db = strings.Replace(db, `["/data"] { volume = "data" }`, fmt.Sprintf(`["/data"] { volume = "data" }; ["/conf"] { bind = %q }`, a.conf), 1)
+	}
 	services := map[string]string{"db": db, "web": server}
 	if a.worker {
 		services["worker"] = fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }; dependsOn { ["db"] {} }`, a.f.stack+"-worker", applyImage)
@@ -442,7 +449,7 @@ func TestHostTakeOverRefusesAnotherWriter(t *testing.T) {
 	t.Cleanup(func() { removeNow(f.env, backup) })
 	runEngine(t, f.env, "run", "-d", "--name", backup, "-v", app.data+":/elsewhere", applyImage, "sleep", "600")
 	app.recipe(serve)
-	app.refusedFor(f.request(), backup, "no service of the recipe replaces it")
+	app.refusedFor(f.request(), backup, "mounts at another path")
 }
 
 func TestHostTakeOverRefusesDataLeftBehind(t *testing.T) {
@@ -491,4 +498,93 @@ func TestHostTakeOverHonoursTheStopTime(t *testing.T) {
 	if _, ok := stops.Load("150"); !ok {
 		t.Fatal("the database was not given its own stop time")
 	}
+}
+
+// onSecondStart does something once the second new container is being started,
+// which is after the old ones are set aside and the database is up.
+func onSecondStart(proxy *faultProxy, do func()) {
+	var starts atomic.Int32
+	start := call(http.MethodPost, `/containers/[^/]+/start$`)
+	rule := proxy.add(func(request *http.Request) bool {
+		if start(request) && starts.Add(1) == 2 {
+			do()
+		}
+		return false
+	}, false, 1)
+	rule.armed.Store(true)
+}
+
+// An old container that cannot start again keeps no other one down.
+func TestHostTakeOverStartsEachOldContainerThatCan(t *testing.T) {
+	f, proxy := proxied(t)
+	conf := filepath.Join(t.TempDir(), "conf")
+	if err := os.Mkdir(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := startOldApp(f, "--mount", "type=bind,source="+conf+",target=/conf")
+	app.conf = conf
+	app.recipe(`command { "sh"; "-c"; "sleep 1; exit 3" }; restart = "no"`)
+	r, p, ids := app.request()
+	onSecondStart(proxy, func() { _ = os.Remove(conf) })
+	result, err := f.apply(r, p)
+	if err == nil || result.Outcome == host.OutcomeSucceeded {
+		t.Fatal(err, result.Outcome)
+	}
+	if !strings.Contains(failureDetail(err), app.db) {
+		t.Fatal("the container that did not start is not named:", failureDetail(err))
+	}
+	if id, state, _ := app.container(app.web); id != ids[1] || state != "running" {
+		t.Fatal("web", id, state)
+	}
+	if id, state, _ := app.container(app.db); id != ids[0] || state == "running" {
+		t.Fatal("db", id, state)
+	}
+	app.serves("old-data")
+}
+
+// An old container that someone removed blocks neither the recovery nor what
+// comes after.
+func TestHostTakeOverRecoversWithoutARemovedContainer(t *testing.T) {
+	f, proxy := proxied(t)
+	app := startOldApp(f)
+	app.recipe(serve)
+	r, p, ids := app.request()
+	id := f.id()
+	if !app.killDuring(proxy, id, r, p, call(http.MethodPost, `/containers/[^/]+/start$`)) {
+		t.Fatal("the apply started nothing")
+	}
+	runEngine(t, f.env, "rm", "-f", app.db+".dill-taken-over")
+	app.recovers(id, r, host.RecoverPrevious)
+	if now, state, _ := app.container(app.web); now != ids[1] || state != "running" {
+		t.Fatal("web", now, state)
+	}
+	app.serves("old-data")
+	_, err := f.h.Plan(f.ctx, f.request())
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || failure.Reason != host.ReasonCheckFailed || len(failure.Held) != 1 || failure.Held[0].ID != ids[1] {
+		t.Fatalf("planning after the recovery: %v %+v", err, failure)
+	}
+}
+
+// A second copy that was stopped, and that the engine starts again, is held
+// until its restart policy is changed.
+func TestHostTakeOverHoldsAStoppedContainerThatStartsAgain(t *testing.T) {
+	f := newApplyFixture(t)
+	app := startOldApp(f)
+	app.recipe(serve)
+	runEngine(t, f.env, "rm", "-f", app.db, app.web)
+	backup := f.stack + "-copy"
+	t.Cleanup(func() { removeNow(f.env, backup) })
+	runEngine(t, f.env, "run", "-d", "--name", backup, "--restart", "always", "-v", app.data+":/data", applyImage,
+		"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+	runEngine(t, f.env, "stop", backup)
+	_, err := f.h.Plan(f.ctx, f.request())
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || !slices.ContainsFunc(failure.Checks, func(c host.Check) bool {
+		return c.Resource.Name == backup && strings.Contains(c.Detail, "restart policy always")
+	}) {
+		t.Fatalf("planning beside it: %v %+v", err, failure)
+	}
+	runEngine(t, f.env, "update", "--restart", "no", backup)
+	f.plan(f.request())
 }

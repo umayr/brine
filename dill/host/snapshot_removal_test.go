@@ -29,7 +29,7 @@ type removalStack struct {
 	started  int
 	markers  map[string]map[string]string
 	services int // how many were started
-	composed []orchestrator.ComposeMount
+	others   []orchestrator.HostContainer
 }
 
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
@@ -93,8 +93,8 @@ func (e *removalStack) EnsureStateMarker(context.Context, orchestrator.StateMark
 func (e *removalStack) InspectNetwork(_ context.Context, name string) (*orchestrator.NetworkInfo, error) {
 	return &orchestrator.NetworkInfo{Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": name}}, nil
 }
-func (e *removalStack) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
-	return e.composed, nil
+func (e *removalStack) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
+	return e.others, nil
 }
 func (e *removalStack) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
 	if labels := e.markers[name]; labels != nil {
@@ -431,21 +431,19 @@ services { ["db"] { image = "app"; restart = "no"; mounts { ["/data"] { bind = "
 		t.Fatal(err)
 	}
 	defer h.Close()
-	engine := &removalStack{composed: []orchestrator.ComposeMount{
-		{Container: "old-db-1", Project: "old", Service: "db", Type: "bind", Source: "/srv/old/data"}}}
+	engine := &removalStack{others: []orchestrator.HostContainer{{ID: "old", Name: "old-db-1", Image: "app:1", Running: true,
+		Labels: map[string]string{"com.docker.compose.project": "old", "com.docker.compose.service": "db"},
+		Mounts: []config.VolumeMount{{Type: "bind", Source: "/srv/old/data", Target: "/data"}}}}}
 	h.SetEngine(engine)
 	request := host.Request{Action: host.Up, Stack: "app", Recipe: &host.Recipe{Root: root, Entrypoint: "main.pkl"}, Timeout: time.Minute}
-	p, err := h.Plan(ctx, request)
-	if err != nil {
+	_, err = h.Plan(ctx, request)
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || failure.Reason != host.ReasonCheckFailed || !slices.ContainsFunc(failure.Checks, func(c host.Check) bool {
+		return c.ID == host.CheckTakeOver && c.Resource.Name == "old-db-1"
+	}) {
 		t.Fatal(err, detailOf(err))
 	}
-	if !slices.ContainsFunc(p.Checks, func(c host.Check) bool {
-		return c.ID == host.CheckData && c.Status == host.CheckFail && c.Resource.Name == "/srv/old/data"
-	}) {
-		t.Fatalf("checks = %+v", p.Checks)
-	}
-	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("1", 32), Request: request, Digest: p.Digest}, nil)
-	var failure *host.Error
+	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("1", 32), Request: request, Digest: strings.Repeat("0", 64)}, nil)
 	if !errors.As(err, &failure) || failure.Reason != host.ReasonCheckFailed || res.Outcome != host.OutcomeDeclined || engine.services != 0 {
 		t.Fatal(err, detailOf(err), res, engine.services)
 	}

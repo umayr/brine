@@ -32,7 +32,7 @@ func (heldEngine) ListHostContainers(context.Context) ([]orchestrator.HostContai
 }
 
 func TestChooseTakeOver(t *testing.T) {
-	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "example.test/web"}, "db": {Image: "example.test/db"}}}
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "example.test/web", ContainerName: "shop-web-1"}, "db": {Image: "example.test/db", ContainerName: "shop-db-1"}}}
 	previous := takeOverAnswer
 	t.Cleanup(func() { takeOverAnswer = previous })
 	for name, test := range map[string]struct {
@@ -102,7 +102,7 @@ func TestTakeOverRecordBlocks(t *testing.T) {
 
 // Without --take-over, running containers of the app refuse an up.
 func TestUpRefusesBesideTheApp(t *testing.T) {
-	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "example.test/web"}, "db": {Image: "example.test/db"}}}
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "example.test/web", ContainerName: "shop-web-1"}, "db": {Image: "example.test/db", ContainerName: "shop-db-1"}}}
 	err := refuseBeside(context.Background(), heldEngine{}, takeover.Scope{Stack: "shop", Config: cfg})
 	if err == nil || !strings.Contains(err.Error(), "shop-web-1") || !strings.Contains(err.Error(), "--take-over") {
 		t.Fatal(err)

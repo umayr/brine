@@ -103,15 +103,10 @@ func (h *Host) takeOverScope(ev *evaluated) takeover.Scope {
 func (ev *evaluated) refuseBeside() error {
 	var checks []Check
 	for _, c := range ev.held {
-		if !c.Running {
-			continue
+		if why := c.Beside(); why != "" {
+			checks = append(checks, Check{ID: CheckTakeOver, Status: CheckFail,
+				Resource: Resource{Kind: Container, Name: c.Name, Service: c.Service}, Detail: detail(why, ev.values)})
 		}
-		why := c.Refused
-		if why == "" {
-			why = "it runs and holds service " + c.Service + ", so both would run: take it over, or stop it"
-		}
-		checks = append(checks, Check{ID: CheckTakeOver, Status: CheckFail,
-			Resource: Resource{Kind: Container, Name: c.Name, Service: c.Service}, Detail: detail(why, ev.values)})
 	}
 	if len(checks) == 0 {
 		return nil
