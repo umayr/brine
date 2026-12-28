@@ -62,7 +62,9 @@ the recorded values.
   deploy can still fail.
 
 Operations that start work also write a `started` entry, with the same `op`,
-before running, so a crash leaves a record. Webhook deliveries are
+before running, so a crash leaves a record. The page leaves it out once the
+result of that `op` is recorded, so **Started** there is one with no result; the
+export has both. Webhook deliveries are
 `webhook.ingress`; only verified ones are attributed to `webhook`.
 
 **Never recorded:** bodies, form fields, variables, secrets, codes, tokens, cookies,

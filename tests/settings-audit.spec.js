@@ -32,12 +32,16 @@ test('audit log lists entries newest first and filters by actor, action and obje
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
   const rows = page.locator('#audit-results [data-row]');
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(10);
   await expect(rows.first().locator('[data-audit-action]')).toHaveText('container.stop');
   await expect(rows.first().locator('[data-audit-words]')).toHaveText('Stopped container');
   await expect(rows.first().locator('time[data-relative]')).toBeVisible();
   await expect(rows.last().locator('[data-audit-action]')).toHaveText('stack.deploy');
   await expect(rows.last().locator('[data-audit-words]')).toHaveText('Deployed');
+  // What started and ended is told once, by its result; with no result it is Started.
+  await expect(page.locator('#audit-results [data-result="started"]')).toHaveCount(1);
+  await expect(page.locator('#audit-results [data-result="started"] [data-audit-words]')).toHaveText('Deploy');
+  await expect(page.locator('[data-audit-words]', { hasText: 'Restart' })).toHaveText(['Restarted']);
   // A code that has no words shows itself.
   await expect(page.locator('[data-audit-words]', { hasText: 'stack.restore.confirm' })).toHaveCount(1);
   // Another host than Brine's own is named, and never breaks at its hyphen; an
@@ -62,7 +66,7 @@ test('audit log lists entries newest first and filters by actor, action and obje
   await filter.fill('nothing-matches');
   await expect(page.getByText('No entries match')).toBeVisible();
   await filter.fill('');
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(10);
   // Refusals and errors are labelled distinctly from accepted requests.
   await expect(page.locator('.ui-lines-says .ui-word', { hasText: 'Refused' }).first()).toBeVisible();
   await expect(page.locator('.ui-lines-says .ui-word', { hasText: 'Error' }).first()).toBeVisible();
@@ -83,7 +87,7 @@ test('audit log is keyboard operable and offers a JSONL export', async ({ browse
   expect(file.suggestedFilename()).toBe('brine-audit.jsonl');
   const text = await require('node:fs/promises').readFile(await file.path(), 'utf8');
   const lines = text.trim().split('\n').map(line => JSON.parse(line));
-  expect(lines).toHaveLength(9);
+  expect(lines).toHaveLength(11);
   expect(Object.keys(lines[0]).sort()).toEqual(expect.arrayContaining(['action', 'actor', 'result', 'status', 'time']));
   // The palette lists the page.
   await page.keyboard.press('ControlOrMeta+k');

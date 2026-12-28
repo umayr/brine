@@ -73,7 +73,7 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	data.PageNo, _ = strconv.Atoi(r.URL.Query().Get("page"))
 	data.PageNo = min(max(data.PageNo, 1), 10000)
-	page, err := h.Audit.Read(data.Filter, 0, data.PageNo*auditPageSize)
+	page, err := h.Audit.ReadAttempts(data.Filter, 0, data.PageNo*auditPageSize)
 	data.Status = page.Status
 	if errors.Is(err, audit.ErrUnavailable) {
 		data.Unavailable = true
