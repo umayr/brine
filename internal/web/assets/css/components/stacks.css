@@ -40,6 +40,7 @@
 .ui-tv-address > a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
 .ui-tv-address > a:hover { color: var(--accent); text-decoration: none; }
 .ui-tv-address .ui-opens { min-height: 1.5rem; color: var(--text-muted); }
+.ui-tv-address .ui-opens > svg { display: none; }
 /* The menu of a stack with several apps: each app's service and address. */
 .ui-apps { flex: none; display: inline-block; }
 .ui-app-menu { width: max-content; white-space: normal; }
@@ -59,7 +60,7 @@
 
 @media (max-width: 680px) {
   /* One look on a phone: a stack is its name and version, and what is wrong with it. */
-  .ui-view, .ui-tv-address, .ui-tv-deployed { display: none; }
+  .ui-view, .ui-tv-deployed, .ui-tv-address:not(:has(a, button)) { display: none; }
   .ui-list { columns: 1; }
   .ui-item { min-height: 2.75rem; }
   .ui-stack-line { flex-wrap: wrap; min-height: 2.75rem; align-content: center; }
@@ -71,6 +72,11 @@
   .ui-tv td { height: auto; padding: 0; white-space: normal; }
   .ui-tv td.ui-tv-name { flex: 1; width: auto; min-width: 0; }
   .ui-tv td.ui-tv-host { flex: none; font-size: var(--font-size-sm); }
+  /* Of the address, a phone has the sign at the end of the row, which opens the app or the menu. */
+  .ui-tv td.ui-tv-address { flex: none; }
+  .ui-tv-address > a, .ui-tv-address .ui-opens { justify-content: center; width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2)); }
+  .ui-tv-address > a > span, .ui-tv-address .ui-opens > span, .ui-tv-address .ui-opens::after { display: none; }
+  .ui-tv-address .ui-opens > svg { display: block; }
 }
 .ui-row-groups { margin-inline-start: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-tv th.ui-tv-group { text-align: start; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
