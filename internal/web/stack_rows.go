@@ -202,14 +202,11 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case m != nil && m.Active():
 		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
 	}
-	if row.Updates > 0 {
-		said = append(said, saying{levelWaiting, "image update waiting"})
+	if words := updateWords(row.Updates, row.PinOutdated); words != "" {
+		said = append(said, saying{levelWaiting, words})
 	}
-	if row.PinOutdated > 0 {
-		said = append(said, saying{levelWaiting, wordsPinned})
-		if !h.readOnly(stack) {
-			row.EditHref = stackHref(stack.Name) + "/edit"
-		}
+	if row.PinOutdated > 0 && !h.readOnly(stack) {
+		row.EditHref = stackHref(stack.Name) + "/edit"
 	}
 	// Only a stack that needs a second person has plans that wait, and asking
 	// reads its setting and records again.
@@ -411,9 +408,23 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
 
-// wordsPinned is what a row says of pin_outdated: an update does not fetch the
-// newer image, so the recipe has to change.
-const wordsPinned = "newer image, held by the recipe"
+// What a stack's row and page say of a newer image. An update does not fetch
+// the one of pin_outdated, so there the recipe has to change.
+const (
+	wordsUpdate = "image update waiting"
+	wordsPinned = "newer image, held by the recipe"
+)
+
+// updateWords is which of them to say, or "".
+func updateWords(available, pinned int) string {
+	switch {
+	case available > 0:
+		return wordsUpdate
+	case pinned > 0:
+		return wordsPinned
+	}
+	return ""
+}
 
 // verdict is the worst level said and its words.
 func verdict(said []saying) (level, words string) {
