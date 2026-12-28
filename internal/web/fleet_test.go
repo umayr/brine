@@ -251,7 +251,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	}
 
 	part := rig.get("/web/attention/hosts").Body.String()
-	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, "db is unhealthy", "Other containers", `id="attention-count" hx-swap-oob="true">1<`} {
+	for _, want := range []string{"sick", "unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, "db unhealthy", "Other containers", `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
 		}

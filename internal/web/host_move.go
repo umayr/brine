@@ -288,7 +288,7 @@ func moveCopies(items []moves.Item, working bool) (out []moveCopy) {
 		words[host.MoveWriting], words[host.MoveWritten] = "not finished", "copied, not compared"
 	}
 	for _, i := range items {
-		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size not known", State: words[i.State]}
+		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size unknown", State: words[i.State]}
 		if i.Size != nil {
 			c.Size = formatBytes(int64(*i.Size))
 		}
@@ -509,7 +509,7 @@ func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem
 	item := attentionItem{Title: st.Name, Href: stackPath(st.Name) + "/move", Action: "Open move", At: now}
 	switch m, err := h.moveOf(st); {
 	case err != nil:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move not known", sentence(err.Error())+"."
+		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move unknown", sentence(err.Error())+"."
 	case m != nil && m.Waits():
 		item.Sev, item.Kind, item.Reason = attentionErr, "Move waits for you", sentence(m.Why.Error())+"."
 	case m != nil && m.Active():

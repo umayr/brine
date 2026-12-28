@@ -8,7 +8,7 @@
   {{if and .On (not .Recording)}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Not recording" "Why" .Reason "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}{{end}}
   <dl class="ui-rows" id="metrics-history">
     <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
-    <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}not known{{end}}</dd></div>
+    <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}unknown{{end}}</dd></div>
   </dl>
   {{if .On}}<form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">

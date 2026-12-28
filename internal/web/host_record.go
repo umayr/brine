@@ -169,7 +169,7 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 		if len(v.RemovalNotes) > 0 {
 			v.Level, v.Words = levelWrong, v.Words+", expired snapshot not deleted"
 			if slices.ContainsFunc(hostdeploy.SnapshotResults(rec), func(x hostdeploy.SnapshotResult) bool { return x.State == "remove_unknown" }) {
-				v.Level, v.Words = levelUnknown, doneWords(rec)+", snapshot removal not known"
+				v.Level, v.Words = levelUnknown, doneWords(rec)+", snapshot removal unknown"
 			}
 		}
 	case rec.Outcome == hostdeploy.OutcomeUnknown:

@@ -23,15 +23,15 @@ Every page, alert and [run](runs.md#stopped-stacks) goes by one rule:
 | Exit code 0 or 143 | Stopped |
 | 137, and it was stopped | Stopped |
 | 137, out of memory | Crashed |
-| 137 otherwise | **Was killed**: as wrong as a crash |
+| 137 otherwise | **Killed**: as wrong as a crash |
 | Any other code, or dead | Crashed |
-| The engine gives no code | State not known |
+| The engine gives no code | Unknown |
 
 137 is a killed program, which is also how a stop ends when the program ignores it.
 It was stopped when Brine stopped its stack, when Podman says that someone stopped
 it, or when Docker leaves it down although its restart policy is `always` or
 `unless-stopped`: Docker starts such a container again after a crash. If the
-engine cannot be asked, it stays **was killed**. See the
+engine cannot be asked, it stays **Killed**. See the
 [limits](known-limits.md#stopped-or-killed).
 
 Brine asks the engine once for each container that ended with 137, and again only
@@ -134,7 +134,7 @@ trusted HTTPS.
 
 **Networks** lists, makes and removes [shared networks](#shared-networks).
 **Volumes** are only shown. What a container uses, running or stopped, is in use.
-**Probably unused** is only a hint, and **use not known** means that nothing is
+**Probably unused** is only a hint, and **use unknown** means that nothing is
 known to use it and not everything could be read; there is no prune.
 
 ## Shared networks

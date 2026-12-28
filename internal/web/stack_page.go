@@ -65,7 +65,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// A note of an unresolved request is what its own line says.
 	switch {
 	case d.HostPending && (d.LastAttempt == nil || !d.LastAttempt.Unresolved()):
-		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome not known", Why: d.HostNote, Links: history})
+		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome unknown", Why: d.HostNote, Links: history})
 	case d.HostNote != "" && !d.HostPending:
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy records not readable", Why: d.HostNote})
 	}

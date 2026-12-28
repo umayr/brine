@@ -115,7 +115,7 @@ var backupReasons = map[string]string{
 	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
 	"unknown_job":                 "The stack has no job of this name.",
 	"take_over_needs_review":      "The stack was not deployed by Brine. Deploy it from its page first.",
-	"execution_failed":            "The job did not succeed. See History.",
+	"execution_failed":            "The job failed. See History.",
 	"execution_unconfirmed":       "No final answer was received. It is not sent again.",
 	"restart_requires_inspection": "Brine restarted while it ran. It is not sent again.",
 	"operator_inspected":          "Marked as inspected. The outcome stays unknown.",
@@ -238,7 +238,7 @@ func (h *backupPages) fact(ctx context.Context, stack *store.Stack) *backupFact 
 	}
 	b, err := h.readStackBackup(ctx, stack)
 	if err != nil {
-		return &backupFact{Level: levelUnknown, Text: "Not known"}
+		return &backupFact{Level: levelUnknown, Text: "Unknown"}
 	}
 	if b == nil {
 		return nil

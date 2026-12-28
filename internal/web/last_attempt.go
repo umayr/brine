@@ -80,7 +80,7 @@ func outcomeWords(rec *hostdeploy.Record) string {
 		if rec.Fenced {
 			return words + " never arrived"
 		}
-		return words + " outcome not known"
+		return words + " outcome unknown"
 	case hostdeploy.OutcomeCancelled:
 		words += " cancelled"
 	default:

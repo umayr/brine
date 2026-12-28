@@ -454,7 +454,7 @@ type containerProblem struct {
 // finds wrong or not known. One that was stopped is no problem.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	state, level, words := containerSays(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: words}
 	if level == "" {
 		return p, false
 	}

@@ -193,7 +193,7 @@ var runReasons = map[string]string{
 	"state_unknown":          "Whether it is stopped cannot be read, so nothing was sent.",
 	"not_recorded":           "The run could not be saved, so nothing more was sent.",
 	"rolled_back":            "The update failed and the previous containers are back.",
-	"execution_failed":       "It did not succeed. See the stack's History.",
+	"execution_failed":       "Failed. See the stack's History.",
 	"trigger_target_changed": "The stack moved to another target. Save the run again.",
 	"schedule_busy":          "An earlier run or request has no confirmed end.",
 }

@@ -310,11 +310,6 @@ func containerSays(c engine.ContainerInfo) (state, level, words string) {
 // downWords are what is said of a container that does not run as it should.
 var downWords = []string{"crashed", "killed", "restarting"}
 
-// saidOfOne is what is wrong with one container, after its name.
-var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
-}
-
 func saidRank(s saying) int {
 	switch {
 	case s.words == "crashed", s.words == "killed":
@@ -335,7 +330,8 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
 		state, level, words := containerSays(c)
-		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
+		class, _ := deploys.ContainerClass(c)
+		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
 		} else if level != "" {
@@ -362,7 +358,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 		switch {
 		case n == 0:
 		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + saidOfOne[of[0].words]})
+			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
 		case down:
 			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
 		case len(of) == 1:
