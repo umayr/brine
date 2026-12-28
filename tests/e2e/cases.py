@@ -1002,10 +1002,17 @@ def runs(case):
         found = ask("GET", path, None, 200)["executions"][0]
         return found["state"] != state and found
 
-    def go():
+    def plan():
         execution = ask("POST", path + "/plan", None, 202)["execution"]
         planned = wait_for(lambda: latest("planning"), 300, "the run to be planned")
+        # A busy engine may not answer in time: plan again, as the run says.
+        if any(step.get("reason", "").startswith("host_not_ready") for step in planned["steps"]):
+            return None
         ensure(planned["state"] == "planned", "every stack is planned", planned)
+        return execution
+
+    def go():
+        execution = wait_for(plan, 180, "the engine to answer the plan")
         ask("POST", path + "/start", {"execution": execution}, 202)
         done = wait_for(lambda: latest("running"), 600, "the run to end")
         ensure(done["state"] == "done", "the run succeeds", done)
