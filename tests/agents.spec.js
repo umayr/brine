@@ -142,7 +142,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(marks).toContainText('read("\\(page).yaml")');
   check();
   await expect(accept).toBeEnabled();
-  await expect(accept).toHaveAccessibleDescription(/found the stack file valid.*no schedule, trigger or token deploys them/s);
+  await expect(accept).toHaveAccessibleDescription(/found the stack file valid.*Nothing is deployed until you apply a plan/s);
   await expect(page.locator('#draft-now')).toContainText('now');
   const asks = page.locator('#draft-asks');
   await expect(asks).toContainText('Newly asks for');

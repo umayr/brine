@@ -110,7 +110,7 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.waitForLoadState('load');
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.locator('#palette')).toBeVisible();
-  await page.locator('#palette-input').fill('add a host');
+  await page.locator('#palette-input').fill('add host');
   await expect(page.locator('#palette').getByRole('option', { name: /Add host/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('#host-dialog')).toBeVisible();

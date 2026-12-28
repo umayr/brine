@@ -4,7 +4,7 @@
   <ul class="stack-help" data-host-update-images>{{range .Images}}<li class="stack-mono stack-break">{{.}}</li>{{end}}</ul>
   <div>{{template "ui/opens" (dict "ID" "plan-details" "Text" "Details")}}
   <div id="plan-details" class="stack-flow" data-plan-details hidden>
-    <p class="stack-help">You review before anything changes. Pulled images stay on the host.</p>
+    <p class="stack-help">You review before anything changes. Pulled images stay on the host even if you cancel.</p>
     {{- if or .SavedLogins .Kept}}<dl class="stack-row-facts">
       {{- if .SavedLogins}}<div data-host-saved-logins><dt>Saved login</dt><dd>{{range $i, $n := .SavedLogins}}{{if $i}}, {{end}}{{$n}}{{end}}</dd></div>{{end}}
       {{- if .Kept}}<div data-host-never-pulled><dt>Never pulled</dt><dd>{{range $i, $n := .Kept}}{{if $i}}, {{end}}{{$n}}{{end}}</dd></div>{{end}}
