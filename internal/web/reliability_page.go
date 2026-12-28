@@ -28,6 +28,7 @@ type reliabilitySettingsData struct {
 	MaxMinutes, MaxTries int
 	// Without are the hosts whose agent has no deploy access.
 	Without []string
+	Limits  *limitsData
 }
 
 func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,7 @@ func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request
 			d.Without = append(d.Without, host.Name)
 		}
 	}
+	d.Limits = h.limitsOf()
 	h.render(w, "settings/reliability.html", d)
 }
 

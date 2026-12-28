@@ -109,7 +109,7 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	}
 	// Whether a privileged service may be deployed is asked when it is. The plan
 	// itself needs to be told to go past it.
-	plan, err := d.Deployer.Plan(ctx, host.Request{Action: host.Up, Stack: begin.GetStack(), Recipe: &recipe, Draft: true, AllowPrivileged: true})
+	plan, err := d.Deployer.Plan(ctx, host.Request{Action: host.Up, Stack: begin.GetStack(), Recipe: &recipe, Draft: true, AllowPrivileged: true, Defaults: hostDefaults(begin.GetDefaults())})
 	if err != nil {
 		refusal, callErr := refusalOf(ctx, err)
 		if callErr != nil {

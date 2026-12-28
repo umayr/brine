@@ -11,6 +11,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	addConfigFlags(fs, &o)
 	retry := fs.Bool("retry", false, "start a new attempt when the last one never reached a known exit")
 	addSecretsDirFlag(fs, &o)
+	addHostDefaultFlags(fs, &o)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -52,6 +53,9 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	}
 	defer held.release()
 	if err := held.noteImages(ctx, stack, cfg, false); err != nil {
+		return err
+	}
+	if _, err := giveHostDefaults(ctx, o, engine, cfg); err != nil {
 		return err
 	}
 	return core.RunJob(ctx, engine, stack, cfg, name, *retry)

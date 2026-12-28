@@ -39,6 +39,8 @@ type JobSpec struct {
 	Secrets []config.ResolvedSecret
 	// Stack scopes the named volumes, which are ensured before the create.
 	Stack string
+	// Limits are the host's defaults.
+	Limits config.Limits
 }
 
 // Job containers carry these labels instead of the dill.managed ones: they are
@@ -163,12 +165,29 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		s.Entrypoint, s.Command = helper.entrypoint, helper.command
 		mounts = append(mounts, secretBinds([]config.ResolvedSecret{helper.mount})...)
 	}
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs}, nil, nil, s.Name)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs, Resources: jobResources(s.Limits), LogConfig: jobLog(s.Limits)}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
 	return r.ID, nil
 }
+
+// jobResources and jobLog are a job container's host defaults.
+func jobResources(l config.Limits) container.Resources {
+	out := container.Resources{Memory: l.Memory}
+	if pids := int64(l.PidsLimit); pids != 0 {
+		out.PidsLimit = &pids
+	}
+	return out
+}
+
+func jobLog(l config.Limits) container.LogConfig {
+	if l.Logging == nil {
+		return container.LogConfig{}
+	}
+	return container.LogConfig{Type: l.Logging.Driver, Config: l.Logging.Options()}
+}
+
 func (d *DockerEngine) StartJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
@@ -316,6 +335,10 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	addSecretBinds(spec, s.Secrets)
+	spec.ResourceLimits = podmanResources(config.ResourceLimits{Memory: s.Limits.Memory, PidsLimit: int64(s.Limits.PidsLimit)}, "")
+	if l := s.Limits.Logging; l != nil {
+		spec.LogConfiguration = &specgen.LogConfig{Driver: l.Driver, Size: *l.MaxSize}
+	}
 	spec.Command, spec.Entrypoint = s.Command, s.Entrypoint
 	helper, err := throughHelper(ctx, p, image, s.Entrypoint, s.Command, s.Secrets)
 	if err != nil {

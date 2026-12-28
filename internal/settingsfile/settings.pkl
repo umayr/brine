@@ -19,6 +19,9 @@ updates: Updates
 /// Settings, Reliability. Needs webhooks.
 reliability: Reliability
 
+/// Settings, Reliability: limits for apps without their own.
+limits: Limits
+
 /// Settings, Git: new repositories and Git stacks.
 git: Git
 
@@ -65,6 +68,23 @@ class Updates {
 
   /// Days that a new version waits before an update rule takes it.
   waitDays: Int(isBetween(0, 30))?
+}
+
+class Limits {
+  /// Memory limit, in percent of the host's memory.
+  memoryPercent: Int(this == 0 || isBetween(5, 95))?
+
+  /// Process limit.
+  processes: Int(isBetween(0, 1000000))?
+
+  /// Size at which a log file rotates, in MiB.
+  logSizeMiB: Int(isBetween(0, 100000))?
+
+  /// Number of log files kept. Needs a log size.
+  logFiles: Int(isBetween(0, 1000))?
+
+  /// Free disk a deploy needs, in GiB. 0 checks nothing.
+  freeDiskGiB: Int(isBetween(0, 100000))?
 }
 
 class Reliability {

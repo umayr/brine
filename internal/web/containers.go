@@ -80,6 +80,7 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.render(w, "container-list-error", err.Error())
 		return
 	}
+	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	stacks := h.brineStacks()
 	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, stacks, containers), stacks, false)
 	tree.offerBring(mayOf(r))
