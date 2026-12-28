@@ -668,7 +668,8 @@
   // dialogs on the page are untouched.
   let lastRegion = '';
   async function refreshRegion() {
-    const selectors = detail ? ['#host-head'] : ['#hosts-head', '#hosts-region'];
+    // The settings that show what the host reports; Brine's own host has none.
+    const selectors = detail ? ['#host-head', ...($('#host-reported') ? ['#host-reported'] : [])] : ['#hosts-head', '#hosts-region'];
     if (!selectors.every(selector => $(selector))) return false;
     try {
       const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Brine-Wait': 'all' }, cache: 'no-store' });
@@ -837,7 +838,8 @@
     };
     const joinedOf = (doc, edit, created, name) => {
       const found = edit ? [$('[data-hosts-page]', doc)] : $$('[data-host]', doc);
-      return found.find(node => Date.parse(node?.dataset.joined || '') >= created && (node.dataset.hostName || node.dataset.name) === name);
+      // An edit reads this host's own page, so it needs no name to find it.
+      return found.find(node => Date.parse(node?.dataset.joined || '') >= created && (edit || node.dataset.name === name));
     };
     function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
@@ -867,9 +869,10 @@
       refreshWarnings();
       if (!urlWarning.hidden) openAddress();
       dialog.showModal();
-      $('#host-name', dialog).focus();
+      ($('#host-name', dialog) || $('input[name="access"]:checked', dialog)).focus();
     }
-    for (const button of $$('[data-host-open]')) button.addEventListener('click', open);
+    // The buttons are in parts that a refresh replaces.
+    document.addEventListener('click', event => { if (event.target.closest('[data-host-open]')) open(); });
     for (const button of $$('[data-host-close]', dialog)) button.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', reset);
 
@@ -899,7 +902,7 @@
       }
       command = body.command;
       preview.textContent = command;
-      $('[data-result-name]', dialog).textContent = body.name || form.elements.name.value;
+      $('[data-result-name]', dialog).textContent = body.name;
       const expires = new Date(body.expires_at).getTime();
       $('[data-result-expiry]', dialog).textContent = `until ${clock(expires)}`;
       steps.form.hidden = true; steps.result.hidden = false;
@@ -908,7 +911,7 @@
         preview.textContent = 'This command has expired. Create another one.';
         $('[data-result-status]', dialog).textContent = 'Expired.';
       }, Math.max(0, expires - Date.now()));
-      watch(Date.parse(body.created_at), form.elements.name.value.trim(), form.elements.access.value);
+      watch(Date.parse(body.created_at), body.name, form.elements.access.value);
       $('[data-command]', dialog).focus();
     });
 
@@ -953,7 +956,10 @@
     const form = $('[data-revoke-form]', revoke), confirm = $('#host-revoke-confirm', revoke), go = $('[data-revoke-submit]', revoke), error = $('[data-revoke-error]', revoke);
     const name = revoke.dataset.hostName;
     confirm.addEventListener('input', () => { go.disabled = confirm.value !== name; });
-    $('[data-host-revoke-open]')?.addEventListener('click', () => { confirm.value = ''; go.disabled = true; error.hidden = true; revoke.showModal(); confirm.focus(); });
+    document.addEventListener('click', event => {
+      if (!event.target.closest('[data-host-revoke-open]')) return;
+      confirm.value = ''; go.disabled = true; error.hidden = true; revoke.showModal(); confirm.focus();
+    });
     $('[data-revoke-close]', revoke).addEventListener('click', () => revoke.close());
     form.addEventListener('submit', async event => {
       event.preventDefault();

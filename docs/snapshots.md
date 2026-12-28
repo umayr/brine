@@ -62,8 +62,9 @@ confirms the command has stopped.
 
 ## Restore
 
-**History** lists stored snapshots: service, time, image, state and safety
-copies. **Restore data** opens a review; type the stack's name. It:
+**History** lists stored snapshots, a line each: service, whether it is a safety
+copy, state and time. A line opens to the image and the ID. **Restore data**
+opens a review; type the stack's name. It:
 
 1. deploys the whole stack from the files of the last successful deploy, with
    this service on the snapshot's image;

@@ -4,3 +4,8 @@
 .lib-form { max-width: var(--width-text); }
 .lib-form > .ui-field { margin-bottom: var(--space-4); }
 .ui-table-cards .ui-cell-act { white-space: nowrap; }
+/* The list: the name, which opens the block, then its category, which with the rest of the line opens its row. */
+.ui-lines.block-lines { grid-template-columns: [name] minmax(0, max-content) [says] minmax(0, 1fr) [end]; }
+.block-name { grid-column: name; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.block-lines .ui-lines-more { grid-column: 1 / -1; }
+.block-lines .ui-lines-more > .ui-button { margin-top: var(--space-3); }

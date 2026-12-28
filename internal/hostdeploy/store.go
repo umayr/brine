@@ -126,12 +126,15 @@ type Record struct {
 	// Stack is the stack's name when the record was made, which is what the host
 	// knows it by. StackID is the stack's: a record saved before stacks had IDs
 	// has none, and its stack's is that name.
-	Stack     string        `json:"stack"`
-	StackID   store.StackID `json:"stack_id,omitempty"`
-	Host      string        `json:"host"`
-	EngineID  string        `json:"engine_id"`
-	CreatedAt time.Time     `json:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at"`
+	Stack   string        `json:"stack"`
+	StackID store.StackID `json:"stack_id,omitempty"`
+	Host    string        `json:"host"`
+	// HostName is what the host was called when the record was made, which a
+	// later name does not change. Empty in older records.
+	HostName  string    `json:"host_name,omitempty"`
+	EngineID  string    `json:"engine_id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// SentAt is when Brine started sending the request; nil before that.
 	SentAt *time.Time `json:"sent_at,omitempty"`
 	Actor  string     `json:"actor,omitempty"`

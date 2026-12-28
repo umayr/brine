@@ -228,9 +228,9 @@ func TestAgentsThatCannotBeAsked(t *testing.T) {
 		return func(d *agentapi.DescribeResponse) { d.SelfUpgrade.Refusal = code }
 	}
 	for name, change := range map[string]func(*agentapi.DescribeResponse){
-		"older than the call": func(d *agentapi.DescribeResponse) { d.SelfUpgrade = nil },
+		"older-than-the-call": func(d *agentapi.DescribeResponse) { d.SelfUpgrade = nil },
 		"newer":               func(d *agentapi.DescribeResponse) { d.AgentVersion = "v0.18.0" },
-		"no release":          func(d *agentapi.DescribeResponse) { d.AgentVersion = "dev" },
+		"no-release":          func(d *agentapi.DescribeResponse) { d.AgentVersion = "dev" },
 		"off":                 off(agentapi.UpgradeCode_UPGRADE_CODE_OFF),
 		"managed":             off(agentapi.UpgradeCode_UPGRADE_CODE_MANAGED),
 	} {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
@@ -112,6 +113,10 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil && !out.Sent {
 		h.refuseFor(w, "apply", stack.ID, noOperation, err)
 		return
+	}
+	// The audit log sees only that a plan was applied, so it is told of what.
+	if rec := out.Record; rec != nil && rec.ActionName() != hostdeploy.ActionUp {
+		audit.NoteOption(r.Context(), string(rec.ActionName()))
 	}
 	writeJSON(w, http.StatusAccepted, h.requestShown(out.Record))
 }

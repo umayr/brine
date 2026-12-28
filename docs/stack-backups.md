@@ -12,8 +12,8 @@ tests nothing and does not know where the data is.
 ## Set up
 
 1. Add the job (below) and bind its secrets.
-2. On the stack's **Backups** tab name the job, a daily time, an IANA time zone,
-   and the age after which the last backup needs attention (36 hours by default).
+2. On the stack's **Backups** tab name the job, a daily time, an IANA time zone
+   (a new schedule starts with your browser's), and the age after which the last backup needs attention (36 hours by default).
 3. Click **Backup** once. Brine cannot check the job name before it runs.
 
 Owner only, in a signed-in browser. The schedule has no credential and does not

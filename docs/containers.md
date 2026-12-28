@@ -4,7 +4,9 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 
 ## Containers
 
-**Containers** lists containers by stack. A line opens with the engine's own status,
+**Containers** lists containers by stack. What other tools run is under **Other
+tools**, by Compose project; a container started on its own is a line of its own
+there. A line opens with the engine's own status,
 the image, the ports and a link to the container's page, which starts, stops and
 restarts it and streams its [logs](#logs). Its name there opens the rest: networks,
 mounts, labels and ID. A long image reference shows its digest cut short; hover, focus
@@ -125,7 +127,10 @@ only when the stack has exactly one.
 ## Images, networks and volumes
 
 **Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
-no container uses. The list shows a digest cut to 12 characters, and a
+no container uses. The **Unused** chip shows those; an image whose use is not
+known is not one of them. An owner then has **Remove unused** beside it, which
+opens [Disk usage](#disk-usage) for that host, and with paired hosts asks which
+first. The list shows a digest cut to 12 characters, and a
 [kept image](going-back.md#kept-images) as **old image, kept** (**kept image** when
 only saved data keeps it); the opened line has the whole name, and the filter finds it. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
@@ -250,8 +255,9 @@ without a current one is named, never counted as fine.
 A shell in a running container (`bash`, or `sh`), as the container's user. **Off
 by default**, set per machine:
 
-- Brine's own host: the switch in **Settings → General**, or `--console`;
-- a host: tick **Allow consoles** in Add or Edit host and run the new command
+- Brine's own host: **Console** under Settings on its page in **Hosts**, or
+  `--console`;
+- a host: tick **Allow consoles** in **Add a host**, or in **Change** on its page, and run the new command
   (needs deploy access).
 
 Needs a browser sign-in and either HTTPS with `--secure-cookies` or plain HTTP on

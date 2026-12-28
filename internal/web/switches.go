@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/switches"
 )
 
@@ -75,8 +76,10 @@ func (h *settingsPages) saveSwitch(w http.ResponseWriter, r *http.Request) {
 		page, href = h.hosts.settingsMetricsHistory, "/settings/metrics-history"
 	case switches.Backup:
 		page, href = h.backups.settingsBackup, "/settings/backup"
-	case switches.Metrics, switches.Console:
+	case switches.Metrics:
 		page = h.settingsGeneral
+	case switches.Console:
+		page, href = h.hosts.showOwnHost, hostsPath+"/"+hostdeploy.LocalHost
 	}
 	if h.Switches == nil || page == nil {
 		http.NotFound(w, r)

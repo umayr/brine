@@ -17,7 +17,7 @@
       <input class="ui-input set-number" id="files-limit" name="limit" type="number" min="1" max="1048576" step="1" value="{{.LimitMiB}}" required aria-describedby="files-limit-unit"><span id="files-limit-unit">MiB</span>
     {{template "ui/row-end"}}
     <h2 class="ui-section-title">Hosts</h2>
-    {{range .Hosts}}{{$id := printf "files-%s" .ID}}{{template "ui/row" (dict "For" $id "Label" .Name "Here" (and .Here (ne .Name "this host")))}}
+    {{range .Hosts}}{{$id := printf "files-%s" .ID}}{{template "ui/row" (dict "For" $id "Label" .Name "Here" .Here)}}
       <input type="checkbox" class="ui-switch" id="{{$id}}" name="host" value="{{.ID}}"{{if .On}} checked{{else if .Why}} disabled{{end}}{{if .Why}} aria-describedby="{{$id}}-why"{{end}}>
       {{with .Why}}<span class="set-note" id="{{$id}}-why">{{.}}</span>{{end}}
     {{template "ui/row-end"}}{{else}}<p class="set-note">No host can deploy stacks.</p>{{end}}

@@ -70,7 +70,7 @@ func (h *filePages) fileHosts(ctx context.Context, now hostdeploy.FileSettings) 
 	}
 	names := h.hostNames(ctx)
 	for _, host := range list {
-		f := fileHost{ID: host.ID, Name: names[host.ID], Here: host.ID == hostdeploy.LocalHost, On: slices.Contains(now.Hosts, host.ID)}
+		f := fileHost{ID: host.ID, Name: names[host.ID], Here: host.ID == hostdeploy.LocalHost && h.marksHere(), On: slices.Contains(now.Hosts, host.ID)}
 		switch {
 		case host.Refused != "" || host.Description == nil:
 			f.Why = "Not connected, so whether it can is not known."

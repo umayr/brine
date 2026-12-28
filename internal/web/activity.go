@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -145,7 +146,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		}
 		rec := activityRecord{
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Stack action",
-			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: hostName(r.Host), Source: "Browser", Actor: r.Actor,
+			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: cmp.Or(r.HostName, hostName(r.Host)), Source: "Browser", Actor: r.Actor,
 		}
 		if r.ActionName() == hostdeploy.ActionJob {
 			rec.RecordKind = "Job run"
@@ -216,7 +217,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		}
 		snapshotFields(r, func(label, value string) { addField(&rec.Fields, label, value) })
 		addField(&rec.Fields, "Request ID", r.RequestID)
-		addField(&rec.Fields, "Host", hostName(r.Host))
+		addField(&rec.Fields, "Host", cmp.Or(r.HostName, hostName(r.Host)))
 		addField(&rec.Fields, "Action", plainAction(r.ActionName()))
 		if job, retry := r.Job(); job != "" {
 			rec.Action = recordAction(r)
@@ -284,7 +285,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		target := "Unknown target"
 		switch {
 		case names.LocalTarget != "" && b.TargetID == names.LocalTarget:
-			target = "this host"
+			target = hostdeploy.LocalHost
 			if names.HostNames != nil {
 				target = names.HostNames(hostdeploy.LocalHost)
 			}

@@ -1,6 +1,6 @@
 {{template "layout.html" .}}
 
-{{define "title"}}Change of {{.Stack.Name}} — Brine{{end}}
+{{define "title"}}Change to {{.Stack.Name}} — Brine{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
 
 {{define "change-ways"}}{{if not .Error}}<a class="ui-button ui-button-outline" href="/stacks/{{.Stack.Name}}/edit">Edit</a>{{end}}
@@ -11,7 +11,7 @@
 {{$name := .Stack.Name}}{{$git := .Stack.Git}}{{$sent := .Change.Sent}}
 <div class="draft-page ui-flow">
   {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" $name (printf "/stacks/%s" $name) "Change" ""))}}
-  <div class="ui-head"><h1 class="ui-head-title">Pending change</h1></div>
+  <div class="ui-head"><h1 class="ui-head-title">Change to {{.Stack.Name}}</h1></div>
   {{if .None}}<p class="ui-note">{{$name}} has no pending change.</p>
   {{else}}
   {{if .By}}<div class="ui-statusline"><span>Typed by {{.By}} <span class="relative-time"><time data-relative datetime="{{.Change.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.Change.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Change.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span></div>{{end}}

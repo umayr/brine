@@ -220,7 +220,7 @@ func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	}
 	var by []string
 	for _, who := range d.Change.By {
-		by = append(by, personName(who))
+		by = append(by, h.nameOf(who))
 	}
 	d.By, d.None = strings.Join(by, ", "), errors.Is(err, repos.ErrNoChange)
 	if err != nil {

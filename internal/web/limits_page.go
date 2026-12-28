@@ -47,6 +47,30 @@ func limitFields(l hostdeploy.Limits, s *hostdeploy.LimitStore) []limitField {
 	}
 }
 
+// limitsHeld says in one line the limits that hold on a host: "" where this
+// Brine deploys nothing, and "unknown" where they cannot be read.
+func limitsHeld(store *hostdeploy.LimitStore, host string) string {
+	if store == nil {
+		return ""
+	}
+	l, err := store.For(host)
+	if err != nil {
+		return "unknown"
+	}
+	value := func(n int, unit string) string {
+		if n == 0 {
+			return "off"
+		}
+		return strconv.Itoa(n) + unit
+	}
+	logs := value(l.LogSizeMiB, " MiB")
+	if l.LogFiles > 0 {
+		logs += " × " + strconv.Itoa(l.LogFiles)
+	}
+	return "Memory " + value(l.MemoryPercent, "%") + " · Processes " + value(l.Processes, "") +
+		" · Logs " + logs + " · Free disk " + value(l.FreeDiskGiB, " GiB")
+}
+
 // limitsOf is the section of the page, or nil where this Brine deploys nothing.
 func (h *updatePages) limitsOf() *limitsData {
 	store := h.Deploys.Requests.Limits

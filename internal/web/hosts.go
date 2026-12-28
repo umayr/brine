@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // hostPages are the hosts, and what is recorded of them over time.
@@ -35,6 +36,7 @@ func (h *hostPages) routes(r router) {
 	r.short.Get(hostsPath, h.hostsList)
 	r.short.Get(hostsPath+"/{id}", h.hostDetail)
 	r.short.Post(hostsPath+"/join", h.hostsJoin)
+	r.short.Post(hostsPath+"/{id}/name", h.hostRename)
 	r.short.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
 	r.short.Post(hostsPath+"/{id}/upgrade", h.hostUpgrade)
 	r.short.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
@@ -134,6 +136,11 @@ type hostView struct {
 	// host of the same name. Here marks the machine Brine runs on.
 	Title string
 	Here  bool
+	// Shared says that the name is not this host's alone, or is empty.
+	Shared string
+	// InSettings is set where the host's Settings show its access and agent,
+	// which the rest of its page then leaves out.
+	InSettings bool
 	// Last is what a silent host last reported, or nil.
 	Last *hostLast
 	// Socket and Location are of Brine's own machine; Location is empty when
@@ -324,7 +331,7 @@ func buildHostView(host hosts.Host) hostView {
 			case v.UpgradeRetries:
 				v.Todo = "Brine tries again by itself."
 			case !host.CanUpgrade:
-				v.Todo = "Run this on the host:"
+				v.Todo = "Run its upgrade command on the host."
 			}
 		}
 		return v
@@ -375,7 +382,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 	if local, ok := h.localHost(ctx); ok {
 		v = buildHostView(local)
 	} else {
-		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Href: "/containers", Local: true, Metrics: "none"}
+		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Href: hostsPath + "/" + hostdeploy.LocalHost, Local: true, Metrics: "none"}
 		var err error
 		live := liveOf(ctx)
 		if live != nil {
@@ -407,7 +414,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 			v.Location = location
 		}
 	}
-	v.Title, v.Here = v.Name, h.machineIsHere()
+	v.Title, v.Here = v.Name, h.marksHere()
 	return v
 }
 
@@ -449,35 +456,84 @@ type hostDetailData struct {
 	pageData
 	Host    hostView
 	History historyView
+	// ConsoleSwitch is the console in the containers of Brine's own host.
+	ConsoleSwitch featureSwitch
+	// Limits is limitsHeld, "" where none apply to the host.
+	Limits string
 	// Summary is the links to its inventories, counted once the page is open.
 	Summary hostSummary
 	// PairingOff says why the host cannot be edited, or is empty.
 	PairingOff string
-	Crumbs     []Crumb
+	hostAnswer
+	Crumbs []Crumb
 	// Bound names the stacks that deploy to this host, which Remove would leave
 	// without one. BoundUnknown is set when the stacks cannot be read.
 	Bound        []string
 	BoundUnknown bool
 }
 
+// hostAnswer is what became of a change that was asked of a host's page.
+type hostAnswer struct {
+	status              int // 0 is OK
+	NameError, NameDone string
+}
+
 func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if !h.hostPageAllowed(w, r, id) {
+	var answer hostAnswer
+	if r.URL.Query().Get("saved") == "name" {
+		answer.NameDone = "Renamed."
+	}
+	h.showHost(w, r, chi.URLParam(r, "id"), answer)
+}
+
+// showOwnHost is the page of Brine's own host, for a change that was not asked
+// under its address.
+func (h *hostPages) showOwnHost(w http.ResponseWriter, r *http.Request) {
+	h.showHost(w, r, hostdeploy.LocalHost, hostAnswer{})
+}
+
+// showHost is the page of the host id. Brine's own host has one with or without
+// its agent.
+func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, answer hostAnswer) {
+	local := id == hostdeploy.LocalHost
+	if local {
+		w.Header().Set("Cache-Control", "no-store")
+		if !hostsOwner(w, r) {
+			return
+		}
+	} else if !h.hostsReadAllowed(w, r) {
 		return
 	}
-	host, ok := h.hostDirectory(r.Context()).Get(id)
-	if !ok {
-		w.WriteHeader(http.StatusNotFound)
-		h.render(w, "refused.html", h.missingHost(r, "hosts", hostsPath))
-		return
+	history := h.historyView()
+	var view hostView
+	if local && !h.Deploys.LocalOn() {
+		// Nothing measures it without its agent.
+		view, history = h.localRow(r.Context()), historyView{}
+	} else {
+		host, ok := h.hostDirectory(r.Context()).Get(id)
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			h.render(w, "refused.html", h.missingHost(r, "hosts", hostsPath))
+			return
+		}
+		view = h.pairedView(r.Context(), host, h.hostNames(r.Context()))
+		if local {
+			view.Title, view.Here = view.Name, h.marksHere()
+		}
 	}
-	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
-	if view.Local {
-		view.Title, view.Here = view.Name, h.machineIsHere()
-	}
+	view.Shared = h.namesakes(r.Context())[id]
 	view.tellDisk(h.diskOf(r.Context(), id))
-	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: history, PairingOff: h.pairingOffReason(), hostAnswer: answer}
+	if local {
+		data.ConsoleSwitch = h.switchOf(r, switches.Console, h.console.local != nil && h.console.local.local)
+	} else {
+		data.Host.InSettings = data.CSRF != "" && data.CanOwn()
+	}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
+	// Limits matter only where Brine deploys.
+	if local && h.Deploys.LocalOn() || !local && view.Access != "read-only" {
+		data.Limits = limitsHeld(h.Deploys.Requests.Limits, id)
+	}
 	if view.Local {
 		if all, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
 			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), all)
@@ -490,6 +546,10 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 		if st.Host == id {
 			data.Bound = append(data.Bound, st.Name)
 		}
+	}
+	if answer.status != 0 {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(answer.status)
 	}
 	h.render(w, "hosts/detail.html", data)
 }
@@ -524,8 +584,17 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
 	req.Console = r.PostFormValue("console") == "1"
 	req.SelfUpgrade = r.PostFormValue("self_upgrade") == "1"
-	// Only the edit dialog replaces a running agent.
-	req.Replace = r.PostFormValue("replace") == "1"
+	// Only the dialog that changes a paired host names one: its command replaces
+	// the running agent, and the host keeps its name.
+	if id := r.PostFormValue("host"); id != "" {
+		host, ok := h.fleet.dir.Get(id)
+		if !ok {
+			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was removed."})
+			return
+		}
+		req.Name, req.Replace = savedName(host), true
+		audit.NoteTarget(r.Context(), id, "", "")
+	}
 	switch r.PostFormValue("access") {
 	case "read-only":
 		req.Access = agentapi.Access_ACCESS_READ_ONLY
@@ -548,6 +617,13 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	// The name is not secret, and it is what the owner asked for.
 	audit.NoteObject(r.Context(), req.Name)
+	// The command that changes a host carries that host's own name.
+	if !req.Replace {
+		if why := h.nameRefusal(r.Context(), req.Name, ""); why != "" {
+			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": why})
+			return
+		}
+	}
 	join, err := h.fleet.pairing.CreateJoin(r.Context(), req)
 	if err != nil {
 		if invalid, ok := errors.AsType[hosts.InvalidJoinError](err); ok {
@@ -564,6 +640,51 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		"expires_at": join.ExpiresAt.UTC().Format(time.RFC3339),
 		"name":       req.Name,
 	})
+}
+
+// hostRename gives a host another name. Nothing is sent to the host.
+func (h *hostPages) hostRename(w http.ResponseWriter, r *http.Request) {
+	if !ownerHere(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	name := strings.TrimSpace(r.PostForm.Get("name"))
+	// One at a time, so that two hosts cannot take one name at once.
+	h.naming.Lock()
+	defer h.naming.Unlock()
+	if id != hostdeploy.LocalHost {
+		if h.fleet == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if _, ok := h.fleet.dir.Get(id); !ok {
+			http.Error(w, "Host not found", http.StatusNotFound)
+			return
+		}
+	}
+	audit.NoteTarget(r.Context(), id, "", "")
+	audit.NoteObject(r.Context(), name)
+	if why := h.nameRefusal(r.Context(), name, id); why != "" {
+		h.showHost(w, r, id, hostAnswer{status: http.StatusConflict, NameError: why + " Nothing was changed."})
+		return
+	}
+	var err error
+	if id == hostdeploy.LocalHost {
+		err = h.ownName.set(name)
+	} else {
+		err = h.fleet.pairing.Rename(r.Context(), id, name)
+	}
+	if err != nil {
+		log.Printf("hosts: could not rename host %s: %v", id, err)
+		h.showHost(w, r, id, hostAnswer{status: http.StatusInternalServerError, NameError: "The name may not be saved. Reload before relying on it."})
+		return
+	}
+	http.Redirect(w, r, hostsPath+"/"+id+"?saved=name", http.StatusSeeOther)
 }
 
 // hostUpgrade asks the agent of a host refused for its version to upgrade

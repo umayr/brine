@@ -232,11 +232,11 @@ func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	}
 	body := r.scrape()
 	hasSamples(t, body,
-		`brine_host_connected{host="a\"b\\c"} 1`,
-		`brine_host_connected{host="a\"b\\c#2"} 0`,
-		`brine_host_agent_version_match{host="a\"b\\c"} 1`,
-		`brine_host_agent_version_match{host="a\"b\\c#2"} 0`,
-		`brine_host_refused{host="local#2"} 1`,
+		`brine_host_connected{host="a-b-c"} 1`,
+		`brine_host_connected{host="a-b-c-2"} 0`,
+		`brine_host_agent_version_match{host="a-b-c"} 1`,
+		`brine_host_agent_version_match{host="a-b-c-2"} 0`,
+		`brine_host_refused{host="local-2"} 1`,
 	)
 	lacks(t, body, "why it was refused")
 

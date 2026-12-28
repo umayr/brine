@@ -501,7 +501,7 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 		if last != nil {
 			g.State = groupStale
 			e.fill(&g, host, last.val, why)
-			g.Images.Why = "These may be out of date."
+			g.Images.Why, g.Images.Stale = "These may be out of date.", true
 			g.StaleSince = last.at.Local().Format("15:04")
 			return g
 		}

@@ -279,7 +279,12 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 			if d.Private {
 				return d, secret, AlertInvalid("Enter an http or https address on this machine or a private network, without a user name, query or fragment.")
 			}
-			return d, secret, AlertInvalid("Enter an https address without a user name, query or fragment.")
+			why := "Enter an https address without a user name, query or fragment."
+			// Only these two kinds have the switch.
+			if d.Kind == AlertNtfy || d.Kind == AlertWebhook {
+				why += " For one on your own network, turn on “On this machine or a private network”."
+			}
+			return d, secret, AlertInvalid(why)
 		}
 	}
 	d.Address = ""
