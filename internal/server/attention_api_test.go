@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Names that a token held to the stack "app" must never be told.
@@ -32,7 +33,8 @@ const (
 	otherMarker  = "vaultmarker" // another stack
 	textMarker   = "sekretmarker"
 	hostMarker   = "atticmarker"
-	healthyStack = "other" // of the rig, with nothing wrong
+	ownerMarker  = "cellarmarker" // an incoming trigger, which is an owner's
+	healthyStack = "other"        // of the rig, with nothing wrong
 )
 
 // crashEngine is this machine's engine, with one crashed container of two
@@ -125,6 +127,12 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 	rig := attentionRig(t, false)
 	bot := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	rig.ok(bot, "POST", "/api/agent/drafts", draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}))
+	// A trigger is not saved with an end date that has passed, so this one's
+	// passes while the test waits.
+	ends := time.Now().Add(time.Second)
+	_, _, err := rig.s.webhooks.SaveTrigger(t.Context(), webhooks.Trigger{Name: ownerMarker, StackID: "a-stack", TargetID: "a-target", Action: "plan", Enabled: true, ExpiresAt: ends})
+	testutil.OK(t, err)
+	time.Sleep(time.Until(ends))
 
 	session := func(p principal) func() *http.Request {
 		return func() *http.Request { return rig.as(p, false, http.MethodGet, "/api/attention") }
@@ -132,7 +140,7 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 	bearer := func(token string) func() *http.Request {
 		return func() *http.Request { return withToken(token, http.MethodGet, "/api/attention") }
 	}
-	ownersOnly := []string{"alerts", "backups", "drafts", "people", "switches", "webhook_deliveries"}
+	ownersOnly := []string{"alerts", "audit", "backups", "drafts", "people", "switches", "triggers", "webhook_deliveries"}
 	everyones := []string{"container_crashed local/app", "container_crashed local/" + otherMarker, "deploy_failed local/app", "deploy_failed local/" + otherMarker, "host_not_connected"}
 	for who, c := range map[string]struct {
 		request func() *http.Request
@@ -151,11 +159,14 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 		got := decodeAttention(t, w)
 		want := everyones
 		if c.owner {
-			want = append([]string{"backup_history_unavailable", "draft_waiting local/app"}, everyones...)
+			want = append([]string{"backup_history_unavailable", "draft_waiting local/app", "trigger_expired"}, everyones...)
 			slices.Sort(want)
 		}
 		if slices.Contains(unjudged(got, findings.WhyFailed), "backups") != c.owner {
 			t.Errorf("%s: backups %+v", who, got.NotJudged)
+		}
+		if strings.Contains(w.Body.String(), ownerMarker) != c.owner {
+			t.Errorf("%s: the trigger: %s", who, w.Body)
 		}
 		if !slices.Equal(kinds(got.Findings), want) {
 			t.Errorf("%s: %v, want %v", who, kinds(got.Findings), want)
@@ -177,6 +188,12 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 		if !strings.Contains(w.Body.String(), textMarker) {
 			t.Errorf("%s: the host's words are missing", who)
 		}
+	}
+
+	// The page goes on showing a viewer the trigger.
+	page := rig.send(rig.as(rig.session(t, "sso:reader", auth.RoleViewer), false, http.MethodGet, "/attention"))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), ownerMarker) {
+		t.Errorf("a viewer's page: %d %s", page.Code, page.Body)
 	}
 
 	for who, c := range map[string]struct {
@@ -259,6 +276,18 @@ func TestAttentionSaysWhatCouldNotBeRead(t *testing.T) {
 		failed := unjudged(got, findings.WhyFailed)
 		if got.AllClear || !slices.Contains(failed, "containers") || !slices.Contains(failed, "deploys") {
 			t.Errorf("%s: %+v", who, got.NotJudged)
+		}
+	}
+	// The stacks' backups go by the triggers: that they are not known is for
+	// everyone, and that the triggers are not is an owner's.
+	testutil.OK(t, rig.s.webhooks.Close())
+	for who, c := range map[string]struct {
+		token string
+		owner bool
+	}{"owner": {rig.ownerToken, true}, "viewer": {rig.token(t, "viewer", auth.RoleViewer), false}} {
+		got := decodeAttention(t, rig.do(c.token, "GET", "/api/attention", nil))
+		if list := kinds(got.Findings); !slices.Contains(list, "stack_backups_unavailable") || slices.Contains(list, "triggers_unavailable") != c.owner {
+			t.Errorf("%s, triggers unread: %v", who, list)
 		}
 	}
 }

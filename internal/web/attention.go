@@ -423,6 +423,9 @@ type sight struct {
 	// records are the deploy records, what the last checks found, the triggers
 	// and the stacks' backups.
 	records bool
+	// triggers is what is said of the incoming triggers themselves. They are read
+	// with records all the same, as the stacks' backups go by them.
+	triggers bool
 	// alerts are the alert destinations, deliveries the outgoing webhooks and
 	// backups Brine's backup of itself.
 	alerts, deliveries, backups bool
@@ -445,7 +448,7 @@ func (h *homePages) session(r *http.Request) (ok bool, done func()) {
 // pageSight is what the pages and the pill show of r.
 func (h *homePages) pageSight(r *http.Request) (sight, func()) {
 	records, done := h.session(r)
-	return sight{records: records, alerts: records, deliveries: true, backups: true, hosts: h.fleetOn(r), disks: h.liveAllowed(r),
+	return sight{records: records, triggers: records, alerts: records, deliveries: true, backups: true, hosts: h.fleetOn(r), disks: h.liveAllowed(r),
 		drafts: auth.IsOwner(r) && auth.CookieAuthenticated(r), people: auth.IsOwner(r), switches: auth.IsOwner(r), audit: auth.IsAccount(r)}, done
 }
 
@@ -569,8 +572,11 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			}
 		}
 		if h.hooks() != nil {
-			in.Triggers, err = h.hooks().Triggers(ctx)
-			in.TriggersRead = readOf(err)
+			var triggers []webhooks.Trigger
+			triggers, err = h.hooks().Triggers(ctx)
+			if see.triggers {
+				in.Triggers, in.TriggersRead = triggers, readOf(err)
+			}
 			switch {
 			case in.StacksRead == findings.Failed:
 				// Without the stacks there are no schedules to judge.
@@ -578,13 +584,16 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 				in.StackBackupsRead = findings.Failed
 			default:
 				var unreadRuns bool
-				in.StackBackups, unreadRuns = h.backups.readStackBackups(ctx, stacks, in.Triggers)
+				in.StackBackups, unreadRuns = h.backups.readStackBackups(ctx, stacks, triggers)
 				in.StackBackupsRead = findings.Done
 				if unreadRuns {
 					in.StackBackupsRead = findings.Failed
 				}
 			}
 			in.Automation = h.hooks().Health()
+			if !see.triggers {
+				in.Automation.Incoming = ""
+			}
 			if !see.deliveries {
 				in.Automation.Delivery = ""
 			}

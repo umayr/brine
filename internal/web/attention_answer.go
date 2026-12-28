@@ -33,8 +33,8 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	}
 	// Who is owner decides what more than a viewer's is told: each of these has
 	// its page or route for an owner alone, though a page's queue may say more.
-	see := sight{records: records, alerts: records && owner, deliveries: owner, backups: owner, hosts: h.fleetOn(r), disks: h.home.liveAllowed(r),
-		drafts: owner, people: owner, switches: owner, audit: account}
+	see := sight{records: records, triggers: records && owner, alerts: records && owner, deliveries: owner, backups: owner, hosts: h.fleetOn(r), disks: h.home.liveAllowed(r),
+		drafts: owner, people: owner, switches: owner, audit: owner}
 	in, _ := h.home.gather(r.Context(), see, h.inventory())
 	judged := findings.Judge(in.Facts, in.Now)
 	var told, others []findings.Told
@@ -66,8 +66,10 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 			seen = see.disks
 		case findings.SourceDeploys:
 			seen = account
-		case findings.SourceStackBackups, findings.SourceTriggers:
+		case findings.SourceStackBackups:
 			on, seen = hooks, account
+		case findings.SourceTriggers:
+			on, seen = hooks, owner
 		case findings.SourceDeliveries:
 			on, seen = hooks, see.deliveries
 		case findings.SourceAlerts:

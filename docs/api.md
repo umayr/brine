@@ -244,7 +244,7 @@ what Brine has already read: it asks no host.
 | Who | Gets |
 |---|---|
 | Owner | All of it |
-| Deployer, viewer | All but Brine's own backup, outgoing webhooks, alert destinations, drafts, people waiting for a role and the switches |
+| Deployer, viewer | All but the incoming triggers, the audit log, Brine's own backup, outgoing webhooks, alert destinations, drafts, people waiting for a role and the switches |
 | [Limited token](security.md#limited-tokens) | Its stacks' findings only, with no `others`. What a host or Git said, and where a stack is moving to, is replaced by a fixed sentence |
 | [Agent](security.md#agents) | `403`: it has `GET /api/agent/attention`, the same as a limited token gets |
 | Metrics key | `403` |
