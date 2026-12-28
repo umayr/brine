@@ -250,7 +250,7 @@ func (h *backupPages) stackDestination(stack string) *stackDestination {
 // boundAs reports whether the stack's bindings are those the destination has.
 func (h *backupPages) boundAs(stack string, d destinations.Destination) bool {
 	var bound map[string]secretfiles.Binding
-	snapshot, err := h.Secrets.Store.Load(stack)
+	snapshot, err := h.Secrets.Store.Load(store.TmpID(stack))
 	if err != nil {
 		return false
 	}
@@ -355,7 +355,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 	}
 	var snapshot secretfiles.Snapshot
 	if len(wanted) > 0 {
-		if snapshot, err = h.Secrets.Store.Load(name); err != nil {
+		if snapshot, err = h.Secrets.Store.Load(store.TmpID(name)); err != nil {
 			return http.StatusServiceUnavailable, unread
 		}
 		for secret, b := range wanted {
@@ -381,7 +381,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 		if binding == nil && (!bound || have.Typed()) {
 			continue
 		}
-		if err := h.Secrets.Store.Set(name, secret, revision, h.Auth.User(r), binding); err != nil {
+		if err := h.Secrets.Store.Set(store.TmpID(name), secret, revision, h.Auth.User(r), binding); err != nil {
 			return http.StatusConflict, partly
 		}
 		revision++

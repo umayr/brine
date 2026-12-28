@@ -166,7 +166,7 @@ func (s *Service) bindings(stack string) (int64, error) {
 	if s.Secrets == nil {
 		return 0, nil
 	}
-	set, err := s.Secrets.Store.Load(stack)
+	set, err := s.Secrets.Store.Load(store.TmpID(stack))
 	if err != nil {
 		return 0, fmt.Errorf("the stack's secret bindings cannot be read: %w", err)
 	}

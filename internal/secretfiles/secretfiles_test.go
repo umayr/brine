@@ -75,7 +75,7 @@ func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
 	if err := m.Store.Set("example", "token", 0, "test", binding); err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Prepare(context.Background(), "example", LocalTarget,
+	_, err = m.Prepare(context.Background(), "example", "example", LocalTarget,
 		func(context.Context) (Writer, error) { return externalWriter{}, nil },
 		func(context.Context) ([]Requirement, error) {
 			return []Requirement{{Name: "token", Mode: "0400"}}, nil

@@ -202,7 +202,7 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 // secretsWritten names the secrets the stack has a value for.
 func (h *catalogPages) secretsWritten(name string) (map[string]bool, error) {
 	out := map[string]bool{}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(store.TmpID(name))
 	for secret := range snapshot.Bindings {
 		out[secret] = true
 	}

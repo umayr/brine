@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // NotCheckedError means a drift check cannot plan the deployed revision. Its
@@ -132,11 +133,11 @@ func (s *Service) WritesSecretFiles(stack, host string) bool {
 		return false
 	}
 	target := secretTarget(host)
-	required, err := s.Secrets.Store.Applied(stack, target)
+	required, err := s.Secrets.Store.Applied(store.TmpID(stack), target)
 	if err != nil || len(required) == 0 {
 		return false
 	}
-	written, err := s.Secrets.Store.Written(stack, target)
+	written, err := s.Secrets.Store.Written(store.TmpID(stack), target)
 	if err != nil {
 		return false
 	}

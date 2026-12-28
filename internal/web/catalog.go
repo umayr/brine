@@ -272,7 +272,7 @@ func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, name st
 	if err != nil {
 		return err
 	}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(store.TmpID(name))
 	if err != nil {
 		return err
 	}

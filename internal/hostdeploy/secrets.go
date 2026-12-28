@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // busyRetries and busyWait bound the retry of a secret write that Dill refuses
@@ -122,7 +123,7 @@ func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClien
 		}
 		return hostWriter{c}, nil
 	}
-	return s.Secrets.Prepare(ctx, stack, secretTarget(host), open, requirements)
+	return s.Secrets.Prepare(ctx, store.TmpID(stack), stack, secretTarget(host), open, requirements)
 }
 
 // secretRequirements asks the host which secret files the recipe's services
@@ -153,7 +154,7 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	if s.AgentSourceHeld(in.Stack) != nil {
 		// What runs is the last deploy, and its files are known without its source.
 		_, err := s.writeRequired(ctx, c, desc, in.Stack, in.Host, func(context.Context) ([]secretfiles.Requirement, error) {
-			return s.Secrets.Store.Applied(in.Stack, secretTarget(in.Host))
+			return s.Secrets.Store.Applied(store.TmpID(in.Stack), secretTarget(in.Host))
 		})
 		return err
 	}
@@ -188,7 +189,7 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Type(ctx, in.Stack, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
+	return s.Secrets.Type(ctx, store.TmpID(in.Stack), store.TmpID(in.Stack), secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
 }
 
 // SecretTarget names a host in the records of secret files.
@@ -230,7 +231,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Store.Submitted(rec.Stack, secretTarget(rec.Host), rec.RequestID, required)
+	return s.Secrets.Store.Submitted(store.TmpID(rec.Stack), secretTarget(rec.Host), rec.RequestID, required)
 }
 
 // settleSecrets promotes the requirements of a deploy the host reported done.
@@ -238,7 +239,7 @@ func (s *Service) settleSecrets(rec *Record) {
 	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded || !IsDeploy(rec.ActionName()) {
 		return
 	}
-	_ = s.Secrets.Store.Succeeded(rec.Stack, secretTarget(rec.Host), rec.RequestID)
+	_ = s.Secrets.Store.Succeeded(store.TmpID(rec.Stack), secretTarget(rec.Host), rec.RequestID)
 }
 
 // SecretStatus asks the host about the stack's secret files, for the grants
@@ -277,7 +278,7 @@ func (s *Service) SecretFilesWritten(stack, host string) (int, error) {
 	if s.Secrets == nil {
 		return 0, nil
 	}
-	written, err := s.Secrets.Store.Written(stack, secretTarget(host))
+	written, err := s.Secrets.Store.Written(store.TmpID(stack), secretTarget(host))
 	return len(written), err
 }
 
@@ -294,5 +295,5 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack, host string) err
 	if !desc.GetDeploy().GetSecretFiles() {
 		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
 	}
-	return s.Secrets.RemoveWritten(ctx, stack, secretTarget(host), hostWriter{c})
+	return s.Secrets.RemoveWritten(ctx, store.TmpID(stack), stack, secretTarget(host), hostWriter{c})
 }

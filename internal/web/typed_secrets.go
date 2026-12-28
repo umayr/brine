@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // typedSecretBody bounds the form: every byte of a value may arrive as three
@@ -98,7 +99,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 
 	if action == "remove" {
 		audit.NoteOption(r.Context(), "remove")
-		if err := h.Secrets.Store.RemoveTyped(name, secret, revision, h.Auth.User(r)); err != nil {
+		if err := h.Secrets.Store.RemoveTyped(store.TmpID(name), secret, revision, h.Auth.User(r)); err != nil {
 			h.answerTyped(w, r, name, http.StatusConflict, "error", "Not removed. Reload and try again.")
 			return
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
+	"github.com/umayr/brine/internal/store"
 )
 
 // openSecretSources opens the providers that managed secret bindings use. The files
@@ -42,7 +43,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 		if err != nil || stack.Host != "" {
 			continue
 		}
-		if written, err := s.secrets.Store.Written(name, secretfiles.LocalTarget); err != nil || len(written) > 0 {
+		if written, err := s.secrets.Store.Written(store.TmpID(name), secretfiles.LocalTarget); err != nil || len(written) > 0 {
 			pending = append(pending, name)
 		}
 	}

@@ -98,7 +98,7 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	if h.Secrets.Providers != nil {
 		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(store.TmpID(name))
 	if err != nil {
 		d.Unavailable = true
 		return d
@@ -142,7 +142,7 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 		}
 	}
 	if deploys {
-		written, err := h.Secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		written, err := h.Secrets.Store.Written(store.TmpID(name), hostdeploy.SecretTarget(host))
 		if err != nil {
 			d.Unavailable = true
 			return d
@@ -292,7 +292,7 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer made()
-	switch err := h.Secrets.Store.Set(name, form.Get("name"), revision, h.Auth.User(r), binding); {
+	switch err := h.Secrets.Store.Set(store.TmpID(name), form.Get("name"), revision, h.Auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrTyped):
 		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):

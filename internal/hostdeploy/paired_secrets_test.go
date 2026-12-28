@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -111,7 +112,7 @@ func TestPairedSecretFiles(t *testing.T) {
 		testutil.Create(t, stacks, name, "value = 1\n")
 	}
 	records := secretfiles.NewStore(dataDir, stacks)
-	testutil.OK(t, records.Set(stack, "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
+	testutil.OK(t, records.Set(store.TmpID(stack), "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	manager := secretfiles.NewManager(records)
 	provider := newPairedProvider(value)
 	manager.Providers = provider
@@ -203,7 +204,7 @@ services {
 	if err != nil || st.Mode().Perm() != 0o400 {
 		t.Fatalf("file on the host: %v %v", st, err)
 	}
-	applied, err := records.Applied(stack, secretfiles.RemoteTarget(rig.hostID))
+	applied, err := records.Applied(store.TmpID(stack), secretfiles.RemoteTarget(rig.hostID))
 	if err != nil || len(applied) != 1 || applied[0].Name != "db-password" {
 		t.Fatalf("requirements were not promoted: %v %v", applied, err)
 	}
