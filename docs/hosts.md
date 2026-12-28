@@ -28,6 +28,9 @@ Podman command has two parts.
   be reached; more access takes effect once Brine accepts the command.
 - **Allow consoles** (needs deploy access) lets the owner open a
   [console](containers.md#console) there.
+- **Name** it with up to 64 letters, digits, dots, hyphens or underscores; the
+  name stands for the host in addresses. No two hosts share one, compared without
+  case, and `local` is Brine's own host.
 - On Podman the API socket must run: `systemctl enable --now podman.socket`.
 
 ### Rootless Podman
@@ -210,7 +213,8 @@ beside its name. The line opens with the reason, the engine, access, agent versi
 stacks. A full disk is known from live figures or the
 [metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: Brine's own
 by the one its engine reports (**this host** until it has), a paired host by the one
-you gave it; two alike are numbered. With more than one host, the dashboard,
+you gave it. Two hosts that already share a name both say so and the later one is
+shown with a number; give one another name. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
 the last 15 minutes, which follow your Live updates setting and begin with what
 metrics history recorded of them. A host's first reading has no CPU figure; until

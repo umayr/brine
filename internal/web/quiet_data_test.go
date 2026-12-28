@@ -15,7 +15,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -30,22 +29,6 @@ func TestMachineNameIsNeverAWrongOne(t *testing.T) {
 	} {
 		if got := machineNameOf(in); got != want {
 			t.Errorf("machineNameOf(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestHostsWithOneNameStayApart(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	got := pairedNames("nas", []hosts.Host{
-		{ID: "c", Name: "Edge", PairedAt: now.Add(2 * time.Hour)},
-		{ID: "a", Name: "NAS", PairedAt: now},
-		{ID: "b", Name: "edge", PairedAt: now.Add(time.Hour)},
-		{ID: "d", PairedAt: now},
-	})
-	for id, want := range map[string]string{"a": "NAS #2", "b": "edge", "c": "Edge #2", "d": "d"} {
-		if got[id] != want {
-			t.Errorf("%s is called %q, want %q", id, got[id], want)
 		}
 	}
 }

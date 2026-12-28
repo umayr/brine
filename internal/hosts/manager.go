@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
@@ -284,8 +283,8 @@ func (m *Manager) unchecked(s *session) bool {
 
 func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, error) {
 	name := strings.TrimSpace(request.Name)
-	if name == "" || len(name) > 64 || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return Join{}, InvalidJoinError("Give the host a name of up to 64 characters.")
+	if !ValidName(name) {
+		return Join{}, InvalidJoinError(NameRule)
 	}
 	secret := make([]byte, sha256.Size)
 	_, _ = rand.Read(secret) // never fails

@@ -375,16 +375,16 @@ func TestSecondCommandUpdatesTheHost(t *testing.T) {
 	ts := httptest.NewServer(m)
 	defer ts.Close()
 	agentDir := t.TempDir()
-	first := join(t, m, ts.URL, "old name", readOnly)
+	first := join(t, m, ts.URL, "old-name", readOnly)
 	_, _, stop := startAgent(t, agentDir, first)
-	testutil.Eventually(t, "the host is described", described(m, "old name"))
+	testutil.Eventually(t, "the host is described", described(m, "old-name"))
 	id := m.List()[0].ID
 	stop()
 
-	startAgent(t, agentDir, join(t, m, ts.URL, "new name", deploy))
+	startAgent(t, agentDir, join(t, m, ts.URL, "new-name", deploy))
 	testutil.Eventually(t, "the host has its new access", func() bool {
 		h, _ := m.Get(id)
-		return h.Name == "new name" && h.Description.GetAccess() == deploy
+		return h.Name == "new-name" && h.Description.GetAccess() == deploy
 	})
 	if len(m.List()) != 1 {
 		t.Errorf("hosts: %+v", m.List())

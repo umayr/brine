@@ -316,23 +316,6 @@ func (e exposition) bytes() []byte {
 	return out.Bytes()
 }
 
-// hostLabels names each paired host. Names need not be unique, and two series
-// with the same labels would fail the whole scrape, so a repeated name (or the
-// name of Brine's own machine) gets a number, in the order they were paired.
-func hostLabels(paired []hosts.Host) map[string]string {
-	paired = slices.Clone(paired)
-	slices.SortStableFunc(paired, func(a, b hosts.Host) int { return a.PairedAt.Compare(b.PairedAt) })
-	out, taken := map[string]string{}, map[string]bool{localHostLabel: true}
-	for _, host := range paired {
-		label := host.Name
-		for n := 2; taken[label]; n++ {
-			label = host.Name + "#" + strconv.Itoa(n)
-		}
-		out[host.ID], taken[label] = label, true
-	}
-	return out
-}
-
 // ServeMetrics answers a scrape. It is 404 while metrics are off; who may ask
 // is decided by the authentication middleware.
 func (h *Handler) ServeMetrics(w http.ResponseWriter, r *http.Request, version string) {
@@ -369,7 +352,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	}
 	if h.fleet != nil {
 		paired := h.fleet.dir.List()
-		names := hostLabels(paired)
+		names := pairedNames(h.machineName(context.Background()), paired)
 		for _, host := range paired {
 			label := names[host.ID]
 			labels[host.ID] = label

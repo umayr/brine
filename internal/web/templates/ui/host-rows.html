@@ -15,13 +15,14 @@
     <span class="ui-lines-acts"><a class="ui-button {{if eq .Level "wrong"}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" href="{{.Href}}" aria-label="Open {{.Title}}">Open</a></span>
     <div class="ui-lines-more" id="host-{{.ID}}-more" hidden>
       {{template "host-why" .}}
+      {{with .Shared}}<p data-host-namesake>{{.}}</p>{{end}}
       <dl class="ui-lines-facts">{{template "host-facts" .}}<div><dt>Stacks</dt><dd>{{.Stacks}}</dd></div></dl>
     </div>{{end}}
   </li>
   {{end}}
 </ul>{{end}}{{end}}
 
-{{define "host-line"}}<span class="ui-lines-says"><b><bdi>{{.Title}}</bdi></b>{{if .Here}} {{template "ui/here"}}{{end}}{{if and .Words (not .Told)}} <span class="ui-word ui-word-{{.Level}}">{{.State}}</span>{{end}} <span class="ui-word ui-word-unknown" data-live-note hidden></span></span>{{end}}
+{{define "host-line"}}<span class="ui-lines-says"><b><bdi>{{.Title}}</bdi></b>{{if .Here}} {{template "ui/here"}}{{end}}{{if and .Words (not .Told)}} <span class="ui-word ui-word-{{.Level}}">{{.State}}</span>{{end}}{{if .Shared}} <span class="ui-word ui-word-wrong">name used twice</span>{{end}} <span class="ui-word ui-word-unknown" data-live-note hidden></span></span>{{end}}
 
 {{define "host-why"}}{{if .Why}}<p>{{.Why}}{{if .WhyAt.ISO}} Read {{template "ui/time" .WhyAt}}.{{end}}</p>{{end}}{{end}}
 

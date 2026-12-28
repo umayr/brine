@@ -3,16 +3,12 @@ package web
 import (
 	"context"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 )
 
 // thisHost is how the pages name Brine's own machine while its engine has not
@@ -75,37 +71,4 @@ func (h *Handler) machineName(ctx context.Context) string {
 // on, which the "here" tag says. An engine reached over the network is not.
 func (h *Handler) machineIsHere() bool {
 	return h.Agent.Dill().TargetIdentity().Location() != "Network endpoint"
-}
-
-// pairedNames is what the pages call each paired host. Names need not be
-// unique, so a name already taken, by Brine's own machine or a host paired
-// earlier, gets a number.
-func pairedNames(local string, paired []hosts.Host) map[string]string {
-	paired = slices.Clone(paired)
-	slices.SortStableFunc(paired, func(a, b hosts.Host) int { return a.PairedAt.Compare(b.PairedAt) })
-	out, taken := map[string]string{}, map[string]bool{strings.ToLower(local): true}
-	for _, host := range paired {
-		base := host.Name
-		if base == "" {
-			base = host.ID
-		}
-		name := base
-		for n := 2; taken[strings.ToLower(name)]; n++ {
-			name = base + " #" + strconv.Itoa(n)
-		}
-		out[host.ID], taken[strings.ToLower(name)] = name, true
-	}
-	return out
-}
-
-// hostNames is the display name of every host, Brine's own included.
-func (h *Handler) hostNames(ctx context.Context) map[string]string {
-	local := h.machineName(ctx)
-	var paired []hosts.Host
-	if h.fleet != nil {
-		paired = h.fleet.dir.List()
-	}
-	names := pairedNames(local, paired)
-	names[hostdeploy.LocalHost] = local
-	return names
 }

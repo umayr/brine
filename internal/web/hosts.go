@@ -131,6 +131,8 @@ type hostView struct {
 	// host of the same name. Here marks the machine Brine runs on.
 	Title string
 	Here  bool
+	// Shared says that the name is not this host's alone, or is empty.
+	Shared string
 	// Last is what a silent host last reported, or nil.
 	Last *hostLast
 	// Socket and Location are of Brine's own machine; Location is empty when
@@ -435,6 +437,7 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	if view.Local {
 		view.Title, view.Here = view.Name, h.machineIsHere()
 	}
+	view.Shared = h.namesakes(r.Context())[id]
 	view.tellDisk(h.diskOf(r.Context(), id))
 	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
@@ -501,6 +504,13 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	// The name is not secret, and it is what the owner asked for.
 	audit.NoteObject(r.Context(), req.Name)
+	// The command that changes a host carries that host's own name.
+	if !req.Replace {
+		if why := h.nameRefusal(r.Context(), req.Name, ""); why != "" {
+			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": why})
+			return
+		}
+	}
 	join, err := h.fleet.pairing.CreateJoin(r.Context(), req)
 	if err != nil {
 		if invalid, ok := errors.AsType[hosts.InvalidJoinError](err); ok {

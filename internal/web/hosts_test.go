@@ -596,7 +596,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 	t.Parallel()
 	rig := newHostsRig(t, true)
 	session := rig.session()
-	form := url.Values{"name": {"new box"}, "access": {"deploy"}, "engine": {"podman"}, "brine_url": {"https://brine.example.test"}}
+	form := url.Values{"name": {"new-box"}, "access": {"deploy"}, "engine": {"podman"}, "brine_url": {"https://brine.example.test"}}
 	w := rig.do("POST", "/hosts/join", session, form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "podman run") {
 		t.Fatalf("join: %d", w.Code)
@@ -609,7 +609,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 		t.Error("empty list not explained")
 	}
 	bad := url.Values{"name": {strings.Repeat("x", 65)}, "access": {"deploy"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
-	if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "up to 64 characters") {
+	if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "up to 64 letters") {
 		t.Errorf("bad name: %d %s", w.Code, w.Body)
 	}
 }

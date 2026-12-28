@@ -75,7 +75,12 @@ func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool, stacks
 		count[cmp.Or(s.Host, hostdeploy.LocalHost)]++
 	}
 	var out []hostRow
+	var shared map[string]string
+	if h.fleet != nil && (auth.IsAccount(r) || !h.Auth.Enabled()) {
+		shared = h.namesakes(ctx)
+	}
 	add := func(v hostView) {
+		v.Shared = shared[v.ID]
 		row := hostRow{hostView: v, Stacks: "unknown"}
 		if live {
 			row.tellDisk(h.diskOf(ctx, v.ID))
