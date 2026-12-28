@@ -10,7 +10,7 @@
     <span class="ui-head-spacer"></span>
     <button type="button" class="ui-live" data-hosts-refresh data-tip="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
     {{if .PairingOff}}{{template "ui/opens" (dict "ID" "hosts-add-off" "Text" "Cannot add a host")}}
-    {{else if $change}}<button type="button" class="ui-button ui-button-outline" data-host-open data-palette-action="Add a host">{{icon "plus"}}<span>Add a host</span></button>{{end}}
+    {{else if $change}}<button type="button" class="ui-button ui-button-outline" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
   </header>
   {{with .PairingOff}}<p class="ui-note" id="hosts-add-off" hidden>{{.}}</p>{{end}}
   <p class="hosts-live" data-hosts-live role="status"></p>

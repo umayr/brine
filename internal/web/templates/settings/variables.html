@@ -8,7 +8,7 @@
 
   {{if .Values}}
   <section aria-labelledby="shared-variables-title">
-    <h2 id="shared-variables-title" class="ui-section-title">Shared variables</h2>
+    <h2 id="shared-variables-title" class="sr-only">Shared variables</h2>
     {{range $name,$value := .Values}}
     <form method="post" action="/variables">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$name}}">

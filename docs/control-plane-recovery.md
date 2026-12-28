@@ -19,7 +19,7 @@ the [settings file](settings-file.md), fix it instead:
 An overdue run starts at startup; a failed one is tried again after 10 minutes,
 then after twice as long each time, up to the interval.
 
-**Back up now** is on **Settings → Backup** (browser session only), or:
+**Backup** is on **Settings → Backup** (browser session only), or:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup

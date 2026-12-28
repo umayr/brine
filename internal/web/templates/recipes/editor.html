@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
   hx-disabled-elt="#recipe-submit{{if .Recipe}}, #recipe-delete{{end}}"
   data-tell="recipe-result" data-tell-busy="Saving building block…"
   data-tell-lost="Building block save could not be confirmed. Check the list or reopen the saved building block in another tab before retrying.">
-  <div class="ui-form">
+  <div>
     {{template "ui/row" (dict "For" "recipe-name" "Label" "Name")}}
     <input id="recipe-name" type="text" name="name" class="ui-input" value="{{if .Recipe}}{{.Recipe.Name}}{{end}}" placeholder="Simple Web Service" required>
     {{template "ui/row-end"}}
@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
 
   <div class="ui-actions">
-    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create building block{{end}}</button>
+    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create{{end}}</button>
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
       hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"

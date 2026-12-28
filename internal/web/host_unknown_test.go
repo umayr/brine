@@ -50,7 +50,7 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 				t.Fatalf("attention: %s", page)
 			}
 
-			// Use the data as it is, with its warning.
+			// Keep data, with its warning.
 			review = r.plan(url.Values{"action": {"up"}, "accept": {"web"}})
 			if !strings.Contains(review, "data-host-may-be-writing") || strings.Contains(review, "data-host-data-unknown") {
 				t.Fatalf("accept: %s", review)
@@ -78,7 +78,7 @@ func TestDeletedDataStartsFresh(t *testing.T) {
 			r := foreignUnknown(t, target, "web")
 			review := r.plan(nil)
 			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/web")} {
-				for _, want := range []string{"data-unknown-fresh", "The old data was deleted, start fresh", "data-unknown-fresh-help", "nothing is saved first"} {
+				for _, want := range []string{"data-unknown-fresh", "Start fresh", "data-unknown-fresh-help", "nothing is saved first"} {
 					if !strings.Contains(page, want) {
 						t.Fatalf("%s lacks %q: %s", name, want, page)
 					}

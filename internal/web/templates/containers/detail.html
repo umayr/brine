@@ -87,7 +87,7 @@
     <dl class="cd-pairs">{{range .Container.Mounts}}<div><dt>{{.Destination}}</dt><dd>{{or .Volume .Type}}{{if not .Writable}}, read-only{{end}}</dd></div>{{end}}</dl>{{end}}
     {{if .Container.Labels}}<h2 class="ui-section-title">Labels</h2>
     <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>{{end}}
-    {{if and .Remote (not .ConsoleAvailable)}}<p class="ui-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
+    {{if and .Remote (not .ConsoleAvailable)}}<div class="ui-note" id="console-remote-note">{{template "ui/opens" (dict "ID" "console-why" "Text" "No console")}}<p id="console-why" hidden>It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p></div>{{end}}
   </div>
 
   {{if .MetricsAvailable}}

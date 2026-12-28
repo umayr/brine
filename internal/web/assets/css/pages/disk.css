@@ -1,6 +1,6 @@
 /* Disk usage: quiet lines as Images has, the size at the right, under Images. */
 .disk { min-width: 0; max-width: 60rem; }
-.disk-section { margin-top: var(--space-4); }
+.disk-section, .disk fieldset + fieldset { margin-top: var(--space-8); }
 .disk fieldset { border: 0; margin: 0 0 var(--space-4); padding: 0; min-width: 0; }
 /* The names take the room, so that every size ends at the same place, at any width. */
 .disk .ui-lines { --lines-figs: auto; grid-template-columns: [says] minmax(0, 1fr) var(--lines-figs) [acts] auto [end]; }
@@ -12,3 +12,5 @@
 .disk-note { color: var(--text-dim); font-size: var(--font-size-sm); }
 .disk form .disk-note { margin-bottom: var(--space-3); }
 .disk-host .ui-select { width: auto; }
+/* Shown only while Refresh reads, over the empty head of the sums, so that it takes no room under the title. */
+.disk > .htmx-indicator { position: absolute; margin: 0; }

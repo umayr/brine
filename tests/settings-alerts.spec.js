@@ -27,7 +27,7 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   const home = saved.getByRole('article', { name: 'Home ntfy' });
   await expect(home).toContainText('https://192.168.77.1/alerts');
-  await expect(home.getByRole('button', { name: 'Send a test to Home ntfy' })).toBeFocused();
+  await expect(home.getByRole('button', { name: 'Test to Home ntfy' })).toBeFocused();
 
   // Keyboard alone: the fields follow the kind.
   await add.getByLabel('Kind').focus();
@@ -40,7 +40,7 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   expect(await page.content()).not.toContain('synthetic-hook');
   expect(await page.content()).not.toContain(token);
 
-  await home.getByRole('button', { name: 'Send a test to Home ntfy' }).click();
+  await home.getByRole('button', { name: 'Test to Home ntfy' }).click();
   await expect(home).toContainText('If it is on a private network, say so under Edit.');
 
   // Plain http needs the tick, on this destination alone.
@@ -107,7 +107,7 @@ test('An e-mail destination keeps its connection folded and its password unshown
   const mail = saved.getByRole('article', { name: 'Mail' });
   await expect(mail).toContainText('127.0.0.1 · private network · to me@example.com, you@example.org');
   expect(await page.content()).not.toContain(password);
-  await mail.getByRole('button', { name: 'Send a test to Mail' }).click();
+  await mail.getByRole('button', { name: 'Test to Mail' }).click();
   await expect(mail).toContainText('Cannot connect to the mail server.');
 
   await mail.getByRole('button', { name: 'Edit Mail' }).click();

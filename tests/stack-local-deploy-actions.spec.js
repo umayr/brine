@@ -59,10 +59,10 @@ test('with local deploys on, Git push runs and lets the stack actions go', async
   });
   await page.goto(new URL('/stacks/repo', base).href);
   await expect(page.locator('#deploy-button')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Commit and push', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Commit and push' });
+  await page.getByRole('button', { name: 'Push', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Push' });
   await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Synthetic commit');
-  await dialog.getByRole('button', { name: 'Commit and push', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Push', exact: true }).click();
   await expect(page.locator('#action-status')).toHaveText('complete');
   // Released afterwards: Delete and the agent's Plan can be used again.
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();

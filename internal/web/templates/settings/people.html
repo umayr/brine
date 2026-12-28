@@ -5,7 +5,7 @@
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">People</h1><span class="ui-head-spacer"></span>{{if .BrowserSession}}{{template "ui/opens-button" (dict "ID" "let-in" "Text" "Let others in")}}{{end}}</div>
   {{if not .BrowserSession}}
-  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage people.{{else}}Sign-in is off, so everyone who reaches Brine is the owner.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Needs a browser sign-in{{else}}Sign-in is off: everyone is the owner{{end}}</p>
   {{else}}
   <div class="set-steps" id="let-in" hidden>
     {{if .SSO}}
@@ -32,7 +32,7 @@
       {{template "ui/row" (dict "For" "person-password" "Label" (or (and .Person "Owner password") "Current password"))}}
       <input class="ui-input" id="person-password" name="password" type="password" autocomplete="current-password" required autofocus>
       {{template "ui/row-end"}}
-      <div class="ui-save"><button class="ui-button ui-button-primary" type="submit">Give owner role</button>{{if .Person}} <a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/people">Sign in again</a>{{end}}</div>
+      <div class="ui-save"><button class="ui-button ui-button-primary" type="submit">Make owner</button>{{if .Person}} <a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/people">Sign in again</a>{{end}}</div>
     </form>
   </section>
   {{end}}
@@ -55,7 +55,7 @@
     </tr>{{end}}{{end}}
     </tbody>
   </table>
-  {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-outline ui-button-sm" data-confirm-title="Remove everyone who waits" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove everyone who waits</button></form>{{end}}
+  {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-outline ui-button-sm" data-confirm-title="Remove waiting" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove waiting</button></form>{{end}}
   {{end}}
 </div></div>
 {{end}}

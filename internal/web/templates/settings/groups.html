@@ -6,7 +6,7 @@
   {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Groups not readable" "Role" "alert")}}
   {{else}}
   <section aria-label="Saved groups">
-    {{range .Groups}}{{template "group-card" .}}{{else}}<p>Stacks that belong together, in the order they start.</p>{{end}}
+    {{range .Groups}}{{template "group-card" .}}{{else}}<p class="ui-none">No groups</p>{{end}}
   </section>
   <section aria-labelledby="groups-add">
     <h2 id="groups-add" class="ui-section-title">Add a group</h2>

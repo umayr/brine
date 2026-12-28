@@ -3,3 +3,5 @@
 .ui-empty > svg { margin: 0 auto var(--space-3); }
 .ui-empty-title { margin: 0 0 var(--space-2); color: var(--text-default); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .ui-empty-actions { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-4); flex-wrap: wrap; }
+/* Nothing in a part of a page: one quiet line where the things would stand. */
+.ui-none, .ui-table-empty { margin: 0; padding: var(--space-3) 0; color: var(--text-muted); }

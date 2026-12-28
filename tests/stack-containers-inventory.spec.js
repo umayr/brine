@@ -25,7 +25,7 @@ async function settledRetry(inventory) {
 
 // Every stack is unavailable in the down fixture. Failure cases below
 // use the actual route/partial for errors and intercept successful recovery.
-const empty = '<p class="stack-empty">No containers</p>';
+const empty = '<p class="ui-none">No containers</p>';
 const populated = '<ul class="stack-rows"><li class="stack-row" data-row>recovered-web running</li></ul>';
 const containers = page => page.locator('#stack-containers').getByRole('list', { name: 'Containers', exact: true });
 
