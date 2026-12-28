@@ -358,7 +358,7 @@ function things() {
   }));
   const commands = [];
   const command = (name, also, run, keys) => commands.push({ name, kind: 'action', also, run, keys });
-  if (data?.actions?.includes('pair') && !covered.has('Pair a host')) command('Pair a host', 'add host', () => pressOn('/hosts', 'pair'));
+  if (data?.actions?.includes('pair') && !covered.has('Add a host')) command('Add a host', 'pair host', () => pressOn('/hosts', 'pair'));
   command('Switch theme', 'dark light mode color', () => window.setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
   const signOut = $('form[action="/logout"]');
   if (signOut) command('Sign out', 'log out logout', () => signOut.requestSubmit());
