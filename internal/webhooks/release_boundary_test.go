@@ -96,11 +96,16 @@ func TestReleaseBoundarySerialWaitCleanup(t *testing.T) {
 			<-s.admission
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	body := []byte(`{"id":"serial-wait"}`)
 	ts := strconv.FormatInt(s.now().Unix(), 10)
+	// The request ends as its signature is checked: after the trigger is read,
+	// however long that took, so that only the serial wait is left to see it.
+	now := s.now
+	s.now = func() time.Time { cancel(); return now() }
 	_, e := s.Accept(ctx, tr.ID, ts, Sign([]byte(key), ts, body), body, &testDispatcher{})
+	s.now = now
 	if !errors.Is(e, errAdmissionSaturated) || len(s.waiters) != 0 {
 		t.Fatal("serial wait leaked a burst permit", e)
 	}

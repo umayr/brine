@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -195,16 +196,21 @@ func TestAPIReadOfAPairedHostTimesOutAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	slow := hosttest.NewEngine("e1", apiRunning("web"))
-	slow.SetListDelay(2 * time.Second)
+	// It never answers, so only the read's deadline ends the wait.
+	slow.SetListDelay(time.Hour)
 	id, a := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, slow)
+	open, timeout := rig.api.paired.open, rig.api.paired.timeout
 	rig.api.paired.timeout = 100 * time.Millisecond
-	start := time.Now()
+	var given deadlineEngine
+	rig.api.paired.open = func(id string) engine.Engine { given.Engine = open(id); return &given }
 	if w := rig.do("GET", "/api/containers?host="+id, "", true); w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "slow didn't answer in") {
 		t.Errorf("slow: %d %s", w.Code, w.Body)
 	}
-	if time.Since(start) > time.Second {
-		t.Errorf("the read waited %s", time.Since(start))
+	if !given.bounded || given.left > 100*time.Millisecond {
+		t.Errorf("the read was given %s to answer, with a deadline: %v", given.left, given.bounded)
 	}
+	// What follows is not about the deadline: a busy machine needs more than that.
+	rig.api.paired.open, rig.api.paired.timeout = open, timeout
 	slow.SetListDelay(0)
 	slow.SetDown(true)
 	if w := rig.do("GET", "/api/images?host="+id, "", true); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "container engine is not answering") {
@@ -215,6 +221,19 @@ func TestAPIReadOfAPairedHostTimesOutAndSaysWhy(t *testing.T) {
 	if w := rig.do("GET", "/api/containers?host="+id, "", true); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "disconnected") {
 		t.Errorf("disconnected: %d %s", w.Code, w.Body)
 	}
+}
+
+// deadlineEngine notes how long a list of containers was given to answer.
+type deadlineEngine struct {
+	engine.Engine
+	left    time.Duration
+	bounded bool
+}
+
+func (e *deadlineEngine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	deadline, bounded := ctx.Deadline()
+	e.left, e.bounded = time.Until(deadline), bounded
+	return e.Engine.ListContainers(ctx)
 }
 
 func waitDisconnected(t *testing.T, rig *hostsAPIRig, id string) {
