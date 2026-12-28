@@ -676,10 +676,12 @@
 // [Start] and [Restart] start, or stop and start, containers that exist; they
 // create none, and a service without a container is refused: use up. They need
 // a recipe, and act on the services named and what they depend on, or on only
-// those named with [Request.NoDeps]. As the dill command does, they refuse a
-// network owner and its consumers, and a container that carries a broker's
-// secrets or needs privileges. A restart stops the containers it is about by
-// their reviewed IDs, dependents first, and then starts all of them,
+// those named with [Request.NoDeps]. A service that is restarted, or started
+// while it does not run, takes with it what runs in its network: the plan
+// restarts those after it. With NoDeps the service whose network is shared has
+// to run. As the dill command does, they refuse a container that carries a
+// broker's secrets or needs privileges. A restart stops the containers it is
+// about by their reviewed IDs, dependents first, and then starts all of them,
 // dependencies first, waiting for health for [Request.Timeout]. If a stop
 // fails, nothing is started. A health check a dependency needs but a container
 // lacks is refused before anything is stopped. Unlike up, an unhealthy start
