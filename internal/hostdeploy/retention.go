@@ -103,6 +103,10 @@ func needed(all []*Record, noted Noted) map[string]bool {
 		sent := func(r *Record) bool { return r.State != StateReviewed && !r.Fenced }
 		first(records, (*Record).Succeeded)
 		first(records, func(r *Record) bool { return sent(r) && IsDeploy(r.ActionName()) })
+		// What a save goes by: see Service.runningDeploy.
+		changed := func(r *Record) bool { return r.State != StateReviewed && !r.LeftNoChange() }
+		first(records, func(r *Record) bool { return changed(r) && IsDeploy(r.ActionName()) })
+		first(records, func(r *Record) bool { return changed(r) && r.ActionName() == ActionRecover })
 		first(records, func(r *Record) bool { return sent(r) && r.ActionName() != ActionJob && r.ActionName() != ActionSave })
 		first(records, func(r *Record) bool {
 			switch r.ActionName() {

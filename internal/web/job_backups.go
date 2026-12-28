@@ -109,6 +109,7 @@ var backupReasons = map[string]string{
 	// Only a save of the stack's data has these.
 	"never_deployed":                 "Deploy the stack first.",
 	"last_deploy_unsuccessful":       "Deploy the stack again: the last deploy did not succeed.",
+	"recovered_since_deploy":         "Deploy the stack again: it was recovered since the last deploy.",
 	"deployed_files_gone":            "Deploy the stack again: the host no longer has its files.",
 	"variables_changed_since_deploy": "Deploy the stack: its variables changed.",
 	"secrets_changed_since_deploy":   "Deploy the stack: its secrets changed.",

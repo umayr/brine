@@ -20,6 +20,7 @@ import (
 var (
 	ErrSaveNeverDeployed = Named("never_deployed", NewNotSent("the stack has no deploy on this host; deploy it first"))
 	ErrSaveDeployFailed  = Named("last_deploy_unsuccessful", NewNotSent("the last deploy did not succeed; deploy the stack again"))
+	ErrSaveRecovered     = Named("recovered_since_deploy", NewNotSent("the stack was recovered since the last deploy; deploy the stack"))
 	ErrSaveFilesGone     = Named("deployed_files_gone", NewNotSent("the host no longer has the files of the last deploy; deploy the stack again"))
 	ErrSaveVariables     = Named("variables_changed_since_deploy", NewNotSent("the variables changed since the last deploy; deploy the stack"))
 	ErrSaveSecrets       = Named("secrets_changed_since_deploy", NewNotSent("the secrets changed since the last deploy; deploy the stack"))
@@ -32,9 +33,8 @@ var (
 // which it says in words alone.
 const noSnapshots = "no service of the recipe has a snapshot block, so there is nothing to save"
 
-// lastDeploy is the newest deploy of the stack that was sent to host and not
-// declined there, however it ended, or nil.
-func (s *Service) lastDeploy(stack store.StackID, host string) (*Record, error) {
+// sentTo are the records of the stack's requests that were sent to host.
+func (s *Service) sentTo(stack store.StackID, host string) ([]*Record, error) {
 	born, err := s.known(stack)
 	if err != nil {
 		return nil, err
@@ -43,14 +43,43 @@ func (s *Service) lastDeploy(stack store.StackID, host string) (*Record, error) 
 	if err != nil {
 		return nil, err
 	}
-	var last *Record
+	return slices.DeleteFunc(records, func(r *Record) bool { return r.Host != host || r.SentAt == nil }), nil
+}
+
+// newestSent is the record sent last of those that is accepts, or nil.
+func newestSent(records []*Record, is func(*Record) bool) (last *Record) {
 	for _, r := range records {
-		if r.Host == host && r.SentAt != nil && r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName()) &&
-			(last == nil || r.SentAt.After(*last.SentAt)) {
+		if is(r) && (last == nil || r.SentAt.After(*last.SentAt)) {
 			last = r
 		}
 	}
-	return last, nil
+	return last
+}
+
+// lastDeploy is the newest deploy of the stack that was sent to host and not
+// declined there, however it ended, or nil. A backup job goes by it.
+func (s *Service) lastDeploy(stack store.StackID, host string) (*Record, error) {
+	records, err := s.sentTo(stack, host)
+	if err != nil {
+		return nil, err
+	}
+	return newestSent(records, func(r *Record) bool { return r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName()) }), nil
+}
+
+// runningDeploy is the deploy a save goes by, or nil: the newest of the stack on
+// host that did not certainly leave the containers as they were. recovered is
+// set when a recover may have changed them since: which deploy they are of is
+// then not known.
+func (s *Service) runningDeploy(stack store.StackID, host string) (last *Record, recovered bool, err error) {
+	records, err := s.sentTo(stack, host)
+	if err != nil {
+		return nil, false, err
+	}
+	last = newestSent(records, func(r *Record) bool { return IsDeploy(r.ActionName()) && !r.LeftNoChange() })
+	recovered = last != nil && slices.ContainsFunc(records, func(r *Record) bool {
+		return r.ActionName() == ActionRecover && !r.LeftNoChange() && r.SentAt.After(*last.SentAt)
+	})
+	return last, recovered, nil
 }
 
 // askSaved plans a save with the files of the deploy that runs on the host.
@@ -72,10 +101,10 @@ func (p *planning) askSaved(ctx context.Context) (err error) {
 	return p.somethingRuns(ctx)
 }
 
-// savedDeploy is the deploy whose files a save runs: the newest of the stack on
+// savedDeploy is the deploy whose files a save runs: the one the stack runs on
 // the host, while the host can still run it with what it ran with.
 func (p *planning) savedDeploy(ctx context.Context) (*Record, error) {
-	last, err := p.lastDeploy(p.in.Stack, p.in.Host)
+	last, recovered, err := p.runningDeploy(p.in.Stack, p.in.Host)
 	switch {
 	case err != nil:
 		return nil, err
@@ -83,6 +112,8 @@ func (p *planning) savedDeploy(ctx context.Context) (*Record, error) {
 		return nil, ErrSaveNeverDeployed
 	case !last.Succeeded():
 		return nil, ErrSaveDeployFailed
+	case recovered:
+		return nil, ErrSaveRecovered
 	case last.EngineID != p.desc.GetEngine().GetId():
 		return nil, ErrEngineChanged
 	case last.request().GetRecipe() == nil:

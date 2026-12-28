@@ -314,3 +314,191 @@ func TestSaveCarriesTheSavedLogin(t *testing.T) {
 		t.Fatalf("running: %+v", now)
 	}
 }
+
+// update applies a changed source over saveRig's deploy, ending as given, and
+// has the host answer as before afterwards.
+func (r *deployRig) update(t *testing.T, outcome hostdeploy.Outcome, state string) *hostdeploy.Record {
+	t.Helper()
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"))
+	r.host.Outcome, r.host.Resources = outcome, nil
+	if state != "" {
+		r.host.Resources = []*agentapi.ResourceResult{result("container", "web-app", state)}
+	}
+	rec := r.apply(t, r.plan(nil))
+	r.host.Outcome, r.host.Resources = "", nil
+	r.acknowledge(t, rec)
+	return rec
+}
+
+// acknowledge resolves a request of unknown outcome, which until then refuses
+// every other.
+func (r *deployRig) acknowledge(t *testing.T, rec *hostdeploy.Record) {
+	t.Helper()
+	if rec.Outcome != hostdeploy.OutcomeUnknown {
+		return
+	}
+	if got, err := r.save(); err == nil || got.Sent {
+		t.Fatal("saved over an unresolved request", err)
+	}
+	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "unknown", Acknowledged: true}}}
+	_, err := r.svc.Acknowledge(context.Background(), "web", rec.RequestID)
+	testutil.OK(t, err)
+}
+
+// A deploy that certainly left the containers as they were is passed over: a
+// save runs the files of the one before it, which still runs.
+func TestSaveAfterADeployThatDidNotSucceed(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		outcome hostdeploy.Outcome
+		state   string // of the container it was to replace
+		saves   bool
+	}{
+		"rolled back":             {hostdeploy.OutcomeFailed, "restored", true},
+		"nothing attempted":       {hostdeploy.OutcomeFailed, "not_attempted", true},
+		"declined":                {hostdeploy.OutcomeDeclined, "", true},
+		"failed, not rolled back": {hostdeploy.OutcomeFailed, "failed", false},
+		"failed, nothing said":    {hostdeploy.OutcomeFailed, "", false},
+		"unknown":                 {hostdeploy.OutcomeUnknown, "unknown", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, deployed := saveRig(t)
+			r.update(t, c.outcome, c.state)
+			applies := r.host.Applies
+			got, err := r.save()
+			if !c.saves {
+				if !errors.Is(err, hostdeploy.ErrSaveDeployFailed) || got.Sent || r.host.Applies != applies {
+					t.Fatalf("%v sent=%v", err, got.Sent)
+				}
+				return
+			}
+			if err != nil || !got.Sent || got.Record.Base != deployed.RequestID || got.Record.ArchiveDigest != deployed.ArchiveDigest {
+				t.Fatalf("%v %+v", err, got.Record)
+			}
+		})
+	}
+}
+
+// Where approval is required, what counts is the approval of the deploy that
+// runs, not of the one that was rolled back.
+func TestSaveAfterARollbackGoesByTheEarlierApproval(t *testing.T) {
+	t.Parallel()
+	for name, approved := range map[string]bool{"earlier approved": true, "earlier not approved": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, deployed := saveRig(t)
+			newer := r.update(t, hostdeploy.OutcomeFailed, "restored")
+			testutil.OK(t, r.store.SetApproval("web", true, "local"))
+			for i, rec := range []*hostdeploy.Record{deployed, newer} {
+				at := rec.SentAt.Add(time.Duration(i+1) * time.Hour)
+				rec.SentAt = &at
+				// Only one of the two was approved.
+				if approved == (i == 0) {
+					rec.ApprovedBy = "sso:alice"
+				}
+				testutil.OK(t, r.svc.Store.Save(rec))
+			}
+			applies := r.host.Applies
+			got, err := r.save()
+			switch {
+			case approved && (err != nil || !got.Sent || got.Record.Base != deployed.RequestID):
+				t.Fatalf("%v %+v", err, got.Record)
+			case !approved && (!errors.Is(err, hostdeploy.ErrBackupWaits) || got.Sent || r.host.Applies != applies):
+				t.Fatalf("%v sent=%v", err, got.Sent)
+			}
+		})
+	}
+}
+
+// act sends a reviewed request that is not a deploy.
+func (r *deployRig) act(t *testing.T, form url.Values) *hostdeploy.Record {
+	t.Helper()
+	id := requestID(t, r.plan(form))
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+	}
+	rec, err := r.svc.Store.Load("web", id)
+	if err != nil || rec.SentAt == nil {
+		t.Fatal("not sent", err)
+	}
+	return rec
+}
+
+// A down or teardown leaves no other version running: with no container left a
+// save is skipped, and what one left running is still of the deploy.
+func TestSaveAfterADownOrTeardown(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"down", "teardown"} {
+		for _, left := range []bool{false, true} {
+			t.Run(action+map[bool]string{false: "", true: ", partly"}[left], func(t *testing.T) {
+				t.Parallel()
+				r, deployed := saveRig(t)
+				running := r.host.Existing
+				if left {
+					r.host.Outcome, r.host.Resources = hostdeploy.OutcomeFailed, []*agentapi.ResourceResult{result("container", "web-db", "done")}
+				}
+				r.act(t, url.Values{"action": {action}})
+				r.host.Outcome, r.host.Resources, r.host.Existing = "", nil, nil
+				if left {
+					r.host.Existing = running
+				}
+				applies := r.host.Applies
+				got, err := r.save()
+				switch {
+				case left && (err != nil || !got.Sent || got.Record.Base != deployed.RequestID):
+					t.Fatalf("%v %+v", err, got.Record)
+				case !left && (!errors.Is(err, hostdeploy.ErrNothingRunning) || got.Sent || r.host.Applies != applies):
+					t.Fatalf("%v sent=%v", err, got.Sent)
+				}
+			})
+		}
+	}
+}
+
+// After a recover that may have changed the containers, which deploy they are of
+// is not known.
+func TestSaveAfterARecover(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		outcome hostdeploy.Outcome
+		state   string
+		saves   bool
+	}{
+		"succeeded":         {hostdeploy.OutcomeSucceeded, "done", false},
+		"failed part way":   {hostdeploy.OutcomeFailed, "done", false},
+		"unknown":           {hostdeploy.OutcomeUnknown, "unknown", false},
+		"declined":          {hostdeploy.OutcomeDeclined, "", true},
+		"nothing attempted": {hostdeploy.OutcomeFailed, "not_attempted", true},
+	} {
+		for _, choice := range []string{"previous", "current"} {
+			t.Run(name+", "+choice, func(t *testing.T) {
+				t.Parallel()
+				r, deployed := saveRig(t)
+				r.host.Outcome = c.outcome
+				if c.state != "" {
+					r.host.Resources = []*agentapi.ResourceResult{result("container", "web-app", c.state)}
+				}
+				recovered := r.act(t, url.Values{"action": {"recover"}, "recover": {choice}})
+				r.host.Outcome, r.host.Resources = "", nil
+				r.acknowledge(t, recovered)
+				applies := r.host.Applies
+				got, err := r.save()
+				switch {
+				case c.saves && (err != nil || !got.Sent || got.Record.Base != deployed.RequestID):
+					t.Fatalf("%v %+v", err, got.Record)
+				case !c.saves && (!errors.Is(err, hostdeploy.ErrSaveRecovered) || got.Sent || r.host.Applies != applies):
+					t.Fatalf("%v sent=%v", err, got.Sent)
+				}
+				// The next deploy settles it.
+				if !c.saves && c.outcome == hostdeploy.OutcomeSucceeded {
+					again := r.apply(t, r.plan(nil))
+					r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: again.SnapshotID, Stack: "web", Digest: again.ArchiveDigest}}
+					if got, err := r.save(); err != nil || got.Record.Base != again.RequestID {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}

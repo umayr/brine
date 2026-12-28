@@ -37,11 +37,14 @@ else. The **Backups** tab cannot set one up yet. A stack has one backup
 schedule, of either kind.
 
 - It runs the files of the last successful deploy on the stack's present host,
-  never newer ones.
-- Nothing is sent without such a deploy, when the newest deploy did not succeed,
-  its files are gone, the engine changed, variables or secrets changed since, or
-  it has no snapshot block: deploy the stack. Where approval is required, that
-  deploy must have been approved; the save needs no second person.
+  never newer ones. A later deploy that certainly changed no container, such as
+  one that was rolled back or declined, is passed over.
+- Nothing is sent without such a deploy, when a later one failed and may have
+  changed something or its outcome is unknown, when a recover since may have
+  changed the containers, when its files are gone, the engine changed, variables
+  or secrets changed since, or it has no snapshot block: deploy the stack. Where
+  approval is required, that deploy must have been approved; the save needs no
+  second person.
 - When none of the services to save is running, the run is **Skipped**. It
   raises no alert, but the backup is late once the age limit passes (by default
   36 hours, or 180 for a weekly schedule).

@@ -195,11 +195,18 @@ func (s *Service) MayApply(ctx context.Context, rec *Record) (string, error) {
 // and was approved, or was sent before a second person was needed. A backup is a
 // job run or a save. set is nil where a second person was never asked for.
 func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string) error {
-	last, err := s.lastDeploy(rec.StackID, rec.Host)
+	var last *Record
+	var recovered bool
+	var err error
+	if rec.ActionName() == ActionSave {
+		last, recovered, err = s.runningDeploy(rec.StackID, rec.Host)
+	} else {
+		last, err = s.lastDeploy(rec.StackID, rec.Host)
+	}
 	if err != nil {
 		return err
 	}
-	if last == nil || last.Outcome != OutcomeSucceeded || unapproved(last, set) ||
+	if last == nil || recovered || last.Outcome != OutcomeSucceeded || unapproved(last, set) ||
 		last.EngineID != rec.EngineID || rec.ArchiveDigest == "" || last.ArchiveDigest != rec.ArchiveDigest ||
 		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() {
 		return ErrBackupWaits

@@ -171,6 +171,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrNoSnapshotBlock":       hostdeploy.ErrNoSnapshotBlock,
 		"ErrNothingRunning":        hostdeploy.ErrNothingRunning,
 		"ErrSaveDeployFailed":      hostdeploy.ErrSaveDeployFailed,
+		"ErrSaveRecovered":         hostdeploy.ErrSaveRecovered,
 		"ErrSaveFilesGone":         hostdeploy.ErrSaveFilesGone,
 		"ErrSaveNeverDeployed":     hostdeploy.ErrSaveNeverDeployed,
 		"ErrSaveSecrets":           hostdeploy.ErrSaveSecrets,
