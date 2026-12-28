@@ -28,6 +28,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # A cache of its own, for the tools pinned in this file and the
+          # Makefile: a cache is saved once per key, and the key that the other
+          # jobs share is saved by one that never built them.
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            .github/workflows/ci.yml
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
@@ -89,7 +96,9 @@ jobs:
           jq -r --argjson ignored "$ignored" '
             select(.finding != null and .finding.trace[0].function != null)
             | .finding.osv | select(IN($ignored[]) | not)' govulncheck.json | sort -u > reachable.txt
-          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./... || true
+          # The report to read, from the same scan. It exits non-zero on any
+          # finding, ignored ones too; reachable.txt decides.
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode convert < govulncheck.json || true
           if [ -s reachable.txt ]; then
             echo "Reachable vulnerabilities:"; cat reachable.txt; exit 1
           fi

@@ -147,3 +147,41 @@ test('the required check fails unless every job passed or had nothing to do', t 
   assert.ok(passes({ browser: 'skipped' }, { groups: '' }));
   assert.ok(!passes({ go: 'skipped' }, { merged: true }));
 });
+
+// The vulnerability step over a scan that reports these findings.
+function vulnerabilities(t, findings, scan = 0) {
+  const { dir, env } = sandbox(t, {
+    go: `echo "$*" >> "$SANDBOX/calls"
+case "$*" in
+  *"-mode convert"*) echo "readable report of $(grep -c finding) findings"; exit 3 ;;
+  *"-format json"*) cat "$SANDBOX/scan.json"; exit ${scan} ;;
+esac
+exit 3`,
+  });
+  fs.writeFileSync(path.join(dir, 'scan.json'), findings.map(([osv, called]) =>
+    JSON.stringify({ finding: { osv, trace: [called ? { function: 'F' } : { module: 'm' }] } })).join('\n'));
+  const ran = bash(script('Vulnerability check'), dir, { ...env, SANDBOX: dir });
+  const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n');
+  return { passed: ran.status === 0, said: ran.stdout, scans: calls.filter(call => call.includes('./...')).length };
+}
+
+test('one vulnerability scan decides the step and is the report it prints', t => {
+  const found = vulnerabilities(t, [['GO-2000-0001', true]]);
+  assert.equal(found.passed, false);
+  assert.match(found.said, /readable report of 1 findings\nReachable vulnerabilities:\nGO-2000-0001\n/);
+  assert.equal(found.scans, 1);
+  const allowed = vulnerabilities(t, [['GO-2026-5932', true], ['GO-2000-0001', false]]);
+  assert.equal(allowed.passed, true);
+  assert.match(allowed.said, /readable report of 2 findings/);
+  assert.equal(vulnerabilities(t, [], 1).passed, false, 'a scan that failed passed');
+});
+
+test('the tools of the static checks are pinned, and their cache keys on where', () => {
+  const job = workflow.slice(workflow.indexOf('\n  checks:'), workflow.indexOf('\n  choose:'));
+  const makefile = fs.readFileSync(path.join(root, 'Makefile'), 'utf8');
+  assert.match(job, /cache-dependency-path: \|\n\s+go\.sum\n\s+Makefile\n\s+\.github\/workflows\/ci\.yml\n/);
+  assert.match(makefile, /^BUF_VERSION := v\d+\.\d+\.\d+$/m);
+  const run = [...`${job}\n${makefile}`.matchAll(/go run \S+@(\S+)/g)].map(match => match[1]);
+  assert.ok(run.length >= 4);
+  for (const version of run) assert.match(version, /^(v\d+\.\d+\.\d+|\$\(BUF_VERSION\))$/);
+});
