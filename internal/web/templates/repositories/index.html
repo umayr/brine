@@ -11,7 +11,7 @@
       <td data-l="Branch" class="ui-cell-muted ui-mono">{{.Branch}}</td>
       <td data-l="" class="ui-cell-state">{{if .SyncError}}<span class="ui-word ui-word-unknown">not read</span>{{end}}</td>
     </tr>{{end}}</tbody>
-  </table>{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No repository connected" "Text" "Connect one to add every stack in it.")}}{{end}}
+  </table>{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No repository connected")}}{{end}}
   <section class="repo-section" aria-labelledby="repo-connect">
     <h2 id="repo-connect" class="ui-section-title">Connect a repository</h2>
     <form hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">

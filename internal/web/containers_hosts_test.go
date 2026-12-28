@@ -105,7 +105,7 @@ func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
 	}
 	// The detail page of this host's containers has no host in it.
 	detail := rig.get("/containers/" + hosttest.ContainerID("local-web")).Body.String()
-	if strings.Contains(detail, "host-action-notice") || strings.Contains(detail, "No console here") {
+	if strings.Contains(detail, "host-action-notice") || strings.Contains(detail, "console-remote-note") {
 		t.Errorf("this host's detail page changed")
 	}
 }
@@ -633,7 +633,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 	w := rig.get("/hosts/" + id + "/containers/" + web)
 	body := html.UnescapeString(strings.ReplaceAll(w.Body.String(), `\/`, "/"))
 	for _, want := range []string{
-		"No console here. It needs", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
+		`id="console-remote-note"`, `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
 		`hx-post="/web/hosts/` + id + `/containers/` + web + `/stop?view=state"`, `hx-post="/web/hosts/` + id + `/containers/` + web + `/restart?view=state"`,
 		`data-log-url="/web/hosts/` + id + `/containers/` + web + `/logs"`, "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
 	} {

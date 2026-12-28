@@ -5,7 +5,7 @@
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general")}}<div class="ui-settings-body" data-save-changed>
   <div class="ui-head"><h1 class="ui-head-title">General</h1></div>
   {{if not .BrowserSession}}
-  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change how you sign in.{{else}}Sign-in is off.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Needs a browser sign-in{{else}}Sign-in is off{{end}}</p>
   {{else}}
   <noscript><p class="ui-note">Changing how you sign in needs JavaScript.</p></noscript>
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-end"}}

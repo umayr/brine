@@ -80,7 +80,7 @@
       {{if not $byFile}}<div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}{{end}}
     </article>{{end}}
     {{if .BrowserSession}}{{if .List}}<h2 class="ui-section-title">Add a destination</h2>{{end}}{{template "destination-form" .Add}}
-    {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}
+    {{else}}<p class="ui-note">Needs a browser sign-in</p>{{end}}
   {{end}}
 </section>
 {{end}}

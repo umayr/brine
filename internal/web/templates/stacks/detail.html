@@ -175,7 +175,7 @@
   {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
-    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Versions, deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
+    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>History: signed-in owner only</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
     <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading history…</div>

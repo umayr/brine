@@ -63,7 +63,7 @@
 {{if .Choices}}
 <section aria-labelledby="move-review-title">
   <h2 id="move-review-title" class="ui-section-title">{{if .Move}}Move again{{else}}Review a move{{end}}</h2>
-  {{if not .Review}}<p>Brine takes the app down on {{.FromName}}, copies its volumes and data folders to the new host, compares every copy, and changes the target. {{.FromName}} keeps its data. A review changes nothing and can take minutes.</p>{{end}}
+  {{if not .Review}}<p>Takes the app down on {{.FromName}} and copies its data to the new host. {{.FromName}} keeps its data. A review changes nothing and can take minutes.</p>{{end}}
   <form method="post" action="/web/stacks/{{$stack}}/move/review" class="move-choose">
     <input type="hidden" name="_csrf" value="{{$csrf}}">
     <label class="ui-label" for="move-host"><span class="ui-label-text">Move to</span></label>

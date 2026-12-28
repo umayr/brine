@@ -20,7 +20,7 @@
       <span class="ui-lines-fig ui-lines-num">{{with .Last}}{{template "stack-time" .At}}{{end}}</span>
     </li>{{end}}
   </ul>
-  {{else if not .Open}}{{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs" "Text" "One action over several stacks, one after the other." "ActionLabel" "New run" "ActionHref" "/runs?new")}}
-  {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs" "Text" "One action over several stacks, one after the other.")}}{{end}}{{end}}
+  {{else if not .Open}}{{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs" "ActionLabel" "New run" "ActionHref" "/runs?new")}}
+  {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs")}}{{end}}{{end}}
 </div>
 {{end}}
