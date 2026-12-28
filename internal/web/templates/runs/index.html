@@ -6,7 +6,7 @@
 <div class="runs">
   <header class="ui-head">
     <h1 class="ui-head-title">Runs</h1>
-    {{if and .CanOwn (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-outline" href="/runs?new">New run</a>{{end}}
+    {{if and .CanOwn .Runs (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-outline" href="/runs?new">New run</a>{{end}}
   </header>
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
   {{if and .CanOwn .Open}}<section aria-label="New run">{{template "run-form" .Form}}</section>{{end}}
@@ -20,6 +20,7 @@
       <span class="ui-lines-fig ui-lines-num">{{with .Last}}{{template "stack-time" .At}}{{end}}</span>
     </li>{{end}}
   </ul>
-  {{else if not .Open}}<p>One action over several stacks, one after the other.</p>{{end}}
+  {{else if not .Open}}{{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs" "Text" "One action over several stacks, one after the other." "ActionLabel" "New run" "ActionHref" "/runs?new")}}
+  {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No saved runs" "Text" "One action over several stacks, one after the other.")}}{{end}}{{end}}
 </div>
 {{end}}
