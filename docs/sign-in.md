@@ -75,7 +75,8 @@ access until an owner gives a role in People, which shows their e-mail, whether
 the provider says it checked it, and their subject: the name alone is whatever
 the person chose. At most 50 wait: a new person then replaces the one who has
 waited longest among those who never had a role. **Remove everyone who waits**
-empties the list, and Attention says when it is nearly full.
+empties the list. Needs attention tells owners who waits, without sending an
+alert, and when the list is nearly full.
 
 Anyone the provider lets in can then sign up, and enough of them push a newcomer
 off the list before you see them. Limit who may use Brine at the provider.

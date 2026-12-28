@@ -122,6 +122,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-newer { display: inline-flex; align-items: center; gap: var(--space-1); }
 .stack-row-newer svg { width: 0.75rem; height: 0.75rem; color: var(--text-dim); }
 .stack-row-newer b { color: var(--text-default); font-weight: var(--font-weight-medium); }
+button.stack-row-newer { min-height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
+button.stack-row-newer:hover b { color: var(--accent); }
 .stack-row-words { font-size: var(--font-size-base); }
 .stack-figure-hot { color: var(--status-warn); }
 .stack-figure-stale { color: var(--status-unknown); text-decoration: underline dotted; }
@@ -137,7 +139,6 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; }
 .stack-row-facts dd { margin: 0; overflow-wrap: anywhere; }
 .stack-row-facts form { display: inline; }
-.stack-row-phone { display: none; }
 /* Where the containers or their host cannot be read, that is why there are no figures. */
 .stack-main:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
 /* One that is wrong lies on its tint, and its first button stands out. */
@@ -151,7 +152,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 @media (max-width: 680px) {
   .stack-rows-head { display: none; }
   /* The name, its figures or its one button; the words under the name, and the actions under what is opened. */
-  a.stack-row-app { min-height: 2.75rem; }
+  a.stack-row-app, button.stack-row-newer { min-height: 2.75rem; }
   .stack-row { --row-height: 3.5rem; grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
   .stack-row-fig { color: var(--text-muted); font-size: var(--font-size-sm); }
   .stack-row-words { flex-basis: 100%; font-size: var(--font-size-sm); }
@@ -159,13 +160,15 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
   .stack-row:has(> .stack-row-name > [aria-expanded="true"]) > .stack-row-acts { grid-column: 2 / -1; grid-row: 3; display: flex; justify-content: flex-start; gap: var(--space-2); padding-bottom: var(--space-4); }
   .stack-row-acts .ui-button { --btn-min-h: 2.75rem; --btn-pad-x: var(--space-3); --btn-font-size: var(--font-size-sm); }
   .stack-row-acts .ui-button-xs { --btn-line: var(--line-strong); --btn-fg: var(--text-default); }
-  .stack-row.stack-row-wrong > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
-  .stack-row-wrong > .stack-row-acts .ui-button-xs, .stack-row-wrong > .stack-row-fig { display: none; }
+  /* A broken one shows its Logs, where the cause is; what changes it waits for the opened row. */
+  .stack-row.stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
+  .stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts .ui-button:not([data-open-logs]) { display: none; }
+  .stack-row-wrong > .stack-row-acts [data-open-logs] { --btn-bg: var(--surface-bg); }
+  .stack-row-wrong > .stack-row-fig { display: none; }
   .stack-row-wrong { margin-right: calc(-1 * var(--space-2)); padding-right: var(--space-2); }
   .stack-row-more { padding-right: 0; }
   .stack-row-facts { display: grid; gap: var(--space-2); }
   .stack-row-facts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
-  .stack-row-phone { display: inline-flex; margin-top: var(--space-3); min-height: 2.75rem; }
 }
 
 /* the dialogs of its settings */

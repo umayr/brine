@@ -125,6 +125,8 @@ test('what is typed waits as a pending change', async () => {
 test('the change is reviewed and pushed by keyboard', async () => {
   await page.locator('#stack-change').getByRole('link', { name: 'Review' }).press('Enter');
   await page.waitForURL('**/stacks/web/change');
+  await expect(page.getByRole('heading', { name: 'Change to web' })).toBeVisible();
+  await expect(page.locator('.ui-statusline')).toContainText('Typed by admin ');
   await expect(page.getByLabel('Difference in web/compose.pkl')).toContainText('+ // mine');
   await expect(page.getByRole('heading', { name: 'web/extra.pkl new file' })).toBeVisible();
   const message = page.getByLabel('Message');
