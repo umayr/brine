@@ -289,20 +289,30 @@
       box.setAttribute('aria-valuetext', `${value} at ${clockSeconds(p.t)}`);
     };
     const hide = () => { cross.setAttribute('display', 'none'); dot.setAttribute('display', 'none'); tip.hidden = true; };
-    svg.addEventListener('mousemove', event => {
-      const r = svg.getBoundingClientRect();
-      const ms = t0 + (event.clientX - r.left - L) / iw * WINDOW_MS;
-      let best = 0, bestD = Infinity;
-      usable.forEach((p, i) => { const d = Math.abs(p.x - ms); if (d < bestD) { best = i; bestD = d; } });
-      show(best);
+    follow(box, svg, show, hide, {
+      timeAt: px => t0 + (px - L) / iw * WINDOW_MS,
+      nearest: ms => usable.reduce((best, p, i) => (Math.abs(p.x - ms) < Math.abs(usable[best].x - ms) ? i : best), 0),
+      timeOf: i => usable[i].x,
+      count: usable.length,
     });
-    svg.addEventListener('mouseleave', hide);
+  }
+
+  // Reading a chart by mouse or by the arrow keys. A chart is drawn again with every sample: what is being read stays.
+  // The box is the same one each time, so it is what hears the mouse.
+  function follow(box, svg, show, hide, { timeAt, nearest, timeOf, count }) {
+    const again = () => { if (count) show(nearest(box._read.ms ?? timeAt(box._read.x - svg.getBoundingClientRect().left))); };
+    const stop = () => { box._read = null; hide(); };
+    box.onmousemove = event => { box._read = { x: event.clientX }; again(); };
+    box.onmouseleave = stop;
+    box.onblur = stop;
     box.onkeydown = event => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault(); event.stopPropagation();
-      show((box._i ?? usable.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1));
+      if (!count) return;
+      show((box._i ?? count - 1) + (event.key === 'ArrowLeft' ? -1 : 1));
+      box._read = { ms: timeOf(box._i) };
     };
-    box.onblur = hide;
+    if (box._read) again();
   }
 
   function valuesTable(wrap, st, key, now) {
@@ -437,18 +447,12 @@
       box.setAttribute('aria-valuetext', `${strong.textContent}, ${when.textContent}`);
     };
     const hide = () => { cross.setAttribute('display', 'none'); dot.setAttribute('display', 'none'); tip.hidden = true; };
-    svg.addEventListener('mousemove', event => {
-      const rect = svg.getBoundingClientRect();
-      const ms = from + (event.clientX - rect.left - L) / iw * (to - from);
-      show(Math.floor((ms - from) / step));
+    follow(box, svg, show, hide, {
+      timeAt: px => from + (px - L) / iw * (to - from),
+      nearest: ms => Math.floor((ms - from) / step),
+      timeOf: i => mid(points[i]),
+      count: points.length,
     });
-    svg.addEventListener('mouseleave', hide);
-    box.onkeydown = event => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      event.preventDefault(); event.stopPropagation();
-      show((box._i ?? points.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1));
-    };
-    box.onblur = hide;
   }
 
   function historyTable(wrap, key) {

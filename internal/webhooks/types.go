@@ -48,6 +48,9 @@ type Event struct {
 	// Services are the broken services of stack.broken, or those that run again
 	// in stack.recovered.
 	Services []string `json:"services,omitempty"`
+	// ServiceWords are what is wrong with each of Services in stack.broken, in
+	// the same order: the words the pages say.
+	ServiceWords []string `json:"service_words,omitempty"`
 	// Version is the same for two deploys of the same files and images.
 	Version string `json:"version,omitempty"`
 }

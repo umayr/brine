@@ -50,9 +50,15 @@ type alertLine struct {
 	Host  string `json:"host,omitempty"`
 	Text  string `json:"message"`
 	Link  string `json:"link,omitempty"`
+	// Services and ServiceWords are the services of a broken app and what is
+	// wrong with each, in the same order.
+	Services     []string `json:"services,omitempty"`
+	ServiceWords []string `json:"service_words,omitempty"`
 	// What an e-mail shows apart: who it is about, the words without the name,
-	// and how bad it is.
+	// and how bad it is. named says that the words start with a service's name,
+	// which is never given a capital.
 	who, detail, state string
+	named              bool
 	tone               mailTone
 }
 
@@ -95,6 +101,8 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		action = "run"
 	}
 	var text, link string
+	var services, words []string
+	named := false
 	tone, state := toneErr, "Failed"
 	is := func(t mailTone, word string) { tone, state = t, word }
 	switch {
@@ -143,6 +151,11 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	case item.Kind == "app_broke":
 		is(toneErr, "Broken")
 		text, link = "broken: "+strings.Join(item.Services, ", ")+". Open the stack.", page
+		// One queued without the words says no more than that.
+		if said := servicesSay(item.Services, item.ServiceWords); said != "" {
+			text, named = said+". Open the stack.", true
+			services, words = item.Services, item.ServiceWords
+		}
 	case item.Kind == "snapshot_failed":
 		text, link = "a snapshot save failed ("+strings.Join(item.Services, ", ")+"). Open the stack's History.", history
 	case item.Kind == "rollback":
@@ -184,7 +197,35 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		who = "Brine's own backup"
 		detail = "The backup failed. Open Settings, Backup."
 	}
-	return alertLine{Kind: item.Kind, Stack: name.Stack, Host: host, Text: clip(text, maxAlertLine+40), Link: link, who: who, detail: detail, state: state, tone: tone}, true
+	return alertLine{Kind: item.Kind, Stack: name.Stack, Host: host, Text: clip(text, maxAlertLine+40), Link: link, Services: services, ServiceWords: words,
+		who: who, detail: detail, named: named, state: state, tone: tone}, true
+}
+
+// servicesSay says of each service what is wrong with it, those with the same
+// word together: "web and db crashed, cache restarting". It is empty unless
+// there is a word for each.
+func servicesSay(services, words []string) string {
+	if len(words) != len(services) {
+		return ""
+	}
+	var order []string
+	of := map[string][]string{}
+	for i, word := range words {
+		if _, seen := of[word]; !seen {
+			order = append(order, word)
+		}
+		of[word] = append(of[word], services[i])
+	}
+	for i, word := range order {
+		names := of[word]
+		last := len(names) - 1
+		said := names[last]
+		if last > 0 {
+			said = strings.Join(names[:last], ", ") + " and " + said
+		}
+		order[i] = said + " " + word
+	}
+	return strings.Join(order, ", ")
 }
 
 func clip(s string, limit int) string {

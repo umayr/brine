@@ -157,18 +157,37 @@ func ContainerSays(c engine.ContainerInfo) (state, wrong string) {
 	return "unknown", ClassWord("unknown")
 }
 
-// AppContainer is what a container of a stack says for the alert of a broken
-// app, by ContainerSays, so that it and Needs attention never disagree. A job's
-// container and one an update set aside say nothing: ok is false.
-func AppContainer(c engine.ContainerInfo, stack string) (service string, broken, unknown, running, ok bool) {
-	if ofJob(c) || engine.SetAside(c) {
-		return "", false, false, false, false
+// worstWords are the words an alert picks between for one service, worst first:
+// what ended with an error, as a stack's row names it first, then what still
+// runs badly. A word not listed is after these.
+var worstWords = []string{ClassWord("failed"), ClassWord("killed"), ClassWord("restarting"), ClassWord("unhealthy")}
+
+// WorseWord says whether the word a says more of a service than b does.
+func WorseWord(a, b string) bool {
+	rank := func(word string) int {
+		if i := slices.Index(worstWords, word); i >= 0 {
+			return i
+		}
+		return len(worstWords)
 	}
-	state, wrong := ContainerSays(c)
-	unknown = state == "unknown"
+	return rank(a) < rank(b)
+}
+
+// AppContainer is what a container of a stack says for the alert of a broken
+// app, by ContainerSays, so that it and Needs attention never disagree. broken
+// is the word for what is wrong, or empty. A job's container and one an update
+// set aside say nothing: ok is false.
+func AppContainer(c engine.ContainerInfo, stack string) (service, broken string, unknown, running, ok bool) {
+	if ofJob(c) || engine.SetAside(c) {
+		return "", "", false, false, false
+	}
+	state, broken := ContainerSays(c)
+	if unknown = state == "unknown"; unknown {
+		broken = ""
+	}
 	// A health check that has not answered yet says neither way.
 	starting := c.HealthStatus != nil && *c.HealthStatus == "starting"
-	return ServiceOf(c, stack), wrong != "" && !unknown, unknown || wrong == "" && starting, state == "run", true
+	return ServiceOf(c, stack), broken, unknown || broken == "" && starting, state == "run", true
 }
 
 func ofJob(c engine.ContainerInfo) bool {
