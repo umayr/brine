@@ -34,7 +34,7 @@ func runningRows(n int) []engine.ContainerInfo {
 
 func TestBuildAttention(t *testing.T) {
 	t.Parallel()
-	stack := func(name string) *store.Stack { return &store.Stack{Name: name} }
+	stack := func(name string) *store.Stack { return &store.Stack{ID: store.StackID(name), Name: name} }
 	unhealthy := "unhealthy"
 	syncedAt := attentionNow.Add(-time.Hour)
 	for _, tc := range []struct {
@@ -139,7 +139,7 @@ func TestBuildAttention(t *testing.T) {
 		{
 			name: "git sync errors are warnings carrying the reported text",
 			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{
-				{Name: "app", Git: &store.GitSource{SyncError: "authentication required", LastSyncAt: &syncedAt}}, {Name: "ok", Git: &store.GitSource{}}}},
+				{ID: "app", Name: "app", Git: &store.GitSource{SyncError: "authentication required", LastSyncAt: &syncedAt}}, {ID: "ok", Name: "ok", Git: &store.GitSource{}}}},
 			want: []string{"warn:app:Git sync failed"},
 		},
 		{
@@ -190,7 +190,7 @@ func TestBuildAttention(t *testing.T) {
 		{
 			name: "order is wrong, not known, waiting; then newest",
 			in: attentionInput{Now: attentionNow, PendingAfter: time.Minute,
-				Stacks:  []*store.Stack{{Name: "git-old", Git: &store.GitSource{SyncError: "x", LastSyncAt: &syncedAt}}},
+				Stacks:  []*store.Stack{{ID: "git-old", Name: "git-old", Git: &store.GitSource{SyncError: "x", LastSyncAt: &syncedAt}}},
 				Hooks:   []hookOutcome{{Endpoint: "hook-new", Status: "exhausted", At: attentionNow}},
 				Deploys: []stackDeploy{deployAt("deploy-unknown", "this machine", "up", "unknown", 5*time.Hour), deployAt("deploy-err", "this machine", "up", "failed", 6*time.Hour)},
 				Containers: []engine.ContainerInfo{
@@ -213,7 +213,7 @@ func TestBuildAttention(t *testing.T) {
 
 func TestBuildAttentionCarriesReportedText(t *testing.T) {
 	t.Parallel()
-	items := buildAttention(attentionInput{Now: attentionNow, Stacks: []*store.Stack{{Name: "media"}}, Containers: []engine.ContainerInfo{
+	items := buildAttention(attentionInput{Now: attentionNow, Stacks: []*store.Stack{{ID: "media", Name: "media"}}, Containers: []engine.ContainerInfo{
 		{ID: "1", Name: "web", State: "running", Status: "Up", Stack: "media"},
 		{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 		{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
@@ -272,7 +272,7 @@ func TestAttentionCountFragment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			attentionHandler(t, tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).home.attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
+			attentionHandler(t, tc.containers, &store.Stack{ID: "a", Name: "a"}, &store.Stack{ID: "b", Name: "b"}).home.attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("status %d, cache %q", w.Code, w.Header().Get("Cache-Control"))
@@ -298,7 +298,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	for i := range 8 {
 		name := "crashed-" + string(rune('a'+i))
 		many = append(many, engine.ContainerInfo{ID: string(rune('a' + i)), Name: name, State: "exited", Status: "Exited (1) now", Stack: name})
-		stacks = append(stacks, &store.Stack{Name: name})
+		stacks = append(stacks, &store.Stack{ID: store.StackID(name), Name: name})
 	}
 	w := httptest.NewRecorder()
 	attentionHandler(t, many, stacks...).home.dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
@@ -334,7 +334,7 @@ func TestOtherContainersAreListedApart(t *testing.T) {
 	for i := range attentionPanelLimit + 2 {
 		list = append(list, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "tool-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
 	}
-	h := attentionHandler(t, list, &store.Stack{Name: "mine"})
+	h := attentionHandler(t, list, &store.Stack{ID: "mine", Name: "mine"})
 	page := func(show http.HandlerFunc) string {
 		w := httptest.NewRecorder()
 		show(w, httptest.NewRequest(http.MethodGet, "/", nil))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // A delete holds the stack's lock: no request starts until it lets go, and one
@@ -16,7 +17,7 @@ func TestNothingStartsForAStackBeingDeleted(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
 	var gone error
-	s.Known = func(string) (time.Time, error) { return time.Time{}, gone }
+	s.Known = func(id store.StackID) (*store.Stack, error) { return testStack(id, time.Time{}), gone }
 	rec, err := s.Plan(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +57,7 @@ func TestANewStackEarnsNoTrustFromADeletedOne(t *testing.T) {
 	f.containers = []*agentapi.Container{{Stack: "web"}}
 	s, in := setup(t, f)
 	born := time.Now().Add(-time.Hour)
-	s.Known = func(string) (time.Time, error) { return born, nil }
+	s.Known = func(id store.StackID) (*store.Stack, error) { return testStack(id, born), nil }
 	succeeds(f)
 	rec, err := s.Plan(context.Background(), in)
 	if err != nil || !rec.TakeOver {

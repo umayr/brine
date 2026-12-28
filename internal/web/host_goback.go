@@ -93,7 +93,7 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // offerGoBack marks the history rows that can be gone back to, and says on the
 // others what is missing. It asks the host once, and only when a row is a
 // candidate.
-func (h *deployPages) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
+func (h *deployPages) offerGoBack(ctx context.Context, stack store.StackID, host string, rows []*hostRecordView) {
 	// Not a deploy of a deleted stack of this name.
 	records, err := h.Deploys.Records(stack)
 	if err != nil {
@@ -147,7 +147,7 @@ type earlierVersion struct {
 }
 
 func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
-	records, err := h.Deploys.Records(stack.Name)
+	records, err := h.Deploys.Records(stack.ID)
 	if err != nil {
 		return nil
 	}

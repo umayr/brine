@@ -58,7 +58,7 @@ func TestSubmoduleThatFailsHoldsBackItsStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	link("// two\n")
-	if moved, err := r.s.Sync(ctx, id); err != nil || !slices.Equal(moved, []string{"db"}) {
+	if moved, err := r.s.Sync(ctx, id); err != nil || !slices.Equal(ids(moved), []string{"db"}) {
 		t.Fatal(moved, err)
 	}
 	web, err := r.stacks.Get("web")

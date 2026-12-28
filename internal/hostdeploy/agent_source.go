@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // While an agent's source is held, only a signed-in person's own Plan or Apply
@@ -35,16 +36,16 @@ var (
 
 // AgentSources is what the service asks of the stack store.
 type AgentSources interface {
-	AgentUnseen(stack string) (bool, error)
-	SourceMoved(stack string) (bool, error)
-	SourceRestored(stack string) (bool, error)
-	AgentSourceSeen(stack string, through time.Time) error
+	AgentUnseen(stack store.StackID) (bool, error)
+	SourceMoved(stack store.StackID) (bool, error)
+	SourceRestored(stack store.StackID) (bool, error)
+	AgentSourceSeen(stack store.StackID, through time.Time) error
 }
 
 // AgentSourceHeld is ErrAgentSource for a stack whose source an agent wrote and
 // nobody has applied a plan of, and ErrAgentSourceUnknown when that cannot be
 // told.
-func (s *Service) AgentSourceHeld(stack string) error {
+func (s *Service) AgentSourceHeld(stack store.StackID) error {
 	unseen, err := s.Agents.AgentUnseen(stack)
 	switch {
 	case err != nil:
@@ -88,7 +89,7 @@ func (s *Service) mayEvaluate(ctx context.Context, in PlanInput) error {
 // deletes reports a down of all of the stack whose name a person typed to
 // delete it.
 func (in *PlanInput) deletes(action Action) bool {
-	return action == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
+	return action == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.name
 }
 
 // byLabels reports a request that may go by the stack's labels while its source
@@ -105,7 +106,7 @@ func (s *Service) agentSource(ctx context.Context, rec *Record, seen bool) error
 	if rec.ActionName() == ActionRecover || rec.Fallback != "" || (seen && personHere(ctx)) {
 		return nil
 	}
-	held := s.AgentSourceHeld(rec.Stack)
+	held := s.AgentSourceHeld(rec.StackID)
 	if held == nil && rec.AgentSource {
 		return ErrAgentSource
 	}
@@ -115,7 +116,7 @@ func (s *Service) agentSource(ctx context.Context, rec *Record, seen bool) error
 // heldRequirements are the secret files the stack's held source asks for, as far
 // as Confined can tell. A typed value has to be on the host before a person can
 // plan the stack at all.
-func (s *Service) heldRequirements(ctx context.Context, stack string, held error) ([]secretfiles.Requirement, error) {
+func (s *Service) heldRequirements(ctx context.Context, stack store.StackID, held error) ([]secretfiles.Requirement, error) {
 	if s.Confined == nil {
 		return nil, held
 	}
@@ -143,7 +144,7 @@ func (s *Service) settleAgentSource(r *Record) {
 		}
 		return
 	}
-	if err := s.Agents.AgentSourceSeen(r.Stack, r.ReadAt); err != nil {
+	if err := s.Agents.AgentSourceSeen(r.StackID, r.ReadAt); err != nil {
 		log.Print("That a person deployed an agent's source could not be saved; the stack is still not deployed on its own")
 	}
 }

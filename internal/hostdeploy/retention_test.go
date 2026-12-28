@@ -28,7 +28,7 @@ func (h *history) add(action Action, outcome Outcome, edit ...func(*Record)) *Re
 	h.t.Helper()
 	h.n++
 	r := &Record{
-		RequestID: fmt.Sprintf("%032x", h.n), Stack: "web", Host: "h1", Action: action,
+		RequestID: fmt.Sprintf("%032x", h.n), Stack: "web", StackID: "web", Host: "h1", Action: action,
 		CreatedAt: time.Unix(int64(h.n)*60, 0).UTC(), State: StateRecorded, Outcome: outcome,
 		SnapshotID: fmt.Sprintf("copy%d", h.n),
 		Request:    encode(&agentapi.DeployRequest{}), Plan: encode(&agentapi.DeployPlan{}),

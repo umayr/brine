@@ -8,6 +8,14 @@ import (
 
 const errorDomain = "brine.agent"
 
+// PullDiskFullText is the start of the error an agent puts in a pull's progress
+// when the engine's disk is too full to pull: what follows says how full.
+// PullDiskUnknownStatus is its step when the free space could not be read.
+const (
+	PullDiskFullText      = "the engine's disk is too full: "
+	PullDiskUnknownStatus = "disk not checked"
+)
+
 // PullLoginText is the error an agent puts in a pull's progress when the
 // engine's answer is definitely a missing or wrong login.
 const PullLoginText = "the engine reported that the registry needs a login"

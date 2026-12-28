@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -28,7 +29,7 @@ type automated = func(ctx context.Context, by string) (hostdeploy.AutomateResult
 // confirm in the review (taking over a stack Brine did not deploy, or running a
 // stop by labels without the project) is refused instead, since no one is there
 // to read it.
-func (h *API) run(r *http.Request, stack string, send automated) HostRun {
+func (h *API) run(r *http.Request, stack store.StackID, send automated) HostRun {
 	var run HostRun
 	if !h.Deploys.Ready() {
 		run.Refused = "host_not_deployable"
@@ -45,7 +46,7 @@ func (h *API) run(r *http.Request, stack string, send automated) HostRun {
 }
 
 // runService is run for start, stop or restart of one service.
-func (h *API) runService(r *http.Request, stack, action, service string) HostRun {
+func (h *API) runService(r *http.Request, stack store.StackID, action, service string) HostRun {
 	return h.run(r, stack, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
 		return h.Deploys.RunServices(ctx, stack, by, hostdeploy.Action(action), []string{service})
 	})
@@ -53,7 +54,7 @@ func (h *API) runService(r *http.Request, stack, action, service string) HostRun
 
 // takeDown takes down a stack on this machine before it is deleted, with the
 // name the person typed, which lets the down run by labels.
-func (h *API) takeDown(r *http.Request, stack, confirm string) HostRun {
+func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) HostRun {
 	var run HostRun
 	if !h.Deploys.Ready() {
 		run.Refused = "host_not_deployable"
@@ -75,7 +76,7 @@ func (h *API) takeDown(r *http.Request, stack, confirm string) HostRun {
 }
 
 // refuseFor answers that what was refused over err: nothing was sent.
-func (h *API) refuseFor(w http.ResponseWriter, what, stack, after string, err error) {
+func (h *API) refuseFor(w http.ResponseWriter, what string, stack store.StackID, after string, err error) {
 	refuse(w, what, h.Deploys.ReasonInFull(err), h.Words(stack, err), after)
 }
 
@@ -149,7 +150,7 @@ func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 		}
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == string(hostdeploy.ReasonDataUnknown) {
-			run.Note = h.DataUnknownNote(out.Record.Stack)
+			run.Note = h.DataUnknownNote(out.Record.StackID)
 		}
 		// A deploy that failed on the way says why, as the stack page does.
 		if out.Record.Outcome == hostdeploy.OutcomeFailed && run.Note == "" && len(run.Checks) == 0 {

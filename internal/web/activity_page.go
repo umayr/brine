@@ -86,7 +86,11 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		for _, stack := range stacks {
 			rows, err := h.Deploys.Requests.Store.List(stack)
 			if err != nil {
-				unread = append(unread, stack)
+				name := "a stack that cannot be read"
+				if st, getErr := h.Stacks.Get(stack); getErr == nil {
+					name = st.Name
+				}
+				unread = append(unread, name)
 			}
 			recs = append(recs, rows...)
 		}

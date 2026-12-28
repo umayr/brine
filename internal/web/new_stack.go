@@ -262,7 +262,7 @@ func midSentence(label string) string {
 func (h *Handler) freeName(id string) string {
 	name := id
 	for n := 2; n < 100; n++ {
-		if _, err := h.Stacks.Get(name); errors.Is(err, store.ErrStackNotFound) {
+		if _, err := h.Stacks.Find(name); errors.Is(err, store.ErrStackNotFound) {
 			break
 		}
 		name = fmt.Sprintf("%s-%d", id, n)

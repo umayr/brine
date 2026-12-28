@@ -68,7 +68,8 @@ If a host still has the mark of a move that Brine no longer knows, for example
 after restoring a backup, a review to that host shows **End the unfinished move**.
 If Brine cannot read its own record of a move, it does nothing with that stack.
 Look at both hosts first; then stop Brine and remove
-`<data-dir>/moves/STACK.json`.
+`<data-dir>/moves/ID.json`, where `ID` is the name of the stack's folder in
+`<data-dir>/stacks`: the one whose `meta.json` has the stack's name.
 
 ## By hand
 

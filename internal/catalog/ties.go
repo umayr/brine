@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Tie is what a stack made from an app keeps of it: whose the app is, and its
@@ -48,13 +49,13 @@ func (t Tie) Differs(app App) bool {
 
 var errTie = errors.New("what the stack was made from cannot be read")
 
-func (s *Sources) tieFile(stack string) string {
-	return filepath.Join(filepath.Dir(s.file), "catalog-stacks", filepath.Base(stack)+".json")
+func (s *Sources) tieFile(stack store.StackID) string {
+	return filepath.Join(filepath.Dir(s.file), "catalog-stacks", filepath.Base(string(stack))+".json")
 }
 
 // Tie is what the stack made at created keeps, and false when it was made from
 // no app.
-func (s *Sources) Tie(stack string, created time.Time) (Tie, bool, error) {
+func (s *Sources) Tie(stack store.StackID, created time.Time) (Tie, bool, error) {
 	data, err := os.ReadFile(s.tieFile(stack))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Tie{}, false, nil
@@ -70,7 +71,7 @@ func (s *Sources) Tie(stack string, created time.Time) (Tie, bool, error) {
 }
 
 // DropTie forgets what a deleted stack was made from.
-func (s *Sources) DropTie(stack string) error {
+func (s *Sources) DropTie(stack store.StackID) error {
 	if err := os.Remove(s.tieFile(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -78,7 +79,7 @@ func (s *Sources) DropTie(stack string) error {
 }
 
 // SaveTie keeps t for the stack. The caller holds the stack.
-func (s *Sources) SaveTie(stack string, t Tie) error {
+func (s *Sources) SaveTie(stack store.StackID, t Tie) error {
 	data, err := json.Marshal(t)
 	if err != nil {
 		return err

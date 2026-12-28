@@ -17,7 +17,7 @@ func deployedAs(t *testing.T, at time.Duration, revision string, vars map[string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &hostdeploy.Record{Stack: "web", CreatedAt: attentionNow.Add(at), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,
+	return &hostdeploy.Record{Stack: "web", StackID: "web", CreatedAt: attentionNow.Add(at), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,
 		Source: "git", Revision: revision, VariableDigests: vars, Versions: versions, Plan: plan}
 }
 

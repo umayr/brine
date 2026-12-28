@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/store"
 )
 
 var webMade = time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
@@ -39,12 +40,12 @@ func newLimitedRig(t *testing.T) *limitedRig {
 	if err := rig.a.EnableLimitedTokens(rig.dir); err != nil {
 		t.Fatal(err)
 	}
-	rig.a.SetStacks(func(name string) (time.Time, error) {
+	rig.a.SetStacks(func(name string) (store.StackID, time.Time, error) {
 		made, ok := rig.stacks[name]
 		if !ok {
-			return made, errors.New("no such stack")
+			return "", made, errors.New("no such stack")
 		}
-		return made, nil
+		return store.StackID(name), made, nil
 	})
 	return rig
 }
@@ -85,7 +86,7 @@ func (rig *limitedRig) try(token, route, stack string) int {
 }
 
 func onWeb(right Right) Limit {
-	return Limit{Right: right, Stacks: []BoundStack{{"web", webMade}}}
+	return Limit{Right: right, Stacks: []BoundStack{{Name: "web", Made: webMade}}}
 }
 
 func TestALimitedTokenReachesItsRightsOfItsStacksOnly(t *testing.T) {
@@ -170,15 +171,15 @@ func TestLimitedTokenIsKeptAsAHashAndNamedOnce(t *testing.T) {
 	}
 	many := make([]BoundStack, maxBoundStacks+1)
 	for i := range many {
-		many[i] = BoundStack{"web" + strings.Repeat("x", i), webMade}
+		many[i] = BoundStack{Name: "web" + strings.Repeat("x", i), Made: webMade}
 	}
 	for name, l := range map[string]Limit{
 		"no right":      {All: true},
 		"unknown right": {Right: RightDeploy + 1, All: true},
 		"no stack":      {Right: RightRead},
-		"all and some":  {Right: RightRead, All: true, Stacks: []BoundStack{{"web", webMade}}},
+		"all and some":  {Right: RightRead, All: true, Stacks: []BoundStack{{Name: "web", Made: webMade}}},
 		"no date":       {Right: RightRead, Stacks: []BoundStack{{Name: "web"}}},
-		"twice":         {Right: RightRead, Stacks: []BoundStack{{"web", webMade}, {"web", webMade}}},
+		"twice":         {Right: RightRead, Stacks: []BoundStack{{Name: "web", Made: webMade}, {Name: "web", Made: webMade}}},
 		"too many":      {Right: RightRead, Stacks: many},
 	} {
 		if _, err := rig.limit("bad", l); !errors.Is(err, ErrLimit) {

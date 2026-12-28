@@ -57,7 +57,7 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 	if err != nil {
 		return nil, err
 	}
-	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: in.Stack}}}); err != nil {
+	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: in.name}}}); err != nil {
 		return nil, uploadError(stream, err)
 	}
 	h := sha256.New()

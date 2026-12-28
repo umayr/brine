@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -45,11 +46,11 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 	}
 	runner := dill.New()
 	runner.Engine, runner.Socket = "docker", "/synthetic/target.sock"
-	runner.ResolveStack = func(path string) (string, error) {
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
 		if path == stack.PklPath {
-			return "demo", nil
+			return "demo", "demo", nil
 		}
-		return "", dill.ErrStackUnresolved
+		return "", "", dill.ErrStackUnresolved
 	}
 	eng := &managedWebEngine{info: engine.ContainerInfo{ID: "cid", State: "running", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
 	return newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Stacks: st}), eng
@@ -98,7 +99,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 	t.Run("stack identity cannot be confirmed", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
-		h.Agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
+		h.Agent.Dill().ResolveStack = func(string) (store.StackID, string, error) { return "", "", dill.ErrStackUnresolved }
 		if w := webPost(h.containers.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
 			t.Fatalf("unconfirmed identity: %d %s", w.Code, w.Body)
 		}

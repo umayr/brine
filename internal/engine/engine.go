@@ -45,6 +45,14 @@ type ContainerInfo struct {
 	HoldsStorage bool `json:"-"`
 	// WaitsForStorage is set by Brine for one that is down because of it.
 	WaitsForStorage bool `json:"-"`
+	// MemoryLimit is the container's memory limit in bytes, 0 for none. Nil
+	// means unknown, never none.
+	MemoryLimit *int64 `json:"-"`
+}
+
+// Unlimited is a running container that is known to have no memory limit.
+func (c ContainerInfo) Unlimited() bool {
+	return c.State == "running" && c.MemoryLimit != nil && *c.MemoryLimit == 0
 }
 
 type NetworkAttachment struct {

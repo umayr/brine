@@ -30,7 +30,7 @@ func TestUndeployedAlert(t *testing.T) {
 		alert, _, _ := strings.Cut(rest, `id="stack-host-news"`)
 		return alert
 	}
-	stack := &store.Stack{Name: "demo"}
+	stack := &store.Stack{ID: "demo", Name: "demo"}
 	if got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true}); !strings.Contains(got, "Changes not deployed") || !strings.Contains(got, `hx-post="/web/stacks/demo/host/plan"`) {
 		t.Errorf("ahead alert offers no Plan: %s", got)
 	}

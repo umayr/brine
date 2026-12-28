@@ -151,10 +151,14 @@ func (h *repositoryPages) syncRepository(ctx context.Context, id string, useRemo
 		}
 	}
 	moved, err := h.Repos.Sync(ctx, id)
-	for _, name := range moved {
-		h.RepositoryMoved(name)
+	var names []string
+	for _, stack := range moved {
+		h.RepositoryMoved(stack)
+		if st, err := h.Stacks.Get(stack); err == nil {
+			names = append(names, st.Name)
+		}
 	}
-	return moved, err
+	return names, err
 }
 
 func (h *repositoryPages) switchStack(w http.ResponseWriter, r *http.Request, id, stack, folder, token string) error {
@@ -162,8 +166,8 @@ func (h *repositoryPages) switchStack(w http.ResponseWriter, r *http.Request, id
 		return &repos.FieldError{Field: "stack", Problem: "no such stack can be read"}
 	}
 	// Whoever switches the source changed what a plan of the stack reads.
-	if st, err := h.Stacks.Get(stack); err == nil && st.Git == nil {
-		made, ok := h.changing(w, r, stack)
+	if st, err := h.Stacks.Find(stack); err == nil && st.Git == nil {
+		made, ok := h.changing(w, r, st.ID)
 		if !ok {
 			return errResponded
 		}

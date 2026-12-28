@@ -29,7 +29,7 @@ func (w moveWork) Tell(m moves.Move, step moves.Step, why *moves.Reason) {
 	case moves.Survey, moves.Down, moves.Unlock, moves.BackOpen:
 		host = m.From.ID
 	}
-	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + string(step), Object: m.Stack, Stack: m.Stack, Host: host,
+	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + string(step), Object: m.Name, Stack: m.Name, StackID: m.Stack, Host: host,
 		Result: audit.ResultAccepted, Status: http.StatusOK, Op: m.ID}
 	if why != nil {
 		e.Result, e.Status, e.Options = audit.ResultInvalid, http.StatusConflict, []string{why.Code}
@@ -45,7 +45,7 @@ func (w moveWork) Tell(m moves.Move, step moves.Step, why *moves.Reason) {
 		target = webhooks.Resource{ID: (&webhookDispatcher{s: w.s}).localTargetID(), Kind: "local"}
 	}
 	if err := w.s.webhooks.Publish(ctx, webhooks.Event{ID: webhooks.NewOperationID(), SchemaVersion: 1, Type: webhooks.MoveWaiting, OccurredAt: time.Now(),
-		Stack:  webhooks.Resource{ID: m.StackID, Name: m.Stack, Kind: "stack"},
+		Stack:  webhooks.Resource{ID: m.Identity, Name: m.Name, Kind: "stack"},
 		Source: webhooks.Resource{Kind: "unknown"}, Target: target, Action: "move", Reason: why.Code}); err != nil {
 		log.Print("A move that waits could not be published; its page shows it")
 	}

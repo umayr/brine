@@ -9,7 +9,7 @@ import (
 // The observer of stack changes hears of a stack made this way as of any other,
 // and the head it gives is kept.
 func TestCreateFilesTellsTheObserver(t *testing.T) {
-	st, err := NewFSStore(t.TempDir())
+	st, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestCreateFilesTellsTheObserver(t *testing.T) {
 // CreateFiles writes every file or no stack, and never touches one that exists.
 func TestCreateFilesIsCreateOnlyAndAllOrNothing(t *testing.T) {
 	dir := t.TempDir()
-	st, err := NewFSStore(dir)
+	st, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
