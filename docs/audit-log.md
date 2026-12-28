@@ -6,7 +6,8 @@ ones included. The one exception is the editor's
 (owner session or API token; `GET /settings/audit/export` gives JSON lines).
 For the owner, **Activity** links it as **Changes to Brine**.
 Filter by actor, action, object, host, stack or revision; an entry opens to all
-that was recorded.
+that was recorded. For a host, type its whole name or its ID; a removed host has
+only its ID.
 
 The page says each action in the words of its button and names what it was for,
 such as **Deploy** and the stack. That is what was asked: an accepted deploy can
