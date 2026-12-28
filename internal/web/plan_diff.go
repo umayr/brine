@@ -19,6 +19,10 @@ type hostField struct {
 	Redacted            bool
 	// IDs are the image IDs behind Before and After, where those name images.
 	IDs []string
+	// Default is the host's default that After is, in words. Same marks one the
+	// plan does not change, of which only that is shown.
+	Default string
+	Same    bool
 }
 
 type hostChange struct {
@@ -112,6 +116,7 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			}
 			ch.Fields = append(ch.Fields, field)
 		}
+		ch.addDefaults(c)
 		ch.oneImage()
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
@@ -164,6 +169,22 @@ func (f *hostField) nameImages(rec *hostdeploy.Record, refOf func(id string) str
 		if before == after {
 			*side.shown += " · " + hostdeploy.ShortImageID(id)
 		}
+	}
+}
+
+// addDefaults says which of the change's settings are the host's defaults, and
+// lists those of a new container that no field tells.
+func (c *hostChange) addDefaults(planned *agentapi.PlannedChange) {
+	if c.Verb != "create" && c.Verb != "recreate" && c.Verb != "run" {
+		return
+	}
+	for _, d := range planned.GetDefaults() {
+		i := slices.IndexFunc(planned.GetFields(), func(f *agentapi.PlannedField) bool { return f.GetName() == d.GetName() && f.GetHostDefault() })
+		if i >= 0 {
+			c.Fields[i].Default = d.GetAfter()
+			continue
+		}
+		c.Fields = append(c.Fields, hostField{Name: fieldLabel(d.GetName()), Default: d.GetAfter(), Same: true})
 	}
 }
 

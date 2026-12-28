@@ -624,7 +624,7 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 		if err != nil {
 			return out, err
 		}
-		out.disk = diskCheck(facts.DataRoot, request.MinFreeDisk)
+		out.disk = CheckDisk(facts.DataRoot, request.MinFreeDisk)
 	}
 	return out, nil
 }

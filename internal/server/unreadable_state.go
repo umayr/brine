@@ -48,6 +48,8 @@ func (s *Server) unreadableState() []string {
 	check(agents.SettingsFile, err)
 	_, err = hostdeploy.FileSettingsStore{Dir: dir}.Load()
 	check(hostdeploy.FileSettingsFile, err)
+	_, err = (&hostdeploy.LimitStore{Dir: dir}).For("")
+	check(hostdeploy.LimitSettingsFile, err)
 	_, err = s.secrets.Store.Stacks()
 	check("managed-secrets/bindings.json", err)
 	_, err = s.groups.List()

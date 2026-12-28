@@ -69,8 +69,10 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// An update's pull is not replayed: a plan that pulls says what an update
 	// would do, not whether the stack still runs what was deployed.
 	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
-	// Nothing is applied, and Dill refuses to plan some rollbacks.
-	req.Rollback = false
+	// Nothing is applied, and Dill refuses to plan some rollbacks. The host's
+	// defaults are those of the last deploy: a setting changed since is not the
+	// stack changing.
+	req.Rollback, req.MinFreeDisk = false, 0
 	// What was done once to saved data is not asked again: a restore would plan
 	// to recreate its service. The images it ran stay.
 	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false

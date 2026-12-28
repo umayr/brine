@@ -150,6 +150,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrDeleteDataRequest":     hostdeploy.ErrDeleteDataRequest,
 		"ErrEngineChanged":         hostdeploy.ErrEngineChanged,
 		"ErrFileSettings":          hostdeploy.ErrFileSettings,
+		"ErrLimitSettings":         hostdeploy.ErrLimitSettings,
 		"ErrFileTooLarge":          hostdeploy.ErrFileTooLarge,
 		"ErrFilesChanged":          hostdeploy.ErrFilesChanged,
 		"ErrForeignSnapshot":       hostdeploy.ErrForeignSnapshot,

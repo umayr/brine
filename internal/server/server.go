@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -88,6 +89,7 @@ type Server struct {
 	moves          *moves.Service
 	destinations   *destinations.Store
 	agents         *agents.Server // what agents may do; see propose.go
+	limits         *hostdeploy.LimitStore
 	switches       *switches.Switches
 
 	// Each of these is nil where Brine was started without it. Whether it is on

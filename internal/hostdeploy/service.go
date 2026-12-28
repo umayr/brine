@@ -161,6 +161,8 @@ type Directory interface {
 type Deps struct {
 	Dir   Directory
 	Store *Store
+	// Limits are the hosts' limits for apps without their own. Nil gives none.
+	Limits *LimitStore
 	// Known answers when the stack Brine has now was made, and errors for one it no
 	// longer has. Plan and Apply ask it under the stack's lock, so a delete that
 	// holds the lock (Hold) cannot be followed by a request for the stack it

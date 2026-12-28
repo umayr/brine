@@ -187,6 +187,7 @@ var routeClasses = map[string]string{
 	"GET /settings/alerts":                               "owner",
 	"GET /settings/reliability":                          "owner",
 	"POST /settings/reliability":                         "owner",
+	"POST /settings/limits":                              "owner",
 	"GET /settings/alerts/fields":                        "owner",
 	"POST /settings/alerts":                              "owner",
 	"POST /settings/alerts/{id}":                         "owner",

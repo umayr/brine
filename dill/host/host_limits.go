@@ -92,8 +92,11 @@ func defaultChecks(given config.GivenDefaults) []Check {
 // whose data folder is dataRoot, as this process sees it.
 func EngineDiskPath(dataRoot string) string { return orchestrator.EngineDiskPath(dataRoot) }
 
-// diskCheck is the engine's data disk as a check: nil when there is room.
-func diskCheck(dataRoot string, minFree int64) *Check {
+// CheckDisk looks at the data disk of an engine whose data folder is dataRoot
+// before something is written to it: a [CheckFail] with fewer than minFree bytes
+// free, a [CheckUnknown] when the free space cannot be read, and nil when there
+// is room or minFree is 0.
+func CheckDisk(dataRoot string, minFree int64) *Check {
 	switch short, unknown, text := orchestrator.DiskShort(dataRoot, minFree); {
 	case short:
 		return &Check{ID: CheckDiskFree, Status: CheckFail, Detail: text, Remedy: orchestrator.DiskRemedy}
@@ -101,30 +104,4 @@ func diskCheck(dataRoot string, minFree int64) *Check {
 		return &Check{ID: CheckDiskFree, Status: CheckUnknown, Detail: text}
 	}
 	return nil
-}
-
-// CheckDisk is [diskCheck] for a pull made on its own: nil when the image may
-// be pulled, a [ReasonCheckFailed] error when the disk is too full. unknown is
-// true when the free space could not be read.
-func (h *Host) CheckDisk(ctx context.Context, minFree int64) (unknown bool, err error) {
-	if minFree <= 0 {
-		return false, nil
-	}
-	engine, err := h.connect(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer engine.Close()
-	facts, err := engine.HostFacts(ctx)
-	if err != nil {
-		return false, &Error{Reason: ReasonEngineUnavailable}
-	}
-	c := diskCheck(facts.DataRoot, minFree)
-	switch {
-	case c == nil:
-		return false, nil
-	case c.Status == CheckUnknown:
-		return true, nil
-	}
-	return false, checkFailure([]Check{*c})
 }
