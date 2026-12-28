@@ -29,7 +29,7 @@
   {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
   {{end}}
   {{with .Limits}}
-  <section class="ui-section" aria-labelledby="limits-title">
+  <section aria-labelledby="limits-title">
     <h2 class="ui-section-title" id="limits-title">Limits for apps without their own</h2>
     <p class="ui-note">For every host. A recipe's own value wins. Plan shows what changes, and an app gets it at its next deploy.</p>
     {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Limits not readable" "Why" "Until they are saved again, nothing is deployed." "Role" "alert")}}{{end}}
