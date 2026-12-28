@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Is the documentation (branch `site`) ready for this release? It must be written for the version, and have every page and
-// heading that Brine, Dill and the README link to.   node scripts/site-check.mjs [v1.2.3]
+// heading that Brine, Dill and the README link to.   [SITE=branch] node scripts/site-check.mjs [v1.2.3]
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -9,8 +9,9 @@ const SITE = 'https://umayr.github.io/brine/';
 const wanted = process.argv[2]?.replace(/^v/, '');
 const wrong = [];
 
-git('fetch', '--quiet', '--depth=1', 'origin', 'site');
-const read = (file) => { try { return git('show', `FETCH_HEAD:${file}`); } catch { return null; } };
+const ref = process.env.SITE ?? 'FETCH_HEAD';
+if (!process.env.SITE) git('fetch', '--quiet', '--depth=1', 'origin', 'site');
+const read = (file) => { try { return git('show', `${ref}:${file}`); } catch { return null; } };
 const { version } = JSON.parse(read('site.json'));
 if (wanted && version !== wanted) wrong.push(`The documentation is for ${version}, not ${wanted}: bring the branch site up to date, with site.json`);
 

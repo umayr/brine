@@ -34,7 +34,7 @@
   <div id="backup-restore" hidden>
     <p>Stop Brine, then check a snapshot:</p>
     {{template "ui/copy" (dict "Text" (printf "brine --restore-drill %s/<snapshot> --restore-drill-dir <empty folder>" .Settings.Destination) "What" "the command")}}
-    <p class="ui-note">This only checks it. <a class="set-link" href="https://umayr.github.io/brine/backups/brine/#restore" rel="noreferrer noopener" target="_blank">Restore steps</a></p>
+    <p class="ui-note">This only checks it. <a class="set-link" href="https://umayr.github.io/brine/backups/brine/#restore-brine-from-a-backup" rel="noreferrer noopener" target="_blank">Restore steps</a></p>
   </div>
   {{if .Unavailable}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "backup-unreadable" "Text" "History not readable")}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a>{{template "ui/alert-more" "backup-unreadable"}}<p>Whether the last backup worked is not known. Snapshots may be in the folder.</p>{{template "ui/alert-end"}}
