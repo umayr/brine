@@ -110,6 +110,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	var store takeOverStore
 	defer func() { held.release() }()
 	ordinaryOpen := open
+	scope := func(cfg *config.DillConfig) takeover.Scope {
+		return takeover.Scope{Stack: resolveStackNameWithOptions(cfg, opts), Config: cfg, Services: names, NoDeps: noDeps, Timeout: opts.Timeout}
+	}
 	open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
 		engine, err := ordinaryOpen(ctx, cfg)
 		if err != nil {
@@ -126,6 +129,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		if err == nil {
 			store, err = takeOverRecord(ctx, engine, cfg.Engine, stack, held, opts.takeOver.set && !opts.DryRun)
+		}
+		if err == nil && !opts.takeOver.set {
+			err = refuseBeside(ctx, engine, scope(cfg))
 		}
 		if err != nil {
 			engine.Close()
@@ -147,16 +153,20 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		return err
 	}
 	var replaced []core.Taken
+	var made []core.Made
 	deployOpen := open
 	if opts.takeOver.set {
 		engine, err := open(ctx, cfg)
 		if err != nil {
 			return err
 		}
-		stack := resolveStackNameWithOptions(cfg, opts)
-		replaced, err = chooseTakeOver(ctx, opts, engine, cfg, stack, names, noDeps)
+		look := scope(cfg)
+		replaced, err = chooseTakeOver(ctx, opts, engine, look)
+		if err == nil && len(replaced) > 0 {
+			made, err = look.Made(ctx, engine)
+		}
 		if err == nil && len(replaced) > 0 && !opts.DryRun {
-			err = takeover.Begin(store.dir, store.engineID, stack, "", replaced)
+			err = takeover.Begin(store.dir, store.engineID, look.Stack, "", replaced, made)
 		}
 		if err != nil {
 			engine.Close()
@@ -169,7 +179,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
-		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced},
+		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced, Made: made},
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
 		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {

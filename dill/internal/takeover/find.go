@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
@@ -36,6 +37,9 @@ type Container struct {
 	HostNetwork bool
 	// Refused says why it cannot be taken over, or is empty.
 	Refused string
+	Image   string
+	// Data are the volumes and folders it writes, each as "volume x at /y".
+	Data []string
 }
 
 // Scope is what a deployment is about.
@@ -46,6 +50,8 @@ type Scope struct {
 	NoDeps   bool
 	// Own is the ID of the container this program runs in, if it does.
 	Own string
+	// Timeout is the time the deployment has, which stopping them must fit in.
+	Timeout time.Duration
 }
 
 func (s Scope) selected() map[string]*config.Service {
@@ -72,6 +78,43 @@ func (s Scope) selected() map[string]*config.Service {
 	return out
 }
 
+// creates reports that the stack has no container of the service yet.
+func (s Scope) creates(service string, all []orchestrator.HostContainer) bool {
+	return !slices.ContainsFunc(all, func(c orchestrator.HostContainer) bool {
+		return c.Labels["dill.stack"] == s.Stack && c.Labels["dill.service"] == service
+	})
+}
+
+// Made are the containers a take-over creates, one for each service that has
+// none of the stack's yet, what it depends on before it.
+func (s Scope) Made(ctx context.Context, engine orchestrator.Engine) ([]dag.Made, error) {
+	all, err := engine.ListHostContainers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list containers: %w", err)
+	}
+	services := s.selected()
+	seen := map[string]bool{}
+	var out []dag.Made
+	var add func(string)
+	add = func(name string) {
+		svc := services[name]
+		if svc == nil || seen[name] {
+			return
+		}
+		seen[name] = true
+		for _, dependency := range append(slices.Clone(svc.DependsOn), svc.NetworkOwner) {
+			add(dependency)
+		}
+		if s.creates(name, all) {
+			out = append(out, dag.Made{Service: name, Name: svc.EffectiveContainerName(s.Stack, name)})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		add(name)
+	}
+	return out, nil
+}
+
 func foreign(c orchestrator.HostContainer) bool {
 	for label := range c.Labels {
 		if strings.HasPrefix(label, config.SystemLabelPrefix) {
@@ -82,11 +125,15 @@ func foreign(c orchestrator.HostContainer) bool {
 }
 
 // Find lists the containers that hold services of the stack and are not Dill's,
-// in the order they started. A service is held by a container with its
-// container's name, and by the running containers of its own name in the same
-// app: the Compose project that is named as the stack, or has such a name, or
-// has a service that publishes the same port from the same image or writes the
-// same data at the same path.
+// in the order they started:
+//
+//   - one with the container name of a service;
+//   - a running one of a service's name in the same app: a Compose project that
+//     has a container with such a name, or whose service writes the same data as
+//     the recipe's, publishes the same port from the same image, or, when the
+//     project is named as the stack, has its image or its port;
+//   - any other running one that writes a volume or folder which a service that
+//     has no container yet writes too. It cannot be taken over.
 func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container, error) {
 	all, err := engine.ListHostContainers(ctx)
 	if err != nil {
@@ -108,8 +155,24 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 			return nil, fmt.Errorf("service %q: %w", name, err)
 		}
 	}
-	held := map[string]string{} // container ID to service
-	apps := map[string]bool{s.Stack: true}
+	kept, err := volumeFolders(ctx, engine, s.Stack, mounts)
+	if err != nil {
+		return nil, err
+	}
+	// written is what a container writes of the service's data, or "".
+	written := func(c orchestrator.HostContainer, service string) string {
+		for _, had := range c.Mounts {
+			if writes(had) && slices.ContainsFunc(mounts[service], func(want config.VolumeMount) bool {
+				return overlaps(had, want, s.Stack, kept)
+			}) {
+				return describe(had)
+			}
+		}
+		return ""
+	}
+	held := map[string]string{}   // container ID to service
+	others := map[string]string{} // container ID to the data it writes, when no service replaces it
+	apps := map[string]bool{}
 	for _, c := range all {
 		if !foreign(c) {
 			continue
@@ -121,8 +184,13 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 			continue
 		}
 		service := c.Labels[serviceLabel]
-		if svc := services[service]; svc != nil && c.Running &&
-			(samePort(c, svc, published) || sameData(c, mounts[service], s.Stack)) {
+		svc := services[service]
+		if svc == nil || !c.Running {
+			continue
+		}
+		port := samePort(c, svc, published)
+		image := repository(c.Image) == repository(svc.Image)
+		if written(c, service) != "" || port && image || project == s.Stack && (port || image) {
 			apps[project] = true
 		}
 	}
@@ -133,7 +201,19 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 			held[c.ID] = service
 		}
 	}
+	for _, c := range all {
+		if !foreign(c) || !c.Running || held[c.ID] != "" || s.runsBrine(c, all) {
+			continue
+		}
+		for _, service := range slices.Sorted(maps.Keys(services)) {
+			if data := written(c, service); data != "" && s.creates(service, all) {
+				held[c.ID], others[c.ID] = service, data
+				break
+			}
+		}
+	}
 	var out []Container
+	longest, total := -1, time.Duration(0)
 	for _, c := range all {
 		service := held[c.ID]
 		if service == "" {
@@ -142,9 +222,28 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 		item := Container{Taken: dag.Taken{ID: c.ID, Name: c.Name, Service: service,
 			New: services[service].EffectiveContainerName(s.Stack, service), Project: c.Labels[projectLabel],
 			Running: c.Running, Restart: c.Restart, Retries: c.RestartRetries, Stop: c.StopTimeout},
-			HostNetwork: c.NetworkMode == "host"}
-		item.Refused = refusal(s, c, service, mounts[service], all, held)
+			HostNetwork: c.NetworkMode == "host", Image: c.Image}
+		for _, m := range c.Mounts {
+			if writes(m) {
+				item.Data = append(item.Data, describe(m)+" at "+m.Target)
+			}
+		}
+		slices.Sort(item.Data)
+		if data := others[c.ID]; data != "" {
+			item.Refused = "it writes " + data + ", which service " + service + " writes too, and no service of the recipe replaces it: stop it, or add it to the recipe"
+		} else {
+			item.Refused = refusal(s, c, service, mounts[service], all, held)
+		}
+		total += max(c.StopTimeout, 0)
 		out = append(out, item)
+		if i := len(out) - 1; longest < 0 || c.StopTimeout > out[longest].Stop {
+			longest = i
+		}
+	}
+	// They are stopped one after another, and that has to fit.
+	if s.Timeout > 0 && total > s.Timeout && out[longest].Refused == "" {
+		out[longest].Refused = fmt.Sprintf("stopping it may take %s, and all of them %s, which does not fit in the %s the deployment has: raise the timeout, or lower the stop time",
+			out[longest].Stop, total, s.Timeout)
 	}
 	started := map[string]orchestrator.HostContainer{}
 	for _, c := range all {
@@ -156,14 +255,19 @@ func Find(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Container
 	return out, nil
 }
 
-// refusal says why a container cannot be taken over.
-func refusal(s Scope, c orchestrator.HostContainer, service string, mounts []config.VolumeMount, all []orchestrator.HostContainer, held map[string]string) string {
+// runsBrine reports the container this program runs in, and any of Brine's.
+func (s Scope) runsBrine(c orchestrator.HostContainer, all []orchestrator.HostContainer) bool {
 	for _, other := range all {
 		if s.Own != "" && other.ID == s.Own && (c.ID == s.Own || repository(c.Image) == repository(other.Image)) {
-			return "Brine or its agent runs in it"
+			return true
 		}
 	}
-	if repository(c.Image) == brineImage {
+	return repository(c.Image) == brineImage
+}
+
+// refusal says why a container cannot be taken over.
+func refusal(s Scope, c orchestrator.HostContainer, service string, mounts []config.VolumeMount, all []orchestrator.HostContainer, held map[string]string) string {
+	if s.runsBrine(c, all) {
 		return "Brine or its agent runs in it"
 	}
 	if unit := orchestrator.SystemdUnit(c.Labels); unit != "" {
@@ -191,16 +295,31 @@ func refusal(s Scope, c orchestrator.HostContainer, service string, mounts []con
 			return "it uses the network of a container that is not there"
 		}
 	}
-	for _, m := range c.Mounts {
-		if m.Type == "volume" && orchestrator.Unnamed(m.Source) && !slices.ContainsFunc(mounts, func(want config.VolumeMount) bool {
-			return want.Type == "volume" && want.EngineName(s.Stack) == m.Source
+	if c.StopTimeout == orchestrator.NoStopLimit {
+		return "it has no limit on how long it may take to stop: give it a stop time"
+	}
+	// The new container has to find what it wrote where it wrote it.
+	for _, had := range c.Mounts {
+		if !writes(had) || had.Type == "bind" && runtimeFolder(had.Source) {
+			continue
+		}
+		if !slices.ContainsFunc(mounts, func(want config.VolumeMount) bool {
+			return want.Type == had.Type && path.Clean(want.Target) == path.Clean(had.Target) && source(want, s.Stack) == had.Source
 		}) {
-			return "the data in its unnamed volume at " + m.Target + " would not be in the new container: name the volume " + m.Source + " in the recipe"
+			what := describe(had)
+			if had.Type == "volume" && anonymous(had.Source) {
+				what = "unnamed " + what
+			}
+			return fmt.Sprintf("its data in %s would not be in the new container: mount that %s at %s in service %s of the recipe",
+				what, kindWord(had), had.Target, service)
 		}
 	}
-	for _, phase := range []string{"beforeUp", "afterUp"} {
-		if jobs := config.MatchedJobs(s.Config.Services[service].Hooks, phase, "create"); len(jobs) > 0 {
-			return "service " + service + " runs job " + jobs[0] + ", whose effects would stay if the take-over failed"
+	created := s.selected()
+	for _, name := range slices.Sorted(maps.Keys(created)) {
+		for _, phase := range []string{"beforeUp", "afterUp"} {
+			if jobs := config.MatchedJobs(created[name].Hooks, phase, "create"); len(jobs) > 0 {
+				return "service " + name + " runs job " + jobs[0] + ", whose effects would stay if the take-over failed"
+			}
 		}
 	}
 	return ""
@@ -220,12 +339,8 @@ func networkOwner(c orchestrator.HostContainer, all []orchestrator.HostContainer
 	return orchestrator.HostContainer{}, false
 }
 
-// samePort reports that a container publishes a port the service wants, from
-// the same image whatever its tag.
+// samePort reports that a container publishes a port the service wants.
 func samePort(c orchestrator.HostContainer, svc *config.Service, published []orchestrator.PublishedPort) bool {
-	if repository(c.Image) != repository(svc.Image) {
-		return false
-	}
 	ports, err := config.NormalizePorts(svc.Ports)
 	if err != nil {
 		return false
@@ -238,15 +353,89 @@ func samePort(c orchestrator.HostContainer, svc *config.Service, published []orc
 	})
 }
 
-// sameData reports that a container writes a volume or folder at the path the
-// service does. A socket is not data.
-func sameData(c orchestrator.HostContainer, mounts []config.VolumeMount, stack string) bool {
-	return slices.ContainsFunc(c.Mounts, func(had config.VolumeMount) bool {
-		return !had.ReadOnly && !strings.HasSuffix(had.Source, ".sock") && slices.ContainsFunc(mounts, func(want config.VolumeMount) bool {
-			return !want.ReadOnly && want.Type == had.Type && want.Type != "tmpfs" &&
-				want.EngineName(stack) == had.Source && path.Clean(want.Target) == path.Clean(had.Target)
-		})
-	})
+// writes reports a mount that keeps data a container writes: a socket and a
+// tmpfs are none.
+func writes(m config.VolumeMount) bool {
+	return !m.ReadOnly && m.Type != "tmpfs" && !strings.HasSuffix(m.Source, ".sock")
+}
+
+// runtimeFolder reports a folder the kernel or a running program makes, so that
+// nothing in it has to be found again.
+func runtimeFolder(folder string) bool {
+	return orchestrator.SystemFolder(folder) && !within("/etc", folder) && !within("/usr", folder)
+}
+
+// source is a mount's volume by its engine name, or its folder.
+func source(m config.VolumeMount, stack string) string {
+	if m.Type == "volume" {
+		return m.EngineName(stack)
+	}
+	return path.Clean(m.Source)
+}
+
+func kindWord(m config.VolumeMount) string {
+	if m.Type == "volume" {
+		return "volume"
+	}
+	return "folder"
+}
+
+// anonymous reports the name an engine gives a volume it was given none for.
+func anonymous(volume string) bool {
+	return len(volume) == 64 && strings.Trim(volume, "0123456789abcdef") == ""
+}
+
+func describe(m config.VolumeMount) string { return kindWord(m) + " " + m.Source }
+
+// within reports that a path is the folder, or inside it.
+func within(folder, p string) bool {
+	folder = path.Clean(folder)
+	return p == folder || strings.HasPrefix(p, strings.TrimSuffix(folder, "/")+"/")
+}
+
+// volumeFolders are where the engine keeps the volumes the recipe mounts, by
+// name. A volume that is not there yet has none.
+func volumeFolders(ctx context.Context, engine orchestrator.Engine, stack string, mounts map[string][]config.VolumeMount) (map[string]string, error) {
+	out := map[string]string{}
+	for _, list := range mounts {
+		for _, m := range list {
+			name := m.EngineName(stack)
+			if _, seen := out[name]; seen || m.Type != "volume" || name == "" {
+				continue
+			}
+			v, err := engine.InspectVolume(ctx, name)
+			if err != nil {
+				return nil, fmt.Errorf("inspect volume %s: %w", name, err)
+			}
+			out[name] = ""
+			if v != nil {
+				out[name] = v.Mountpoint
+			}
+		}
+	}
+	return out, nil
+}
+
+// overlaps reports that what a container writes through had is what the recipe's
+// mount writes: the same volume, the same folder, or one inside the other. A
+// folder of the system is shared as a rule.
+func overlaps(had, want config.VolumeMount, stack string, volumes map[string]string) bool {
+	if !writes(want) {
+		return false
+	}
+	switch {
+	case had.Type == "volume":
+		return want.Type == "volume" && want.EngineName(stack) == had.Source
+	case orchestrator.SystemFolder(had.Source):
+		return false
+	case want.Type == "volume":
+		// Into the volume's own folder, not one that merely holds all volumes.
+		folder := volumes[want.EngineName(stack)]
+		return folder != "" && within(folder, had.Source)
+	default:
+		to := path.Clean(want.Source)
+		return !orchestrator.SystemFolder(to) && (within(to, had.Source) || within(had.Source, to))
+	}
 }
 
 // repository is an image reference without its tag and digest, and without
@@ -277,6 +466,12 @@ func Choose(found []Container, ids []string) ([]dag.Taken, error) {
 	for _, id := range ids {
 		asked[id] = true
 	}
+	// What cannot be taken over refuses all of it, whatever was asked.
+	for _, c := range found {
+		if c.Refused != "" && len(asked) > 0 {
+			return nil, &Refused{Name: c.Name, Service: c.Service, Why: c.Refused}
+		}
+	}
 	var out []dag.Taken
 	for _, c := range found {
 		if !asked[c.ID] {
@@ -287,11 +482,6 @@ func Choose(found []Container, ids []string) ([]dag.Taken, error) {
 	}
 	if len(asked) > 0 {
 		return nil, fmt.Errorf("%w: %s", ErrChanged, strings.Join(slices.Sorted(maps.Keys(asked)), ", "))
-	}
-	for _, c := range found {
-		if c.Refused != "" {
-			return nil, &Refused{Name: c.Name, Service: c.Service, Why: c.Refused}
-		}
 	}
 	return out, nil
 }

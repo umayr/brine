@@ -64,7 +64,7 @@ func TestChooseTakeOver(t *testing.T) {
 		opts := commandOptions{takeOver: takeOverFlag{set: true, names: test.flag}, DryRun: test.dryRun}
 		real := os.Stdout
 		os.Stdout = stdout
-		taken, err := chooseTakeOver(context.Background(), opts, heldEngine{}, cfg, "shop", nil, false)
+		taken, err := chooseTakeOver(context.Background(), opts, heldEngine{}, takeover.Scope{Stack: "shop", Config: cfg})
 		os.Stdout = real
 		out, readErr := os.ReadFile(stdout.Name())
 		if stdout.Close(); readErr != nil {
@@ -73,7 +73,7 @@ func TestChooseTakeOver(t *testing.T) {
 		if len(taken) != test.taken || (err == nil) != (test.want == "") || err != nil && !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: %v %v", name, taken, err)
 		}
-		if !strings.Contains(string(out), "shop-web-1 (service web)") {
+		if !strings.Contains(string(out), "shop-web-1 (service web, image example.test/web)") {
 			t.Errorf("%s: the containers are not listed: %q", name, out)
 		}
 	}
@@ -89,13 +89,25 @@ func TestTakeOverRecordBlocks(t *testing.T) {
 	if err != nil || store.engineID == "" {
 		t.Fatal(store, err)
 	}
-	if err := takeover.Begin(store.dir, store.engineID, "shop", "", []core.Taken{{ID: "web-id", Name: "shop-web-1"}}); err != nil {
+	if err := takeover.Begin(store.dir, store.engineID, "shop", "", []core.Taken{{ID: "web-id", Name: "shop-web-1"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := takeOverRecord(ctx, engine, "docker", "shop", none, false); !errors.Is(err, orchestrator.ErrInterruptedUpdate) {
 		t.Fatal(err)
 	}
 	if _, err := takeOverRecord(ctx, engine, "docker", "other", none, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without --take-over, running containers of the app refuse an up.
+func TestUpRefusesBesideTheApp(t *testing.T) {
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "example.test/web"}, "db": {Image: "example.test/db"}}}
+	err := refuseBeside(context.Background(), heldEngine{}, takeover.Scope{Stack: "shop", Config: cfg})
+	if err == nil || !strings.Contains(err.Error(), "shop-web-1") || !strings.Contains(err.Error(), "--take-over") {
+		t.Fatal(err)
+	}
+	if err := refuseBeside(context.Background(), enginetest.Empty{}, takeover.Scope{Stack: "shop", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -124,6 +124,9 @@ type Options struct {
 	// TakeOver are containers Dill did not make that give way to services this
 	// run creates, in the order they started. It needs Rollback.
 	TakeOver []Taken
+	// Made are the containers the take-over creates. All are removed before a
+	// previous container goes back.
+	Made []Made
 
 	// ObserveFirst names services whose previous container, with Rollback, is
 	// noted before BeforeAction, which may stop it.

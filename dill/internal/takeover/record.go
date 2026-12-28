@@ -29,6 +29,8 @@ type Record struct {
 	// they had started.
 	Moving []dag.Taken `json:"moving,omitempty"`
 	Kept   []dag.Taken `json:"kept,omitempty"`
+	// Made are the containers that take-over creates.
+	Made []dag.Made `json:"made,omitempty"`
 }
 
 // ErrUnreadable is a record that cannot be read. It is never taken as there
@@ -149,12 +151,13 @@ func Settle(ctx context.Context, engine orchestrator.Engine, dir, engineID, stac
 		}
 		kept = append(kept, t)
 	}
-	rec.Moving, rec.Kept = nil, append(rec.Kept, kept...)
+	rec.Moving, rec.Made, rec.Kept = nil, nil, append(rec.Kept, kept...)
 	return Write(dir, rec)
 }
 
-// Begin records the containers a take-over is about to change.
-func Begin(dir, engineID, stack, requestID string, taken []dag.Taken) error {
+// Begin records the containers a take-over is about to change and those it is
+// about to create.
+func Begin(dir, engineID, stack, requestID string, taken []dag.Taken, made []dag.Made) error {
 	rec, err := Read(dir, engineID, stack)
 	if err != nil {
 		return err
@@ -166,16 +169,19 @@ func Begin(dir, engineID, stack, requestID string, taken []dag.Taken) error {
 	rec.Kept = slices.DeleteFunc(rec.Kept, func(k dag.Taken) bool {
 		return slices.ContainsFunc(taken, func(t dag.Taken) bool { return t.ID == k.ID })
 	})
-	rec.RequestID, rec.Moving = requestID, taken
+	rec.RequestID, rec.Moving, rec.Made = requestID, taken, made
 	return Write(dir, rec)
 }
 
 // Previous are the containers of an interrupted take-over, as a recover acts on
-// them.
+// them: those it was taking over and those it was to create.
 func (r Record) Previous() []dag.Previous {
 	var out []dag.Previous
 	for _, t := range r.Moving {
 		out = append(out, dag.Previous{Service: t.Service, Name: t.Name, Running: t.Running, ID: t.ID, Taken: &t})
+	}
+	for _, m := range r.Made {
+		out = append(out, dag.Previous{Service: m.Service, Name: m.Name, Made: true})
 	}
 	return out
 }

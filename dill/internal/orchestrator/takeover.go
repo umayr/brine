@@ -7,7 +7,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +29,7 @@ type HostContainer struct {
 	Running, AutoRemove bool
 	StartedAt           time.Time
 	Restarts            int           // times the engine has restarted it
-	StopTimeout         time.Duration // ten seconds, as the engines do, when none was set
+	StopTimeout         time.Duration // ten seconds when none was set, or [NoStopLimit]
 	Restart             string
 	RestartRetries      int
 	NetworkMode         string
@@ -135,11 +137,29 @@ func (p *PodmanEngine) ListHostContainers(ctx context.Context) ([]HostContainer,
 	return out, nil
 }
 
+// NoStopLimit is the stop time of a container that is waited for as long as it
+// takes.
+const NoStopLimit time.Duration = -1
+
+// stopGrace is a container's own stop time, ten seconds, as the engines have it,
+// when none was set.
 func stopGrace(seconds *int) time.Duration {
-	if seconds == nil || *seconds <= 0 {
+	switch {
+	case seconds == nil:
 		return 10 * time.Second
+	case *seconds < 0 || *seconds > math.MaxInt32:
+		return NoStopLimit
 	}
 	return time.Duration(*seconds) * time.Second
+}
+
+// SystemFolder reports a host folder that holds the system, not an app's data.
+// Containers ordinarily share these.
+func SystemFolder(source string) bool {
+	source = path.Clean(source)
+	return slices.ContainsFunc([]string{"/dev", "/etc", "/proc", "/run", "/sys", "/usr", "/var/run"}, func(folder string) bool {
+		return source == folder || strings.HasPrefix(source, folder+"/")
+	})
 }
 
 func hostMount(kind, name, source, target string, writable bool) config.VolumeMount {

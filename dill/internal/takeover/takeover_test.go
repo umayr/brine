@@ -173,6 +173,7 @@ func TestRefused(t *testing.T) {
 			return nil
 		}},
 		"brine": {want: "Brine", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
+			c.Name = "shop-db"
 			c.Image = "ghcr.io/umayr/brine:1.0"
 			return nil
 		}},
@@ -186,7 +187,7 @@ func TestRefused(t *testing.T) {
 			of.NetworkMode = "container:" + c.ID
 			return []orchestrator.HostContainer{of}
 		}},
-		"unnamed volume": {want: "unnamed volume at /cache", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
+		"unnamed volume": {want: "mount that volume at /cache in service web", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
 			c.Mounts = []config.VolumeMount{{Type: "volume", Source: unnamed, Target: "/cache"}}
 			return nil
 		}},
@@ -234,10 +235,10 @@ func TestRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := takeover.Begin(dir, "engine", "shop", "request", taken); err != nil {
+	if err := takeover.Begin(dir, "engine", "shop", "request", taken, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := takeover.Begin(dir, "engine", "shop", "again", taken); !errors.Is(err, orchestrator.ErrInterruptedUpdate) {
+	if err := takeover.Begin(dir, "engine", "shop", "again", taken, nil); !errors.Is(err, orchestrator.ErrInterruptedUpdate) {
 		t.Fatal("a second take-over:", err)
 	}
 	moving := func() int {
@@ -282,7 +283,7 @@ func TestRecord(t *testing.T) {
 
 	// Containers back under their names are forgotten.
 	e = &engine{containers: []orchestrator.HostContainer{web, db}}
-	if err := takeover.Begin(dir, "engine", "back", "request", taken); err != nil {
+	if err := takeover.Begin(dir, "engine", "back", "request", taken, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := takeover.Settle(ctx, e, dir, "engine", "back", false); err != nil {
@@ -303,7 +304,117 @@ func TestRecord(t *testing.T) {
 	if _, err := takeover.ListKept(ctx, e, dir, "engine", "shop"); !errors.Is(err, takeover.ErrUnreadable) {
 		t.Fatal(err)
 	}
-	if err := takeover.Begin(dir, "engine", "shop", "request", taken); !errors.Is(err, takeover.ErrUnreadable) {
+	if err := takeover.Begin(dir, "engine", "shop", "request", taken, nil); !errors.Is(err, takeover.ErrUnreadable) {
 		t.Fatal(err)
+	}
+}
+
+// writer is a running container that writes what is mounted at target.
+func writer(id, kind, source, target string) orchestrator.HostContainer {
+	return orchestrator.HostContainer{ID: id, Name: id, Image: "example.test/" + id, Running: true,
+		Mounts: []config.VolumeMount{{Type: kind, Source: source, Target: target}}}
+}
+
+// Whatever its name or labels, what writes a new service's data is named.
+func TestFindAnyWriter(t *testing.T) {
+	cfg := shop()
+	cfg.Services["web"].Mounts = raw(`{"type":"bind","source":"/srv/shop/media","target":"/media"}`)
+	other := compose("o", "jobs", "nightly", "example.test/nightly")
+	other.Mounts = []config.VolumeMount{{Type: "bind", Source: "/srv/shop/media/in", Target: "/in"}}
+	for name, c := range map[string]orchestrator.HostContainer{
+		"a plain run on the volume":    writer("backup", "volume", "shop_data", "/x"),
+		"a folder above":               writer("sync", "bind", "/srv/shop", "/x"),
+		"another project, folder in":   other,
+		"the very folder, other names": writer("index", "bind", "/srv/shop/media/", "/x"),
+	} {
+		e := &engine{containers: []orchestrator.HostContainer{c}}
+		found := find(t, e, func(s *takeover.Scope) { s.Config = cfg })
+		if len(found) != 1 || !strings.Contains(found[0].Refused, "no service of the recipe replaces it") {
+			t.Errorf("%s: %+v", name, found)
+			continue
+		}
+		var refused *takeover.Refused
+		if _, err := takeover.Choose(found, []string{c.ID}); !errors.As(err, &refused) {
+			t.Errorf("%s: %v", name, err)
+		}
+		// A stack that has its containers shares folders as before.
+		for service := range cfg.Services {
+			e.containers = append(e.containers, orchestrator.HostContainer{ID: service, Name: "shop-own-" + service,
+				Labels: map[string]string{"dill.stack": "shop", "dill.service": service}})
+		}
+		if found := find(t, e, func(s *takeover.Scope) { s.Config = cfg }); len(found) != 0 {
+			t.Errorf("%s, deployed: %+v", name, found)
+		}
+	}
+	// Reading it, and a socket or a tmpfs, is no writing.
+	reader := writer("reader", "volume", "shop_data", "/x")
+	reader.Mounts[0].ReadOnly = true
+	sock := writer("proxy", "bind", "/var/run/docker.sock", "/var/run/docker.sock")
+	if found := find(t, &engine{containers: []orchestrator.HostContainer{reader, sock}}, nil); len(found) != 0 {
+		t.Fatalf("%+v", found)
+	}
+}
+
+// The new container must not start empty.
+func TestRefusedWhenDataWouldBeLeftBehind(t *testing.T) {
+	db := func(mounts ...config.VolumeMount) []takeover.Container {
+		c := compose("a", "shop", "db", "example.test/db:1")
+		c.Name, c.Mounts = "shop-db", mounts
+		return find(t, &engine{containers: []orchestrator.HostContainer{c}}, nil)
+	}
+	for name, m := range map[string]config.VolumeMount{
+		"another volume":  {Type: "volume", Source: "old_data", Target: "/var/lib/db"},
+		"nothing mounted": {Type: "volume", Source: "shop_data", Target: "/var/lib/other"},
+		"a folder":        {Type: "bind", Source: "/srv/old", Target: "/var/lib/db"},
+	} {
+		if found := db(m); len(found) != 1 || !strings.Contains(found[0].Refused, "at "+m.Target+" in service db") {
+			t.Errorf("%s: %+v", name, found)
+		}
+	}
+	found := db(
+		config.VolumeMount{Type: "volume", Source: "shop_data", Target: "/var/lib/db"},
+		config.VolumeMount{Type: "bind", Source: "/var/run/docker.sock", Target: "/var/run/docker.sock"},
+		config.VolumeMount{Type: "bind", Source: "/srv/certs", Target: "/certs", ReadOnly: true},
+		config.VolumeMount{Type: "tmpfs", Target: "/tmp"},
+	)
+	if len(found) != 1 || found[0].Refused != "" || !slices.Equal(found[0].Data, []string{"volume shop_data at /var/lib/db"}) {
+		t.Fatalf("%+v", found)
+	}
+}
+
+// A project named as the stack is not the app by its name alone.
+func TestProjectNameAloneHoldsNothing(t *testing.T) {
+	stranger := compose("a", "shop", "web", "example.test/proxy")
+	if found := find(t, &engine{containers: []orchestrator.HostContainer{stranger}}, nil); len(found) != 0 {
+		t.Fatalf("%+v", found)
+	}
+}
+
+func TestStopTimeHasToFit(t *testing.T) {
+	app := func(web, db time.Duration) []takeover.Container {
+		a, b := compose("a", "shop", "web", "example.test/web:1"), compose("bb", "shop", "db", "example.test/db:1")
+		a.StopTimeout, b.StopTimeout = web, db
+		return find(t, &engine{containers: []orchestrator.HostContainer{a, b}},
+			func(s *takeover.Scope) { s.Timeout = 10 * time.Minute })
+	}
+	for _, c := range app(5*time.Minute, time.Minute) {
+		if c.Refused != "" || c.Service == "web" && c.Stop != 5*time.Minute {
+			t.Fatalf("%+v", c)
+		}
+	}
+	for name, test := range map[string]struct {
+		web, db time.Duration
+		want    string
+	}{
+		"one too long":  {11 * time.Minute, time.Second, "does not fit in the 10m0s"},
+		"too long all":  {6 * time.Minute, 5 * time.Minute, "all of them 11m0s"},
+		"without limit": {orchestrator.NoStopLimit, time.Second, "no limit"},
+	} {
+		found := app(test.web, test.db)
+		if !slices.ContainsFunc(found, func(c takeover.Container) bool {
+			return c.Service == "web" && strings.Contains(c.Refused, test.want)
+		}) {
+			t.Errorf("%s: %+v", name, found)
+		}
 	}
 }

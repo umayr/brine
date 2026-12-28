@@ -20,6 +20,9 @@ type Held struct {
 	Running           bool
 	// Refused says why it cannot be taken over, or is empty.
 	Refused string
+	Image   string
+	// Data are the volumes and folders it writes, each as "volume x at /y".
+	Data []string
 }
 
 // KeptContainer is one a take-over left stopped. It is not removed until
@@ -37,7 +40,8 @@ const CheckTakeOver = "take_over"
 
 // findHeld looks for the containers that hold services of the stack and are not
 // Dill's, and settles which of them the request takes over. It refuses a stack
-// whose last take-over did not end.
+// whose last take-over did not end, and one that would run beside such a
+// container.
 func (h *Host) findHeld(ctx context.Context, ev *evaluated) error {
 	if ev.request.Draft {
 		return nil
@@ -60,13 +64,13 @@ func (h *Host) findHeld(ctx context.Context, ev *evaluated) error {
 	if len(rec.Moving) > 0 {
 		return planError(ctx, takeover.Interrupted, ev.values)
 	}
-	ev.held, err = takeover.Find(ctx, engine, takeover.Scope{Stack: ev.stack, Config: ev.cfg,
-		Services: ev.request.Services, NoDeps: ev.request.NoDeps, Own: h.own})
+	scope := h.takeOverScope(ev)
+	ev.held, err = takeover.Find(ctx, engine, scope)
 	if err != nil {
 		return planError(ctx, err, ev.values)
 	}
 	if len(ev.request.TakeOver) == 0 {
-		return nil
+		return ev.refuseBeside()
 	}
 	ev.taken, err = takeover.Choose(ev.held, ev.request.TakeOver)
 	var refused *takeover.Refused
@@ -83,13 +87,43 @@ func (h *Host) findHeld(ctx context.Context, ev *evaluated) error {
 	case err != nil:
 		return &Error{Reason: ReasonReviewChanged, Detail: detail(err.Error(), ev.values), Held: ev.heldList()}
 	}
+	if ev.made, err = scope.Made(ctx, engine); err != nil {
+		return planError(ctx, err, ev.values)
+	}
 	return nil
+}
+
+func (h *Host) takeOverScope(ev *evaluated) takeover.Scope {
+	return takeover.Scope{Stack: ev.stack, Config: ev.cfg, Services: ev.request.Services, NoDeps: ev.request.NoDeps,
+		Own: h.own, Timeout: ev.timeout()}
+}
+
+// refuseBeside refuses an Up that does not take over what runs and holds a
+// service: the two would run at once.
+func (ev *evaluated) refuseBeside() error {
+	var checks []Check
+	for _, c := range ev.held {
+		if !c.Running {
+			continue
+		}
+		why := c.Refused
+		if why == "" {
+			why = "it runs and holds service " + c.Service + ", so both would run: take it over, or stop it"
+		}
+		checks = append(checks, Check{ID: CheckTakeOver, Status: CheckFail,
+			Resource: Resource{Kind: Container, Name: c.Name, Service: c.Service}, Detail: detail(why, ev.values)})
+	}
+	if len(checks) == 0 {
+		return nil
+	}
+	return &Error{Reason: ReasonCheckFailed, Checks: checks, Held: ev.heldList()}
 }
 
 func (ev *evaluated) heldList() []Held {
 	var out []Held
 	for _, c := range ev.held {
-		out = append(out, Held{ID: c.ID, Name: c.Name, Service: c.Service, Project: c.Project, Running: c.Running, Refused: c.Refused})
+		out = append(out, Held{ID: c.ID, Name: c.Name, Service: c.Service, Project: c.Project, Running: c.Running, Refused: c.Refused,
+			Image: c.Image, Data: c.Data})
 	}
 	return out
 }
@@ -133,9 +167,12 @@ func (a *applyRun) beginTakeOver(ctx context.Context) error {
 		return nil
 	}
 	var found []takeover.Container
+	var made []core.Made
+	scope := a.h.takeOverScope(a.ev)
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {
-		found, err = takeover.Find(ctx, a.engine, takeover.Scope{Stack: a.stack, Config: a.ev.cfg,
-			Services: a.ev.request.Services, NoDeps: a.ev.request.NoDeps, Own: a.h.own})
+		if found, err = takeover.Find(ctx, a.engine, scope); err == nil {
+			made, err = scope.Made(ctx, a.engine)
+		}
 		return err
 	})
 	if err != nil {
@@ -146,10 +183,10 @@ func (a *applyRun) beginTakeOver(ctx context.Context) error {
 		return &Error{Reason: reason, Detail: why}
 	}
 	now, err := takeover.Choose(found, a.ev.request.TakeOver)
-	if err != nil || !slices.Equal(now, a.ev.taken) {
+	if err != nil || !slices.Equal(now, a.ev.taken) || !slices.Equal(made, a.ev.made) {
 		return refuse(ReasonReviewChanged, "the containers to take over changed")
 	}
-	if err := takeover.Begin(a.h.stateDir, a.engineID, a.stack, a.req.RequestID, a.ev.taken); err != nil {
+	if err := takeover.Begin(a.h.stateDir, a.engineID, a.stack, a.req.RequestID, a.ev.taken, a.ev.made); err != nil {
 		return refuse(ReasonStateUnavailable, a.text(err))
 	}
 	a.recorded = true

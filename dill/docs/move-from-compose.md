@@ -68,7 +68,7 @@ dill --env-file env -f compose.pkl up --take-over
 dill --env-file env -f compose.pkl ps
 ```
 
-`--take-over` lists the containers that hold the recipe's services and asks. Where it cannot ask, name them all: `--take-over=shop-web-1,shop-db-1`. It stops them, renames them `NAME.dill-taken-over`, switches their restart policy off and starts Dill's. If those are not healthy, the old ones come back. Volumes are used as they are. A killed run is finished with [`dill recover`](lifecycle-failures.md#up---rollback). [What it will not take over](../../docs/deploying.md#take-over).
+`--take-over` lists the containers that hold the recipe's services and asks. Where it cannot ask, name them all: `--take-over=shop-web-1,shop-db-1`. It stops them, renames them `NAME.dill-taken-over`, switches their restart policy off and starts Dill's. If those are not healthy, the old ones come back. Volumes are used as they are: each one a container writes must be mounted at the same path in its service, or the take-over is refused, as it is for any other running container that writes them. Plain `up` is refused while the old ones run. A killed run is finished with [`dill recover`](lifecycle-failures.md#up---rollback). [What it will not take over](../../docs/deploying.md#take-over).
 
 Pass `--env-file` on every later command too. A privileged service also needs `up --allow-privileged --engine-socket …` ([rules](recipe.md#limits-and-privileges)).
 

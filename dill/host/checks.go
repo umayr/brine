@@ -577,10 +577,6 @@ func sourceChecks(service, job string, workload *config.Service, user string, pa
 	return out
 }
 
-// systemFolders hold what containers of one host ordinarily share, such as the
-// time zone or the engine's socket, and no app's own data.
-var systemFolders = []string{"/dev", "/etc", "/proc", "/run", "/sys", "/usr", "/var/run"}
-
 // dataChecks fails a service that Up starts while a running Compose container of
 // the same service, or one a systemd unit runs for it, writes to a volume or
 // folder it would write to too: two
@@ -622,10 +618,7 @@ func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed
 					}
 				case "bind":
 					source := clean(m.Source)
-					system := slices.ContainsFunc(systemFolders, func(dir string) bool {
-						_, inside := within(dir, source)
-						return inside
-					})
+					system := orchestrator.SystemFolder(source)
 					// Different apps ordinarily share a folder, such as their media.
 					if same && !system && clean(other.Source) == source {
 						resource = Resource{Kind: Bind, Name: m.Source, Service: c.Resource.Service}

@@ -85,6 +85,12 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	choose := !*previous && !*current
 	for _, p := range found {
 		switch {
+		case p.Made && choose:
+			fmt.Fprintf(opts.output(), "%s: %s is to be made by the take-over\n", p.Service, p.Name)
+		case p.Made && opts.DryRun && *previous:
+			fmt.Fprintf(opts.output(), "would remove %s, if the take-over made it\n", p.Name)
+		case p.Made && opts.DryRun:
+			fmt.Fprintf(opts.output(), "would keep %s\n", p.Name)
 		case choose:
 			fmt.Fprintf(opts.output(), "%s: the previous container of %s is set aside\n", p.Service, p.Name)
 		case opts.DryRun && *previous:
@@ -122,6 +128,10 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 		for _, p := range found {
 			state := "previous container restored"
 			switch {
+			case p.Made && *current:
+				state = "new container kept"
+			case p.Made:
+				state = "new container removed"
 			case *current && p.Taken != nil:
 				state = "previous container kept, stopped"
 			case *current:

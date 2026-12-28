@@ -144,6 +144,7 @@ type evaluated struct {
 	// request does.
 	held  []takeover.Container
 	taken []core.Taken
+	made  []core.Made // the containers that take-over creates
 	given config.GivenDefaults
 }
 
@@ -366,7 +367,7 @@ func asked(r Request) core.Selection {
 
 func (ev *evaluated) replacement() core.Replacement {
 	r := ev.request
-	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: ev.rollback(), TakeOver: ev.taken}
+	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: ev.rollback(), TakeOver: ev.taken, Made: ev.made}
 }
 
 // review is the plan of what was found, with its digest.

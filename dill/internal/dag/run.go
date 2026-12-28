@@ -556,7 +556,7 @@ func (r *run) finishRollback(ctx context.Context, err error) error {
 		err = errors.Join(r.failures...)
 	}
 	if err == nil {
-		return settle(ctx, r.Engine, r.Stack, r.previous, restoreTimeout, nil, nil)
+		return settle(ctx, r.Engine, r.Stack, r.previous, nil, restoreTimeout, nil, nil)
 	}
 	logger.Warn("deployment failed, tearing down started services", "err", err)
 	// The new containers are stopped one after another, and each previous one
@@ -576,5 +576,5 @@ func (r *run) finishRollback(ctx context.Context, err error) error {
 	if err := teardown(teardownCtx, r.Engine, r.started, nil); err != nil {
 		r.failures = append(r.failures, &TeardownError{err})
 	}
-	return settle(ctx, r.Engine, r.Stack, r.previous, rollbackBound(restoreTimeout, restores, r.Timeout), errors.Join(r.failures...), r.Undo)
+	return settle(ctx, r.Engine, r.Stack, r.previous, r.Made, rollbackBound(restoreTimeout, restores, r.Timeout), errors.Join(r.failures...), r.Undo)
 }

@@ -169,7 +169,7 @@ func dataOf(ev *evaluated) (moveData, error) {
 				source := filepath.Clean(m.Source)
 				if rel, ok := within(ev.bindRoot, source); ok {
 					add(d.folders, Folder, filepath.ToSlash(rel), m)
-				} else if system := slices.ContainsFunc(systemFolders, func(dir string) bool { _, in := within(dir, source); return in }); !system && !saving {
+				} else if !orchestrator.SystemFolder(source) && !saving {
 					d.outside[source] = append(d.outside[source], w.Name)
 				}
 			}

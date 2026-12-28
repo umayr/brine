@@ -15,7 +15,6 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/takeover"
@@ -105,11 +104,37 @@ func takeOverRecord(ctx context.Context, engine orchestrator.Engine, kind, stack
 	return store, err
 }
 
+// refuseBeside refuses an up without --take-over while a container Dill did
+// not make runs and holds a service: the two would run at once.
+func refuseBeside(ctx context.Context, engine orchestrator.Engine, scope takeover.Scope) error {
+	found, err := takeover.Find(ctx, engine, scope)
+	if err != nil {
+		return err
+	}
+	var running []string
+	for _, c := range found {
+		if !c.Running {
+			continue
+		}
+		why := c.Refused
+		if why == "" {
+			why = "it holds service " + c.Service
+		}
+		running = append(running, c.Name+" ("+why+")")
+	}
+	if len(running) == 0 {
+		return nil
+	}
+	return fmt.Errorf("containers Dill did not make are running for this stack, and nothing was changed: %s. Stop them, or run `dill up --take-over`",
+		strings.Join(running, "; "))
+}
+
 // chooseTakeOver lists the containers that hold the stack's services and are not
 // Dill's, and returns them once the operator has said so: by naming them all, or
 // by answering the question.
-func chooseTakeOver(ctx context.Context, opts commandOptions, engine orchestrator.Engine, cfg *config.DillConfig, stack string, services []string, noDeps bool) ([]core.Taken, error) {
-	found, err := takeover.Find(ctx, engine, takeover.Scope{Stack: stack, Config: cfg, Services: services, NoDeps: noDeps})
+func chooseTakeOver(ctx context.Context, opts commandOptions, engine orchestrator.Engine, scope takeover.Scope) ([]core.Taken, error) {
+	stack := scope.Stack
+	found, err := takeover.Find(ctx, engine, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -124,11 +149,14 @@ func chooseTakeOver(ctx context.Context, opts commandOptions, engine orchestrato
 	fmt.Fprintf(out, "Take over stops these containers and starts the stack's in their place. They are kept, stopped.\n")
 	for _, c := range found {
 		ids[c.Name] = c.ID
-		fmt.Fprintf(out, "  %s (service %s)", c.Name, c.Service)
+		fmt.Fprintf(out, "  %s (service %s, image %s)", c.Name, c.Service, c.Image)
 		if c.Refused != "" {
 			fmt.Fprintf(out, ": cannot be taken over: %s", c.Refused)
 		}
 		fmt.Fprintln(out)
+		for _, data := range c.Data {
+			fmt.Fprintf(out, "    writes %s\n", data)
+		}
 	}
 	asked := opts.takeOver.names
 	if len(asked) == 0 {

@@ -79,6 +79,8 @@ type Replacement struct {
 	// renamed once everything is checked, kept when it succeeds and put back
 	// when it does not. It implies Rollback.
 	TakeOver []Taken
+	// Made are the containers that creates, as recorded before it began.
+	Made []Made
 }
 
 // SavedData is what a deployment does with the data of services that declare a
@@ -340,7 +342,7 @@ func (d *deployment) authorize(ctx context.Context) error {
 		d.engine = d.Wrap(d.opened)
 	}
 	d.run = dag.Options{Engine: d.engine, Stack: d.Stack, Timeout: d.Timeout, Start: start, Progress: d.Progress, PullSink: d.PullSink,
-		RecoverPanics: d.RecoverPanics, Rollback: d.Rollback, Undo: d.Undo, TakeOver: d.TakeOver}
+		RecoverPanics: d.RecoverPanics, Rollback: d.Rollback, Undo: d.Undo, TakeOver: d.TakeOver, Made: d.Made}
 	return nil
 }
 

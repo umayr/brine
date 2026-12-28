@@ -152,13 +152,21 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "service " + p.Service + " has no current container to keep: recover the previous ones"}
 			}
 			add(orchestrator.TakenName(p.Name), p.Service, previous, live)
-			if id == "" {
-				continue
+			continue // what was made for it is listed with all that was made
+		}
+		if p.Made {
+			live, err := engine.InspectConfig(ctx, p.Name)
+			if errors.Is(err, orchestrator.ErrNotFound) {
+				continue // not created, or removed already
 			}
-			if live, err = engine.InspectConfig(ctx, id); err != nil {
+			if err != nil {
 				return fail(err)
 			}
-			add(p.Taken.New, p.Service, current, live)
+			// What else has its name is not the take-over's.
+			if orchestrator.CheckOwnership(p.Name, stack, p.Service, live) != nil {
+				continue
+			}
+			add(p.Name, p.Service, current, live)
 			continue
 		}
 		aside := orchestrator.PreviousName(p.Name, p.Running)
@@ -432,19 +440,14 @@ func (a *applyRun) recoverAll(ctx context.Context, found []dag.Previous) error {
 	defer cancel()
 	engine := a.wrap(a.engine)
 	current := a.req.Request.Recover == RecoverCurrent
-	// What was taken over goes back together: no old one starts while another
-	// service's new one still runs.
+	// A take-over goes back as one: no old container starts while any new one
+	// is still there.
 	var groups [][]dag.Previous
-	var taken []dag.Previous
 	for _, p := range found {
-		if p.Taken != nil {
-			taken = append(taken, p)
-		} else {
-			groups = append(groups, []dag.Previous{p})
-		}
+		groups = append(groups, []dag.Previous{p})
 	}
-	if len(taken) > 0 {
-		groups = append(groups, taken)
+	if slices.ContainsFunc(found, func(p dag.Previous) bool { return p.Taken != nil }) {
+		groups = [][]dag.Previous{found}
 	}
 	var errs []error
 	for _, group := range groups {
@@ -452,8 +455,11 @@ func (a *applyRun) recoverAll(ctx context.Context, found []dag.Previous) error {
 		a.with(func() {
 			for _, p := range group {
 				names := []string{orchestrator.PreviousName(p.Name, p.Running), p.Name}
-				if p.Taken != nil {
-					names = []string{orchestrator.TakenName(p.Name), p.Taken.New}
+				switch {
+				case p.Taken != nil:
+					names = []string{orchestrator.TakenName(p.Name)}
+				case p.Made:
+					names = []string{p.Name}
 				}
 				for _, name := range names {
 					it := a.byKey[key(Container, name)]

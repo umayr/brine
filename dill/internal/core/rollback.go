@@ -27,6 +27,9 @@ type Previous = dag.Previous
 // Taken is a container Dill did not make that gives way to a service's.
 type Taken = dag.Taken
 
+// Made is a container a take-over creates.
+type Made = dag.Made
+
 // ErrRollbackUnsupported means a deployment asked for a rollback that putting
 // containers back could not give. Nothing was changed.
 var ErrRollbackUnsupported = errors.New("this update cannot be rolled back")

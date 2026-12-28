@@ -27,8 +27,11 @@ type Taken struct {
 	Stop    time.Duration `json:"stop"` // its own stop grace period
 }
 
-// takenStopLimit is the longest a taken over container is waited for to end.
-const takenStopLimit = 2 * time.Minute
+// Made is a container a take-over creates, by the name it will have.
+type Made struct {
+	Service string `json:"service"`
+	Name    string `json:"name"`
+}
 
 // takeOverSettle is how long the new containers of a take-over have to stay up.
 const takeOverSettle = 5 * time.Second
@@ -94,7 +97,7 @@ func (r *run) takeOver(ctx context.Context) error {
 		if err := r.Engine.RenameContainer(ctx, t.ID, orchestrator.TakenName(t.Name)); err != nil {
 			return fmt.Errorf("rename %s: %w", t.Name, err)
 		}
-		limit := min(t.Stop, takenStopLimit)
+		limit := t.Stop // it was checked to fit in the deployment's time
 		// Seen through, so that the engine is not still stopping the container
 		// when it is put back.
 		through, done := Outlast(ctx, limit)
@@ -107,28 +110,24 @@ func (r *run) takeOver(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// removeTakers removes the containers made for those that were taken over.
-func removeTakers(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced) error {
+// removeMade removes the containers a take-over created, those that depend on
+// others first. What else has one of their names is left alone.
+func removeMade(ctx context.Context, engine orchestrator.Engine, stack string, made []Made) error {
 	var errs []error
-	for _, r := range all {
-		if r.taken == nil {
-			continue
-		}
-		live, err := engine.InspectConfig(ctx, r.taken.New)
+	for _, m := range slices.Backward(made) {
+		live, err := engine.InspectConfig(ctx, m.Name)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}
+		if err == nil {
+			// The container that was taken over can have the same name.
+			if orchestrator.CheckOwnership(m.Name, stack, m.Service, live) != nil {
+				continue
+			}
+			err = orchestrator.RemoveContainer(ctx, engine, m.Name, live.ID)
+		}
 		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		// The container that was taken over can have the same name, and others
-		// that are not the service's are left alone.
-		if live.ID == r.id || orchestrator.CheckOwnership(r.taken.New, stack, r.service, live) != nil {
-			continue
-		}
-		if err := orchestrator.RemoveContainer(ctx, engine, r.taken.New, live.ID); err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("remove the new container %s: %w", m.Name, err))
 		}
 	}
 	return errors.Join(errs...)

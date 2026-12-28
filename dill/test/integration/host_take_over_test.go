@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,9 +28,22 @@ type oldApp struct {
 	db, web  string
 	data     string
 	hostPort int
+	// worker is a service the recipe adds to the app.
+	worker bool
 }
 
-func startOldApp(f *applyFixture) *oldApp {
+// removeNow removes a container, if there is one, without waiting for it to
+// stop. Only Podman takes a time for that.
+func removeNow(env, name string) {
+	args := []string{"rm", "-f", name}
+	if env == "podman" {
+		args = []string{"rm", "-f", "-t", "0", name}
+	}
+	_ = exec.Command(engineBinaryName(env), args...).Run()
+}
+
+// startOldApp runs the app; dbArgs are further options of the database's run.
+func startOldApp(f *applyFixture, dbArgs ...string) *oldApp {
 	f.t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -38,7 +53,7 @@ func startOldApp(f *applyFixture) *oldApp {
 	listener.Close()
 	f.t.Cleanup(func() {
 		for _, name := range []string{app.db, app.web, app.db + ".dill-taken-over", app.web + ".dill-taken-over"} {
-			_ = exec.Command(engineBinaryName(f.env), "rm", "-f", "-t", "0", name).Run()
+			removeNow(f.env, name)
 		}
 		_ = exec.Command(engineBinaryName(f.env), "volume", "rm", app.data).Run()
 	})
@@ -47,7 +62,7 @@ func startOldApp(f *applyFixture) *oldApp {
 	labels := func(service string) []string {
 		return []string{"--label", "com.docker.compose.project=" + f.stack, "--label", "com.docker.compose.service=" + service, "--restart", "unless-stopped"}
 	}
-	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.db}, labels("db"), []string{"-v", app.data + ":/data", applyImage,
+	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.db}, labels("db"), dbArgs, []string{"-v", app.data + ":/data", applyImage,
 		"sh", "-c", "[ -f /data/index.html ] || echo old-data > /data/index.html; trap 'exit 0' TERM; while true; do sleep 1; done"})...)
 	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.web}, labels("web"), []string{"-v", app.data + ":/www", "-p", fmt.Sprintf("127.0.0.1:%d:80", app.hostPort), applyImage,
 		"sh", "-c", webServer})...)
@@ -60,7 +75,13 @@ func (a *oldApp) recipe(web string) {
 	a.f.t.Helper()
 	db := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }`, a.db, applyImage)
 	server := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; %s; mounts { ["/www"] { volume = "data" } }; ports { ["web"] { target = 80; published = %d; hostIp = "127.0.0.1" } }; dependsOn { ["db"] {} }`, a.web, applyImage, web, a.hostPort)
-	a.f.recipeWith(fmt.Sprintf(`volumes { ["data"] { ownership = "external"; engineName = %q } };`, a.data), map[string]string{"db": db, "web": server})
+	services := map[string]string{"db": db, "web": server}
+	if a.worker {
+		services["worker"] = fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }; dependsOn { ["db"] {} }`, a.f.stack+"-worker", applyImage)
+		services["web"] = strings.Replace(server, `["db"] {}`, `["db"] {}; ["worker"] {}`, 1)
+		a.f.t.Cleanup(func() { removeNow(a.f.env, a.f.stack+"-worker") })
+	}
+	a.f.recipeWith(fmt.Sprintf(`volumes { ["data"] { ownership = "external"; engineName = %q } };`, a.data), services)
 }
 
 // webServer serves the volume and ends when told to, so that the tests do not
@@ -109,6 +130,9 @@ func (a *oldApp) restored(ids [2]string) {
 		if id != ids[i] || state != "running" || restart != "unless-stopped" {
 			a.f.t.Fatalf("%s: id %s state %s restart %s", name, id, state, restart)
 		}
+	}
+	if out, err := runEngineRaw(a.f.t, a.f.env, "inspect", a.f.stack+"-worker"); err == nil {
+		a.f.t.Fatal("the added service's container is left beside the old app:", out)
 	}
 	a.serves("old-data")
 }
@@ -240,7 +264,7 @@ func (a *oldApp) neverBoth(ids [2]string) {
 		switch id, name, _ := strings.Cut(strings.TrimSpace(line), " "); {
 		case slices.Contains(ids[:], id):
 			old++
-		case name == a.db || name == a.web:
+		case name == a.db || name == a.web || name == a.f.stack+"-worker":
 			taken++
 		}
 	}
@@ -300,10 +324,12 @@ func (a *oldApp) recovers(id string, r host.Request, to host.RecoverChoice) {
 }
 
 // The apply is killed before each call to the engine that changes something,
-// one after another until it gets through. Recovering brings the old app back.
+// one after another until it gets through. Recovering brings the old app back,
+// and nothing of the new one stays, also not of a service the recipe adds.
 func TestHostTakeOverKilledAtEachStep(t *testing.T) {
 	f, proxy := proxied(t)
 	app := startOldApp(f)
+	app.worker = true
 	app.recipe(serve)
 	for n := int32(1); ; n++ {
 		if n > 60 {
@@ -385,4 +411,84 @@ func TestHostTakeOverRefusesAContainerThatWouldVanish(t *testing.T) {
 		t.Fatalf("%v %+v", err, failure)
 	}
 	app.serves("old-data")
+}
+
+// refusedFor plans the take-over of all that is held and wants it refused for
+// the container, with the reason.
+func (a *oldApp) refusedFor(r host.Request, name, why string) {
+	a.f.t.Helper()
+	_, err := a.f.h.Plan(a.f.ctx, r)
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok {
+		a.f.t.Fatalf("planning beside the old app: %v", err)
+	}
+	for _, held := range failure.Held {
+		r.TakeOver = append(r.TakeOver, held.ID)
+	}
+	_, err = a.f.h.Plan(a.f.ctx, r)
+	failure, ok = errors.AsType[*host.Error](err)
+	if !ok || !slices.ContainsFunc(failure.Checks, func(c host.Check) bool {
+		return c.Resource.Name == name && strings.Contains(c.Detail, why)
+	}) {
+		a.f.t.Fatalf("want %s refused for %q: %v %+v", name, why, err, failure)
+	}
+	a.serves("old-data")
+}
+
+func TestHostTakeOverRefusesAnotherWriter(t *testing.T) {
+	f := newApplyFixture(t)
+	app := startOldApp(f)
+	backup := f.stack + "-backup"
+	t.Cleanup(func() { removeNow(f.env, backup) })
+	runEngine(t, f.env, "run", "-d", "--name", backup, "-v", app.data+":/elsewhere", applyImage, "sleep", "600")
+	app.recipe(serve)
+	app.refusedFor(f.request(), backup, "no service of the recipe replaces it")
+}
+
+func TestHostTakeOverRefusesDataLeftBehind(t *testing.T) {
+	f := newApplyFixture(t)
+	app := startOldApp(f)
+	old := app.data
+	app.data = f.stack + "_fresh"
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "volume", "rm", app.data).Run() })
+	f.volume(t, app.data)
+	app.recipe(serve)
+	app.data = old
+	app.refusedFor(f.request(), app.db, "mount that volume at /data in service db")
+}
+
+func TestHostTakeOverHonoursTheStopTime(t *testing.T) {
+	f, proxy := proxied(t)
+	app := startOldApp(f, "--stop-timeout", "150")
+	app.recipe(serve)
+
+	// The minute a deployment has here is less than the database may take.
+	short := f.request()
+	short.Timeout = time.Minute
+	app.refusedFor(short, app.db, "does not fit")
+
+	var stops sync.Map
+	rule := proxy.add(func(request *http.Request) bool {
+		if strings.HasSuffix(request.URL.Path, "/stop") {
+			stops.Store(cmp.Or(request.URL.Query().Get("t"), request.URL.Query().Get("timeout")), true)
+		}
+		return false
+	}, false, 1)
+	rule.armed.Store(true)
+	r := f.request()
+	r.Timeout = 5 * time.Minute
+	_, err := f.h.Plan(f.ctx, r)
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || len(failure.Held) != 2 {
+		t.Fatal(err)
+	}
+	for _, held := range failure.Held {
+		r.TakeOver = append(r.TakeOver, held.ID)
+	}
+	if result, err := f.apply(r, f.plan(r)); err != nil || result.Outcome != host.OutcomeSucceeded {
+		t.Fatal(err, failureDetail(err), result.Outcome)
+	}
+	if _, ok := stops.Load("150"); !ok {
+		t.Fatal("the database was not given its own stop time")
+	}
 }

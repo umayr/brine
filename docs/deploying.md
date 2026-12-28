@@ -123,22 +123,33 @@ few seconds, the old ones come back.
 
 It is offered on any stack whose services are held by containers Dill did not
 make: one with the same container name, or a running one of the same service in
-the same Compose project. That project is named like the stack, has one of those
-names, or publishes the same port from the same image, or writes the same data.
-Without **Take over**, Plan and Apply are refused.
+the same app. A Compose project is the same app when it has one of those names,
+writes the same data, or publishes the same port from the same image; one named
+like the stack needs only the image or the port. The review shows each
+container's service, image and data. Without **Take over**, Apply is refused
+while one of them runs, also from a token, a webhook or auto-deploy.
 
 - Images are pulled, and secrets and storage checked, before anything stops.
 - The old containers stop one after another, are renamed
   `NAME.dill-taken-over` and have their restart policy switched off. Volumes and
   folders are used as they are; nothing is copied or removed.
-- All of them go or none: one left running could write the same data.
+- All of them go or none: one left running could write the same data. A running
+  container that writes a volume or folder of a new service, and that no service
+  replaces, refuses the take-over: stop it, or add it to the recipe.
+- The old data has to be where it was: each volume or folder a container writes
+  needs the same mount, at the same path, in its service.
+- Each container gets its own stop time. All of them together have to fit in the
+  deployment's timeout; one with no limit is refused.
 - Not taken over: a container a systemd unit or Quadlet runs, one started with
   `--rm`, Brine's own, one that shares its network with a container that stays,
-  one with an unnamed volume the stack file does not name, and a service with a
-  `beforeUp` or `afterUp` job.
+  and a service with a `beforeUp` or `afterUp` job.
+- If the old ones come back, every container the take-over made is removed first,
+  also of services the recipe adds. While one cannot be removed, no old one is
+  started.
 
 Afterwards Overview says how many old containers are kept. **Remove** (owner)
-removes those containers, never volumes, networks or images. To go back by hand,
+removes those containers, never volumes, networks or images. Deleting the stack
+names them and leaves them. To go back by hand,
 press **Down** on the stack, which keeps the volumes, then for each old
 container:
 
