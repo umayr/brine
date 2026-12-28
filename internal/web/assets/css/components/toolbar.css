@@ -32,5 +32,4 @@
   .ui-chips { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
   .ui-chip { height: 2.75rem; white-space: nowrap; }
   .ui-seg { --seg-h: 2.5rem; }
-  .ui-live .ui-label-collapse { display: none; }
 }
