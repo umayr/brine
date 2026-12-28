@@ -1,17 +1,17 @@
 ---
-title: Alerts
+title: Get alerts
 description: Get a message by ntfy, Pushover, Discord, Slack, e-mail or webhook when something needs you.
 ---
 
-Brine can send a short message when an app breaks or a deploy fails.
+Get a message when an app breaks or a deploy fails.
 
 ## Add a destination
 
 1. Open **Settings → Alerts**.
-2. Under **Add a destination** choose the **Kind**, give it a **Name** and fill in
-   its fields.
-3. Under **Tell me when** tick what you want.
-4. Press **Add**, then **Test**.
+2. Under **Add a destination**, choose the **Kind** and type a **Name**.
+3. Fill in its fields.
+4. Under **Tell me when**, tick what you want.
+5. Press **Add**, then **Test**.
 
 ![Settings, Alerts with one destination](shot:alerts)
 
@@ -23,21 +23,20 @@ Brine can send a short message when an app breaks or a deploy fails.
 | **E-mail** | Mail server, sender, recipients, user name and password if any |
 | **Webhook** | Your URL, access token if any |
 
-Alerts need **Settings → Webhooks** to be on, as it is at first. Brine never shows
-keys and passwords again.
+Keep **Settings → Webhooks** on, as it is at first, or no alert is sent.
 
-For Gotify, use **Webhook** with `https://gotify.example.com/message`, and an
-application token as the access token. Give that application a priority above 0,
-or phones show nothing.
+## Use a receiver at home
 
-## A receiver at home
+An address must use HTTPS and be public. For your own network, switch on **On this machine or a private network**. With `http://`, the message and token then travel unencrypted.
 
-An address must use HTTPS and be public. For a receiver on your network, switch on
-**On this machine or a private network**. It may then use `http://`, which sends
-the message and the token unencrypted. If Brine runs in a container, use the
-host's address, not `localhost`.
+If Brine runs in a container, use the host's address, not `localhost`.
 
-## What you are told
+## If nothing arrives
+
+The destination shows **Not delivered** and why. Brine tries up to 8 times over about an hour, unless the receiver refuses.
+
+<details>
+<summary>Which messages you get</summary>
 
 On at first:
 
@@ -50,32 +49,35 @@ On at first:
 - a move of a stack waits for you;
 - an automatic deploy is waiting for you.
 
-Off at first: successful deploys, deploys waiting for approval, newer images,
-later versions and pinned images behind their tag.
+Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
 
-An app is broken when a container stays unhealthy, restarting or crashed for two
-minutes. Brine says it is fine again after five quiet minutes. The same choice
-tells you of an app that [waits for its storage](/stacks/keep-running/), or stays
-unhealthy after a restart.
+To limit a destination to some stacks or groups, use **About**. It then hears nothing about hosts or Brine itself.
 
-You hear nothing about containers that you stopped or that are in none of your
-stacks. A message holds names, never output or secrets. It links to Brine at the
-address you used when you saved the destination.
+</details>
 
-To limit a destination to some stacks or groups, use **About**. It then hears
-nothing about hosts or Brine itself.
+<details>
+<summary>You expected a message about an app</summary>
 
-## E-mail
+An app is broken when a container stays unhealthy, restarting or crashed for two minutes. Brine says it is fine again after five quiet minutes. The same choice covers an app that [waits for its storage](/stacks/keep-running/), or stays unhealthy after a restart.
 
-Under **Connection**, choose the **Encryption**: **STARTTLS** (port 587), **TLS
-from the start** (465) or **None** (25). The server's certificate must be valid.
-Use **None** only for a server on your network that asks for no password.
+Containers that you stopped, or that are in none of your stacks, send nothing. Alerts within 30 seconds arrive as one message.
 
-The server must accept `AUTH PLAIN`. If you change the server, port or
-encryption, type the password again.
+A message holds names, never output or secrets. It links to Brine at the address you used when you saved the destination.
 
-## If nothing arrives
+</details>
 
-The destination shows **Not delivered** and why. Brine tries a failed send up to 8
-times over about an hour, but not when the receiver refuses it. Alerts that come
-within 30 seconds arrive as one message. A failed alert never affects a deploy.
+<details>
+<summary>You send to Gotify</summary>
+
+Choose **Webhook** with `https://gotify.example.com/message`, and an application token as the access token. Give that application a priority above 0, or phones show nothing.
+
+</details>
+
+<details>
+<summary>You send e-mail</summary>
+
+Under **Connection**, choose the **Encryption**: **STARTTLS** (port 587), **TLS from the start** (465) or **None** (25). The server's certificate must be valid. Use **None** only for a server on your network that asks for no password.
+
+The server must accept `AUTH PLAIN`. If you change the server, port or encryption, type the password again.
+
+</details>

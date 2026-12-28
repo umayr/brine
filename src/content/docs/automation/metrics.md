@@ -3,33 +3,24 @@ title: Metrics and charts
 description: Keep host charts in Brine, and let Prometheus alert on deploys, backups and hosts.
 ---
 
-Brine draws CPU, memory, disk and load charts for each host. It also serves a
-Prometheus page about deploys, backups and hosts. That page has no CPU, memory,
-disk or container figures: use node_exporter and cAdvisor for those.
+See host charts in Brine, and alert with Prometheus.
 
-## Charts in Brine
+## See charts
 
-Open a host to see **Live**, **1 h**, **24 h** and **7 d**. Recording is on at
-first and takes about 1 MB per host per week.
-
-Under **Settings → Metrics history** you can turn **Recording** off, set **Keep
-history for** (days) or use **Clear history**.
+Open a host for CPU, memory, disk and load: **Live**, **1 h**, **24 h** and **7 d**. Recording is on at first and takes about 1 MB per host per week.
 
 :::caution
-Both **Keep history for** and **Clear history** delete old samples for good.
+Under **Settings → Metrics history**, both **Keep history for** and **Clear history** delete old samples for good.
 :::
 
-When the disk is full, recording pauses and resumes when there is room. A gap
-shows as **not recorded**, never zero.
+## Connect Prometheus
 
-## Turn on the Prometheus page
+The page covers deploys, backups and hosts. For CPU, memory, disk or container figures, use node_exporter and cAdvisor.
 
-1. Turn on **Settings → General → Prometheus metrics**, or start Brine with
-   `--metrics`. It needs sign-in.
-2. Under **API access**, press **Create key**. Brine shows the key once. It opens
-   `GET /metrics` only.
+1. Turn on **Settings → General → Prometheus metrics**. Sign-in must be on.
+2. Under **API access**, press **Create key**. It is shown once.
 3. Put it alone in a file that only Prometheus can read.
-4. Add this to your Prometheus configuration:
+4. Add this to your configuration:
 
 ```yaml title="prometheus.yml"
 scrape_configs:
@@ -42,14 +33,9 @@ scrape_configs:
       - targets: [brine.example.com]
 ```
 
-The key stops working when you replace or revoke it, or change your sign-in.
-Prometheus then shows `up == 0`.
+The key stops when you replace or revoke it, or change your sign-in.
 
-A missing series means **unknown**, not fine, so alert on the `_readable` metrics
-too. A scrape asks no host, so what it says about containers can be a minute old
-or more.
-
-## Alert rules
+## Add alert rules
 
 ```yaml title="brine-rules.yml"
 groups:
@@ -85,12 +71,11 @@ groups:
         expr: time() - brine_service_snapshot_timestamp_seconds > 7 * 86400
 ```
 
-Change the ages to suit how often you back up and deploy. The two "too old" rules
-cannot fire for something that never succeeded.
+Change the ages to suit how often you back up and deploy. The two "too old" rules cannot fire for something that never succeeded.
 
 ## All metrics
 
-All are gauges. `host` is the host's name or `local`.
+All are gauges. `host` is the host's name or `local`. A missing series means **unknown**, not fine, so alert on the `_readable` metrics too.
 
 | Metric | Extra labels | Value |
 |---|---|---|
@@ -121,5 +106,13 @@ All are gauges. `host` is the host's name or `local`.
 | `brine_host_last_seen_timestamp_seconds` | `host` | Since Brine started |
 | `brine_host_containers_timestamp_seconds` | `host` | Last container read |
 
-A rotated secret shows as `secret_files` drift until the next deploy. Renaming a
-host starts new series.
+<details>
+<summary>A chart or a metric looks wrong</summary>
+
+In **Settings → Metrics history** you also turn **Recording** off. When the disk is full, recording pauses until there is room. A gap shows as **not recorded**, never zero.
+
+With a revoked or stale key, Prometheus shows `up == 0`. A scrape asks no host, so what it says about containers can be a minute old or more. A rotated secret shows as `secret_files` drift until the next deploy. Renaming a host starts new series.
+
+You can also start Brine with `--metrics` to turn the page on. The key opens `GET /metrics` only.
+
+</details>

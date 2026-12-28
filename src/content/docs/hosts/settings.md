@@ -1,47 +1,66 @@
 ---
-title: Host settings and upgrades
-description: Rename a host, change what it allows, set limits for apps, upgrade its agent or remove it.
+title: Manage a host
+description: Change what a host allows, set limits for apps, upgrade its agent or remove it.
 ---
 
-Open **Hosts**, then a host, to see its live charts. Under **Settings**, an owner
-can change the host.
+Change what a host allows, upgrade its agent or remove it.
+
+As an owner, open **Hosts**, the host, then **Settings**.
 
 ![One host's page with its settings](shot:host-page)
 
-In the list, a host that does not answer, is refused or has a disk 90 % full says
-so beside its name.
-
-## Name
-
-Type a new **Name** and press **Rename**. Nothing is redeployed. Addresses of
-stacks use the name, as in `/stacks/nas/photos`, so old links and scripts stop
-working.
-
-## Access, console and engine
-
-For Brine's own host, **Console** is a switch. For another host, press **Change**
-beside **Access**, choose, then run the new command on that host. It replaces the
-agent and keeps the host's identity. Less access applies at once, more access
-when Brine accepts the command.
+## Change access or engine
 
 :::caution
-Changing the engine moves no containers or data: the new engine starts empty, and
-Brine stops listing the old one's snapshots. Move your data first.
+Changing the engine moves no containers or data: the new engine starts empty. Brine stops listing the old one's snapshots, so move your data first.
 :::
 
-- Between Docker and Podman, Brine cannot move data:
-  [move it by hand](/stacks/move-by-hand/).
-- Between rootful and rootless Podman, add the second one as a new host with
-  another name. [Move each stack with its data](/stacks/move/), then remove the
-  old host.
+1. Press **Change** beside **Access** and choose.
+2. For a new engine, run the removal command that the dialog shows.
+3. Run the new command on the host.
 
-If you change the engine in the dialog, first run the removal command that it
-shows, then the new command.
+Less access applies at once, more when Brine accepts the command. For Brine's own host, **Console** is a switch.
 
-## Limits for apps without their own
+| Engine change | How to move your stacks |
+|---|---|
+| Docker and Podman | [Move by hand](/stacks/move-by-hand/); Brine cannot move data |
+| Rootful and rootless Podman | Add a second host with another name, [move each stack](/stacks/move/), remove the old one |
 
-One app without a memory limit can take down a whole host. Set defaults under
-**Settings → Reliability**. They are the same for all hosts.
+## Set limits for apps
+
+One app without a memory limit can take down a host. Set defaults for all hosts under **Settings → Reliability**.
+
+## Upgrade agents
+
+Brine and its agents must run the same version. After you [upgrade Brine](/reference/upgrade/), it upgrades the agents that it may. Until then a host shows **refused**: its apps run, but Brine reads and deploys nothing there.
+
+## Remove a host
+
+Press **Remove host** and type its name. Its containers and agent keep running. To remove the agent, run this there:
+
+```sh
+docker stop -t 200 brine-agent && docker rm brine-agent
+```
+
+On Podman, use `podman`.
+
+## Free a stack from a dead host
+
+If a host is offline, refused or removed, open the stack's page.
+
+:::caution
+**Forget this stack** deletes the stack's files and their history from Brine. Download any that are not in Git first.
+:::
+
+| Press | It |
+|---|---|
+| **Move to another host** | Keeps the files, not volumes or data. Turns Git auto-deploy off. Save triggers and backups again |
+| **Forget this stack** | Deletes Brine's record of the stack, files included |
+
+Neither stops anything there, so ports or names can clash.
+
+<details>
+<summary>Which limits you can set</summary>
 
 | Setting | Meaning |
 |---|---|
@@ -50,56 +69,31 @@ One app without a memory limit can take down a whole host. Set defaults under
 | **Log file size**, **Log files kept** | Rotate logs at a size in MiB. Off at first. Podman keeps one file |
 | **Free disk before a deploy** | GiB. 2 at first, 0 checks nothing. With less free, pulls and deploys are refused |
 
-A recipe's own value wins. Running containers change only at their next deploy,
-where **Plan** marks each change *host default*.
+A recipe's own value wins. Running containers change only at their next deploy. **Plan** marks each change *host default*.
 
-## Upgrades
+</details>
 
-Brine and its agents must run the same version. After you
-[upgrade Brine](/reference/upgrade/), it replaces the agents one host at a time.
-Until then a host shows **refused**: its apps keep running, but Brine reads and
-deploys nothing there.
+<details>
+<summary>An agent does not upgrade</summary>
 
-Brine does this by itself when both are true:
+Brine upgrades an agent by itself when **Settings → Updates → Upgrade agents by themselves** is on, as at first. The host also needs deploy access, or **Upgrade by itself** ticked. Otherwise press **Upgrade** under **Agent**.
 
-- **Settings → Updates → Upgrade agents by themselves** is on, as it is at first.
-- The host has deploy access, or you ticked **Upgrade by itself** when you added
-  it.
+After a failure Brine tries again after 1, 5 and 15 minutes. Then press **Retry** under **Agent**, or run the command shown there.
 
-After a failure it tries again after 1, 5 and 15 minutes, then waits for you.
-Press **Upgrade** or **Retry** under **Agent**, or run the command shown there.
+Brine does not replace an agent that runs without a container, under Compose, systemd or Quadlet, with `--rm`, or without mounted folders. Put the new version there yourself. Keep the agent's folder, which holds its key: `/var/lib/brine-agent`, or `~/brine-agent` for rootless Podman.
 
-Brine does not replace an agent that runs without a container, under Compose,
-systemd or Quadlet, with `--rm`, or without mounted folders. Put the new version
-there yourself, and keep the agent's folder, which holds its key:
-`/var/lib/brine-agent`, or `~/brine-agent` for rootless Podman.
+</details>
 
-## Remove a host
+<details>
+<summary>Rename a host</summary>
 
-Press **Remove host** and type its name. Brine forgets the host and its key. The
-agent and all containers there keep running. To remove the agent too, run this on
-the host, with `podman` instead of `docker` on a Podman host:
+Type a new **Name** and press **Rename**. Nothing is redeployed. Addresses of stacks use the name, as in `/stacks/nas/photos`, so old links and scripts stop working.
 
-```sh
-docker stop -t 200 brine-agent && docker rm brine-agent
-```
+</details>
 
-## Stacks on a host you cannot reach
+<details>
+<summary>A stack cannot be moved or forgotten</summary>
 
-When a host is offline, refused or removed, a stack's page offers two ways out:
+While the host is still added, a request with no answer blocks both. If the host is gone for good, remove it first.
 
-:::caution
-**Forget this stack** deletes the stack's files and their history from Brine, so
-download any that are not in Git first. Neither choice stops or removes anything
-on the old host.
-:::
-
-- **Move to another host** keeps the stack's files, but not its volumes or data.
-  It turns Git auto-deploy off. Save triggers and backups again.
-- **Forget this stack** deletes Brine's record of the stack, files included.
-
-The containers, volumes and data on the old host stay, and may still run. Ports or
-names can then be in use twice.
-
-While the host is still added, a request with no answer blocks both. If the host
-is gone for good, remove it first.
+</details>
