@@ -375,6 +375,12 @@ message Container {
   string killed = 17;
   // memory_limit is in bytes, 0 for none. Unset means unknown.
   optional int64 memory_limit = 20;
+  // network_of is the ID of the container whose network this one shares, empty
+  // for one with a network of its own.
+  string network_of = 21;
+  // cut_off says that it has lost that network: "owner_down" while the other
+  // does not run, "due" once a start or restart would reach it, or empty.
+  string cut_off = 22;
 }
 
 message InspectContainerRequest {

@@ -34,6 +34,20 @@ Brine starts what waited, in the recipe's order. Between stacks it follows
 - Not held back: a stack with a `privileged` service or one that shares
   another's network, and volumes on Podman before 5.4.
 
+## Apps that share another's network
+
+A service with `network { service = "vpn" }` uses the network of `vpn`, and the
+engine does not keep the two together. After its own restart it can fail to start
+such a service because `vpn` did not run yet, and it does not try again. A `vpn`
+that restarts alone leaves the others running without a network. The same switch,
+**Start apps when storage is back**, covers both: once `vpn` runs, Brine starts
+what the engine says was down for that reason, and restarts what started before
+`vpn` last did. The app shows **no network** until then. Limits and pauses are
+those of a start, and a container that stopped for another reason stays so.
+
+A restart or an update of `vpn` through Brine or `dill` restarts the others after
+it, and the question or the plan says so.
+
 ## Restarting an unhealthy app
 
 When a service's health check has failed for the time you set, Brine restarts that
@@ -86,4 +100,6 @@ every 15 minutes, one that is unhealthy or lost its storage every 5 minutes, and
 that waits every 30 seconds (about a minute on a paired host), with longer pauses
 when the engine does not answer. A host has one look at a time, and at most 4 starts
 and restarts run at once. So 20 such stacks that run well are 80 looks an hour;
-stacks without a marker cost nothing, however many containers they have.
+stacks without a marker cost nothing, however many containers they have. A shared
+network adds no look; Podman asks once about each new container that is not on a
+bridge network.

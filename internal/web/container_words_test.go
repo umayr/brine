@@ -16,12 +16,16 @@ func TestAContainerStateHasOneWord(t *testing.T) {
 		state, status, word string
 		health              *string
 		waits, attention    bool
+		cutOff              string
 	}{
 		{state: "running", status: "Up 1 hour", word: "running"},
 		{state: "running", status: "Up 1 hour", word: "unhealthy", health: &unhealthy, attention: true},
 		{state: "restarting", status: "Restarting (1)", word: "restarting", attention: true},
 		{state: "exited", status: "Exited (1) 1 hour ago", word: "waiting for storage", waits: true, attention: true},
 		{state: "exited", status: "Exited (1) 1 hour ago", word: "crashed", attention: true},
+		// Cut off from a shared network: however it ended, or running.
+		{state: "exited", status: "Exited (0) 1 hour ago", word: "no network", cutOff: engine.CutOffDue, attention: true},
+		{state: "running", status: "Up 1 hour", word: "no network", cutOff: engine.CutOffDue, attention: true},
 		{state: "exited", status: "Exited (137) 1 hour ago", word: "killed", attention: true},
 		{state: "exited", status: "Exited (0) 1 hour ago", word: "stopped"},
 		{state: "paused", status: "Up 1 hour (Paused)", word: "paused"},
@@ -31,7 +35,7 @@ func TestAContainerStateHasOneWord(t *testing.T) {
 		{state: "created", status: "Created", word: "stopped"},
 	} {
 		c := engine.ContainerInfo{ID: "c1", Name: "shop-db-1", Stack: "shop", State: tc.state, Status: tc.status,
-			HealthStatus: tc.health, WaitsForStorage: tc.waits}
+			HealthStatus: tc.health, WaitsForStorage: tc.waits, CutOff: tc.cutOff}
 		name := tc.word + " " + tc.status
 
 		// Containers: the label, and the group's count of what is not running.

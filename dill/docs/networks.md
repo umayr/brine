@@ -92,5 +92,6 @@ Set `network { service = "vpn" }` on the consumer, and publish ports on the owne
 - Replacing the owner, also for a changed [secret](secrets.md), replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
 - `up`, `rm`, `down` and `teardown` also go by the networks the containers use now, so a consumer goes before its owner even if the recipe no longer says they share one. A container that uses the owner's network and is not removed or replaced with it (another stack's, one not selected, or one kept without `--prune`) stops the command before it changes anything. `rm` keeps the owner of a consumer that runs.
 - If the engine or process fails after consumers are removed, the stack stays incomplete: run `plan`, then `up`.
-- `start` and `restart` refuse the owner and its consumers; use `up`. `stop` and `down` take consumers first.
+- A container that shares a network is left without one when the owner restarts. `restart` of the owner, `start` of a stopped one and an `up` that restarts it restart its running consumers after it. `stop` and `down` take consumers first.
+- An engine that restarts the owner by itself does not do that, and after its own restart it may fail to start a consumer before the owner runs. `dill restart <consumer>` puts it right.
 - Do not restart, rename or attach containers to the owner by hand during a deploy.

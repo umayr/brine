@@ -40,7 +40,9 @@ type serviceRow struct {
 	Lines string
 	// Base is where start, stop and restart are posted; empty when the row
 	// offers none.
-	Base                    string
+	Base string
+	// Ask is asked before a restart of one whose network others share.
+	Ask                     string
 	Running, Problem, Stale bool
 	// To is the version a deploy that has not ended brings, and Doing what it does
 	// to this container now.
@@ -215,6 +217,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		}
 		if !v.Stale && v.CanRun() {
 			out.Base = "/web" + prefix + "/containers/" + url.PathEscape(c.ID)
+			out.Ask = restartQuestion(containers, c)
 		}
 		out.Update = found[out.Service]
 		if !v.Stale && out.Service != "" {
@@ -394,6 +397,11 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 		return deploys.ClassWord(cl.Class), "It ends, and the engine starts it again."
 	case "waiting":
 		return deploys.ClassWord(cl.Class), "It starts when its storage is there."
+	case "cutoff":
+		if c.State == "running" {
+			return deploys.ClassWord(cl.Class), "The container whose network it shares has started again since."
+		}
+		return deploys.ClassWord(cl.Class), "It could not start: the container whose network it shares was not running."
 	case "aside":
 		return deploys.ClassWord(cl.Class), "An update was interrupted."
 	}
@@ -436,6 +444,30 @@ func (u *rowUpdate) Seen() time.Time {
 		return time.Time{}
 	}
 	return *u.Since
+}
+
+// restartQuestion is asked before a restart of a container whose network others
+// run in, which Dill restarts after it. It is empty for any other.
+func restartQuestion(list []engine.ContainerInfo, c engine.ContainerInfo) string {
+	if !engine.DillAssociated(&c) {
+		return ""
+	}
+	var sharers []string
+	for _, other := range list {
+		if other.NetworkOf == c.ID && other.State == "running" {
+			sharers = append(sharers, deploys.ServiceOf(other, other.Stack))
+		}
+	}
+	slices.Sort(sharers)
+	sharers = slices.Compact(sharers)
+	after := " use its network and are restarted after it."
+	switch len(sharers) {
+	case 0:
+		return ""
+	case 1:
+		after = " uses its network and is restarted after it."
+	}
+	return "Restart " + deploys.ServiceOf(c, c.Stack) + "? " + andWords(sharers) + after
 }
 
 // unlimited are the services of a stack's running containers that have no

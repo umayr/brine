@@ -1630,7 +1630,13 @@ type Container struct {
 	// when someone stopped it, "out_of_memory", or empty when that is not known.
 	Killed string `protobuf:"bytes,17,opt,name=killed,proto3" json:"killed,omitempty"`
 	// memory_limit is in bytes, 0 for none. Unset means unknown.
-	MemoryLimit   *int64 `protobuf:"varint,20,opt,name=memory_limit,json=memoryLimit,proto3,oneof" json:"memory_limit,omitempty"`
+	MemoryLimit *int64 `protobuf:"varint,20,opt,name=memory_limit,json=memoryLimit,proto3,oneof" json:"memory_limit,omitempty"`
+	// network_of is the ID of the container whose network this one shares, empty
+	// for one with a network of its own.
+	NetworkOf string `protobuf:"bytes,21,opt,name=network_of,json=networkOf,proto3" json:"network_of,omitempty"`
+	// cut_off says that it has lost that network: "owner_down" while the other
+	// does not run, "due" once a start or restart would reach it, or empty.
+	CutOff        string `protobuf:"bytes,22,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1789,6 +1795,20 @@ func (x *Container) GetMemoryLimit() int64 {
 		return *x.MemoryLimit
 	}
 	return 0
+}
+
+func (x *Container) GetNetworkOf() string {
+	if x != nil {
+		return x.NetworkOf
+	}
+	return ""
+}
+
+func (x *Container) GetCutOff() string {
+	if x != nil {
+		return x.CutOff
+	}
+	return ""
 }
 
 type InspectContainerRequest struct {
@@ -13352,7 +13372,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xdc\x05\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x94\x06\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -13373,7 +13393,10 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bimage_id\x18\x0f \x01(\tR\aimageId\x12!\n" +
 	"\fimage_mounts\x18\x10 \x03(\tR\vimageMounts\x12\x16\n" +
 	"\x06killed\x18\x11 \x01(\tR\x06killed\x12&\n" +
-	"\fmemory_limit\x18\x14 \x01(\x03H\x03R\vmemoryLimit\x88\x01\x01\x1a9\n" +
+	"\fmemory_limit\x18\x14 \x01(\x03H\x03R\vmemoryLimit\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"network_of\x18\x15 \x01(\tR\tnetworkOf\x12\x17\n" +
+	"\acut_off\x18\x16 \x01(\tR\x06cutOff\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +

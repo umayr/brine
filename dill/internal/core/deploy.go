@@ -422,6 +422,7 @@ func (d *deployment) requested() (*plan.Plan, error) {
 	if err := plan.PropagateReplacements(&out, d.cfg.Services, chosen); err != nil {
 		return nil, err
 	}
+	restartSharers(&out, d.cfg.Services)
 	all := out.Changes
 	out.Changes = []plan.Change{} // never nil: a reviewer's digest covers how it is written
 	for _, ch := range all {
