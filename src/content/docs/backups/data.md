@@ -76,3 +76,11 @@ This deletes saved data for good, after a successful deploy, and automatic deplo
 To keep them in a manual deploy, untick **Delete expired snapshots after this succeeds**. The command must succeed only when nothing of that ID is left. It cannot delete from the service's own volumes, so keep copies elsewhere, with a [storage marker](/stacks/keep-running/) on a share.
 
 The newest copy and copies a restore may need are never deleted. Each copy keeps its image on the host, so a large `count` uses disk. If a removal fails, the deploy still succeeds and **History** names the copy.
+
+Down and Teardown keep those images too. For a stack that is gone for good, remove them on the host (`podman` works the same):
+
+```sh
+printf %s notes | shasum -a 256 | cut -c1-16        # STACK below
+docker images | grep localhost/dill-snapshot/STACK
+docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
+```
