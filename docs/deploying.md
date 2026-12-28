@@ -222,8 +222,7 @@ remove one.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
   started again; no other is touched. The request may keep running.
 - **Outcome unknown** means Dill cannot tell what happened. The stack is
-  blocked until you check the host, open the line and choose **Unblock this
-  stack**. The outcome stays unknown, and nothing is retried.
+  blocked until you check the host, open the line and choose **Unblock**. The outcome stays unknown, and nothing is retried.
 - A request the host has no record of can be refused for ever with **Mark as not
   received**, in the same place.
 - The steps say what was checked, pulled, saved, replaced, started, waited for
