@@ -27,6 +27,7 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   const home = saved.getByRole('article', { name: 'Home ntfy' });
   await expect(home).toContainText('https://192.168.77.1/alerts');
+  await expect(home.getByRole('button', { name: 'Send a test to Home ntfy' })).toBeFocused();
 
   // Keyboard alone: the fields follow the kind.
   await add.getByLabel('Kind').focus();
