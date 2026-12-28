@@ -148,7 +148,7 @@ With several engines, name the one you were given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
-  ghcr.io/umayr/brine:v0.45.0 validate
+  ghcr.io/umayr/brine:v0.46.1 validate
 ```
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
