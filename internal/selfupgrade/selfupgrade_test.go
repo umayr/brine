@@ -31,15 +31,14 @@ const (
 )
 
 type box struct {
-	id, name      string
-	config        container.Config
-	host          container.HostConfig
-	running       bool
-	stopped       bool // by a call, so only "always" starts it after a reboot
-	agent         *Agent
-	connected     bool
-	mounts        []container.MountPoint
-	starts, order int
+	id, name  string
+	config    container.Config
+	host      container.HostConfig
+	running   bool
+	stopped   bool // by a call, so only "always" starts it after a reboot
+	agent     *Agent
+	connected bool
+	mounts    []container.MountPoint
 }
 
 // world is an engine with a fake machine around it. Starting an agent's

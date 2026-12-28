@@ -224,6 +224,15 @@ func TestKeeperBringsBackNothingItMayNot(t *testing.T) {
 	}
 }
 
+// What stays cut off, here as the setting is off, holds up nothing else.
+func TestKeeperStillRestartsTheUnhealthyBesideWhatStaysCutOff(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.set.StartHeld, f.set.Restart = false, true
+	got := f.runs(10*time.Minute, keptSample{stale: []string{"dl"}, unhealthy: []string{"web"}})
+	f.want(got, "5 restart web")
+}
+
 // Its storage went since the last look, which can be a while ago.
 func TestKeeperLooksAtTheStorageOfAnAppThatTurnsUnhealthy(t *testing.T) {
 	t.Parallel()
