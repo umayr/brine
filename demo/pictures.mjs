@@ -52,6 +52,37 @@ async function downTo(page, last, margin = 24) {
   return box.y + box.height - top + 2 * margin;
 }
 
+/** The dashboard with a number for every host: the newest sample is a dash for a moment now and then. */
+async function loaded(page) {
+  for (let tries = 0; tries < 6; tries++) {
+    await page.go('/');
+    await page.waitForTimeout(1500);
+    if (!(await page.locator('main').innerText()).includes('\u2014')) return;
+    await page.waitForTimeout(4000);
+  }
+}
+
+/** The card of the pages before signing in, with the same space around it. */
+async function card(page) {
+  await page.evaluate(() => {
+    const boxed = [...document.querySelectorAll('body *')].find((e) => {
+      const width = e.getBoundingClientRect().width;
+      return width > 300 && width < 600 && parseFloat(getComputedStyle(e).borderTopWidth) > 0;
+    });
+    boxed.dataset.card = '';
+  });
+  return { parts: '[data-card]', margin: 48, height: 1000 };
+}
+
+/** A page of the settings, to the end of the Stacks part of their menu, or to `last` if that is lower. */
+async function setting(page, address, last, { loaded = false } = {}) {
+  if (!loaded) await page.go(address);
+  const menu = page.locator('main').getByRole('link', { name: 'Files', exact: true });
+  const heights = [await downTo(page, menu)];
+  if (last) heights.push(await downTo(page, last));
+  return { height: Math.max(...heights) };
+}
+
 /** Saves a changed recipe for a picture and gives back what puts the old one back. */
 async function edited(page, lab, stack, from, to) {
   const url = `/api/stacks/${stack}/files/compose.pkl`;
@@ -70,9 +101,14 @@ async function edited(page, lab, stack, from, to) {
 
 export const pictures = {
   dashboard: async ({ page }) => {
-    await page.go('/');
+    await loaded(page);
     return { parts: WITH_BAR };
   },
+
+  'dashboard-phone': Object.assign(async ({ page }) => {
+    await loaded(page);
+    return { window: {} };
+  }, { context: { viewport: { width: 390, height: 844 } } }),
 
   'stack-overview': async ({ page }) => {
     await page.go('/stacks/nas/monitoring');
@@ -234,15 +270,13 @@ export const pictures = {
   },
 
   'updates-settings': async ({ page }) => {
-    await page.go('/settings/updates');
-    // The settings' own menu goes on further than its Stacks part.
-    return { height: await downTo(page, page.locator('main').getByRole('link', { name: 'Files', exact: true })) };
+    return setting(page, '/settings/updates');
   },
 
   'backups-tab': async ({ page }) => {
     await page.go('/stacks/nas/rss?tab=backups');
     await page.getByText(/^Succeeded/).filter({ visible: true }).first().waitFor();
-    return {};
+    return { height: await downTo(page, page.locator('main').getByText('Add destination', { exact: true }).filter({ visible: true }).first(), 28) };
   },
 
   'restore-data': async ({ page }) => {
@@ -289,7 +323,8 @@ export const pictures = {
     await page.getByRole('tab', { name: 'Volumes' }).or(page.getByRole('link', { name: 'Volumes' })).click();
     await page.settle();
     await page.getByText('rss_db').first().waitFor();
-    return {};
+    // The list is long: end it after a row.
+    return { height: await downTo(page, page.locator('main').getByText('photos_thumbnails', { exact: true }).first(), 18) };
   },
 
   images: async ({ page }) => {
@@ -299,4 +334,252 @@ export const pictures = {
     await page.waitForTimeout(3000);
     return {};
   },
+
+  console: Object.assign(async ({ page, lab }) => {
+    // Brine offers consoles over HTTPS or at a loopback address in numbers, which
+    // the name localhost is not to it.
+    const at = lab.url.replace('localhost', '127.0.0.1');
+    await page.goto(`${at}/login`);
+    await page.getByText('Use the owner password').click();
+    await page.fill('input[name="user"]', lab.user);
+    await page.fill('input[name="password"]', lab.password);
+    await Promise.all([page.waitForURL((url) => !url.pathname.startsWith('/login')), page.click('button[type="submit"]')]);
+    await page.go(`${at}/containers`);
+    await button(page, /^status/).click();
+    const link = page.locator('main a[href*="/hosts/"][href*="/containers/"]:not([href*="#"])').last();
+    await page.go(`${at}${await link.getAttribute('href')}`);
+    await button(page, 'Console').click();
+    await page.getByRole('button', { name: 'Start console' }).click();
+    await page.getByText('Console connected.').waitFor();
+    // The prompt comes a moment later, and what is typed before it is lost.
+    await page.waitForTimeout(1500);
+    await page.locator('dialog[open] .xterm').click();
+    for (const line of ['head -n 4 /etc/os-release', 'node --version', 'ls -lh data', 'df -h /app/data', 'du -sh data']) {
+      await page.keyboard.type(line, { delay: 40 });
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(800);
+    }
+    return { parts: ['dialog[open] > *'], keepFocus: true };
+  }, { signedOut: true }),
+
+  'host-page': async ({ page }) => {
+    await page.go('/hosts');
+    await page.locator('main').getByRole('link', { name: 'Open' }).last().click();
+    await page.getByText('Load per core').waitFor();
+    await page.settle();
+    await page.waitForTimeout(1500);
+    return { height: await downTo(page, button(page, 'Change').last()) };
+  },
+
+  'add-host': async ({ page }) => {
+    await page.go('/hosts');
+    await button(page, 'Add host').click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByLabel('Name', { exact: true }).fill('media-server');
+    await dialog.getByRole('radio', { name: /Deploy/ }).check();
+    const address = dialog.locator('#host-brine-url');
+    if (!await address.isVisible()) await dialog.getByText("Brine's address").click();
+    await address.fill('https://brine.example.com');
+    await dialog.getByRole('button', { name: 'Create command' }).click();
+    await dialog.getByText(/BRINE_JOIN=/).first().waitFor();
+    // The join code is a secret, also one for a host that will never come.
+    await dialog.evaluate((root) => {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        node.nodeValue = node.nodeValue.replace(/BRINE_JOIN=\S+/g, `BRINE_JOIN=${'\u2022'.repeat(32)}`);
+      }
+    });
+    if (/brine1\./.test(await dialog.innerText())) throw new Error('the join code is still on the page');
+    // The dialog's element is as large as the window: cut around what is in it.
+    const words = [dialog.getByRole('heading').first(), dialog.getByText(/BRINE_JOIN=/).first(), dialog.getByRole('button', { name: 'Copy command' })];
+    return { parts: words, margin: 64 };
+  },
+
+  'compose-convert': async ({ page }) => {
+    await page.go('/stacks/new');
+    await page.locator('main').getByText(/^Paste Compose/).first().click();
+    await page.getByLabel('Compose file').fill(COMPOSE);
+    await page.locator('#compose-stack-name').fill('paperless');
+    await page.getByRole('radio', { name: 'No, it is new' }).check();
+    await button(page, 'Convert').click();
+    await page.getByText('Check before you create').waitFor();
+    await page.settle();
+    // What was pasted gives way to what it became.
+    await page.locator('#compose-source').evaluate((e) => { e.style.display = 'none'; });
+    return {};
+  },
+
+  'git-repository': async ({ page }) => {
+    await page.go('/repositories/homelab');
+    return { height: await downTo(page, button(page, 'Add ticked')) };
+  },
+
+  'git-push': async ({ page }) => {
+    await page.go('/stacks/nas/notes/change');
+    if (await page.getByText('has no pending change').count()) {
+      await page.go('/stacks/nas/notes/edit');
+      await page.locator('.cm-line', { hasText: 'image =' }).first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('memLimit = 256.mib', { delay: 30 });
+      await page.keyboard.press('Escape');
+      await button(page, 'Save').click();
+      await page.waitForURL((url) => !url.pathname.endsWith('/edit'));
+      await page.go('/stacks/nas/notes/change');
+    }
+    await page.locator('input[value="Update notes from Brine"]').or(page.getByLabel('Message')).first().waitFor();
+    return {
+      after: async () => {
+        await button(page, 'Discard').click();
+        const sure = page.locator('dialog[open]').getByRole('button', { name: /Discard/ });
+        await sure.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(1500);
+      },
+    };
+  },
+
+  groups: async ({ page }) => {
+    await page.go('/settings/groups');
+    return { height: await downTo(page, page.locator('main').getByText('Name and note').nth(1), 14) };
+  },
+
+  runs: async ({ page }) => {
+    await page.go('/runs');
+    await page.getByText('Restart the apps').first().click();
+    await page.getByText('restart container notes_memos').waitFor();
+    await page.settle();
+    return {};
+  },
+
+  move: async ({ page }) => {
+    await page.go('/stacks/nas/rss/move');
+    await page.locator('main select').selectOption({ label: 'pi' });
+    await button(page, 'Review').click();
+    const confirm = page.getByText('Type rss to continue');
+    await confirm.waitFor({ timeout: 120_000 });
+    await page.settle();
+    return { height: await downTo(page, button(page, 'Move'), 28) };
+  },
+
+  alerts: async ({ page }) => {
+    await page.go('/settings/alerts');
+    return { height: await downTo(page, page.getByPlaceholder('Optional').last(), 20) };
+  },
+
+  webhooks: async ({ page }) => {
+    await page.go('/settings/webhooks#incoming');
+    await page.getByText('Restart files every night').waitFor();
+    // The requests are none yet: only the triggers and the schedules.
+    await page.locator('.hooks-heading', { hasText: 'Requests' }).evaluate((from) => {
+      for (let each = from; each; each = each.nextElementSibling) each.style.visibility = 'hidden';
+    });
+    return setting(page, page.url(), page.locator('main').getByText(/Daily 03:30/).first(), { loaded: true });
+  },
+
+  audit: async ({ page }) => {
+    await page.go('/settings/audit');
+    await page.locator('main input[type="search"], main input[placeholder="Filter log"]').first().fill('rss');
+    await page.waitForTimeout(1000);
+    await page.settle();
+    // The looks at a move are what taking the pictures itself leaves behind.
+    await page.locator('#audit-results li[data-row]', { hasText: 'Review move' })
+      .evaluateAll((rows) => { for (const row of rows) row.style.display = 'none'; });
+    await button(page, /Change update rule/).click();
+    await page.waitForTimeout(1000);
+    return setting(page, page.url(), undefined, { loaded: true });
+  },
+
+  activity: async ({ page }) => {
+    await page.go('/activity');
+    await page.getByText('Failed, restored').first().waitFor();
+    return {};
+  },
+
+  'sign-in': Object.assign(async ({ page }) => {
+    await page.go('/login');
+    return card(page);
+  }, { signedOut: true }),
+
+  'second-factor': async ({ page, lab }) => {
+    await page.go('/settings/second-factor');
+    await page.getByLabel('Current password').fill(lab.password);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByText('Scan this with your app').waitFor();
+    // Neither the QR code nor its key may be readable.
+    const hidden = await page.evaluate(() => {
+      let found = 0;
+      for (const picture of document.querySelectorAll('img, svg, canvas')) {
+        if (picture.getBoundingClientRect().width > 100) { picture.style.filter = 'blur(7px)'; found++; }
+      }
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (/^\s*([A-Z2-7]{4} ){5,}[A-Z2-7]+\s*$/.test(node.nodeValue)) { node.nodeValue = node.nodeValue.replace(/[A-Z2-7]/g, '\u2022'); found++; }
+      }
+      return found;
+    });
+    if (hidden < 2) throw new Error('the QR code or its key was not found to hide');
+    return card(page);
+  },
+
+  people: async ({ page }) => setting(page, '/settings/people'),
+
+  approval: async ({ page }) => {
+    await page.go('/stacks/nas/files');
+    await page.locator('main').getByRole('button', { name: 'Review' }).or(page.locator('main').getByRole('link', { name: 'Review' })).first().click();
+    await button(page, /^Approve/).waitFor();
+    await page.settle();
+    return {};
+  },
+
+  tokens: async ({ page }) => {
+    await page.go('/settings/tokens');
+    await page.getByLabel('Name', { exact: true }).fill('uptime-check');
+    await page.getByLabel('Ends after').first().fill('30');
+    return setting(page, page.url(), button(page, 'Save').last(), { loaded: true });
+  },
+
+  'agent-access': async ({ page }) => {
+    await page.go('/settings/agents');
+    return { height: await downTo(page, button(page, 'Copy').first(), 16) };
+  },
+
+  'backup-settings': async ({ page }) => {
+    await page.go('/settings/backup');
+    // Where the stacks' backups go is another matter, and is cut off here.
+    await page.getByRole('heading', { name: 'Destinations for stacks' }).evaluate((from) => {
+      for (let each = from; each; each = each.nextElementSibling) each.style.visibility = 'hidden';
+    });
+    return setting(page, page.url(), page.getByText(/^brine-\d{8}T/).first(), { loaded: true });
+  },
+
+  palette: async ({ page }) => {
+    await loaded(page);
+    await page.getByRole('button', { name: 'Search or run a command' }).click();
+    await page.keyboard.type('media', { delay: 80 });
+    await page.waitForTimeout(800);
+    return { window: { height: 560 }, keepFocus: true };
+  },
 };
+
+/** A made-up Compose file with a few things to say about it. */
+const COMPOSE = `services:
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:2.17.1
+    container_name: paperless
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PAPERLESS_URL: https://paper.example.com
+      PAPERLESS_DBPASS: change-me
+    volumes:
+      - data:/usr/src/paperless/data
+      - ./consume:/usr/src/paperless/consume
+    depends_on:
+      - broker
+  broker:
+    image: redis:8.2-alpine
+    restart: unless-stopped
+volumes:
+  data:
+`;

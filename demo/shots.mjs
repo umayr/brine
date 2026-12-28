@@ -73,8 +73,12 @@ async function dress(page) {
   await page.evaluate(() => {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-      const text = node.nodeValue.replace(/Alpine Linux v[\d.]+ \(containerized\)/gi, 'Debian GNU/Linux 13 (trixie)');
+      const text = node.nodeValue.replace(/Alpine Linux v[\d.]+ \(containerized\)/gi, 'Debian GNU/Linux 13 (trixie)')
+        .replace(/http:\/\/localhost:8080/g, 'https://brine.example.com');
       if (text !== node.nodeValue) node.nodeValue = text;
+    }
+    for (const field of document.querySelectorAll('input')) {
+      if (field.value.includes('http://localhost:8080')) field.value = field.value.replaceAll('http://localhost:8080', 'https://brine.example.com');
     }
   });
 }
