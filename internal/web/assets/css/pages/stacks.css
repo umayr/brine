@@ -60,7 +60,6 @@
 .stack-tabbar { display: flex; align-items: center; gap: var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); margin-bottom: var(--space-4); }
 .stack-tabbar > .ui-tabs { flex: 1 1 auto; min-width: 0; margin: 0; border: 0; }
 .stack-more-tabs { display: none; position: relative; margin-left: auto; }
-.stack-tabbar > .ui-button { color: var(--text-dim); }
 .stack-more-tabs > summary { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2.75rem; color: var(--text-muted); cursor: pointer; list-style: none; white-space: nowrap; }
 .stack-more-tabs > summary::-webkit-details-marker { display: none; }
 .stack-more-tabs[data-current] > summary { color: var(--text-default); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -71,7 +70,7 @@
   .stack-tabbar > .ui-tabs { flex: 0 1 auto; flex-wrap: wrap; overflow: visible; }
   .stack-tabbar [data-behind] { display: none; }
   .stack-more-tabs { display: block; }
-  .stack-tabbar > .ui-button { min-width: 2.75rem; min-height: 2.75rem; margin-right: calc(-1 * var(--space-3)); }
+  .stack-page .ui-live { min-height: 2.75rem; }
   .stack-more-tabs:not(:has(button)) { display: none; }
 }
 
