@@ -174,14 +174,25 @@ func (s *Store) Keep(ctx context.Context, days int) error {
 	return nil
 }
 
-// trim deletes what is older than the days to keep.
+// trim deletes what is older than the days to keep, one host after another, so
+// that each delete is a range of the primary key.
 func (s *Store) trim(ctx context.Context) error {
 	keep := s.Status().KeepDays
 	if keep == 0 {
 		return nil
 	}
-	_, err := s.Clear(ctx, "", time.Now().AddDate(0, 0, -keep))
-	return err
+	hosts, err := s.Hosts(ctx)
+	if err != nil {
+		return err
+	}
+	before := time.Now().AddDate(0, 0, -keep).Unix()
+	for _, host := range hosts {
+		// Not scope: an empty name is a host here, not every host.
+		if _, err := s.delete(ctx, hostBefore, host, before); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Record stores samples for host, in one transaction.
@@ -349,18 +360,35 @@ func (s *Store) bridge(ctx context.Context, host string, start, end int64, point
 // recording write waits for a batch, not for the whole clear.
 const clearBatch = 5000
 
+// hostBefore is the WHERE clause for one host's samples before a time.
+const hostBefore = "host = ? AND at < ?"
+
 // scope is the WHERE clause for the samples of host (all hosts when empty)
 // taken before the given time.
 func scope(host string, before time.Time) (string, []any) {
 	if host == "" {
 		return "at < ?", []any{before.Unix()}
 	}
-	return "host = ? AND at < ?", []any{host, before.Unix()}
+	return hostBefore, []any{host, before.Unix()}
+}
+
+// hostsQuery steps through the primary key from one host to the next, so it
+// reads a few rows per host and not every sample.
+const hostsQuery = `WITH RECURSIVE hosts(host) AS (
+	SELECT min(host) FROM samples
+	UNION ALL
+	SELECT (SELECT min(host) FROM samples WHERE host > hosts.host) FROM hosts WHERE hosts.host IS NOT NULL
+) SELECT host FROM hosts WHERE host IS NOT NULL ORDER BY host`
+
+// deleteBatch deletes up to a batch of the samples that match cond. A test
+// replaces it, to see what a trim runs.
+var deleteBatch = func(cond string) string {
+	return `DELETE FROM samples WHERE (host, at) IN (SELECT host, at FROM samples WHERE ` + cond + ` LIMIT ?)`
 }
 
 // Hosts lists every host that has at least one sample, paired or not.
 func (s *Store) Hosts(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT host FROM samples ORDER BY host`)
+	rows, err := s.db.QueryContext(ctx, hostsQuery)
 	if err != nil {
 		return nil, errors.New("the metrics history cannot be read")
 	}
@@ -402,6 +430,11 @@ func (s *Store) Preview(ctx context.Context, host string, before time.Time) (Cle
 // the count is the samples deleted before it.
 func (s *Store) Clear(ctx context.Context, host string, before time.Time) (int64, error) {
 	cond, args := scope(host, before)
+	return s.delete(ctx, cond, args...)
+}
+
+// delete is Clear for the samples that match cond.
+func (s *Store) delete(ctx context.Context, cond string, args ...any) (int64, error) {
 	var total int64
 	for {
 		s.mu.Lock()
@@ -410,7 +443,7 @@ func (s *Store) Clear(ctx context.Context, host string, before time.Time) (int64
 			return total, errors.New("the metrics history is closed")
 		}
 		batch := append(append([]any(nil), args...), clearBatch)
-		res, err := s.db.ExecContext(ctx, `DELETE FROM samples WHERE (host, at) IN (SELECT host, at FROM samples WHERE `+cond+` LIMIT ?)`, batch...)
+		res, err := s.db.ExecContext(ctx, deleteBatch(cond), batch...)
 		s.mu.Unlock()
 		if err != nil {
 			return total, errors.New("the samples could not be deleted: " + reason(err).Error())
