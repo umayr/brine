@@ -35,7 +35,7 @@ func links(body, landmark string) []string {
 func TestShellNavigation(t *testing.T) {
 	t.Parallel()
 	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Hosts /hosts", "Settings /settings"}
+	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
 	}
@@ -47,7 +47,7 @@ func TestShellNavigation(t *testing.T) {
 			t.Errorf("old More menu remains: %q", gone)
 		}
 	}
-	if got := strings.Join(links(body, "More pages"), "|"); got != "Building blocks /recipes|Repositories /repositories|Networks and volumes /resources|Runs /runs" {
+	if got := strings.Join(links(body, "More pages"), "|"); got != "Building blocks /recipes|Repositories /repositories|Runs /runs" {
 		t.Errorf("overflow links %q", got)
 	}
 	for _, want := range []string{
@@ -69,7 +69,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	current := func(page string) string {
 		body := renderShellPage(t, "settings/appearance.html", pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
-		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
+		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources/networks": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
 			t.Errorf("%s page is not current on a phone", page)
 		}
 		body = wide
@@ -86,7 +86,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	if got := current("recipes"); got != "Building blocks,Appearance" {
 		t.Errorf("recipes page current: %q", got)
 	}
-	if got := current("resources"); got != "Networks and volumes,Appearance" {
+	if got := current("resources/networks"); got != "Resources,Appearance" {
 		t.Errorf("resources page current: %q", got)
 	}
 	if got := current("runs"); got != "Runs,Appearance" {

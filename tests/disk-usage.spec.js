@@ -4,7 +4,7 @@ const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
 test('disk usage lists what can be removed and removes only what is chosen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/images`);
+  await page.goto(`${base}/resources/images`);
   await page.getByRole('link', { name: 'Disk usage' }).click();
 
   const table = page.getByRole('table', { name: /Disk usage on/ });

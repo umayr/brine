@@ -20,7 +20,7 @@ func image(tag string, size int64) engine.ImageInfo {
 func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
-	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": `id="resources-lists"`} {
+	for path, want := range map[string]string{"/resources/images": `id="images-body"`, "/resources/networks": `id="resources-lists"`, "/resources/volumes": `id="resources-lists"`} {
 		page := rig.get(path).Body.String()
 		if !strings.Contains(page, want) || strings.Contains(page, "data-host-group") || strings.Contains(page, "ui-host-select") || strings.Contains(page, "pull-host") {
 			t.Errorf("%s changed without paired hosts", path)
@@ -33,12 +33,35 @@ func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 	}
 }
 
+// The old address of the lists opens the first tab, and a host's networks or
+// volumes are read only when one of the two is asked for.
+func TestResourcesTabs(t *testing.T) {
+	t.Parallel()
+	rig := newGroupsRig(t)
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
+	for from, to := range map[string]string{"/resources": "/resources/images", "/resources?host=" + id: "/resources/images?host=" + id} {
+		if w := rig.get(from); w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
+			t.Errorf("%s: %d %s", from, w.Code, w.Header().Get("Location"))
+		}
+	}
+	for _, list := range []string{"networks", "volumes"} {
+		if page := rig.get("/resources/" + list).Body.String(); !strings.Contains(page, "kind=resources&amp;list="+list) {
+			t.Errorf("%s: its groups are not asked for", list)
+		}
+	}
+	for _, bad := range []string{"", "&list=images"} {
+		if w := rig.get("/web/host-groups/" + id + "?kind=resources" + bad); w.Code != http.StatusBadRequest {
+			t.Errorf("%q: %d", bad, w.Code)
+		}
+	}
+}
+
 func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
 	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
 	b, _ := rig.pair("beta", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("eb"))
-	page := rig.get("/images").Body.String()
+	page := rig.get("/resources/images").Body.String()
 	iLocal, iA, iB := strings.Index(page, `data-host-group="local"`), strings.Index(page, `data-host-group="`+a+`"`), strings.Index(page, `data-host-group="`+b+`"`)
 	if iLocal < 0 || iA < iLocal || iB < iA || !strings.Contains(page, `hx-get="/web/host-groups/`+a+`?kind=images"`) {
 		t.Fatalf("groups: %d %d %d", iLocal, iA, iB)
@@ -46,7 +69,7 @@ func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
 	if !strings.Contains(page, `<option value="`+b+`" disabled>beta · read-only agent</option>`) || !strings.Contains(page, `<option value="`+a+`">alpha</option>`) {
 		t.Errorf("the pull host select: %s", page)
 	}
-	only := rig.get("/images?host=" + b).Body.String()
+	only := rig.get("/resources/images?host=" + b).Body.String()
 	if strings.Contains(only, `data-host-group="`+a+`"`) || !strings.Contains(only, `data-host-group="`+b+`"`) {
 		t.Error("?host= did not narrow the page")
 	}
@@ -54,7 +77,7 @@ func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
 	if strings.Contains(only, `value="`+b+`" selected disabled`) {
 		t.Error("a read-only host was preselected")
 	}
-	if w := rig.get("/images?host=nope"); w.Code != http.StatusNotFound {
+	if w := rig.get("/resources/images?host=nope"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown host: %d", w.Code)
 	}
 	if rig.get("/web/host-groups/"+a+"?kind=nope").Code != http.StatusBadRequest {
@@ -130,27 +153,30 @@ func TestResourceGroupKeepsUnreadableApartFromEmpty(t *testing.T) {
 		AttachmentsComplete: false,
 	})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	g := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
-	for _, want := range []string{`data-host-state="rows"`, "appnet", "Volumes not readable", "Use not fully known", "probably unused"} {
-		if !strings.Contains(g, want) {
-			t.Errorf("missing %q in %s", want, g)
+	group := func(list string) string {
+		return rig.get("/web/host-groups/" + id + "?kind=resources&list=" + list).Body.String()
+	}
+	n, v := group("networks"), group("volumes")
+	for _, want := range []string{`data-host-state="rows"`, "appnet", "Use not fully known", "probably unused", `ui-host-group-count">1<`} {
+		if !strings.Contains(n, want) {
+			t.Errorf("missing %q in %s", want, n)
 		}
 	}
-	if strings.Contains(g, "No volumes") || strings.Contains(g, "delete") || strings.Contains(g, "Remove") {
-		t.Errorf("an unreadable list is shown as empty, or there is an action: %s", g)
+	if !strings.Contains(v, "Volumes not readable") || strings.Contains(v, "No volumes") || strings.Contains(v, "ui-host-group-count") {
+		t.Errorf("an unreadable list is shown as empty, or has a count: %s", v)
 	}
-	if strings.Contains(g, "ui-host-group-count") {
-		t.Errorf("a list that is not whole has a count: %s", g)
+	if strings.Contains(n+v, "delete") || strings.Contains(n+v, "Remove") {
+		t.Errorf("there is an action: %s", n+v)
 	}
 	// Both empty lists are empty.
 	eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
-	e2 := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
-	if !strings.Contains(e2, "No networks") || !strings.Contains(e2, "No volumes") || strings.Contains(e2, "not fully known") {
-		t.Errorf("empty: %s", e2)
+	n, v = group("networks"), group("volumes")
+	if !strings.Contains(n, "No networks") || !strings.Contains(v, "No volumes") || strings.Contains(n+v, "not fully known") {
+		t.Errorf("empty: %s %s", n, v)
 	}
 	// Neither list read: the read failed.
 	eng.SetResources(engine.ResourceInventory{})
-	if f := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String(); !strings.Contains(f, "could not be read") && !strings.Contains(f, "stale") {
+	if f := group("volumes"); !strings.Contains(f, "could not be read") && !strings.Contains(f, "stale") {
 		t.Errorf("both unset: %s", f)
 	}
 }
@@ -311,7 +337,7 @@ func TestHostImagePullWithRegistryCredentials(t *testing.T) {
 	if p := eng.Pulls(); len(p) != 1 || p[0] != registryRef {
 		t.Fatalf("pulled %v", p)
 	}
-	for _, seen := range []string{w.Body.String(), rig.get("/web/host-groups/" + id + "?kind=images").Body.String(), rig.get("/images").Body.String()} {
+	for _, seen := range []string{w.Body.String(), rig.get("/web/host-groups/" + id + "?kind=images").Body.String(), rig.get("/resources/images").Body.String()} {
 		if strings.Contains(seen, "s3cret-pull-token") || strings.Contains(seen, "deployer") {
 			t.Fatalf("a credential was shown: %.200s", seen)
 		}

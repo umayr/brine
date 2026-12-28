@@ -102,7 +102,7 @@ test('native dialog focus, disabled controls and reduced motion', async ({ page 
 for (const width of [390, 1440]) {
   test(`fixture has no document overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    for (const route of ['/', '/stacks', '/containers', '/images', '/settings']) {
+    for (const route of ['/', '/stacks', '/containers', '/resources/images', '/settings']) {
       const response = await page.goto(new URL(route, baseURL).href);
       expect(response.status()).toBe(200);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), route).toBeLessThanOrEqual(1);

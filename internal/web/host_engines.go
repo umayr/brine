@@ -74,7 +74,7 @@ const (
 var inventoryKinds = []string{kindContainers, kindImages, kindResources}
 
 // kindNoun is what a kind is called where it is said that it was not read.
-var kindNoun = map[string]string{kindContainers: "Containers", kindImages: "Images", kindResources: "Networks & volumes"}
+var kindNoun = map[string]string{kindContainers: "Containers", kindImages: "Images", listNetworks: "Networks", listVolumes: "Volumes"}
 
 func flightKey(id, kind string) string { return id + "/" + kind }
 
@@ -379,12 +379,13 @@ type rowAction struct {
 	Icon        string
 }
 
-// hostGroup is what one host shows on the Containers, Images or Networks &
-// volumes page.
+// hostGroup is what one host shows on the Containers, Images, Networks or
+// Volumes page.
 type hostGroup struct {
 	ID, Name string
 	Local    bool
 	Kind     string // containers, images or resources
+	List     string // of the resources, listNetworks or listVolumes
 	State    string
 	// Containers is the containers page's read, and Tree the same by stack.
 	Containers []engine.ContainerInfo
@@ -413,7 +414,7 @@ type groupNews struct {
 
 // News is nil for a group that was read just now, or is being read.
 func (g hostGroup) News() *groupNews {
-	what := cmp.Or(kindNoun[g.Kind], kindNoun[kindContainers])
+	what := cmp.Or(kindNoun[cmp.Or(g.List, g.Kind)], kindNoun[kindContainers])
 	switch g.State {
 	case groupRefused:
 		return &groupNews{Level: levelWrong, Text: "Refused", Why: g.Message, Open: true}
@@ -438,6 +439,9 @@ func (g hostGroup) URL() string {
 	u := "/web/host-groups/" + g.ID
 	if g.Kind != "" && g.Kind != kindContainers {
 		u += "?kind=" + g.Kind
+	}
+	if g.List != "" {
+		u += "&list=" + g.List
 	}
 	return u
 }
@@ -524,17 +528,19 @@ func (e *hostEngines) fill(g *hostGroup, host hosts.Host, val any, why string) {
 		g.Count = fmt.Sprint(len(v.images))
 	case engine.ResourceInventory:
 		g.Resources = v
-		g.Count = resourceCount(v)
 	}
 }
 
-// resourceCount is networks and volumes together, or unknown when either list
-// could not be read.
-func resourceCount(inv engine.ResourceInventory) string {
-	if inv.Networks == nil || inv.Volumes == nil {
-		return "—"
+// resourceCount is how many the list holds, or unknown when it could not be
+// read.
+func resourceCount(inv engine.ResourceInventory, list string) string {
+	switch {
+	case list == listNetworks && inv.Networks != nil:
+		return fmt.Sprint(len(inv.Networks))
+	case list == listVolumes && inv.Volumes != nil:
+		return fmt.Sprint(len(inv.Volumes))
 	}
-	return fmt.Sprint(len(inv.Networks) + len(inv.Volumes))
+	return "—"
 }
 
 // localGroupOf reads this host's engine for one kind of inventory.
@@ -562,7 +568,7 @@ func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGrou
 			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
-		g.Resources, g.Count = inv, resourceCount(inv)
+		g.Resources = inv
 	default:
 		rows, err := eng.ListContainers(ctx)
 		if err != nil {
