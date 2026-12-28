@@ -135,7 +135,7 @@ func (s *Service) CreateNetwork(ctx context.Context, request *agentapi.CreateNet
 		if after == nil || slices.ContainsFunc(after, func(n engine.NetworkResource) bool { return n.Name == spec.Name }) {
 			return &agentapi.CreateNetworkResponse{}, nil
 		}
-		return refused("the engine did not make it; the agent's log says why")
+		return refused("the engine did not create it; the agent's log says why")
 	}
 	return &agentapi.CreateNetworkResponse{Outcome: agentapi.NetworkOutcome_NETWORK_OUTCOME_DONE}, nil
 }

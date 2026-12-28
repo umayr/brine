@@ -33,7 +33,7 @@ after Brine restarts.
   seconds.
 - When it cannot know what to do, such as a down without a final answer or a copy
   that differs, the move **waits for you**: the stack's page, the list, Needs
-  attention and an [alert](alerts.md) say so. **Go on** tries that step again.
+  attention and an [alert](alerts.md) say so. **Continue** tries that step again.
 - **Cancel move** works until the target changes. The stack stays on the old host,
   the copies on the new one are deleted, and the app is **not** started again:
   press **Plan** on the old host. If the new host cannot be asked, Brine waits for

@@ -51,13 +51,13 @@ for (const theme of ['light', 'dark']) {
 test('a Plan that misses a network makes it and plans again', async ({ page }) => {
   await open(page, '/stacks/homepage');
   await page.getByRole('button', { name: /^Plan/ }).first().click();
-  const offer = page.getByRole('button', { name: 'Make this network' });
+  const offer = page.locator('[data-host-network-offer] [hx-get]');
   await expect(offer).toBeVisible();
   await page.screenshot({ path: '.shots/network-plan.png' });
   await offer.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New network' });
   await expect(dialog.getByLabel('Name')).toHaveValue('shared');
-  await dialog.getByRole('button', { name: 'Make network' }).press('Enter');
+  await dialog.locator('button[type=submit]').press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('#plan-result [data-host-review]')).toBeVisible();
 });

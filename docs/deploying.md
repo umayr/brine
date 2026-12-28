@@ -242,7 +242,7 @@ remove one.
 ## A missing shared network
 
 A plan of a recipe that names an external network the host does not have is
-refused, with **Make this network** ([shared networks](containers.md#shared-networks)).
+refused, with **Create network** ([shared networks](containers.md#shared-networks)).
 
 ## A container with its own address
 

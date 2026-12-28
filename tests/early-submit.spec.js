@@ -45,7 +45,7 @@ test('the recipe of a running app', async ({ page }) => {
   await expect(page.locator('[data-create-submit]:visible')).toBeVisible();
   await page.getByRole('textbox', { name: 'Stack name' }).fill('early-shop');
   await pressEarly(page);
-  await page.getByRole('button', { name: 'Read again' }).click();
+  await page.locator('#bring-refresh').click();
   await expect(page).toHaveURL(/\/stacks\/early-shop\?brought=shop$/);
   expect(seen.posts.filter(p => p === 'POST /web/compose/running/stacks')).toHaveLength(1);
   expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', '/stacks/early-shop?brought=shop']);
@@ -58,7 +58,7 @@ test('a page that is still loading', async ({ page }) => {
   await page.route('**/static/vendor/app.js*', async route => { await loaded; await route.continue(); });
   await page.goto(new URL('/stacks/new?host=local&project=shop', bring).href, { waitUntil: 'commit' });
   await page.getByRole('textbox', { name: 'Stack name' }).fill('still-loading');
-  await page.getByRole('button', { name: 'Read again' }).click({ noWaitAfter: true });
+  await page.locator('#bring-refresh').click({ noWaitAfter: true });
   expect(seen.posts).toEqual([]);
   load();
   await expect(page.getByRole('textbox', { name: 'Contents of compose.pkl' })).toContainText('name = "still-loading"');

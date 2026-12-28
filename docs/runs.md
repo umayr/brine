@@ -29,7 +29,7 @@ saved or started.
    an update pulls its images. A stack with nothing newer is **Up to date** and
    gets nothing.
 2. If any stack is refused, the run cannot be started.
-3. **Run these steps** applies each plan in turn. A step whose files, secret
+3. **Run** applies each plan in turn. A step whose files, secret
    bindings or backup job changed since the plan is refused.
 
 Only the person who planned can start. A step that needs a second person stops
