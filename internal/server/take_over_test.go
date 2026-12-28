@@ -26,7 +26,7 @@ import (
 func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 	t.Parallel()
 	rig := newAnswerRig(t, &strings.Builder{})
-	rig.host.Held = []*agentapi.HeldContainer{{Id: "c1", Name: "shop-web-1", Service: "web", Project: "shop", Running: true}}
+	rig.host.Held = []*agentapi.HeldContainer{{Id: "c1", Name: "shop-web-1", Service: "web", Project: "shop", Running: true, Image: "example.test/web:1", Data: []string{"volume shop_data at /data"}}}
 	rig.host.Kept = []*agentapi.KeptContainer{{Id: "k1", Name: "shop-web-1", KeptAs: "shop-web-1.dill-taken-over", Restart: "always"}}
 
 	// as sends a form as a person of a role, with the CSRF token unless bare.
@@ -70,7 +70,7 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 		t.Fatalf("a viewer planned a take-over: %d", w.Code)
 	}
 	review := deployer("POST", plan, chosen)
-	for _, want := range []string{"data-host-take-over", "shop-web-1", "checked"} {
+	for _, want := range []string{"data-host-take-over", "shop-web-1", "checked", "service web, image", "example.test/web:1", "volume shop_data at /data"} {
 		if !strings.Contains(review.Body.String(), want) {
 			t.Fatalf("review lacks %q: %d %s", want, review.Code, review.Body)
 		}
@@ -109,6 +109,17 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 		}
 	}
 	audited("", "take over", "shop-web-1")
+
+	// Deleting the stack leaves them on the host, and its question names them.
+	const note = "/web/stacks/paired/volumes"
+	if w := viewer("GET", note, nil); !strings.Contains(w.Body.String(), "take-over stay on") || !strings.Contains(w.Body.String(), "shop-web-1.dill-taken-over") {
+		t.Fatalf("the delete question: %d %s", w.Code, w.Body)
+	}
+	rig.host.KeptErr = errors.New("away")
+	if w := viewer("GET", note, nil); !strings.Contains(w.Body.String(), "Whether old containers are kept") {
+		t.Fatalf("the delete question, unread: %d %s", w.Code, w.Body)
+	}
+	rig.host.KeptErr = nil
 
 	if w := viewer("GET", kept, nil); !strings.Contains(w.Body.String(), "1 old container kept") || strings.Contains(w.Body.String(), ">Remove<") {
 		t.Fatalf("a viewer's kept line: %d %s", w.Code, w.Body)

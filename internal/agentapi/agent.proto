@@ -1189,6 +1189,9 @@ message HeldContainer {
   bool running = 5;
   // refused says why it cannot be taken over, or is empty.
   string refused = 6;
+  string image = 7;
+  // data are the volumes and folders it writes, each as "volume x at /y".
+  repeated string data = 8;
 }
 
 message KeptContainersRequest {

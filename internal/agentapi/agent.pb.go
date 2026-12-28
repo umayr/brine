@@ -6687,7 +6687,10 @@ type HeldContainer struct {
 	Project string `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
 	Running bool   `protobuf:"varint,5,opt,name=running,proto3" json:"running,omitempty"`
 	// refused says why it cannot be taken over, or is empty.
-	Refused       string `protobuf:"bytes,6,opt,name=refused,proto3" json:"refused,omitempty"`
+	Refused string `protobuf:"bytes,6,opt,name=refused,proto3" json:"refused,omitempty"`
+	Image   string `protobuf:"bytes,7,opt,name=image,proto3" json:"image,omitempty"`
+	// data are the volumes and folders it writes, each as "volume x at /y".
+	Data          []string `protobuf:"bytes,8,rep,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6762,6 +6765,20 @@ func (x *HeldContainer) GetRefused() string {
 		return x.Refused
 	}
 	return ""
+}
+
+func (x *HeldContainer) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *HeldContainer) GetData() []string {
+	if x != nil {
+		return x.Data
+	}
+	return nil
 }
 
 type KeptContainersRequest struct {
@@ -14275,14 +14292,16 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06checks\x18\x06 \x03(\v2\x19.brine.agent.v1.PlanCheckR\x06checks\x12>\n" +
 	"\fdata_unknown\x18\a \x03(\v2\x1b.brine.agent.v1.UnknownDataR\vdataUnknown\x12\x17\n" +
 	"\amove_id\x18\b \x01(\tR\x06moveId\x121\n" +
-	"\x04held\x18\t \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\"\x9b\x01\n" +
+	"\x04held\x18\t \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\"\xc5\x01\n" +
 	"\rHeldContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
 	"\aservice\x18\x03 \x01(\tR\aservice\x12\x18\n" +
 	"\aproject\x18\x04 \x01(\tR\aproject\x12\x18\n" +
 	"\arunning\x18\x05 \x01(\bR\arunning\x12\x18\n" +
-	"\arefused\x18\x06 \x01(\tR\arefused\"-\n" +
+	"\arefused\x18\x06 \x01(\tR\arefused\x12\x14\n" +
+	"\x05image\x18\a \x01(\tR\x05image\x12\x12\n" +
+	"\x04data\x18\b \x03(\tR\x04data\"-\n" +
 	"\x15KeptContainersRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\"E\n" +
 	"\x0eKeptContainers\x123\n" +

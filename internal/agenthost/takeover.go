@@ -56,7 +56,7 @@ func (s *Service) RemoveKeptContainers(ctx context.Context, in *agentapi.RemoveK
 func heldMessages(held []host.Held) []*agentapi.HeldContainer {
 	var out []*agentapi.HeldContainer
 	for _, h := range held {
-		out = append(out, &agentapi.HeldContainer{Id: h.ID, Name: h.Name, Service: h.Service, Project: h.Project, Running: h.Running, Refused: h.Refused})
+		out = append(out, &agentapi.HeldContainer{Id: h.ID, Name: h.Name, Service: h.Service, Project: h.Project, Running: h.Running, Refused: h.Refused, Image: h.Image, Data: h.Data})
 	}
 	return out
 }

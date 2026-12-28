@@ -1,7 +1,8 @@
 {{/* host-take-over offers to take over containers Dill did not make, in a review and in a refusal. */ -}}
 {{define "host-take-over"}}<div data-host-take-over>
-  <p class="stack-help stack-break">{{range $i, $c := .Containers}}{{if $i}}, {{end}}<span class="stack-mono">{{$c.Name}}</span>{{end}}</p>
-  {{if .Refused}}<ul class="stack-help">{{range .Containers}}{{if .Refused}}<li class="stack-break">{{.Name}} cannot be taken over: {{.Refused}}.</li>{{end}}{{end}}</ul>
-  {{- else}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" data-replan data-set="{{toJSON (dict "rollback" "" "replace" (or (and (not .Chosen) .IDs) ""))}}"{{if .Chosen}} checked{{end}}><span class="ui-label-text">Take over</span></label>
+  <ul class="stack-help">{{range .Containers}}<li class="stack-break"><span class="stack-mono">{{.Name}}</span>: service {{.Service}}, image <span class="stack-mono">{{.Image}}</span>{{if .Refused}}. Cannot be taken over: {{.Refused}}{{end}}</li>{{end}}</ul>
+  {{template "ui/opens" (dict "ID" "host-take-over-data" "Text" "Data they write")}}
+  <ul id="host-take-over-data" class="stack-help" hidden>{{range .Containers}}<li class="stack-break"><span class="stack-mono">{{.Name}}</span>: {{range $i, $d := .Data}}{{if $i}}, {{end}}{{$d}}{{else}}no volume or folder{{end}}</li>{{end}}</ul>
+  {{if not .Refused}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" data-replan data-set="{{toJSON (dict "rollback" "" "replace" (or (and (not .Chosen) .IDs) ""))}}"{{if .Chosen}} checked{{end}}><span class="ui-label-text">Take over</span></label>
   <p class="stack-help">Stops {{len .Containers}} container{{if ne (len .Containers) 1}}s{{end}} of <span class="stack-mono">{{.Of}}</span> and starts these in their place. If they are not healthy, the old ones come back. Back up their data first.</p>{{end}}
 </div>{{end}}

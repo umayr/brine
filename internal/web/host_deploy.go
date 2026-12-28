@@ -89,6 +89,7 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
 			"\nImages left there stay; Teardown removes them."+
 			"\nSaved data stays where the stack file's save command put it.", on)
+		defer h.keptNote(r.Context(), w, stack.Name, host)
 	}
 	switch {
 	case host == "":
@@ -99,6 +100,25 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "No volumes of this stack are on %s.", on)
 	default:
 		fmt.Fprintf(w, "These volumes stay on %s: %s.", on, strings.Join(names, ", "))
+	}
+}
+
+// keptNote names the containers a take-over left stopped, which deleting the
+// stack leaves on the host.
+func (h *deployPages) keptNote(ctx context.Context, w io.Writer, stack, host string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	kept, err := h.Deploys.Requests.KeptContainers(ctx, stack, host)
+	if err != nil {
+		fmt.Fprintf(w, "\nWhether old containers are kept on %s is unknown.", h.hostName(host))
+		return
+	}
+	var names []string
+	for _, c := range kept {
+		names = append(names, c.GetKeptAs())
+	}
+	if len(names) > 0 {
+		fmt.Fprintf(w, "\nOld containers kept by a take-over stay on %s: %s.", h.hostName(host), strings.Join(names, ", "))
 	}
 }
 
