@@ -400,7 +400,7 @@ func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
 	web := hosttest.ContainerID("web")
 	w := rig.post(action(id, web, "stop"), nil)
-	want := "ro's agent is read-only. To allow changes, open Hosts → ro → Edit and run the new command with deploy access."
+	want := "ro's agent is read-only. To allow changes, open Hosts → ro → Change and run the new command with deploy access."
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), want) {
 		t.Fatalf("read-only: %d %s", w.Code, w.Body)
 	}
@@ -665,7 +665,7 @@ func TestRemoteDetailOfAReadOnlyHost(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e", running("web")))
 	body := html.UnescapeString(rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web")).Body.String())
-	if strings.Contains(body, "hx-post=\"/web/hosts") || strings.Count(body, `aria-disabled="true"`) != 3 || !strings.Contains(body, "ro's agent is read-only. To allow changes, open Hosts → ro → Edit and run the new command with deploy access.") {
+	if strings.Contains(body, "hx-post=\"/web/hosts") || strings.Count(body, `aria-disabled="true"`) != 3 || !strings.Contains(body, "ro's agent is read-only. To allow changes, open Hosts → ro → Change and run the new command with deploy access.") {
 		t.Errorf("read-only detail: %s", body)
 	}
 }
@@ -742,7 +742,7 @@ func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.
 
 func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"open Hosts → nas → Edit", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
+	for _, text := range []string{"open Hosts → nas → Change", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
 		w := httptest.NewRecorder()
 		setNotice(w, hostNotice{Title: text, Text: text, Tone: "warn"})
 		raw := w.Header().Get("HX-Trigger")

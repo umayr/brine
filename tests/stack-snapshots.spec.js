@@ -108,13 +108,23 @@ for (const theme of ['dark', 'light']) {
         await expect(stuck.locator('[data-snapshot-image-id]')).toHaveText('cccccccccccc');
         await expect(stuck.locator('[data-snapshot-state]')).toHaveText('remove_unknown');
         await expect(stuck.locator('[data-snapshot-removal]')).toContainText('can no longer be restored');
-        await expect(stuck.getByRole('button', { name: 'Restore data' })).toHaveCount(0);
+        await expect(stuck.locator('[data-snapshot-restore]')).toHaveCount(0);
+        await expect(stuck.locator('[data-snapshot-says]')).toHaveText('Removal unknown');
+        // One line each: the rest is opened, by keyboard too.
+        await expect(stuck.locator('[data-snapshot-state]')).toBeHidden();
+        await stuck.locator('[aria-controls]').focus();
+        await page.keyboard.press('Enter');
+        await expect(stuck.locator('[data-snapshot-state]')).toBeVisible();
+        await expect(stuck.locator('[data-snapshot-removal]')).toBeVisible();
         await expect(list.locator('[data-snapshot-foreign]')).toHaveText(['No record in Brine of who saved it. Restoring it takes its own confirmation.']);
         await expect(list).toContainText('Safety copy');
         await expect(list).toContainText('still stored');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await list.screenshot({ path: info.outputPath('saved.png') });
-        await list.getByRole('button', { name: 'Restore data' }).first().click();
+        const restore = list.locator('[data-snapshot-restore]').first();
+        await expect(restore).toBeVisible();
+        await restore.focus();
+        await page.keyboard.press('Enter');
         const review = page.locator('[data-host-review]');
         await expect(review.locator('[data-snapshot-step="restore"]')).toContainText('Everything written after that time is lost');
         await expect(review.locator('[data-snapshot-step="save"]')).toContainText('Safety copy of web');
@@ -130,7 +140,7 @@ for (const theme of ['dark', 'light']) {
         const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
         await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
-        await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).getByRole('button', { name: 'Restore data' }).click();
+        await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).locator('[data-snapshot-restore]').click();
         const review = page.locator('[data-host-review]');
         const confirm = review.locator('[data-host-unrecorded="web"]');
         await expect(confirm).toContainText('2026-03-04 05:06 UTC');

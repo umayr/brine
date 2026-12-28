@@ -33,7 +33,7 @@ const (
 
 // Refusal reasons, shown on the Hosts page and logged.
 const (
-	refusedOwnEngine = "This host's agent runs on the container engine Brine itself uses, so it cannot be used: that engine would get two Dill markers, and two agents would lock it separately. Revoke this host, or run its agent on another engine."
+	refusedOwnEngine = "This host's agent runs on the container engine Brine itself uses, so it cannot be used: that engine would get two Dill markers, and two agents would lock it separately. Remove this host, or run its agent on another engine."
 	undecidedOwn     = "Checking whether this host's engine is the one Brine itself uses."
 )
 

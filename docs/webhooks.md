@@ -15,6 +15,7 @@ flags see the [flag table](../README.md#flags).
 
 **Incoming → Add trigger**: pick a stack on its target, an action, and either
 leave **Daily at** empty (a signed webhook) or set it with an IANA **Time zone**
+(a new schedule, here or elsewhere in Brine, starts with your browser's)
 (a schedule, which has no address or secret). Each trigger grants that one
 action on that stack and target; to change its kind, make a new one. An optional
 **Ends** date makes it refuse afterwards and show in Needs attention. Pausing,

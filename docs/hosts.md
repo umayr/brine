@@ -28,6 +28,9 @@ Podman command has two parts.
   be reached; more access takes effect once Brine accepts the command.
 - **Allow consoles** (needs deploy access) lets the owner open a
   [console](containers.md#console) there.
+- **Name** it with up to 64 letters, digits, dots, hyphens or underscores; the
+  name stands for the host in addresses. No two hosts share one, compared without
+  case, and `local` is Brine's own host.
 - On Podman the API socket must run, and the service that starts the agent after
   a reboot: `systemctl enable --now podman.socket podman-restart.service`.
 
@@ -47,7 +50,24 @@ Choose **Podman, rootless**.
 
 ## Change, upgrade, move, remove
 
-**Edit** changes the name, access, console or engine. Its command stops and
+Each host's page has **Settings**, for an owner:
+
+- **Name**, Brine's own host included. Renaming changes names and addresses only:
+  nothing is redeployed and no agent is paired again. Past deploys, moves, runs
+  and sent events keep the name of their time.
+- **Access** and **Console** of a paired host. **Change** there changes the
+  access, console or engine.
+- **Console** of Brine's own host: the [switch](containers.md#console). Its agent
+  always has deploy access.
+- **Limits** a host with deploy access holds its apps to. They are one set for all
+  hosts, so **Change** leads to [Settings → Reliability](reliability.md#limits-for-apps-without-their-own).
+- **Agent** of a paired host: its version, and **Upgrade** where it can
+  [upgrade itself](#upgrade), or the command that does it.
+
+The range for [new networks](containers.md#shared-networks) is one for all hosts,
+under **Settings → General**.
+
+**Change** gives a command to run on the host. It stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays;
 access that the command lowered stays lowered.
@@ -59,7 +79,7 @@ remove the old agent, so first run the command the dialog shows, such as
 `sudo podman stop -t 200 brine-agent && sudo podman rm brine-agent`. Rootful and
 rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
-remove the old one.
+remove the old one, which gives the new one the name alone.
 
 ### Upgrade
 
@@ -70,13 +90,13 @@ paired and its apps keep running, but Brine reads, deploys and checks nothing
 there. A request that was running stays unknown and is settled when the agent is
 back.
 
-**Agents of v0.45.0 and older do not know how.** Run the command on the host's
-page one last time. It holds no code or secret.
+**Agents of v0.45.0 and older do not know how.** Run the command under **Agent**
+on the host's page one last time. It holds no code or secret.
 
 - The host decides: `--self-upgrade`, which the join command has for deploy
   access, and for read-only access only if you tick **Upgrade by itself**.
-- **Settings → Updates → Upgrade agents by themselves** is on at first. Off, the
-  host's page has an **Upgrade** button.
+- **Settings → Updates → Upgrade agents by themselves** is on at first. Off, use
+  **Upgrade** under **Agent**.
 - A failure is shown on the host's page, and in the alert for a host that is
   gone. Brine tries again after 1, 5 and 15 minutes, then leaves it to you, and
   meanwhile upgrades no other host by itself. Every attempt is in the audit log.
@@ -238,9 +258,12 @@ again.
 and engine data disk. A host that is silent, refused or whose disk is 90 % full says so
 beside its name. The line opens with the reason, the engine, access, agent version and
 stacks. A full disk is known from live figures or the
-[metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: Brine's own
-by the one its engine reports (**this host** until it has), a paired host by the one
-you gave it; two alike are numbered. With more than one host, the dashboard,
+[metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: a paired
+host by the one you gave it, Brine's own by the machine name its engine reports,
+made to fit (`local` until it has). That name is saved the first time and stays
+when the machine is renamed. In addresses `local` always means Brine's own host.
+Where there are several hosts, it is marked **here**. Two hosts that already share a name both say so and the later one is
+shown with a number; give one another name. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
 the last 15 minutes, which follow your Live updates setting and begin with what
 metrics history recorded of them. A host's first reading has no CPU figure; until

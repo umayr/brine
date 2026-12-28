@@ -113,6 +113,8 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
+	// Audit is whether to link the audit log, where changes to Brine itself are.
+	Audit             bool
 	Rows              []activityRecord
 	Filter            activityFilter
 	Chips             []activityChip
@@ -199,6 +201,7 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	_, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
 		pageData: h.head(r, "activity"),
+		Audit:    auth.IsOwner(r),
 		Rows:     matching[:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),

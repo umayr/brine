@@ -31,6 +31,13 @@ type ssoServer struct {
 
 func newSSOServer(t *testing.T, with ...func(*config.Config)) *ssoServer {
 	t.Helper()
+	return ssoServerOf(t, auth.OIDCConfig{OwnerGroup: "owners", ViewerGroup: "viewers"}, with...)
+}
+
+// ssoServerOf is newSSOServer with the groups of cfg, or none for roles given in
+// People.
+func ssoServerOf(t *testing.T, oidc auth.OIDCConfig, with ...func(*config.Config)) *ssoServer {
+	t.Helper()
 	root := backupTestRoot(t)
 	dataDir := filepath.Join(root, "data")
 	testutil.OK(t, os.Mkdir(dataDir, 0700))
@@ -42,8 +49,8 @@ func newSSOServer(t *testing.T, with ...func(*config.Config)) *ssoServer {
 	p := oidctest.New(t)
 	secret := filepath.Join(root, "client-secret")
 	testutil.Write(t, secret, oidctest.ClientSecret)
-	if err := authn.EnableOIDC(auth.OIDCConfig{PublicURL: "http://127.0.0.1:8080", Issuer: p.URL, ClientID: oidctest.ClientID, ClientSecretFile: secret,
-		OwnerGroup: "owners", ViewerGroup: "viewers"}); err != nil {
+	oidc.PublicURL, oidc.Issuer, oidc.ClientID, oidc.ClientSecretFile = "http://127.0.0.1:8080", p.URL, oidctest.ClientID, secret
+	if err := authn.EnableOIDC(oidc); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
@@ -198,6 +205,28 @@ func TestPeopleAreOnlyTheOwners(t *testing.T) {
 	}
 }
 
+func TestOnlyOwnersLearnOfWhoWaits(t *testing.T) {
+	t.Parallel()
+	f := ssoServerOf(t, auth.OIDCConfig{})
+	f.sso(t, "u-a", "alice", "")
+	viewer, deployer := f.session(t, "sso:x", auth.RoleViewer), f.session(t, "sso:y", auth.RoleDeployer)
+	for _, path := range []string{"/", "/attention"} {
+		if body := f.get(path, &f.owner).Body.String(); !strings.Contains(body, "alice waits for a role") {
+			t.Error("the owner is not told on", path)
+		}
+		for name, as := range map[string]*principal{"viewer": &viewer, "deployer": &deployer} {
+			w := f.get(path, as)
+			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "alice") {
+				t.Error(name, "learns of who waits on", path, w.Code)
+			}
+		}
+	}
+	f.sso(t, "u-b", "bob", "")
+	if body := f.get("/attention", &f.owner).Body.String(); !strings.Contains(body, "2 people wait for a role") {
+		t.Error("two who wait are not counted")
+	}
+}
+
 func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	t.Parallel()
 	f := newSSOServer(t)
@@ -241,7 +270,7 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 
 	// The owner sees who is listed; what the provider sent is text.
 	page = f.get("/settings/people", &f.owner).Body.String()
-	for _, want := range []string{"sso:vic", "&lt;script&gt;", "Local password", `aria-label="Disable sso:vic"`, `href="/settings/people"`} {
+	for _, want := range []string{"sso:vic", "&lt;script&gt;", "Local password", `aria-label="Disable vic"`, `href="/settings/people"`} {
 		if !strings.Contains(page, want) {
 			t.Error("People lacks", want)
 		}

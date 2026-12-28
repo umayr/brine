@@ -81,7 +81,7 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
   await page.keyboard.press('Tab');
   await expect(field).toBeFocused();
   await page.keyboard.type('  first line');
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('second ');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
@@ -92,7 +92,7 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
   await page.keyboard.press('Enter');
   const body = new URLSearchParams((await sent).postData());
   expect(body.get('value').replace(/\r\n/g, '\n')).toBe('  first line\nsecond ');
-  const notice = panel.locator('.ui-alert, .ui-okline').filter({ hasText: 'Saved api-token on this host.' });
+  const notice = panel.locator('.ui-alert, .ui-okline').filter({ hasText: 'Saved api-token on local.' });
   await expect(notice).toContainText('It ends in a space.');
   await expect(notice).toBeFocused();
   await expect(panel.getByText('Typed value', { exact: true })).toBeVisible();
@@ -117,7 +117,8 @@ test('a save that fails shows an empty field and no success', async ({ page }) =
   for (const [value, said] of [['refused', 'A file Brine did not write is at that path'], ['unknown', 'Not known whether db-password was written']]) {
     if (!(await panel.getByLabel('Value of db-password').isVisible())) await panel.locator('[data-set-secret="db-password"]').click();
     await panel.getByLabel('Value of db-password').fill(value);
-    await panel.getByRole('button', { name: 'Save value' }).click();
+    // Enter saves what was typed.
+    await panel.getByLabel('Value of db-password').press('Enter');
     await expect(panel.getByText(said).first()).toBeVisible();
     await expect(panel.locator('textarea[name="value"]').last()).toHaveValue('');
     await expect(panel.getByText('Saved db-password')).toHaveCount(0);

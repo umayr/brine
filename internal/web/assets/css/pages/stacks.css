@@ -5,8 +5,6 @@
 
 /* shared small helpers */
 .stack-flow { display: grid; gap: var(--space-3); min-width: 0; }
-.stack-pad { padding: var(--space-4) var(--space-4); }
-.stack-rule { border-top: var(--border-width) solid var(--line-default); }
 .stack-part + .stack-part { margin-top: var(--space-6); }
 .stack-part .ui-opens { font-size: var(--font-size-sm); color: var(--text-muted); }
 .stack-part .ui-alert .ui-opens { font-size: inherit; color: inherit; }
@@ -124,6 +122,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-newer { display: inline-flex; align-items: center; gap: var(--space-1); }
 .stack-row-newer svg { width: 0.75rem; height: 0.75rem; color: var(--text-dim); }
 .stack-row-newer b { color: var(--text-default); font-weight: var(--font-weight-medium); }
+button.stack-row-newer { min-height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
+button.stack-row-newer:hover b { color: var(--accent); }
 .stack-row-words { font-size: var(--font-size-base); }
 .stack-figure-hot { color: var(--status-warn); }
 .stack-figure-stale { color: var(--status-unknown); text-decoration: underline dotted; }
@@ -139,7 +139,6 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; }
 .stack-row-facts dd { margin: 0; overflow-wrap: anywhere; }
 .stack-row-facts form { display: inline; }
-.stack-row-phone { display: none; }
 /* Where the containers or their host cannot be read, that is why there are no figures. */
 .stack-main:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
 /* One that is wrong lies on its tint, and its first button stands out. */
@@ -153,7 +152,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 @media (max-width: 680px) {
   .stack-rows-head { display: none; }
   /* The name, its figures or its one button; the words under the name, and the actions under what is opened. */
-  a.stack-row-app { min-height: 2.75rem; }
+  a.stack-row-app, button.stack-row-newer { min-height: 2.75rem; }
   .stack-row { --row-height: 3.5rem; grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
   .stack-row-fig { color: var(--text-muted); font-size: var(--font-size-sm); }
   .stack-row-words { flex-basis: 100%; font-size: var(--font-size-sm); }
@@ -161,13 +160,15 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
   .stack-row:has(> .stack-row-name > [aria-expanded="true"]) > .stack-row-acts { grid-column: 2 / -1; grid-row: 3; display: flex; justify-content: flex-start; gap: var(--space-2); padding-bottom: var(--space-4); }
   .stack-row-acts .ui-button { --btn-min-h: 2.75rem; --btn-pad-x: var(--space-3); --btn-font-size: var(--font-size-sm); }
   .stack-row-acts .ui-button-xs { --btn-line: var(--line-strong); --btn-fg: var(--text-default); }
-  .stack-row.stack-row-wrong > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
-  .stack-row-wrong > .stack-row-acts .ui-button-xs, .stack-row-wrong > .stack-row-fig { display: none; }
+  /* A broken one shows its Logs, where the cause is; what changes it waits for the opened row. */
+  .stack-row.stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
+  .stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts .ui-button:not([data-open-logs]) { display: none; }
+  .stack-row-wrong > .stack-row-acts [data-open-logs] { --btn-bg: var(--surface-bg); }
+  .stack-row-wrong > .stack-row-fig { display: none; }
   .stack-row-wrong { margin-right: calc(-1 * var(--space-2)); padding-right: var(--space-2); }
   .stack-row-more { padding-right: 0; }
   .stack-row-facts { display: grid; gap: var(--space-2); }
   .stack-row-facts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
-  .stack-row-phone { display: inline-flex; margin-top: var(--space-3); min-height: 2.75rem; }
 }
 
 /* the dialogs of its settings */
@@ -201,12 +202,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-section-head :is(.ui-section-title, .ui-actions) { margin: 0; }
 
-/* panels (git source, project transfer, variables, history) */
-.stack-panel { padding: 0; overflow: hidden; }
-.stack-flow.stack-panel { padding: var(--space-4) var(--space-4); }
-.stack-panel > .stack-flow { padding: 0 var(--space-4) var(--space-4); }
-.stack-panel > .stack-panel-title { padding: var(--space-3) var(--space-4); }
-.stack-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-default); }
+/* Git source, under Compose: its title and actions, then the label and value rows of the stack's details. */
+.stack-git-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
 .stack-panel-lead { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-panel-title { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .stack-panel-toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -217,9 +214,11 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .git-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* The last auto-deploy: a compact badge, then commit, reason and time, wrapping. */
 .git-auto-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
-.stack-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-4); }
-.stack-facts > div { min-width: 0; overflow-wrap: anywhere; }
-.stack-facts .ui-field-caption { margin-bottom: var(--space-1); }
+.stack-fact-grid.git-source-grid { padding-left: 0; }
+.git-source-grid > div { min-width: 0; }
+.git-source-grid > .git-source-url { grid-column: span 2; }
+.git-submodules > li { border-top: 0; padding: 0; }
+#git-result:not(:empty), .stack-git .stack-settings { margin-top: var(--space-3); }
 .stack-settings > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); cursor: pointer; list-style: none; }
 .stack-settings > summary::-webkit-details-marker { display: none; }
 .stack-settings > summary:hover { color: var(--text-default); }
@@ -239,8 +238,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 details.stack-help > summary { cursor: pointer; }
 details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (max-width: 680px) {
-  .stack-facts, .stack-form { grid-template-columns: minmax(0, 1fr); }
-  .stack-pad, .stack-panel-head, .stack-facts { padding-inline: var(--space-4); }
+  .stack-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* compose */
@@ -272,9 +270,16 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
 /* saved data: what a review saves and restores, and the stack's snapshots */
-.stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
-.stack-snapshot-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
-.stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
+.stack-snapshot-steps ul { display: grid; gap: var(--space-3); }
+.ui-lines.snapshot-lines { --lines-figs: [when] auto; }
+.snapshot-lines .ui-lines-num { overflow: visible; }
+/* A narrow screen has no room beside Restore data: when it was saved stands under the words. */
+@media (max-width: 680px) {
+  .ui-lines.snapshot-lines { --lines-figs: ; }
+  .snapshot-lines .ui-lines-row > .ui-opens-row { min-height: 0; padding-block-start: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-num { grid-column: says; grid-row: 2; justify-self: start; padding-block-end: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-acts { grid-column: acts; grid-row: 1 / span 2; padding-bottom: 0; }
+}
 #stack-snapshots { min-block-size: 1px; }
 #stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }
 

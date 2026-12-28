@@ -50,7 +50,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	w := r.post("/web/stacks/web/host/plan", nil)
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Apply to this host") || strings.Contains(review, "Not deployed by Brine") {
+	if w.Code != 200 || !strings.Contains(review, "Apply to synthetic") || strings.Contains(review, "Not deployed by Brine") {
 		t.Fatalf("plan: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)

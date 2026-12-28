@@ -70,6 +70,9 @@ var (
 	ErrState = errors.New("the saved update checks cannot be read")
 )
 
+// ReasonEarlier is why nothing is checked while an earlier version runs.
+const ReasonEarlier = "not checked while an earlier version runs"
+
 // Stack is a stack Brine has.
 type Stack struct {
 	ID      store.StackID
@@ -83,6 +86,9 @@ type Image struct {
 	Service, Reference string
 	// Never is pull policy never: an update would not pull it.
 	Never bool
+	// Earlier is that Never is Brine's doing: an earlier version runs, which
+	// going back deployed without pulling.
+	Earlier bool
 }
 
 // Deploy is a stack's last successful deploy. ID is empty for a stack that was
@@ -447,6 +453,9 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		// An update pulls no pinned image anyway, so the policy says no more.
 		case image.Never && !pinned:
 			next.State, next.Reason = CannotTell, "the service is set to never pull"
+			if image.Earlier {
+				next.Reason = ReasonEarlier
+			}
 		case refused[key]:
 			next.State, next.Reason = CannotTell, reasons[loginRefused]
 		case !asked && now.Before(failed.until):

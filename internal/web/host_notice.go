@@ -17,7 +17,7 @@ import (
 )
 
 func textReadOnly(host string) string {
-	return host + "'s agent is read-only. To allow changes, open Hosts → " + host + " → Edit and run the new command with deploy access."
+	return host + "'s agent is read-only. To allow changes, open Hosts → " + host + " → Change and run the new command with deploy access."
 }
 
 // hostAccess is what Brine last heard of a host's access.

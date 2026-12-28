@@ -231,6 +231,26 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.querySelector('details[open]'))) event.preventDefault();
   });
 
+  // A new schedule starts with the browser's time zone. An input that asks for it
+  // holds UTC, which stays where the browser says none.
+  document.addEventListener('htmx:load', event => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone || zone === 'Etc/Unknown') return;
+    for (const input of event.detail.elt.querySelectorAll('[data-own-zone]')) input.value = input.defaultValue = zone;
+  });
+
+  // Steps that name Brine's address hold an example until this page's own origin
+  // replaces it, where that can be the address: https, or http on this machine.
+  document.addEventListener('htmx:load', event => {
+    const { protocol, hostname, origin } = root.location;
+    if (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return;
+    for (const steps of event.detail.elt.querySelectorAll('[data-own-origin]')) {
+      const named = text => text.replace(steps.dataset.ownOrigin, origin);
+      for (const code of steps.querySelectorAll('code')) code.textContent = named(code.textContent);
+      for (const button of steps.querySelectorAll('[data-copy]')) button.dataset.copy = named(button.dataset.copy);
+    }
+  });
+
   document.addEventListener('click', event => {
     const button = event.target.closest?.('[data-dialog-open], [data-dialog-close]');
     if (!button) return;

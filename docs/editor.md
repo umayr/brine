@@ -18,6 +18,7 @@ after you opened it, Save says so and lets you load the new one or **Overwrite**
 - **Problems** are underlined. The first is named under the editor and opens to
   the others and Dill's own output. Press one, or `F8` for the next, to go to
   its line; `⌘.` or `Ctrl+.` applies its fix.
+- **Edit** puts the cursor in the file, except on a phone.
 - `Tab` indents. To leave the editor by keyboard, press `Esc`, then `Tab`.
 
 ## Checks

@@ -15,10 +15,7 @@ import (
 // The Containers page lists one host's containers by stack: Brine's stacks on
 // that host first, then what other tools run there.
 
-const (
-	composeProjectLabel = "com.docker.compose.project"
-	noGroupName         = "No group"
-)
+const composeProjectLabel = "com.docker.compose.project"
 
 // brineStacks are the stacks Brine knows, on every host. Without them, every
 // container is listed as another tool's, which claims nothing for Brine.
@@ -52,6 +49,9 @@ type ctrGroup struct {
 	Words       []ctrWord
 	Open        bool
 	Members     []ctrMember
+	// Alone is a container of no stack and no project: its own row, not a group,
+	// named and ordered by itself among the other tools'.
+	Alone bool
 }
 
 type ctrWord struct{ Level, Text string }
@@ -87,12 +87,20 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 	for _, c := range list {
 		k := key{name: c.Stack}
 		if c.Stack == "" || !mine[c.Stack] {
-			k = key{other: true, name: cmp.Or(c.Stack, c.Labels[composeProjectLabel], noGroupName)}
+			k = key{other: true, name: cmp.Or(c.Stack, c.Labels[composeProjectLabel])}
 		}
 		grouped[k] = append(grouped[k], c)
 	}
 	tree := ctrTree{Host: host, HostName: hostName}
 	for k, members := range grouped {
+		if k == (key{other: true}) {
+			for _, c := range members {
+				g := ctrGroupOf(host, "", true, []engine.ContainerInfo{c}, stale)
+				g.Name, g.Alone = c.Name, true
+				tree.Others = append(tree.Others, g)
+			}
+			continue
+		}
 		g := ctrGroupOf(host, k.name, k.other, members, stale)
 		if k.other {
 			g.Bring = bringLink(host, k.name, members, stale)
@@ -104,8 +112,7 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 	}
 	for _, groups := range [][]ctrGroup{tree.Mine, tree.Others} {
 		slices.SortFunc(groups, func(a, b ctrGroup) int {
-			// Containers that belong to nothing come last.
-			return cmp.Or(levelRank[a.Level]-levelRank[b.Level], compareBool(a.Name == noGroupName, b.Name == noGroupName), strings.Compare(a.Name, b.Name))
+			return cmp.Or(levelRank[a.Level]-levelRank[b.Level], compareBool(a.Alone, b.Alone), strings.Compare(a.Name, b.Name))
 		})
 	}
 	return tree

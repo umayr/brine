@@ -826,6 +826,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
+	h.noteApplied(r.Context(), stack.ID, r.PostFormValue("request"))
 	run, paused, err := h.Deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
 		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
@@ -852,6 +853,14 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, autoDeployPaused)
 	}
 	streamRun(w, r, run, 0)
+}
+
+// noteApplied tells the audit log which request an apply sends, when it is not a
+// deploy: the address says only that one was applied.
+func (h *deployPages) noteApplied(ctx context.Context, stack store.StackID, request string) {
+	if rec, err := h.Deploys.Requests.Store.Load(stack, request); err == nil && rec.ActionName() != hostdeploy.ActionUp {
+		audit.NoteOption(ctx, string(rec.ActionName()))
+	}
 }
 
 // planOutOfDate is whether err says that a plan is no longer of what would be

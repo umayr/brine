@@ -191,6 +191,14 @@ func (a *Authenticator) SetPublicURL(address string) error {
 	return nil
 }
 
+// PublicURL is --public-url as an origin, or empty where Brine was not told.
+func (a *Authenticator) PublicURL() string {
+	if a.public == nil {
+		return ""
+	}
+	return a.public.Scheme + "://" + a.public.Host
+}
+
 // EnableOIDC is startup-only: it turns on sign-in through cfg's provider. The
 // provider is not asked anything until someone signs in, so that Brine starts
 // without it.

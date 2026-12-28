@@ -4,8 +4,16 @@ Brine records every state-changing request (POST, PUT, PATCH, DELETE), refused
 ones included. The one exception is the editor's
 [check while typing](editor.md#checks): an accepted one is not recorded. It is always on. Read and export it under **Settings → Audit log**
 (owner session or API token; `GET /settings/audit/export` gives JSON lines).
+For the owner, **Activity** links it as **Changes to Brine**.
 Filter by actor, action, object, host, stack or revision; an entry opens to all
 that was recorded.
+
+The page says each action in the words of its button and names what it was for,
+such as **Deploy** and the stack. That is what was asked: an accepted deploy can
+still fail, and **Activity** says how it ended. A host is shown by what it is
+called now, and by its ID once it is removed. The opened entry has the recorded
+`action`, which the filter finds; the export and the API have only the recorded
+values.
 
 ## Fields
 
@@ -24,7 +32,10 @@ that was recorded.
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
 - A deploy is `stack.deploy`. Up to 0.39 one from the browser was
-  `stack.host_deploy`; a search for either name finds both.
+  `stack.host_deploy`; a search for either name finds both. So is sending any
+  reviewed plan: when it is not a deploy, `options` of its result says what it
+  is, such as `stop`.
+- Creating a stack names it in `stack`, and creating a group its ID in `object`.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
@@ -55,7 +66,9 @@ that was recorded.
   deploy can still fail.
 
 Operations that start work also write a `started` entry, with the same `op`,
-before running, so a crash leaves a record. Webhook deliveries are
+before running, so a crash leaves a record. The page leaves it out once the
+result of that `op` is recorded, so **Started** there is one with no result; the
+export has both. Webhook deliveries are
 `webhook.ingress`; only verified ones are attributed to `webhook`.
 
 **Never recorded:** bodies, form fields, variables, secrets, codes, tokens, cookies,
