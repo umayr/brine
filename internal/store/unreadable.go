@@ -176,5 +176,8 @@ func (s *FSStore) nameFree(host, name string, except StackID) error {
 			return &ExistsError{name}
 		}
 	}
+	if s.held != nil && s.held(host, name, except) {
+		return &ExistsError{name}
+	}
 	return nil
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -145,6 +146,10 @@ func New(d Deps) (_ *Server, err error) {
 	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, s.Hosts.Paired))
 	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
+	// A name stays with a stack on both hosts of its move while it runs.
+	s.Stacks.SetHeld(func(host, name string, except store.StackID) bool {
+		return s.moves.Holds(cmp.Or(host, hostdeploy.LocalHost), name, except)
+	})
 	s.agents = s.openAgents()
 	s.destinations = destinations.Open(cfg.DataDir)
 	if err := s.openWebhooks(); err != nil {

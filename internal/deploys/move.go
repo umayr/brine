@@ -103,6 +103,11 @@ func (w MoveWork) Against(ctx context.Context, m moves.Move) (out []moves.Reason
 		add("same_host", "the stack is on that host already", "choose another one")
 		return out, false
 	}
+	if err := s.stacks.NameFree(storedMoveHost(m.To.ID), st.Name, st.ID); errors.As(err, new(*store.ExistsError)) {
+		add("name_taken", m.To.Name+" already has a stack named "+st.Name, "delete that one, or choose another host")
+	} else if err != nil {
+		add("names_unknown", "which stacks "+m.To.Name+" has cannot be read", "")
+	}
 	if st.Approval != nil && st.Approval.Required {
 		add("approval_needed", "the stack needs a second person, whom a move does not ask", "turn that off in Details for the move, or move the stack by hand")
 	}
@@ -157,6 +162,19 @@ func (w MoveWork) runsItself(ctx context.Context, stack, host string) (bool, err
 	return slices.ContainsFunc(list.GetContainers(), func(c *agentapi.Container) bool { return c.GetStack() == stack && c.GetSelf() }), err
 }
 
+// Claim keeps stacks of m's name off the host while take runs.
+func (w MoveWork) Claim(m moves.Move, host string, take func() error) error {
+	return w.Deploys.stacks.Claim(storedMoveHost(host), m.Name, m.Stack, take)
+}
+
+// storedMoveHost is a move's host as a stack names it: "" for this machine.
+func storedMoveHost(host string) string {
+	if host == hostdeploy.LocalHost {
+		return ""
+	}
+	return host
+}
+
 // Target is the deploy ID of the stack's host.
 func (w MoveWork) Target(stack store.StackID) (string, error) {
 	st, err := w.Deploys.stacks.Get(stack)
@@ -173,9 +191,7 @@ func (w MoveWork) Target(stack store.StackID) (string, error) {
 // SetTarget turns Git auto-deploy off first, so that a person applies the first
 // plan on the new target.
 func (w MoveWork) SetTarget(ctx context.Context, m moves.Move, host string) error {
-	if host == hostdeploy.LocalHost {
-		host = ""
-	}
+	host = storedMoveHost(host)
 	s := w.Deploys
 	return s.Requests.SetTarget(hostdeploy.ForMove(ctx), m.Stack, func() error {
 		st, err := w.stack(m)

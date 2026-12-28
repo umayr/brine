@@ -28,6 +28,23 @@ type FSStore struct {
 	metadataObserver MetadataObserver
 	metadataSync     func(int) error // test-only directory sync fault injection
 	newID            func(name string) StackID
+	held             func(host, name string, except StackID) bool // see SetHeld
+}
+
+// SetHeld has a name count as taken on a host while held says so, as that of a
+// stack being moved to or from it is. It is set before the store is used, and
+// held is called under the store's lock, so it must not call back.
+func (s *FSStore) SetHeld(held func(host, name string, except StackID) bool) { s.held = held }
+
+// Claim runs take while the name is free on host, and holds stacks from being
+// made or moved until it returns, so that take can publish a hold on it.
+func (s *FSStore) Claim(host, name string, except StackID, take func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.nameFree(host, name, except); err != nil {
+		return err
+	}
+	return take()
 }
 
 // NewFSStore creates an FSStore rooted at dataDir, creating the stacks

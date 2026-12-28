@@ -150,6 +150,8 @@ func (f *fixtureMove) Settled(_ context.Context, stack store.StackID, request st
 	return f.Record(stack, request)
 }
 
+func (f *fixtureMove) Claim(_ moves.Move, _ string, take func() error) error { return take() }
+
 func (f *fixtureMove) Target(stack store.StackID) (string, error) {
 	st, err := f.stacks.Get(stack)
 	if err != nil {
