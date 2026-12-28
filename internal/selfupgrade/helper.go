@@ -178,6 +178,11 @@ func restore(ctx context.Context, e Engine, j *journal) error {
 		return err
 	}
 	if found {
+		// Brine never accepted it, so it has no work to finish. Podman's forced
+		// removal would still wait out its stop timeout.
+		if running(next) {
+			_ = e.ContainerStop(ctx, next.ID, noWait()) // the removal says what is wrong
+		}
 		if err := remove(ctx, e, next.ID); err != nil {
 			return fmt.Errorf("remove the new agent: %w", err)
 		}
