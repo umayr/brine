@@ -190,3 +190,80 @@ test('a group opened or closed by the reader stays so across reads, by keyboard 
   await expect(chevron).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#containers-body [data-ctr-list] > li > ul').first()).toBeVisible();
 });
+
+// Reads the list once more and waits until that read was answered or lost.
+const reread = page => page.locator('#containers-body').evaluate(body => new Promise(resolve => {
+  body.addEventListener('htmx:afterRequest', () => setTimeout(resolve), { once: true });
+  htmx.trigger(body, 'inventory-refresh');
+}));
+// The list as the fixture has it, answered again byte for byte unless the test says otherwise.
+async function scripted(page) {
+  const answer = {};
+  await page.addInitScript(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
+  await page.route('**/web/containers', async route => {
+    answer.first ??= await (await route.fetch()).text();
+    if (answer.abort) return route.abort();
+    return route.fulfill({ status: answer.status || 200, contentType: 'text/html', body: answer.body ?? answer.first });
+  });
+  await page.goto(new URL('/containers', baseURL).href);
+  await expect(rows(page).first()).toBeAttached();
+  return answer;
+}
+const mark = page => rows(page).first().evaluate(row => { window.drawnRow = row; });
+const sameRow = page => page.evaluate(() => window.drawnRow.isConnected);
+
+test('the same answer again leaves the rows as they are, and a different one replaces them', async ({ page }) => {
+  const answer = await scripted(page);
+  await mark(page);
+  await reread(page);
+  await reread(page);
+  expect(await sameRow(page)).toBe(true);
+  answer.body = answer.first.replace('data-name="grafana"', 'data-name="renamed"');
+  await reread(page);
+  await expect(page.locator('#containers-body [data-name="renamed"]')).toHaveCount(1);
+  expect(await sameRow(page)).toBe(false);
+});
+
+for (const [how, fail] of [['refused', { status: 503 }], ['lost', { abort: true }], ['said not to be readable', { body: '<p data-not-read>Containers not readable</p>' }]]) {
+  test(`after a read that was ${how}, the answer shown before it brings the rows back`, async ({ page }) => {
+    const answer = await scripted(page);
+    const count = await rows(page).count();
+    Object.assign(answer, fail);
+    await reread(page);
+    await expect(rows(page)).toHaveCount(0);
+    for (const key of Object.keys(fail)) delete answer[key];
+    await reread(page);
+    await expect(rows(page)).toHaveCount(count);
+  });
+}
+
+test('rows that something else changed are drawn again from the same answer', async ({ page }) => {
+  await scripted(page);
+  const count = await rows(page).count();
+  const name = rows(page).first().locator('.ui-lines-says b');
+  const said = await name.textContent();
+  await name.evaluate(element => { element.firstChild.data = 'changed here'; });
+  await reread(page);
+  await expect(name).toHaveText(said);
+  await rows(page).first().evaluate(row => row.remove());
+  await reread(page);
+  await expect(rows(page)).toHaveCount(count);
+  await page.locator('#containers-body').evaluate(body => { body.innerHTML = '<p>Something else</p>'; });
+  await reread(page);
+  await expect(rows(page)).toHaveCount(count);
+});
+
+test('a time in an unchanged answer still moves', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  const answer = await scripted(page);
+  answer.body = answer.first + '<time data-relative data-age datetime="2026-01-01T00:00:00Z">then</time>';
+  await reread(page);
+  const age = page.locator('#containers-body [data-age]');
+  await expect(age).toHaveText('just now');
+  await mark(page);
+  await page.clock.fastForward(120000);
+  await reread(page);
+  await expect(age).toHaveText('2 minutes ago');
+  await reread(page);
+  expect(await sameRow(page)).toBe(true);
+});

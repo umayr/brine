@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"html/template"
 	"regexp"
 	"strings"
 	"testing"
@@ -10,15 +11,25 @@ import (
 
 func renderPart(t *testing.T, name string, data any) string {
 	t.Helper()
-	ts, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var buf bytes.Buffer
-	if err := ts["dashboard.html"].ExecuteTemplate(&buf, name, data); err != nil {
+	if err := componentSet(t, name).ExecuteTemplate(&buf, name, data); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return buf.String()
+}
+
+// componentSet has one shared component, with what it draws.
+func componentSet(t *testing.T, name string) *template.Template {
+	t.Helper()
+	ui, err := readComponents(templateFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := template.New("test").Funcs(funcMap)
+	if err := ui.addTo(set, `{{template "`+name+`"}}`); err != nil {
+		t.Fatal(err)
+	}
+	return set
 }
 
 func assertPart(t *testing.T, out string, want, unwanted []string) {
