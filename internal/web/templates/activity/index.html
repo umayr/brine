@@ -14,6 +14,7 @@
     <span class="ui-grow"></span>
     <select class="ui-select set-short" name="stack" aria-label="Stack"><option value="">All stacks</option>{{range .Stacks}}<option value="{{.}}"{{if eq . $.Filter.Stack}} selected{{end}}>{{.}}</option>{{end}}</select>
     {{if gt (len .Targets) 1}}<select class="ui-select set-short" name="target" aria-label="Host"><option value="">All hosts</option>{{range .Targets}}<option value="{{.}}"{{if eq . $.Filter.Target}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}
+    {{if .Audit}}<a class="ui-button ui-button-ghost ui-button-sm" href="/settings/audit">Changes to Brine</a>{{end}}
     {{with .Filter.Outcome}}<input type="hidden" name="outcome" value="{{.}}">{{end}}
   </form>
   {{with .Problems}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "activity-unread" "Text" (printf "%d source%s not readable" (len .) (or (and (ne (len .) 1) "s") "")))}}{{template "ui/alert-more" "activity-unread"}}{{range .}}<p data-activity-unavailable="{{.Key}}">{{.Label}}: {{.Reason}} What is missing here is not the same as no activity.</p>{{end}}{{template "ui/alert-end"}}{{end}}
@@ -23,7 +24,7 @@
   <ul class="ui-lines record-lines" aria-labelledby="activity-heading">
     {{range .Rows}}<li class="ui-lines-row ui-line" id="record-{{.ID}}" data-row data-activity-row data-outcome="{{.Outcome}}">
       {{template "ui/mark" (dict "Kind" (markKind .Tone) "Label" (and (eq .Label "Succeeded") .Label))}}
-      {{template "ui/opens-start" (dict "ID" (printf "more-%s" .ID) "Row" true)}}<span class="ui-lines-says"><b>{{.Stack}}</b> <span>{{.Action}}</span>{{if ne .Label "Succeeded"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}</span></button>
+      {{template "ui/opens-start" (dict "ID" (printf "more-%s" .ID) "Row" true)}}<span class="ui-lines-says"><b>{{.Stack}}</b> <span>{{template "ui/dated" .Action}}</span>{{if ne .Label "Succeeded"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}</span></button>
       <span class="ui-lines-fig ui-lines-wide">{{if gt (len $.Targets) 1}}{{.Target}}{{end}}</span>
       <span class="ui-lines-fig ui-lines-wide">{{with .Actor}}<bdi>{{.}}</bdi>{{end}}</span>
       <span class="ui-lines-fig ui-lines-num">{{if .When.IsZero}}no time{{else}}{{template "stack-time" .When}}{{end}}</span>
@@ -35,7 +36,7 @@
           <div><dt>Source</dt><dd>{{.Source}}</dd></div>
           <div><dt>Target</dt><dd>{{.Target}}</dd></div>
           <div><dt>By</dt><dd>{{if .Actor}}<bdi>{{.Actor}}</bdi>{{else}}not recorded{{end}}</dd></div>
-          {{range .Fields}}<div><dt>{{.Label}}</dt><dd class="ui-mono">{{.Value}}</dd></div>{{end}}
+          {{range .Fields}}<div><dt>{{.Label}}</dt><dd class="ui-mono">{{template "ui/dated" .Value}}</dd></div>{{end}}
         </dl>
         <div class="ui-actions" data-activity-links>{{range .Links}}{{if or $.CanOwn (ne .Href "/settings/webhooks")}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</div>
       </div>
