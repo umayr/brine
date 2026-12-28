@@ -73,6 +73,31 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 	}
 }
 
+// The page has the Dashboard's line: Review plans the update, and a pinned
+// image, which an update does not fetch, leads to the recipe.
+func TestTheStackPageSaysThatAnUpdateWaits(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[agentapi.UpdateState][]string{
+		agentapi.UpdateState_UPDATE_STATE_AVAILABLE:    {"Image update waiting", `hx-vals='{"action":"update"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">Review</button>`},
+		agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED: {"Newer image, held by the recipe", `href="/stacks/web/edit" aria-label="Edit the recipe">Edit</a>`},
+	} {
+		r, _ := updateRig(t, "paired", hosttest.Unchanged())
+		deployOnce(t, r)
+		page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+		if strings.Contains(page(), `id="stack-update"`) {
+			t.Fatal("nothing was found yet")
+		}
+		r.host.UpdateState = state
+		r.post("/web/stacks/web/updates", nil)
+		out := page()
+		for _, s := range want {
+			if !strings.Contains(out, s) {
+				t.Errorf("%v: missing %q", state, s)
+			}
+		}
+	}
+}
+
 // A stack that is down was not compared with anything.
 func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 	t.Parallel()

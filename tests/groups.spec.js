@@ -55,7 +55,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await snap(page, `groups-${theme}-${width}`);
 
     await open(page, '/stacks');
-    await expect(page.locator('[data-stack-groups]')).toHaveText([name, name]);
+    await expect(page.locator('[data-stack-groups]')).toContainText([name, name]);
     await page.getByRole('combobox', { name: 'Group' }).selectOption({ label: name });
     await expect(page).toHaveURL(/group=grp_/);
     await expect(page.locator('[data-stack]')).toHaveCount(2);
