@@ -57,8 +57,9 @@
       {{template "ui/row" (dict "For" "repo-place-folder" "Label" "Folder to look in")}}
       <input class="ui-input ui-mono" id="repo-place-folder" name="folder" value="{{$repo.Folder}}" placeholder="all of it" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      <div class="ui-form-wide repo-check"><input type="hidden" name="submodules" value="off"><label class="repo-pick"><input type="checkbox" class="ui-switch" name="submodules" value="on"{{if $repo.Submodules}} checked{{end}}><span>Fetch submodules</span></label>
-      <p class="ui-note">From the repository's own host, and the hosts in <a href="/settings/git">Settings → Git</a>.</p></div>
+      {{template "ui/row" (dict "For" "repo-place-submodules" "Label" "Fetch submodules" "Help" "Fetched from the repository's own host, and the hosts in Settings → Git.")}}
+      <input type="hidden" name="submodules" value="off"><input type="checkbox" class="ui-switch" id="repo-place-submodules" aria-describedby="repo-place-submodules-help" name="submodules" value="on"{{if $repo.Submodules}} checked{{end}}>
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Review</button></div>
     </form>
     <div id="repo-place-review" aria-live="polite"></div>
