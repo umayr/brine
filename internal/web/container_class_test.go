@@ -31,7 +31,7 @@ func TestClassifyContainer(t *testing.T) {
 		{"paused", engine.ContainerInfo{State: "paused"}, "paused", "stopped", "warn", "Paused"},
 		{"created", engine.ContainerInfo{State: "created"}, "stopped", "stopped", "neutral", "Stopped"},
 		{"unreachable", engine.ContainerInfo{State: "unreachable"}, "unknown", "unknown", "unknown", "Unknown"},
-		{"unrecognised state keeps its word", engine.ContainerInfo{State: "removing"}, "unknown", "unknown", "unknown", "Removing"},
+		{"unrecognised state is unknown", engine.ContainerInfo{State: "removing"}, "unknown", "unknown", "unknown", "Unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := classifyContainer(tc.c)
