@@ -14,6 +14,7 @@
     <span class="ui-grow"></span>
     <select class="ui-select set-short" name="stack" aria-label="Stack"><option value="">All stacks</option>{{range .Stacks}}<option value="{{.}}"{{if eq . $.Filter.Stack}} selected{{end}}>{{.}}</option>{{end}}</select>
     {{if gt (len .Targets) 1}}<select class="ui-select set-short" name="target" aria-label="Host"><option value="">All hosts</option>{{range .Targets}}<option value="{{.}}"{{if eq . $.Filter.Target}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}
+    {{if .Audit}}<a class="ui-button ui-button-ghost ui-button-sm" href="/settings/audit">Changes to Brine</a>{{end}}
     {{with .Filter.Outcome}}<input type="hidden" name="outcome" value="{{.}}">{{end}}
   </form>
   {{with .Problems}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "activity-unread" "Text" (printf "%d source%s not readable" (len .) (or (and (ne (len .) 1) "s") "")))}}{{template "ui/alert-more" "activity-unread"}}{{range .}}<p data-activity-unavailable="{{.Key}}">{{.Label}}: {{.Reason}} What is missing here is not the same as no activity.</p>{{end}}{{template "ui/alert-end"}}{{end}}
