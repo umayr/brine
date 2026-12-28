@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build && node scripts/check.mjs",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "shots": "node demo/shots.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -15,5 +16,8 @@
     "@astrojs/starlight": "^0.43.4",
     "astro": "^7.5.3",
     "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "playwright": "~1.65.0"
   }
 }

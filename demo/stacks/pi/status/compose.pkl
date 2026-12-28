@@ -1,7 +1,7 @@
 amends "dill:schema@0.45.0"
 
 name = "status"
-engine = "podman"
+engine = "docker"
 
 services {
   ["uptime-kuma"] {

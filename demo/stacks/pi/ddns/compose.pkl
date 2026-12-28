@@ -1,7 +1,7 @@
 amends "dill:schema@0.45.0"
 
 name = "ddns"
-engine = "podman"
+engine = "docker"
 
 // Broken on purpose: it gives up a while after it starts, so the lab has an app
 // that needs a look.

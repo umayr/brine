@@ -31,14 +31,29 @@ def read(*path):
 
 
 def pair():
-    say("Brine's own host is nas; pair pi, an agent on the rootful Podman")
+    """pi is a Docker engine of its own, inside the rootful Podman so that nas does
+    not see it, with an agent beside it on the machine's network"""
+    say("Brine's own host is nas; pair pi, a second engine and its agent")
     b.post("/hosts/local/name", {"name": "nas"})
+    run("sudo", "mkdir", "-p", "/var/lib/brine-agent")
+    # Docker drops what it does not forward itself, which includes Podman's network.
+    for flag in ("-s", "-d"):
+        run("sudo", "iptables", "-I", "DOCKER-USER", flag, "10.88.0.0/16", "-j", "ACCEPT")
+    run("sudo", "podman", "run", "-d", "--name", "pi-engine", "--hostname", "pi", "--label", "brine.demo=1", "--privileged",
+        "--restart", "always", "-v", "brine-pi-socket:/dsock", "-v", "/var/lib/brine-agent:/var/lib/brine-agent",
+        "-e", "DOCKER_TLS_CERTDIR=", "docker.io/library/docker:29.10.2-dind", "dockerd", "-H", "unix:///dsock/docker.sock")
+    engine = ["sudo", "podman", "exec", "-i", "pi-engine", "docker", "-H", "unix:///dsock/docker.sock"]
+    wait_for(lambda: subprocess.run([*engine, "info"], capture_output=True).returncode == 0, "pi's engine")
     _, body, _ = b.post("/hosts/join", {"name": "pi", "access": "deploy", "console": "1", "self_upgrade": "1",
-                                        "engine": "podman", "brine_url": "http://127.0.0.1:8080"})
+                                        "engine": "docker", "brine_url": "http://127.0.0.1:8080"})
     command = json.loads(body)["command"]
-    # Brine listens on this machine only, so the agent uses its network.
-    assert " podman run " in command
-    run("sudo", "sh", "-s", stdin=command.replace(" podman run ", " podman run --network host "))
+    # The join command as it is, but run by Podman, on the other engine's socket.
+    for old, new in [(" docker run ", " podman run --network host "),
+                     ("-v /var/run/docker.sock:/var/run/docker.sock", "-v brine-pi-socket:/dsock"),
+                     (" agent ", " agent --engine-socket /dsock/docker.sock ")]:
+        assert old in command, old
+        command = command.replace(old, new)
+    run("sudo", "sh", "-s", stdin=command)
 
 
 def answer(method, path, body=None):
@@ -140,13 +155,11 @@ for name in ("dns", "status", "ddns"):
 
 change("local", "media", ("navidrome:0.64.2", "navidrome:0.65.0"))
 deploy("local", "media")
+# A newer database image: its data is saved first.
+change("local", "rss", ("postgres:17.11-alpine", "postgres:17.12-alpine"), ("postgres:17.11-alpine", "postgres:17.12-alpine"))
+deploy("local", "rss")
 change("local", "rss", ('["POLLING_FREQUENCY"]', '["CLEANUP_ARCHIVE_UNREAD_DAYS"] = "90"\n      ["POLLING_FREQUENCY"]'))
 deploy("local", "rss")
-# A newer database image: its data is saved first.
-change("local", "rss", ("postgres:17.11-alpine\"\n    environment", "postgres:17.12-alpine\"\n    environment"),
-       ("postgres:17.11-alpine", "postgres:17.12-alpine"))
-deploy("local", "rss")
-
 change("local", "git", ('["FORGEJO__security__INSTALL_LOCK"] = "true"',
                         '["FORGEJO__security__INSTALL_LOCK"] = "true"\n      ["FORGEJO__service__DISABLE_REGISTRATION"] = "true"'))
 deploy("local", "git")
@@ -187,6 +200,11 @@ b.send_json("POST", f"/api/repositories/{repository['id']}/stacks",
             {"stacks": [{"folder": "notes", "name": "notes", "host": ""}, {"folder": "home", "name": "home", "host": ""}]})
 deploy("local", "notes")
 deploy("local", "home")
+
+say("ask the registries what is newer")
+for host, names in (("local", "media rss git monitoring photos files passwords notes home"), ("pi", "dns status ddns")):
+    for name in names.split():
+        answer("POST", f"/api/stacks/{host}/{name}/updates")
 
 
 # ---- containers that Brine does not manage
@@ -274,3 +292,8 @@ change("local", "git", ('["FORGEJO__security__INSTALL_LOCK"] = "true"',
 b.post("/settings/alerts", [("kind", "ntfy"), ("name", "phone"), ("address", "http://ntfy.example.com/nas-alerts"),
                             ("private", "on"), ("kinds", "deploy_failed"), ("kinds", "app_broke"), ("kinds", "rollback"),
                             ("kinds", "host"), ("kinds", "backup_failed")], htmx=True)
+
+# A job leaves its last container behind, which Brine lists as another tool's.
+left = subprocess.run(["docker", "ps", "-aq", "--filter", "name=dill-job-"], capture_output=True, text=True, check=True).stdout.split()
+if left:
+    run("docker", "rm", *left)
