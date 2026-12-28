@@ -3,10 +3,16 @@ title: Sign in with a provider
 description: Let other people sign in through Authelia, Authentik, Keycloak or another OpenID Connect provider.
 ---
 
-After this page, others sign in to Brine with their account at your OpenID Connect
+Other people can sign in to Brine with their account at your OpenID Connect
 provider. The owner password keeps working, even when the provider is down.
 
 ## Set it up
+
+:::caution
+With an `https` `--public-url`, nobody can sign in at a plain HTTP address any
+more. A passkey that you added at another address stops working, so keep your
+recovery codes at hand.
+:::
 
 1. At the provider, add a client for Brine with the redirect URI
    `https://brine.example.com/login/oidc/callback`.
@@ -30,12 +36,16 @@ brine --public-url https://brine.example.com \
   --oidc-owner-group brine-owners --oidc-viewer-group brine-viewers
 ```
 
-In a container, add the flags after the image name. Addresses are `https`; `http`
-only for loopback. For a certificate from your own CA, point `SSL_CERT_FILE` at a
-bundle that holds it.
+In a container, add the flags after the image name, and mount the secret file into
+the container. Addresses are `https`; `http` works only for loopback. For a
+certificate from your own CA, set the variable `SSL_CERT_FILE` to a bundle that
+holds it.
 
 The sign-in page now has **Sign in with SSO**, and the password is under **Use the
 owner password**. Open Brine at the `--public-url` address.
+
+Without the group flags, a new person has no access until
+[you give them a role](/access/people/#give-roles).
 
 ## Authelia
 
@@ -73,13 +83,14 @@ running server.
 
 ## Sign in again
 
-Making a token or giving the owner role asks for the owner password, or for
-**Sign in again**: proof that you signed in at the provider in the last ten
-minutes. A provider that does not send `auth_time` leaves only the password.
+When someone from the provider makes a token, gives the owner role or turns a
+protection off, Brine asks for the owner password or for **Sign in again**. That
+is a sign-in at the provider within the last ten minutes. If the provider cannot
+prove that time (`auth_time`), only the password works.
 
 ## If it fails
 
 The page only says that sign-in failed. Brine's log and the
 [audit log](/access/audit/) say why.
 
-Changing `--oidc-issuer` leaves earlier people and their tokens without access.
+If you change `--oidc-issuer`, the people you had, and their tokens, lose access.

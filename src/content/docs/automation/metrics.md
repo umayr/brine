@@ -3,9 +3,9 @@ title: Metrics and charts
 description: Keep host charts in Brine, and let Prometheus alert on deploys, backups and hosts.
 ---
 
-Brine draws CPU, memory, disk and load charts for each host, and serves a
-Prometheus page about deploys, backups and hosts. For container metrics in
-Prometheus, use node_exporter and cAdvisor.
+Brine draws CPU, memory, disk and load charts for each host. It also serves a
+Prometheus page about deploys, backups and hosts. That page has no CPU, memory,
+disk or container figures: use node_exporter and cAdvisor for those.
 
 ## Charts in Brine
 
@@ -13,16 +13,23 @@ Open a host to see **Live**, **1 h**, **24 h** and **7 d**. Recording is on at
 first and takes about 1 MB per host per week.
 
 Under **Settings → Metrics history** you can turn **Recording** off, set **Keep
-history for** (days), or **Clear history**. Deleted samples cannot be brought
-back. When the disk is full, recording pauses and resumes when there is room. A
-gap shows as **not recorded**, never zero.
+history for** (days) or use **Clear history**.
+
+:::caution
+Both **Keep history for** and **Clear history** delete old samples for good.
+:::
+
+When the disk is full, recording pauses and resumes when there is room. A gap
+shows as **not recorded**, never zero.
 
 ## Turn on the Prometheus page
 
-1. Turn on **Settings → General → Prometheus metrics**, or start with
+1. Turn on **Settings → General → Prometheus metrics**, or start Brine with
    `--metrics`. It needs sign-in.
-2. Press **Create key**. It is shown once and opens `GET /metrics` only.
+2. Under **API access**, press **Create key**. Brine shows the key once. It opens
+   `GET /metrics` only.
 3. Put it alone in a file that only Prometheus can read.
+4. Add this to your Prometheus configuration:
 
 ```yaml title="prometheus.yml"
 scrape_configs:
@@ -39,7 +46,8 @@ The key stops working when you replace or revoke it, or change your sign-in.
 Prometheus then shows `up == 0`.
 
 A missing series means **unknown**, not fine, so alert on the `_readable` metrics
-too. A scrape asks no host; container state is up to a minute old.
+too. A scrape asks no host, so what it says about containers can be a minute old
+or more.
 
 ## Alert rules
 

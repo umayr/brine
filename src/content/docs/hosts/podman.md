@@ -3,8 +3,8 @@ title: Podman
 description: What works differently on Podman, and how to add a rootless Podman host.
 ---
 
-Brine works with Podman 4.9 or newer. Most things are as on Docker. This page
-lists what is not.
+Brine works with Podman 4.9 or newer, mostly as it does with Docker. Here is what
+differs.
 
 ## Set up a Podman host
 
@@ -21,6 +21,12 @@ in the recipes that run there.
 Choose **Podman, rootless** to run stacks as an ordinary user. Rootless Docker is
 not offered.
 
+:::caution
+Rootless Podman cannot deliver [secret files](/stacks/secrets/): plan, deploy,
+start and restart are refused for a stack that grants a secret. Do not choose it
+for such a stack.
+:::
+
 1. Log in as the user whose Podman runs the stacks.
 2. Run:
 
@@ -34,31 +40,26 @@ not offered.
 The agent keeps its folder in `~/brine-agent`. Without lingering it stops when you
 log out.
 
-:::caution
-Rootless Podman cannot deliver [secret files](/stacks/secrets/). Plan, deploy,
-start and restart are refused for a stack that grants a secret.
-:::
+Rootless Podman also cannot publish ports below 1024 unless the host allows it.
+The [off-site backup blocks](/backups/offsite/) need a rootful engine.
 
-Use a rootful engine for such a stack. A [variable](/stacks/variables/) works too,
-but anyone who can inspect the container can read it.
-
-The same applies to engines with user-namespace remapping.
+A [variable](/stacks/variables/) can replace a secret, but anyone who can inspect
+the container can read it. Engines with user-namespace remapping refuse secret
+files too.
 
 ## Differences
 
 | Topic | On Podman |
 |---|---|
 | `restart = "unless-stopped"` | Older releases, such as 5.4, do not start the app after a reboot. **Plan** warns; use `"always"` |
-| Stopped or killed | Podman 5 forgets at a reboot who stopped a container, so it can show **Killed**. After a reboot, one that did not come back can show **Stopped** |
-| Storage marker on a volume | Before Podman 5.4, the app is not held until storage is there |
+| **Stopped** and **Killed** | Podman 5 forgets at a reboot who stopped a container, so it can show **Killed**. A container that did not come back after a reboot can show **Stopped** |
+| [Storage marker](/stacks/keep-running/) on a volume | Before Podman 5.4, the app can start before its storage is there |
 | Log files | One file is kept |
 | Memory figures | File cache is not counted, unlike Docker |
 | Container usage | Missing where the engine reports none, such as without cgroups |
 | Disk usage | No build cache figure. A build can leave unnamed images behind |
-| Saved registry login | Used only for images written with `docker.io/` |
-| Rootless GPUs and devices | Not reported when you bring a running app in. Add `gpus` or `devices` yourself |
+| Saved Docker Hub login | Used only for images written with `docker.io/` |
+| Bringing a running app in | GPUs are not reported, and rootless Podman reports no devices. Add `gpus` or `devices` yourself |
 
-## Switch a host between engines
-
-See [changing the engine](/hosts/settings/#access-console-and-engine). Stop the
-old agent first, with the command the dialog shows.
+To switch a host between Docker and Podman, or between rootful and rootless, see
+[changing the engine](/hosts/settings/#access-console-and-engine) first.
