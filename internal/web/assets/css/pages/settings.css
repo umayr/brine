@@ -7,7 +7,7 @@
 .set-link { color: var(--accent); }
 .set-fieldset { margin: 0; min-width: 0; }
 .set-fieldset > legend { position: absolute; }
-.set-accents { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.set-accents { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-2); }
 .set-accent { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); font-size: var(--font-size-sm); color: var(--text-muted); cursor: pointer; }
 .set-accent:hover { color: var(--text-default); border-color: var(--line-strong); }
 .set-accent:has(input:checked) { border-color: var(--accent); background: var(--surface-raised); color: var(--text-default); }
