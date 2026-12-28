@@ -25,7 +25,7 @@
   {{if .Unreadable}}{{template "ui/alert" (dict "Level" "wrong" "Text" "People not readable" "Why" "Nobody can sign in through the provider while people.json cannot be read. It was not changed. Repair it and restart Brine." "Role" "alert")}}{{end}}
   {{if .Confirm}}
   <section aria-labelledby="confirm-owner">
-    <h2 id="confirm-owner" class="ui-section-title">Make {{.Confirm}} an owner</h2>
+    <h2 id="confirm-owner" class="ui-section-title">Make {{.ConfirmWho.Short}} an owner</h2>
     {{template "person-who" .ConfirmWho}}
     <form method="post" action="/settings/people/role">
       <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Confirm}}"><input type="hidden" name="subject" value="{{.ConfirmWho.Subject}}"><input type="hidden" name="role" value="owner">
@@ -36,15 +36,22 @@
     </form>
   </section>
   {{end}}
+  <div>{{template "ui/opens" (dict "ID" "roles" "Text" "Role")}}
+    <ul class="ui-note" id="roles" hidden>
+      <li><b>viewer</b>: sees what runs, its logs and deploy history.</li>
+      <li><b>deployer</b>: also sees source, and plans, deploys, starts, stops and backs up.</li>
+      <li><b>owner</b>: everything, with people, hosts and settings.</li>
+    </ul>
+  </div>
   <table class="ui-table ui-table-cards">
     <thead><tr><th>Person</th><th>Role</th><th>Seen</th><th><span class="sr-only">Action</span></th></tr></thead>
     <tbody>
     <tr class="ui-row"><td class="ui-cell-name">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Role">owner</td><td></td><td></td></tr>
     {{range $i, $p := .People}}{{with $p}}{{$who := printf "person-%d" $i}}<tr class="ui-row">
-      <td class="ui-cell-name">{{template "ui/opens" (dict "ID" $who "Text" .Handle)}}{{if and .Email (not .Verified)}}<div class="ui-cell-sub">{{template "ui/mark" (dict "Kind" "unknown")}} E-mail not verified</div>{{end}}<div id="{{$who}}" hidden>{{with .Name}}<div class="ui-cell-sub">{{.}}</div>{{end}}{{template "person-who" .}}</div></td>
-      <td data-l="Role">{{if or $.Groups .Disabled}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else}}<form class="set-item-acts" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><select class="ui-select set-short" name="role" aria-label="Role of {{.Handle}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Handle}}">Save</button></form>{{end}}</td>
+      <td class="ui-cell-name">{{template "ui/opens" (dict "ID" $who "Text" (or .Name .Short))}}{{if and .Name (ne .Name .Short)}}<div class="ui-cell-sub"><bdi>{{.Short}}</bdi></div>{{end}}{{if and .Email (not .Verified)}}<div class="ui-cell-sub">{{template "ui/mark" (dict "Kind" "unknown")}} E-mail not verified</div>{{end}}<div id="{{$who}}" hidden>{{template "person-who" .}}</div></td>
+      <td data-l="Role">{{if or $.Groups .Disabled}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else}}<form class="set-item-acts" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><select class="ui-select set-short" name="role" aria-label="Role of {{.Short}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Short}}">Save</button></form>{{end}}</td>
       <td data-l="Seen" class="stack-nowrap"><time data-relative datetime="{{.SeenISO}}">{{.Seen}}</time><span class="exact-time" hidden>{{.Seen}}</span></td>
-      <td class="ui-cell-act">{{if .Disabled}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "enable" "Label" "Enable")}}{{else if and .Waiting (not $.Groups)}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "remove" "Label" "Remove")}}{{else}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "disable" "Label" "Disable" "Title" "Disable person" "Ask" (printf "Disable %s? Their sessions and tokens stop at once." .Handle))}}{{end}}</td>
+      <td class="ui-cell-act">{{if .Disabled}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "enable" "Label" "Enable")}}{{else if and .Waiting (not $.Groups)}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "remove" "Label" "Remove")}}{{else}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "disable" "Label" "Disable" "Title" "Disable person" "Ask" (printf "Disable %s? Their sessions and tokens stop at once." .Short))}}{{end}}</td>
     </tr>{{end}}{{end}}
     </tbody>
   </table>
@@ -52,5 +59,5 @@
   {{end}}
 </div></div>
 {{end}}
-{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="{{.Label}} {{.Handle}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
+{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="{{.Label}} {{.Short}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
 {{define "person-who"}}<div class="ui-cell-sub set-who">{{if .Email}}<bdi>{{.Email}}</bdi> · {{if .Verified}}verified{{else}}not verified{{end}}{{else}}no e-mail{{end}}</div><div class="ui-cell-sub set-who">Subject <bdi>{{.Subject}}</bdi></div>{{end}}

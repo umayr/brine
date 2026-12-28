@@ -270,7 +270,7 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 
 	// The owner sees who is listed; what the provider sent is text.
 	page = f.get("/settings/people", &f.owner).Body.String()
-	for _, want := range []string{"sso:vic", "&lt;script&gt;", "Local password", `aria-label="Disable sso:vic"`, `href="/settings/people"`} {
+	for _, want := range []string{"sso:vic", "&lt;script&gt;", "Local password", `aria-label="Disable vic"`, `href="/settings/people"`} {
 		if !strings.Contains(page, want) {
 			t.Error("People lacks", want)
 		}
