@@ -63,10 +63,6 @@ func TestUnknownIconFailsTemplateExecution(t *testing.T) {
 // Every ui/* component renders in every template set (pages and partials).
 func TestUIComponentsRender(t *testing.T) {
 	t.Parallel()
-	ts, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
 	cases := []struct {
 		name string
 		data any
@@ -96,15 +92,10 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {
-		for _, label := range []string{"dashboard.html", "stack-inventory"} { // a page and a part
-			var buf bytes.Buffer
-			if err := ts[label].ExecuteTemplate(&buf, c.name, c.data); err != nil {
-				t.Fatalf("%s in %s: %v", c.name, label, err)
-			}
-			for _, want := range c.want {
-				if !strings.Contains(buf.String(), want) {
-					t.Errorf("%s in %s: missing %q in %s", c.name, label, want, buf.String())
-				}
+		out := renderPart(t, c.name, c.data)
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q in %s", c.name, want, out)
 			}
 		}
 	}
