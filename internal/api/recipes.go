@@ -58,13 +58,17 @@ func (h *recipeHandler) create(w http.ResponseWriter, r *http.Request) {
 func (h *recipeHandler) update(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	var body struct {
-		Body string `json:"body"`
+		Body *string `json:"body"` // "" saves an empty recipe
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	recipe, err := h.Recipes.Update(slug, body.Body)
+	if body.Body == nil {
+		writeError(w, http.StatusBadRequest, "body is required")
+		return
+	}
+	recipe, err := h.Recipes.Update(slug, *body.Body)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
