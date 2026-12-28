@@ -218,7 +218,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
 	detail.Waiting = h.deploys.waitingOf(name)
-	detail.Drafts = h.accounts.waitingDrafts(r, name)
+	detail.Drafts = h.accounts.waitingDrafts(r, store.TmpID(name))
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
 	detail.OnePerson = !h.Auth.OIDCEnabled()
 	// Drift is a plan on the stack's host, which needs a signed-in account.

@@ -504,12 +504,13 @@ func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (propo
 	if err := d.Check(); err != nil {
 		return out, inputProblem(err)
 	}
+	d.StackID, out.StackID = st.ID, st.ID
 	unlock, err := s.locked(ctx, st.Name)
 	if err != nil {
 		return out, err
 	}
 	defer unlock()
-	if out.stack, out.source, err = s.current(st.Name, Identity(st)); err != nil {
+	if out.stack, out.source, err = s.current(st.ID, Identity(st)); err != nil {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()
@@ -534,8 +535,8 @@ func (s *Service) nameFree(name string) error {
 
 // current is a stack's source as it is now, if it is still the same stack. The
 // caller holds its lock.
-func (s *Service) current(name, made string) (*store.Stack, map[string]string, error) {
-	st, err := s.Stacks.Get(name)
+func (s *Service) current(id store.StackID, made string) (*store.Stack, map[string]string, error) {
+	st, err := s.Stacks.Get(store.TmpName(id))
 	if errors.Is(err, store.ErrStackNotFound) || err == nil && Identity(st) != made {
 		return nil, nil, ErrNoStack
 	}
@@ -625,7 +626,7 @@ func (s *Service) open(ctx context.Context, d drafts.Draft) (proposal, error) {
 		return out, err
 	}
 	defer unlock()
-	if out.stack, out.source, err = s.current(d.Stack, d.Made); err != nil {
+	if out.stack, out.source, err = s.current(d.StackID, d.Made); err != nil {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()

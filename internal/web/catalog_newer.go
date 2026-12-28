@@ -59,7 +59,7 @@ func (s stackRecipe) offered() bool { return s.State == recipeNewer || s.State =
 // recipeOf reads what is kept with the stack and what its catalog has now.
 func (h *catalogPages) recipeOf(stack *store.Stack) (out stackRecipe) {
 	out.State = recipeNone
-	tie, ok, err := h.Catalogs.Tie(stack.Name, stack.CreatedAt)
+	tie, ok, err := h.Catalogs.Tie(stack.ID, stack.CreatedAt)
 	if err != nil {
 		out.State = recipeUnknown
 		return out
@@ -480,7 +480,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	tie := s.Tie
 	tie.Recipe, tie.Inputs, tie.Skipped = s.App.Recipe, s.App.Inputs, ""
-	if err := h.Catalogs.SaveTie(name, tie); err != nil {
+	if err := h.Catalogs.SaveTie(stack.ID, tie); err != nil {
 		log.Printf("recipe of %s: %v", name, err)
 		http.Error(w, "The stack was saved, but Brine could not record that it has the new recipe, so it is offered again. Type any new secrets on the Variables tab.", http.StatusInternalServerError)
 		return
@@ -514,7 +514,7 @@ func (h *catalogPages) recipeSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Tie.Skipped = s.App.Digest()
-	if err := h.Catalogs.SaveTie(stack.Name, s.Tie); err != nil {
+	if err := h.Catalogs.SaveTie(stack.ID, s.Tie); err != nil {
 		http.Error(w, sentence(err.Error())+".", http.StatusInternalServerError)
 		return
 	}

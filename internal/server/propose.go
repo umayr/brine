@@ -25,10 +25,10 @@ func (s *Server) openAgents() *agents.Server {
 // once there is another of the same name. A later stack of the name is never taken
 // for one made from the app.
 func (s *Server) forgetStack(ctx context.Context, st *store.Stack) error {
-	if s.catalogs.DropTie(st.Name) != nil {
+	if s.catalogs.DropTie(st.ID) != nil {
 		log.Printf("stack %s was deleted, but not the record of the app it was made from", st.Name)
 	}
-	if err := s.agents.Drafts.Forget(st.Name); err != nil {
+	if err := s.agents.Drafts.Forget(st.ID); err != nil {
 		log.Printf("stack %s was deleted, but not all of its drafts; discard them under Attention", st.Name)
 	}
 	if s.hooks() == nil {

@@ -244,7 +244,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 func (h *catalogPages) keepTie(name, source string, app catalog.App) {
 	stack, err := h.Stacks.Get(name)
 	if err == nil {
-		err = h.Catalogs.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
+		err = h.Catalogs.SaveTie(stack.ID, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
 	}
 	if err != nil {
 		log.Printf("keep the app %s was made from: %v", name, err)

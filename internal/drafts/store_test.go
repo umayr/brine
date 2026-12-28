@@ -9,10 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 func draft(stack string) Draft {
-	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
+	return Draft{Stack: stack, StackID: store.StackID(stack), Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
 }
 
 func save(t *testing.T, s *Store, d Draft) Draft {

@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/store"
 )
 
 const maxAgentForm = 16 << 10
@@ -287,7 +288,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 		}
 		data.warn(data.Files, review.Marks)
 		data.Others, _, _ = h.Agents.Drafts.Waiting()
-		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.Stack != review.Stack })
+		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.StackID != review.StackID || d.Stack != review.Stack })
 	}
 	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -501,8 +502,8 @@ func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	if d, err := h.Agents.Drafts.Get(id); err == nil {
 		audit.NoteTarget(r.Context(), "", d.Stack, "")
 		if !d.New {
-			if _, err := h.Stacks.Get(d.Stack); err == nil {
-				next = "/stacks/" + d.Stack
+			if st, err := h.Stacks.Get(store.TmpName(d.StackID)); err == nil {
+				next = "/stacks/" + st.Name
 			}
 		}
 	}
@@ -514,13 +515,13 @@ func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitingDrafts are the drafts for a stack that an owner's page names.
-func (h *accountPages) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref) {
+func (h *accountPages) waitingDrafts(r *http.Request, stack store.StackID) (out []drafts.Ref) {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
 	all, _, _ := h.Agents.Drafts.Waiting()
 	for _, d := range all {
-		if d.Stack == stack {
+		if d.StackID == stack {
 			out = append(out, d)
 		}
 	}
@@ -537,13 +538,18 @@ func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []a
 	if err != nil {
 		return []attentionItem{{Sev: attentionUnknown, Title: "Drafts", Kind: "Unavailable", Reason: "Drafts could not be read, so whether any waits is not known.", At: now}}
 	}
-	at := map[string]int{}
+	type key struct {
+		id   store.StackID
+		name string // of a new stack, which has no ID yet
+	}
+	at := map[key]int{}
 	for _, d := range all {
-		if i, ok := at[d.Stack]; ok {
+		of := key{d.StackID, d.Stack}
+		if i, ok := at[of]; ok {
 			items[i].Kind = "Drafts to review"
 			continue
 		}
-		at[d.Stack] = len(items)
+		at[of] = len(items)
 		items = append(items, attentionItem{Sev: attentionWarn, Title: d.Stack, Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
 			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved"})
 	}
