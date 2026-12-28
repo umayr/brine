@@ -37,7 +37,7 @@ Most commands also accept the first six after the command name.
 | `rm [service…]` | `--yes`, `--dry-run` | Remove stopped containers. Asks first |
 | `stop [service…]` | `--quiet`, `--dry-run` | Stop, keep containers |
 | `start [service…]`, `restart [service…]` | `--no-deps`, `--timeout`, `--secrets-dir`, `--quiet`, `--dry-run` | Start existing containers; dependencies included unless `--no-deps` |
-| `pull` | `--min-free-disk`, `--quiet`, `--dry-run` | Pull all service images |
+| `pull` | `--min-free-disk`, `--quiet`, `--dry-run` | Pull all service images. `--dry-run` names what it would pull, downloads nothing and checks no disk |
 | `job NAME` | `--retry`, `--secrets-dir` | [Run a job](jobs.md) |
 | `recover` | `--previous` or `--current` | [Finish an interrupted `up --rollback`](lifecycle-failures.md#up---rollback) |
 
