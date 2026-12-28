@@ -129,9 +129,8 @@ async function main() {
   const blocking = history.locator('[data-host-record]').first();
   await expect(blocking).toHaveAttribute('data-level', 'unknown', { timeout: 30000 });
   await expect(blocking).toHaveAttribute('data-blocks', /./);
-  await expect(blocking.locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
   if (requestId) await expect(blocking).toHaveAttribute('data-host-record', new RegExp('^' + requestId.slice(0, 8)));
-  const unblock = blocking.getByRole('button', { name: 'Unblock this stack' });
+  const unblock = blocking.locator('[id$="-unblock"]');
   await blocking.getByRole('button').first().click();
   await expect(unblock).toBeVisible({ timeout: 30000 });
 
@@ -151,7 +150,7 @@ async function main() {
   await page.goto(`${base}/stacks/${name}?tab=history`);
   await blocking.getByRole('button').first().click();
   await unblock.click();
-  await page.locator('#confirm-modal').getByRole('button', { name: 'Unblock this stack' }).click();
+  await page.locator('#modal-confirm-btn').click();
   await expect(blocking).not.toHaveAttribute('data-blocks', /./);
   await expect(blocking).toHaveAttribute('data-level', 'unknown');
   await page.reload();

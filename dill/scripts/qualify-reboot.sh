@@ -8,7 +8,10 @@ set -Eeuo pipefail
 cd "$(dirname "$0")/../.."
 [[ ${BRINE_DISPOSABLE_ENGINE:-} == yes || ( ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ) ]] || exit 2
 outer() { docker --host unix:///var/run/docker.sock "$@"; }
-d=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/reboot.XXXXXX")
+# Brine refuses a data folder below one that others may write to, as a hosted
+# runner's temporary folder is.
+d=$(sudo mktemp -d /reboot.XXXXXX)
+sudo chown "$(id -u):$(id -g)" "$d"
 chmod 755 "$d"
 prefix=dill-reboot-$$
 engines=${*:-docker podman-5 podman-6}
