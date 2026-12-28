@@ -45,6 +45,8 @@ Replaced containers are stopped and renamed `NAME.dill-previous`, kept until eve
 | "the update is live, but the previous container … was not removed" | `dill recover --current` |
 | Dill was killed: `plan` and `up` refuse the stack | `dill recover --previous` (old back) or `--current` (keep new, remove old) |
 
+`up --take-over` goes back the same way: the containers Dill did not make are renamed `NAME.dill-taken-over` and put back if the new ones are not healthy. After a killed one, `--previous` puts them back and `--current` keeps them, stopped.
+
 `dill recover` without a flag only lists, and exits 2 if there is something to choose. It refuses a stack whose update, sent by Brine, also replaced bound files: recover that one in Brine, which puts files and containers back together. `--current` refuses a service with no replacement. **Until you recover, an engine restart can start an old `restart = "always"` container.**
 
 ## Unknown outcomes

@@ -1,6 +1,6 @@
 # Move a Compose stack to Dill
 
-Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
+Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: it [replaces the Compose ones](#5-switch) with its own, and there is downtime while it does.
 
 In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
 
@@ -60,18 +60,19 @@ dill --env-file env -f compose.pkl plan
 ## 5. Switch
 
 1. **Back up** the volumes and bind-mounted paths. Dill does not back up data.
-2. Stop and remove the Compose containers through their owner. **Keep the volumes**: do not delete the stack with its volumes, do not run `docker compose down -v`, do not prune. If the recipe declares a subnet, remove Compose's network too: its subnet is refused while that exists.
-3. Run `cutover` again until it says `Ready for cutover`.
-4. Deploy and check the application and its data:
+2. Run `cutover` again. It lists what still has to change in the engine, such as the running Compose containers, which `--take-over` sees to. If the recipe declares a subnet, stop and remove the app through its owner instead, keeping the volumes, and remove Compose's network: its subnet is refused while that exists.
+3. Deploy and check the application and its data:
 
 ```sh
-dill --env-file env -f compose.pkl up
+dill --env-file env -f compose.pkl up --take-over
 dill --env-file env -f compose.pkl ps
 ```
 
+`--take-over` lists the containers that hold the recipe's services and asks. Where it cannot ask, name them all: `--take-over=shop-web-1,shop-db-1`. It stops them, renames them `NAME.dill-taken-over`, switches their restart policy off and starts Dill's. If those are not healthy, the old ones come back. Volumes are used as they are. A killed run is finished with [`dill recover`](lifecycle-failures.md#up---rollback). [What it will not take over](../../docs/deploying.md#take-over).
+
 Pass `--env-file` on every later command too. A privileged service also needs `up --allow-privileged --engine-socket …` ([rules](recipe.md#limits-and-privileges)).
 
-**Roll back:** `dill --env-file env -f compose.pkl down`, then redeploy the Compose stack. Dill does not change external volumes, so Compose finds the data, including writes made under Dill. `down` keeps Dill's networks; remove them when nothing uses them. Never run both stacks against the same data.
+**Roll back:** `dill --env-file env -f compose.pkl down`, then rename the old containers back and start them, or redeploy the Compose stack. Dill does not change external volumes, so the data is there, including writes made under Dill. `down` keeps Dill's networks; remove them when nothing uses them. Remove the old containers once you are sure: **not the volumes**. Never run both against the same data.
 
 ## Rehearse beside the live stack
 

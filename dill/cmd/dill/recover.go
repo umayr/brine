@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 // runRecover settles an up --rollback that was killed before it could finish.
@@ -56,6 +57,27 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	if err != nil {
 		return err
 	}
+	looked := held
+	if opts.DryRun { // no lock was taken, so the folder is looked up here
+		marked, marker, err := openHostFolder(ctx, engine, st.Engine, st.Name)
+		if err != nil {
+			return err
+		}
+		if marked.state != nil {
+			marked.state.Close()
+			looked.dir, looked.engineID = marker.Dir, marked.engineID
+		}
+	}
+	// And what an interrupted take-over left.
+	store, err := findTakeOverStore(ctx, engine, st.Engine, looked, false)
+	if err != nil {
+		return err
+	}
+	record, err := store.record(st.Name)
+	if err != nil {
+		return err
+	}
+	found = append(found, record.Previous()...)
 	if len(found) == 0 {
 		fmt.Fprintf(opts.output(), "nothing to recover in stack %s\n", st.Name)
 		return nil
@@ -67,6 +89,8 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 			fmt.Fprintf(opts.output(), "%s: the previous container of %s is set aside\n", p.Service, p.Name)
 		case opts.DryRun && *previous:
 			fmt.Fprintf(opts.output(), "would put back the previous container of %s\n", p.Name)
+		case opts.DryRun && p.Taken != nil:
+			fmt.Fprintf(opts.output(), "would keep the previous container of %s, stopped\n", p.Name)
 		case opts.DryRun:
 			fmt.Fprintf(opts.output(), "would remove the previous container of %s\n", p.Name)
 		}
@@ -89,10 +113,18 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	if err := core.Recover(ctx, engine, st.Name, found, *current); err != nil {
 		return err
 	}
+	if len(record.Moving) > 0 {
+		if err := takeover.Settle(ctx, engine, store.dir, store.engineID, st.Name, *current); err != nil {
+			return err
+		}
+	}
 	if !opts.Quiet {
 		for _, p := range found {
 			state := "previous container restored"
-			if *current {
+			switch {
+			case *current && p.Taken != nil:
+				state = "previous container kept, stopped"
+			case *current:
 				state = "previous container removed"
 			}
 			printProgress(p.Service, state)
