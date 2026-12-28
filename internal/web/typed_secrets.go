@@ -132,10 +132,10 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, secretfiles.ErrUnknown):
 		note()
 		audit.NoteOption(r.Context(), "outcome unknown")
-		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Not known whether "+secret+" was written on "+where+". Type it again.")
+		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Not known whether "+secret+" was written on "+where+". Set it again.")
 	case errors.Is(err, secretfiles.ErrUnrecorded):
 		note()
-		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Written, but Brine could not record it. Type it again.")
+		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Written, but Brine could not record it. Set it again.")
 	case errors.Is(err, secretfiles.ErrExternal):
 		note()
 		h.answerTyped(w, r, name, http.StatusConflict, "error", "A file Brine did not write is at that path on "+where+". It was not changed.")
