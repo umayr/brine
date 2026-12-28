@@ -261,3 +261,20 @@ func TestWaitingFollowsEveryChange(t *testing.T) {
 		t.Fatal("an ended draft still waits")
 	}
 }
+
+// A stack's drafts go with its ID, whatever the stacks are named.
+func TestDraftsAreForgottenByTheStacksID(t *testing.T) {
+	s := Open(t.TempDir())
+	for id, name := range map[store.StackID]string{"b": "a", "a": "b"} {
+		d := Draft{Stack: name, StackID: id, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
+		if _, err := s.Save(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Forget("b"); err != nil {
+		t.Fatal(err)
+	}
+	if live, _, err := s.List(); err != nil || len(live) != 1 || live[0].StackID != "a" || live[0].Stack != "b" {
+		t.Fatalf("%+v %v", live, err)
+	}
+}

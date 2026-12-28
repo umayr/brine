@@ -510,3 +510,14 @@ func TestAPinIsAskedByItsTag(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// A result goes with the stack's ID, not with a stack named like it.
+func TestResultsAreKeptByTheStacksID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update-checks.json")
+	c := Open(path, nil)
+	c.st.Stacks["a"], c.st.Stacks["b"] = Result{Host: "of-b"}, Result{Host: "of-a"}
+	c.prune([]Stack{{ID: "a", Name: "b"}})
+	if got := Open(path, nil).st.Stacks; len(got) != 1 || got["a"].Host != "of-b" {
+		t.Fatalf("%+v", got)
+	}
+}

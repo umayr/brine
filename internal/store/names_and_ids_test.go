@@ -1,0 +1,101 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// write puts a stack of that name in the folder of that ID.
+func write(t *testing.T, s *FSStore, id, meta string) {
+	t.Helper()
+	dir := filepath.Join(s.dataDir, "stacks", id)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if meta != "" {
+		if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(meta), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte(id), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStacksAreFoundByNameAndKeptByID(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "b", `{"name":"a"}`)
+	write(t, s, "a", `{"name":"b"}`)
+	for name, id := range map[string]StackID{"a": "b", "b": "a"} {
+		st, err := s.Find(name)
+		if err != nil || st.ID != id || st.Name != name {
+			t.Fatalf("find %s: %+v %v", name, st, err)
+		}
+		if text, err := s.ReadPkl(id); err != nil || text != string(id) {
+			t.Fatalf("read %s: %q %v", id, text, err)
+		}
+	}
+	var exists *ExistsError
+	if _, err := s.Create("a", "x"); !errors.As(err, &exists) {
+		t.Fatal("a taken name was given out", err)
+	}
+	if _, err := s.Update("b", "changed"); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := s.ReadPkl("a"); text != "a" {
+		t.Fatal("the other stack was changed")
+	}
+	if err := s.Delete("b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Find("a"); !errors.Is(err, ErrStackNotFound) {
+		t.Fatal(err)
+	}
+	made, err := s.Create("a", "new")
+	if err != nil || made.ID == "a" || made.ID == "b" || !newIDRe.MatchString(string(made.ID)) || ValidateStackName(string(made.ID)) == nil {
+		t.Fatalf("made again: %+v %v", made, err)
+	}
+	if found, err := s.Find("b"); err != nil || found.ID != "a" {
+		t.Fatal("the other stack was touched", err)
+	}
+}
+
+// Nothing acts on either of two stacks with one name, and a name that a stack
+// which cannot be read may have is not given out.
+func TestAnUnclearNameActsOnNoStack(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "web", `{"name":"web"}`)
+	write(t, s, "copy", `{"name":"web"}`)
+	if st, err := s.Find("web"); err == nil {
+		t.Fatalf("found %+v", st)
+	}
+	if list, err := s.List(); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	broken, err := s.Unreadable()
+	if err != nil || len(broken) != 2 || broken[0].Removable || broken[1].Removable {
+		t.Fatal(broken, err)
+	}
+	if err := os.RemoveAll(filepath.Join(s.dataDir, "stacks", "copy")); err != nil {
+		t.Fatal(err)
+	}
+	const unnamed = "_0123456789abcdef0123456789abcdef"
+	write(t, s, unnamed, "")
+	if _, err := s.Create("db", "x"); err == nil {
+		t.Fatal("a name was given out beside a stack whose name is unknown")
+	}
+	if err := s.DeleteUnreadable(unnamed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create("db", "x"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -2,6 +2,7 @@ package moves
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ const (
 // world is two hosts and what Brine has on disk. A fault can happen at every
 // call that a move makes, before the host sees it and after it has acted.
 type world struct {
+	name  string // of the stack, where it is not its ID
 	t     *testing.T
 	dir   string
 	save  func(string, []byte) error
@@ -350,7 +352,7 @@ func (w *world) until(done func() bool) {
 }
 
 func (w *world) move() Move {
-	return Move{Stack: theStack, Name: theStack, Identity: "born", From: Host{oldHost, "This host"}, To: Host{newHost, "Attic"}}
+	return Move{Stack: theStack, Name: cmp.Or(w.name, theStack), Identity: "born", From: Host{oldHost, "This host"}, To: Host{newHost, "Attic"}}
 }
 
 // begin reviews and starts the move.
@@ -368,7 +370,7 @@ func (w *world) begin() {
 	w.mu.Lock()
 	w.fault, w.event, w.events = fault, 0, nil
 	w.mu.Unlock()
-	if err := w.svc.Start(context.Background(), StartInput{Stack: theStack, Review: r.ID, Confirm: theStack, By: Person{Name: "ada"}}); err != nil {
+	if err := w.svc.Start(context.Background(), StartInput{Stack: theStack, Review: r.ID, Confirm: cmp.Or(w.name, theStack), By: Person{Name: "ada"}}); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -1035,4 +1037,19 @@ func TestTheRecordIsAsV0400HasIt(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != want {
 		t.Errorf("written again as\n%s", got)
 	}
+}
+
+// A move is kept by the stack's ID, also when that is another stack's name.
+func TestAMoveIsKeptByTheStacksID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.name = "other"
+		w.begin()
+		if w.svc.Held(theStack) == nil {
+			t.Fatal("the stack is not held")
+		}
+		if err := w.svc.Held("other"); err != nil {
+			t.Fatal("its name is held as an ID", err)
+		}
+	})
 }
