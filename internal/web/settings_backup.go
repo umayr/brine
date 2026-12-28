@@ -110,9 +110,9 @@ func (h *backupPages) backupSetBy() (folder, every, keep switches.By) {
 func backupTrigger(t string) string {
 	switch t {
 	case "manual":
-		return "Manual"
+		return "Hand"
 	case "schedule":
-		return "Scheduled"
+		return "Schedule"
 	}
 	return t
 }

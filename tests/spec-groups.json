@@ -111,6 +111,7 @@
     "settings-file.spec.js",
     "settings-general.spec.js",
     "settings-metrics-history-clear.spec.js",
+    "settings-save-changed.spec.js",
     "settings-switches.spec.js",
     "settings-ui.spec.js",
     "shell-keyboard.spec.js",

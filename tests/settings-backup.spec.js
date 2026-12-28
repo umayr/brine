@@ -55,7 +55,7 @@ test('Back up now succeeds and reports the snapshot', async ({ page }) => {
   await expect(page.locator('#backup-outcome')).toContainText('brine-synthetic-');
   await page.getByRole('link', { name: 'Reload to see it in history' }).click();
   await expect(history(page).locator('tbody tr')).toHaveCount(6);
-  await expect(history(page).locator('tbody tr').first()).toContainText('Manual');
+  await expect(history(page).locator('tbody tr').first()).toContainText('Hand');
 });
 
 test('Busy and failed outcomes are explicit, and a failed scheduled run raises attention', async ({ page }) => {

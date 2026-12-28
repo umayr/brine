@@ -9,6 +9,7 @@ import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';
 import './entries.js';
+import './save-changed.js';
 import { rank, typed } from './rank.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
