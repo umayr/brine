@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -182,7 +183,7 @@ type attentionInput struct {
 	Hosts []hosts.Host
 	// HostContainers is Brine's newest read of each host's containers, by host
 	// ID, from reads already made by pages and the background watcher.
-	HostContainers map[string]hostContainers
+	HostContainers map[string]fleet.Reading
 	// Disks are the full engine disks by host ID, Brine's own machine's too,
 	// and Machine is what the pages call that one.
 	Disks   map[string]*fullDisk
@@ -369,7 +370,9 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 	unobserved(cmp.Or(in.LocalName, "Containers"), "/containers", len(in.Containers))
 	for _, h := range in.Hosts {
-		unobserved(h.Name, "/containers?host="+h.ID, len(in.HostContainers[h.ID].Rows))
+		if read := in.HostContainers[h.ID]; read.State == fleet.Known {
+			unobserved(h.Name, "/containers?host="+h.ID, len(read.Containers))
+		}
 	}
 
 	for _, s := range in.Stacks {
@@ -675,10 +678,10 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 		containers, host, at := in.Containers, "", in.Now
 		if s.Host != "" {
 			read := in.HostContainers[s.Host]
-			if !read.Read || read.Failed != "" {
+			if read.State != fleet.Known {
 				continue // the host's own item says its containers are not known
 			}
-			containers, at = read.Rows, read.At
+			containers, at = read.Containers, read.At
 			for _, h := range in.Hosts {
 				if h.ID == s.Host {
 					host = h.Name + " · "
@@ -928,10 +931,10 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 		if len(in.Hosts) > 0 {
 			in.LocalName = names[hostdeploy.LocalHost]
 		}
-		in.HostContainers = map[string]hostContainers{}
+		in.HostContainers = map[string]fleet.Reading{}
 		for _, host := range in.Hosts {
 			if !slices.Contains(reading, host.ID) {
-				in.HostContainers[host.ID] = h.fleet.engines.lastContainers(host)
+				in.HostContainers[host.ID] = h.fleet.engines.Containers(host.ID)
 			}
 		}
 	}
@@ -945,7 +948,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 
 	in.Containers = h.Deploys.MarkedOn(hostdeploy.LocalHost, in.Stacks, in.Containers)
 	for id, on := range in.HostContainers {
-		on.Rows = h.Deploys.MarkedOn(id, in.Stacks, on.Rows)
+		on.Containers = h.Deploys.MarkedOn(id, in.Stacks, on.Containers)
 		in.HostContainers[id] = on
 	}
 

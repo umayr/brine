@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -158,7 +158,7 @@ func inspectAll(ctx context.Context, eng engine.Engine, listed []engine.Containe
 // connectivity change: what was last seen of its containers and stacks is kept,
 // not replaced, so that coming back reports only what differs and a host that
 // is offline is never said to have stopped anything.
-func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
+func (s *Server) observeHost(ctx context.Context, read fleet.HostRead) {
 	if s.hooks() == nil {
 		return
 	}

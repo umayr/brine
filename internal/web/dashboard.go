@@ -107,7 +107,7 @@ func (h *homePages) attentionHosts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		wg.Go(func() {
-			_, _ = h.fleet.engines.readWithin(r.Context(), host.ID, kindContainers, attentionReread)
+			_, _ = h.fleet.engines.ReadWithin(r.Context(), host.ID, kindContainers, attentionReread)
 		})
 	}
 	wg.Wait()

@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -347,7 +348,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 
 	labels := map[string]string{localHostLabel: localHostLabel}
 	containers := map[string][]engine.ContainerInfo{} // by host, only where the last look is current
-	if !local.failed && !local.at.IsZero() && now.Sub(local.at) < attentionHostFresh {
+	if !local.failed && !local.at.IsZero() && now.Sub(local.at) < fleet.Fresh {
 		containers[localHostLabel] = local.rows
 	}
 	if h.fleet != nil {
@@ -364,11 +365,11 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 			if !host.LastSeen.IsZero() {
 				e.add("brine_host_last_seen_timestamp_seconds", host.LastSeen.Unix(), "host", label)
 			}
-			if at := h.fleet.engines.containersReadAt(host.ID); !at.IsZero() {
+			if at := h.fleet.engines.ReadAt(host.ID); !at.IsZero() {
 				e.add("brine_host_containers_timestamp_seconds", at.Unix(), "host", label)
 			}
-			if read := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && read.Read {
-				containers[host.ID] = read.Rows
+			if read := h.fleet.engines.Containers(host.ID); host.Connected && host.Refused == "" && read.State == fleet.Known {
+				containers[host.ID] = read.Containers
 			}
 		}
 	}

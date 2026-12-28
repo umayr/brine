@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// fleetHost is one read of a paired host's inventories for counts. A count it could not read is unknown, never 0: HasContainers and
+// hostSnapshot is one read of a paired host's inventories for counts. A count it could not read is unknown, never 0: HasContainers and
 // HasImages say which are known.
-type fleetHost struct {
+type hostSnapshot struct {
 	Host          hosts.Host
 	State         string // rows, disconnected, unavailable, timeout or failed
 	Containers    []engine.ContainerInfo
@@ -28,8 +29,8 @@ type fleetHost struct {
 
 // snapshot reads one host's containers and images for a count.
 // A read newer than age is used as it is (0: always read).
-func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Duration) fleetHost {
-	f := fleetHost{Host: host}
+func (a *hostsAccess) snapshot(ctx context.Context, host hosts.Host, age time.Duration) hostSnapshot {
+	f := hostSnapshot{Host: host}
 	if host.Refused != "" {
 		f.State = groupRefused
 		return f
@@ -46,14 +47,14 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Du
 	var cerr, ierr error
 	var containers, images any
 	wg.Add(2)
-	go func() { defer wg.Done(); containers, cerr = e.readWithin(ctx, host.ID, kindContainers, age) }()
-	go func() { defer wg.Done(); images, ierr = e.readWithin(ctx, host.ID, kindImages, age) }()
+	go func() { defer wg.Done(); containers, cerr = a.engines.ReadWithin(ctx, host.ID, kindContainers, age) }()
+	go func() { defer wg.Done(); images, ierr = a.engines.ReadWithin(ctx, host.ID, kindImages, age) }()
 	wg.Wait()
 	if cerr == nil {
 		f.Containers, f.HasContainers = containers.([]engine.ContainerInfo), true
 	}
 	if ierr == nil {
-		f.Images, f.HasImages = len(images.(imagesRead).images), true
+		f.Images, f.HasImages = len(images.(fleet.ImagesRead).Images), true
 	}
 	if cerr == nil && ierr == nil {
 		f.State = groupRows
@@ -63,7 +64,7 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Du
 	if err == nil {
 		err = ierr
 	}
-	f.State = readState(err)
+	f.State = string(fleet.FailureOf(err))
 	return f
 }
 
@@ -100,15 +101,15 @@ func hostAttention(in attentionInput) []attentionItem {
 			}
 		default:
 			read := in.HostContainers[host.ID]
-			if read.Failed != "" {
+			if read.Why != "" {
 				item.Sev, item.Kind, item.At, item.AtLabel = attentionUnknown, "Containers not read", read.FailedAt, "tried"
 				item.Href = "/containers?host=" + host.ID
-				item.Reason = readFailedReason[read.Failed]
+				item.Reason = readFailedReason[read.Why]
 				items = append(items, item)
 				continue
 			}
-			if read.Read && !in.StacksUnavailable {
-				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
+			if read.State == fleet.Known && !in.StacksUnavailable {
+				items = append(items, containerAttention(read.Containers, known[host.ID], containerPlace{
 					Host: host.Name, Told: in.toldJobs, Ours: in.ours,
 					Prefix: in.at(host.ID, ""), Title: in.title,
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
@@ -134,10 +135,10 @@ func diskAttention(name, id string, disk fullDisk) attentionItem {
 
 // readFailedReason says why a host's containers are not known, by the state
 // of Brine's newest read of them.
-var readFailedReason = map[string]string{
-	groupTimeout:     "Brine's last read of this host's containers timed out, so their problems are not known.",
-	groupUnavailable: "The host's container engine did not answer Brine's last read, so its containers' problems are not known.",
-	groupFailed:      "Brine's last read of this host's containers failed, so their problems are not known.",
+var readFailedReason = map[fleet.Failure]string{
+	fleet.TimedOut:   "Brine's last read of this host's containers timed out, so their problems are not known.",
+	fleet.EngineDown: "The host's container engine did not answer Brine's last read, so its containers' problems are not known.",
+	fleet.ReadFailed: "Brine's last read of this host's containers failed, so their problems are not known.",
 }
 
 // hostsNotRead is the connected, usable hosts whose containers Brine has no
@@ -149,10 +150,10 @@ func hostsNotRead(in attentionInput, now time.Time) (names []string, reread bool
 			continue
 		}
 		read := in.HostContainers[host.ID]
-		if read.Failed == "" && !read.Read {
+		if read.Why == "" && read.State != fleet.Known {
 			names = append(names, host.Name)
 		}
-		if !read.Read || now.Sub(read.At) >= attentionReread {
+		if read.State != fleet.Known || now.Sub(read.At) >= attentionReread {
 			reread = true
 		}
 	}
@@ -252,7 +253,7 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Containers, s.Images, s.Networks, s.Volumes = "not read", "not read", "not read", "not read"
-	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
+	snap := h.fleet.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
 		s.Containers = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers))
 		s.Unlimited = unlimitedSummary(snap.Containers)
@@ -261,7 +262,7 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		s.Images = strconv.Itoa(snap.Images)
 	}
 	if snap.State != groupUnavailable {
-		if v, err := h.fleet.engines.read(r.Context(), host.ID, kindResources); err == nil {
+		if v, err := h.fleet.engines.Read(r.Context(), host.ID, kindResources); err == nil {
 			if inv := v.(engine.ResourceInventory); inv.Networks != nil && inv.Volumes != nil {
 				s.Networks, s.Volumes = strconv.Itoa(len(inv.Networks)), strconv.Itoa(len(inv.Volumes))
 			}

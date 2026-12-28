@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -185,7 +185,7 @@ func TestGroupPartialStates(t *testing.T) {
 	eng.SetDown(false)
 
 	// The engine answers with another identity.
-	rig.handler.fleet.engines.known[id] = "eng-before"
+	rig.handler.fleet.engines.NoteEngine(id, "eng-before")
 	changed := group()
 	if !strings.Contains(changed, `data-host-state="changed"`) || !strings.Contains(changed, "Engine changed, reading again") || strings.Contains(changed, ">web<") || !strings.Contains(changed, "load delay") {
 		t.Errorf("changed: %s", changed)
@@ -195,7 +195,7 @@ func TestGroupPartialStates(t *testing.T) {
 	}
 
 	// Slow: the read gives up at its own deadline, not the action's.
-	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.Timeout = 100 * time.Millisecond
 	eng2 := hosttest.NewEngine("e2", running("slow"))
 	eng2.SetListDelay(2 * time.Second)
 	slow, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, eng2)
@@ -207,7 +207,7 @@ func TestGroupPartialStates(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Errorf("the read waited %s", time.Since(start))
 	}
-	rig.handler.fleet.engines.timeout = hostReadTimeout
+	rig.handler.fleet.engines.Timeout = fleet.ReadTimeout
 
 	// Disconnected: said in words, with a dash for the count.
 	agentHandle.Stop()
@@ -263,43 +263,6 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	}
 	if g := rig.get("/web/host-groups/local").Body.String(); !strings.Contains(g, "local-web") || strings.Contains(g, "hx-post") || !strings.Contains(g, `href="/containers/`+hosttest.ContainerID("local-web")+`"`) {
 		t.Errorf("this host's group: %s", g)
-	}
-}
-
-// Not parallel: a change that another test makes ends the sharing of a read.
-func TestOneReadAtATimeForAHost(t *testing.T) {
-	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("web"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	// The host answers only once all six wait for it, however late the last one
-	// comes.
-	engines := rig.handler.fleet.engines
-	engines.timeout = time.Minute
-	var waiting atomic.Int32
-	all := make(chan struct{})
-	engines.waiting = func() {
-		if waiting.Add(1) == 6 {
-			close(all)
-		}
-	}
-	eng.OnList = func() {
-		select {
-		case <-all:
-		case <-time.After(30 * time.Second):
-			t.Errorf("%d of six requests waited for the read", waiting.Load())
-		}
-	}
-	var wg sync.WaitGroup
-	for range 6 {
-		wg.Go(func() {
-			if w := rig.get("/web/host-groups/" + id); !strings.Contains(w.Body.String(), `data-host-state="rows"`) {
-				t.Errorf("group: %s", w.Body)
-			}
-		})
-	}
-	wg.Wait()
-	if n := eng.Lists(); n != 1 {
-		t.Errorf("six requests made %d reads", n)
 	}
 }
 
@@ -547,7 +510,7 @@ func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
 func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
-	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.Timeout = 100 * time.Millisecond
 	eng := hosttest.NewEngine("e", running("web"))
 	eng.ChangeDelay = 400 * time.Millisecond
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -730,8 +693,8 @@ func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.
 	for _, d := range []time.Duration{5 * time.Second, 10 * time.Second, time.Minute} {
 		rig := newGroupsRig(t)
 		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
-		rig.handler.fleet.engines.timeout = d
-		rig.handler.fleet.engines.open = func(string) engine.Engine { return deadlineEngine{} }
+		rig.handler.fleet.engines.Timeout = d
+		rig.handler.fleet.engines.Engine = func(string) engine.Engine { return deadlineEngine{} }
 		w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
 		want := "alpha didn't answer in " + strconv.Itoa(int(d/time.Second)) + " s."
 		if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), want) {
@@ -782,15 +745,15 @@ func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
-	rig.handler.fleet.engines.timeout = 50 * time.Millisecond
-	rig.handler.fleet.engines.open = func(string) engine.Engine { return lateEngine{} }
+	rig.handler.fleet.engines.Timeout = 50 * time.Millisecond
+	rig.handler.fleet.engines.Engine = func(string) engine.Engine { return lateEngine{} }
 
 	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="timeout"`) {
 		t.Errorf("group: %s", body)
 	}
 	host, _ := rig.handler.fleet.dir.Get(id)
-	if _, err := rig.handler.fleet.engines.readWithin(context.Background(), host.ID, kindContainers, attentionReread); readState(err) != groupTimeout {
-		t.Errorf("dashboard read: %q", readState(err))
+	if _, err := rig.handler.fleet.engines.ReadWithin(context.Background(), host.ID, kindContainers, attentionReread); fleet.FailureOf(err) != fleet.TimedOut {
+		t.Errorf("dashboard read: %q", fleet.FailureOf(err))
 	}
 	w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
 	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "slow didn't answer in") {
@@ -798,8 +761,8 @@ func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 	}
 
 	// An engine that is down in time is still reported as down.
-	rig.handler.fleet.engines.open = func(string) engine.Engine { return downEngine{} }
-	rig.handler.fleet.engines.last = map[string]*hostRead{}
+	rig.handler.fleet.engines.Engine = func(string) engine.Engine { return downEngine{} }
+	rig.handler.fleet.engines.Forget(id)
 	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="unavailable"`) {
 		t.Errorf("down group: %s", body)
 	}

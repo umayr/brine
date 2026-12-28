@@ -86,7 +86,7 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 		// The page does not wait again for a host whose last read failed: the
 		// read is started, and a later refresh has its answer.
 		wait, stop := context.WithCancel(ctx)
-		if h.fleet != nil && h.fleet.engines.failing(id) {
+		if h.fleet != nil && h.fleet.engines.Failing(id) {
 			stop()
 		}
 		wg.Go(func() {

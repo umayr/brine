@@ -420,47 +420,6 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	}
 }
 
-// Pages that ask a paired host together share one read, and none is answered
-// from before a change.
-func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
-	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("web"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	engines := rig.handler.fleet.engines
-	read := func(ctx context.Context) {
-		t.Helper()
-		if _, err := engines.read(ctx, id, kindContainers); err != nil {
-			t.Fatal(err)
-		}
-	}
-	shared := engine.SharedRead(context.Background())
-	before := eng.Lists()
-	for range 10 {
-		read(shared)
-	}
-	if n := eng.Lists() - before; n != 1 {
-		t.Errorf("ten pages made %d reads", n)
-	}
-	engine.Changed()
-	read(shared)
-	if n := eng.Lists() - before; n != 2 {
-		t.Errorf("after a change: %d reads, want 2", n)
-	}
-	// A reader that decides something reads for itself.
-	read(context.Background())
-	if n := eng.Lists() - before; n != 3 {
-		t.Errorf("an unshared read was answered from another: %d reads, want 3", n)
-	}
-	// A read that fails is not kept.
-	engine.Changed()
-	eng.Down = true
-	if _, err := engines.read(shared, id, kindContainers); err == nil {
-		t.Fatal("a down engine answered")
-	}
-	eng.Down = false
-	read(shared)
-}
-
 // Only a request that reads is answered from a shared read, and any other
 // request expires what was read before it.
 func TestSharedReadsByMethod(t *testing.T) {

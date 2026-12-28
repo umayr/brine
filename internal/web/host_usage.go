@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -69,10 +70,10 @@ func (h *Handler) usageEngine(ctx context.Context, host string) (eng engine.Engi
 	}
 	// A host whose last read failed is asked again, and waited for only as
 	// long as a page's first read waits: one that is back is measured now.
-	if h.fleet.engines.failing(host) {
+	if h.fleet.engines.Failing(host) {
 		wait, cancel := context.WithTimeout(ctx, liveWait)
 		defer cancel()
-		if _, err := h.fleet.engines.read(wait, host, kindContainers); err != nil {
+		if _, err := h.fleet.engines.Read(wait, host, kindContainers); err != nil {
 			return nil, false, containersUnread
 		}
 	}
@@ -84,7 +85,7 @@ func (h *Handler) usageEngine(ctx context.Context, host string) (eng engine.Engi
 func readHostSamples(ctx context.Context, eng engine.Engine, reads bool, want func(engine.ContainerInfo) bool) hostSamples {
 	// A host that does not answer holds the others' figures no longer than any
 	// read of a host's containers may take.
-	listCtx, cancel := context.WithTimeout(ctx, hostReadTimeout)
+	listCtx, cancel := context.WithTimeout(ctx, fleet.ReadTimeout)
 	all, err := eng.ListContainers(listCtx)
 	cancel()
 	if err != nil {

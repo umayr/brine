@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -46,7 +47,7 @@ func (v *hostView) says(level, words, why string) { v.Level, v.Words, v.Why = le
 func (v *hostView) setReading() { v.says(levelReading, "reading", "") }
 
 func (v *hostView) setNotRead() {
-	v.says(levelUnknown, "containers not read", readFailedReason[groupFailed])
+	v.says(levelUnknown, "containers not read", readFailedReason[fleet.ReadFailed])
 }
 
 // tellDisk says that a host which is otherwise fine has a full engine disk.
@@ -110,7 +111,7 @@ func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool, stacks
 			}
 			v := h.pairedView(ctx, host, names)
 			// A host that connects but whose containers were not read is not fine.
-			if v.Level == levelOK && h.fleet.engines.failing(v.ID) {
+			if v.Level == levelOK && h.fleet.engines.Failing(v.ID) {
 				v.setNotRead()
 			}
 			add(v)
