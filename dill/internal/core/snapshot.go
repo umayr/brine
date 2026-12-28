@@ -54,15 +54,23 @@ type SnapshotError struct {
 	// Removal reports that an earlier removal of the service's stored
 	// snapshots could not be got past. Nothing was saved or restored.
 	Removal bool
+	// Alone means a save of a [DataSaver], which replaces nothing.
+	Alone bool
 }
 
 func (e *SnapshotError) Error() string {
 	out := fmt.Sprintf("service %q was not replaced: saving its data %s: %s", e.Service, e.State, e.Detail)
+	if e.Alone {
+		out = fmt.Sprintf("saving the data of service %q %s: %s", e.Service, e.State, e.Detail)
+	}
 	switch {
 	case e.Removal:
 		what := "replaced"
 		if e.Restore {
 			what = "restored"
+		}
+		if e.Alone {
+			what = "saved"
 		}
 		return fmt.Sprintf("service %q was not %s: an earlier removal of its stored snapshots is not settled: %s", e.Service, what, e.Detail)
 	case e.Restore:

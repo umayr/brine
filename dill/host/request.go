@@ -16,6 +16,7 @@ const (
 	Teardown Action = "teardown" // keeps volumes unless DeleteVolumes
 	Job      Action = "job"      // runs one job
 	Recover  Action = "recover"  // settles an interrupted Up with Rollback
+	Save     Action = "save"     // saves the data of services, see "Saving data by itself"
 )
 
 // RecoverChoice says which containers a [Recover] keeps.
@@ -109,7 +110,8 @@ type Request struct {
 	// containers declare down hooks is declined.
 	Recipe *Recipe
 	// Services limits Up, Stop, Start, Restart, Down and Remove to the named
-	// services. Empty means the whole stack.
+	// services, and Save to the named ones, which each need a snapshot block.
+	// Empty means the whole stack.
 	Services []string
 	// NoDeps leaves out the dependencies of Services for Up, Start and Restart.
 	NoDeps bool
@@ -167,10 +169,10 @@ type Request struct {
 	// SkipSnapshots names services with a snapshot block that are replaced
 	// without their save. Up only.
 	SkipSnapshots []string `json:",omitempty"`
-	// RemoveSnapshots has an Up that succeeds delete the stored copies of
-	// expired snapshots, with each block's remove command: those of
-	// [Plan.Removals], and no others. It cannot be undone. Up only, without
-	// Restore or AcceptData. See "Removing stored snapshots".
+	// RemoveSnapshots has an Up or Save that succeeds delete the stored copies
+	// of expired snapshots, with each block's remove command: those of
+	// [Plan.Removals], and no others. It cannot be undone. Up and Save only,
+	// without Restore or AcceptData. See "Removing stored snapshots".
 	RemoveSnapshots bool `json:",omitempty"`
 	// Restore puts a saved snapshot back, by service and [SnapshotRecord.ID].
 	// Up only. It needs Images, which must give each restored service the
@@ -193,8 +195,9 @@ type Request struct {
 	// Timeout bounds waiting for health and jobs, and the engine reads before
 	// them. Zero means the CLI's default. Image pulls do not count against it:
 	// each has the longer of Timeout and one hour.
-	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the
-	// first four wait for neither, and a job has its own.
+	// Stop, Down, Remove, Teardown, Job and Save refuse a Timeout that is not
+	// zero: the first four wait for neither, a job has its own, and so has each
+	// save of a Save.
 	Timeout time.Duration
 
 	// Defaults are limits of the host: services and jobs get those their recipe
