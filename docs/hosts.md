@@ -90,9 +90,6 @@ paired and its apps keep running, but Brine reads, deploys and checks nothing
 there. A request that was running stays unknown and is settled when the agent is
 back.
 
-**Agents of v0.45.0 and older do not know how.** Run the command under **Agent**
-on the host's page one last time. It holds no code or secret.
-
 - The host decides: `--self-upgrade`, which the join command has for deploy
   access, and for read-only access only if you tick **Upgrade by itself**.
 - **Settings → Updates → Upgrade agents by themselves** is on at first. Off, use

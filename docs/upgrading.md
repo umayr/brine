@@ -53,50 +53,6 @@ its own schema. Nothing is deployed again. When a release no longer reads an old
 version, its notes say so
 ([which versions](../dill/docs/recipe.md#the-version-in-the-first-line)).
 
-## From 0.45
-
-- A stack is `host/name` in page addresses, the API and the
-  [command line](command-line.md). `local` is Brine's own host. Change your
-  scripts and bookmarks.
-- So are the stacks of a group in a [settings file](settings-file.md). Brine does
-  not start with a bare name there:
-
-  ```pkl
-  groups { ["home"] { "files" } }         // before
-  groups { ["home"] { "local/files" } }   // after
-  ```
-
-- A host name that [cannot stand in an address](hosts.md#hosts-and-their-pages)
-  is changed.
-- The `host` labels of [`/metrics`](metrics.md) follow these names.
-- Agents of v0.45.0 and older need the command on the host's page one last time.
-  Until then their apps keep running, and Brine shows those hosts as
-  **Refused**.
-
-## From older versions
-
-**From 0.39 or older,** or if you have not signed in with the password since: it
-is not accepted. Set a new one with
-[`--reset-owner-password`](../README.md#first-login).
-
-**From 0.44 or older: rewrite every recipe.** 0.45 reads recipes written for
-0.45.0 and later only. Your apps keep running, but a stack cannot be planned
-until its recipe, and each shared file it imports, is rewritten as the
-[recipe reference](../dill/docs/recipe.md) shows, with `dill:schema@0.45.0` in
-the first line: a recipe writes fields and never a class name. The first plan
-should then change nothing.
-
-**From 0.42 or older:** a recipe has no `config { }`, and its ports and mounts
-are under a name. A service without `restart` gets `unless-stopped`, where it
-had `no`: write `restart = "no"` to leave it as it was, or let the plan recreate
-it.
-
-**From 0.42 or older: more is on without options.** Webhooks and alerts, metrics
-history and a daily snapshot are on unless an option or the settings file says
-otherwise, and an owner switches each one in Settings. Triggers and schedules set
-up while `--webhooks-enabled` was on act again. Options you give mean what they
-did.
-
 ## Go back
 
 1. Stop Brine and, in a container, remove it (`docker rm brine`).
@@ -120,10 +76,6 @@ did.
 
 4. Put back the folders you copied in step 3 above, start the old version, and
    the old agents on other hosts if you had upgraded them.
-
-Without the copy, Brine 0.39 and older do not accept a password that a newer one
-has hashed: they use fewer rounds. Set a new one with
-[`--reset-owner-password`](../README.md#first-login).
 
 What was saved in Brine since the copy is gone from it: stacks, edits, tokens and
 revocations. Containers are not rolled back. **Before deploying, check on the

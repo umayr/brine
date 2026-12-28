@@ -193,7 +193,7 @@ gets `403`.
 | Route | Does |
 |---|---|
 | `GET /api/containers`, `/{id}`, `/{id}/logs` | List, inspect, log stream (SSE) |
-| `POST /api/containers/{id}/start`, `/stop`, `/restart` | On a Dill-managed container these run Dill for its service; `/stop?emergency=true` goes straight to the engine. On a paired host only `start` and `restart` run Dill (for a stack deployed there) and only an emergency stop is sent; otherwise `409` |
+| `POST /api/containers/{id}/start`, `/stop`, `/restart` | On a Dill-managed container these run Dill for its service; `/stop?emergency=true` goes straight to the engine. On a paired host only `start` and `restart` run Dill (for a stack deployed there) and only an emergency stop is sent; otherwise `409`. `stop` and `restart` of the container Brine or a host's agent runs in are always `409`; on Brine's machine `502` when the container cannot be inspected to tell |
 | `GET /api/images`, `POST /api/images/pull`, `DELETE /api/images/{id}` | `?force=true` removes an image in use (not on a Podman host); `?kept=true` removes a [kept](going-back.md#kept-images) one |
 | `GET /api/disk-usage` | [Disk usage](containers.md#disk-usage), slow on a big engine. A number the engine did not report is absent. `nothing_removable` says why no image can go |
 | `POST /api/images/remove-unused` | `{"review":"<review>","images":["<id>",…]}`, at most 500, from that answer; a `review` serves once, for 15 minutes (`409` after). Answers each image's `outcome`: `removed`, `in_use`, `kept` (with `reason`) or `unknown` |
