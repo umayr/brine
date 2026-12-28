@@ -561,7 +561,7 @@ func TestStackDataNotDeployed(t *testing.T) {
 // known of that is said.
 func TestStackDataChoice(t *testing.T) {
 	t.Parallel()
-	r, deployed := saveRig(t)
+	r, _ := saveRig(t)
 	svc := scheduling(t, r)
 	recipe := backupRecipe(t, r)
 
@@ -614,7 +614,7 @@ func TestStackDataChoice(t *testing.T) {
 
 	// Nor where the deploy's record cannot say.
 	recipe.Snapshot(t, false)
-	deployed = r.apply(t, r.plan(nil))
+	deployed := r.apply(t, r.plan(nil))
 	hasAll(t, "deployed again", r.backups(), dataChosen)
 	deployed.Plan = []byte("{}")
 	testutil.OK(t, r.svc.Store.Save(deployed))
