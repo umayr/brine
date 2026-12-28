@@ -1,13 +1,14 @@
-/* Disk usage: one quiet table and plain rows, under Images. */
-.disk { min-width: 0; }
+/* Disk usage: quiet lines as Images has, the size at the right, under Images. */
+.disk { min-width: 0; max-width: 60rem; }
 .disk-section { margin-top: var(--space-4); }
 .disk fieldset { border: 0; margin: 0 0 var(--space-4); padding: 0; min-width: 0; }
-.disk-list { list-style: none; margin: 0; padding: 0; }
-.disk-choice, .disk-list li { display: flex; align-items: center; gap: var(--space-3); min-height: 2.125rem; min-width: 0; }
-.disk-list li { flex-wrap: wrap; row-gap: 0; }
-.disk-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
-.disk-size { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The names take the room, so that every size ends at the same place, at any width. */
+.disk .ui-lines { --lines-figs: auto; grid-template-columns: [says] minmax(0, 1fr) var(--lines-figs) [acts] auto [end]; }
+.disk .disk-sums { --lines-figs: auto auto; }
+.disk .ui-lines-row { min-height: var(--row-height); }
+.disk-choice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: var(--row-height); cursor: pointer; }
+.disk-what { display: flex; align-items: center; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
+.disk-what > b { font-weight: var(--font-weight-semibold); }
 .disk-note { color: var(--text-dim); font-size: var(--font-size-sm); }
 .disk form .disk-note { margin-bottom: var(--space-3); }
-.disk-table th[scope="row"] { text-align: left; font-weight: var(--font-weight-normal); }
 .disk-host .ui-select { width: auto; }
