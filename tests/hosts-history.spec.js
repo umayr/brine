@@ -143,8 +143,11 @@ test('Settings shows the history file and its size', async ({ browser }) => {
 
 test('before the second sample the last recorded CPU stands for it, with its time', async ({ browser }) => {
   const { page, context } = await open(browser, '/');
-  // One sample and no more: a first sample has no CPU share.
+  // One sample for a page and no more: a first sample has no CPU share. The page opens a stream that ended again, and then gets no answer.
+  let sampled = '';
   await page.route('**/web/hosts/stream?**', route => {
+    if (sampled === page.url()) return;
+    sampled = page.url();
     const body = new URL(route.request().url()).searchParams.getAll('host').map(host => `event: sample\ndata: ${JSON.stringify({ host, kind: 'sample', sampled_at: Date.now(), engine_set: true })}\n\n`).join('');
     return route.fulfill({ contentType: 'text/event-stream', body });
   });
