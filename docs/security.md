@@ -87,6 +87,7 @@ A token with the role **Agent** lets a coding agent read chosen stacks and leave
 **drafts** of changes. It is not a step between the other roles: it reaches only
 its own routes, and none of them deploys, starts, stops, removes or runs
 anything, or reads a secret. Only the owner makes one, for stacks they choose,
+and see what [needs attention](api.md#needs-attention) on them,
 with three more rights that are off at first: reading those stacks' logs, reading
 the values of their variables, and proposing new stacks. A stack made anew under
 the same name is not covered.

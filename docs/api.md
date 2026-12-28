@@ -246,7 +246,7 @@ what Brine has already read: it asks no host.
 | Owner | All of it |
 | Deployer, viewer | All but Brine's own backup, outgoing webhooks, alert destinations, drafts, people waiting for a role and the switches |
 | [Limited token](security.md#limited-tokens) | Its stacks' findings only, with no `others`. What a host or Git said, and where a stack is moving to, is replaced by a fixed sentence |
-| [Agent](security.md#agents) | `403` |
+| [Agent](security.md#agents) | `403`: it has `GET /api/agent/attention`, the same as a limited token gets |
 | Metrics key | `403` |
 
 ## Others
@@ -270,6 +270,7 @@ credential gets `403`. The MCP server at `/mcp` does the same.
 
 | Route | Does |
 |---|---|
+| `GET /api/agent/attention` | What [needs attention](#needs-attention) on the token's stacks |
 | `GET /api/agent/stacks` | The token's stacks |
 | `GET /api/agent/stacks/{host}/{name}` | Files, names of variables, containers, waiting drafts and `source_digest` |
 | `GET /api/agent/stacks/{host}/{name}/logs?container=&lines=` | The last 1 to 500 lines, at most 64 KiB, as `untrusted_lines`. Needs the token's right to logs |

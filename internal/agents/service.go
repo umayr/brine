@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -89,6 +90,9 @@ type Service struct {
 	Host func(*store.Stack) (string, bool)
 	// Variables are a stack's variables with their values, as a deploy gets them.
 	Variables func(stack store.StackID) (map[string]string, error)
+	// Attention is what is wrong with those of stacks, gathered as for Needs
+	// attention.
+	Attention func(ctx context.Context, stacks []auth.BoundStack) findings.Answer
 
 	limits limits
 	turn   turn
@@ -103,6 +107,16 @@ type StackRef struct {
 	Source string `json:"source"` // "workspace" or "git"
 	// Draftable is whether drafts are taken for it.
 	Draftable bool `json:"drafts"`
+}
+
+// NeedsAttention is what is wrong with the token's stacks, and what of it was
+// not judged.
+func (s *Service) NeedsAttention(ctx context.Context, p auth.Proposer) (*findings.Answer, error) {
+	if s.Attention == nil {
+		return nil, errUnavailable
+	}
+	out := s.Attention(ctx, p.Stacks)
+	return &out, nil
 }
 
 // File is a file of a stack's source.

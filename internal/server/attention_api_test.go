@@ -183,9 +183,13 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 		request *http.Request
 		status  int
 	}{
-		"no sign-in":      {fixtureRequest(http.MethodGet, "/api/attention", ""), http.StatusUnauthorized},
-		"an agent":        {withToken(bot, http.MethodGet, "/api/attention"), http.StatusForbidden},
-		"the metrics key": {withToken(rig.metricsKey, http.MethodGet, "/api/attention"), http.StatusForbidden},
+		"no sign-in":             {fixtureRequest(http.MethodGet, "/api/attention", ""), http.StatusUnauthorized},
+		"an agent":               {withToken(bot, http.MethodGet, "/api/attention"), http.StatusForbidden},
+		"the metrics key":        {withToken(rig.metricsKey, http.MethodGet, "/api/attention"), http.StatusForbidden},
+		"no sign-in, as agent":   {fixtureRequest(http.MethodGet, "/api/agent/attention", ""), http.StatusUnauthorized},
+		"the owner, as agent":    {rig.as(rig.owner, false, http.MethodGet, "/api/agent/attention"), http.StatusForbidden},
+		"a viewer token, agent":  {withToken(rig.token(t, "v2", auth.RoleViewer), http.MethodGet, "/api/agent/attention"), http.StatusForbidden},
+		"the metrics key, agent": {withToken(rig.metricsKey, http.MethodGet, "/api/agent/attention"), http.StatusForbidden},
 	} {
 		w := rig.send(c.request)
 		if w.Code != c.status || strings.Contains(w.Body.String(), "findings") {
@@ -197,8 +201,17 @@ func TestAttentionIsAnsweredByRole(t *testing.T) {
 func TestAttentionOfATokenForStacksNamesNoOther(t *testing.T) {
 	t.Parallel()
 	rig := attentionRig(t, false)
+	bot := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
+	rig.mcpOn("needs_attention")
+
+	text, failed := rig.tool(bot, "needs_attention", nil)
+	if failed {
+		t.Fatal(text)
+	}
 	answers := map[string]string{
-		"limited token": rig.do(rig.limited("app-read", auth.RightRead, "app"), "GET", "/api/attention", nil).Body.String(),
+		"limited token":  rig.do(rig.limited("app-read", auth.RightRead, "app"), "GET", "/api/attention", nil).Body.String(),
+		"agent over API": rig.do(bot, "GET", "/api/agent/attention", nil).Body.String(),
+		"agent over MCP": text,
 	}
 	for who, body := range answers {
 		var got findings.Answer

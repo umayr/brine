@@ -32,6 +32,7 @@ var Routes = map[string]Rule{
 	// Agents. The object is the tool, which the handler notes: what a call holds
 	// is never recorded.
 	"POST /mcp":                                {AgentCall, nil},
+	"GET /api/agent/attention":                 {AgentCall, nil},
 	"GET /api/agent/stacks":                    {AgentCall, nil},
 	"GET /api/agent/stacks/{host}/{name}":      {AgentCall, nil},
 	"GET /api/agent/stacks/{host}/{name}/logs": {AgentCall, nil},

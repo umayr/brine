@@ -103,6 +103,12 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	return answer(told, others, unjudged)
 }
 
+// AttentionOfStacks is Attention of a token that is for these stacks alone, such
+// as an agent's.
+func (h *Handler) AttentionOfStacks(ctx context.Context, stacks []auth.BoundStack) findings.Answer {
+	return h.home.heldAttention(ctx, stacks, false)
+}
+
 // heldWords stand for what a host, an engine or Git said, which may name what
 // is not the token's.
 const heldWords = "The stack's page says more."
