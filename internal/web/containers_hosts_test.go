@@ -810,3 +810,29 @@ type downEngine struct{ engine.Engine }
 func (downEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
 	return nil, agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
 }
+
+// An engine replaced behind a host shows nothing read of the old one, also on a
+// group nobody had viewed before the replacement.
+func TestAReplacedEnginesRowsAreNotShownAsOutOfDate(t *testing.T) {
+	t.Parallel()
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", running("old-web"))
+	var svc *hosttest.Service
+	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng, func(s *hosttest.Service) { svc = s })
+	// Read in the background, so no group of the host has been viewed.
+	watch := rig.handler.HostWatcher(nil)
+	watch.Pass(t.Context())
+	watch.Wait()
+
+	agentHandle.Stop()
+	svc.Description.Engine.Id = "replaced"
+	testutil.OK(t, agentHandle.Reconnect(rig.lab.Manager(), "alpha"))
+	if host, _ := rig.handler.fleet.dir.Get(id); host.Description.GetEngine().GetId() != "replaced" {
+		t.Fatalf("engine: %q", host.Description.GetEngine().GetId())
+	}
+	eng.SetDown(true)
+	body := rig.get("/web/host-groups/" + id).Body.String()
+	if strings.Contains(body, "old-web") || !strings.Contains(body, `data-host-state="unavailable"`) {
+		t.Errorf("the replaced engine's rows are shown: %s", body)
+	}
+}

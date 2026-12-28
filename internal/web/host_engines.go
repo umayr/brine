@@ -498,7 +498,8 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 		e.mu.Lock()
 		last := e.last[flightKey(host.ID, kind)]
 		e.mu.Unlock()
-		if last != nil {
+		// As in lastKnown: a read of another engine is not this one's.
+		if last != nil && engineID != "" && last.engine == engineID {
 			g.State = groupStale
 			e.fill(&g, host, last.val, why)
 			g.Images.Why, g.Images.Stale = "These may be out of date.", true
