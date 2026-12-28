@@ -233,6 +233,8 @@ func SecretServiceConfigHash(stack, name string, svc *Service, target string, re
 	type reference struct {
 		Name, Source, Revision, Target string
 		UID, GID, Mode                 int64
+		// Omitted when unset so existing services keep their hash.
+		Variable string `json:",omitempty"`
 	}
 	refs := make([]reference, 0, len(resolved))
 	grants := map[string]SecretGrant{}
@@ -244,11 +246,11 @@ func SecretServiceConfigHash(stack, name string, svc *Service, target string, re
 	}
 	for _, r := range resolved {
 		g, ok := grants[r.Name]
-		if !ok || g.Target != r.Target || g.UID != r.UID || g.GID != r.GID || g.Mode != r.Mode || !secretIdentifier.MatchString(r.Source) || !secretIdentifier.MatchString(r.Revision) {
+		if !ok || g.Target != r.Target || g.UID != r.UID || g.GID != r.GID || g.Mode != r.Mode || g.Variable != r.Variable || !secretIdentifier.MatchString(r.Source) || !secretIdentifier.MatchString(r.Revision) {
 			return "", ErrSecretUnavailable
 		}
 		delete(grants, r.Name)
-		refs = append(refs, reference{r.Name, r.Source, r.Revision, r.Target, r.UID, r.GID, r.Mode})
+		refs = append(refs, reference{r.Name, r.Source, r.Revision, r.Target, r.UID, r.GID, r.Mode, r.Variable})
 	}
 	sort.Slice(refs, func(i, j int) bool { return refs[i].Name < refs[j].Name })
 	payload, err := serviceHashPayload(stack, name, svc)

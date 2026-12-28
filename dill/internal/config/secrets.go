@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -81,6 +82,9 @@ func ValidateSecrets(cfg *DillConfig) error {
 				if pathsOverlap(path.Clean(m.Target), grant.Target) {
 					return refuse("and another mount overlap at %s", grant.Target)
 				}
+				if grant.Variable != "" && pathsOverlap(path.Clean(m.Target), VariableHelperTarget) {
+					return refuse("has a variable, whose helper and another mount overlap at %s", VariableHelperTarget)
+				}
 			}
 			targets = append(targets, grant.Target)
 		}
@@ -125,10 +129,20 @@ func RejectUncheckedSecretDelivery(cfg *DillConfig) error {
 	return nil
 }
 
+// VariableHelperTarget is where a container with secret variables has the
+// program that sets them and starts its command.
+const VariableHelperTarget = "/run/dill-env"
+
+// HasSecretVariables reports whether any grant names an environment variable.
+func HasSecretVariables(grants []SecretGrant) bool {
+	return slices.ContainsFunc(grants, func(g SecretGrant) bool { return g.Variable != "" })
+}
+
 // ResolvedSecret is authorized metadata. Path must not be rendered in plans or labels.
 type ResolvedSecret struct {
 	Name, Source, Revision, Target string
 	UID, GID, Mode                 int64
+	Variable                       string
 	HostPath                       string
 	HostUID, HostGID, HostMode     int64
 }

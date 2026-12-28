@@ -91,7 +91,7 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 - **Ports:** a whole host port, container port or host address, such as `"${PORT:-8080}:80"`. The port must be a number, written `dill.variable("PORT", 8080)`.
 - **Mount sources:** `${DIR}:/data`, `${DIR:-./config}/app:/config` or `./config/${NAME}:/config`. The result must be a path starting with `/` or `./`, without `..`. Compose would take a bare word as a volume name; here it is an error.
 
-A variable's name is capital letters, digits and `_`. Another name is spelled that way (`db_host` becomes `DB_HOST`), and the recipe says so. In Brine these are the Variables tab, which is not for passwords: move those to [secret files](secrets.md).
+A variable's name is capital letters, digits and `_`. Another name is spelled that way (`db_host` becomes `DB_HOST`), and the recipe says so. In Brine these are the Variables tab, which is not for passwords: move those to [secret files](secrets.md), whose [`variable`](secrets.md#as-a-variable) field gives the app the same variable.
 
 | Compose | In the recipe | If unset | If empty |
 |---|---|---|---|

@@ -370,3 +370,39 @@ func TestHostApplySnapshotBlockRemoved(t *testing.T) {
 		})
 	}
 }
+
+// A snapshot command gets a secret as a variable, as a service and a job do.
+func TestHostApplySnapshotSecretVariable(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })}
+	f.removeVolumes()
+	runEngine(t, f.env, "pull", snapshotOtherImage)
+	grant := host.SecretGrant{Name: "token", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	if f.env == "podman" && runEngine(t, f.env, "info", "--format", "{{.Host.Security.Rootless}}") == "true" {
+		t.Skip("rootless engines have no secret files")
+	}
+	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("token-value\n")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := fmt.Sprintf(`save { "sh"; "-c"; "printf %%s \"$TOKEN\" > /backups/$DILL_SNAPSHOT_ID" }; mounts { ["/backups"] { volume = "backups" } }
+secrets { ["token"] { uid = %d; gid = %d; variable = "TOKEN" } }`, grant.UID, grant.GID)
+	succeed := func(image string) {
+		t.Helper()
+		body := snapshotDB(image, snapshot)
+		f.recipeWith(fmt.Sprintf("name = %q; secrets { \"token\" }; %s", f.stack, snapshotVolumes), map[string]string{"db": body})
+		r := f.request()
+		r.Recipe.Variables, r.Timeout = map[string]string{"VALUE": "x"}, time.Minute
+		if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(err, failureDetail(err), res)
+		}
+	}
+	succeed(applyImage)
+	succeed(snapshotOtherImage)
+	records := f.records()
+	if len(records) != 1 || f.saved(records[0].ID) != "token-value" {
+		t.Fatalf("the save did not get the value: %+v", records)
+	}
+}

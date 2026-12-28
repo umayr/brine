@@ -303,7 +303,8 @@ func planService(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 	cn := svc.EffectiveContainerName(stackName, name)
 	live, err := engine.InspectConfig(ctx, cn)
 	if isNotFound(err) {
-		return Change{Service: name, Kind: KindCreate, Diffs: []FieldDiff{}}, false, nil
+		diffs := append([]FieldDiff{}, variableDiffs(nil, secretVariables(svc))...)
+		return Change{Service: name, Kind: KindCreate, Diffs: diffs}, false, nil
 	}
 	if err != nil {
 		return Change{}, false, fmt.Errorf("inspect %s: %w", name, err)
