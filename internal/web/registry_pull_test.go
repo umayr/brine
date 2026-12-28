@@ -147,7 +147,7 @@ func TestImagesPageAsksForCredentialsOnlyWhereTheyWork(t *testing.T) {
 		login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		signedIn := httptest.NewRecorder()
 		r.ServeHTTP(signedIn, login)
-		page := httptest.NewRequest(http.MethodGet, "/images", nil)
+		page := httptest.NewRequest(http.MethodGet, "/resources/images", nil)
 		for _, cookie := range signedIn.Result().Cookies() {
 			page.AddCookie(cookie)
 		}

@@ -71,7 +71,7 @@ test('Appearance theme and density are segmented controls with pressed state', a
   await expect(page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Building blocks and Networks & volumes filter their rows', async ({ page }) => {
+test('Building blocks and Volumes filter their rows', async ({ page }) => {
   await page.goto(url('/recipes'));
   const filter = page.getByRole('searchbox', { name: 'Filter building blocks' });
   const rows = page.locator('#recipes-body [data-row]');
@@ -84,12 +84,12 @@ test('Building blocks and Networks & volumes filter their rows', async ({ page }
   await filter.fill('');
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 
-  await page.goto(url('/resources'));
+  await page.goto(url('/resources/volumes'));
   await page.locator('[data-inventory-view=resources] [data-inventory-search]').fill('fixture-unused');
   await expect(page.locator('#resources-lists [data-row]').filter({ visible: true })).toHaveCount(1);
 });
 
-for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['resources', '/resources']]) {
+for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['networks', '/resources/networks'], ['volumes', '/resources/volumes']]) {
   test(`${name} fits a 390px screen in both themes`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const theme of ['light', 'dark']) {

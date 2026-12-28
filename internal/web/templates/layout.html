@@ -33,7 +33,7 @@
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
         <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
         <a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-        <a href="{{.At "/images"}}" data-nav-to="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
+        <a href="{{.At "/resources"}}" data-nav-to="/resources" title="Resources (g i)" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>
         <a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>

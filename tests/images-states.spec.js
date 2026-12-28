@@ -8,7 +8,7 @@ test('the Images pull dialog skips its invisible backdrop in the tab order', asy
     pulls.push(route.request().method());
     return route.abort();
   });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   const opener = page.getByRole('button', { name: 'Pull image', exact: true });
   await opener.focus();
   await page.keyboard.press('Enter');
@@ -28,7 +28,7 @@ test('the Images pull dialog skips its invisible backdrop in the tab order', asy
 });
 
 test('image inventory is a named list, each line a button that opens it', async ({ page }) => {
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   const line = page.getByRole('list', { name: 'Images' }).getByRole('button', { name: /^grafana\/grafana 11\.4/ });
   await expect(line).toHaveAttribute('aria-expanded', 'false');
   await line.press('Enter');
@@ -50,7 +50,7 @@ test('images inventory shows loading, empty and failed request states with retry
       await route.continue();
     }
   });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   await expect(page.getByRole('status').filter({ hasText: 'Loading images' })).toBeVisible();
   release();
   await expect(page.locator('#images-body')).toContainText('No images');
@@ -70,7 +70,7 @@ test('a removed image is said, and gone once the list is read again', async ({ p
     await route.fulfill({ status: 200, contentType: 'text/html', body: '<p>No images</p>' });
   });
   await page.route('**/api/images/**', route => route.fulfill({ status: 204 }));
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   await expect(page.locator('#images-body')).toContainText('grafana/grafana');
   await page.getByRole('button', { name: 'Remove example/unused:1' }).click();
   await page.locator('#modal-confirm-btn').click();
@@ -88,7 +88,7 @@ for (const failure of ['network', 'http']) {
       return failure === 'network' ? route.abort() : route.fulfill({ status: 503 });
     });
     await page.route('**/web/images', route => { inventories++; return route.continue(); });
-    await page.goto(new URL('/images', baseURL).href);
+    await page.goto(new URL('/resources/images', baseURL).href);
     const body = page.locator('#images-body');
     await expect(body).toContainText('grafana/grafana');
     await body.locator('[data-name="example/unused:1"] .ui-opens-row').click();
@@ -108,7 +108,7 @@ for (const failure of ['network', 'http']) {
 
 test('a mobile image line names what Remove removes, without scrolling sideways', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   const row = page.locator('#images-body [data-name="example/unused:1"]');
   await expect(row).toBeVisible();
   await row.locator('.ui-opens-row').click();
@@ -129,7 +129,7 @@ test('HTTP inventory error offers retry', async ({ page }) => {
     if (++requests === 1) return route.fulfill({ status: 503, body: 'unavailable' });
     return route.continue();
   });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   await expect(page.locator('#images-body').getByRole('alert')).toContainText('Images not readable');
   await page.locator('#images-body').getByRole('button', { name: 'Retry' }).click();
   await expect(page.locator('#images-body')).toContainText('grafana/grafana');
@@ -151,7 +151,7 @@ test('Retry supersedes an older in-flight image inventory request', async ({ pag
     }
     return route.continue();
   });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   const body = page.locator('#images-body');
   const retry = page.getByRole('button', { name: 'Retry', exact: true });
   await expect(retry).toBeVisible();
@@ -176,7 +176,7 @@ test('engine inventory error offers retry', async ({ page }) => {
     if (++requests === 1) return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="5"><div role="alert">Images not readable</div><button hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML">Retry</button></td></tr>' });
     return route.continue();
   });
-  await page.goto(new URL('/images', baseURL).href);
+  await page.goto(new URL('/resources/images', baseURL).href);
   await expect(page.locator('#images-body').getByRole('alert')).toContainText('Images not readable');
   await page.locator('#images-body').getByRole('button', { name: 'Retry' }).click();
   await expect(page.locator('#images-body')).toContainText('grafana/grafana');
