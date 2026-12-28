@@ -454,7 +454,7 @@ type containerProblem struct {
 // finds wrong or not known. One that was stopped is no problem.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	state, level, words := containerSays(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: words}
 	if level == "" {
 		return p, false
 	}
@@ -641,7 +641,7 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
 			}
 		}
-		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: "Update interrupted", Reason: reason,
+		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: capitalize(deploys.ClassWord("aside")), Reason: reason,
 			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(s.Name), Action: "Recover", At: at, AtLabel: "read"})
 	}
 	return items
@@ -1083,7 +1083,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
+		recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}
@@ -1107,7 +1107,7 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 		if !hosted {
 			continue
 		}
-		noted, err := h.Deploys.Requests.Store.Noted(st.Name)
+		noted, err := h.Deploys.Requests.Store.Noted(st.ID)
 		if err != nil {
 			return nil, true
 		}

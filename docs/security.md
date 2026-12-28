@@ -283,6 +283,15 @@ and only the capabilities that file owners need; the old host's data is mounted
 read-only in it. The new host compares a hash of what it wrote with the old
 host's before the stack can start there.
 
+**Self-upgrade** (`--self-upgrade`, on with deploy access, a choice with
+read-only) lets Brine tell a host to run a later release of its agent. Brine
+names only a version: the host pulls that tag from the repository its own image
+came from, takes only a release tag, and never an older one. So Brine cannot
+have it run another image. Whoever can publish to that repository decides what
+runs, as with any upgrade, and the new agent gets the old one's mounts, among
+them the engine's socket. For a read-only host that means this trust is wider
+than reading: leave it off where that matters.
+
 ### Files of a stack
 
 [Looking into a stack's data](stack-data.md) is off until an owner turns it on for a

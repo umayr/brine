@@ -122,8 +122,11 @@ var auditActions = map[string]auditSays{
 	"group.update":      {"Changed group", "Change group"},
 	"group.update-rule": {"Changed update rule of group", "Change update rule of group"},
 
-	"host.join.create": {"Created join command", "Create join command"},
-	"host.revoke":      {"Removed host", "Remove host"},
+	"host.join.create":     {"Created join command", "Create join command"},
+	"host.revoke":          {"Removed host", "Remove host"},
+	"host.upgrade":         {"Upgraded host", "Upgrade host"},
+	"host.upgrade.request": {"Asked to upgrade host", "Ask to upgrade host"},
+	"limits.set":           {"Changed limits", "Change limits"},
 
 	"image.pull":          {"Pulled image", "Pull image"},
 	"image.remove":        {"Removed image", "Remove image"},

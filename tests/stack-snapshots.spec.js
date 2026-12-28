@@ -79,7 +79,7 @@ for (const theme of ['dark', 'light']) {
         await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
         const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
-        await expect(record).toContainText('Deployed, snapshot removal not known');
+        await expect(record).toContainText('Deployed, snapshot removal unknown');
         await expect(record.locator('[data-snapshot-result]')).toHaveAttribute('data-snapshot-result', 'remove_unknown');
         await expect(record.getByRole('button', { name: 'Unblock this stack' })).toHaveCount(0);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -109,7 +109,7 @@ for (const theme of ['dark', 'light']) {
         await expect(stuck.locator('[data-snapshot-state]')).toHaveText('remove_unknown');
         await expect(stuck.locator('[data-snapshot-removal]')).toContainText('can no longer be restored');
         await expect(stuck.locator('[data-snapshot-restore]')).toHaveCount(0);
-        await expect(stuck.locator('[data-snapshot-says]')).toHaveText('Deletion not known');
+        await expect(stuck.locator('[data-snapshot-says]')).toHaveText('Removal unknown');
         // One line each: the rest is opened, by keyboard too.
         await expect(stuck.locator('[data-snapshot-state]')).toBeHidden();
         await stuck.locator('[aria-controls]').focus();

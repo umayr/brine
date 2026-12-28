@@ -24,7 +24,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	sent := time.Now()
 	app := &agentapi.DeployResource{Kind: "container", Name: "web-app"}
 	r.host.Failed = []*agentapi.FailedOutput{{Resource: app, Lines: []string{"boot", "<script>alert(1)</script>"}}}
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up", SentAt: &sent}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up", SentAt: &sent}
 	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "exited",
 		Steps: []*agentapi.DeployStep{hosttest.FailedStep("waiting", "container", "web-app", 3)}})
 	testutil.OK(t, r.svc.Store.Save(rec))
@@ -66,7 +66,7 @@ func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	now := time.Now()
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
 	testutil.OK(t, r.svc.Store.Save(rec))
 	running := &agentapi.DeployResult{RequestId: rec.RequestID, Outcome: "running", Steps: []*agentapi.DeployStep{
 		{Kind: "replacing", State: "running", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}, Start: timestamppb.New(now)}}}
@@ -78,7 +78,7 @@ func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
 	}
 	r.host.StatusErr = errors.New("away")
 	body := read()
-	for _, want := range []string{`data-words="Connection lost, checking"`, `data-level="unknown"`, `data-deploy-steps="checking"`, "Replacing web, outcome not known", `every 3s"`} {
+	for _, want := range []string{`data-words="Connection lost, checking"`, `data-level="unknown"`, `data-deploy-steps="checking"`, "Replacing web, outcome unknown", `every 3s"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in %s", want, body)
 		}
@@ -136,7 +136,7 @@ func TestCourseOfARequest(t *testing.T) {
 	}
 	// A host that cannot be asked: the step may be over, and nothing says so.
 	running.lose()
-	check("lost", running, "checking", "", "Replacing web, outcome not known", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web, outcome not known [unknown]")
+	check("lost", running, "checking", "", "Replacing web, outcome unknown", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web, outcome unknown [unknown]")
 
 	check("done", course("succeeded", step("checking", "done", 0, 2), step("health", "done", 2, 61)), "done", "1:01", "",
 		"Sent [done] 0:00", "Checked [done] 0:02", "Web healthy [done] 1:01")
@@ -150,7 +150,7 @@ func TestCourseOfARequest(t *testing.T) {
 	}
 	// The end of an unknown step is not known, so neither is how long it took.
 	check("unknown", course("unknown", step("checking", "done", 0, 2), step("starting", "unknown", 2, -1)), "unknown", "", "",
-		"Sent [done] 0:00", "Checked [done] 0:02", "Starting web, outcome not known [unknown]")
+		"Sent [done] 0:00", "Checked [done] 0:02", "Starting web, outcome unknown [unknown]")
 
 	fenced := &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeDeclined, Fenced: true, SentAt: &sent}
 	check("fenced", courseOf(fenced), "declined", "", "", "Never arrived [failed]")

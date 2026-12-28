@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // maxEvents and maxEventBytes bound what a Run keeps for pages that attach late:
@@ -20,7 +21,7 @@ const (
 // that started it, so a page can attach again and read from where it stopped.
 type Run struct {
 	ID    string
-	Stack string
+	Stack store.StackID
 
 	mu      sync.Mutex
 	events  []*agentapi.DeployEvent
@@ -33,7 +34,9 @@ type Run struct {
 	wake    chan struct{}
 }
 
-func newRun(stack, id string) *Run { return &Run{ID: id, Stack: stack, wake: make(chan struct{})} }
+func newRun(stack store.StackID, id string) *Run {
+	return &Run{ID: id, Stack: stack, wake: make(chan struct{})}
+}
 
 func (r *Run) notify() {
 	close(r.wake)

@@ -197,11 +197,6 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
 	result := converted.Result
 	content := pklContent
 	if content == "" {
@@ -217,18 +212,24 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, status, err.Error())
 		return
 	}
+	audit.NoteMade(r.Context(), name, stack.ID)
+	// Held so that nothing deploys it before its target is set.
+	unlock, admitted := h.admitStack(w, r, stack.ID)
+	if !admitted {
+		return
+	}
+	defer unlock()
 	if paired := req.Host; paired != "" && paired != hostdeploy.LocalHost {
-		if err := h.Stacks.SetHost(name, paired); err != nil {
+		if err := h.Stacks.SetHost(stack.ID, paired); err != nil {
 			writeError(w, http.StatusInternalServerError, "The stack was created, but its target could not be set. Set it before you plan.")
 			return
 		}
 		stack.Host = paired
 	}
-	audit.NoteTarget(r.Context(), "", name, "")
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), history.API)
+	h.Versions.Saved(r.Context(), stack.ID, auth.By(r.Context()), history.API)
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }

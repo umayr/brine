@@ -2,7 +2,33 @@
 // in *.pb.go is generated from agent.proto by "make proto".
 package agentapi
 
-import "time"
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// Older reports whether a is a release that came before the release b. It is
+// false when either is not a release tag. It never changes: see Upgrade.
+func Older(a, b string) bool {
+	x, okA := release(a)
+	y, okB := release(b)
+	return okA && okB && slices.Compare(x[:], y[:]) < 0
+}
+
+var releaseTag = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+func release(tag string) (parts [3]int, ok bool) {
+	found := releaseTag.FindStringSubmatch(tag)
+	if found == nil {
+		return parts, false
+	}
+	for i, text := range found[1:] {
+		parts[i], _ = strconv.Atoi(text) // nine digits fit
+	}
+	return parts, true
+}
 
 // MaxMessageBytes is the largest single message either side accepts. Set it as
 // the send and receive limit of both the gRPC client and server.
@@ -48,7 +74,9 @@ func ValidConsoleSize(columns, rows uint32) bool {
 // requiredAccess lists every call and the access it needs. A call that is
 // missing here is refused, so a new one cannot be exposed by accident.
 var requiredAccess = map[string]Access{
-	HostService_Describe_FullMethodName:             Access_ACCESS_READ_ONLY,
+	HostService_Describe_FullMethodName: Access_ACCESS_READ_ONLY,
+	// The host's --self-upgrade decides, not its access.
+	HostService_Upgrade_FullMethodName:              Access_ACCESS_READ_ONLY,
 	HostService_ListContainers_FullMethodName:       Access_ACCESS_READ_ONLY,
 	HostService_InspectContainer_FullMethodName:     Access_ACCESS_READ_ONLY,
 	HostService_StreamContainerLogs_FullMethodName:  Access_ACCESS_READ_ONLY,

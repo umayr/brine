@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // A typed value goes from the owner to the target's file and nowhere else.
@@ -49,7 +51,7 @@ func checkTyped(ctx context.Context, stack, target string, writer Writer, b Bind
 // saw. ErrUnknown and ErrUnrecorded say that the file may have changed; after
 // any other error nothing was written. The caller holds the stack's operation
 // lock.
-func (m *Manager) Type(ctx context.Context, stack, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte) error {
+func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte) error {
 	if !ValidName(stack) || !ValidName(name) || len(value) == 0 || len(value) > MaxValue {
 		return ErrInvalid
 	}
@@ -62,7 +64,7 @@ func (m *Manager) Type(ctx context.Context, stack, target, name string, revision
 		return &Error{name, reasonNotGranted}
 	}
 	r := required[i]
-	snapshot, err := m.Store.Load(stack)
+	snapshot, err := m.Store.Load(id)
 	if err != nil {
 		return &Error{name, reasonStore}
 	}
@@ -76,14 +78,14 @@ func (m *Manager) Type(ctx context.Context, stack, target, name string, revision
 	if status == statusPresent && !managed {
 		return ErrExternal
 	}
-	written, err := m.Store.Written(stack, target)
-	if err != nil || m.Store.markWritten(stack, target, name) != nil {
+	written, err := m.Store.Written(id, target)
+	if err != nil || m.Store.markWritten(id, stack, target, name) != nil {
 		return &Error{name, reasonStore}
 	}
 	// Recorded as unconfirmed first, so that a write with no answer leaves no
 	// binding to overwrite it and nothing that lets an operation run on it.
 	entry := Binding{Kind: KindTyped, Target: target}
-	previous, revision, err := m.Store.replace(stack, name, revision, actor, &entry)
+	previous, revision, err := m.Store.replace(id, name, revision, actor, &entry)
 	if errors.Is(err, ErrRevision) {
 		return ErrRevision
 	}
@@ -94,16 +96,16 @@ func (m *Manager) Type(ctx context.Context, stack, target, name string, revision
 	switch {
 	case err == nil:
 		entry.Confirmed = true
-		if _, _, err := m.Store.replace(stack, name, revision, actor, &entry); err != nil {
+		if _, _, err := m.Store.replace(id, name, revision, actor, &entry); err != nil {
 			return ErrUnrecorded
 		}
 		return nil
 	case errors.Is(err, ErrExternal), errors.Is(err, ErrInvalid), errors.Is(err, ErrBusy):
 		// The target refused before it wrote: the name keeps its earlier owner.
-		if m.Store.restore(stack, name, revision, previous) != nil {
+		if m.Store.restore(id, name, revision, previous) != nil {
 			return &Error{name, reasonStore}
 		}
-		if !slices.Contains(written, name) && m.Store.forget(stack, target, name) != nil {
+		if !slices.Contains(written, name) && m.Store.forget(id, target, name) != nil {
 			return &Error{name, reasonStore}
 		}
 		return err

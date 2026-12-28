@@ -27,7 +27,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			st := testutil.Stacks(t, filepath.Join(t.TempDir(), sentinel), &store.Stack{Name: "demo"})
+			st := testutil.Stacks(t, filepath.Join(t.TempDir(), sentinel), &store.Stack{ID: "demo", Name: "demo"})
 			testutil.OK(t, st.WriteFile("demo", "compose.pkl", tc.content))
 			if tc.status != http.StatusOK {
 				testutil.Unreadable(t, st, "demo", "compose.pkl")

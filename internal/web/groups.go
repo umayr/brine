@@ -88,17 +88,21 @@ func (h *groupPages) members(names []string, old []groups.Member) ([]groups.Memb
 	lookup := groups.Stacks(h.Stacks)
 	out := []groups.Member{}
 	for _, name := range names[:min(len(names), groups.MaxStacks+1)] {
-		id, err := lookup(name)
-		i := slices.IndexFunc(old, func(m groups.Member) bool { return m.Stack == name })
+		id, err := lookup.Find(name)
+		var identity string
+		if err == nil && id != "" {
+			identity, _, err = lookup.Stack(id)
+		}
+		i := slices.IndexFunc(old, func(m groups.Member) bool { return m.Name == name })
 		switch {
 		case err != nil && i >= 0:
 			out = append(out, old[i])
 		case err != nil:
 			return nil, groups.Invalid(name + " cannot be read")
-		case id == "":
+		case identity == "":
 			return nil, groups.Invalid("There is no stack named " + strconv.Quote(name))
 		default:
-			out = append(out, groups.Member{Stack: name, StackID: id})
+			out = append(out, groups.Member{Stack: id, Name: name, Identity: identity})
 		}
 	}
 	return out, nil
@@ -142,7 +146,7 @@ func (h *groupPages) groupRun(id, action string, saved []runs.View) (runs.Run, e
 		return run, err
 	}
 	for _, m := range g.Stacks {
-		run.Stacks = append(run.Stacks, runs.Member{Stack: m.Stack})
+		run.Stacks = append(run.Stacks, runs.Member{Stack: m.Stack, Name: m.Name})
 	}
 	base := runActionWords[run.Action] + " " + g.Name
 	run.Name = base
@@ -232,14 +236,14 @@ func (h *groupPages) groupCards(ctx context.Context, all []groups.Group) []group
 			c.Named = append(c.Named, "the alerts to "+strings.Join(told, ", ")+", which then tell nothing of its stacks")
 		}
 		for n, m := range g.Stacks {
-			c.Others = slices.DeleteFunc(c.Others, func(name string) bool { return name == m.Stack })
+			c.Others = slices.DeleteFunc(c.Others, func(name string) bool { return name == m.Name })
 			v := groupMember{Member: m, Position: n + 1, First: n == 0, Last: n == len(g.Stacks)-1}
-			from, choices := groups.RuleFor(all, m.StackID)
+			from, choices := groups.RuleFor(all, m.Identity)
 			switch {
 			case m.Unreadable:
 				v.Note = "cannot be read"
 			case g.Rule == nil || off != "":
-			case own[m.StackID]:
+			case own[m.Identity]:
 				v.Note = "has its own update rule"
 			case from == nil && len(choices) > 1:
 				v.Note = "in more than one group with a rule, so it has none until one is chosen on its page"
@@ -248,7 +252,7 @@ func (h *groupPages) groupCards(ctx context.Context, all []groups.Group) []group
 			default:
 				if st, err := h.Stacks.Get(m.Stack); err == nil && ruleNever(st) != "" {
 					v.Note = "no rule: " + ruleNever(st)
-				} else if why := h.groupRuleProblem(m.StackID); why != "" {
+				} else if why := h.groupRuleProblem(m.Identity); why != "" {
 					v.Note = "does not have this rule as it is now: " + why + " Brine tries again every minute."
 				}
 			}
@@ -348,8 +352,8 @@ func (h *groupPages) groupStacks(w http.ResponseWriter, r *http.Request) {
 		chosen := form["stack"]
 		var names []string
 		for _, m := range g.Stacks {
-			if slices.Contains(chosen, m.Stack) {
-				names = append(names, m.Stack)
+			if slices.Contains(chosen, m.Name) {
+				names = append(names, m.Name)
 			}
 		}
 		for _, name := range chosen {
@@ -366,7 +370,7 @@ func (h *groupPages) groupStacks(w http.ResponseWriter, r *http.Request) {
 // groupMove moves a stack one place up or down.
 func (h *groupPages) groupMove(w http.ResponseWriter, r *http.Request) {
 	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
-		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Stack == form.Get("stack") })
+		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Name == form.Get("stack") })
 		j := i + map[string]int{"up": -1, "down": 1}[form.Get("to")]
 		if i < 0 || j < 0 || j >= len(g.Stacks) || i == j {
 			return groups.Invalid("The stack cannot be moved there")
@@ -422,7 +426,7 @@ type apiGroup struct {
 func toAPIGroup(g groups.Group) apiGroup {
 	out := apiGroup{ID: g.ID, Name: g.Name, Note: g.Note, Version: g.Version, Stacks: []apiGroupStack{}, Rule: g.Rule}
 	for _, m := range g.Stacks {
-		out.Stacks = append(out.Stacks, apiGroupStack{Name: m.Stack, Unreadable: m.Unreadable})
+		out.Stacks = append(out.Stacks, apiGroupStack{Name: m.Name, Unreadable: m.Unreadable})
 	}
 	return out
 }
@@ -566,13 +570,13 @@ func (l listGroups) apply(v *stacksView) {
 	names := map[string][]string{}
 	for _, g := range l.All {
 		for _, m := range g.Stacks {
-			names[m.Stack] = append(names[m.Stack], g.Name)
+			names[m.Name] = append(names[m.Name], g.Name)
 		}
 	}
 	chosen := l.Group()
 	if chosen != nil {
 		v.Items = slices.DeleteFunc(v.Items, func(i stackItem) bool {
-			return !slices.ContainsFunc(chosen.Stacks, func(m groups.Member) bool { return m.Stack == i.Name })
+			return !slices.ContainsFunc(chosen.Stacks, func(m groups.Member) bool { return m.Name == i.Name })
 		})
 		v.Reading = slices.ContainsFunc(v.Items, func(i stackItem) bool { return i.Reading })
 	}
@@ -609,7 +613,7 @@ func (l listGroups) apply(v *stacksView) {
 		}
 		head := stackGroup{ID: g.ID, Name: g.Name, Key: "-" + g.ID}
 		for _, m := range g.Stacks {
-			if i := slices.IndexFunc(v.Items, func(i stackItem) bool { return i.Name == m.Stack }); i >= 0 {
+			if i := slices.IndexFunc(v.Items, func(i stackItem) bool { return i.Name == m.Name }); i >= 0 {
 				item := v.Items[i]
 				item.InGroups = other(item.Name, g.Name)
 				head.Items = append(head.Items, item)

@@ -58,7 +58,7 @@
     const mark = doc.createElement('span');
     mark.className = 'ui-mark ui-mark-' + level;
     mark.setAttribute('role', 'img');
-    mark.setAttribute('aria-label', levels[level] || 'Not known');
+    mark.setAttribute('aria-label', levels[level] || 'Unknown');
     const words = doc.createElement('div');
     words.className = 'ui-alert-text';
     box.append(mark, words);

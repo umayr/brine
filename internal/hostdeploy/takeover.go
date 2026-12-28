@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 )
 
 // ErrNoTakeOver refuses a request that names volumes to take over where the
@@ -77,7 +78,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 	}
 	aside := map[string]bool{}
 	for _, ct := range list.GetContainers() {
-		if ct.GetStack() != in.Stack {
+		if ct.GetStack() != in.name {
 			continue
 		}
 		found.containers = local
@@ -146,8 +147,12 @@ func (o onHost) needsTakeOver() bool {
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
 // read are unknown and never none.
 // One that the stack's move wrote there is left out.
-func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
-	return listStackVolumes(ctx, c, stack, plan, aside, s.Moved(stack, host), false)
+func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host string, stack store.StackID, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, nil, true
+	}
+	return listStackVolumes(ctx, c, name, plan, aside, s.Moved(stack, host), false)
 }
 
 // movedVolumes are the volumes on the host that a move made. One that cannot be
@@ -170,12 +175,16 @@ func movedVolumes(ctx context.Context, c agentapi.HostServiceClient, move string
 
 // StackVolumes names the volumes of a stack on a host, which deleting the stack
 // leaves there, the ones its own containers mount included.
-func (s *Service) StackVolumes(ctx context.Context, host, stack string) (names []string, unknown bool) {
+func (s *Service) StackVolumes(ctx context.Context, host string, stack store.StackID) (names []string, unknown bool) {
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, true
+	}
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, true
 	}
-	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, "", true)
+	names, _, unknown = listStackVolumes(ctx, c, name, nil, nil, "", true)
 	return names, unknown
 }
 

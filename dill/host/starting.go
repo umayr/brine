@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -22,7 +23,7 @@ type starting struct {
 	graph    *dag.Graph
 	ids      map[string]string // container name to ID
 	names    []string          // of the services, in start order
-	asked    map[string]bool   // services the request names, or all
+	restart  map[string]bool   // services stopped before they are started
 	order    *dag.RemovalOrder
 	left     []string // the services an earlier save left something of
 }
@@ -78,9 +79,8 @@ func (h *Host) prepareStart(ctx context.Context, request Request) (*starting, er
 }
 
 // selection is the services a start or restart is about: those named and what
-// they depend on, or only those named with NoDeps. As the dill command does,
-// a network owner and its consumers are not among them.
-func selection(cfg *config.DillConfig, request Request) (map[string]*config.Service, error) {
+// they depend on, or only those named with NoDeps.
+func selection(cfg *config.DillConfig, request Request) map[string]*config.Service {
 	selected := cfg.Services
 	if len(request.Services) > 0 {
 		selected = map[string]*config.Service{}
@@ -97,11 +97,6 @@ func selection(cfg *config.DillConfig, request Request) (map[string]*config.Serv
 			}
 		}
 	}
-	for name, service := range cfg.Services {
-		if service.NetworkOwner != "" && (selected[name] != nil || selected[service.NetworkOwner] != nil) {
-			return nil, &Error{Reason: ReasonUnsupported, Detail: "use up to reconcile managed network owner " + service.NetworkOwner + " and its consumers"}
-		}
-	}
 	if request.NoDeps {
 		alone := map[string]*config.Service{}
 		for name, service := range selected {
@@ -111,7 +106,7 @@ func selection(cfg *config.DillConfig, request Request) (map[string]*config.Serv
 		}
 		selected = alone
 	}
-	return selected, nil
+	return selected
 }
 
 // observeStart reads what a start or restart would act on. Apply reads it again
@@ -122,17 +117,25 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	if err := h.notMoving(ctx, engine, engineID, stack); err != nil {
 		return fail(err)
 	}
-	selected, err := selection(cfg, request)
+	// A clone: what shares a network is added, and the recipe stays as it is.
+	selected := maps.Clone(selection(cfg, request))
+	sharers, err := core.WithSharers(ctx, engine, stack, cfg, selected, request.Services, request.Action == Restart, request.NoDeps)
+	if errors.Is(err, core.ErrNetworkOwnerStopped) {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: err.Error() + ": start it first"}
+	}
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	order, err := config.DependencyOrder(selected)
 	if err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
 	}
-	out := &starting{engineID: engineID, selected: selected, ids: map[string]string{}, names: order, asked: map[string]bool{}}
-	for _, name := range request.Services {
-		out.asked[name] = true
+	out := &starting{engineID: engineID, selected: selected, ids: map[string]string{}, names: order}
+	out.restart = map[string]bool{}
+	for _, name := range order {
+		if request.Action == Restart && (len(request.Services) == 0 || slices.Contains(request.Services, name)) || slices.Contains(sharers, name) {
+			out.restart[name] = true
+		}
 	}
 	// Each container has to be there: start never creates one.
 	states := map[string]string{}
@@ -201,7 +204,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		container := selected[name].EffectiveContainerName(stack, name)
 		verb := VerbStart
 		switch {
-		case request.Action == Restart && (len(request.Services) == 0 || out.asked[name]):
+		case out.restart[name]:
 			verb = VerbRestart
 		case states[name] == "running":
 			verb = VerbNone

@@ -31,6 +31,11 @@
           return;
         }
         const answer = res.redirected ? null : await res.json().catch(() => null);
+        if (res.status === 200 && answer?.deleted === name) {
+          // Deleted, with something left behind: say so before leaving.
+          result.replaceChildren(`Deleted. ${answer.note} `, Object.assign(document.createElement('a'), { href: '/stacks', textContent: 'Back to stacks' }));
+          return;
+        }
         if (answer?.code === 'not_deleted' && typeof answer.error === 'string') message = answer.error;
       } catch (_) {
         // A lost answer does not say whether the folder was removed.

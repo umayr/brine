@@ -126,6 +126,10 @@ type KeptApp struct {
 	Starts   int       `json:"starts,omitempty"`
 	Restarts int       `json:"restarts,omitempty"`
 	At       time.Time `json:"at,omitzero"`
+	// Joins are the tries to give services back the network they share, Joined
+	// at the last of them.
+	Joins  int       `json:"joins,omitempty"`
+	Joined time.Time `json:"joined,omitzero"`
 	// Storage and Spent are the reasons that were told and are not over.
 	Storage string `json:"storage,omitempty"`
 	Spent   string `json:"spent,omitempty"`

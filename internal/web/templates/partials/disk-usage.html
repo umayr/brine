@@ -7,7 +7,7 @@
 <ul class="ui-lines ui-lines-plain disk-sums" aria-label="Disk usage on {{$.HostName}}">
   <li class="ui-lines-head" aria-hidden="true"><span></span><span class="ui-lines-num">Count</span><span class="ui-lines-num">Size</span></li>
   <li class="ui-lines-row" data-disk="images"><span class="ui-lines-says"><b>Images</b></span>{{template "disk-amount" .Images}}</li>
-  <li class="ui-lines-row" data-disk="unused"><span class="ui-lines-says"><b>Unused images</b></span>{{with .Unused}}<span class="ui-lines-fig ui-lines-num"><span class="sr-only">count </span>{{with .Count}}{{.}}{{end}}</span><span class="ui-lines-fig ui-lines-num"><span class="sr-only">size </span>{{with .Bytes}}up to {{formatBytes .}}{{end}}</span>{{else}}<span></span><span class="ui-lines-fig ui-lines-num">not known</span>{{end}}</li>
+  <li class="ui-lines-row" data-disk="unused"><span class="ui-lines-says"><b>Unused images</b></span>{{with .Unused}}<span class="ui-lines-fig ui-lines-num"><span class="sr-only">count </span>{{with .Count}}{{.}}{{end}}</span><span class="ui-lines-fig ui-lines-num"><span class="sr-only">size </span>{{with .Bytes}}up to {{formatBytes .}}{{end}}</span>{{else}}<span></span><span class="ui-lines-fig ui-lines-num">unknown</span>{{end}}</li>
   <li class="ui-lines-row" data-disk="stopped"><span class="ui-lines-says"><b>Stopped containers</b></span>{{template "disk-amount" .StoppedContainers}}</li>
   <li class="ui-lines-row" data-disk="volumes"><span class="ui-lines-says"><b>Volumes</b></span>{{template "disk-amount" .Volumes}}</li>
   <li class="ui-lines-row" data-disk="build-cache"><span class="ui-lines-says"><b>Build cache</b></span>{{template "disk-amount" .BuildCache}}</li>

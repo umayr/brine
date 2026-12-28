@@ -171,12 +171,13 @@ func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 	d.Paired, d.Pairing = lab.Manager(), lab.Manager()
 	// A stack that deploys to alpha and has no container there, for its page and
 	// its Delete. This fixture mounts no API, so a test answers that itself.
-	if _, err := d.Stacks.Create("media", "// synthetic\n"); err != nil {
+	media, err := d.Stacks.Create("media", "// synthetic\n")
+	if err != nil {
 		return fail(err)
 	}
 	for _, h := range lab.Manager().List() {
 		if h.Name == "alpha" {
-			if err := d.Stacks.SetHost("media", h.ID); err != nil {
+			if err := d.Stacks.SetHost(media.ID, h.ID); err != nil {
 				return fail(err)
 			}
 		}

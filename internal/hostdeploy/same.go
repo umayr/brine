@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // sameMark is the SameSource of a stack, among its records.
@@ -22,7 +23,7 @@ type SameSource struct {
 }
 
 // SameSource reads the stack's, empty when there is none or it cannot be read.
-func (s *Store) SameSource(stack string) (same SameSource) {
+func (s *Store) SameSource(stack store.StackID) (same SameSource) {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return SameSource{}
@@ -34,7 +35,7 @@ func (s *Store) SameSource(stack string) (same SameSource) {
 	return same
 }
 
-func (s *Store) saveSameSource(stack string, same SameSource) error {
+func (s *Store) saveSameSource(stack store.StackID, same SameSource) error {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return err

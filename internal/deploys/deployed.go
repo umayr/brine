@@ -115,7 +115,7 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 			// although the request did not succeed: the earlier marker no longer
 			// describes it.
 			if a.Effects != "none" {
-				return done(Deployed{State: StateUnknown, At: at, Reason: "The last " + action + " did not succeed but changed the target (effects " + a.Effects + "). Inspect the target."})
+				return done(Deployed{State: StateUnknown, At: at, Reason: "The last " + action + " failed but changed the target (effects " + a.Effects + "). Inspect the target."})
 			}
 			if action == "deploy" && !flags.LastFailed {
 				flags.LastFailed, flags.LastFailedAt = true, at
@@ -153,7 +153,7 @@ func (s *Service) PendingAfter() time.Duration {
 // DeployState decides the stack's deployed marker from the deploy records of
 // host.
 func (s *Service) DeployState(st *store.Stack, host string) (Deployed, error) {
-	mine, err := s.Requests.Store.ListSince(st.Name, st.CreatedAt)
+	mine, err := s.Requests.Store.ListSince(st.ID, st.CreatedAt)
 	if err != nil {
 		return Deployed{}, err
 	}
@@ -351,7 +351,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 		return Facts{}, hostdeploy.ErrNotDeployable
 	}
 	records := s.Requests.Store
-	stamp, err := records.Stamp(st.Name)
+	stamp, err := records.Stamp(st.ID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Facts{Images: updates.Deploy{Host: host}}, nil
 	}
@@ -363,11 +363,11 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	if c, ok := s.facts.by[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c, nil
 	}
-	recs, err := records.ListSince(st.Name, st.CreatedAt)
+	recs, err := records.ListSince(st.ID, st.CreatedAt)
 	if err != nil {
 		return Facts{}, err
 	}
-	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Same: records.SameSource(st.Name), Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
+	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Same: records.SameSource(st.ID), Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue

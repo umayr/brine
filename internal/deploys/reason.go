@@ -79,7 +79,7 @@ func (s *Service) reason(err error, api bool) string {
 		// A request this process is still driving is busy, as a local stack is when
 		// its lock is held. One left by an earlier process, like an unknown
 		// outcome, needs someone to read its status.
-		if s.Following(blocked.Record.Stack, blocked.Record.RequestID) {
+		if s.Following(blocked.Record.StackID, blocked.Record.RequestID) {
 			return "stack_busy"
 		}
 		return "unresolved_request"

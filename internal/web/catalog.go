@@ -199,37 +199,33 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 			clear(s.Value)
 		}
 	}()
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return madeStack{}, nil, false
-	}
-	defer unlock()
 	recipe := app.Recipe
 	// Brine's own apps are tested with the newest schema; another's is as written.
 	if source == catalog.BuiltinSource {
 		recipe = pkl.AmendingNewest(recipe)
 	}
-	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
 		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
 	if err != nil {
 		return refuseAll([]entryProblem{nameProblem("stack", name, err)})
 	}
+	defer h.Agent.Dill().LockStack(stack.ID)()
 	if host != "" {
-		err = h.Stacks.SetHost(name, host)
+		err = h.Stacks.SetHost(stack.ID, host)
 	}
 	if err == nil {
-		err = h.Stacks.RecordChange(name, auth.By(r.Context()))
+		err = h.Stacks.RecordChange(stack.ID, auth.By(r.Context()))
 	}
 	if err != nil {
-		if h.Stacks.Delete(name) != nil {
+		if h.Agent.Dill().Variables.Forget(context.WithoutCancel(r.Context()), stack.ID) != nil || h.Stacks.Delete(stack.ID) != nil {
 			return refuse("", "The stack was made, but its host or author could not be saved. Check it before deploying.")
 		}
 		return refuse("", "The stack's host or author could not be saved, so no stack was made.")
 	}
+	audit.NoteMade(r.Context(), name, stack.ID)
 	audit.NoteObject(r.Context(), name)
-	audit.NoteTarget(r.Context(), "", name, "")
-	h.created(r, name)
-	h.keepTie(name, source, app)
+	h.created(r, stack.ID)
+	h.keepTie(stack.ID, source, app)
 	var session context.Context
 	if len(answers.Secrets) > 0 && auth.CookieAuthenticated(r) {
 		if leased, release, ok := h.Auth.SubmissionLease(r); ok {
@@ -237,43 +233,43 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 			session = leased
 		}
 	}
-	return madeStack{Name: name, Unwritten: h.writeSecrets(r, session, name, answers.Secrets)}, nil, true
+	return madeStack{Name: name, Unwritten: h.writeSecrets(r, session, stack.ID, answers.Secrets)}, nil, true
 }
 
 // keepTie keeps with a stack just made which app it is of. Without it the stack
 // is as good, and is only never told of a newer recipe.
-func (h *catalogPages) keepTie(name, source string, app catalog.App) {
-	stack, err := h.Stacks.Get(name)
+func (h *catalogPages) keepTie(id store.StackID, source string, app catalog.App) {
+	stack, err := h.Stacks.Get(id)
 	if err == nil {
-		err = h.Catalogs.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
+		err = h.Catalogs.SaveTie(stack.ID, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
 	}
 	if err != nil {
-		log.Printf("keep the app %s was made from: %v", name, err)
+		log.Printf("keep the app %s was made from: %v", h.Stacks.Label(id), err)
 	}
 }
 
 // writeSecrets writes the secrets a catalog's app asked for, the way a typed
 // one is, and names those it did not. The caller holds the stack, and session is
 // the browser's submission lease, nil for any other request.
-func (h *catalogPages) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
+func (h *catalogPages) writeSecrets(r *http.Request, session context.Context, id store.StackID, secrets []catalog.Secret) []string {
 	unwritten := []string{}
 	// Once admitted a write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
 	for _, s := range secrets {
-		if s.Value == nil || session == nil || session.Err() != nil || h.writeSecret(ctx, r, name, s) != nil {
+		if s.Value == nil || session == nil || session.Err() != nil || h.writeSecret(ctx, r, id, s) != nil {
 			unwritten = append(unwritten, s.Name)
 		}
 	}
 	return unwritten
 }
 
-func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, name string, s catalog.Secret) error {
-	stack, err := h.Stacks.Get(name)
+func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, id store.StackID, s catalog.Secret) error {
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		return err
 	}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(id)
 	if err != nil {
 		return err
 	}

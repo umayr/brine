@@ -20,7 +20,7 @@ import (
 func (r *deployRig) sentRecord(t *testing.T, minutes int, outcome hostdeploy.Outcome, plan *agentapi.DeployPlan) *hostdeploy.Record {
 	t.Helper()
 	rec := hosttest.Record("h1", hostdeploy.ActionUp, outcome, "workspace", "", -time.Duration(minutes)*time.Minute, "")
-	rec.Stack = "web"
+	rec.Stack, rec.StackID = "web", "web"
 	var err error
 	rec.Plan, err = protojson.Marshal(plan)
 	testutil.OK(t, err)

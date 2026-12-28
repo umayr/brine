@@ -22,6 +22,7 @@ type MetadataObservation struct {
 type MetadataObservationFunc func(context.Context, string) (MetadataObservation, error)
 
 // BeginMetadataMutation journals sanitized intent before the metadata commit.
+// Its name is what was changed: a stack's ID, or a registry's scope.
 // The previous metadata head proves its predecessor committed, closing the
 // callback/crash window before another mutation can replace that evidence.
 func (s *journal) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
@@ -60,7 +61,7 @@ func mutationEvent(event Event, name, stackID, kind string) bool {
 	if kind == "registry" {
 		return strings.HasPrefix(name, TargetRegistryScope) && len(name) == len(TargetRegistryScope)+64 && stackID == name && event.Stack.ID == "" && validID(event.Target.ID) && slices.Contains([]string{"target.enrolled", "target.updated", "target.removed"}, event.Type)
 	}
-	return event.Stack.ID == stackID && (event.Stack.Name == "" || event.Stack.Name == name)
+	return event.Stack.ID == stackID
 }
 
 // metadataRoom removes what is published or aborted, whose events are in the

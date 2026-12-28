@@ -15,17 +15,17 @@ func IsNestedModule(filename string) bool {
 }
 
 // ReadEditorFile reads one of a stack's files as Brine's editor does.
-func (s *FSStore) ReadEditorFile(stack, filename string) (string, error) {
+func (s *FSStore) ReadEditorFile(id StackID, filename string) (string, error) {
 	if !IsNestedModule(filename) {
-		return s.ReadFile(stack, filename)
+		return s.ReadFile(id, filename)
 	}
-	return s.ReadLocalEditorFile(stack, filename)
+	return s.ReadLocalEditorFile(id, filename)
 }
 
 // WriteEditorFile writes one of a stack's files as Brine's editor does.
-func (s *FSStore) WriteEditorFile(stack, filename, content string) error {
+func (s *FSStore) WriteEditorFile(id StackID, filename, content string) error {
 	if !IsNestedModule(filename) {
-		return s.WriteFile(stack, filename, content)
+		return s.WriteFile(id, filename, content)
 	}
-	return s.WriteLocalEditorFile(stack, filename, content)
+	return s.WriteLocalEditorFile(id, filename, content)
 }

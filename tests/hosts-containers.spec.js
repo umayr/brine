@@ -196,7 +196,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
   await detail(page, 'alpha', 'web');
   const button = name => actions(page).getByRole('button', { name, exact: true });
   await button('Stop').click();
-  await expect(page.locator('#container-state')).toContainText('Completed');
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await button('Start').click();
   await expect(page.locator('#container-state')).toContainText('Running');
   // The list says the same when read again.
@@ -269,7 +269,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await back('tempo');
   await button('Emergency stop').click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
-  await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
 });

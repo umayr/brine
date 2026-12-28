@@ -5,7 +5,7 @@
   {{else}}<p class="stack-help">A restore replaces a service's data with a snapshot. The host saves the current data first, and you review everything before anything is sent.</p>
   <ul class="ui-lines snapshot-lines">{{range .Rows}}{{$says := .Says}}{{$more := printf "snapshot-%s-%s" .Service .ID}}
     <li class="ui-lines-row ui-line" data-snapshot="{{.ID}}" data-service="{{.Service}}">
-      {{template "ui/mark" (dict "Kind" $says.Kind "Label" "")}}
+      {{template "ui/mark" (dict "Kind" $says.Kind "Label" $says.Label)}}
       {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<span class="ui-lines-says"><b>{{.Service}}</b>{{if .Safety}} <span class="ui-lines-fig">Safety copy</span>{{end}} <span class="ui-word ui-word-{{$says.Kind}}" data-snapshot-says>{{$says.Words}}</span></span></button>
       <span class="ui-lines-fig ui-lines-num">{{if .Created.IsZero}}no time{{else}}{{template "stack-time" .Created}}{{end}}</span>
       <span class="ui-lines-acts">{{if .CanRestore}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-stack-action data-host-plan-button data-snapshot-restore aria-label="Restore data of {{.Service}}, snapshot {{printf "%.8s" .ID}}" hx-post="/web/stacks/{{$.Stack}}/host/plan" hx-vals="{{toJSON (dict "action" "up" "restore" (print .Service ":" .ID))}}" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Restore data</span></button>{{end}}</span>

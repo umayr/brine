@@ -139,10 +139,11 @@ func fixtureHosts(d *web.Deps, history bool) (func(), error) {
 			continue
 		}
 		for _, stack := range []string{"photos", "recipes"} {
-			if _, err := d.Stacks.Create(stack, "// synthetic\n"); err != nil {
+			made, err := d.Stacks.Create(stack, "// synthetic\n")
+			if err != nil {
 				return fail(err)
 			}
-			if err := d.Stacks.SetHost(stack, h.ID); err != nil {
+			if err := d.Stacks.SetHost(made.ID, h.ID); err != nil {
 				return fail(err)
 			}
 		}

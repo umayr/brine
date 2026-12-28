@@ -114,14 +114,14 @@ func TestReadRestartCountsTrimsByAgeAndSize(t *testing.T) {
 	e, _ := restartEngine(t, func(id string) string {
 		return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":1}`, id)
 	})
-	e.restartCache = map[string]restartSample{"old": {1, time.Now().Add(-2 * restartMaxAge)}}
+	e.restartCache = map[string]restartSample{"old": {count: 1, at: time.Now().Add(-2 * restartMaxAge)}}
 	e.ReadRestartCounts(context.Background(), []ContainerInfo{{ID: "x", State: "running"}})
 	if _, ok := e.restartCache["old"]; ok {
 		t.Fatal("an entry past the age limit must be dropped")
 	}
 	e.restartCache = map[string]restartSample{}
 	for i := range restartMaxEntries + 10 {
-		e.restartCache[fmt.Sprintf("c%d", i)] = restartSample{1, time.Now()}
+		e.restartCache[fmt.Sprintf("c%d", i)] = restartSample{count: 1, at: time.Now()}
 	}
 	e.ReadRestartCounts(context.Background(), nil)
 	if len(e.restartCache) > restartMaxEntries {

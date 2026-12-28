@@ -12,7 +12,7 @@
   </ul>
 </li>{{end}}
 
-{{define "ui/container-line"}}<li class="ui-lines-row ui-line" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">
+{{define "ui/container-line"}}<li class="ui-lines-row ui-line" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}{{if .Unlimited}} nolimit{{end}}" data-search="{{.Search}}">
   {{template "ui/mark" (dict "Kind" .Level "Label" (and (not .Words) .Label))}}
   {{template "ui/opens-start" (dict "ID" (printf "%s-more" .RowID) "Row" true)}}<span class="ui-lines-says"><b>{{.Name}}</b>{{with .Version}} <span class="ui-lines-version">{{.}}</span>{{end}}{{with .Words}} <span class="ui-word ui-word-{{$.Level}}">{{.}}</span>{{end}}</span></button>
   <span class="ui-lines-acts"><a class="ui-button {{if eq .Level "wrong"}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" href="{{.Href}}#container-logs" aria-label="Logs for {{.Name}}">Logs</a></span>

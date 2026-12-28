@@ -123,7 +123,7 @@ func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
 		if c.Before == nil {
 			event.Type = "stack.created"
 		}
-		id, e := s.webhooks.BeginMetadataMutation(ctx, after.Name, webhookStackID(after), before, c.Kind, []webhooks.Event{event})
+		id, e := s.webhooks.BeginMetadataMutation(ctx, string(after.ID), webhookStackID(after), before, c.Kind, []webhooks.Event{event})
 		return store.MetadataCommit{ID: id, Done: func(error) {}}, e
 	})
 	created, e := st.Create("recover", "// initial\n")

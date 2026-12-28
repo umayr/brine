@@ -42,6 +42,9 @@ type Job struct {
 
 	// PinnedImage is as a service's.
 	PinnedImage string `json:"-"`
+	// Limits are the host's defaults: see [ApplyHostDefaults]. Left out of the
+	// job's digests, which cover what the recipe says.
+	Limits Limits `json:"-"`
 }
 
 // ImageRef is what the job runs: its pinned image, or what Image names.

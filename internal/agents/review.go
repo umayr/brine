@@ -42,7 +42,10 @@ func (s *Service) Review(ctx context.Context, id string) (*Review, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Review{Draft: d, Digest: d.Digest()}
+	// The digest is of the draft as it was saved, so a rename is no change of it.
+	digest := d.Digest()
+	d = s.Named(d)
+	out := &Review{Draft: d, Digest: digest}
 	got, err := s.open(ctx, d)
 	out.Blocked, out.Entrypoint, out.Before, out.After = err, got.entrypoint, got.source, got.files()
 	var changed []string
@@ -88,6 +91,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 	if d.Digest() != digest {
 		return nil, drafts.ErrChanged
 	}
+	d = s.Named(d)
 	got, err := s.open(ctx, d)
 	if err != nil {
 		return nil, err
@@ -107,7 +111,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 	}
 	out.Asks, out.Compared = c.Needs, d.New
 	// Nothing evaluates files that an agent wrote and no person has deployed.
-	if held, err := s.Stacks.AgentUnseen(d.Stack); !d.New && err == nil && !held {
+	if held, err := s.Stacks.AgentUnseen(d.StackID); !d.New && err == nil && !held {
 		saved := got
 		saved.Draft.Files = nil
 		if now, err := s.check(ctx, saved, true); err == nil && now.Valid {
@@ -146,20 +150,22 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 	if err != nil {
 		return err
 	}
-	// The stack's lock comes before the drafts' own, here and everywhere.
-	unlock, err := s.locked(ctx, d.Stack)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	if !d.New {
+		// The stack's lock comes before the drafts' own, here and everywhere.
+		// A new stack has none yet: the store gives its name out once.
+		unlock, err := s.locked(ctx, d.StackID)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		if hosts := s.Deploy(); hosts != nil {
-			if err := hosts.NotMoving(ctx, d.Stack); err != nil {
+			if err := hosts.NotMoving(ctx, d.StackID); err != nil {
 				return &Problem{409, err.Error()}
 			}
 		}
 	}
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
+		d = s.Named(d)
 		var err error
 		if d.New {
 			err = s.create(ctx, d, by)
@@ -179,28 +185,30 @@ var errNotSaved = &Problem{500, "the draft could not be saved, so nothing change
 // wrote it as authors of the change, so that neither is the second person who
 // approves deploying it.
 func (s *Service) recordAuthors(d drafts.Draft, by string) error {
-	return errors.Join(s.Stacks.RecordChange(d.Stack, by), s.Stacks.RecordChange(d.Stack, d.Maker))
+	return errors.Join(s.Stacks.RecordChange(d.StackID, by), s.Stacks.RecordChange(d.StackID, d.Maker))
 }
 
 func (s *Service) create(ctx context.Context, d drafts.Draft, by string) error {
 	if err := s.nameFree(d.Stack); err != nil {
 		return err
 	}
-	if _, err := s.Stacks.CreateAgentFiles(d.Stack, drafts.Entrypoint, d.Files); err != nil {
+	made, err := s.Stacks.CreateAgentFiles(d.Stack, drafts.Entrypoint, d.Files)
+	if err != nil {
 		return &Problem{409, "the stack could not be made: " + err.Error()}
 	}
+	d.StackID = made.ID
 	if s.recordAuthors(d, by) != nil {
-		if s.Stacks.Delete(d.Stack) != nil {
+		if s.Stacks.Delete(d.StackID) != nil {
 			return &Problem{500, "the stack was made, but who made it could not be saved"}
 		}
 		return errNotSaved
 	}
-	s.Versions.Saved(ctx, d.Stack, by, history.Agent)
+	s.Versions.Saved(ctx, d.StackID, by, history.Agent)
 	return nil
 }
 
 func (s *Service) replace(ctx context.Context, d drafts.Draft, by string) error {
-	st, source, err := s.current(d.Stack, d.Made)
+	st, source, err := s.current(d.StackID, d.Made)
 	if err != nil {
 		return err
 	}
@@ -210,17 +218,19 @@ func (s *Service) replace(ctx context.Context, d drafts.Draft, by string) error 
 	}
 	// Before and after, as every save does: see web's changing. The mark comes
 	// first, so that these files are never there without it.
-	before, err := s.Stacks.SourceDigest(d.Stack)
+	before, err := s.Stacks.SourceDigest(d.StackID)
 	if err != nil {
 		return errNotSaved
 	}
-	record := func() error { return errors.Join(s.Stacks.MarkAgentSource(d.Stack, before), s.recordAuthors(d, by)) }
+	record := func() error {
+		return errors.Join(s.Stacks.MarkAgentSource(d.StackID, before), s.recordAuthors(d, by))
+	}
 	if record() != nil {
 		return errNotSaved
 	}
-	defer s.Versions.Saving(ctx, d.Stack, by, history.Agent)()
+	defer s.Versions.Saving(ctx, d.StackID, by, history.Agent)()
 	maps.Copy(source, d.Files)
-	switch err := s.Stacks.ReplaceFiles(d.Stack, entrypoint, source); {
+	switch err := s.Stacks.ReplaceFiles(d.StackID, entrypoint, source); {
 	case errors.Is(err, store.ErrPartlyReplaced):
 		return &Problem{500, "the draft was only partly saved: look at the stack's files before you plan them"}
 	case err != nil:
