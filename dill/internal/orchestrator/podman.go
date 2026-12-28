@@ -986,6 +986,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		ID:               data.ID,
 		InspectedName:    strings.TrimPrefix(data.Name, "/"),
 		Image:            data.ImageName,
+		NameResolved:     true,
 		ImageID:          data.Image,
 		Created:          data.Created,
 		Env:              env,
