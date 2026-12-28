@@ -84,7 +84,11 @@ test('the menu of a long list moves no row', async ({ page }) => {
   await insideWindow(page);
 });
 
+// Through a proxy a published port is text, as the proxy's name is not the app's.
+const proxied = { 'X-Forwarded-Proto': 'https' };
+
 test('the port of a stack without an address says whose it is', async ({ page }) => {
+  await page.setExtraHTTPHeaders(proxied);
   await open(page, '/stacks', 'table');
   const port = page.locator('[data-stack="homepage"] [data-stack-port]');
   await expect(port).toHaveText(':8080');
@@ -100,7 +104,7 @@ test('the port of a stack without an address says whose it is', async ({ page })
 });
 
 test('a tap on the port says whose it is and stays on the page', async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 900, height: 900 } });
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 900, height: 900 }, extraHTTPHeaders: proxied });
   const page = await context.newPage();
   await open(page, '/stacks', 'table');
   await page.locator('[data-stack="homepage"] [data-stack-port]').tap();
@@ -152,6 +156,7 @@ test('i opens the details of a stack and closes them', async ({ page }) => {
 });
 
 test('a phone on Stacks, which is a table, has the sign at the end of the row', async ({ page }) => {
+  await page.setExtraHTTPHeaders(proxied);
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, '/stacks');
   const app = page.locator('[data-stack="observability"] [data-stack-address]');

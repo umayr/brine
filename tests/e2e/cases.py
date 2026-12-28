@@ -1198,9 +1198,14 @@ services {{
     review = twin.plan(action="teardown", volumes="delete")
     ensure(not review["request"] and "mov" in review["text"], "deleting data is refused", review["text"][:900])
     twin.op("down")  # it keeps volumes, so it needs no refusal
-    status, body, _ = brine.post(f"/web/stacks/{twin.at}/move/review", {"host": host.host})
-    ensure(status == 200, "asked for a review of it", (status, page_text(body)[:600]))
-    reviewed = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{twin.at}/move")), 120, "the review")
+    def answered():
+        status, body, _ = brine.post(f"/web/stacks/{twin.at}/move/review", {"host": host.host})
+        ensure(status == 200, "asked for a review of it", (status, page_text(body)[:600]))
+        page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{twin.at}/move")), 120, "the review")
+        # A busy host may not answer in time: review again, as the page says.
+        return None if "does not answer in time" in page_text(page) else page
+
+    reviewed = wait_for(answered, 180, "both hosts to answer the review")
     ensure('id="move-start"' not in reviewed, "it cannot be moved", page_text(reviewed)[:900])
     ensure("data-move-old-data" in reviewed, "ending the move says what it hands over", page_text(reviewed)[:1500])
     ensure(old.checksums("bak") == blob and not old.containers(), "the old copy is as it was")
