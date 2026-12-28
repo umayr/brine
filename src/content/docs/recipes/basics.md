@@ -115,6 +115,9 @@ A variable's name starts with a capital letter, then capital letters, digits or 
 Anyone who can inspect a container can read its environment, so keep passwords in
 [secrets](/stacks/secrets/).
 
+Without Brine, `dill` reads the variable `PORT` from `DILL_VAR_PORT` in its
+environment: `DILL_VAR_PORT=9000 dill up`.
+
 ## What a recipe can read
 
 A recipe never uses the network. It can import files in the stack's folder, or tracked
