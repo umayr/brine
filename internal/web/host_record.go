@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -116,6 +117,12 @@ const (
 // recordView is what a page says of rec. records are those of its stack, or nil
 // when they cannot be read, which leaves what changed unsaid.
 func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.Record) *hostRecordView {
+	return h.recordViewNamed(rec, records, deploys.ImageRefs(records))
+}
+
+// recordViewNamed is recordView with deploys.ImageRefs of records, which a page
+// with many views reads once: it decodes every record.
+func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdeploy.Record, refs map[[2]string]string) *hostRecordView {
 	v := &hostRecordView{
 		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Fallback: fallbackText(rec.Fallback),
 		Outcome: string(rec.Outcome), Reason: string(rec.Reason), Actor: rec.Actor, At: rec.Sent(),
@@ -130,7 +137,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.GoBackName = goBackName(rec, records)
 	}
 	if plan, err := hostdeploy.PlanOf(rec); err == nil {
-		v.Plan = h.planDiff(rec, plan, records)
+		v.Plan = h.planDiff(rec, plan, refs)
 	}
 	_, v.Retry = rec.Job()
 	v.readResult(rec)
@@ -415,6 +422,8 @@ type historyEntry struct {
 	At      time.Time
 	Request *hostRecordView
 	Version *versionRow
+	// record is what Request is made of, once the entry is known to be shown.
+	record *hostdeploy.Record
 }
 
 // historyPage is how many entries the History tab shows, and adds with each
@@ -455,7 +464,20 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if unreadable != nil {
 		data.Unreadable = h.hostMessage(err).Text
 	}
-	var rows []*hostRecordView
+	// A view decodes its record and others of the stack, so only the entries
+	// that are shown get one.
+	refs := deploys.ImageRefs(whole)
+	view := func(rec *hostdeploy.Record, unasked error) *hostRecordView {
+		v := h.recordViewNamed(rec, whole, refs)
+		if unasked != nil && rec.Unresolved() {
+			v.unanswered(rec, h.hostMessage(unasked), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
+		}
+		v.In, v.ReadOutput = "history", v.Course.Wrote
+		if rec.Host != host {
+			v.OnHost = v.HostName
+		}
+		return v
+	}
 	for _, rec := range all {
 		if rec.State == hostdeploy.StateReviewed {
 			continue
@@ -470,27 +492,14 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			rec = cmp.Or(fresh, rec)
 		}
-		v := h.recordView(rec, whole)
-		if err != nil && rec.Unresolved() {
-			v.unanswered(rec, h.hostMessage(err), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
-		}
-		v.In, v.ReadOutput = "history", v.Course.Wrote
-		if rec.Host != host {
-			v.OnHost = v.HostName
-		}
 		if rec.Unresolved() && data.Blocking == nil {
-			data.Blocking = v
+			data.Blocking = view(rec, err)
 		} else {
-			rows = append(rows, v)
+			data.Entries = append(data.Entries, historyEntry{At: rec.Sent(), record: rec})
 		}
 	}
 	refusals, err := h.updates.ruleRefusals(r.Context(), stack)
 	data.Refusals, data.RefusalsUnread = refusals, err != nil
-	h.offerGoBack(r.Context(), stack.Name, host, rows)
-	for _, v := range rows {
-		v.limit(mayOf(r))
-		data.Entries = append(data.Entries, historyEntry{At: v.At, Request: v})
-	}
 	if data.Blocking != nil {
 		data.Blocking.limit(mayOf(r))
 	}
@@ -505,6 +514,17 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	show, _ := strconv.Atoi(r.URL.Query().Get("show"))
 	if show = max(show, historyPage); len(data.Entries) > show {
 		data.Entries, data.Older = data.Entries[:show], show+historyPage
+	}
+	var rows []*hostRecordView
+	for i, e := range data.Entries {
+		if e.record != nil {
+			v := view(e.record, nil)
+			data.Entries[i].Request, rows = v, append(rows, v)
+		}
+	}
+	h.offerGoBack(r.Context(), stack.Name, host, rows)
+	for _, v := range rows {
+		v.limit(mayOf(r))
 	}
 	h.render(w, "host-history", data)
 }

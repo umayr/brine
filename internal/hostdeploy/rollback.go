@@ -48,14 +48,14 @@ func (r *Record) request() *agentapi.DeployRequest {
 
 // Rollback reports whether the request was reviewed with rollback.
 func (r *Record) Rollback() bool {
-	req := r.request()
+	req := r.peek()
 	return req.GetRollback() || len(req.GetTakeOver()) > 0 // Dill always rolls a take-over back
 }
 
 // TakesOver are the names of the containers Dill did not make that the request
 // replaces, or their IDs where the plan does not name them.
 func (r *Record) TakesOver() []string {
-	ids := r.request().GetTakeOver()
+	ids := r.peek().GetTakeOver()
 	if len(ids) == 0 {
 		return nil
 	}
@@ -74,7 +74,7 @@ func (r *Record) TakesOver() []string {
 
 // Recover is the choice a recover request made, or "".
 func (r *Record) Recover() RecoverChoice {
-	choice := r.request().GetRecover()
+	choice := r.peek().GetRecover()
 	for name, c := range protoChoices {
 		if c == choice {
 			return name

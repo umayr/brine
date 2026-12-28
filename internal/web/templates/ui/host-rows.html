@@ -38,6 +38,6 @@
 {{define "ui/time"}}<span class="relative-time"><time data-relative datetime="{{.ISO}}">{{.Exact}}</time><span class="exact-time" hidden>{{.Exact}}</span></span>{{end}}
 
 {{/* A live value before its first sample: hosts.js fills the number and the bar. */ -}}
-{{define "ui/fig-live"}}<span class="sr-only" data-wait>{{.}} not reported yet</span><span class="ui-meter-fig" data-meter hidden><b class="ui-meter-value" aria-hidden="true"></b><span class="ui-meter" role="img" aria-label="{{.}}"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="0" height="1"/></svg></span></span>{{end}}
+{{define "ui/fig-live"}}<span class="ui-fig-wait" data-wait><span aria-hidden="true">…</span><span class="sr-only">{{.}} not reported yet</span></span><span class="ui-meter-fig" data-meter hidden><b class="ui-meter-value" aria-hidden="true"></b><span class="ui-meter" role="img" aria-label="{{.}}"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="0" height="1"/></svg></span></span>{{end}}
 
 {{define "ui/fig-last"}}{{with .}}<span data-last>{{template "ui/meter" .}}</span>{{end}}{{end}}

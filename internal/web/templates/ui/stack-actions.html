@@ -12,7 +12,8 @@
   {{if .HostCanStart}}{{template "stack-action" (dict "Page" . "ID" "host-start-button" "Label" "Start" "Icon" "play" "Action" "start" "Off" "engine" "Does" "Start the containers that are stopped" "Tip" (printf "Plan starting this stack's stopped containers on %s and review it before anything is sent" $where))}}{{end}}
   {{if .HostCanRunJob}}{{template "stack-action" (dict "Page" . "ID" "host-job-button" "Label" "Run job" "Icon" "terminal" "Opens" "host-job-form" "Off" "engine" "Does" "Run one of this stack's jobs, reviewed first" "Tip" (printf "Run one of this stack's jobs on %s, reviewed before anything is sent" $where))}}{{end}}
   {{if and .CanOwn .Owner (not .Stack.Git)}}<button type="button" id="stack-restore-button" class="ui-button ui-button-ghost" data-palette-action="Restore" data-tip="Choose an earlier version of the files in History, and review it first. Nothing is deployed.">{{icon "history"}}<span>Restore</span><span class="ui-action-does" aria-hidden="true">Choose an earlier version of the files, reviewed first</span></button>{{end}}
-  <span class="ui-grow"></span>
+  {{/* What removes something wraps as one, never Delete alone. */}}
+  <span class="stack-removes">
   {{if .HostCanDown}}{{template "stack-action" (dict "Page" . "ID" "host-down-button" "Label" "Down" "Icon" "arrow-down-to-line" "Danger" true "Action" "down" "Does" "Remove the containers. Keeps images, volumes, networks and files." "Tip" (printf "Removes this stack's containers on %s and runs its down jobs. Keeps images, volumes, networks and files. You review it first." $where))}}{{end}}
   {{if .HostCanTeardown}}{{template "stack-action" (dict "Page" . "ID" "host-teardown-button" "Label" "Teardown" "Icon" "trash-2" "Danger" true "Action" "teardown" "Off" "engine" "Does" "Remove containers, images and networks. Asks before any data." "Tip" (printf "Removes this stack's containers, images and networks on %s. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run." $where))}}{{end}}
   {{if not .CanOwn}}{{else if .ForgetOffered}}
@@ -26,6 +27,7 @@
   <button type="button" id="stack-delete-button" class="ui-button ui-button-ghost stack-quiet" data-bar-danger data-stack-action data-tip="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
     data-removes="containers" data-question="Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on Brine's own host.{{end}}{{if not .Stack.Git}} The history of its files is deleted too.{{end}}"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
   {{end}}
+  </span>
   <button type="button" class="ui-bar-more" data-sheet="actions-sheet" aria-haspopup="dialog">More</button>
 </div>
 {{with .Silent}}<span id="actions-off-reason" class="sr-only">{{.}}</span>{{end}}

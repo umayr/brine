@@ -43,30 +43,30 @@ var (
 
 // RemovesServices reports whether the request removes the containers of
 // services that are no longer in the recipe.
-func (r *Record) RemovesServices() bool { return r.request().GetPrune() }
+func (r *Record) RemovesServices() bool { return r.peek().GetPrune() }
 
 // Recreates reports whether the request recreates every container.
-func (r *Record) Recreates() bool { return r.request().GetForceRecreate() }
+func (r *Record) Recreates() bool { return r.peek().GetForceRecreate() }
 
 // defaultWait is Dill's limit on a request that names none, which bounds a save.
 const defaultWait = 5 * time.Minute
 
 // SnapshotWait is the longest a save of the record's request can take.
 func (r *Record) SnapshotWait() time.Duration {
-	if t := r.request().GetTimeout(); t != nil {
+	if t := r.peek().GetTimeout(); t != nil {
 		return t.AsDuration()
 	}
 	return defaultWait
 }
 
 // Images are the images the request runs by service, when it names them.
-func (r *Record) Images() map[string]string { return r.request().GetImages() }
+func (r *Record) Images() map[string]string { return maps.Clone(r.peek().GetImages()) }
 
 // Restores are the snapshots the request puts back, by service.
-func (r *Record) Restores() map[string]string { return r.request().GetRestore() }
+func (r *Record) Restores() map[string]string { return maps.Clone(r.peek().GetRestore()) }
 
 // Accepts are the services whose data the request takes as it is.
-func (r *Record) Accepts() []string { return r.request().GetAcceptData() }
+func (r *Record) Accepts() []string { return slices.Clone(r.peek().GetAcceptData()) }
 
 // DataAction is what a request that takes data as it is does: "Start fresh" for
 // data the operator deleted, which saves nothing first, else "Use data as it
@@ -89,11 +89,11 @@ func (r *Record) DataAction() string {
 }
 
 // Skips are the services the request replaces without their save.
-func (r *Record) Skips() []string { return r.request().GetSkipSnapshots() }
+func (r *Record) Skips() []string { return slices.Clone(r.peek().GetSkipSnapshots()) }
 
 // RemovesSnapshots reports whether the request deletes the expired snapshots its
 // plan lists.
-func (r *Record) RemovesSnapshots() bool { return r.request().GetRemoveSnapshots() }
+func (r *Record) RemovesSnapshots() bool { return r.peek().GetRemoveSnapshots() }
 
 // SnapshotResult is what Dill reports of one save, restore, expiry or removal.
 type SnapshotResult struct {
@@ -143,8 +143,25 @@ func SnapshotWord(verb, state string) string {
 // SnapshotResults lists the saves, restores, expiries and removals of the
 // record's result.
 func SnapshotResults(r *Record) []SnapshotResult {
+	d := r.decoded
+	if d == nil || !isStill(d.result, r.Result) {
+		return snapshotsOf(ResultOf(r))
+	}
+	if kept := d.snapshots.Load(); kept != nil {
+		return slices.Clone(*kept)
+	}
+	res := ResultOf(r)
+	out := snapshotsOf(res)
+	if res != nil {
+		kept := slices.Clone(out)
+		d.snapshots.Store(&kept)
+	}
+	return out
+}
+
+func snapshotsOf(result *agentapi.DeployResult) []SnapshotResult {
 	var out []SnapshotResult
-	for _, res := range ResultOf(r).GetResources() {
+	for _, res := range result.GetResources() {
 		if res.GetResource().GetKind() != "snapshot" {
 			continue
 		}
@@ -204,17 +221,18 @@ func StuckRemovals(records []*Record, host string) []StuckRemoval {
 		if r.Host != host || !r.Final() {
 			continue
 		}
-		var plan *agentapi.DeployPlan
+		var removals []*agentapi.PlannedRemoval
+		read := false // false too when the plan cannot be read
 		if r.RemovesSnapshots() && r.Outcome == OutcomeSucceeded {
-			plan, _ = PlanOf(r) // nil when it cannot be read
+			removals, read = r.removals()
 		}
-		if plan != nil {
+		if read {
 			stuck = slices.DeleteFunc(stuck, func(x StuckRemoval) bool {
-				i := slices.IndexFunc(plan.GetRemovals(), func(p *agentapi.PlannedRemoval) bool { return p.GetService() == x.Service })
+				i := slices.IndexFunc(removals, func(p *agentapi.PlannedRemoval) bool { return p.GetService() == x.Service })
 				if i < 0 {
 					return true
 				}
-				p := plan.GetRemovals()[i]
+				p := removals[i]
 				return x.State == "remove_failed" && p.GetWhy() == "" && p.GetWaiting() == 0 &&
 					!slices.ContainsFunc(p.GetSnapshots(), func(s *agentapi.RemovableSnapshot) bool { return s.GetId() == x.ID })
 			})
@@ -688,7 +706,7 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput) (out dataChoic
 }
 
 // DeletesData reports whether the record's request deletes the stack's volumes.
-func (r *Record) DeletesData() bool { return r.request().GetDeleteVolumes() }
+func (r *Record) DeletesData() bool { return r.peek().GetDeleteVolumes() }
 
 // DeletedVolumes are the volumes such a review lists for removal, by name.
 func (r *Record) DeletedVolumes() []string {

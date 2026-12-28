@@ -113,6 +113,24 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	if d.SourceUnknown {
 		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
 	}
+	// The Dashboard's line of newer images, from the same counts.
+	switch words := updateWords(h.updates.updateCounts(stack)); words {
+	case wordsUpdate:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		if d.HostCanUpdate && planButtons() != nil {
+			a.Buttons = []alertButton{{Kind: "update", Label: "Review"}}
+		}
+		add(a)
+	case wordsPinned:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		switch {
+		case d.CanOwn() && !h.readOnly(stack):
+			a.Links = []alertAction{{Label: "Edit", Href: page + "/edit", Aria: "Edit the recipe"}}
+		case d.CanRun():
+			a.Links = []alertAction{{Label: "Compose", Href: page + "?tab=compose"}}
+		}
+		add(a)
+	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		// A pass that sent a deploy has that deploy's alert.
 		if !(failed && s.Commit != "" && !s.At.Before(d.LastAttempt.Sent())) {
@@ -221,10 +239,9 @@ func (h *stackPages) silentHost(stack *store.Stack) string {
 	return ""
 }
 
-// fillStackPage reads what the page shows above and on its Overview.
-func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
+// fillStackPage fills what the page shows above and on its Overview.
+func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostReading, failure *stackAlert) {
 	stack := d.Stack
-	on, failure := h.stackReading(r.Context(), stack)
 	row := h.pageRow(r, stack, on)
 	d.Overview = h.stackOverviewOf(r, stack, on, failure, row)
 	d.Address = row.Address

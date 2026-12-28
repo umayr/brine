@@ -11,7 +11,6 @@ document.addEventListener('click', event => {
   if (opener) { open(document.getElementById(opener.dataset.sheet)); return; }
   // A click on the dialog itself is a click on what is around the sheet.
   if (event.target.matches('dialog.ui-sheet') || event.target.closest('[data-sheet-close]')) event.target.closest('dialog').close();
-  else if (event.target.closest('[data-theme-toggle]')) window.setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
 
 function open(sheet) {

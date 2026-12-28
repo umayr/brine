@@ -24,7 +24,10 @@ import (
 type serviceRow struct {
 	ID, Name, Service, Image, Version string
 	Ports                             []string
-	Mark                              string
+	// Label is the address label as written, and Address what the row shows.
+	Label   string
+	Address stackAddress
+	Mark    string
 	// Words are what a container does that does not simply run, "crashed 18 min
 	// ago", and Why is the reason, where one is known.
 	Words, Why string
@@ -83,6 +86,8 @@ func (u *rowUpdate) Pinned() string {
 type serviceView struct {
 	Name, Mark, Words string
 	Rows              []serviceRow // problems first
+	// Address is where the service of a group is.
+	Address stackAddress
 	// Bad is how many have a problem. A group always shows these; the others
 	// open with it.
 	Bad int
@@ -284,6 +289,13 @@ func (s *serviceView) sum(stale bool) {
 			up++
 		}
 	}
+	var label string
+	var ports []string
+	for _, row := range s.Rows {
+		label = cmp.Or(label, row.Label)
+		ports = append(ports, row.Ports...)
+	}
+	s.Address = serviceAddress(label, ports)
 	switch {
 	case stale:
 		s.Words = "last reported"
@@ -300,6 +312,7 @@ func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow 
 	name := strings.TrimPrefix(c.Name, "/")
 	path := "/stacks/" + url.PathEscape(stack)
 	out := serviceRow{ID: c.ID, Name: name, Service: cv.Service, Image: c.Image, Version: imageTag(c.Image), Ports: c.Ports,
+		Label: c.Labels[addressLabel], Address: serviceAddress(c.Labels[addressLabel], c.Ports),
 		Mark: serviceMark(c), Status: strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c)), State: c.State,
 		Running: cv.Running, Problem: cv.Problem, Stale: stale, LogsHref: path + "?tab=logs&service=" + url.QueryEscape(name)}
 	if c.HealthStatus != nil {

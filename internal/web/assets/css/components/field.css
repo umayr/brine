@@ -5,7 +5,12 @@
   border-radius: var(--radius-control); background: var(--surface-bg); color: var(--text-default);
   font-size: var(--font-size-sm); line-height: var(--line-height);
 }
-.ui-select { appearance: auto; padding-right: var(--space-3); }
+/* Every dropdown draws the same arrow, with the usual room at its side, also one that is written as a ui-input. */
+select:is(.ui-input, .ui-select) {
+  appearance: none; padding-right: var(--space-8); background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--text-muted) 0 calc(50% + 0.75px), transparent 0), linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--text-muted) 0 calc(50% + 0.75px), transparent 0);
+  background-position: right calc(var(--space-3) + 4px) center, right var(--space-3) center;
+}
 .ui-input::placeholder, .ui-textarea::placeholder { color: var(--text-dim); opacity: 1; }
 .ui-input-sm { min-height: var(--control-height-sm); padding-block: var(--space-1); }
 .ui-input-xs { min-height: var(--control-height-xs); padding-block: var(--space-1); font-size: var(--font-size-xs); }

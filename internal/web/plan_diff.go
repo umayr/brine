@@ -87,10 +87,11 @@ type planDiff struct {
 }
 
 // planDiff is what plan, the plan of rec, changes. An image is named by its tag
-// and version, as records tell them; without records it is its ID.
-func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan, records []*hostdeploy.Record) *planDiff {
+// and version, as refs (deploys.ImageRefs of the stack's records) tell them;
+// without them it is its ID.
+func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan, refs map[[2]string]string) *planDiff {
 	d := &planDiff{ID: "plan-" + rec.RequestID, Action: rec.ActionName(), Commands: commandsOf(plan), CommandsLeftOut: plan.GetCommands().GetLeftOut()}
-	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
+	planned := deploys.ImagesOf(rec)
 	// refOf is what the service's image with this ID was deployed as.
 	refOf := func(service, id string) string {
 		short := hostdeploy.ShortImageID(id)

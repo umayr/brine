@@ -12,7 +12,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 )
 
-// auditPageSize bounds the rows rendered on one page.
+// auditPageSize is how many rows a page starts with and adds each time.
 const auditPageSize = 100
 
 type auditRow struct {
@@ -29,9 +29,8 @@ type auditPageData struct {
 	Matching    int
 	Filter      string
 	PageNo      int
-	PrevHref    string
 	NextHref    string
-	From, To    int
+	Shown       int
 }
 
 // auditAllowed admits only the owner (browser session or owner API token). Members,
@@ -72,10 +71,8 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 		data.Filter = data.Filter[:128]
 	}
 	data.PageNo, _ = strconv.Atoi(r.URL.Query().Get("page"))
-	if data.PageNo < 1 {
-		data.PageNo = 1
-	}
-	page, err := h.Audit.Read(data.Filter, (data.PageNo-1)*auditPageSize, auditPageSize)
+	data.PageNo = min(max(data.PageNo, 1), 10000)
+	page, err := h.Audit.Read(data.Filter, 0, data.PageNo*auditPageSize)
 	data.Status = page.Status
 	if errors.Is(err, audit.ErrUnavailable) {
 		data.Unavailable = true
@@ -91,10 +88,7 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC")})
 		}
 	}
-	if data.Matching > 0 {
-		data.From = (data.PageNo-1)*auditPageSize + 1
-		data.To = data.From + len(data.Rows) - 1
-	}
+	data.Shown = len(data.Rows)
 	link := func(page int) string {
 		q := url.Values{}
 		if data.Filter != "" {
@@ -108,10 +102,7 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		return "/settings/audit?" + q.Encode()
 	}
-	if data.PageNo > 1 {
-		data.PrevHref = link(data.PageNo - 1)
-	}
-	if data.To < data.Matching {
+	if data.Shown < data.Matching {
 		data.NextHref = link(data.PageNo + 1)
 	}
 	if r.Header.Get("HX-Request") != "" { // the filter, as it is typed

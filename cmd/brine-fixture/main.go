@@ -50,7 +50,7 @@ func main() {
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
-	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many or compose (default: the standard four containers)")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many, apps or compose (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deploy records and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
@@ -477,6 +477,8 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status}
 	}
 	switch scenario {
+	case "apps":
+		return appContainers()
 	case "compose":
 		return append(append([]engine.ContainerInfo(nil), containers...), composeContainers()...)
 	case "clear":

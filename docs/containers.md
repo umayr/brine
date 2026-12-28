@@ -64,7 +64,9 @@ container alone. A container's own page shows its log in the same viewer.
 Each open page holds one stream for each container it follows and lists the
 host's containers every 5 seconds, less often after a failure. A container that
 starts, restarts or is replaced while you watch joins by itself. One that cannot be read says so in its place. Following stops at the
-newest line when you scroll up, and goes on when you scroll back down.
+newest line when you scroll up, and goes on when you scroll back down. A date
+stands above the first line of each day, and above the first line when it is not
+from today: your own day, or UTC's when times read UTC. It is not copied or saved.
 
 Limits:
 
@@ -104,9 +106,9 @@ log viewer change the same.
 
 ## Address of a stack
 
-The stack list shows where a stack answers. Say so in the recipe, with a
-`brine.address` label on one of its services (adding it recreates that container
-at the next deploy):
+The stack lists and a stack's page link to its apps. Say where each answers in
+the recipe, with a `brine.address` label on its service (adding it recreates that
+container at the next deploy):
 
 ```pkl
 labels {
@@ -115,13 +117,17 @@ labels {
 ```
 
 An `http` or `https` address, or a bare host name (opened with `https`). Anything
-else, or one carrying a user name or password, is ignored. Without the label the
-list shows the first published port.
+else, or one carrying a user name or password, is ignored. A stack with several
+addresses lists them in a menu (`o` on its page), and search finds it by its
+services' names and addresses. With no address, the list shows the published port
+only when the stack has exactly one.
 
 ## Images, networks and volumes
 
 **Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
-no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
+no container uses. The list shows a digest cut to 12 characters, and a
+[kept image](going-back.md#kept-images) as **old image, kept** (**kept image** when
+only saved data keeps it); the opened line has the whole name, and the filter finds it. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
@@ -140,10 +146,16 @@ the host) and **IPv6**. It is a bridge network, labelled as made by Brine, and
 containers on it find each other by name.
 
 A subnet that overlaps another network, or a route of the host, is refused and
-says which. Without one the engine picks, unless **Settings → General** has a
-range: then the first free /24 of it is taken. To read the host's routes, an
-agent that runs in a container starts a short-lived container on the host's
-network, from its own image.
+says which. Without one:
+
+- with a range under **Settings → General**, the first free /24 of it is taken,
+  and the network is refused when none is free;
+- with none set there, the engine picks. Only when it has no range left is the
+  first free /26 of the host's `--network-range` taken,
+  [as a deploy does](../dill/docs/networks.md#when-the-engine-has-no-address-range-left).
+
+To read the host's routes, an agent that runs in a container starts a
+short-lived container on the host's network, from its own image.
 
 Whoever may deploy can make a network. An owner can remove one, when no
 container, running or stopped, is attached to it and no stack on that host names
@@ -154,7 +166,7 @@ removes, and refuses while a deploy runs or when it cannot tell.
 A stack names a network here when its last deploy, or a plan since, showed it as
 external.
 
-When a **Plan** misses an external network, **Make this network** opens the same
+When a **Plan** misses an external network, **Create network** opens the same
 form for that host and then plans again. Nothing makes one by itself: the recipe
 is not changed, and automatic deploys never do it.
 

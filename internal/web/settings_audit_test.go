@@ -109,7 +109,7 @@ func TestAuditPagePaginates(t *testing.T) {
 		t.Errorf("first page rows %d", strings.Count(first, "<li "))
 	}
 	second := auditGet(router, "/settings/audit?page=2", true).Body.String()
-	if strings.Count(second, "<li ") != 5 || strings.Contains(second, "rel=\"next\"") {
+	if strings.Count(second, "<li ") != auditPageSize+5 || strings.Contains(second, ">Show more</a>") {
 		t.Errorf("second page rows %d", strings.Count(second, "<li "))
 	}
 }

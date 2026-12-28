@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/docker/docker/api/types"
 )
 
 // HostDetails is what the engine reports about itself and the host it runs on.
@@ -38,13 +40,24 @@ func (e *DockerEngine) ReadHostDetails(ctx context.Context) (HostDetails, error)
 }
 
 func (e *DockerEngine) readHostDetails(ctx context.Context) (HostDetails, error) {
+	// Both are asked at once, so that a slow engine is waited for once. A
+	// refused /info ends the other.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var version types.Version
+	var versionErr error
+	asked := make(chan struct{})
+	go func() {
+		defer close(asked)
+		version, versionErr = e.cli.ServerVersion(ctx)
+	}()
 	info, err := e.cli.Info(ctx)
 	if err != nil {
 		return HostDetails{}, err
 	}
-	version, err := e.cli.ServerVersion(ctx)
-	if err != nil {
-		return HostDetails{}, err
+	<-asked
+	if versionErr != nil {
+		return HostDetails{}, versionErr
 	}
 	details := HostDetails{
 		ID: info.ID, Version: version.Version,

@@ -44,7 +44,7 @@
     {{if not .Files}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
   </section>
   {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{personName .Author}}</a> {{template "stack-time" .Saved}}</li>{{end}}</ul></section>{{end}}
-  <script src="/static/draft-review.js" defer></script>
+  <script src="{{static "draft-review.js"}}" defer></script>
   {{end}}
 </div>
 {{end}}

@@ -36,3 +36,9 @@ func settleState(c *ContainerInfo) {
 		c.State = "exited"
 	}
 }
+
+// Unsettled says that a listed container started or ended so recently, or is
+// between restarts, that an inspect may give it another state than the list.
+func Unsettled(c ContainerInfo) bool {
+	return c.State == "restarting" || recent(c.Status)
+}

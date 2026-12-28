@@ -68,8 +68,12 @@ window.pkSwitchTab = function (btn) {
       // The save drew the button that opened it again.
       document.querySelector(`[data-dialog-open="${dialog.id}"]`)?.focus();
     }
-    // What a check found stands in the rows of the containers. The answer replaced the button that asked.
-    if (event.detail.target?.id === 'stack-updates') document.getElementById('stack-containers-refresh').click();
+    // What a check found stands in the rows of the containers and in the page's notices. The answer replaced the button
+    // that asked.
+    if (event.detail.target?.id === 'stack-updates') {
+      document.getElementById('stack-containers-refresh').click();
+      document.body.dispatchEvent(new Event('brine:stack-changed'));
+    }
   });
   // These panels say themselves why they were refused.
   document.addEventListener('htmx:beforeSwap', event => {

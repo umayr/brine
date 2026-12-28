@@ -12,7 +12,7 @@
   </div>
   <template id="stacks-request-error">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Not refreshed</b> <span>may be old or missing</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-sm" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</template>
 </div>
-<script src="/static/stack-list.js" defer></script>
-<script src="/static/stack-usage.js" defer></script>
-<script src="/static/hosts.js" defer></script>
+<script src="{{static "stack-list.js"}}" defer></script>
+<script src="{{static "stack-usage.js"}}" defer></script>
+<script src="{{static "hosts.js"}}" defer></script>
 {{end}}

@@ -39,7 +39,7 @@ var features = map[string][]string{
 	},
 	"containers": {
 		"capabilities_conformance", "entrypoint", "image_defaults", "image_healthcheck", "job_entrypoint", "job_mounts", "job_outcomes",
-		"process_fields", "resources", "runtime_fields", "security_fields",
+		"process_fields", "resources", "runtime_fields", "secret_variables", "security_fields",
 	},
 }
 

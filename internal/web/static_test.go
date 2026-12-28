@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
@@ -48,5 +49,22 @@ func TestStaticFilesAreCompressedAndRevalidated(t *testing.T) {
 	}
 	if w := get("If-None-Match", `"old"`); w.Code != http.StatusOK {
 		t.Fatalf("stale file: %d", w.Code)
+	}
+}
+
+// One compressor makes them all, so each file must still be its own.
+func TestCompressedFilesAreWhole(t *testing.T) {
+	t.Parallel()
+	for name, a := range embeddedAssets() {
+		if a.gz == nil {
+			continue
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(a.gz))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if raw, err := io.ReadAll(zr); err != nil || !bytes.Equal(raw, a.raw) {
+			t.Errorf("%s is another file compressed (%v)", name, err)
+		}
 	}
 }

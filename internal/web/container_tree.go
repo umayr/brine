@@ -64,6 +64,7 @@ type ctrMember struct {
 	Level, Label, Words, Filter string
 	// Version is the image's tag, and Said the engine's own status.
 	Version, Said string
+	Address       stackAddress
 	Stale, Other  bool
 	// Search is what the filter box matches.
 	Search string
@@ -146,7 +147,7 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range list {
 		cl := classifyContainer(c)
 		m := ctrMember{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID,
-			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Said: c.Status + healthNote(c), Stale: stale, Other: other}
+			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: c.Status + healthNote(c), Stale: stale, Other: other}
 		if host != localGroupID {
 			m.RowID, m.Href = "hc-"+host+"-"+c.ID, "/hosts/"+host+"/containers/"+c.ID
 		}

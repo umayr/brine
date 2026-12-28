@@ -15,13 +15,13 @@
   <input type="hidden" name="project" value="{{.Project}}">
   {{template "ui/row" (dict "For" "bring-name" "Label" "Stack name")}}
     <input id="bring-name" type="text" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
-    <button type="submit" class="ui-button ui-button-outline">{{icon "refresh-cw"}}<span>Read again</span></button>
+    <button type="submit" id="bring-refresh" class="ui-button ui-button-outline">{{icon "refresh-cw"}}<span>Refresh</span></button>
   {{template "ui/row-end"}}
 </form>
 <div id="bring-result" class="nf-compose-result" aria-live="polite"><p class="ui-note">Reading the containers…</p></div>
 
 <script type="module">
-import { createBrinePklEditor } from '/static/vendor/editor.js';
+import { createBrinePklEditor } from '{{static "vendor/editor.js"}}';
 const result = document.getElementById('bring-result');
 document.getElementById('bring').addEventListener('input', () => { result.hidden = true; });
 result.addEventListener('change', event => {

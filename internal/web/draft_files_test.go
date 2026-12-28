@@ -1,6 +1,10 @@
 package web
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/umayr/brine/internal/textdiff"
+)
 
 func TestHidesText(t *testing.T) {
 	t.Parallel()
@@ -72,7 +76,7 @@ func TestDraftLinesLoseNothing(t *testing.T) {
 		}
 		have := func(text string) map[string]int {
 			out := map[string]int{}
-			for _, l := range splitLines(text) {
+			for _, l := range textdiff.Split(text) {
 				out[sourceLineOf(l, "", "").Text]++
 			}
 			return out

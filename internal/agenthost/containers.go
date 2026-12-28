@@ -151,12 +151,13 @@ func (s *Service) GetContainerStats(ctx context.Context, request *agentapi.GetCo
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	// Tells a missing container from a silent engine, which the reading cannot.
-	if _, err := s.Engine.InspectContainer(ctx, request.GetContainerId()); err != nil {
-		return nil, engineError(err)
-	}
 	m, err := s.Engine.ReadContainerMetrics(ctx, request.GetContainerId())
 	if err != nil {
+		// Tells a missing container from a silent engine, which the reading
+		// cannot.
+		if _, err := s.Engine.InspectContainer(ctx, request.GetContainerId()); err != nil {
+			return nil, engineError(err)
+		}
 		return nil, agentapi.NewError(agentapi.ReasonEngineUnavailable, "container readings are unavailable")
 	}
 	// A container that is not running has no sample, and everything stays unset.

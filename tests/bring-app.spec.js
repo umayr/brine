@@ -23,7 +23,7 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
     await expect(editor).toContainText('name = "shop"');
     await page.getByRole('textbox', { name: 'Stack name' }).fill(name);
     await expect(result).toBeHidden();
-    await page.getByRole('button', { name: 'Read again' }).press('Enter');
+    await page.locator('#bring-refresh').press('Enter');
     await expect(editor).toContainText(`name = "${name}"`);
     await expect(result).toContainText('shop_data');
     await expect(result).toContainText('POSTGRES_PASSWORD');

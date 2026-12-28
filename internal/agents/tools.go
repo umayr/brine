@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/umayr/brine/docs"
@@ -46,7 +47,7 @@ const (
 
 	draftFields = `"stack":{"type":"string","description":"The stack's name."},` +
 		`"new":{"type":"boolean","description":"True for a stack that does not exist yet. Only some tokens may."},` +
-		`"files":{"type":"object","additionalProperties":{"type":"string"},"minProperties":1,"maxProperties":32,"description":"Whole files by name, written over the stack's files of those names. The others stay. A new stack needs compose.pkl."},` +
+		`"files":{"type":"object","additionalProperties":{"type":"string"},"minProperties":1,"maxProperties":32,"description":"Whole files by name, written over the stack's files of those names, as read_stack gives them. The others stay. A new stack needs compose.pkl."},` +
 		`"source_digest":{"type":"string","description":"source_digest from read_stack. The call is refused if the stack's files changed since."}`
 )
 
@@ -60,8 +61,7 @@ var tools = []Tool{
 		description: "How to write a stack's Pkl files for Brine and how to propose a change. Read it first. It says nothing about any particular stack.",
 		schema:      noArguments,
 		call: func(_ *Service, _ context.Context, _ auth.Proposer, args json.RawMessage, _ string) (any, error) {
-			here := "This Brine gives new stacks `amends \"" + pkl.SchemaURI + "\"`. The links below are relative to https://github.com/umayr/brine/tree/main/docs.\n\n"
-			return here + docs.Agents, decode(args, &struct{}{})
+			return guide(pkl.SchemaURI), decode(args, &struct{}{})
 		},
 	},
 	{
@@ -114,7 +114,7 @@ var tools = []Tool{
 	{
 		Name: ToolCheckDraft, Title: "Check a draft",
 		Allows:      "Have files checked as a recipe, without saving them.",
-		description: "Evaluate files over a stack's own without saving anything. Says what is wrong and what the recipe asks of the host. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
+		description: "Evaluate files over a stack's own without saving anything. Says what is wrong, what the recipe asks of the host, and in changed_files a unified diff of each file against the saved one. For a stack that exists, read_stack first and send only the files you change, each whole; at least one must differ. A stack with drafts false (from Git) is refused. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
 		schema:      `{"type":"object","properties":{` + draftFields + `},"required":["stack","files"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			var in Input
@@ -157,6 +157,17 @@ var tools = []Tool{
 			return s.Plan(ctx, p, in.Draft, brine)
 		},
 	},
+}
+
+var guideImage = regexp.MustCompile(`(ghcr\.io/umayr/brine:v)[0-9]+\.[0-9]+\.[0-9]+`)
+
+// guide is the guide as the Brine that gives new stacks schema serves it. Its
+// commands run the release of that schema, which is this one, and not the one
+// that was out when the guide was written.
+func guide(schema string) string {
+	_, version, _ := strings.Cut(schema, "@")
+	return "This Brine gives new stacks `amends \"" + schema + "\"`. The links below are relative to https://github.com/umayr/brine/tree/main/docs.\n\n" +
+		guideImage.ReplaceAllString(docs.Agents, "${1}"+version)
 }
 
 // Tools are all there are, for the page in Settings.

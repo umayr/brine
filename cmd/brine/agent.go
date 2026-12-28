@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,6 +42,12 @@ func checkNetworkRange() error {
 		return fmt.Errorf("--network-range: %w", err)
 	}
 	return nil
+}
+
+// networkBlock is networkRange as checkNetworkRange has let it through.
+func networkBlock() netip.Prefix {
+	block, _ := host.ParseNetworkRange(networkRange)
+	return block
 }
 
 // runAgent is "brine agent": it connects this host to a Brine server and does
@@ -113,7 +120,7 @@ func runAgent(args []string) error {
 	log.Printf("brine agent %s", version)
 	service := &agenthost.Service{
 		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
-		Engine: containers, Kind: kind, Logf: log.Printf, AllowConsole: *allowConsole,
+		Engine: containers, Kind: kind, Logf: log.Printf, AllowConsole: *allowConsole, NetworkRange: networkBlock(),
 	}
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")

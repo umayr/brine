@@ -30,8 +30,8 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 	for _, path := range []string{
 		"/static/theme.js", "/static/theme.css", "/static/ui.js",
 		"/static/vendor/brine.css", "/static/vendor/editor.js",
-		"/static/fonts/IBMPlexMono-Regular.ttf", "/static/fonts/IBMPlexMono-Medium.ttf",
-		"/static/fonts/IBMPlexMono-SemiBold.ttf", "/static/fonts/OFL.txt",
+		"/static/fonts/IBMPlexMono-Regular.woff2", "/static/fonts/IBMPlexMono-Medium.woff2",
+		"/static/fonts/IBMPlexMono-SemiBold.woff2", "/static/fonts/OFL.txt",
 		"/static/icons/chevron-down.svg", "/static/icons/circle-check.svg", "/static/icons/circle-x.svg",
 		"/static/icons/circle-help.svg", "/static/icons/circle-minus.svg",
 		"/static/icons/clock-3.svg", "/static/icons/info.svg",
@@ -42,6 +42,9 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 			if response.Code != http.StatusOK || response.Body.Len() == 0 {
 				t.Fatalf("public asset: status %d, bytes %d", response.Code, response.Body.Len())
+			}
+			if strings.HasSuffix(path, ".woff2") && (response.Header().Get("Content-Type") != "font/woff2" || !strings.HasPrefix(response.Body.String(), "wOF2")) {
+				t.Fatalf("font served as %q", response.Header().Get("Content-Type"))
 			}
 		})
 	}

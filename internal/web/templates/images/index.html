@@ -27,8 +27,8 @@
   </div>
 </div>
 {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
-<script src="/static/host-containers.js" defer></script>
-<script src="/static/host-images.js" defer></script>
+<script src="{{static "host-containers.js"}}" defer></script>
+<script src="{{static "host-images.js"}}" defer></script>
 {{end}}
 
 {{define "images-pull-dialog"}}

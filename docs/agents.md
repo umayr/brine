@@ -141,9 +141,10 @@ prune.
 
 ## Check it
 
-In the stack's folder. The engine only runs the checker here: nothing of the stack
-is started, and any machine will do. With several engines, name the one you were
-given (`docker --context …`).
+A stack kept in Brine, not in Git, has no folder for you: use `check_draft`
+([below](#hand-it-over)). Otherwise, in the stack's folder. The engine only
+runs the checker here: nothing of the stack is started, and any machine will do.
+With several engines, name the one you were given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
@@ -193,6 +194,11 @@ Send whole files, only those you change, as `{"stack":"web","files":{"compose.pk
 with `source_digest` from step 1 and a `note` that says what changes and why. For
 a stack that does not exist yet add `"new":true`. Then give the person the
 `review` address from the answer.
+
+A check of a stack that exists takes the same `stack` and `files`; at least one
+file must differ from the saved one. Its answer's `changed_files` has a diff of
+each against the saved file: see that only what you meant changed. A diff marked
+`cut` is not whole.
 
 - **Stand-ins:** unless the token may read variables' values, a check uses made-up
   ones and says so, and a draft that reads variables is planned only for the person.

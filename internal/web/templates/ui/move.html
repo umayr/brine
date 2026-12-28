@@ -16,7 +16,7 @@
   {{if and .Request (eq .Step "down" "back_down")}}<p class="set-note"><a href="/stacks/{{$stack}}?tab=history">Its down in History</a></p>{{end}}
   {{if $own}}
   {{if or .CanContinue .CanCancel}}<div class="ui-actions">
-    {{if .CanContinue}}<form method="post" action="/web/stacks/{{$stack}}/move/continue"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-continue" class="ui-button ui-button-primary">Go on</button></form>{{end}}
+    {{if .CanContinue}}<form method="post" action="/web/stacks/{{$stack}}/move/continue"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-continue" class="ui-button ui-button-primary">Continue</button></form>{{end}}
     {{if .CanCancel}}<form method="post" action="/web/stacks/{{$stack}}/move/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-cancel" class="ui-button ui-button-outline" data-confirm-title="{{if eq .State "returning"}}Cancel the return{{else}}Cancel the move{{end}}" data-confirm-keep="{{if eq .State "returning"}}Keep returning{{else}}Keep moving{{end}}" data-confirm="{{if eq .State "returning"}}The stack stays on {{.To.Name}} and can start there again.{{else}}The stack stays on {{.From.Name}}, which has all of its data. What was copied to {{.To.Name}} is deleted.{{end}} The app is not started by itself.">{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}</button></form>{{end}}
   </div>{{end}}
   {{if .CanUnasked}}<details class="move-more"><summary>Cancel without {{.To.Name}}</summary>
@@ -71,7 +71,7 @@
     <button type="submit" id="move-review" class="ui-button {{if .Review}}ui-button-outline{{else}}ui-button-primary{{end}}">{{if .Review}}Review again{{else}}Review{{end}}</button>
   </form>
 </section>
-{{else if and $own (not .Move) (not .Problem)}}<p>There is no other host to move to. Pair one on <a href="/hosts">Hosts</a>.</p>
+{{else if and $own (not .Move) (not .Problem)}}<p>There is no other host to move to. Add a host on <a href="/hosts">Hosts</a>.</p>
 {{else if and (not .Move) (not .Problem)}}<p>This stack is not being moved.</p>{{end}}
 {{with .Review}}
 {{if not .Ready}}<p id="move-reviewing" role="status"><span class="ui-spinner" aria-hidden="true"></span> Reading the data on {{$.FromName}}{{with .Measuring}}: {{.}}{{end}}</p>
@@ -103,7 +103,7 @@
       <p>{{.Name}} keeps this stack from starting, because of a move that Brine no longer leads. Go on only if the stack does not run on another host: otherwise it may run on both, with different data. If {{.Name}} was the new host of that move, what was copied there is deleted.</p>
       <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="host" value="{{.ID}}">
       {{template "move-confirm" (dict "ID" (print "move-unmark-" .ID) "Stack" $stack)}}
-      <button type="submit" class="ui-button ui-button-outline ui-button-danger">End it</button>
+      <button type="submit" class="ui-button ui-button-outline ui-button-danger">End move</button>
     </form></details>{{end}}
 </section>
 {{end}}

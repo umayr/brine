@@ -54,6 +54,8 @@ type stackFacts struct {
 	HostID, HostName string
 	Here             bool
 	Address          stackAddress
+	// Search is the names of the services, which find the stack.
+	Search []string
 	// Version is the main image's tag and Image its reference as reported.
 	Version, Image string
 	// Deployed is nil for a stack with no deploy record, and for a reader who
@@ -88,6 +90,9 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// EditHref is where an owner changes a recipe that holds a newer image,
+	// or "" where Brine does not edit it.
+	EditHref string
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -174,7 +179,8 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if on.known {
 		running = runningSayings(containers)
 	}
-	row.Address = addressOf(containers)
+	row.Address = addressOf(stack.Name, containers)
+	row.Search = serviceNames(stack.Name, containers)
 	if main, ok := mainContainer(containers); ok {
 		row.Version, row.Image = versionOf(containers, main), main.Image
 	}
@@ -199,13 +205,15 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case m != nil && m.Active():
 		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
 	}
-	if row.Updates > 0 {
-		said = append(said, saying{levelWaiting, "image update waiting"})
+	if words := updateWords(row.Updates, row.PinOutdated); words != "" {
+		said = append(said, saying{levelWaiting, words})
 	}
-	if row.PinOutdated > 0 {
-		said = append(said, saying{levelWaiting, "pin outdated"})
+	if row.PinOutdated > 0 && !h.readOnly(stack) {
+		row.EditHref = stackHref(stack.Name) + "/edit"
 	}
-	if h.deploys.waitingOf(stack.Name) != nil {
+	// Only a stack that needs a second person has plans that wait, and asking
+	// reads its setting and records again.
+	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.Name) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
@@ -402,6 +410,24 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
+
+// What a stack's row and page say of a newer image. An update does not fetch
+// the one of pin_outdated, so there the recipe has to change.
+const (
+	wordsUpdate = "image update waiting"
+	wordsPinned = "newer image, held by the recipe"
+)
+
+// updateWords is which of them to say, or "".
+func updateWords(available, pinned int) string {
+	switch {
+	case available > 0:
+		return wordsUpdate
+	case pinned > 0:
+		return wordsPinned
+	}
+	return ""
+}
 
 // verdict is the worst level said and its words.
 func verdict(said []saying) (level, words string) {
