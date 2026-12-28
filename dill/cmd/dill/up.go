@@ -103,7 +103,6 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	logger.Debug("using stack name", "stack", resolveStackNameWithOptions(cfg, opts))
 	held := hostStack{release: func() {}}
 	defer func() { held.release() }()
-	var given config.GivenDefaults
 	ordinaryOpen := open
 	open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
 		engine, err := ordinaryOpen(ctx, cfg)
@@ -119,9 +118,6 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		if err == nil {
 			err = checkDisk(ctx, opts, engine)
 		}
-		if err == nil {
-			given, err = giveHostDefaults(ctx, opts, engine, cfg)
-		}
 		if err != nil {
 			engine.Close()
 			return nil, err
@@ -134,6 +130,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	if taken != "" && !opts.DryRun && !opts.Quiet {
 		fmt.Printf("Engine: %s (the recipe names none)\n", taken)
+	}
+	// The defaults go in before core.Deploy, which copies the services: what it
+	// plans and what it creates both have to carry them.
+	given, err := defaultsOfHost(ctx, opts, cfg, ordinaryOpen)
+	if err != nil {
+		return err
 	}
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,

@@ -11,6 +11,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	addConfigFlags(fs, &o)
 	retry := fs.Bool("retry", false, "start a new attempt when the last one never reached a known exit")
 	addSecretsDirFlag(fs, &o)
+	addHostDefaultFlags(fs, &o)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}

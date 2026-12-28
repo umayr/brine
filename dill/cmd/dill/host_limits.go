@@ -65,6 +65,20 @@ func giveHostDefaults(ctx context.Context, opts commandOptions, engine orchestra
 	return given, nil
 }
 
+// defaultsOfHost is giveHostDefaults for a command that has no engine open yet.
+// It opens none when no default is on.
+func defaultsOfHost(ctx context.Context, opts commandOptions, cfg *config.DillConfig, open func(context.Context, *config.DillConfig) (orchestrator.Engine, error)) (config.GivenDefaults, error) {
+	if opts.defaults == (config.HostDefaults{}) {
+		return config.GivenDefaults{}, nil
+	}
+	engine, err := open(ctx, cfg)
+	if err != nil {
+		return config.GivenDefaults{}, fmt.Errorf("initialising engine: %w", err)
+	}
+	defer engine.Close()
+	return giveHostDefaults(ctx, opts, engine, cfg)
+}
+
 // printGiven says which settings of a plan are the host's defaults.
 func printGiven(w io.Writer, given config.GivenDefaults) {
 	words := map[string]string{"memLimit": "memory limit", "pidsLimit": "process limit", "logging": "log files"}
