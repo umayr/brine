@@ -12,7 +12,6 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 )
 
 // The --synthetic-rollback fixture: "homepage" deploys and fails with its
@@ -192,7 +191,7 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 		}
 		at := time.Now().UTC().Add(time.Duration(i) * time.Millisecond)
 		if err := records.Save(&hostdeploy.Record{
-			Version: 1, RequestID: hexRun(revision[:1], 32), Stack: earlierStack, StackID: store.StackID(earlierStack), Host: hostdeploy.LocalHost, EngineID: "docker:fixture",
+			Version: 1, RequestID: hexRun(revision[:1], 32), Stack: earlierStack, StackID: idOf(earlierStack), Host: hostdeploy.LocalHost, EngineID: "docker:fixture",
 			CreatedAt: at, SentAt: &at, Actor: "admin", Source: "workspace", Revision: revision,
 			SnapshotID: hexRun("5", 32), ArchiveDigest: hexRun("d", 64), Request: request, Plan: plan, Result: result,
 			State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,

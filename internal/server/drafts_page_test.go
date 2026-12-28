@@ -57,7 +57,7 @@ func (rig *proposeRig) page(method, path string, form url.Values) *httptest.Resp
 
 func (rig *proposeRig) source(stack, name string) string {
 	rig.t.Helper()
-	text, err := rig.stacks.ReadSourceFile(stack, name)
+	text, err := rig.stacks.ReadSourceFile(store.StackID(stack), name)
 	if err != nil {
 		return "error: " + err.Error()
 	}

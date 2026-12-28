@@ -29,7 +29,7 @@ func (s *Service) SetTarget(ctx context.Context, stack *store.Stack, to string) 
 		if err := s.noContainers(ctx, stack); err != nil {
 			return err
 		}
-		return s.stacks.SetHost(stack.Name, to)
+		return s.stacks.SetHost(stack.ID, to)
 	})
 }
 
@@ -82,12 +82,12 @@ func (s *Service) LeaveLostHost(ctx context.Context, stack *store.Stack, to, con
 	}
 	change := func() error {
 		if stack.Git != nil && stack.Git.AutoDeploy {
-			if err := s.PauseAutoDeploy(stack.Name); err != nil {
+			if err := s.PauseAutoDeploy(stack.ID); err != nil {
 				return err
 			}
 			paused = true
 		}
-		return s.stacks.SetHost(stack.Name, to)
+		return s.stacks.SetHost(stack.ID, to)
 	}
 	if paired {
 		// It may come back and answer.

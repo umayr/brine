@@ -22,7 +22,7 @@ func fixtureRuns(stacks *store.FSStore, dir string) (*runs.Service, error) {
 type fixtureSteps struct{}
 
 func (fixtureSteps) Plan(_ context.Context, _ runs.Person, _ string, m runs.Member) runs.Step {
-	return runs.Step{Stack: store.TmpName(m.Stack), Host: "alpha", State: runs.Planned, Changes: []string{store.TmpName("recreate container " + m.Stack)}}
+	return runs.Step{Stack: m.Name, ID: m.Stack, Host: "alpha", State: runs.Planned, Changes: []string{"recreate container " + m.Name}}
 }
 
 func (fixtureSteps) Apply(_ context.Context, _ runs.Person, _ string, _ runs.Member, step runs.Step, _ func(string)) runs.Step {
@@ -34,7 +34,7 @@ func (fixtureSteps) Apply(_ context.Context, _ runs.Person, _ string, _ runs.Mem
 }
 
 func (s fixtureSteps) Schedule(_ context.Context, _ runs.Run, m runs.Member, _ func(string)) runs.Step {
-	return runs.Step{Stack: store.TmpName(m.Stack), State: runs.Succeeded}
+	return runs.Step{Stack: m.Name, ID: m.Stack, State: runs.Succeeded}
 }
 
 func (fixtureSteps) Outcome(_ context.Context, step runs.Step) runs.Step { return step }

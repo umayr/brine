@@ -149,11 +149,11 @@ func (s *Service) changeFile(ctx context.Context, st *store.Stack, file string, 
 	if c.Sent != "" {
 		return ErrUnsettled
 	}
-	now, readErr := s.stacks.ReadFile(st.Name, file)
+	now, readErr := s.stacks.ReadFile(st.ID, file)
 	was, changed := c.Files[file]
 	if to.Base = was.Base; !changed {
 		// The stack's own copy is what the person saw.
-		repo, err := s.stacks.RepoDir(st.Name)
+		repo, err := s.stacks.RepoDir(st.ID)
 		if err != nil {
 			return errors.New("the stack's files cannot be read")
 		}
@@ -310,7 +310,7 @@ func DefaultMessage(stack string) string { return "Update " + stack + " from Bri
 // that none of them is the second person who approves deploying it.
 func (s *Service) recordAuthors(st *store.Stack, c Change) error {
 	for _, by := range c.By {
-		if err := s.stacks.RecordChange(st.Name, by); err != nil {
+		if err := s.stacks.RecordChange(st.ID, by); err != nil {
 			return errors.New("who changed the stack could not be saved, so nothing was done")
 		}
 	}

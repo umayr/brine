@@ -133,11 +133,11 @@ func (s *Service) WritesSecretFiles(stack store.StackID, host string) bool {
 		return false
 	}
 	target := secretTarget(host)
-	required, err := s.Secrets.Store.Applied(store.TmpID(store.TmpName(stack)), target)
+	required, err := s.Secrets.Store.Applied(stack, target)
 	if err != nil || len(required) == 0 {
 		return false
 	}
-	written, err := s.Secrets.Store.Written(store.TmpID(store.TmpName(stack)), target)
+	written, err := s.Secrets.Store.Written(stack, target)
 	if err != nil {
 		return false
 	}

@@ -79,7 +79,7 @@ func (h *bringPages) bringSeveralRead(w http.ResponseWriter, r *http.Request) (a
 		case seen[name]:
 			problem = "Another app here has this name."
 		default:
-			if _, err := h.Stacks.Get(name); err == nil {
+			if _, err := h.Stacks.Find(name); err == nil {
 				problem = "A stack named " + name + " exists."
 			}
 		}

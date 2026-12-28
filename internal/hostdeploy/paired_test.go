@@ -161,7 +161,7 @@ func TestPairedHostFlow(t *testing.T) {
 	}
 
 	// A stack Brine plans first: nothing to take over.
-	rec, err := plan(store.TmpID(brineStack), "3600", "")
+	rec, err := plan(store.StackID(brineStack), "3600", "")
 	if err != nil || rec.TakeOver || rec.State != hostdeploy.StateReviewed || rec.EngineID == "" {
 		t.Fatalf("plan: %+v %v", rec, err)
 	}
@@ -172,12 +172,12 @@ func TestPairedHostFlow(t *testing.T) {
 	if err != nil || p.Result.GetOutcome() != "succeeded" {
 		t.Fatalf("apply: %+v %v", p, err)
 	}
-	got, found, err := svc.Refresh(t.Context(), store.TmpID(brineStack), rec.RequestID, hostID)
+	got, found, err := svc.Refresh(t.Context(), store.StackID(brineStack), rec.RequestID, hostID)
 	if err != nil || !found || got.Outcome != "succeeded" || got.Unresolved() {
 		t.Fatalf("status: %+v %v %v", got, found, err)
 	}
 	// Reviewing again changes nothing, and is not a take-over.
-	again, err := plan(store.TmpID(brineStack), "3600", "")
+	again, err := plan(store.StackID(brineStack), "3600", "")
 	if err != nil || again.TakeOver {
 		t.Fatalf("second plan: %+v %v", again, err)
 	}
@@ -191,7 +191,7 @@ func TestPairedHostFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outsideRec, err := plan(store.TmpID(outside), "3600", "")
+	outsideRec, err := plan(store.StackID(outside), "3600", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +205,8 @@ func TestPairedHostFlow(t *testing.T) {
 			break
 		}
 	}
-	testutil.OK(t, svc.Discard(store.TmpID(outside), outsideRec.RequestID))
-	taken, err := plan(store.TmpID(outside), "1800", "")
+	testutil.OK(t, svc.Discard(store.StackID(outside), outsideRec.RequestID))
+	taken, err := plan(store.StackID(outside), "1800", "")
 	if err != nil || !taken.TakeOver {
 		t.Fatalf("plan of a stack outside Brine: %+v %v", taken, err)
 	}
@@ -218,16 +218,16 @@ func TestPairedHostFlow(t *testing.T) {
 	}
 
 	// A project that never becomes healthy keeps Apply running, and cancels.
-	waitRec, err := plan(store.TmpID(waiting), "3600", "healthcheck {\n        test { \"false\" }\n        timeout = null\n        startPeriod = null\n        interval = 1.s\n        retries = 1000\n      }")
+	waitRec, err := plan(store.StackID(waiting), "3600", "healthcheck {\n        test { \"false\" }\n        timeout = null\n        startPeriod = null\n        interval = 1.s\n        retries = 1000\n      }")
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: store.TmpID(waiting), RequestID: waitRec.RequestID, Host: hostID, Actor: "owner", Variables: map[string]string{"DILL_VAR_SECS": "3600"}})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: store.StackID(waiting), RequestID: waitRec.RequestID, Host: hostID, Actor: "owner", Variables: map[string]string{"DILL_VAR_SECS": "3600"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(500 * time.Millisecond) {
-		r, found, err := svc.Refresh(t.Context(), store.TmpID(waiting), waitRec.RequestID, hostID)
+		r, found, err := svc.Refresh(t.Context(), store.StackID(waiting), waitRec.RequestID, hostID)
 		if err == nil && found && r.Outcome == "running" {
 			break
 		}
@@ -235,14 +235,14 @@ func TestPairedHostFlow(t *testing.T) {
 			t.Fatalf("never running: %+v %v", r, err)
 		}
 	}
-	if _, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: store.TmpID(waiting), Host: hostID, Entrypoint: "main.pkl", Source: source("")}); err == nil {
+	if _, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: store.StackID(waiting), Host: hostID, Entrypoint: "main.pkl", Source: source("")}); err == nil {
 		t.Fatal("a stack with a running request was planned")
 	}
-	if _, err := svc.Cancel(t.Context(), store.TmpID(waiting), waitRec.RequestID); err != nil {
+	if _, err := svc.Cancel(t.Context(), store.StackID(waiting), waitRec.RequestID); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(500 * time.Millisecond) {
-		r, _, err := svc.Refresh(t.Context(), store.TmpID(waiting), waitRec.RequestID, hostID)
+		r, _, err := svc.Refresh(t.Context(), store.StackID(waiting), waitRec.RequestID, hostID)
 		if err == nil && r.Outcome != "running" {
 			if r.Outcome != "cancelled" && r.Outcome != "unknown" {
 				t.Fatalf("after cancel: %+v", r)

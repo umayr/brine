@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func fixture(t *testing.T) (*Store, *store.FSStore) {
 	t.Helper()
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
+	stacks, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

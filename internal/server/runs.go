@@ -36,7 +36,7 @@ func (r runSteps) name(m runs.Member) string {
 
 // member finds the stack a run listed, and not a later one of its name.
 func (r runSteps) member(m runs.Member) (*store.Stack, string, bool) {
-	st, err := r.s.Stacks.Get(store.TmpName(m.Stack))
+	st, err := r.s.Stacks.Get(m.Stack)
 	if err != nil || webhookStackID(st) != m.Identity {
 		return nil, "", false
 	}
@@ -57,7 +57,7 @@ func refusedStep(step runs.Step, reason string) runs.Step {
 // refusalWords is what the API and a run say of err, in the stack page's words.
 // A refusal over secret files is named in full by its reason, so nothing is
 // added to it.
-func (s *Server) refusalWords(stack string, err error) string {
+func (s *Server) refusalWords(stack store.StackID, err error) string {
 	if _, ok := errors.AsType[*secretfiles.Error](err); ok {
 		return ""
 	}
@@ -74,7 +74,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 		return refusedStep(step, "review_replaced")
 	}
 	reason := r.s.deploys.ReasonInFull(err)
-	step.Words = r.s.refusalWords(step.Stack, err)
+	step.Words = r.s.refusalWords(step.Ref(), err)
 	return refusedStep(step, reason)
 }
 
@@ -146,7 +146,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	if r.stopped(ctx, action, st, &step) {
 		return step
 	}
-	review, err := r.s.deploys.PlanStep(ctx, st.Name, who.Name, deployAction(action))
+	review, err := r.s.deploys.PlanStep(ctx, st.ID, who.Name, deployAction(action))
 	if err != nil {
 		return r.refusedBy(step, err)
 	}
@@ -155,7 +155,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		return refusedStep(step, "plan_refused")
 	}
 	if action == runs.Update && review.Record.PulledFirst() && deploys.NothingToDo(plan) && !review.Unsettled {
-		r.s.deploys.Discard(st.Name, review.Record.RequestID)
+		r.s.deploys.Discard(st.ID, review.Record.RequestID)
 		return step.As(runs.UpToDate, "")
 	}
 	step.RequestID = review.Record.RequestID
@@ -187,7 +187,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	planned := step.RequestID
 	if r.stopped(ctx, action, st, &step) {
 		if planned != "" {
-			r.s.deploys.Discard(st.Name, planned)
+			r.s.deploys.Discard(st.ID, planned)
 			step.RequestID, step.Changes = "", nil
 		}
 		return step
@@ -204,7 +204,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 }
 
 func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st *store.Stack, step runs.Step) runs.Step {
-	out, err := r.s.deploys.ApplyStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
+	out, err := r.s.deploys.ApplyStep(ctx, st.ID, who.Name, deployAction(action), step.RequestID)
 	switch {
 	case err != nil && !out.Sent:
 		return r.refusedBy(step, err)
@@ -342,7 +342,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		return step
 	}
 	if hostdeploy.ValidRequestID(step.RequestID) {
-		rec, err := r.s.deploys.Requests.Store.Load(store.TmpID(store.TmpName(step.Ref())), step.RequestID)
+		rec, err := r.s.deploys.Requests.Store.Load(step.Ref(), step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)

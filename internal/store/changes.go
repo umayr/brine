@@ -25,16 +25,16 @@ const globalChanges = "global-changes.json"
 // files, variables, secret bindings, target or backup job. Nobody, "", is not
 // recorded, and nothing of a missing stack. It is no change that anything is
 // told of, and leaves UpdatedAt.
-func (s *FSStore) RecordChange(name, by string) error {
+func (s *FSStore) RecordChange(id StackID, by string) error {
 	if by == "" {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // nothing to record; the write that follows says so
 	}
@@ -51,11 +51,11 @@ func (s *FSStore) RecordChange(name, by string) error {
 // RecordMaker records who made the stack that was made just now, under its lock.
 // A second person approves only what somebody is known to have written, so when
 // that fails the stack is taken back. The error says whether it is gone.
-func (s *FSStore) RecordMaker(name, by string) error {
-	if s.RecordChange(name, by) == nil {
+func (s *FSStore) RecordMaker(id StackID, by string) error {
+	if s.RecordChange(id, by) == nil {
 		return nil
 	}
-	if s.Delete(name) != nil {
+	if s.Delete(id) != nil {
 		return errors.New("stack created, but who made it could not be saved")
 	}
 	return errors.New("stack not created: who made it could not be saved")
@@ -101,13 +101,12 @@ func (s *FSStore) readGlobalChanges() (map[string]time.Time, error) {
 // Changers is everyone who changed what a plan of the stack reads since the
 // last approved deploy, sorted.
 func (s *FSStore) Changers(id StackID) ([]string, error) {
-	name := string(id)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +126,12 @@ func (s *FSStore) Changers(id StackID) ([]string, error) {
 // ChangesDeployed records that an approved deploy which began to read the stack
 // at through has succeeded: what was changed before then is deployed.
 func (s *FSStore) ChangesDeployed(id StackID, through time.Time) error {
-	name := string(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}

@@ -210,7 +210,7 @@ func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("gitstack")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
-	if _, err := r.store.CreateFromGit("gitstack", &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("gitstack", "gitstack", &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	if w := r.post("/web/stacks/gitstack/host", url.Values{"host": {"h1"}}); !strings.Contains(w.Body.String(), "Target changed") {
@@ -286,7 +286,7 @@ func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, r.store.SetHost("g", "h1"))
@@ -311,7 +311,7 @@ func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	body := r.do("GET", "/stacks/g", r.session, nil).Body.String()

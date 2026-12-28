@@ -18,14 +18,15 @@ import (
 )
 
 // FSStore manages the stacks: their metadata and their files, on disk.
-// Layout: {dataDir}/stacks/{name}/compose.pkl  (default entrypoint)
+// Layout: {dataDir}/stacks/{id}/compose.pkl  (default entrypoint)
 //
-//	{dataDir}/stacks/{name}/meta.json
+//	{dataDir}/stacks/{id}/meta.json    (holds the name)
 type FSStore struct {
 	dataDir          string
 	mu               sync.RWMutex
 	metadataObserver MetadataObserver
 	metadataSync     func(int) error // test-only directory sync fault injection
+	newID            func(name string) StackID
 }
 
 // NewFSStore creates an FSStore rooted at dataDir, creating the stacks
@@ -44,29 +45,33 @@ func NewFSStore(dataDir string) (*FSStore, error) {
 	if err := mkdirPrivate(stacksDir); err != nil {
 		return nil, fmt.Errorf("create stacks dir: %w", err)
 	}
-	return &FSStore{dataDir: dataDir}, nil
+	return &FSStore{dataDir: dataDir, newID: func(string) StackID { return newStackID() }}, nil
 }
 
-func (s *FSStore) stackDir(name string) string {
-	return filepath.Join(s.dataDir, "stacks", name)
+// SetNewID has new stacks take the ID that f gives, for tests that know a
+// stack by its name, as one made before stacks had IDs is.
+func (s *FSStore) SetNewID(f func(name string) StackID) { s.newID = f }
+
+func (s *FSStore) stackDir(id StackID) string {
+	return filepath.Join(s.dataDir, "stacks", string(id))
 }
 
 // repoDir is where the git clone lives for a git-backed stack.
-func (s *FSStore) repoDir(name string) string {
-	return filepath.Join(s.stackDir(name), "repo")
+func (s *FSStore) repoDir(id StackID) string {
+	return filepath.Join(s.stackDir(id), "repo")
 }
 
 // filesDir returns the directory that holds .pkl files for a stack.
 // For local stacks this is stackDir; for git-backed stacks it is repo/{folder}.
-func (s *FSStore) filesDir(name string, git *GitSource) string {
+func (s *FSStore) filesDir(id StackID, git *GitSource) string {
 	if git == nil {
-		return s.stackDir(name)
+		return s.stackDir(id)
 	}
-	return filepath.Join(s.repoDir(name), git.Folder)
+	return filepath.Join(s.repoDir(id), git.Folder)
 }
 
-func (s *FSStore) metaPath(name string) string {
-	return filepath.Join(s.stackDir(name), "meta.json")
+func (s *FSStore) metaPath(id StackID) string {
+	return filepath.Join(s.stackDir(id), "meta.json")
 }
 
 // entrypointOrDefault returns ep if non-empty, otherwise "compose.pkl".
@@ -77,11 +82,11 @@ func entrypointOrDefault(ep string) string {
 	return ep
 }
 
-func (s *FSStore) readMeta(name string) (*Stack, error) {
-	if err := ValidateStackName(name); err != nil {
+func (s *FSStore) readMeta(id StackID) (*Stack, error) {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	fd, err := s.stackFD(name)
+	fd, err := s.stackFD(id)
 	if err != nil {
 		return nil, err
 	}
@@ -99,23 +104,26 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 	if err := json.Unmarshal(data, &stack); err != nil {
 		return nil, fmt.Errorf("%w: parse meta: %w", ErrStackUnreadable, err)
 	}
-	stack.ID, stack.Name = StackID(name), name
+	stack.ID = id
+	if err := ValidateStackName(stack.Name); err != nil {
+		return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, id, err)
+	}
 	if err := validateFilename(entrypointOrDefault(stack.Entrypoint)); err != nil {
-		return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
+		return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, id, err)
 	}
 	if stack.Git != nil {
 		if err := validateFolder(stack.Git.Folder); err != nil {
-			return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
+			return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, id, err)
 		}
 	}
 	// Recompute the entrypoint path from the current data directory so that a
 	// moved data dir (or a containerised brine) does not keep stale absolute paths.
-	stack.PklPath = filepath.Join(s.filesDir(name, stack.Git), entrypointOrDefault(stack.Entrypoint))
+	stack.PklPath = filepath.Join(s.filesDir(id, stack.Git), entrypointOrDefault(stack.Entrypoint))
 	return &stack, nil
 }
 
 func (s *FSStore) writeMeta(stack *Stack) (resultErr error) {
-	commit, e := s.prepareMetadata(stack, "write", stack.Name)
+	commit, e := s.prepareMetadata(stack, "write", stack.ID)
 	if e != nil {
 		return e
 	}
@@ -136,7 +144,7 @@ func (s *FSStore) writeMetaRaw(stack *Stack) error {
 	if err != nil {
 		return err
 	}
-	fd, err := s.stackFD(stack.Name)
+	fd, err := s.stackFD(stack.ID)
 	if err != nil {
 		return err
 	}
@@ -148,45 +156,37 @@ func (s *FSStore) writeMetaRaw(stack *Stack) error {
 }
 
 func (s *FSStore) List() ([]*Stack, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	entries, err := os.ReadDir(filepath.Join(s.dataDir, "stacks"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read stacks dir: %w", err)
-	}
-	stacks := make([]*Stack, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		if ValidateStackName(entry.Name()) != nil {
-			continue // ignore directories that are not valid stack names
-		}
-		stack, err := s.readMeta(entry.Name())
-		if err != nil {
-			continue // Unreadable names these; nothing may act on them
-		}
-		stacks = append(stacks, stack)
-	}
-	return stacks, nil
+	stacks, _, err := s.ListReadable()
+	return stacks, err
 }
 
 // Find is the one place that turns what a person or an address says, a stack's
 // name, into the stack. Everything else is by ID.
 func (s *FSStore) Find(name string) (*Stack, error) {
-	return s.Get(name)
-}
-
-func (s *FSStore) Get(name string) (*Stack, error) {
+	if err := ValidateStackName(name); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	stack, err := s.readMeta(name)
+	folders, err := s.scan()
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range folders {
+		if one.name == name {
+			return one.stack, one.err
+		}
+	}
+	return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
+}
+
+func (s *FSStore) Get(id StackID) (*Stack, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	stack, err := s.readMeta(id)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
+			return nil, fmt.Errorf("stack %q %w", id, ErrStackNotFound)
 		}
 		return nil, err
 	}
@@ -199,27 +199,27 @@ func (s *FSStore) Create(name, pklContent string) (*Stack, error) {
 	return s.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": pklContent})
 }
 
-func (s *FSStore) Update(name, pklContent string) (result *Stack, resultErr error) {
+func (s *FSStore) Update(id StackID, pklContent string) (result *Stack, resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("read stack %q metadata: %w", name, err)
+		return nil, fmt.Errorf("read stack %q metadata: %w", id, err)
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return nil, fmt.Errorf("stack %q is read-only (git-backed): %w", name, ErrReadOnly)
+		return nil, fmt.Errorf("stack %q is read-only (git-backed): %w", id, ErrReadOnly)
 	}
 	ep := entrypointOrDefault(stack.Entrypoint)
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
 	stack.UpdatedAt = time.Now()
-	commit, e := s.prepareMetadata(stack, "write", name)
+	commit, e := s.prepareMetadata(stack, "write", id)
 	if e != nil {
 		return nil, e
 	}
@@ -233,20 +233,20 @@ func (s *FSStore) Update(name, pklContent string) (result *Stack, resultErr erro
 	return stack, nil
 }
 
-func (s *FSStore) Delete(name string) error {
+func (s *FSStore) Delete(id StackID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	if _, err := s.readMeta(name); err != nil {
-		return fmt.Errorf("stack %q not found", name)
+	if _, err := s.readMeta(id); err != nil {
+		return fmt.Errorf("stack %q not found", id)
 	}
-	commit, e := s.prepareMetadata(nil, "delete", name)
+	commit, e := s.prepareMetadata(nil, "delete", id)
 	if e != nil {
 		return e
 	}
-	err := os.RemoveAll(s.stackDir(name))
+	err := os.RemoveAll(s.stackDir(id))
 	if err == nil {
 		err = s.syncInventory()
 	}
@@ -254,46 +254,46 @@ func (s *FSStore) Delete(name string) error {
 	return err
 }
 
-func (s *FSStore) ReadPkl(name string) (string, error) {
+func (s *FSStore) ReadPkl(id StackID) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return "", err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return "", fmt.Errorf("stack %q not found", name)
+		return "", fmt.Errorf("stack %q not found", id)
 	}
 	ep := entrypointOrDefault(stack.Entrypoint)
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return "", fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
 	data, err := readWorkspaceFile(fd, ep)
 	if err != nil {
-		return "", fmt.Errorf("read pkl for %q: %w", name, err)
+		return "", fmt.Errorf("read pkl for %q: %w", id, err)
 	}
 	return string(data), nil
 }
 
 // Files returns the addressable root .pkl filenames within the stack's files directory.
-func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false, false, nil) }
+func (s *FSStore) Files(id StackID) ([]string, error) { return s.files(id, false, false, nil) }
 
 // SourceFiles is Files for sending the stack's files to be deployed. A file it
 // cannot open, such as a link or one nobody can read, is an error that names
 // the file and nothing else, where Files leaves it out of the list: a deploy
 // that quietly lacks a file can come out different, not only fail.
-func (s *FSStore) SourceFiles(name string) ([]string, error) {
-	files, _, err := s.SourceReport(name)
+func (s *FSStore) SourceFiles(id StackID) ([]string, error) {
+	files, _, err := s.SourceReport(id)
 	return files, err
 }
 
 // SourceReport is SourceFiles with what the search left out: a folder of the
 // stack with more entries than can be searched, in which no module was found, is
 // taken for data and named in a note, which the review shows.
-func (s *FSStore) SourceReport(name string) (files, notes []string, err error) {
-	files, err = s.files(name, true, false, &notes)
+func (s *FSStore) SourceReport(id StackID) (files, notes []string, err error) {
+	files, err = s.files(id, true, false, &notes)
 	return files, notes, err
 }
 
@@ -301,21 +301,21 @@ func (s *FSStore) SourceReport(name string) (files, notes []string, err error) {
 // editor wrote beside the tracked ones. A link is listed without being opened,
 // since the archive decides whether it stays inside the folder; a file that is
 // not a link and cannot be opened is an error naming it.
-func (s *FSStore) GitSourceFiles(name string) ([]string, error) {
-	return s.files(name, true, true, nil)
+func (s *FSStore) GitSourceFiles(id StackID) ([]string, error) {
+	return s.files(id, true, true, nil)
 }
 
-func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([]string, error) {
+func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("stack %q not found", name)
+		return nil, fmt.Errorf("stack %q not found", id)
 	}
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe workspace")
 	}
@@ -413,23 +413,23 @@ func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([
 
 // ReadSourceFile is ReadFile for sending the stack's files to be deployed: it
 // also reads a module below the top level, by the path SourceFiles names it.
-func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
+func (s *FSStore) ReadSourceFile(id StackID, filename string) (string, error) {
 	if !strings.Contains(filename, "/") {
-		return s.ReadFile(name, filename)
+		return s.ReadFile(id, filename)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return "", err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return "", fmt.Errorf("stack %q not found", name)
+		return "", fmt.Errorf("stack %q not found", id)
 	}
 	if stack.Git != nil {
 		return "", fmt.Errorf("invalid module path")
 	}
-	fd, err := s.workspaceFD(name, nil)
+	fd, err := s.workspaceFD(id, nil)
 	if err != nil {
 		return "", fmt.Errorf("unsafe workspace")
 	}
@@ -450,21 +450,21 @@ func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
 
 // ReadFile returns the content of a specific file within a stack. A binary file
 // comes back as the bytes it holds: ReadFileBytes says so more plainly.
-func (s *FSStore) ReadFile(name, filename string) (string, error) {
-	data, err := s.ReadFileBytes(name, filename)
+func (s *FSStore) ReadFile(id StackID, filename string) (string, error) {
+	data, err := s.ReadFileBytes(id, filename)
 	return string(data), err
 }
 
 // ReadFileBytes returns the content of a file within a stack, byte for byte.
-func (s *FSStore) ReadFileBytes(name, filename string) ([]byte, error) {
+func (s *FSStore) ReadFileBytes(id StackID, filename string) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("stack %q not found", name)
+		return nil, fmt.Errorf("stack %q not found", id)
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return nil, err
@@ -472,7 +472,7 @@ func (s *FSStore) ReadFileBytes(name, filename string) ([]byte, error) {
 	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
 		return nil, errNotKept(filename)
 	}
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe workspace")
 	}
@@ -493,20 +493,20 @@ func (s *FSStore) ReadFileBytes(name, filename string) ([]byte, error) {
 // a tracked file the stack deploys, such as a certificate beside the recipe. It
 // opens without following links and says nothing of whether Git tracks the file,
 // which the caller has already checked.
-func (s *FSStore) ReadGitFile(name, filename string) ([]byte, error) {
+func (s *FSStore) ReadGitFile(id StackID, filename string) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return nil, err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil || stack.Git == nil {
-		return nil, fmt.Errorf("stack %q not found", name)
+		return nil, fmt.Errorf("stack %q not found", id)
 	}
 	if err := validateSourceFilename(filename); err != nil && validateFilename(filename) != nil {
 		return nil, err
 	}
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe workspace")
 	}
@@ -519,39 +519,39 @@ func (s *FSStore) ReadGitFile(name, filename string) ([]byte, error) {
 
 // WriteFile creates or overwrites a .pkl file within a stack, or a text file a
 // workspace stack binds.
-func (s *FSStore) WriteFile(name, filename, content string) error {
-	return s.writeFile(name, filename, []byte(content), false)
+func (s *FSStore) WriteFile(id StackID, filename, content string) error {
+	return s.writeFile(id, filename, []byte(content), false)
 }
 
 // WriteFileBytes is WriteFile for a plain file of a workspace stack that may
 // hold any bytes, such as a certificate or a keystore. Pkl is always text.
-func (s *FSStore) WriteFileBytes(name, filename string, data []byte) error {
-	return s.writeFile(name, filename, data, true)
+func (s *FSStore) WriteFileBytes(id StackID, filename string, data []byte) error {
+	return s.writeFile(id, filename, data, true)
 }
 
 // IsBinary reports whether data is not text: not valid UTF-8, or holding a NUL.
 func IsBinary(data []byte) bool { return !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 }
 
-func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) (resultErr error) {
+func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary bool) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", name)
+		return fmt.Errorf("stack %q is read-only (git-backed)", id)
 	}
 	if binary && stack.Git != nil {
 		return fmt.Errorf("a Git stack's files come from Git")
 	}
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
 	}
@@ -589,7 +589,7 @@ func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) 
 		}
 	}
 	stack.UpdatedAt = time.Now()
-	commit, e := s.prepareMetadata(stack, "write", name)
+	commit, e := s.prepareMetadata(stack, "write", id)
 	if e != nil {
 		return e
 	}
@@ -619,26 +619,26 @@ func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) 
 }
 
 // DeleteFile removes a .pkl file from a stack. Returns an error if it is the entrypoint or read-only.
-func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
+func (s *FSStore) DeleteFile(id StackID, filename string) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", name)
+		return fmt.Errorf("stack %q is read-only (git-backed)", id)
 	}
 	if entrypointOrDefault(stack.Entrypoint) == filename {
 		return fmt.Errorf("cannot delete the entrypoint file %q", filename)
 	}
-	fd, err := s.workspaceFD(name, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
 	}
@@ -667,7 +667,7 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 		stack.drop(filename)
 	}
 	stack.UpdatedAt = time.Now()
-	commit, e := s.prepareMetadata(stack, "write", name)
+	commit, e := s.prepareMetadata(stack, "write", id)
 	if e != nil {
 		return e
 	}
@@ -685,24 +685,24 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 }
 
 // SetEntrypoint changes the entrypoint file for a stack.
-func (s *FSStore) SetEntrypoint(name, filename string) error {
+func (s *FSStore) SetEntrypoint(id StackID, filename string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
 	if err := validateFilename(filename); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", name)
+		return fmt.Errorf("stack %q is read-only (git-backed)", id)
 	}
-	dir := s.filesDir(name, stack.Git)
-	fd, err := s.workspaceFD(name, stack.Git)
+	dir := s.filesDir(id, stack.Git)
+	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
 	}
@@ -724,18 +724,18 @@ func ValidHostID(id string) bool { return hostIDPattern.MatchString(id) }
 var hostIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // SetHost sets the paired host a stack deploys to, or "" for this machine.
-func (s *FSStore) SetHost(name, host string) error {
+func (s *FSStore) SetHost(id StackID, host string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
 	if host != "" && !ValidHostID(host) {
 		return fmt.Errorf("invalid host id")
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if stack.Host == host {
 		return nil
@@ -746,15 +746,15 @@ func (s *FSStore) SetHost(name, host string) error {
 }
 
 // SetAutoRollback sets Stack.AutoRollback.
-func (s *FSStore) SetAutoRollback(name string, on bool) error {
+func (s *FSStore) SetAutoRollback(id StackID, on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if stack.AutoRollback == on {
 		return nil
@@ -764,11 +764,14 @@ func (s *FSStore) SetAutoRollback(name string, on bool) error {
 	return s.writeMeta(stack)
 }
 
-// CreateFromGit registers a new git-backed stack. The repo must already
-// be cloned at {stackDir}/repo/ by the caller.
-func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) (*Stack, error) {
+// CreateFromGit registers a new git-backed stack. The repo must already be
+// cloned at RepoDir(id) by the caller.
+func (s *FSStore) CreateFromGit(id StackID, name string, src *GitSource, entrypoint string) (*Stack, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ValidateStackID(id); err != nil {
+		return nil, err
+	}
 	if err := ValidateStackName(name); err != nil {
 		return nil, err
 	}
@@ -786,18 +789,21 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 	}
 	// Check meta.json rather than the directory — the repo clone may have
 	// already created the parent stack dir via MkdirAll.
-	if _, err := os.Stat(s.metaPath(name)); err == nil {
+	if _, err := os.Stat(s.metaPath(id)); err == nil {
 		return nil, &ExistsError{name}
 	}
-	stackFD, err := s.stackFD(name)
+	if err := s.nameFree(name, id); err != nil {
+		return nil, err
+	}
+	stackFD, err := s.stackFD(id)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe stack directory")
 	}
 	unix.Close(stackFD)
-	filesDir := s.filesDir(name, src)
+	filesDir := s.filesDir(id, src)
 	pklPath := filepath.Join(filesDir, entrypoint)
 	// Verify the entrypoint exists in the cloned repo.
-	fd, err := s.workspaceFD(name, src)
+	fd, err := s.workspaceFD(id, src)
 	if err != nil {
 		return nil, fmt.Errorf("unsafe workspace")
 	}
@@ -809,7 +815,7 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 	f.Close()
 	now := time.Now()
 	stack := &Stack{
-		ID:         StackID(name),
+		ID:         id,
 		Name:       name,
 		CreatedAt:  now,
 		UpdatedAt:  now,
@@ -820,25 +826,25 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 		AutoRollback: true,
 	}
 	if err := s.writeMeta(stack); err != nil {
-		_ = os.RemoveAll(s.stackDir(name))
+		_ = os.RemoveAll(s.stackDir(id))
 		return nil, fmt.Errorf("write meta: %w", err)
 	}
 	return stack, nil
 }
 
 // UpdateGitStatus records the result of the most recent git pull.
-func (s *FSStore) UpdateGitStatus(name, commit, syncErr string, syncTime time.Time) error {
+func (s *FSStore) UpdateGitStatus(id StackID, commit, syncErr string, syncTime time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if stack.Git == nil {
-		return fmt.Errorf("stack %q is not git-backed", name)
+		return fmt.Errorf("stack %q is not git-backed", id)
 	}
 	stack.Git.LastSyncAt = &syncTime
 	if syncErr == "" {
@@ -849,10 +855,10 @@ func (s *FSStore) UpdateGitStatus(name, commit, syncErr string, syncTime time.Ti
 }
 
 // UpdateGitSource updates the mutable configuration fields of a git-backed stack.
-func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
+func (s *FSStore) UpdateGitSource(id StackID, src *GitSource) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
 	if src == nil {
@@ -861,18 +867,18 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	if err := validateFolder(src.Folder); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if stack.Git == nil {
-		return fmt.Errorf("stack %q is not git-backed", name)
+		return fmt.Errorf("stack %q is not git-backed", id)
 	}
 	// A stack added from a repository follows that repository's settings.
 	if was := stack.Git; was.Repository != "" && (src.Repository != was.Repository || src.URL != was.URL || src.Branch != was.Branch || src.Folder != was.Folder || src.ReadOnly != was.ReadOnly || src.Submodules != was.Submodules) {
 		return ErrRepositorySource
 	}
-	fd, err := s.workspaceFD(name, src)
+	fd, err := s.workspaceFD(id, src)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
 	}
@@ -893,13 +899,13 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 
 // RepoDir returns the absolute path of the git clone directory for a stack.
 // This path is valid even before the stack is registered (e.g. during git clone).
-func (s *FSStore) RepoDir(name string) (string, error) {
-	if err := ValidateStackName(name); err != nil {
+func (s *FSStore) RepoDir(id StackID) (string, error) {
+	if err := ValidateStackID(id); err != nil {
 		return "", err
 	}
-	fd, err := s.stackFD(name)
+	fd, err := s.stackFD(id)
 	if os.IsNotExist(err) {
-		return s.repoDir(name), nil
+		return s.repoDir(id), nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("unsafe stack directory")
@@ -912,19 +918,19 @@ func (s *FSStore) RepoDir(name string) (string, error) {
 	if err == nil {
 		unix.Close(repo)
 	}
-	return s.repoDir(name), nil
+	return s.repoDir(id), nil
 }
 
 // SetApproval sets Stack.Approval. Setting what is already set keeps who set it.
-func (s *FSStore) SetApproval(name string, required bool, by string) error {
+func (s *FSStore) SetApproval(id StackID, required bool, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", name)
+		return fmt.Errorf("stack %q not found", id)
 	}
 	if (stack.Approval != nil && stack.Approval.Required) == required {
 		return nil
@@ -938,10 +944,10 @@ func (s *FSStore) SetApproval(name string, required bool, by string) error {
 // SwitchToGit makes a workspace stack take its source from src, whose checkout
 // is already at RepoDir(name). Nothing of the workspace's files is touched: they
 // stay in the stack's folder, unused.
-func (s *FSStore) SwitchToGit(name string, src *GitSource, entrypoint string) error {
+func (s *FSStore) SwitchToGit(id StackID, src *GitSource, entrypoint string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
 	if err := validateFolder(src.Folder); err != nil {
@@ -950,15 +956,15 @@ func (s *FSStore) SwitchToGit(name string, src *GitSource, entrypoint string) er
 	if err := validateFilename(entrypoint); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
 	if stack.Git != nil {
-		return fmt.Errorf("stack %q already takes its source from Git", name)
+		return fmt.Errorf("stack %q already takes its source from Git", id)
 	}
 	stack.Git, stack.Entrypoint, stack.SourceFiles = src, entrypoint, nil
-	stack.PklPath = filepath.Join(s.filesDir(name, src), entrypoint)
+	stack.PklPath = filepath.Join(s.filesDir(id, src), entrypoint)
 	stack.UpdatedAt = time.Now()
 	return s.writeMeta(stack)
 }

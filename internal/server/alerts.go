@@ -39,7 +39,7 @@ func (s *Server) alertAutoDeploy(ctx context.Context, id store.StackID, reason s
 	if s.hooks() == nil {
 		return
 	}
-	st, err := s.Stacks.Get(store.TmpName(id))
+	st, err := s.Stacks.Get(id)
 	if err != nil {
 		return
 	}

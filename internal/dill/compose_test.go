@@ -10,7 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/configvars"
 	pkl2 "github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Both ends of a variable: the name a converted recipe reads is the one the
@@ -33,7 +33,7 @@ func TestConvertedRecipeReadsTheStacksVariables(t *testing.T) {
 	recipe := regexp.MustCompile(`^amends "[^"]*"`).ReplaceAllString(string(result.Pkl), `amends "dill.pkl"`)
 
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
+	stacks, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

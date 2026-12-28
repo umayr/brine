@@ -327,7 +327,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -342,7 +342,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
 	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
-		p.Destination = h.stackDestination(stack.Name)
+		p.Destination = h.stackDestination(stack)
 	}
 	if h.hooks() == nil {
 		p.Off = backupsOff
@@ -350,7 +350,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 		p.Off, p.Unread = "The backup schedule and its records cannot be read, so nothing is known about backups.", true
 	} else {
 		if p.CanOwn() {
-			p.Jobs = h.deploys.knownJobs(stack.Name)
+			p.Jobs = h.deploys.knownJobs(stack.ID)
 		}
 		if b != nil {
 			t := b.Schedule
@@ -439,7 +439,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
 		return
 	}
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
@@ -462,7 +462,7 @@ func (h *backupPages) removeStackBackup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer release()
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}

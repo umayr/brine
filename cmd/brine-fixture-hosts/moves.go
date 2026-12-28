@@ -58,8 +58,9 @@ func fixtureMoves(d *web.Deps) (func(), error) {
 		if stack == "" {
 			continue
 		}
-		if _, err = stacks.Create(stack, "// synthetic\n"); err == nil {
-			err = stacks.SetHost(stack, id)
+		var made *store.Stack
+		if made, err = stacks.Create(stack, "// synthetic\n"); err == nil {
+			err = stacks.SetHost(made.ID, id)
 		}
 		if err != nil {
 			stop()
@@ -150,7 +151,7 @@ func (f *fixtureMove) Settled(_ context.Context, stack store.StackID, request st
 }
 
 func (f *fixtureMove) Target(stack store.StackID) (string, error) {
-	st, err := f.stacks.Get(store.TmpName(stack))
+	st, err := f.stacks.Get(stack)
 	if err != nil {
 		return "", err
 	}
@@ -158,7 +159,7 @@ func (f *fixtureMove) Target(stack store.StackID) (string, error) {
 }
 
 func (f *fixtureMove) SetTarget(_ context.Context, m moves.Move, host string) error {
-	return f.stacks.SetHost(store.TmpName(m.Stack), host)
+	return f.stacks.SetHost(m.Stack, host)
 }
 
 func (f *fixtureMove) Hold(context.Context, store.StackID) (func(), error) { return func() {}, nil }

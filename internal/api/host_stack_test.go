@@ -29,7 +29,7 @@ func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	repo, _ := st.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
-	if _, err := st.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.SetHost("g", "h1"))
@@ -197,7 +197,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	}
 	// A refusal carries the words the page shows beside its code.
 	host.Refusal = &agentapi.Refusal{Reason: "synthetic"}
-	h.Words = func(string, error) string { return "Secret files the host cannot use: db-password (missing)." }
+	h.Words = func(store.StackID, error) string { return "Secret files the host cannot use: db-password (missing)." }
 	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
@@ -319,7 +319,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 
 func mustGet(t *testing.T, st *store.FSStore, name string) *store.Stack {
 	t.Helper()
-	s, err := st.Get(name)
+	s, err := st.Get(store.StackID(name))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -99,7 +99,7 @@ func TestPairedStopAndDown(t *testing.T) {
 		if key == "e" {
 			owner = other
 		}
-		if rec := runOn(owner, store.TmpID(stack), "up", project(good)); rec.Outcome != "succeeded" {
+		if rec := runOn(owner, store.StackID(stack), "up", project(good)); rec.Outcome != "succeeded" {
 			t.Fatalf("%s up: %+v", stack, rec)
 		}
 		if got := state(stack); len(got) != 1 || got[0] != "running" {
@@ -111,14 +111,14 @@ func TestPairedStopAndDown(t *testing.T) {
 		if key == "e" {
 			continue
 		}
-		if recs, _ := svc.Store.List(store.TmpID(stack)); len(recs) != 1 {
+		if recs, _ := svc.Store.List(store.StackID(stack)); len(recs) != 1 {
 			t.Fatalf("%s records: %d", stack, len(recs))
 		}
 	}
 
 	// A stack Brine never deployed: the review says so, asks for nothing, and the
 	// down acts on that stack's containers alone.
-	if rec := run(store.TmpID(names["e"]), "down", project(good)); rec.Outcome != "succeeded" || !rec.NotDeployedByBrine || rec.TakeOver {
+	if rec := run(store.StackID(names["e"]), "down", project(good)); rec.Outcome != "succeeded" || !rec.NotDeployedByBrine || rec.TakeOver {
 		t.Fatalf("down of a stack Brine did not deploy: %+v", rec)
 	}
 	if got := state(names["e"]); len(got) != 0 {
@@ -133,7 +133,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 
 	// Stop with the project.
-	if rec := run(store.TmpID(names["a"]), "stop", project(good)); rec.Outcome != "succeeded" || rec.Fallback != "" {
+	if rec := run(store.StackID(names["a"]), "stop", project(good)); rec.Outcome != "succeeded" || rec.Fallback != "" {
 		t.Fatalf("stop with the project: %+v", rec)
 	}
 	if got := state(names["a"]); len(got) != 1 || got[0] != "exited" {
@@ -141,7 +141,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 	// Stop without it.
 	unreadable := hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, os.ErrNotExist }}
-	if rec := run(store.TmpID(names["b"]), "stop", unreadable); rec.Outcome != "succeeded" || rec.Fallback != hostdeploy.FallbackSource {
+	if rec := run(store.StackID(names["b"]), "stop", unreadable); rec.Outcome != "succeeded" || rec.Fallback != hostdeploy.FallbackSource {
 		t.Fatalf("stop without the project: %+v", rec)
 	}
 	if got := state(names["b"]); len(got) != 1 || got[0] != "exited" {
@@ -165,13 +165,13 @@ func TestPairedStopAndDown(t *testing.T) {
 			}
 		}
 	}
-	check(names["a"], run(store.TmpID(names["a"]), "down", project(good)), "")
-	check(names["b"], run(store.TmpID(names["b"]), "down", unreadable), hostdeploy.FallbackSource)
-	check(names["c"], run(store.TmpID(names["c"]), "down", project("amends \"dill.pkl\"\nservices { [\"web\"] { image = 1 + \"x\"; restart = \"no\" } }\n")), hostdeploy.FallbackEvaluate)
+	check(names["a"], run(store.StackID(names["a"]), "down", project(good)), "")
+	check(names["b"], run(store.StackID(names["b"]), "down", unreadable), hostdeploy.FallbackSource)
+	check(names["c"], run(store.StackID(names["c"]), "down", project("amends \"dill.pkl\"\nservices { [\"web\"] { image = 1 + \"x\"; restart = \"no\" } }\n")), hostdeploy.FallbackEvaluate)
 	// The one that was never stopped can be stopped without a project and then
 	// taken down, and the host's record of each is final.
-	if rec := run(store.TmpID(names["d"]), "stop", unreadable); rec.Outcome != "succeeded" {
+	if rec := run(store.StackID(names["d"]), "stop", unreadable); rec.Outcome != "succeeded" {
 		t.Fatalf("d stop: %+v", rec)
 	}
-	check(names["d"], run(store.TmpID(names["d"]), "down", unreadable), hostdeploy.FallbackSource)
+	check(names["d"], run(store.StackID(names["d"]), "down", unreadable), hostdeploy.FallbackSource)
 }

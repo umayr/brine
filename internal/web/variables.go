@@ -64,33 +64,33 @@ type stackVariablesData struct {
 	Error       string
 }
 
-func (h *secretPages) stackVariables(ctx context.Context, name, message string) stackVariablesData {
+func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, message string) stackVariablesData {
 	data := stackVariablesData{Error: message}
-	shared, local, err := h.Agent.Dill().Variables.Snapshot(store.TmpID(name))
+	shared, local, err := h.Agent.Dill().Variables.Snapshot(id)
 	if err != nil {
 		data.Unavailable = true
 		return data
 	}
 	names := make(map[string]struct{}, len(shared)+len(local))
-	for name := range shared {
-		names[name] = struct{}{}
+	for id := range shared {
+		names[id] = struct{}{}
 	}
-	for name := range local {
-		names[name] = struct{}{}
+	for id := range local {
+		names[id] = struct{}{}
 	}
-	for name := range names {
-		sharedValue, hasShared := shared[name]
-		value, localValue := local[name]
+	for id := range names {
+		sharedValue, hasShared := shared[id]
+		value, localValue := local[id]
 		if !localValue {
 			value = sharedValue
 		}
-		data.Rows = append(data.Rows, stackVariableRow{Name: name, Value: value, SharedValue: sharedValue, Local: localValue, HasShared: hasShared})
+		data.Rows = append(data.Rows, stackVariableRow{Name: id, Value: value, SharedValue: sharedValue, Local: localValue, HasShared: hasShared})
 	}
 	// Files that cannot be read offer nothing; what is set is shown all the same.
 	// A template's reads are the stack's own.
-	if files, _, _ := h.Deploys.RepositoryModules(ctx, name, h.Stacks.ReadEditorFile); files != nil {
-		data.Offered = offeredVariables(files, func(name string) bool {
-			_, set := names[name]
+	if files, _, _ := h.Deploys.RepositoryModules(ctx, id, h.Stacks.ReadEditorFile); files != nil {
+		data.Offered = offeredVariables(files, func(id string) bool {
+			_, set := names[id]
 			return set
 		})
 	}
@@ -105,7 +105,7 @@ func (h *secretPages) stackVariables(ctx context.Context, name, message string) 
 
 func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {
 	if name := chi.URLParam(r, "name"); name != "" {
-		if _, err := h.Stacks.Get(name); err != nil {
+		if _, err := h.Stacks.Find(name); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
@@ -131,17 +131,17 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	out := make(map[string]string, len(values))
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
-	names := make([]string, 0, len(stacks)+len(broken))
+	ids := map[string]store.StackID{}
 	for _, s := range stacks {
-		names = append(names, s.Name)
+		ids[s.Name] = s.ID
 	}
 	for _, s := range broken {
-		names = append(names, s.Name)
+		ids[s.Name] = s.ID
 	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(ids))
 	local := make(map[string]map[string]string, len(names))
 	for _, stack := range names {
-		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(store.TmpID(stack))
+		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(ids[stack])
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
@@ -173,9 +173,10 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stack := chi.URLParam(r, "name")
+	var id store.StackID // empty for a global variable
 	if stack != "" {
-		if _, err := h.Stacks.Get(stack); err != nil {
-			http.Error(w, "Stack not found", http.StatusNotFound)
+		var ok bool
+		if id, ok = h.alertStackAt(w, stack); !ok {
 			return
 		}
 	}
@@ -187,12 +188,12 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	authority := h.variableAuthority(r)
 	// A global variable, with no stack named, is every stack's.
-	made, ok := h.changing(w, r, stack)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
 	defer made()
-	if err := h.Agent.Dill().Variables.SetContext(r.Context(), store.TmpID(stack), name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
+	if err := h.Agent.Dill().Variables.SetContext(r.Context(), id, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)
 			return

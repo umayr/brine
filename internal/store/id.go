@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 )
@@ -24,6 +26,8 @@ func ValidateStackID(id StackID) error {
 	return fmt.Errorf("invalid stack id %q", id)
 }
 
-// TmpID and TmpName stand where a package does not have the other one yet.
-func TmpID(name string) StackID { return StackID(name) }
-func TmpName(id StackID) string { return string(id) }
+func newStackID() StackID {
+	var b [16]byte
+	rand.Read(b[:]) // never fails
+	return StackID("_" + hex.EncodeToString(b[:]))
+}

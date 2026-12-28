@@ -153,12 +153,16 @@ func historyProblem(stack string, err error) string {
 func (h *versionPages) versionChanges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, store.TmpID(name))
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	number, bad := strconv.Atoi(chi.URLParam(r, "number"))
 	if err != nil || bad != nil || stack.Git != nil {
 		http.Error(w, "Version not found", http.StatusNotFound)
@@ -277,7 +281,11 @@ func (h *versionPages) restoreStack(w http.ResponseWriter, r *http.Request) (*st
 }
 
 func (h *versionPages) restoreReview(w http.ResponseWriter, r *http.Request) {
-	unlock, admitted := h.readStack(w, r, store.TmpID(chi.URLParam(r, "name")))
+	id, ok := h.stackAt(w, chi.URLParam(r, "name"))
+	if !ok {
+		return
+	}
+	unlock, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return
 	}
@@ -322,7 +330,11 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
+	id, ok := h.alertStackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return
 	}
@@ -349,15 +361,15 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		failed("The files as they are now could not be kept as a version, so nothing was restored.", err)
 		return
 	}
-	before, err := h.Stacks.SourceDigest(name)
+	before, err := h.Stacks.SourceDigest(id)
 	if err == nil {
-		err = h.Stacks.MarkRestored(name, before)
+		err = h.Stacks.MarkRestored(id, before)
 	}
 	if err != nil {
 		failed("The restore could not be recorded, so nothing was restored.", err)
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
@@ -366,7 +378,7 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 	for path, f := range d.files {
 		files[path] = string(f.Content)
 	}
-	if err := h.Stacks.ReplaceFiles(name, d.Version.Entrypoint, files); err != nil {
+	if err := h.Stacks.ReplaceFiles(id, d.Version.Entrypoint, files); err != nil {
 		note := "The files could not be written, so they are as they were: " + err.Error() + "."
 		if errors.Is(err, store.ErrPartlyReplaced) {
 			note = "Only some of the files were restored. Look at them before you plan. The version before has them all."
@@ -375,10 +387,10 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Again, so that a plan that read the files in between is not one of these.
-	if err := h.Stacks.MarkRestored(name, before); err != nil {
+	if err := h.Stacks.MarkRestored(id, before); err != nil {
 		log.Printf("the restore of %s could not be recorded again after it: %v", name, err)
 	}
-	if stack, err = h.Stacks.Get(name); err == nil {
+	if stack, err = h.Stacks.Get(id); err == nil {
 		_, err = h.Versions.KeepNow(ctx, stack, history.Version{By: auth.By(r.Context()), How: history.Restore, From: number})
 	}
 	if err != nil {
@@ -398,7 +410,11 @@ func (h *versionPages) clearVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
+	id, ok := h.alertStackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return
 	}

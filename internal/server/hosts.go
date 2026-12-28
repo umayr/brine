@@ -27,7 +27,7 @@ func (s *Server) openDeploys() error {
 		if s.hooks() == nil {
 			return "", nil
 		}
-		st, err := s.Stacks.Get(store.TmpName(stack))
+		st, err := s.Stacks.Get(stack)
 		if err != nil {
 			return "", err
 		}

@@ -23,7 +23,7 @@ func TestGitURLCredentialsAreNeverReturned(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "demo")
 	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: stored, Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: stored, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.UpdateGitStatus("demo", "", "fatal: unable to access '"+stored+"'", time.Now()))

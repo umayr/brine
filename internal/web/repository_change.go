@@ -68,7 +68,7 @@ func changeError(err error) (int, string) {
 
 // changedStack is a stack that was added from a repository.
 func (h *repositoryPages) changedStack(name string) (*store.Stack, error) {
-	st, err := h.Stacks.Get(name)
+	st, err := h.Stacks.Find(name)
 	if err != nil {
 		return nil, store.ErrStackNotFound
 	}
@@ -82,7 +82,11 @@ func (h *repositoryPages) changedStack(name string) (*store.Stack, error) {
 // for the lock has been answered, and is errResponded.
 func (h *repositoryPages) editChange(w http.ResponseWriter, r *http.Request, in changeInput, edit changeEdit) error {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
+	found, err := h.changedStack(name)
+	if err != nil {
+		return err
+	}
+	unlock, admitted := h.admitStack(w, r, found.ID)
 	if !admitted {
 		return errResponded
 	}
@@ -111,7 +115,7 @@ func (h *repositoryPages) writeChange(ctx context.Context, r *http.Request, st *
 		return errNoContent
 	}
 	if base := strings.Trim(r.Header.Get("If-Match"), `"`); base != "" {
-		now, err := h.editor.editorReadFile(st.Name, file)
+		now, err := h.editor.editorReadFile(st.ID, file)
 		if err != nil || store.ContentHash([]byte(now)) != base {
 			return errStaleFile
 		}
@@ -191,7 +195,11 @@ type changeData struct {
 func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, store.TmpID(name))
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return
+	}
+	release, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return
 	}
@@ -417,7 +425,7 @@ func pendingList(files []string, c repos.Change) []string {
 // is where its edits go, and answers with a way to to. done is false where the
 // edit is the source's, as a workspace stack's is.
 func (h *repositoryPages) pendingEdit(w http.ResponseWriter, r *http.Request, name, to string, edit func(st *store.Stack, by string) error) (done bool) {
-	st, err := h.Stacks.Get(name)
+	st, err := h.Stacks.Find(name)
 	if err != nil || !h.Repos.AllowsChanges(st) {
 		return false
 	}

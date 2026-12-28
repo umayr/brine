@@ -45,11 +45,15 @@ func versionOf(v history.Version) apiVersion {
 func (h *stackHandler) versioned(w http.ResponseWriter, r *http.Request) (*store.Stack, func(), bool) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, store.TmpID(name))
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return nil, nil, false
+	}
+	unlock, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return nil, nil, false
 	}
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound):
 		writeError(w, http.StatusNotFound, "stack not found")

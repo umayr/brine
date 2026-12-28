@@ -73,7 +73,7 @@ func (s *Service) checkSource(ctx context.Context, st *store.Stack) {
 	ctx, cancel := context.WithTimeout(ctx, savedTimeout)
 	defer cancel()
 	check := savedCheck{source: source}
-	if _, err := s.Plan(ctx, st.Name, "", hostdeploy.ActionUp); err != nil {
+	if _, err := s.Plan(ctx, st.ID, "", hostdeploy.ActionUp); err != nil {
 		check.again = time.Now().Add(savedAgain)
 	}
 	s.saved.keep(st.ID, check)

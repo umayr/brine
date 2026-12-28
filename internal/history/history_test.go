@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // secret is in files that are kept, and must be in no error.
@@ -29,7 +30,7 @@ var web = &store.Stack{ID: "web", Name: "web", CreatedAt: time.Date(2026, 12, 25
 
 func open(t testing.TB, data string) *History {
 	t.Helper()
-	stacks, err := store.NewFSStore(data)
+	stacks, err := testutil.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}

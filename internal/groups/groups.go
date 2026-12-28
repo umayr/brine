@@ -100,7 +100,7 @@ func Stacks(stacks *store.FSStore) Lookup { return storeLookup{stacks} }
 type storeLookup struct{ stacks *store.FSStore }
 
 func (l storeLookup) Stack(id store.StackID) (string, string, error) {
-	st, err := l.stacks.Get(store.TmpName(id))
+	st, err := l.stacks.Get(id)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
 		return "", "", nil

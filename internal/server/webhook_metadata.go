@@ -14,7 +14,7 @@ func observeMetadata(stacks *store.FSStore) webhooks.MetadataObservationFunc {
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
-		st, exists, e := stacks.ObserveMetadata(id)
+		st, exists, e := stacks.ObserveMetadata(store.StackID(id))
 		if e != nil {
 			return webhooks.MetadataObservation{}, webhooks.ErrInvalid
 		}

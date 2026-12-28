@@ -381,7 +381,7 @@ func (h *updatePages) changeUpdateRule(w http.ResponseWriter, r *http.Request, c
 	defer release()
 	code, problem := http.StatusServiceUnavailable, "Webhooks are not enabled in the server configuration."
 	if h.hooks() != nil {
-		made, ok := h.changing(w, r, st.Name)
+		made, ok := h.changing(w, r, st.ID)
 		if !ok {
 			return
 		}

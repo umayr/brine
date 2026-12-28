@@ -445,7 +445,7 @@ func (h *metricPages) stackMetrics(e exposition, st *store.Stack, hostID, host s
 	e.add("brine_stack_data_unknown_services", int64(s.dataUnknown), labels...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsFailed), with("result", "failed")...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsUnknown), with("result", "unknown")...)
-	if v, ok := h.Deploys.LastDrift(st.Name, s.driftKey); ok {
+	if v, ok := h.Deploys.LastDrift(st.ID, s.driftKey); ok {
 		e.add("brine_stack_drift_info", 1, with("state", v.Running)...)
 		e.add("brine_stack_drift_check_timestamp_seconds", v.At.Unix(), labels...)
 	}

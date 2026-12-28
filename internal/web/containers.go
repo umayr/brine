@@ -126,7 +126,7 @@ func (h *containerPages) managedContainerAction(w http.ResponseWriter, r *http.R
 // then apply that plan, saved before it is sent and never resent. What a person
 // would have to review first is refused, as for the API, and nothing is sent.
 func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
-	stack, err := h.Stacks.Get(t.Stack)
+	stack, err := h.Stacks.Find(t.Stack)
 	if err != nil {
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
 		return

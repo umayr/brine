@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -36,7 +35,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		n++
 		sent := now.Add(-ago)
 		rec := &hostdeploy.Record{
-			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, StackID: store.StackID(stack), Host: hostdeploy.LocalHost, Actor: actor,
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, StackID: idOf(stack), Host: hostdeploy.LocalHost, Actor: actor,
 			Action: action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: "workspace",
 			State: hostdeploy.StateRecorded, Outcome: outcome, Reason: reason,
 		}

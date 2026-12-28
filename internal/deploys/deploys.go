@@ -111,7 +111,7 @@ func New(d Deps) (*Service, error) {
 		r.Dir = d.Hosts
 	}
 	r.Known = func(stack store.StackID) (*store.Stack, error) {
-		return s.stacks.Get(store.TmpName(stack))
+		return s.stacks.Get(stack)
 	}
 	r.StackState = func() (string, error) {
 		stacks, err := s.stacks.List()
@@ -126,7 +126,7 @@ func New(d Deps) (*Service, error) {
 		return strings.Join(out, "\n"), nil
 	}
 	r.Approval = func(stack store.StackID) (*store.Approval, error) {
-		st, err := s.stacks.Get(store.TmpName(stack))
+		st, err := s.stacks.Get(stack)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +134,7 @@ func New(d Deps) (*Service, error) {
 	}
 	r.Changers, r.ChangesDeployed, r.Agents = s.stacks.Changers, s.stacks.ChangesDeployed, s.stacks
 	r.Current = func(ctx context.Context, name store.StackID) (hostdeploy.Source, string, error) {
-		st, err := s.stacks.Get(store.TmpName(name))
+		st, err := s.stacks.Get(name)
 		if err != nil {
 			return hostdeploy.Source{}, "", err
 		}
@@ -156,7 +156,7 @@ func New(d Deps) (*Service, error) {
 
 // confined is hostdeploy.Service.Confined.
 func (s *Service) confined(ctx context.Context, name store.StackID) ([]secretfiles.Requirement, error) {
-	stack, err := s.stacks.Get(store.TmpName(name))
+	stack, err := s.stacks.Get(name)
 	if err != nil {
 		return nil, err
 	}
@@ -237,17 +237,17 @@ func (s *Service) Client(id string) (agentapi.HostServiceClient, error) {
 
 // Records are the deploy records of the stack Brine has now by this name, not of
 // a deleted one before it.
-func (s *Service) Records(name string) ([]*hostdeploy.Record, error) {
-	st, err := s.stacks.Get(name)
+func (s *Service) Records(id store.StackID) ([]*hostdeploy.Record, error) {
+	st, err := s.stacks.Get(id)
 	if err != nil {
 		return nil, err
 	}
-	return s.Requests.Store.ListSince(store.TmpID(name), st.CreatedAt)
+	return s.Requests.Store.ListSince(id, st.CreatedAt)
 }
 
 // Unsettled is hostdeploy.Unsettled for a stack. Records that cannot be read do
 // not say that all is well.
-func (s *Service) Unsettled(stack string) bool {
+func (s *Service) Unsettled(stack store.StackID) bool {
 	records, err := s.Records(stack)
 	return err != nil || hostdeploy.Unsettled(records)
 }
@@ -255,7 +255,7 @@ func (s *Service) Unsettled(stack string) bool {
 // Unresolved reports whether a request the stack sent to its host is still
 // unresolved. A reviewed record is not one: nothing was sent.
 func (s *Service) Unresolved(stack store.StackID) (bool, error) {
-	st, err := s.stacks.Get(store.TmpName(stack))
+	st, err := s.stacks.Get(stack)
 	if err != nil {
 		return false, err
 	}
@@ -285,8 +285,8 @@ func (s *Service) Deployable(ctx context.Context, host string) error {
 // Following reports whether this process is still driving a request. One that is
 // sending or running but is not driven here was left by an earlier process and
 // needs its status read.
-func (s *Service) Following(stack, id string) bool {
-	return s.Ready() && s.Requests.Follow(store.TmpID(stack), id) != nil
+func (s *Service) Following(stack store.StackID, id string) bool {
+	return s.Ready() && s.Requests.Follow(stack, id) != nil
 }
 
 // ---------------------------------------------------------------- what is sent
@@ -336,17 +336,17 @@ func (s *Service) EngineBlocked(stack *store.Stack) bool {
 			engine = EngineOf(host)
 		}
 	}
-	recipe, _ := s.stacks.ReadPkl(stack.Name)
+	recipe, _ := s.stacks.ReadPkl(stack.ID)
 	_, mismatch := EngineMismatch(recipe, engine)
 	return mismatch
 }
 
 // Variables are the stack's variables as a deploy sends them.
-func (s *Service) Variables(stack string) (map[string]string, error) {
+func (s *Service) Variables(stack store.StackID) (map[string]string, error) {
 	if s.dill.Variables == nil {
 		return map[string]string{}, nil
 	}
-	return s.dill.Variables.Effective(store.TmpID(stack))
+	return s.dill.Variables.Effective(stack)
 }
 
 // Source is the stack's project as a deploy sends it. notes, when it is not nil,
@@ -356,7 +356,7 @@ func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]strin
 	if stack.Git == nil {
 		return hostdeploy.Source{Kind: "workspace", Archive: s.workspaceArchive(stack, notes, nil)}, nil
 	}
-	repo, err := s.stacks.RepoDir(stack.Name)
+	repo, err := s.stacks.RepoDir(stack.ID)
 	if err != nil {
 		return hostdeploy.Source{}, err
 	}
@@ -387,7 +387,7 @@ func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]strin
 		// The editor's own files are listed strictly: one that cannot be opened is
 		// a source that cannot be read. A link is left to the archive, which keeps
 		// one that stays inside the folder and refuses the others.
-		own, err := s.stacks.GitSourceFiles(stack.Name)
+		own, err := s.stacks.GitSourceFiles(stack.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -411,7 +411,7 @@ func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]strin
 // instead.
 func (s *Service) workspaceArchive(stack *store.Stack, notes *[]string, changed map[string]string) func() (io.ReadCloser, error) {
 	return func() (io.ReadCloser, error) {
-		names, left, err := s.stacks.SourceReport(stack.Name)
+		names, left, err := s.stacks.SourceReport(stack.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -425,7 +425,7 @@ func (s *Service) workspaceArchive(stack *store.Stack, notes *[]string, changed 
 			if content, ok := changed[n]; ok {
 				return content, nil
 			}
-			return s.stacks.ReadSourceFile(stack.Name, n)
+			return s.stacks.ReadSourceFile(stack.ID, n)
 		})
 	}
 }

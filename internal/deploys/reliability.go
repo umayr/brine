@@ -69,8 +69,8 @@ func (s *Service) CheckStorage(ctx context.Context, st *store.Stack) (*agentapi.
 
 // Keep starts or restarts services of a stack as a person would, and waits for
 // it. An error is anything but a success.
-func (s *Service) Keep(ctx context.Context, name string, action hostdeploy.Action, services []string) error {
-	out, err := s.RunServices(ctx, name, keeperActor, action, services)
+func (s *Service) Keep(ctx context.Context, id store.StackID, action hostdeploy.Action, services []string) error {
+	out, err := s.RunServices(ctx, id, keeperActor, action, services)
 	if err == nil && (out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded) {
 		err = fmt.Errorf("%s did not succeed", action)
 	}

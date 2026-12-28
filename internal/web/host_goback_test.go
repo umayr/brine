@@ -144,7 +144,7 @@ func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
 	r.svc.Known = func(name store.StackID) (*store.Stack, error) {
-		stack, err := r.store.Get(store.TmpName(name))
+		stack, err := r.store.Get(name)
 		if err != nil {
 			return nil, err
 		}

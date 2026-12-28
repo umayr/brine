@@ -2,9 +2,7 @@ package store
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,12 +32,11 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 	if _, ok := files[entrypoint]; !ok {
 		return nil, fmt.Errorf("entrypoint %q is not among the files", entrypoint)
 	}
-	dir := s.stackDir(name)
-	if _, err := os.Lstat(dir); err == nil {
-		return nil, &ExistsError{name}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("inspect stack %q: %w", name, err)
+	if err := s.nameFree(name, ""); err != nil {
+		return nil, err
 	}
+	id := s.newID(name)
+	dir := s.stackDir(id)
 	stage, err := os.MkdirTemp(s.dataDir, ".stack-new-")
 	if err != nil {
 		return nil, fmt.Errorf("create stack dir: %w", err)
@@ -54,11 +51,11 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 		}
 	}
 	now := time.Now()
-	stack := &Stack{ID: StackID(name), Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
+	stack := &Stack{ID: id, Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
 	if agent {
 		stack.agentWrote("")
 	}
-	commit, err := s.prepareMetadata(stack, "write", name)
+	commit, err := s.prepareMetadata(stack, "write", id)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +74,6 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 		}
 	}
 	if err := renameNoReplace(stage, dir); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return nil, &ExistsError{name}
-		}
 		return nil, fmt.Errorf("create stack dir: %w", err)
 	}
 	if err := s.syncInventory(); err != nil {

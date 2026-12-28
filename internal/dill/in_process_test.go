@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const inProcessStack = "brine-parity"
@@ -210,7 +211,7 @@ func TestInProcessValidation(t *testing.T) {
 		// The recipe sits in apps/web, whose derived name would be web, but the
 		// CLI deploys the stack as its Brine name, so that is the name Validate
 		// must use.
-		st, err := store.NewFSStore(t.TempDir())
+		st, err := testutil.NewFSStore(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +233,7 @@ func TestInProcessValidation(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte(inProcessCases["valid"]), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		stack, err := st.CreateFromGit("brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
+		stack, err := st.CreateFromGit("brine-parity", "brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +264,7 @@ func TestInProcessValidation(t *testing.T) {
 	})
 	t.Run("variables are the stack's and their values are not shown", func(t *testing.T) {
 		data := t.TempDir()
-		st, err := store.NewFSStore(data)
+		st, err := testutil.NewFSStore(data)
 		if err != nil {
 			t.Fatal(err)
 		}

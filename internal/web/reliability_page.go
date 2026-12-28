@@ -190,9 +190,9 @@ var storageMarker = regexp.MustCompile(`\bexpect\s*[{=]`)
 
 // expectsStorage reports whether a stack's files name a storage marker.
 func (h *updatePages) expectsStorage(st *store.Stack) bool {
-	files, err := h.Stacks.Files(st.Name)
+	files, err := h.Stacks.Files(st.ID)
 	return err == nil && slices.ContainsFunc(files, func(name string) bool {
-		text, err := h.Stacks.ReadFile(st.Name, name)
+		text, err := h.Stacks.ReadFile(st.ID, name)
 		return err == nil && storageMarker.MatchString(text)
 	})
 }
@@ -221,7 +221,7 @@ func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer release()
-	made, ok := h.changing(w, r, st.Name)
+	made, ok := h.changing(w, r, st.ID)
 	if !ok {
 		return
 	}

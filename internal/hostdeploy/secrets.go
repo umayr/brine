@@ -248,7 +248,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Store.Submitted(store.TmpID(rec.Stack), secretTarget(rec.Host), rec.RequestID, required)
+	return s.Secrets.Store.Submitted(rec.StackID, secretTarget(rec.Host), rec.RequestID, required)
 }
 
 // settleSecrets promotes the requirements of a deploy the host reported done.
@@ -256,7 +256,7 @@ func (s *Service) settleSecrets(rec *Record) {
 	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded || !IsDeploy(rec.ActionName()) {
 		return
 	}
-	_ = s.Secrets.Store.Succeeded(store.TmpID(rec.Stack), secretTarget(rec.Host), rec.RequestID)
+	_ = s.Secrets.Store.Succeeded(rec.StackID, secretTarget(rec.Host), rec.RequestID)
 }
 
 // SecretStatus asks the host about the stack's secret files, for the grants

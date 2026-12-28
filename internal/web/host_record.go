@@ -120,7 +120,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Fallback: fallbackText(rec.Fallback),
 		Outcome: string(rec.Outcome), Reason: string(rec.Reason), Actor: rec.Actor, At: rec.Sent(),
 		Acknowledged: rec.Acknowledged, TakeOver: rec.TakeOver, NoRollback: rec.NoRollback, Restored: RestoredNote(rec),
-		Course: courseOf(rec), Poll: rec.Unresolved() || rec.State == hostdeploy.StateReviewed, Follows: h.Deploys.Following(rec.Stack, rec.RequestID),
+		Course: courseOf(rec), Poll: rec.Unresolved() || rec.State == hostdeploy.StateReviewed, Follows: h.Deploys.Following(rec.StackID, rec.RequestID),
 	}
 	if rec.ApprovedBy != "" {
 		v.PlannedBy = plannerName(rec)
@@ -350,7 +350,7 @@ func (h *deployPages) writeRecord(w http.ResponseWriter, r *http.Request, rec *h
 // oneRecord is rec as this account is shown it. err is why its host could not be
 // asked about it, if it was.
 func (h *deployPages) oneRecord(r *http.Request, rec *hostdeploy.Record, err error) *hostRecordView {
-	records, _ := h.Deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.StackID)
 	v := h.recordView(rec, records)
 	if err != nil && rec.Unresolved() {
 		v.unanswered(rec, h.hostMessage(err), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
@@ -480,7 +480,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	refusals, err := h.updates.ruleRefusals(r.Context(), stack)
 	data.Refusals, data.RefusalsUnread = refusals, err != nil
-	h.offerGoBack(r.Context(), stack.Name, host, rows)
+	h.offerGoBack(r.Context(), stack.ID, host, rows)
 	for _, v := range rows {
 		v.limit(mayOf(r))
 		data.Entries = append(data.Entries, historyEntry{At: v.At, Request: v})

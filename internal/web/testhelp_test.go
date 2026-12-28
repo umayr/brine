@@ -28,7 +28,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 	}
 	var err error
 	if d.Stacks == nil {
-		d.Stacks, err = store.NewFSStore(t.TempDir())
+		d.Stacks, err = testutil.NewFSStore(t.TempDir())
 		fail(err)
 	}
 	if d.Recipes == nil {

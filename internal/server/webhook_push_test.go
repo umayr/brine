@@ -62,7 +62,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	testutil.OK(t, os.MkdirAll(filepath.Dir(repo), 0700))
 	runGit("clone", origin, repo)
 	const address = "https://forge.example.test/owner/repo.git"
-	stack, err := st.CreateFromGit("example", &store.GitSource{URL: address, Branch: "main"}, "compose.pkl")
+	stack, err := st.CreateFromGit("example", "example", &store.GitSource{URL: address, Branch: "main"}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	testutil.OK(t, st.Delete("example"))
 	repo := testutil.Repo(t, st, "example")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "\n")
-	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
+	stack, err := st.CreateFromGit("example", "example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}

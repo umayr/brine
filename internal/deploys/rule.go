@@ -66,7 +66,7 @@ func (s *Service) ruleWait(ctx context.Context, st updates.Stack) int {
 	if hooks == nil {
 		return 0
 	}
-	t, err := hooks.UpdateRule(ctx, webhooks.StackID(store.TmpID(st.Name), st.Created))
+	t, err := hooks.UpdateRule(ctx, webhooks.StackID(st.ID, st.Created))
 	if err != nil || t == nil {
 		return 0
 	}
@@ -201,9 +201,9 @@ func onlyPull(pulls *hostdeploy.UpdatePulls, ripe []updates.Service) {
 
 // RuleUpdate makes one change of a stack's rule as its unattended update, or
 // refuses with a RuleStop. before is run once the plan is made.
-func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks.Trigger, change webhooks.UpdateChange, before func() error) (hostdeploy.AutomateResult, error) {
+func (s *Service) RuleUpdate(ctx context.Context, id store.StackID, by string, rule webhooks.Trigger, change webhooks.UpdateChange, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
-	st, err := s.stacks.Get(name)
+	st, err := s.stacks.Get(id)
 	if err != nil {
 		return none, err
 	}
@@ -246,7 +246,7 @@ func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks
 			return before()
 		}
 	}
-	out, err := s.unattendedUpdate(ctx, name, by, func(u *Update) error {
+	out, err := s.unattendedUpdate(ctx, id, by, func(u *Update) error {
 		if err := s.ruleMayStart(st, u.In.Host, u.probe); err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks
 	}, send)
 	if edit.written && !out.Sent {
 		edit.release()
-		s.putBackUpdate(ctx, name, change)
+		s.putBackUpdate(ctx, id, change)
 	}
 	return out, err
 }
@@ -346,6 +346,6 @@ func plansOnly(plan *agentapi.DeployPlan, service string) bool {
 // as they were.
 func (s *Service) SettleRuleUpdate(ctx context.Context, rec *hostdeploy.Record, change webhooks.UpdateChange) {
 	if rec != nil && rec.LeftNoChange() {
-		s.putBackUpdate(ctx, rec.Stack, change)
+		s.putBackUpdate(ctx, rec.StackID, change)
 	}
 }

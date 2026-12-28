@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // An update applies with pull policy never, which is not the recipe's: after
@@ -52,7 +53,7 @@ func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
 
 // What the minute between checks costs with the real stores: 50 deployed stacks.
 func BenchmarkIdleUpdatePass50(b *testing.B) {
-	st, err := store.NewFSStore(b.TempDir())
+	st, err := testutil.NewFSStore(b.TempDir())
 	if err != nil {
 		b.Fatal(err)
 	}

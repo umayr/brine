@@ -75,7 +75,7 @@ func TestMoveTurnsGitAutoDeployOff(t *testing.T) {
 	r := newDeployRig(t)
 	repo := testutil.Repo(t, r.store, "app")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x")
-	if _, err := r.store.CreateFromGit("app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("app", "app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, r.store.SetHost("app", "gone"))

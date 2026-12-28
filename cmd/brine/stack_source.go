@@ -21,7 +21,7 @@ func stackPathResolver(st *store.FSStore) func(string) (store.StackID, string, e
 		for _, stack := range stacks {
 			match := stack.PklPath == path
 			if !match && filepath.Dir(stack.PklPath) == filepath.Dir(path) {
-				_, err := st.ReadFile(stack.Name, filepath.Base(path))
+				_, err := st.ReadFile(stack.ID, filepath.Base(path))
 				match = err == nil
 			}
 			if match {
@@ -42,11 +42,11 @@ func stackPathResolver(st *store.FSStore) func(string) (store.StackID, string, e
 func stackSourceCheck(st *store.FSStore) func(string) error {
 	resolve := stackPathResolver(st)
 	return func(path string) error {
-		_, name, err := resolve(path)
+		id, _, err := resolve(path)
 		if err != nil {
 			return dill.ErrStackUnresolved
 		}
-		if _, err = st.ReadFile(name, filepath.Base(path)); err != nil {
+		if _, err = st.ReadFile(id, filepath.Base(path)); err != nil {
 			return dill.ErrStackUnresolved
 		}
 		return nil

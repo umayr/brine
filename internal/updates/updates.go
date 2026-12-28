@@ -338,14 +338,14 @@ func (c *Checker) Check(ctx context.Context, s Stack) error {
 func (c *Checker) prune(stacks []Stack) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	present := map[string]bool{}
+	present := map[store.StackID]bool{}
 	for _, s := range stacks {
-		present[s.Name] = true
+		present[s.ID] = true
 	}
 	before := len(c.st.Stacks)
-	for name := range c.st.Stacks {
-		if !present[store.TmpName(name)] {
-			delete(c.st.Stacks, name)
+	for id := range c.st.Stacks {
+		if !present[id] {
+			delete(c.st.Stacks, id)
 		}
 	}
 	stale := len(c.st.Versions)

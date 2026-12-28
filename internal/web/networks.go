@@ -241,9 +241,16 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
 		return
 	}
-	if _, taken := stacks[store.TmpID(request.Name)]; taken {
-		h.networkNotice(w, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
+	named, err := h.Stacks.Find(request.Name)
+	if err != nil && !errors.Is(err, store.ErrStackNotFound) {
+		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
 		return
+	}
+	if err == nil {
+		if _, taken := stacks[named.ID]; taken {
+			h.networkNotice(w, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
+			return
+		}
 	}
 	change, err := h.Deploys.Requests.CreateNetwork(r.Context(), id, request)
 	if h.networkAnswer(w, r, change, err, "made") {
@@ -321,7 +328,7 @@ func (h *objectPages) stackNames(ids []store.StackID) []string {
 	var names []string
 	for _, id := range ids {
 		name := "a stack that cannot be read"
-		if st, err := h.Stacks.Get(store.TmpName(id)); err == nil {
+		if st, err := h.Stacks.Get(id); err == nil {
 			name = st.Name
 		}
 		names = append(names, name)

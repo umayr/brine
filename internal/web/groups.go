@@ -24,7 +24,6 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/settingsfile"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -249,7 +248,7 @@ func (h *groupPages) groupCards(ctx context.Context, all []groups.Group) []group
 			case from != nil && from.ID != g.ID:
 				v.Note = "has the rule from " + from.Name
 			default:
-				if st, err := h.Stacks.Get(store.TmpName(m.Stack)); err == nil && ruleNever(st) != "" {
+				if st, err := h.Stacks.Get(m.Stack); err == nil && ruleNever(st) != "" {
 					v.Note = "no rule: " + ruleNever(st)
 				} else if why := h.groupRuleProblem(m.Identity); why != "" {
 					v.Note = "does not have this rule as it is now: " + why + " Brine tries again every minute."

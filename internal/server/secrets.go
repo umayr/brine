@@ -36,14 +36,14 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 		log.Printf("secrets: bindings unavailable; no files rewritten")
 		return
 	}
-	var pending []string
+	var pending []store.StackID
 	for _, name := range names {
 		stack, err := s.Stacks.Get(name)
 		// A stack that deploys to a host has nothing to rewrite here.
 		if err != nil || stack.Host != "" {
 			continue
 		}
-		if written, err := s.secrets.Store.Written(store.TmpID(name), secretfiles.LocalTarget); err != nil || len(written) > 0 {
+		if written, err := s.secrets.Store.Written(name, secretfiles.LocalTarget); err != nil || len(written) > 0 {
 			pending = append(pending, name)
 		}
 	}
@@ -56,7 +56,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		var failed []string
+		var failed []store.StackID
 		for _, name := range pending {
 			if ctx.Err() != nil {
 				return

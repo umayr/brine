@@ -50,11 +50,15 @@ func updateBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // updateTarget admits the stack and finds it, as every lifecycle route does.
 func (h *stackHandler) updateTarget(w http.ResponseWriter, r *http.Request) (*store.Stack, func(), bool) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitRun(w, r, store.TmpID(name))
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return nil, nil, false
+	}
+	unlock, admitted := h.admitRun(w, r, id)
 	if !admitted {
 		return nil, nil, false
 	}
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 	} else if !h.refuseUnreachable(w, stack) {
@@ -107,9 +111,9 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	review, err := h.Deploys.UpdatePull(ctx, stack.Name, apiActor(r), logins, body.Rollback, body.RemoveSnapshots, body.TakeOverVolumes...)
+	review, err := h.Deploys.UpdatePull(ctx, stack.ID, apiActor(r), logins, body.Rollback, body.RemoveSnapshots, body.TakeOverVolumes...)
 	if err != nil {
-		h.refuseFor(w, "update", stack.Name, unchanged, err)
+		h.refuseFor(w, "update", stack.ID, unchanged, err)
 		return
 	}
 	rec := review.Record
@@ -123,7 +127,7 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 		update.Images = review.Pulls.Refs()
 		update.UpToDate = deploys.NothingToDo(plan) && !review.Unsettled
 		if update.UpToDate {
-			h.Deploys.Discard(stack.Name, rec.RequestID)
+			h.Deploys.Discard(stack.ID, rec.RequestID)
 			update.RequestID = ""
 		}
 	}
@@ -145,7 +149,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	writeHostRun(w, "update", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.ApplyUpdate(ctx, stack.Name, by, body.Request, body.TakeOverVolumes...)
+	writeHostRun(w, "update", h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.ApplyUpdate(ctx, stack.ID, by, body.Request, body.TakeOverVolumes...)
 	}))
 }

@@ -15,6 +15,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const recipe = "amends \"package://pkg.ushd.ca/dill@0.35.0#/dill.pkl\"\n\nconfig { name = \"web\" }\n"
@@ -66,7 +67,7 @@ func newRig(t *testing.T, files map[string]string) *rig {
 	r.git("init", "-q", "-b", "main")
 	r.commit(files)
 	var err error
-	if r.stacks, err = store.NewFSStore(r.data); err != nil {
+	if r.stacks, err = testutil.NewFSStore(r.data); err != nil {
 		t.Fatal(err)
 	}
 	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
@@ -101,7 +102,7 @@ func ids(stacks []store.StackID) (out []string) {
 
 func (r *rig) read(stack, file string) string {
 	r.t.Helper()
-	got, err := r.stacks.ReadFile(stack, file)
+	got, err := r.stacks.ReadFile(store.StackID(stack), file)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 		return func() {}, nil
 	}
 	var got string
-	r.s.Run(ctx, func(stack store.StackID) { got = store.TmpName(stack); cancel() })
+	r.s.Run(ctx, func(stack store.StackID) { got = string(stack); cancel() })
 	if got != "second" {
 		t.Errorf("moved %q while the first repository hung", got)
 	}

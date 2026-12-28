@@ -161,24 +161,20 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("Convert again: what was given no longer converts.")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
-	if !admitted {
-		return
-	}
-	defer unlock()
-	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	made, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
 	if err != nil {
 		refuse(err.Error())
 		return
 	}
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	defer h.Agent.Dill().LockStack(made.ID)()
+	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		refuse(sentence(err.Error()) + ".")
 		return
 	}
-	h.created(r, name)
+	h.created(r, made.ID)
 	left := composeNotice(r.PostForm)
-	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
+	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), made.ID))
 	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
 	w.WriteHeader(http.StatusOK)
 }

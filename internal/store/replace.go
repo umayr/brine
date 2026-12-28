@@ -16,14 +16,14 @@ import (
 var ErrPartlyReplaced = errors.New("only some of the stack's files were replaced")
 
 // Source reads the files of a workspace stack as a deploy sends them, by name.
-func (s *FSStore) Source(name string) (map[string]string, error) {
-	names, err := s.SourceFiles(name)
+func (s *FSStore) Source(id StackID) (map[string]string, error) {
+	names, err := s.SourceFiles(id)
 	if err != nil {
 		return nil, err
 	}
 	files := make(map[string]string, len(names))
 	for _, file := range names {
-		if files[file], err = s.ReadSourceFile(name, file); err != nil {
+		if files[file], err = s.ReadSourceFile(id, file); err != nil {
 			return nil, err
 		}
 	}
@@ -34,26 +34,26 @@ func (s *FSStore) Source(name string) (map[string]string, error) {
 // entrypoint among them. Where that fails it puts back what it changed. A file
 // in the folder that is not source, such as one a container wrote, is neither
 // removed nor written over. The caller keeps others from changing the stack.
-func (s *FSStore) ReplaceFiles(name, entrypoint string, files map[string]string) error {
-	stack, err := s.Get(name)
+func (s *FSStore) ReplaceFiles(id StackID, entrypoint string, files map[string]string) error {
+	stack, err := s.Get(id)
 	if err != nil {
 		return err
 	}
 	if stack.Git != nil {
-		return fmt.Errorf("stack %q has its files from Git", name)
+		return fmt.Errorf("stack %q has its files from Git", id)
 	}
 	if _, ok := files[entrypoint]; !ok {
 		return fmt.Errorf("the entrypoint %s is not among the files", entrypoint)
 	}
-	was, err := s.Source(name)
+	was, err := s.Source(id)
 	if err != nil {
 		return err
 	}
-	if err = s.replaceFiles(name, was, entrypoint, files); err == nil {
+	if err = s.replaceFiles(id, was, entrypoint, files); err == nil {
 		return nil
 	}
-	now, readErr := s.Source(name)
-	if readErr != nil || s.replaceFiles(name, now, stack.EffectiveEntrypoint(), was) != nil {
+	now, readErr := s.Source(id)
+	if readErr != nil || s.replaceFiles(id, now, stack.EffectiveEntrypoint(), was) != nil {
 		return fmt.Errorf("%w: %w", ErrPartlyReplaced, err)
 	}
 	return err
@@ -62,8 +62,8 @@ func (s *FSStore) ReplaceFiles(name, entrypoint string, files map[string]string)
 // replaceFiles changes the stack's files from now to next. The entrypoint is
 // written last and the one before it removed after that, so that the stack never
 // names a file that is not there.
-func (s *FSStore) replaceFiles(name string, now map[string]string, entrypoint string, next map[string]string) error {
-	stack, err := s.Get(name)
+func (s *FSStore) replaceFiles(id StackID, now map[string]string, entrypoint string, next map[string]string) error {
+	stack, err := s.Get(id)
 	if err != nil {
 		return err
 	}
@@ -74,9 +74,9 @@ func (s *FSStore) replaceFiles(name string, now map[string]string, entrypoint st
 			return nil
 		}
 		if IsNestedModule(file) {
-			return s.changeNestedModule(name, file, nil)
+			return s.changeNestedModule(id, file, nil)
 		}
-		return s.DeleteFile(name, file)
+		return s.DeleteFile(id, file)
 	}
 	write := func(file string) error {
 		text := next[file]
@@ -85,11 +85,11 @@ func (s *FSStore) replaceFiles(name string, now map[string]string, entrypoint st
 		}
 		switch {
 		case IsNestedModule(file):
-			return s.changeNestedModule(name, file, &text)
+			return s.changeNestedModule(id, file, &text)
 		case !IsPklFile(path.Base(file)) && IsBinary([]byte(text)):
-			return s.WriteFileBytes(name, file, []byte(text))
+			return s.WriteFileBytes(id, file, []byte(text))
 		}
-		return s.WriteFile(name, file, text)
+		return s.WriteFile(id, file, text)
 	}
 	// What goes makes room first: the limits are of what is there.
 	for _, file := range slices.Sorted(maps.Keys(now)) {
@@ -112,7 +112,7 @@ func (s *FSStore) replaceFiles(name string, now map[string]string, entrypoint st
 	if entrypoint == before {
 		return nil
 	}
-	if err := s.SetEntrypoint(name, entrypoint); err != nil {
+	if err := s.SetEntrypoint(id, entrypoint); err != nil {
 		return err
 	}
 	return remove(before)
@@ -120,17 +120,17 @@ func (s *FSStore) replaceFiles(name string, now map[string]string, entrypoint st
 
 // changeNestedModule makes or replaces a module below the top level, which the
 // editor only opens, or removes it where text is nil.
-func (s *FSStore) changeNestedModule(name, filename string, text *string) (resultErr error) {
+func (s *FSStore) changeNestedModule(id StackID, filename string, text *string) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := nestedComponents(filename); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
-	fd, err := s.workspaceFD(name, nil)
+	fd, err := s.workspaceFD(id, nil)
 	if err != nil {
 		return errors.New("unsafe workspace")
 	}
@@ -143,7 +143,7 @@ func (s *FSStore) changeNestedModule(name, filename string, text *string) (resul
 		}
 	}
 	stack.UpdatedAt = time.Now()
-	commit, err := s.prepareMetadata(stack, "write", name)
+	commit, err := s.prepareMetadata(stack, "write", id)
 	if err != nil {
 		return err
 	}

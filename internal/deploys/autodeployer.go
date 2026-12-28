@@ -205,7 +205,7 @@ func (g *AutoDeployer) note(id store.StackID, commit, msg string) {
 		commit = "unknown revision"
 	}
 	name := string(id) // of one that cannot be read
-	if st, err := g.deploys.stacks.Get(store.TmpName(id)); err == nil {
+	if st, err := g.deploys.stacks.Get(id); err == nil {
 		name = st.Name
 	}
 	g.logf("git auto-deploy: stack %q at %s %s", name, commit, msg)

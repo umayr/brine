@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/composeproject"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 const several, severalMake = "/web/compose/several", "/web/compose/several/stacks"
@@ -201,7 +202,7 @@ func TestAppsOfAPairedHostAreBroughtIn(t *testing.T) {
 	}
 	contains(t, f.send(f.submit(owner, severalMake, all)).Body.String(), `href="/stacks/blog?brought=blog"`, `href="/stacks/shop?brought=shop"`)
 	for _, name := range []string{"data", "blog", "shop"} {
-		if st, err := f.s.Stacks.Get(name); err != nil || st.Host != host {
+		if st, err := f.s.Stacks.Get(store.StackID(name)); err != nil || st.Host != host {
 			t.Errorf("%s: %+v %v", name, st, err)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // changeRig has the stack web of a bare repository that allows changes, and db
@@ -54,7 +55,7 @@ func newChangeRig(t *testing.T) *changeRig {
 
 func (r *changeRig) stack(name string) *store.Stack {
 	r.t.Helper()
-	st, err := r.stacks.Get(name)
+	st, err := r.stacks.Get(store.StackID(name))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -413,7 +414,7 @@ func TestPushAndStop(t *testing.T) {
 	if data == "" {
 		t.Skip("only run by another test")
 	}
-	stacks, err := store.NewFSStore(data)
+	stacks, err := testutil.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,8 +505,13 @@ func TestAChangeDoesNotOutliveItsStack(t *testing.T) {
 	if err := r.stacks.Delete("web"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.Add(context.Background(), r.id, "web", "web", "", ""); err != nil {
+	// An ID of its own, as every new stack has.
+	r.stacks.SetNewID(func(string) store.StackID { return "again" })
+	made, err := r.s.Add(context.Background(), r.id, "web", "web", "", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	r.none()
+	if _, err := r.s.Change(made); !errors.Is(err, ErrNoChange) {
+		t.Fatalf("a change is still pending: %v", err)
+	}
 }

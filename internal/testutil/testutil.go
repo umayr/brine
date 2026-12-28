@@ -31,6 +31,16 @@ func OK(t testing.TB, err error) {
 	}
 }
 
+// NewFSStore is store.NewFSStore with each new stack's ID its name, so that a
+// test can say which stack it means.
+func NewFSStore(dir string) (*store.FSStore, error) {
+	st, err := store.NewFSStore(dir)
+	if err == nil {
+		st.SetNewID(func(name string) store.StackID { return store.StackID(name) })
+	}
+	return st, err
+}
+
 // Stacks returns a store in dir, a temporary folder when that is "", that holds
 // the stacks as they are given, each with a stack file.
 func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
@@ -38,7 +48,7 @@ func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
 	if dir == "" {
 		dir = t.TempDir()
 	}
-	st, err := store.NewFSStore(dir)
+	st, err := NewFSStore(dir)
 	OK(t, err)
 	for _, s := range stacks {
 		id := cmp.Or(s.ID, store.StackID(s.Name))
@@ -74,7 +84,7 @@ func Forgetful(st *store.FSStore) {
 }
 
 func folder(st *store.FSStore, stack store.StackID) string {
-	repo, _ := st.RepoDir(store.TmpName(stack))
+	repo, _ := st.RepoDir(stack)
 	return filepath.Dir(repo)
 }
 
@@ -106,7 +116,7 @@ func Write(t testing.TB, path, text string) {
 // Repo is the folder of a stack's checkout.
 func Repo(t testing.TB, st *store.FSStore, name string) string {
 	t.Helper()
-	dir, err := st.RepoDir(name)
+	dir, err := st.RepoDir(store.StackID(name))
 	OK(t, err)
 	return dir
 }

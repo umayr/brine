@@ -21,7 +21,7 @@ const saveTime = 3 * time.Second
 // version has only a Digest and an Entrypoint. An error says why that cannot be
 // kept.
 func (h *History) Now(stack *store.Stack) (Version, map[string]File, error) {
-	source, err := h.stacks.Source(store.TmpName(stack.ID))
+	source, err := h.stacks.Source(stack.ID)
 	if err != nil {
 		return Version{}, nil, err
 	}
@@ -52,7 +52,7 @@ func (h *History) Saved(ctx context.Context, id store.StackID, by string, how Ho
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTime)
 	defer cancel()
-	stack, err := h.stacks.Get(store.TmpName(id))
+	stack, err := h.stacks.Get(id)
 	if err == nil && stack.Git == nil {
 		_, err = h.KeepNow(ctx, stack, Version{By: by, How: how})
 	}

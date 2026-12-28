@@ -67,7 +67,7 @@ func plannerName(rec *hostdeploy.Record) string {
 
 // approvalOf is nil where rec needs no second person.
 func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
-	stack, err := h.Stacks.Get(rec.Stack)
+	stack, err := h.Stacks.Get(rec.StackID)
 	if err != nil || stack.Approval == nil || !rec.NeedsSecondPerson() {
 		return nil
 	}
@@ -108,8 +108,8 @@ type waitingView struct {
 	Expired bool
 }
 
-func (h *deployPages) waitingOf(stack string) *waitingView {
-	rec, err := h.Deploys.Requests.Waiting(store.TmpID(stack))
+func (h *deployPages) waitingOf(stack store.StackID) *waitingView {
+	rec, err := h.Deploys.Requests.Waiting(stack)
 	if err != nil || rec == nil {
 		return nil
 	}
@@ -185,7 +185,11 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 			return
 		}
 		name := chi.URLParam(r, "name")
-		unlock, admitted := h.admitStack(w, r, store.TmpID(name))
+		id, ok := h.stackAt(w, name)
+		if !ok {
+			return
+		}
+		unlock, admitted := h.admitStack(w, r, id)
 		if !admitted {
 			return
 		}
@@ -201,7 +205,7 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 				return
 			}
 		}
-		if err := h.Stacks.SetApproval(name, required, auth.Identity(r)); err != nil {
+		if err := h.Stacks.SetApproval(id, required, auth.Identity(r)); err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, store.ErrStackNotFound) {
 				status = http.StatusNotFound

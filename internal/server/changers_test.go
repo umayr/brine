@@ -64,7 +64,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	// A new stack, from text or from a Compose file.
 	made := func(name string) {
 		t.Helper()
-		if who, err := f.s.Stacks.Changers(store.TmpID(name)); err != nil || !slices.Contains(who, "local") {
+		if who, err := f.s.Stacks.Changers(store.StackID(name)); err != nil || !slices.Contains(who, "local") {
 			t.Errorf("%s: %q %v", name, who, err)
 		}
 	}

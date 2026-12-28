@@ -264,13 +264,13 @@ type Service struct {
 	mu sync.Mutex
 	// all is by stack. unread are the stacks whose file cannot be read, and
 	// broken says that the folder cannot.
-	all     map[string]*Move
-	unread  map[string]bool
+	all     map[store.StackID]*Move
+	unread  map[store.StackID]bool
 	broken  bool
-	live    map[string]*Live
-	reviews map[string]*Review
+	live    map[store.StackID]*Live
+	reviews map[store.StackID]*Review
 	// working has the function that interrupts the step of each worker.
-	working map[string]context.CancelFunc
+	working map[store.StackID]context.CancelFunc
 	changed chan struct{} // closed and replaced at every change
 
 	life context.Context
@@ -280,8 +280,8 @@ type Service struct {
 
 // Open reads the moves kept in dir. Nothing is worked on before Run.
 func Open(dir string, work Work) *Service {
-	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[string]*Move{}, unread: map[string]bool{},
-		live: map[string]*Live{}, reviews: map[string]*Review{}, working: map[string]context.CancelFunc{}, changed: make(chan struct{})}
+	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[store.StackID]*Move{}, unread: map[store.StackID]bool{},
+		live: map[store.StackID]*Live{}, reviews: map[store.StackID]*Review{}, working: map[store.StackID]context.CancelFunc{}, changed: make(chan struct{})}
 	s.life, s.stop = context.WithCancel(context.Background())
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -296,12 +296,12 @@ func Open(dir string, work Work) *Service {
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		var m Move
 		if err != nil || json.Unmarshal(data, &m) != nil || string(m.Stack) != stack || m.ID == "" || m.State == "" {
-			s.unread[store.TmpName(store.StackID(stack))] = true
+			s.unread[store.StackID(stack)] = true
 			continue
 		}
 		// A move saved before stacks had IDs has no name: the ID is it.
 		m.Name = cmp.Or(m.Name, stack)
-		s.all[store.TmpName(m.Stack)] = &m
+		s.all[m.Stack] = &m
 	}
 	return s
 }
@@ -330,8 +330,8 @@ func (s *Service) Stop() {
 func (s *Service) Held(stack store.StackID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch m := s.all[store.TmpName(stack)]; {
-	case s.broken || s.unread[store.TmpName(stack)]:
+	switch m := s.all[stack]; {
+	case s.broken || s.unread[stack]:
 		return hostdeploy.ErrMoveUnread
 	case m != nil && m.Active():
 		return hostdeploy.ErrStackMoving
@@ -344,10 +344,10 @@ func (s *Service) Held(stack store.StackID) error {
 func (s *Service) Get(stack store.StackID, identity string) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.broken || s.unread[store.TmpName(stack)] {
+	if s.broken || s.unread[stack] {
 		return View{}, hostdeploy.ErrMoveUnread
 	}
-	m := s.all[store.TmpName(stack)]
+	m := s.all[stack]
 	if m == nil || m.Identity != identity && !m.Active() && !m.Left {
 		return View{}, ErrNotFound
 	}
@@ -356,7 +356,7 @@ func (s *Service) Get(stack store.StackID, identity string) (View, error) {
 
 func (s *Service) view(m *Move) View {
 	v := View{Move: m.clone()}
-	if l := s.live[store.TmpName(m.Stack)]; l != nil {
+	if l := s.live[m.Stack]; l != nil {
 		v.Live = *l
 		v.Remaining = remaining(v.Move, v.Live, s.now())
 	}
@@ -368,7 +368,7 @@ func (s *Service) view(m *Move) View {
 func (s *Service) Arrived(stack store.StackID, host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m := s.all[store.TmpName(stack)]; m != nil && m.To.ID == host && m.Finished {
+	if m := s.all[stack]; m != nil && m.To.ID == host && m.Finished {
 		return m.ID
 	}
 	return ""
@@ -393,16 +393,16 @@ func (s *Service) put(m *Move) error {
 	if err := s.write(m); err != nil {
 		return err
 	}
-	s.all[store.TmpName(m.Stack)] = m
+	s.all[m.Stack] = m
 	close(s.changed)
 	s.changed = make(chan struct{})
-	s.start(store.TmpName(m.Stack))
+	s.start(m.Stack)
 	return nil
 }
 
 // change saves what f makes of the stack's move, if f allows it, and interrupts
 // the step that is worked on.
-func (s *Service) change(stack string, f func(*Move) error) error {
+func (s *Service) change(stack store.StackID, f func(*Move) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -431,7 +431,7 @@ func (s *Service) change(stack string, f func(*Move) error) error {
 func (s *Service) advance(m Move, f func(*Move)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.all[store.TmpName(m.Stack)]
+	now := s.all[m.Stack]
 	if now == nil || now.ID != m.ID || now.State != m.State || now.Step != m.Step || now.Unasked != m.Unasked {
 		return errChanged
 	}
@@ -450,7 +450,7 @@ type StartInput struct {
 // Start begins the reviewed move.
 func (s *Service) Start(ctx context.Context, in StartInput) error {
 	s.mu.Lock()
-	r := s.reviews[store.TmpName(in.Stack)]
+	r := s.reviews[in.Stack]
 	if r == nil || r.ID != in.Review || !r.Ready() || s.now().Sub(r.At) > reviewLasts {
 		s.mu.Unlock()
 		return ErrNotReview
@@ -475,7 +475,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.free(store.TmpName(in.Stack)); err != nil {
+	if err := s.free(in.Stack); err != nil {
 		return err
 	}
 	now := s.now().UTC()
@@ -483,12 +483,12 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 	if err := s.put(&m); err != nil {
 		return err
 	}
-	delete(s.reviews, store.TmpName(in.Stack))
+	delete(s.reviews, in.Stack)
 	return nil
 }
 
 // free refuses a stack that no move can begin for. The caller holds s.mu.
-func (s *Service) free(stack string) error {
+func (s *Service) free(stack store.StackID) error {
 	switch m := s.all[stack]; {
 	case s.broken || s.unread[stack]:
 		return hostdeploy.ErrMoveUnread
@@ -506,7 +506,7 @@ func (s *Service) free(stack string) error {
 // nothing but the new host. unasked goes on without the new host's answer, which
 // takes the stack's name.
 func (s *Service) Cancel(stack store.StackID, id, confirm string, unasked bool) error {
-	return s.change(store.TmpName(stack), func(m *Move) error {
+	return s.change(stack, func(m *Move) error {
 		now := s.now().UTC()
 		switch {
 		case unasked && confirm != m.Name:
@@ -534,7 +534,7 @@ func (s *Service) Cancel(stack store.StackID, id, confirm string, unasked bool) 
 
 // Continue goes on with a move that waits for a person.
 func (s *Service) Continue(stack store.StackID, id string) error {
-	return s.change(store.TmpName(stack), func(m *Move) error {
+	return s.change(stack, func(m *Move) error {
 		if m.ID != id {
 			return ErrNotFound
 		}
@@ -559,7 +559,7 @@ func (s *Service) Continue(stack store.StackID, id string) error {
 // Return begins the way back to the old copy, which the old host still has.
 func (s *Service) Return(ctx context.Context, stack store.StackID, id, confirm string, by Person) error {
 	s.mu.Lock()
-	m := s.all[store.TmpName(stack)]
+	m := s.all[stack]
 	s.mu.Unlock()
 	if m != nil && confirm != m.Name {
 		return ErrConfirm
@@ -582,7 +582,7 @@ func (s *Service) Return(ctx context.Context, stack store.StackID, id, confirm s
 		return err
 	}
 	defer release()
-	return s.change(store.TmpName(stack), func(m *Move) error {
+	return s.change(stack, func(m *Move) error {
 		if m.ID != id || !m.Returnable() {
 			return ErrNoReturn
 		}
@@ -600,7 +600,7 @@ func (s *Service) Unmark(ctx context.Context, stack store.StackID, name, host, c
 		return ErrConfirm
 	}
 	s.mu.Lock()
-	err := s.free(store.TmpName(stack))
+	err := s.free(stack)
 	s.mu.Unlock()
 	if err != nil {
 		return err
@@ -619,7 +619,7 @@ func (s *Service) Unmark(ctx context.Context, stack store.StackID, name, host, c
 	at, err := s.work.Target(stack)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m := s.all[store.TmpName(stack)]; err == nil && m != nil && m.State == Done && m.ID == state.GetMoveId() && at == m.From.ID && host == at {
+	if m := s.all[stack]; err == nil && m != nil && m.State == Done && m.ID == state.GetMoveId() && at == m.From.ID && host == at {
 		next := m.clone()
 		next.State, next.Ended = Returned, s.now().UTC()
 		return s.put(&next)

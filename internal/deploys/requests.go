@@ -19,8 +19,8 @@ import (
 // accepted; nothing is sent until it returns nil.
 
 // automate makes such a request of what in asks.
-func (s *Service) automate(ctx context.Context, name string, in hostdeploy.PlanInput, before func() error) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, in)
+func (s *Service) automate(ctx context.Context, id store.StackID, in hostdeploy.PlanInput, before func() error) (hostdeploy.AutomateResult, error) {
+	in, _, err := s.input(ctx, id, in)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -29,8 +29,8 @@ func (s *Service) automate(ctx context.Context, name string, in hostdeploy.PlanI
 
 // input is in with the stack's host, variables and project, as the page would
 // send them.
-func (s *Service) input(ctx context.Context, name string, in hostdeploy.PlanInput) (hostdeploy.PlanInput, *store.Stack, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) input(ctx context.Context, id store.StackID, in hostdeploy.PlanInput) (hostdeploy.PlanInput, *store.Stack, error) {
+	stack, err := s.stacks.Get(id)
 	if err == nil {
 		err = s.fill(ctx, stack, &in, nil)
 	}
@@ -57,7 +57,7 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 		return ErrEngine
 	}
 	var err error
-	if in.Variables, err = s.Variables(stack.Name); err != nil {
+	if in.Variables, err = s.Variables(stack.ID); err != nil {
 		return ErrVariables
 	}
 	if in.GoBack != "" {
@@ -96,8 +96,8 @@ func (s *Service) keepPlanned(ctx context.Context, stack *store.Stack) {
 }
 
 // Plan is the plan of an action. Nothing is saved or sent.
-func (s *Service) Plan(ctx context.Context, name, by string, action hostdeploy.Action) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: action, Transient: true})
+func (s *Service) Plan(ctx context.Context, id store.StackID, by string, action hostdeploy.Action) (hostdeploy.AutomateResult, error) {
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action, Transient: true})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -107,21 +107,21 @@ func (s *Service) Plan(ctx context.Context, name, by string, action hostdeploy.A
 
 // Run plans and applies an action on the whole stack. confirm is the stack name
 // a person typed for a teardown; automation passes none, so it never tears down.
-func (s *Service) Run(ctx context.Context, name, by string, action hostdeploy.Action, confirm string, before func() error) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: confirm}}, before)
+func (s *Service) Run(ctx context.Context, id store.StackID, by string, action hostdeploy.Action, confirm string, before func() error) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: confirm}}, before)
 }
 
 // RunServices is Run for start, stop or restart of some of the stack's services.
-func (s *Service) RunServices(ctx context.Context, name, by string, action hostdeploy.Action, services []string) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: action, Services: services}, nil)
+func (s *Service) RunServices(ctx context.Context, id store.StackID, by string, action hostdeploy.Action, services []string) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action, Services: services}, nil)
 }
 
 // Up is Run for a deploy that puts the previous containers back if it fails, or
 // deletes the expired snapshots its plan lists once it succeeds, or both. A host
 // that cannot is refused.
-func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnapshots bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
+func (s *Service) Up(ctx context.Context, id store.StackID, by string, rollback, removeSnapshots bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
 	options := hostdeploy.DeployOptions{Rollback: hostdeploy.MustIf(rollback), RemoveSnapshots: hostdeploy.MustIf(removeSnapshots)}
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, DeployOptions: options, TakeOverVolumes: takeOver}, nil)
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, DeployOptions: options, TakeOverVolumes: takeOver}, nil)
 }
 
 // Unattended is a deploy for Git auto-deploy, triggers and schedules, which have
@@ -129,8 +129,8 @@ func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnaps
 // roll back, or a Dill that refuses to for this recipe, gets nothing sent. The
 // one deploy that goes without it is the one that replaces a bound file, and its
 // record says so.
-func (s *Service) Unattended(ctx context.Context, name, by string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp})
+func (s *Service) Unattended(ctx context.Context, id store.StackID, by string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, stack, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -152,8 +152,8 @@ func (s *Service) unattended(ctx context.Context, stack *store.Stack, in hostdep
 }
 
 // Job runs one job of a stack. retry is the caller's explicit choice.
-func (s *Service) Job(ctx context.Context, name, by, job string, retry bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
+func (s *Service) Job(ctx context.Context, id store.StackID, by, job string, retry bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
 }
 
 // backupIDVariable is what a backup job reads its run's ID from. Stack variables
@@ -165,8 +165,8 @@ const BackupActor = "stack backup"
 
 // Backup runs a stack's backup job, as Job does, with the run's ID. It never
 // retries a job whose last attempt has no known exit.
-func (s *Service) Backup(ctx context.Context, name, job, id string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionJob, Job: job})
+func (s *Service) Backup(ctx context.Context, stack store.StackID, job, id string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, _, err := s.input(ctx, stack, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionJob, Job: job})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -180,20 +180,20 @@ func (s *Service) Backup(ctx context.Context, name, job, id string, before func(
 // the stack name the person typed; with it, the down may run by the stack's
 // labels when its project cannot be used, and removes exactly what a down by
 // labels removes.
-func (s *Service) TakeDown(ctx context.Context, name, by, confirm string) (hostdeploy.AutomateResult, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) TakeDown(ctx context.Context, id store.StackID, by, confirm string) (hostdeploy.AutomateResult, error) {
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
 	if host, ok := s.Host(stack); !ok || host != hostdeploy.LocalHost {
 		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
 	}
-	return s.Run(ctx, name, by, hostdeploy.ActionDown, confirm, nil)
+	return s.Run(ctx, id, by, hostdeploy.ActionDown, confirm, nil)
 }
 
 // Recover plans and applies a recover with the caller's choice.
-func (s *Service) Recover(ctx context.Context, name, by string, choice hostdeploy.RecoverChoice) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionRecover, Recover: choice}, nil)
+func (s *Service) Recover(ctx context.Context, id store.StackID, by string, choice hostdeploy.RecoverChoice) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionRecover, Recover: choice}, nil)
 }
 
 // RemoveSecretFiles removes the secret files Brine wrote for stack on its host,
@@ -229,12 +229,12 @@ func (s *Service) Apply(ctx context.Context, stack *store.Stack, in hostdeploy.A
 	}
 	in.Stack, in.Host, in.Seen = stack.ID, host, true
 	rec, unread := s.Requests.Store.Load(stack.ID, in.RequestID)
-	if in.Variables, err = s.Variables(stack.Name); err != nil && (unread != nil || rec.ActionName() != hostdeploy.ActionRecover) {
+	if in.Variables, err = s.Variables(stack.ID); err != nil && (unread != nil || rec.ActionName() != hostdeploy.ActionRecover) {
 		return nil, false, ErrVariables // a recover takes none
 	}
 	if pause && unread == nil && (rec.GoBack != "" || len(rec.Restores()) > 0) {
 		in.BeforeSend = func() error {
-			err := s.PauseAutoDeploy(stack.Name)
+			err := s.PauseAutoDeploy(stack.ID)
 			paused = err == nil
 			return err
 		}

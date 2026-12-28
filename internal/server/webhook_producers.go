@@ -92,7 +92,7 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 			if st.Git == nil {
 				continue
 			}
-			dir, e := s.Stacks.RepoDir(st.Name)
+			dir, e := s.Stacks.RepoDir(st.ID)
 			if e != nil {
 				return nil, webhooks.ErrInvalid
 			}

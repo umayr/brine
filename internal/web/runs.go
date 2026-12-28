@@ -19,7 +19,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/runs"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -264,7 +263,7 @@ func (h *runPages) named(run runs.Run) runs.Run {
 	run.Stacks = slices.Clone(run.Stacks)
 	for i := range run.Stacks {
 		m := &run.Stacks[i]
-		if st, err := h.Stacks.Get(store.TmpName(m.Stack)); err == nil {
+		if st, err := h.Stacks.Get(m.Stack); err == nil {
 			m.Name = st.Name
 		}
 		m.Name = cmp.Or(m.Name, string(m.Stack))

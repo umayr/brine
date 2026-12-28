@@ -178,7 +178,7 @@ func (s *Service) setInterval(id, interval string) error {
 		return errors.New("the interval could not be saved")
 	}
 	for _, st := range using {
-		if err := s.stacks.SetPollInterval(st.Name, interval); err != nil {
+		if err := s.stacks.SetPollInterval(st.ID, interval); err != nil {
 			return fmt.Errorf("the interval is saved for the repository, and could not be saved for %s", st.Name)
 		}
 	}
@@ -293,7 +293,7 @@ func (s *Service) free(ctx context.Context, st *store.Stack) error {
 			return &BusyError{st.Name, "a request to its host has no final answer yet"}
 		}
 	}
-	repo, err := s.stacks.RepoDir(st.Name)
+	repo, err := s.stacks.RepoDir(st.ID)
 	if err != nil {
 		return &BusyError{st.Name, "its files cannot be read"}
 	}
@@ -350,7 +350,7 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 				return nil, &BusyError{st.Name, (&gitpkg.SubmoduleError{Path: module.Path, Why: module.Error}).Error()}
 			}
 		}
-		repo, err := s.stacks.RepoDir(st.Name)
+		repo, err := s.stacks.RepoDir(st.ID)
 		if err == nil {
 			m.Commit, err = s.git.HeadRef(ctx, repo)
 		}
@@ -444,7 +444,7 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 			}
 		}
 		all = append(all, placed{m.ID, src, same})
-		if err := s.stacks.RecordChange(store.TmpName(m.ID), by); err != nil {
+		if err := s.stacks.RecordChange(m.ID, by); err != nil {
 			return &BusyError{m.Stack, "who changes it could not be saved"}
 		}
 	}
@@ -474,11 +474,11 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 // have on this disk, which are part of the digest that a backup and the stack's
 // page compare with the last deploy's.
 func (s *Service) keep(ctx context.Context, m StackMove, dest string) (*store.SameFiles, error) {
-	st, err := s.stacks.Get(store.TmpName(m.ID))
+	st, err := s.stacks.Get(m.ID)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := s.stacks.RepoDir(store.TmpName(m.ID))
+	repo, err := s.stacks.RepoDir(m.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +539,7 @@ func (s *Service) finish(id string) error {
 		return err
 	}
 	for _, p := range all {
-		repo, err := s.stacks.RepoDir(store.TmpName(p.Stack))
+		repo, err := s.stacks.RepoDir(p.Stack)
 		if err != nil {
 			return err
 		}
@@ -549,7 +549,7 @@ func (s *Service) finish(id string) error {
 		if err := s.swap(filepath.Join(next, "stacks", string(p.Stack)), repo, filepath.Join(old, string(p.Stack))); err != nil {
 			return err
 		}
-		if err := s.stacks.MoveGitSource(store.TmpName(p.Stack), p.Source, p.Same); err != nil {
+		if err := s.stacks.MoveGitSource(p.Stack, p.Source, p.Same); err != nil {
 			return err
 		}
 	}

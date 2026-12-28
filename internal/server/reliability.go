@@ -103,7 +103,7 @@ func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeplo
 	name := map[hostdeploy.Action]string{hostdeploy.ActionStart: "stack.start", hostdeploy.ActionRestart: "stack.restart"}[action]
 	e := audit.Entry{Time: time.Now(), Actor: "brine", Action: name, Object: st.Name, Stack: st.Name, StackID: st.ID, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
 	w.s.audit.Record(e)
-	err := w.s.deploys.Keep(ctx, st.Name, action, services)
+	err := w.s.deploys.Keep(ctx, st.ID, action, services)
 	e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
 	if err != nil {
 		e.Result, e.Status = audit.ResultInvalid, http.StatusConflict

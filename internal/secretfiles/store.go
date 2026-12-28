@@ -156,7 +156,7 @@ func (s *Store) identity(stack store.StackID) (string, error) {
 	if s.stacks == nil {
 		return "", ErrStore
 	}
-	item, err := s.stacks.Get(store.TmpName(stack))
+	item, err := s.stacks.Get(stack)
 	if err != nil || item == nil || item.CreatedAt.IsZero() {
 		return "", ErrStore
 	}
@@ -259,7 +259,7 @@ func (s *Store) restore(stack store.StackID, name string, expected int64, previo
 // change edits one name of the stack at the expected revision. edit is given
 // what is there, nil for nothing, and returns what is to be, nil to remove it.
 func (s *Store) change(stack store.StackID, name string, expected int64, actor string, edit func(*Binding) (*Binding, error)) (previous *Binding, revision int64, err error) {
-	if store.ValidateStackName(store.TmpName(stack)) != nil || !ValidName(store.TmpName(stack)) || !ValidName(name) {
+	if store.ValidateStackID(stack) != nil || !ValidName(name) {
 		return nil, 0, ErrBadBinding
 	}
 	s.mu.Lock()
@@ -303,20 +303,20 @@ func (s *Store) change(stack store.StackID, name string, expected int64, actor s
 }
 
 // Stacks lists the stacks that currently have bindings.
-func (s *Store) Stacks() ([]string, error) {
+func (s *Store) Stacks() ([]store.StackID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	for name, entry := range d.Stacks {
+	var out []store.StackID
+	for id, entry := range d.Stacks {
 		if len(entry.Bindings) > 0 {
-			out = append(out, store.TmpName(name))
+			out = append(out, id)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 

@@ -7,7 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestConflictingRequirementsAreRefused(t *testing.T) {
@@ -24,7 +24,7 @@ func TestConflictingRequirementsAreRefused(t *testing.T) {
 
 func TestEmptyRequirementsSurviveAsAnAppliedRecord(t *testing.T) {
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
+	stacks, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
 // A file the host refuses to overwrite is not one Brine wrote.
 func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
+	stacks, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

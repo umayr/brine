@@ -29,7 +29,7 @@ const (
 
 // start has a worker go on with the stack's move, if there is something to do
 // and none yet. The caller holds s.mu.
-func (s *Service) start(stack string) {
+func (s *Service) start(stack store.StackID) {
 	if s.life.Err() != nil || !s.all[stack].works() || s.working[stack] != nil {
 		return
 	}
@@ -41,7 +41,7 @@ func (s *Service) start(stack string) {
 // worker goes on with one stack's move until it has ended or waits for a person.
 type worker struct {
 	*Service
-	stack string
+	stack store.StackID
 	pause time.Duration // before a failure is tried again
 	since time.Time     // the first of the failures without a success between
 	told  bool          // that they go on for long
@@ -118,7 +118,7 @@ func (w *worker) wait(m Move, trouble string) {
 }
 
 // well takes back what wait shows.
-func (s *Service) well(stack string) {
+func (s *Service) well(stack store.StackID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.live[stack]; l != nil {
@@ -149,7 +149,7 @@ func (s *Service) tell(m Move, why *Reason) {
 		step = CleanUp
 	case Moving:
 		s.mu.Lock()
-		now := s.all[store.TmpName(m.Stack)]
+		now := s.all[m.Stack]
 		same := now != nil && now.ID == m.ID && now.State == m.State && now.Step == m.Step
 		s.mu.Unlock()
 		if same && why == nil { // one more item copied
@@ -219,7 +219,7 @@ func (s *Service) step(ctx context.Context, m Move) error {
 // survey reads the old host again, with the stack held: what would be copied
 // must be what the person was shown.
 func (s *Service) survey(ctx context.Context, m Move) error {
-	survey, err := s.work.Survey(ctx, m, func(i *agentapi.MoveItem) { s.measuring(store.TmpName(m.Stack), i) })
+	survey, err := s.work.Survey(ctx, m, func(i *agentapi.MoveItem) { s.measuring(m.Stack, i) })
 	if err != nil {
 		return on(m.From.ID, err)
 	}
@@ -266,7 +266,7 @@ func stopped(all []Reason) error {
 // before it is sent, and goes on once that has succeeded.
 func (s *Service) down(ctx context.Context, m Move, at Host, next func(*Move)) error {
 	if m.Request != "" {
-		s.well(store.TmpName(m.Stack))
+		s.well(m.Stack)
 		rec, err := s.work.Settled(ctx, m.Stack, m.Request)
 		switch {
 		case ctx.Err() != nil:
@@ -386,13 +386,13 @@ func (s *Service) copyItem(ctx context.Context, m Move) error {
 		return on(m.To.ID, err)
 	}
 	if compare {
-		return on(m.To.ID, verify(ctx, target, ref, s.progress(store.TmpName(m.Stack), item, true)))
+		return on(m.To.ID, verify(ctx, target, ref, s.progress(m.Stack, item, true)))
 	}
 	source, err := s.work.Client(m.From.ID)
 	if err != nil {
 		return on(m.From.ID, err)
 	}
-	return on(m.To.ID, transfer(ctx, m.From.ID, source, target, ref, s.progress(store.TmpName(m.Stack), item, false)))
+	return on(m.To.ID, transfer(ctx, m.From.ID, source, target, ref, s.progress(m.Stack, item, false)))
 }
 
 // target writes the stack's new target, once.

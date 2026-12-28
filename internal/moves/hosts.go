@@ -52,7 +52,7 @@ func (s *Service) HostState(ctx context.Context, stack store.StackID, name, id s
 	if err != nil {
 		return nil, err
 	}
-	s.well(store.TmpName(stack))
+	s.well(stack)
 	state, refusal := answer.GetAnswer().GetState(), answer.GetAnswer().GetRefusal()
 	if state == nil && refusal.GetReason() != "not_found" {
 		return nil, &hostdeploy.Refused{Refusal: refusal}

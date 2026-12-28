@@ -37,7 +37,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 	}
 	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Maker: auth.LocalOwner, Proposal: auth.Proposal{New: true}}
 	for _, name := range []string{"homepage", "status"} {
-		st, err := stacks.Get(name)
+		st, err := stacks.Find(name)
 		if err != nil {
 			return err
 		}

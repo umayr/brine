@@ -377,7 +377,7 @@ func (s *Service) stopAutoDeploys(id string) error {
 		}
 		src := *st.Git
 		src.AutoDeploy = false
-		if err := s.stacks.UpdateGitSource(st.Name, &src); err != nil {
+		if err := s.stacks.UpdateGitSource(st.ID, &src); err != nil {
 			return fmt.Errorf("auto-deploy of %s could not be turned off, so nothing was taken", st.Name)
 		}
 	}
@@ -427,7 +427,7 @@ func (s *Service) sync(ctx context.Context, id string, again bool) ([]store.Stac
 	}
 	var moved []store.StackID
 	for _, st := range using {
-		repo, err := s.stacks.RepoDir(st.Name)
+		repo, err := s.stacks.RepoDir(st.ID)
 		if err != nil || !s.unsettled(st) && (st.Git.SyncError == "" && !s.git.FolderChanged(ctx, s.checkout(id), repo) ||
 			st.Git.SyncError == gitpkg.ErrFolderGone.Error() && s.holds(id, st) == Gone) {
 			continue
@@ -444,17 +444,16 @@ func (s *Service) sync(ctx context.Context, id string, again bool) ([]store.Stac
 // PullAndRecord keeps a failure on the stack; a busy stack waits for the next
 // sync.
 func (s *Service) pull(ctx context.Context, of *store.Stack, repo string) bool {
-	name := of.Name
 	unlock, err := s.lock(ctx, of.ID)
 	if err != nil {
 		return false
 	}
 	defer unlock()
-	st, err := s.stacks.Get(name)
+	st, err := s.stacks.Get(of.ID)
 	if err != nil || st.Git == nil || s.settle(ctx, st) != nil {
 		return false
 	}
-	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, name, repo, st.Git)
+	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, of.ID, repo, st.Git)
 	return err == nil && changed
 }
 

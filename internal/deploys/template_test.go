@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // The template and stacks of dill/examples/templates, over two files.
@@ -43,7 +44,7 @@ func TestStacksOfATemplate(t *testing.T) {
 	})
 	// The stack's modules are its own and its templates, whose variables are its.
 	for name, want := range map[string][]string{"blog": {"blog/compose.pkl", "shared/base.pkl", "shared/web.pkl"}, "alone": {"alone/compose.pkl"}} {
-		got, _, err := r.RepositoryModules(t.Context(), name, r.stacks.ReadEditorFile)
+		got, _, err := r.RepositoryModules(t.Context(), store.StackID(name), r.stacks.ReadEditorFile)
 		if err != nil || !slices.Equal(slices.Sorted(maps.Keys(got)), want) {
 			t.Fatal(name, got, err)
 		}
@@ -59,7 +60,7 @@ func TestStacksOfATemplate(t *testing.T) {
 	deploy := func() {
 		t.Helper()
 		for _, name := range []string{"alone", "blog", "wiki"} {
-			if out, err := r.Run(t.Context(), name, "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
+			if out, err := r.Run(t.Context(), store.StackID(name), "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
 				t.Fatal(name, out.Record, err)
 			}
 		}

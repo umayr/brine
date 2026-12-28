@@ -23,7 +23,7 @@ func (s *Service) evaluated(ctx context.Context, stack *store.Stack) (hostdeploy
 	}
 	in.Host = host
 	var err error
-	if in.Variables, err = s.Variables(stack.Name); err != nil {
+	if in.Variables, err = s.Variables(stack.ID); err != nil {
 		return in, err
 	}
 	in.Source, err = s.Source(ctx, stack, nil)
@@ -84,13 +84,13 @@ func (s *Service) TypeSecret(ctx context.Context, stack *store.Stack, secret str
 
 // RewriteSecrets writes the managed secret files of a stack on this machine
 // again through Brine's own agent, under the stack's lock, and starts nothing.
-func (s *Service) RewriteSecrets(ctx context.Context, name string) error {
-	unlock, err := s.Lock(ctx, store.TmpID(name))
+func (s *Service) RewriteSecrets(ctx context.Context, id store.StackID) error {
+	unlock, err := s.Lock(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	stack, err := s.stacks.Get(name)
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return err
 	}

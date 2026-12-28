@@ -28,11 +28,11 @@ func (h *stackHandler) dropSecretFiles(w http.ResponseWriter, r *http.Request, s
 }
 
 // dropVersions deletes the history of a stack that was deleted.
-func (h *stackHandler) dropVersions(ctx context.Context, name string) {
+func (h *stackHandler) dropVersions(ctx context.Context, id store.StackID) {
 	ctx, cancel := httpx.Detached(ctx, time.Minute)
 	defer cancel()
-	if err := h.Versions.Remove(ctx, store.TmpID(name)); err != nil {
-		log.Printf("stack %s was deleted, but not all of its history; delete what the history folder has of it: %v", name, err)
+	if err := h.Versions.Remove(ctx, id); err != nil {
+		log.Printf("stack %s was deleted, but not all of its history; delete what the history folder has of it: %v", id, err)
 	}
 }
 
@@ -40,10 +40,10 @@ func (h *stackHandler) dropVersions(ctx context.Context, name string) {
 // to act on it. A trigger that could not be deleted names no stack and runs
 // nothing; the Webhooks page lists it as such.
 func (h *stackHandler) removeStack(ctx context.Context, stack *store.Stack) error {
-	if err := h.Stacks.Delete(stack.Name); err != nil {
+	if err := h.Stacks.Delete(stack.ID); err != nil {
 		return err
 	}
-	h.dropVersions(ctx, stack.Name)
+	h.dropVersions(ctx, stack.ID)
 	// Its deploy records are of a deleted stack, not of one gone missing.
 	if h.Disk.StackDeleted(stack.ID) != nil {
 		log.Printf("stack %s was deleted, but its deploy records could not be marked; no image can be removed until %s is deleted from the host-deploys folder", stack.Name, stack.Name)

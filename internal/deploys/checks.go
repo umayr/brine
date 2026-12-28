@@ -72,7 +72,7 @@ func (s *Service) publishUpdate(ctx context.Context, st updates.Stack, kind, fou
 	if hooks == nil {
 		return updates.ErrNobodyToTell
 	}
-	id := webhooks.StackID(store.TmpID(st.Name), st.Created)
+	id := webhooks.StackID(st.ID, st.Created)
 	sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + found))
 	err := hooks.Publish(ctx, webhooks.Event{ID: "evt_update_" + hex.EncodeToString(sum[:16]), SchemaVersion: 1,
 		Type: kind, OccurredAt: time.Now().UTC(), Stack: webhooks.Resource{ID: id, Name: st.Name, Kind: "stack"}})

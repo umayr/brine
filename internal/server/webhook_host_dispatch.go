@@ -219,20 +219,20 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		switch t.Action {
 		case webhooks.ActionBackup:
 			// A backup is a job run: it has no update to roll back.
-			return d.s.deploys.Backup(runCtx, st.Name, t.Job, request.BackupID, before)
+			return d.s.deploys.Backup(runCtx, st.ID, t.Job, request.BackupID, before)
 		case "deploy":
-			return d.s.deploys.Unattended(runCtx, st.Name, actor, before)
+			return d.s.deploys.Unattended(runCtx, st.ID, actor, before)
 		case webhooks.ActionUpdate:
-			return d.s.deploys.UnattendedUpdate(runCtx, st.Name, actor, before)
+			return d.s.deploys.UnattendedUpdate(runCtx, st.ID, actor, before)
 		case webhooks.ActionAutoUpdate:
 			if request.Change == nil {
 				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
 			}
-			return d.s.deploys.RuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
+			return d.s.deploys.RuleUpdate(runCtx, st.ID, actor, t, *request.Change, before)
 		case "plan":
-			return d.s.deploys.Plan(runCtx, st.Name, actor, action)
+			return d.s.deploys.Plan(runCtx, st.ID, actor, action)
 		}
-		return d.s.deploys.Run(runCtx, st.Name, actor, action, "", before)
+		return d.s.deploys.Run(runCtx, st.ID, actor, action, "", before)
 	})
 	if errors.Is(err, hostdeploy.ErrNothingToUpdate) {
 		return run.succeed()
@@ -253,7 +253,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		return run.refuse(d.s.deploys.Reason(err))
 	}
 	// The operation stays open until the record says how the deploy ended.
-	if sent, ok := sentResult(st.Name, out); ok {
+	if sent, ok := sentResult(st.ID, out); ok {
 		return sent
 	}
 	d.settleRule(runCtx, t, request, out.Record)

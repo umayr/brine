@@ -201,7 +201,7 @@ func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, pl
 		d.Steps = append(d.Steps, step)
 	}
 	stopped := map[string]bool{}
-	if stack, err := h.Stacks.Get(rec.Stack); err == nil {
+	if stack, err := h.Stacks.Get(rec.StackID); err == nil {
 		views := h.unknownData(stack, rec.Restores(), rec.Accepts(), rec.Skips())
 		for _, v := range views {
 			stopped[v.Service] = !v.MayBeWriting
@@ -241,7 +241,7 @@ func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record)
 	if err != nil {
 		return nil, err
 	}
-	records, err := h.Deploys.Records(rec.Stack)
+	records, err := h.Deploys.Records(rec.StackID)
 	if err != nil {
 		return nil, err
 	}
@@ -415,17 +415,17 @@ func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string
 		}
 		out = append(out, v)
 	}
-	h.withoutGone(stack.Name, host, out)
+	h.withoutGone(stack.ID, host, out)
 	return out
 }
 
 // withoutGone takes away the restores of snapshots whose image the host no
 // longer has. A host that cannot be asked leaves them offered: a plan of one is
 // still refused.
-func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
+func (h *deployPages) withoutGone(stack store.StackID, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, err := h.Deploys.Requests.Snapshots(ctx, store.TmpID(stack), host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
 	if err != nil || len(list) == 0 {
 		return
 	}
@@ -495,7 +495,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	list, err := h.Deploys.Requests.Snapshots(ctx, stack.ID, host)
-	used := h.usesSnapshots(stack.Name, host)
+	used := h.usesSnapshots(stack.ID, host)
 	switch {
 	case err != nil:
 		if !used {
@@ -507,7 +507,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.Deploys.Records(stack.Name)
+	records, ownErr := h.Deploys.Records(stack.ID)
 	all, allErr := h.Deploys.Requests.Store.List(stack.ID)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
@@ -550,9 +550,9 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 
 // usesSnapshots reports whether a plan of the stack on this host ever had a
 // snapshot step.
-func (h *deployPages) usesSnapshots(stack, host string) bool {
+func (h *deployPages) usesSnapshots(stack store.StackID, host string) bool {
 	// Those that can be read are enough to say it did.
-	records, _ := h.Deploys.Requests.Store.List(store.TmpID(stack))
+	records, _ := h.Deploys.Requests.Store.List(stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false
@@ -699,8 +699,8 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 
 // DataUnknownNote says, for the API, whose data is unknown and what names the
 // ways on.
-func (h *Handler) DataUnknownNote(name string) string {
-	stack, err := h.Stacks.Get(name)
+func (h *Handler) DataUnknownNote(id store.StackID) string {
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		return ""
 	}

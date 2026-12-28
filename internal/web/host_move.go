@@ -222,7 +222,7 @@ func (h *movePages) moveCancel(r *http.Request, stack *store.Stack) error {
 }
 
 func (h *movePages) moveContinue(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Continue(store.TmpID(store.TmpName(stack.ID)), r.PostFormValue("move"))
+	return h.Moves.Continue(stack.ID, r.PostFormValue("move"))
 }
 
 func (h *movePages) moveReturn(r *http.Request, stack *store.Stack) error {

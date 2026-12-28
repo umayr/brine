@@ -21,7 +21,7 @@ type fixtureHookDispatcher struct{ stacks *store.FSStore }
 
 // ActivityNames names the stacks that records and schedules are about.
 func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error) {
-	st, err := d.stacks.Get("homepage")
+	st, err := d.stacks.Find("homepage")
 	if err != nil {
 		return nil, "", err
 	}

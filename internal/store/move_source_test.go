@@ -9,7 +9,7 @@ import (
 
 func TestMoveGitSource(t *testing.T) {
 	dir := t.TempDir()
-	s, err := NewFSStore(dir)
+	s, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestMoveGitSource(t *testing.T) {
 		at := filepath.Join(dir, "stacks", name, "repo", "one")
 		ok(os.MkdirAll(at, 0o700))
 		ok(os.WriteFile(filepath.Join(at, "compose.pkl"), []byte("a"), 0o600))
-		_, err := s.CreateFromGit(name, &GitSource{URL: "https://a.example.invalid/x.git", Branch: "main", Folder: "one", Repository: "x", ReadOnly: true, AutoDeploy: true}, "")
+		_, err := s.CreateFromGit(StackID(name), name, &GitSource{URL: "https://a.example.invalid/x.git", Branch: "main", Folder: "one", Repository: "x", ReadOnly: true, AutoDeploy: true}, "")
 		ok(err)
 	}
 	ok(s.MarkAgentSource("drafted", ""))
@@ -41,9 +41,9 @@ func TestMoveGitSource(t *testing.T) {
 	}
 	held := func(name string, unseen, moved bool) {
 		t.Helper()
-		u, err := s.AgentUnseen(TmpID(name))
+		u, err := s.AgentUnseen(StackID(name))
 		ok(err)
-		m, err := s.SourceMoved(TmpID(name))
+		m, err := s.SourceMoved(StackID(name))
 		ok(err)
 		if u != unseen || m != moved {
 			t.Fatal(name, u, m)

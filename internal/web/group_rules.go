@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/groups"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -73,7 +72,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 		if own[id] || m.Unreadable {
 			continue
 		}
-		st, err := h.Stacks.Get(store.TmpName(m.Stack))
+		st, err := h.Stacks.Get(m.Stack)
 		if err != nil || webhooks.StackID(st.ID, st.CreatedAt) != id {
 			continue
 		}

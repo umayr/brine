@@ -502,7 +502,7 @@ func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	if d, err := h.Agents.Drafts.Get(id); err == nil {
 		audit.NoteTarget(r.Context(), "", d.Stack, "")
 		if !d.New {
-			if st, err := h.Stacks.Get(store.TmpName(d.StackID)); err == nil {
+			if st, err := h.Stacks.Get(d.StackID); err == nil {
 				next = "/stacks/" + st.Name
 			}
 		}

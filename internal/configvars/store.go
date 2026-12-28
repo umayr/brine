@@ -142,7 +142,7 @@ func (s *Store) identity(stack store.StackID) (string, error) {
 	if s.stacks == nil {
 		return "", errors.New("stack store unavailable")
 	}
-	item, err := s.stacks.Get(store.TmpName(stack))
+	item, err := s.stacks.Get(stack)
 	if err != nil || item == nil || item.CreatedAt.IsZero() {
 		return "", errors.New("stack identity unavailable")
 	}

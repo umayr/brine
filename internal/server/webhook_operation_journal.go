@@ -34,7 +34,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	st, e := s.Stacks.Get(rec.Stack)
+	st, e := s.Stacks.Get(rec.StackID)
 	if e != nil {
 		return nil
 	}
@@ -86,7 +86,7 @@ func (s *Server) publishWaiting(rec *hostdeploy.Record) {
 	if s.hooks() == nil {
 		return
 	}
-	st, err := s.Stacks.Get(rec.Stack)
+	st, err := s.Stacks.Get(rec.StackID)
 	if err != nil {
 		return
 	}

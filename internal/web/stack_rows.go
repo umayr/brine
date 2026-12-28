@@ -205,7 +205,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if row.PinOutdated > 0 {
 		said = append(said, saying{levelWaiting, "pin outdated"})
 	}
-	if h.deploys.waitingOf(stack.Name) != nil {
+	if h.deploys.waitingOf(stack.ID) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
@@ -393,7 +393,7 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 			continue
 		}
 		read, err := h.Deploys.Facts(st, host)
-		if v, seen := h.Deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
+		if v, seen := h.Deploys.LastDrift(st.ID, read.DriftKey); err == nil && seen && v.Running == "changed" {
 			out = append(out, st.Name)
 		}
 	}
@@ -432,7 +432,7 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
-	if v, ok := h.Deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
+	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

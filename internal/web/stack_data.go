@@ -98,6 +98,7 @@ type dataRow struct {
 type dataAt struct {
 	host  string
 	limit uint64
+	stack store.StackID
 	ref   *agentapi.FileRef
 	page  *dataPage
 }
@@ -114,7 +115,7 @@ func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt
 		http.NotFound(w, r)
 		return nil, false
 	}
-	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if err != nil {
 		http.NotFound(w, r)
 		return nil, false
@@ -136,7 +137,7 @@ func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt
 	}
 	audit.NoteTarget(r.Context(), id, "", "")
 	ref := &agentapi.FileRef{Stack: stack.Name, Kind: r.PostForm.Get("kind"), Name: r.PostForm.Get("name"), Path: in}
-	at := &dataAt{host: id, limit: settings.MaxBytes, ref: ref}
+	at := &dataAt{host: id, limit: settings.MaxBytes, stack: stack.ID, ref: ref}
 	at.page = &dataPage{pageData: h.head(r, "stacks").under("/stacks"), Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
 		Kind: ref.Kind, Place: ref.Name, Path: dataPath(string(in)), Moved: r.PostForm.Has("kind")}
 	at.page.CSRF = h.Auth.CSRFFor(r)
@@ -202,7 +203,7 @@ func (h *filePages) dataList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *filePages) dataPlaces(ctx context.Context, at *dataAt) error {
-	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, store.TmpID(at.ref.Stack))
+	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.stack)
 	if err != nil {
 		return err
 	}

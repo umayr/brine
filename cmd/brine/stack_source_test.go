@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackPathResolverFindsSafeSibling(t *testing.T) {
-	st, e := store.NewFSStore(t.TempDir())
+	st, e := testutil.NewFSStore(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}

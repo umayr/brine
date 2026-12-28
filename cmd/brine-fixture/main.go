@@ -95,6 +95,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	stacks = st
 	rs, err := store.NewFSRecipeStore(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -155,7 +156,7 @@ func main() {
 	for i := range binary {
 		binary[i] = byte(i)
 	}
-	if err := st.WriteFileBytes("observability", "certs/server.p12", binary); err != nil {
+	if err := st.WriteFileBytes(idOf("observability"), "certs/server.p12", binary); err != nil {
 		log.Fatal(err)
 	}
 	if err := backdate(dir); err != nil {
@@ -177,15 +178,22 @@ func main() {
 		{"", "APP_DOMAIN", "example.test"}, {"", "TIMEZONE", "UTC"},
 		{"homepage", "APP_DOMAIN", "homepage.example.test"},
 	} {
-		if err := variables.Set(store.TmpID(item.stack), item.name, item.value, false); err != nil {
+		var id store.StackID // empty for a global variable
+		if item.stack != "" {
+			id = idOf(item.stack)
+		}
+		if err := variables.Set(id, item.name, item.value, false); err != nil {
 			log.Fatal(err)
 		}
 	}
 	runner := &dill.Runner{
 		Engine: "docker", Socket: filepath.Join(dir, "unused.sock"), Variables: variables,
 		ResolveStack: func(path string) (store.StackID, string, error) {
-			name := filepath.Base(filepath.Dir(path))
-			return store.TmpID(name), name, nil
+			found, err := st.Get(store.StackID(filepath.Base(filepath.Dir(path))))
+			if err != nil {
+				return "", "", err
+			}
+			return found.ID, found.Name, nil
 		},
 	}
 	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
@@ -274,7 +282,7 @@ func main() {
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
 		manager.Providers = fixtureProviders{}
-		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
+		if err := manager.Store.Set(idOf("homepage"), "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -292,7 +300,7 @@ func main() {
 			log.Fatal(err)
 		}
 		for _, stack := range stacks {
-			if err := st.Delete(stack.Name); err != nil {
+			if err := st.Delete(stack.ID); err != nil {
 				log.Fatal(err)
 			}
 		}
@@ -406,8 +414,19 @@ func backdate(dir string) error {
 
 // createGitStack adds a stack from Git without its remote: only the checkout's
 // folder is there.
+// stacks is where the seeds below look up a stack they name.
+var stacks *store.FSStore
+
+// idOf is the ID of the stack of that name, or the name for one that is gone.
+func idOf(name string) store.StackID {
+	if st, err := stacks.Find(name); err == nil {
+		return st.ID
+	}
+	return store.StackID(name)
+}
+
 func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (repo string, err error) {
-	if repo, err = st.RepoDir(name); err != nil {
+	if repo, err = st.RepoDir(store.StackID(name)); err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(repo, 0o700); err != nil {
@@ -416,7 +435,7 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
 		return "", err
 	}
-	_, err = st.CreateFromGit(name, src, "compose.pkl")
+	_, err = st.CreateFromGit(store.StackID(name), name, src, "compose.pkl")
 	return repo, err
 }
 

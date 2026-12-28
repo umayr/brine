@@ -129,7 +129,7 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 	rig := newLimitedRig(t)
 	member := func(name string) runs.Member {
 		made := rig.bound(name)[0].Made
-		return runs.Member{Stack: store.TmpID(name), Identity: webhooks.StackID(store.TmpID(name), made), TargetID: "local"}
+		return runs.Member{Stack: store.StackID(name), Identity: webhooks.StackID(store.StackID(name), made), TargetID: "local"}
 	}
 	ids := map[string]string{}
 	for name, members := range map[string][]runs.Member{"mine": {member("app")}, "theirs": {member("other")}, "both": {member("app"), member("other")}} {

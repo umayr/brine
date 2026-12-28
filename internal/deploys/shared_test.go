@@ -137,7 +137,7 @@ func (r *repoRig) sync(t *testing.T) []string {
 func (r *repoRig) changed(t *testing.T) (differs, unknown []string) {
 	t.Helper()
 	for _, name := range []string{"alone", "blog", "wiki"} {
-		st, err := r.stacks.Get(name)
+		st, err := r.stacks.Get(store.StackID(name))
 		testutil.OK(t, err)
 		if r.Undeployed(st) {
 			differs = append(differs, name)
@@ -152,7 +152,7 @@ func (r *repoRig) changed(t *testing.T) (differs, unknown []string) {
 // archive is what a deploy of the stack sends: its files, and the folder it names.
 func (r *repoRig) archive(t *testing.T, name string) (files []string, folder string, err error) {
 	t.Helper()
-	st, err := r.stacks.Get(name)
+	st, err := r.stacks.Get(store.StackID(name))
 	testutil.OK(t, err)
 	src, err := r.Source(t.Context(), st, nil)
 	testutil.OK(t, err)
@@ -191,9 +191,9 @@ func TestStacksShareAFileOfTheirRepository(t *testing.T) {
 	deployAll := func() {
 		t.Helper()
 		for _, name := range []string{"alone", "blog", "wiki"} {
-			st, err := r.stacks.Get(name)
+			st, err := r.stacks.Get(store.StackID(name))
 			testutil.OK(t, errors.Join(err, r.dill.Validate(t.Context(), st.PklPath)))
-			if out, err := r.Run(t.Context(), name, "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
+			if out, err := r.Run(t.Context(), store.StackID(name), "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
 				t.Fatal(name, out.Record, err)
 			}
 		}

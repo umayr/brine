@@ -67,7 +67,7 @@ func (w MoveWork) Hold(ctx context.Context, stack store.StackID) (func(), error)
 
 // stack is the stack of m, and not a later one of its name.
 func (w MoveWork) stack(m moves.Move) (*store.Stack, error) {
-	st, err := w.Deploys.stacks.Get(store.TmpName(m.Stack))
+	st, err := w.Deploys.stacks.Get(m.Stack)
 	if errors.Is(err, store.ErrStackNotFound) || err == nil && webhooks.StackID(st.ID, st.CreatedAt) != m.Identity {
 		return nil, hostdeploy.ErrStackGone
 	}
@@ -80,7 +80,7 @@ func (w MoveWork) input(ctx context.Context, m moves.Move, host string, action h
 	if _, err := w.stack(m); err != nil {
 		return hostdeploy.PlanInput{}, err
 	}
-	in, _, err := w.Deploys.input(ctx, store.TmpName(m.Stack), hostdeploy.PlanInput{Actor: m.By.Name, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: m.Name}})
+	in, _, err := w.Deploys.input(ctx, m.Stack, hostdeploy.PlanInput{Actor: m.By.Name, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: m.Name}})
 	in.Host = host
 	return in, err
 }
@@ -159,7 +159,7 @@ func (w MoveWork) runsItself(ctx context.Context, stack, host string) (bool, err
 
 // Target is the deploy ID of the stack's host.
 func (w MoveWork) Target(stack store.StackID) (string, error) {
-	st, err := w.Deploys.stacks.Get(store.TmpName(stack))
+	st, err := w.Deploys.stacks.Get(stack)
 	if err != nil {
 		return "", err
 	}
@@ -183,17 +183,17 @@ func (w MoveWork) SetTarget(ctx context.Context, m moves.Move, host string) erro
 			return err
 		}
 		if st.Git != nil && st.Git.AutoDeploy {
-			if err := s.PauseAutoDeploy(store.TmpName(m.Stack)); err != nil {
+			if err := s.PauseAutoDeploy(m.Stack); err != nil {
 				return err
 			}
 		}
 		// As a change of the target by hand is: before and after.
-		if err := s.stacks.RecordChange(store.TmpName(m.Stack), m.By.By); err != nil {
+		if err := s.stacks.RecordChange(m.Stack, m.By.By); err != nil {
 			return err
 		}
-		if err := s.stacks.SetHost(store.TmpName(m.Stack), host); err != nil {
+		if err := s.stacks.SetHost(m.Stack, host); err != nil {
 			return err
 		}
-		return s.stacks.RecordChange(store.TmpName(m.Stack), m.By.By)
+		return s.stacks.RecordChange(m.Stack, m.By.By)
 	})
 }

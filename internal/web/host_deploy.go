@@ -16,8 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
@@ -344,7 +342,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	}
 	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.Deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.StackID)
 	d.planDiff = *h.deploys.planDiff(rec, plan, records)
 	for _, c := range plan.GetChanges() {
 		// A deploy keeps, or with "Also remove" removes, only the containers of
@@ -365,7 +363,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.deploys.dataReview(ctx, rec, plan)
-	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.Stack)
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.StackID)
 	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
@@ -445,7 +443,7 @@ func actionLabel(a hostdeploy.Action) string {
 // RefusalWords is what the stack page says of a refusal, for the API to say
 // too: the notice's text and its located lines. Like the page, it names secrets
 // and files and never a value.
-func (h *Handler) RefusalWords(stack string, err error) string {
+func (h *Handler) RefusalWords(stack store.StackID, err error) string {
 	n := h.hostMessage(err)
 	if st, getErr := h.Stacks.Get(stack); getErr == nil {
 		n = h.deploys.stackMessage(st, err)
@@ -746,7 +744,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack.Name)
+	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {
@@ -844,12 +842,13 @@ func planOutOfDate(err error) bool {
 }
 
 func (h *deployPages) hostOutput(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.hostAccess(w, r, false); !ok {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.Deploys.Requests.Follow(store.TmpID(chi.URLParam(r, "name")), r.URL.Query().Get("request"))
+	run := h.Deploys.Requests.Follow(stack.ID, r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "This request is no longer running.")
 		return
@@ -910,7 +909,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 // knownJobs are the job names Brine has seen for a stack, which the backup form
 // suggests: the hooks and image users a plan named, and the jobs it has run.
 // This is never the whole list, and unreadable records give none.
-func (h *deployPages) knownJobs(stack string) []string {
+func (h *deployPages) knownJobs(stack store.StackID) []string {
 	all, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil

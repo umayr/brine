@@ -25,7 +25,7 @@ func TestGitPullCompletedWithoutRevision(t *testing.T) {
 			st := testutil.Stacks(t, "")
 			dir := testutil.Repo(t, st, "synthetic")
 			testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
-			if _, err := st.CreateFromGit("synthetic", &store.GitSource{URL: "example"}, ""); err != nil {
+			if _, err := st.CreateFromGit("synthetic", "synthetic", &store.GitSource{URL: "example"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			binary := filepath.Join(t.TempDir(), "git-fixture")

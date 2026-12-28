@@ -6,11 +6,12 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func gitStack(t *testing.T, st *store.FSStore, name string, auto bool) {
 	t.Helper()
-	repo, _ := st.RepoDir(name)
+	repo, _ := st.RepoDir(store.StackID(name))
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -18,14 +19,14 @@ func gitStack(t *testing.T, st *store.FSStore, name string, auto bool) {
 		t.Fatal(err)
 	}
 	src := &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: auto}
-	if _, err := st.CreateFromGit(name, src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit(store.StackID(name), name, src, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSetHostIsDurableAndValidated(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestSetHostIsDurableAndValidated(t *testing.T) {
 	if err := st.SetHost("web", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	again, _ := store.NewFSStore(dir)
+	again, _ := testutil.NewFSStore(dir)
 	if got, _ := again.Get("web"); got.Host != "h1" {
 		t.Fatalf("host after reopening = %q", got.Host)
 	}
@@ -56,7 +57,7 @@ func TestSetHostIsDurableAndValidated(t *testing.T) {
 // Git auto-deploy works for host stacks as for local ones, so a stack keeps it
 // when it moves to a host, and a host stack can turn it on.
 func TestHostStacksKeepAutoDeploy(t *testing.T) {
-	st, _ := store.NewFSStore(t.TempDir())
+	st, _ := testutil.NewFSStore(t.TempDir())
 	gitStack(t, st, "auto", true)
 	if err := st.SetHost("auto", "h1"); err != nil {
 		t.Fatalf("moving a stack with auto-deploy: %v", err)

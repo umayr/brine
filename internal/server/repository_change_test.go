@@ -40,7 +40,7 @@ func newChangeFixture(t *testing.T) *changeFixture {
 	stacks := testutil.Stacks(t, cfg.DataDir)
 	testutil.Create(t, stacks, "own", changeRecipe)
 	f.s = newServer(t, Deps{Config: &cfg, Stacks: stacks, Auth: f.authn})
-	f.s.web.RepositoryMoved = func(name store.StackID) { f.moved = append(f.moved, store.TmpName(name)) }
+	f.s.web.RepositoryMoved = func(name store.StackID) { f.moved = append(f.moved, string(name)) }
 	f.api(http.MethodPost, "/api/repositories", `{"url":"`+f.origin+`"}`, 201)
 	f.api(http.MethodPost, "/api/repositories/homelab/stacks", `{"stacks":[{"folder":"web","name":"web"},{"folder":"db","name":"db"}]}`, 200)
 	return f

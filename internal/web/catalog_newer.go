@@ -154,7 +154,7 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 		return refuse("An agent wrote source of this stack that nobody has applied yet. Plan and apply it first.")
 	}
 	m.File = stack.EffectiveEntrypoint()
-	m.Mine, err = h.editor.editorReadFile(stack.Name, m.File)
+	m.Mine, err = h.editor.editorReadFile(stack.ID, m.File)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return refuse("The stack's entrypoint " + m.File + " is gone.")
@@ -178,7 +178,7 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 			set = own[in.Variable] != "" || global[in.Variable] != ""
 		} else {
 			if secrets == nil {
-				if secrets, err = h.secretsWritten(stack.Name); err != nil {
+				if secrets, err = h.secretsWritten(stack.ID); err != nil {
 					return refuse("The stack's secrets cannot be read.")
 				}
 			}
@@ -200,9 +200,9 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 }
 
 // secretsWritten names the secrets the stack has a value for.
-func (h *catalogPages) secretsWritten(name string) (map[string]bool, error) {
+func (h *catalogPages) secretsWritten(id store.StackID) (map[string]bool, error) {
 	out := map[string]bool{}
-	snapshot, err := h.Secrets.Store.Load(store.TmpID(name))
+	snapshot, err := h.Secrets.Store.Load(id)
 	for secret := range snapshot.Bindings {
 		out[secret] = true
 	}
@@ -243,11 +243,15 @@ const maxRecipeForm = 3*maxReviewBytes + 30*typedSecretBody
 func (h *catalogPages) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *store.Stack, s stackRecipe, done func(), ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return nil, s, nil, false
 	}
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrStackNotFound) {
@@ -460,20 +464,20 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	made, ok := h.saving(w, r, name)
+	made, ok := h.saving(w, r, stack.ID)
 	if !ok {
 		return
 	}
 	defer made()
 	if file != git.Lines(m.Mine) {
-		if err := h.Stacks.WriteEditorFile(name, m.File, file); err != nil {
+		if err := h.Stacks.WriteEditorFile(stack.ID, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
 		}
 	}
 	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
 	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.Agent.Dill().Variables.SetContext(r.Context(), store.TmpID(name), key, answers.Variables[key], false, authority); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), stack.ID, key, answers.Variables[key], false, authority); err != nil {
 			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
 			return
 		}
@@ -487,7 +491,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	audit.NoteObject(r.Context(), name)
 	location := "/stacks/" + url.PathEscape(name)
-	if unwritten := h.writeSecrets(r, session, name, answers.Secrets); len(unwritten) > 0 {
+	if unwritten := h.writeSecrets(r, session, stack.ID, answers.Secrets); len(unwritten) > 0 {
 		location += "?" + url.Values{"secret": unwritten}.Encode()
 	}
 	http.Redirect(w, r, location, http.StatusSeeOther)

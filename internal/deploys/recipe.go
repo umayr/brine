@@ -73,8 +73,8 @@ func Retag(ref, tag, digest string) (string, bool) {
 
 // SharedImage finds where the files that the stack shares with others of its
 // repository write the image as a whole string, by their path there.
-func (s *Service) SharedImage(ctx context.Context, name, ref string) ([]Place, error) {
-	modules, folder, err := s.RepositoryModules(ctx, name, s.stacks.ReadEditorFile)
+func (s *Service) SharedImage(ctx context.Context, id store.StackID, ref string) ([]Place, error) {
+	modules, folder, err := s.RepositoryModules(ctx, id, s.stacks.ReadEditorFile)
 	if err != nil || folder == "" {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (s *Service) SharedImage(ctx context.Context, name, ref string) ([]Place, e
 }
 
 // Modules are the contents of the stack's own Pkl files, each read by read.
-func Modules(stacks *store.FSStore, stack string, read func(stack, file string) (string, error)) (map[string]string, error) {
+func Modules(stacks *store.FSStore, stack store.StackID, read func(stack store.StackID, file string) (string, error)) (map[string]string, error) {
 	names, err := stacks.SourceFiles(stack)
 	if err != nil {
 		return nil, err
@@ -101,8 +101,8 @@ func Modules(stacks *store.FSStore, stack string, read func(stack, file string) 
 	return out, nil
 }
 
-func (s *Service) modules(stack string) (map[string]string, error) {
-	return Modules(s.stacks, stack, func(stack, file string) (string, error) { return s.stacks.ReadEditorFile(stack, file) })
+func (s *Service) modules(stack store.StackID) (map[string]string, error) {
+	return Modules(s.stacks, stack, func(stack store.StackID, file string) (string, error) { return s.stacks.ReadEditorFile(stack, file) })
 }
 
 // recipeEdit is the change of one image in a stack's recipe that is planned
@@ -137,7 +137,7 @@ func (e *recipeEdit) plan(u *Update) error {
 		}
 	}
 	at := slices.IndexFunc(u.Pulls.Images, func(p hostdeploy.Pull) bool { return p.Ref == e.change.From })
-	files, err := e.s.modules(e.stack.Name)
+	files, err := e.s.modules(e.stack.ID)
 	if err != nil {
 		return ErrSource
 	}
@@ -170,7 +170,7 @@ func (e *recipeEdit) hold(ctx context.Context) error {
 		return err
 	}
 	e.unlock = sync.OnceFunc(unlock)
-	now, err := e.s.stacks.ReadEditorFile(e.stack.Name, e.file)
+	now, err := e.s.stacks.ReadEditorFile(e.stack.ID, e.file)
 	if err != nil {
 		return ErrSource
 	}
@@ -194,28 +194,28 @@ func (e *recipeEdit) write() error {
 	defer e.release()
 	e.written = true
 	defer e.s.versions.Saving(context.Background(), e.stack.ID, "", history.UpdateRule)()
-	return e.s.stacks.WriteEditorFile(e.stack.Name, e.file, e.new)
+	return e.s.stacks.WriteEditorFile(e.stack.ID, e.file, e.new)
 }
 
 // putBackUpdate writes the image that a rule's change replaced into the recipe
 // again. A recipe that no longer holds the change is left as it is.
-func (s *Service) putBackUpdate(ctx context.Context, name string, change webhooks.UpdateChange) {
+func (s *Service) putBackUpdate(ctx context.Context, id store.StackID, change webhooks.UpdateChange) {
 	if change.To == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	err := func() error {
-		unlock, err := s.Lock(ctx, store.TmpID(name))
+		unlock, err := s.Lock(ctx, id)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		st, err := s.stacks.Get(name)
+		st, err := s.stacks.Get(id)
 		if err != nil || st.Git != nil {
 			return err
 		}
-		files, err := s.modules(name)
+		files, err := s.modules(id)
 		if err != nil {
 			return err
 		}
@@ -223,12 +223,12 @@ func (s *Service) putBackUpdate(ctx context.Context, name string, change webhook
 		if !one {
 			return errors.New("the recipe was changed since")
 		}
-		defer s.versions.Saving(ctx, store.TmpID(name), "", history.UpdateRule)()
+		defer s.versions.Saving(ctx, id, "", history.UpdateRule)()
 		file := places[0].File
-		return s.stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
+		return s.stacks.WriteEditorFile(id, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
 	}()
 	// The stack then holds a change that is not deployed, which its rule stops at.
 	if err != nil {
-		log.Printf("update rule of %s: the recipe was not put back: %v", name, err)
+		log.Printf("update rule of %s: the recipe was not put back: %v", id, err)
 	}
 }
