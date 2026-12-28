@@ -42,7 +42,7 @@
     </li>
     {{end}}
   </ul>
-  {{template "record-pages" .}}
+  {{template "record-pages" (dict "Page" . "In" "#activity-results")}}
   {{else if or .Total (not .Problems)}}<div data-activity-empty>{{template "ui/empty" (dict "Icon" "activity" "Title" (or (and .Total "No matching activity") "No activity"))}}</div>{{end}}
   </div>
 </div>
