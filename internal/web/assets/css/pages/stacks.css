@@ -267,9 +267,16 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
 /* saved data: what a review saves and restores, and the stack's snapshots */
-.stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
-.stack-snapshot-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
-.stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
+.stack-snapshot-steps ul { display: grid; gap: var(--space-3); }
+.ui-lines.snapshot-lines { --lines-figs: [when] auto; }
+.snapshot-lines .ui-lines-num { overflow: visible; }
+/* A narrow screen has no room beside Restore data: when it was saved stands under the words. */
+@media (max-width: 680px) {
+  .ui-lines.snapshot-lines { --lines-figs: ; }
+  .snapshot-lines .ui-lines-row > .ui-opens-row { min-height: 0; padding-block-start: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-num { grid-column: says; grid-row: 2; justify-self: start; padding-block-end: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-acts { grid-column: acts; grid-row: 1 / span 2; padding-bottom: 0; }
+}
 #stack-snapshots { min-block-size: 1px; }
 #stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }
 
