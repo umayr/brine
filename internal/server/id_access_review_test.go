@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
@@ -420,5 +421,26 @@ func TestFilesLeftUnderANameStopTheNextStackOfIt(t *testing.T) {
 	remake(request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true,"remove_secret_files":true}`, bearer), http.StatusNoContent)
 	if calls := f.log(t); !strings.Contains(calls, "secrets remove db-password") {
 		t.Fatalf("the files are left:\n%s", calls)
+	}
+}
+
+// Deleting a stack that cannot be read says so where its records are kept.
+func TestDeletingAnUnreadableStackWithAnOpenRequestSaysWhatIsKept(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		state   hostdeploy.State
+		outcome hostdeploy.Outcome
+		code    int
+	}{"answered": {hostdeploy.StateRecorded, hostdeploy.OutcomeSucceeded, http.StatusNoContent}, "open": {hostdeploy.StateSending, "", http.StatusOK}} {
+		t.Run(name, func(t *testing.T) {
+			f := newClassFixture(t)
+			testutil.OK(t, os.MkdirAll(filepath.Join(f.s.Config.DataDir, "stacks", "half"), 0o700))
+			records := hostdeploy.NewStore(filepath.Join(f.s.Config.DataDir, "host-deploys"))
+			testutil.OK(t, records.Save(&hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "half", StackID: "half", Host: "local", Action: "up", State: tc.state, Outcome: tc.outcome, CreatedAt: time.Now()}))
+			w := request(f.s, http.MethodDelete, "/api/stacks/half", `{"confirm":"half"}`, map[string]string{"Authorization": "Bearer " + f.ownerToken, "Content-Type": asJSON})
+			if w.Code != tc.code || (tc.code == http.StatusOK) != strings.Contains(w.Body.String(), "host-deploys/half") {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
 	}
 }

@@ -61,7 +61,8 @@ type noDisk struct{ diskUsage }
 
 type diskUsage = DiskUsage
 
-func (noDisk) StackDeleted(store.StackID) error { return nil }
+func (noDisk) StackDeleted(store.StackID) error           { return nil }
+func (noDisk) UnreadableStackDeleted(store.StackID) error { return nil }
 
 // mount serves whole on r.
 func mount(t testing.TB, r chi.Router, d Deps) *API {

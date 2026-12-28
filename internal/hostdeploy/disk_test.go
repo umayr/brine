@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -287,5 +288,52 @@ func TestDiskRemovalRefuses(t *testing.T) {
 	usage := look(t, s)
 	if ours, others := usage.Removable(); usage.NothingRemovable == "" || ours != nil || others != nil {
 		t.Fatal("offered without knowing what is kept", usage)
+	}
+}
+
+// Deleting a stack whose data cannot be read ends its records only where nothing
+// of them is open. Else no image is removed, and the reason says what to do.
+func TestRecordsOfADeletedUnreadableStack(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		record  func(t *testing.T, s *Service, one Record)
+		dropped bool
+	}{
+		"nothing open": {func(*testing.T, *Service, Record) {}, true},
+		"one open": {func(t *testing.T, s *Service, one Record) {
+			one.RequestID, one.State, one.Outcome = "0000000000000000000000000000000a", StateSending, ""
+			testutil.OK(t, s.Store.Save(&one))
+		}, false},
+		"one that cannot be read": {func(t *testing.T, s *Service, one Record) {
+			testutil.OK(t, os.WriteFile(filepath.Join(s.Store.dir, "web", "0000000000000000000000000000000a.json"), []byte("{"), 0o600))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := diskRig(t)
+			data := t.TempDir()
+			stacks, err := testutil.NewFSStore(data)
+			testutil.OK(t, err)
+			testutil.Create(t, stacks, "app", "// app\n")
+			testutil.Create(t, stacks, "web", "// web\n")
+			s.Known = stacks.Get
+			records, err := s.Store.List("app")
+			testutil.OK(t, err)
+			one := *records[slices.IndexFunc(records, func(r *Record) bool { return r.Outcome == OutcomeSucceeded })]
+			one.RequestID, one.Stack, one.StackID = "00000000000000000000000000000009", "web", "web"
+			testutil.OK(t, s.Store.Save(&one))
+			tc.record(t, s, one)
+
+			testutil.OK(t, os.WriteFile(filepath.Join(data, "stacks", "web", "meta.json"), []byte("{"), 0o600))
+			testutil.OK(t, stacks.DeleteUnreadable("web"))
+			if err := s.UnreadableStackDeleted("web"); (err == nil) != tc.dropped {
+				t.Fatal(err)
+			}
+			stacks.SetNewID(func(string) store.StackID { return "_0123456789abcdef0123456789abcdef" })
+			testutil.Create(t, stacks, "web", "// web\n")
+			why := look(t, s).NothingRemovable
+			if tc.dropped != (why == "") || !tc.dropped && !strings.Contains(why, "delete host-deploys/web in Brine's data folder") {
+				t.Errorf("why no image can be removed: %q", why)
+			}
+		})
 	}
 }

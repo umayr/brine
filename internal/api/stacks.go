@@ -408,6 +408,12 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name}) != nil {
 			log.Printf("stack %s was deleted, but not all that Brine kept for it", name)
 		}
+		if h.Disk.UnreadableStackDeleted(broken[i].ID) != nil {
+			note := "Its deploy records are kept: one has no final answer or cannot be read. Until host-deploys/" + string(broken[i].ID) + " is deleted from Brine's data folder, no image can be removed. Delete it once nothing of the stack is unfinished on its host."
+			log.Printf("stack %s was deleted. %s", name, note)
+			writeJSON(w, http.StatusOK, map[string]string{"deleted": name, "note": note})
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

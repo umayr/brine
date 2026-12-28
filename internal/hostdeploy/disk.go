@@ -41,11 +41,15 @@ var (
 )
 
 // strayRecords are deploy records of a stack Brine does not have and did not
-// delete: its stacks may be unread, so what they keep is not known.
-type strayRecords struct{ stack string }
+// delete: its stacks may be unread, so what they keep is not known. Only a person
+// can say that they keep nothing, by removing their folder.
+type strayRecords struct {
+	stack  string // the name, or the ID where the records cannot be read
+	folder store.StackID
+}
 
 func (e strayRecords) Error() string {
-	return "there are deploy records of stack " + e.stack + ", which Brine does not have"
+	return "there are deploy records of stack " + e.stack + ", which Brine does not have. Once nothing of it is unfinished on its host, delete host-deploys/" + string(e.folder) + " in Brine's data folder"
 }
 
 const (
@@ -292,6 +296,9 @@ func (s *Service) recordedUse() (recorded, error) {
 	for _, stack := range stacks {
 		records, err := s.Store.List(stack)
 		if err != nil {
+			if _, known := s.Known(stack); errors.Is(known, store.ErrStackNotFound) && !s.Store.deleted(stack) {
+				return out, strayRecords{string(stack), stack}
+			}
 			return out, err
 		}
 		// The records of a stack deleted here say what ran, and keep nothing.
@@ -301,7 +308,7 @@ func (s *Service) recordedUse() (recorded, error) {
 			switch known, err := s.Known(stack); {
 			case errors.Is(err, store.ErrStackNotFound):
 				if !s.Store.deleted(stack) {
-					return out, strayRecords{records[0].Stack}
+					return out, strayRecords{records[0].Stack, stack}
 				}
 				gone = true
 			case err != nil:
@@ -415,6 +422,20 @@ func (s *Store) deleted(stack store.StackID) bool {
 
 // StackDeleted notes a stack Brine deleted, so that its records keep nothing.
 func (s *Service) StackDeleted(stack store.StackID) error { return s.Store.MarkDeleted(stack) }
+
+// UnreadableStackDeleted is StackDeleted for a stack whose data could not be
+// read, so that nothing checked its requests first. Its records are left as they
+// are where one has no final answer or cannot be read.
+func (s *Service) UnreadableStackDeleted(stack store.StackID) error {
+	open, err := s.Store.Unresolved(stack)
+	if err != nil {
+		return err
+	}
+	if open != nil {
+		return &BlockedError{open}
+	}
+	return s.Store.MarkDeleted(stack)
+}
 
 // recordImages are the images a record's plan and result name.
 func recordImages(r *Record) (planned, used []string, err error) {

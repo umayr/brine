@@ -193,8 +193,10 @@ Nothing is removable, and the page says why, when:
 - the host cannot say what is kept, or a deploy is running;
 - a stack with containers has not been planned or deployed since its host got
   this version: **Plan** it once;
-- deploy records name a stack Brine does not have and did not delete. If it was
-  deleted by an earlier release, delete `<data-dir>/host-deploys/<stack>`;
+- deploy records name a stack Brine does not have and did not delete, as after
+  deleting a stack that could not be read with a request still unfinished. Once
+  nothing of it is unfinished on its host, delete the folder the page names,
+  `<data-dir>/host-deploys/<folder>`;
 - a container has an image mounted by name: mount it by image ID instead.
 
 A list serves one removal, for 15 minutes. What is kept is read again before

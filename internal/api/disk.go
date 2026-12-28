@@ -14,6 +14,7 @@ type DiskUsage interface {
 	DiskUsage(ctx context.Context, host string) (*hostdeploy.DiskUsage, error)
 	RemoveImages(ctx context.Context, host, review string, images []string) (*hostdeploy.Removal, error)
 	StackDeleted(stack store.StackID) error
+	UnreadableStackDeleted(stack store.StackID) error
 }
 
 // diskHost is the host a request names with ?host=, this machine without one.
