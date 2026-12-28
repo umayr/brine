@@ -68,6 +68,7 @@ a.stack-address:hover { color: var(--text-default); }
 /* tabs: on a phone the last three are behind More */
 .stack-tabbar { display: flex; align-items: center; gap: var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); margin-bottom: var(--space-4); }
 .stack-tabbar > .ui-tabs { flex: 1 1 auto; min-width: 0; margin: 0; border: 0; }
+#stack-secrets-needed:empty { display: none; }
 .stack-more-tabs { display: none; position: relative; margin-left: auto; }
 .stack-more-tabs > summary { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2.75rem; color: var(--text-muted); cursor: pointer; list-style: none; white-space: nowrap; }
 .stack-more-tabs > summary::-webkit-details-marker { display: none; }

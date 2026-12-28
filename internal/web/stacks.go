@@ -217,7 +217,6 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		detail.ManagedSecrets = true
 		detail.NewerRecipe = h.newerRecipe(r, stack)
 	}
-	detail.NeededSecrets = neededSecrets(r)
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
 	detail.QuadletStop = quadletStop(r)
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
@@ -499,8 +498,6 @@ type stackDetailData struct {
 	pageData
 	Variables      stackVariablesData
 	ManagedSecrets bool
-	// NeededSecrets names the secrets a stack just made still lacks.
-	NeededSecrets []string
 	// ComposeProject and ComposeVariables are set for a stack just made from
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string

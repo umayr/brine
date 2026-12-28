@@ -239,7 +239,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
 				*syntheticStackJobs && r.URL.Path == "/web/stacks/local/ledger/backups" && r.Method == http.MethodPost)
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
-			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed")
+			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
+				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
 			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
@@ -306,7 +307,15 @@ func main() {
 	// Every stack on this machine deploys through the synthetic agent, as it does
 	// through Brine's own.
 	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout, Versions: history.Open(context.Background(), dir, st, gr)}
-	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+	// The stacks the fixture starts with have their secrets, so that their pages
+	// say nothing of them; the managed secrets fixture and a stack a test makes
+	// still lack one.
+	var serving time.Time
+	lacks := func(name string) bool {
+		stack, err := st.Find("", name)
+		return *syntheticManaged || err == nil && stack.CreatedAt.After(serving)
+	}
+	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins, lacks)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -403,6 +412,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() { <-ctx.Done(); _ = server.Close() }()
+	serving = time.Now()
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Print(err)
 	}

@@ -168,6 +168,8 @@ func (h *secretPages) answerTyped(w http.ResponseWriter, r *http.Request, id sto
 	d.Notice, d.Tone = notice, tone
 	// Tells the page that this is the panel, to be shown whatever the status.
 	w.Header().Set("X-Brine-Panel", "secrets")
+	// The page reads again which secrets have no value.
+	w.Header().Set("HX-Trigger", "brine:stack-changed")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	h.render(w, "managed-secrets", d)

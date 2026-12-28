@@ -88,8 +88,9 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 }
 
 // lackedSecrets names, for the address of the page that follows, the secrets a
-// stack just made grants that have no file on its host. It says nothing when
-// they cannot be asked about: a Plan says it then.
+// stack just made grants that have no file on its host, so that the page opens
+// on its Overview and plans nothing. It says nothing when they cannot be asked
+// about: a Plan says it then.
 func (h *catalogPages) lackedSecrets(ctx context.Context, id store.StackID) url.Values {
 	stack, err := h.Stacks.Get(id)
 	if err != nil {
@@ -107,16 +108,4 @@ func (h *catalogPages) lackedSecrets(ctx context.Context, id store.StackID) url.
 		}
 	}
 	return values
-}
-
-// neededSecrets is what a stack just made asks its next page to say:
-// the secret names in the address, of which only well-formed ones are shown.
-func neededSecrets(r *http.Request) []string {
-	var names []string
-	for _, name := range r.URL.Query()["secret"] {
-		if recipes.ValidSecretName(name) && len(names) < 8 {
-			names = append(names, name)
-		}
-	}
-	return names
 }

@@ -56,13 +56,6 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	if r.host.Applies != 0 || r.host.Uploads != 0 || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.PlanReqs), r.host.Applies)
 	}
-	page := r.page("/stacks/synthetic/pg?secret=pg-password&secret=%3Cscript%3E")
-	if !strings.Contains(page, `1 secret missing</span>`) || !strings.Contains(page, `<span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
-		t.Fatalf("stack page: %s", page)
-	}
-	if strings.Contains(r.page("/stacks/synthetic/pg"), "secret missing") {
-		t.Fatal("the note shows without a secret to name")
-	}
 	plain := r.page("/stacks/synthetic/pg/edit")
 	// Update pulls images on the stack's page, so the editor's button is Save.
 	if !strings.Contains(plain, "<span>Save</span>") || strings.Contains(plain, "<span>Update</span>") {

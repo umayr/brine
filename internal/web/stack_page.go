@@ -285,7 +285,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 	// A stack with nothing deployed has nothing to overview: it opens where its
 	// source is read before the first Plan, unless something is to be done or said
 	// first, such as that it is being moved.
-	todo := len(d.News) > 0 || len(d.Drafts) > 0 || len(d.NeededSecrets) > 0 || d.ComposeProject != "" || d.QuadletStop != "" || len(d.ComposeVariables) > 0 || d.BroughtProject != ""
+	todo := len(d.News) > 0 || len(d.Drafts) > 0 || r.URL.Query().Has("secret") || d.ComposeProject != "" || d.QuadletStop != "" || len(d.ComposeVariables) > 0 || d.BroughtProject != ""
 	if d.CanRun() && !todo && d.Overview.Head.Known && d.Overview.Head.Total == 0 && !d.Sent && row.Deployed == nil {
 		d.DefaultTab = "Compose"
 	}

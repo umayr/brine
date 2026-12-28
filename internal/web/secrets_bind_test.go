@@ -28,7 +28,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	m.Providers = folderProviders{}
 	r.handler.Secrets = m
 	r.host.Grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
-	r.host.Secrets = &agentapi.SecretStatusResponse{}
+	r.host.Secrets = fileStates(map[string]string{"db-password": "missing"})
 
 	panel := r.do("GET", "/web/stacks/synthetic/web/managed-secrets", r.session, nil).Body.String()
 	for _, want := range []string{
@@ -47,8 +47,18 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	if location != "/stacks/synthetic/fresh?secret=db-password" {
 		t.Fatalf("after creating: %q %s", location, w.Body.String())
 	}
-	if body := r.page(location); !strings.Contains(body, "1 secret missing") || !strings.Contains(body, `<span class="ui-mono">db-password</span>`) || !strings.Contains(body, `href="/stacks/synthetic/fresh?tab=variables">Set</a>`) {
-		t.Error("the new stack's page does not say the secret is lacking")
+	// The new stack opens on its Overview, and so does nothing but say what is
+	// lacking; a later visit says it too.
+	if body := r.page(location); !strings.Contains(body, `data-default-tab="Overview"`) {
+		t.Error("the new stack does not open on its Overview")
+	}
+	for _, at := range []string{location, "/stacks/synthetic/fresh"} {
+		if body := r.page(at); !strings.Contains(body, `hx-get="/web/stacks/synthetic/fresh/needed-secrets"`) {
+			t.Errorf("%s does not read the line", at)
+		}
+	}
+	if body := r.page("/web/stacks/synthetic/fresh/needed-secrets"); !strings.Contains(body, "1 secret missing") || !strings.Contains(body, `<span class="ui-mono">db-password</span>`) || !strings.Contains(body, `href="/stacks/synthetic/fresh?tab=variables">Set</a>`) {
+		t.Errorf("the line does not say the secret is lacking: %s", body)
 	}
 
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}

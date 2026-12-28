@@ -89,7 +89,7 @@ module.exports = defineConfig(startTogether({
       hosts('--containers --runs', 279),
       hosts('--moves', 282),
       hosts('--upgrades', 285),
-      fixture('--synthetic-managed-secrets', 161),
+      fixture('--synthetic-managed-secrets --synthetic-recipes', 161),
       fixture('--synthetic-activity', 150),
       fixture('--synthetic-activity --activity-mode unreadable', 152),
       ...[['ok', 91], ['failing', 92], ['unreadable', 93]].map(([mode, offset]) => fixture(`--synthetic-backup ${mode}`, offset)),

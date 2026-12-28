@@ -37,6 +37,7 @@
   </details>
   <button type="button" hx-get="/web/stacks/{{$ref}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-live" id="stack-containers-refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}<span>Refresh</span></button>
   </div>
+  {{if .ManagedSecrets}}<div id="stack-secrets-needed" class="ui-alerts" hx-get="/web/stacks/{{$ref}}/needed-secrets" hx-trigger="load, brine:stack-changed from:body, git-refresh from:body, click from:#stack-containers-refresh" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":30000}'></div>{{end}}
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
     <div class="stack-main">{{template "ui/stack-overview" .}}</div>
     <aside class="stack-recent" id="stack-recent" aria-label="Logs beside the containers"></aside>
