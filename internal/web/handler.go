@@ -53,7 +53,7 @@ type Deps struct {
 	Moves          *moves.Service
 	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
 	// need not wait for its next pass.
-	RepositoryMoved func(stack string)
+	RepositoryMoved func(store.StackID)
 	// DataDir has the settings that only the pages read and write.
 	DataDir string
 

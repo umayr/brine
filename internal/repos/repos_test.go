@@ -88,7 +88,15 @@ func (r *rig) sync(id string) []string {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return moved
+	return ids(moved)
+}
+
+// ids are the IDs as words, which in these tests are the stacks' names.
+func ids(stacks []store.StackID) (out []string) {
+	for _, id := range stacks {
+		out = append(out, string(id))
+	}
+	return out
 }
 
 func (r *rig) read(stack, file string) string {
@@ -337,7 +345,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 		return func() {}, nil
 	}
 	var got string
-	r.s.Run(ctx, func(stack string) { got = stack; cancel() })
+	r.s.Run(ctx, func(stack store.StackID) { got = store.TmpName(stack); cancel() })
 	if got != "second" {
 		t.Errorf("moved %q while the first repository hung", got)
 	}

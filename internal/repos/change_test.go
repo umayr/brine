@@ -390,7 +390,7 @@ func TestAnUnknownPushIsSettledByAskingTheRemote(t *testing.T) {
 			}
 			if arrives {
 				r.none()
-				if !slices.Equal(moved, []string{"web"}) || r.read("web", "compose.pkl") != recipe+"// mine\n" || r.inBare("rev-parse", "main^") != tip {
+				if !slices.Equal(ids(moved), []string{"web"}) || r.read("web", "compose.pkl") != recipe+"// mine\n" || r.inBare("rev-parse", "main^") != tip {
 					t.Fatalf("moved %v", moved)
 				}
 				return

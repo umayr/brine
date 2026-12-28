@@ -101,9 +101,9 @@ func (s *Service) found(id, folder string) (Repository, Folder, error) {
 }
 
 // copyFolder makes a stack's checkout at dest.
-func (s *Service) copyFolder(ctx context.Context, r Repository, f Folder, name, dest string) error {
-	// An earlier stack of that name may have left a change.
-	if err := s.dropChange(r.ID, name); err != nil {
+func (s *Service) copyFolder(ctx context.Context, r Repository, f Folder, id store.StackID, dest string) error {
+	// The stack may have a change left from before.
+	if err := s.dropChange(r.ID, id); err != nil {
 		return err
 	}
 	return s.git.CopyFolder(ctx, s.checkout(r.ID), dest, origin(r.ID), r.Branch, f.Path, f.File)
@@ -134,7 +134,7 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*
 		return nil, &FieldError{"name", "a stack of that name already exists"}
 	}
 	st, err := s.stacks.CreateGitAttempt(ctx, name, r.source(f.Path), f.File, func(ctx context.Context, dest string) error {
-		return s.copyFolder(ctx, r, f, name, dest)
+		return s.copyFolder(ctx, r, f, store.TmpID(name), dest)
 	})
 	if err != nil {
 		return nil, errors.New("the stack could not be created; check the name and try again")
@@ -290,7 +290,7 @@ func (s *Service) Switch(ctx context.Context, id, name, folder, token string) er
 			return errors.New("the stack's folder holds something named repo; move it first")
 		}
 	}
-	err = s.copyFolder(ctx, r, f, name, dest)
+	err = s.copyFolder(ctx, r, f, store.TmpID(name), dest)
 	if err == nil {
 		s.versions.Saved(ctx, name, "", history.Outside)
 		err = s.stacks.SwitchToGit(name, r.source(f.Path), f.File)

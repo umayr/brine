@@ -410,11 +410,11 @@ func (s *Service) fetched(ctx context.Context, r *Repository, changed bool, err 
 // Sync fetches the repository and moves each stack added from it whose folder
 // changed. It names the stacks that moved. It deploys nothing. Its error is the
 // repository's: a stack that cannot be moved says why itself.
-func (s *Service) Sync(ctx context.Context, id string) ([]string, error) {
+func (s *Service) Sync(ctx context.Context, id string) ([]store.StackID, error) {
 	return s.sync(ctx, id, true)
 }
 
-func (s *Service) sync(ctx context.Context, id string, again bool) ([]string, error) {
+func (s *Service) sync(ctx context.Context, id string, again bool) ([]store.StackID, error) {
 	release := s.hold(id)
 	_, err := s.fetch(ctx, id, again)
 	release()
@@ -425,15 +425,15 @@ func (s *Service) sync(ctx context.Context, id string, again bool) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	var moved []string
+	var moved []store.StackID
 	for _, st := range using {
 		repo, err := s.stacks.RepoDir(st.Name)
 		if err != nil || !s.unsettled(st) && (st.Git.SyncError == "" && !s.git.FolderChanged(ctx, s.checkout(id), repo) ||
 			st.Git.SyncError == gitpkg.ErrFolderGone.Error() && s.holds(id, st) == Gone) {
 			continue
 		}
-		if s.pull(ctx, st.Name, repo) {
-			moved = append(moved, st.Name)
+		if s.pull(ctx, st, repo) {
+			moved = append(moved, st.ID)
 		}
 	}
 	return moved, nil
@@ -443,7 +443,8 @@ func (s *Service) sync(ctx context.Context, id string, again bool) ([]string, er
 // and reports whether it moved.
 // PullAndRecord keeps a failure on the stack; a busy stack waits for the next
 // sync.
-func (s *Service) pull(ctx context.Context, name, repo string) bool {
+func (s *Service) pull(ctx context.Context, of *store.Stack, repo string) bool {
+	name := of.Name
 	unlock, err := s.lock(ctx, name)
 	if err != nil {
 		return false

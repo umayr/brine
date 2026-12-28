@@ -42,7 +42,7 @@ func (s *Service) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if read.Stopped {
 		return deployed, ErrStoppedByPerson
 	}
-	if unresolved, err := s.Unresolved(st.Name); err != nil || unresolved {
+	if unresolved, err := s.Unresolved(st.ID); err != nil || unresolved {
 		return deployed, errors.Join(err, errUnresolved)
 	}
 	if err := s.Requests.NotMoving(ctx, st.ID); err != nil {

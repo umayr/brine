@@ -39,35 +39,35 @@ type AutoDeployer struct {
 	deploys *Service
 	// tell, when set, hears why a pass was refused before anything was sent, or
 	// "" for one that was not.
-	tell func(ctx context.Context, name, reason string)
+	tell func(ctx context.Context, id store.StackID, reason string)
 	// deploy is Service.AutoDeployGit, which tests stand in for, as for the rest.
-	deploy func(ctx context.Context, name string) (AutoDeployResult, error)
+	deploy func(ctx context.Context, id store.StackID) (AutoDeployResult, error)
 	now    func() time.Time
 	logf   func(string, ...any)
 
 	mu      sync.Mutex
-	due     map[string]time.Time
-	logged  map[string]string
-	running map[string]chan struct{} // closed when the pass ends
-	owed    map[string]bool          // a push not yet acted on
+	due     map[store.StackID]time.Time
+	logged  map[store.StackID]string
+	running map[store.StackID]chan struct{} // closed when the pass ends
+	owed    map[store.StackID]bool          // a push not yet acted on
 	workers sync.WaitGroup
 	// stopped is set before workers is waited for; no pass is added after.
 	stopped bool
 }
 
 // NewAutoDeployer returns the schedule of s, which starts with Run.
-func NewAutoDeployer(s *Service, tell func(ctx context.Context, name, reason string)) *AutoDeployer {
+func NewAutoDeployer(s *Service, tell func(ctx context.Context, id store.StackID, reason string)) *AutoDeployer {
 	return &AutoDeployer{
 		deploys: s, tell: tell, deploy: s.AutoDeployGit, now: time.Now, logf: log.Printf,
-		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
+		due: map[store.StackID]time.Time{}, logged: map[store.StackID]string{}, running: map[store.StackID]chan struct{}{}, owed: map[store.StackID]bool{},
 	}
 }
 
 // Owe has the next tick pull the stack, or the first one after a running pass.
-func (g *AutoDeployer) Owe(name string) {
+func (g *AutoDeployer) Owe(id store.StackID) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.owed[name] = true
+	g.owed[id] = true
 }
 
 // foundBusy reports whether a pass deployed nothing because the stack was busy.
@@ -110,52 +110,52 @@ func (g *AutoDeployer) Poll(ctx context.Context) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
-	on := map[string]bool{}
+	on := map[store.StackID]bool{}
 	for _, st := range stacks {
 		if !g.deploys.AutoDeploys(st) {
 			continue
 		}
-		on[st.Name] = true
-		owed := g.owed[st.Name]
-		if g.running[st.Name] != nil || !owed && now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
+		on[st.ID] = true
+		owed := g.owed[st.ID]
+		if g.running[st.ID] != nil || !owed && now.Before(g.due[st.ID]) || len(g.running) >= gitAutoDeployParallel {
 			continue
 		}
-		delete(g.owed, st.Name)
-		g.due[st.Name] = now.Add(gitPollInterval(st.Git))
-		g.running[st.Name] = make(chan struct{})
+		delete(g.owed, st.ID)
+		g.due[st.ID] = now.Add(gitPollInterval(st.Git))
+		g.running[st.ID] = make(chan struct{})
 		g.workers.Go(func() {
-			out, err := g.pass(ctx, st.Name)
+			out, err := g.pass(ctx, st.ID)
 			if owed && g.foundBusy(out, err) {
-				g.Owe(st.Name)
+				g.Owe(st.ID)
 			}
 		})
 	}
 	// A stack that turned auto-deploy off, or is gone, starts afresh when it
 	// turns it on, and its pages show no earlier pass.
-	gone := map[string]bool{}
-	for name := range g.due {
-		gone[name] = true
+	gone := map[store.StackID]bool{}
+	for id := range g.due {
+		gone[id] = true
 	}
-	for name := range g.logged {
-		gone[name] = true
+	for id := range g.logged {
+		gone[id] = true
 	}
-	for name := range g.owed {
-		gone[name] = true
+	for id := range g.owed {
+		gone[id] = true
 	}
-	for name := range gone {
-		if !on[name] && g.running[name] == nil {
-			delete(g.due, name)
-			delete(g.logged, name)
-			delete(g.owed, name)
-			g.deploys.NoteAutoDeploy(name, AutoDeployStatus{})
+	for id := range gone {
+		if !on[id] && g.running[id] == nil {
+			delete(g.due, id)
+			delete(g.logged, id)
+			delete(g.owed, id)
+			g.deploys.NoteAutoDeploy(id, AutoDeployStatus{})
 		}
 	}
 }
 
 // pass runs one stack's auto-deploy; the caller marked it running, and counts it
 // in workers until it has also noted a push that is still owed.
-func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployResult, err error) {
-	out, err = g.deploy(ctx, name)
+func (g *AutoDeployer) pass(ctx context.Context, id store.StackID) (out AutoDeployResult, err error) {
+	out, err = g.deploy(ctx, id)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
 		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) {
@@ -165,14 +165,14 @@ func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployRes
 		if err != nil && !out.Deploy.Sent {
 			reason = g.deploys.Reason(err)
 		}
-		g.tell(ctx, name, reason)
+		g.tell(ctx, id, reason)
 	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	close(g.running[name])
-	delete(g.running, name)
+	close(g.running[id])
+	delete(g.running, id)
 	if status, ok := gitAutoStatus(out, err, g.deploys.Reason, g.now()); ok {
-		g.deploys.NoteAutoDeploy(name, status)
+		g.deploys.NoteAutoDeploy(id, status)
 	}
 	var msg string
 	switch {
@@ -189,20 +189,24 @@ func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployRes
 	default:
 		return
 	}
-	g.note(name, out.Commit, msg)
+	g.note(id, out.Commit, msg)
 	return
 }
 
 // note logs what a pass did, once while the commit and the words stay the same.
 // The caller holds mu.
-func (g *AutoDeployer) note(name, commit, msg string) {
+func (g *AutoDeployer) note(id store.StackID, commit, msg string) {
 	key := commit + "\x00" + msg
-	if g.logged[name] == key {
+	if g.logged[id] == key {
 		return
 	}
-	g.logged[name] = key
+	g.logged[id] = key
 	if commit == "" {
 		commit = "unknown revision"
+	}
+	name := string(id) // of one that cannot be read
+	if st, err := g.deploys.stacks.Get(store.TmpName(id)); err == nil {
+		name = st.Name
 	}
 	g.logf("git auto-deploy: stack %q at %s %s", name, commit, msg)
 }
@@ -256,23 +260,23 @@ func recordStatus(r *hostdeploy.Record) AutoDeployStatus {
 
 // Now is a pass outside the schedule. It waits for one already running for
 // the stack, whose pull may be older than what was pushed.
-func (g *AutoDeployer) Now(ctx context.Context, name string) (AutoDeployResult, error) {
+func (g *AutoDeployer) Now(ctx context.Context, id store.StackID) (AutoDeployResult, error) {
 	for {
 		g.mu.Lock()
 		if g.stopped {
 			g.mu.Unlock()
 			return AutoDeployResult{}, ErrGitBusy
 		}
-		busy := g.running[name]
+		busy := g.running[id]
 		if busy == nil {
-			g.running[name] = make(chan struct{})
+			g.running[id] = make(chan struct{})
 			g.workers.Add(1)
 			defer g.workers.Done()
-			delete(g.owed, name)
+			delete(g.owed, id)
 			g.mu.Unlock()
-			out, err := g.pass(ctx, name)
+			out, err := g.pass(ctx, id)
 			if g.foundBusy(out, err) {
-				g.Owe(name)
+				g.Owe(id)
 			}
 			return out, err
 		}
@@ -280,7 +284,7 @@ func (g *AutoDeployer) Now(ctx context.Context, name string) (AutoDeployResult, 
 		select {
 		case <-busy:
 		case <-ctx.Done():
-			g.Owe(name)
+			g.Owe(id)
 			return AutoDeployResult{}, ErrGitBusy
 		}
 	}

@@ -200,7 +200,7 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	}
 	testutil.OK(t, st.SetHost("example", "h1"))
 	passes := make(chan string, 4)
-	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, name, _ string) { passes <- name })
+	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, id store.StackID, _ string) { passes <- string(id) })
 	poll := func() bool {
 		s.gitDeployer.Poll(t.Context())
 		select {

@@ -79,7 +79,7 @@ func (d *deployRig) unreadable(t testing.TB, stack string) {
 func (d *deployRig) held(stack string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	release, err := d.service.Hold(ctx, stack)
+	release, err := d.service.Hold(ctx, store.TmpID(stack))
 	if err != nil {
 		return true
 	}

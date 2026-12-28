@@ -55,6 +55,7 @@ type PlaceReview struct {
 
 // StackMove is one stack of the repository at the new place.
 type StackMove struct {
+	ID                store.StackID
 	Stack, Entrypoint string
 	From, Folder      string
 	Gone              bool   // the new place has no recipe there
@@ -79,8 +80,8 @@ var ErrUnfinished = errors.New("the change of this repository's address is not c
 // Requests is what the service asks about the stacks' requests to their hosts.
 type Requests interface {
 	// Hold lets no request or change of target start.
-	Hold(ctx context.Context, stack string) (func(), error)
-	Unresolved(stack string) (bool, error)
+	Hold(ctx context.Context, stack store.StackID) (func(), error)
+	Unresolved(stack store.StackID) (bool, error)
 }
 
 // SetRequests is startup-only. It is not given to New, as what answers is made
@@ -248,13 +249,15 @@ func (s *Service) holdAll(ctx context.Context, id string) (_ []*store.Stack, rel
 	if err != nil {
 		return nil, nil, err
 	}
-	take := []func(context.Context, string) (func(), error){s.lock}
+	take := []func(context.Context, *store.Stack) (func(), error){
+		func(ctx context.Context, st *store.Stack) (func(), error) { return s.lock(ctx, st.Name) },
+	}
 	if s.requests != nil {
-		take = append(take, s.requests.Hold)
+		take = append(take, func(ctx context.Context, st *store.Stack) (func(), error) { return s.requests.Hold(ctx, st.ID) })
 	}
 	for _, take := range take {
 		for _, st := range before {
-			unlock, err := take(ctx, st.Name)
+			unlock, err := take(ctx, st)
 			if err != nil {
 				return nil, nil, &BusyError{st.Name, "something else is being done with it; try again when that has ended"}
 			}
@@ -266,7 +269,7 @@ func (s *Service) holdAll(ctx context.Context, id string) (_ []*store.Stack, rel
 	if err != nil {
 		return nil, nil, err
 	}
-	if !slices.EqualFunc(before, after, func(a, b *store.Stack) bool { return a.Name == b.Name }) {
+	if !slices.EqualFunc(before, after, func(a, b *store.Stack) bool { return a.ID == b.ID }) {
 		return nil, nil, ErrStale
 	}
 	return after, free, nil
@@ -282,7 +285,7 @@ func (s *Service) free(ctx context.Context, st *store.Stack) error {
 		return &BusyError{st.Name, err.Error()}
 	}
 	if s.requests != nil {
-		open, err := s.requests.Unresolved(st.Name)
+		open, err := s.requests.Unresolved(st.ID)
 		if err != nil {
 			return &BusyError{st.Name, "whether a request to its host is open cannot be read"}
 		}
@@ -339,7 +342,7 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 	defer root.Close()
 	used := map[string]bool{}
 	for _, st := range using {
-		m := StackMove{Stack: st.Name, From: st.Git.Folder, Entrypoint: st.EffectiveEntrypoint()}
+		m := StackMove{ID: st.ID, Stack: st.Name, From: st.Git.Folder, Entrypoint: st.EffectiveEntrypoint()}
 		m.Folder, m.Gone = folderAt(root, st, from, to)
 		used[m.Folder] = true
 		for _, module := range out.Submodules {
@@ -403,7 +406,7 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 
 // placed is a stack's new source, as change.json keeps it.
 type placed struct {
-	Stack  string          `json:"stack"`
+	Stack  store.StackID   `json:"stack"`
 	Source store.GitSource `json:"source"`
 	// Same is nil when it has other files there.
 	Same *store.SameFiles `json:"same,omitempty"`
@@ -419,7 +422,7 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 	}
 	for _, m := range review.Stacks {
 		src := *r.source(m.Folder)
-		dest := filepath.Join(review.stage, "stacks", m.Stack)
+		dest := filepath.Join(review.stage, "stacks", string(m.ID))
 		if err := s.git.CopyFolder(ctx, checkout, dest, origin(r.ID), r.Branch, m.Folder, m.Entrypoint); err != nil {
 			if module := (*gitpkg.SubmoduleError)(nil); errors.As(err, &module) {
 				return &BusyError{m.Stack, module.Error()}
@@ -440,8 +443,8 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 				return &BusyError{m.Stack, "its files could not be copied"}
 			}
 		}
-		all = append(all, placed{m.Stack, src, same})
-		if err := s.stacks.RecordChange(m.Stack, by); err != nil {
+		all = append(all, placed{m.ID, src, same})
+		if err := s.stacks.RecordChange(store.TmpName(m.ID), by); err != nil {
 			return &BusyError{m.Stack, "who changes it could not be saved"}
 		}
 	}
@@ -471,11 +474,11 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 // have on this disk, which are part of the digest that a backup and the stack's
 // page compare with the last deploy's.
 func (s *Service) keep(ctx context.Context, m StackMove, dest string) (*store.SameFiles, error) {
-	st, err := s.stacks.Get(m.Stack)
+	st, err := s.stacks.Get(store.TmpName(m.ID))
 	if err != nil {
 		return nil, err
 	}
-	repo, err := s.stacks.RepoDir(m.Stack)
+	repo, err := s.stacks.RepoDir(store.TmpName(m.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -536,17 +539,17 @@ func (s *Service) finish(id string) error {
 		return err
 	}
 	for _, p := range all {
-		repo, err := s.stacks.RepoDir(p.Stack)
+		repo, err := s.stacks.RepoDir(store.TmpName(p.Stack))
 		if err != nil {
 			return err
 		}
 		if _, err := os.Lstat(filepath.Dir(repo)); errors.Is(err, fs.ErrNotExist) {
 			continue // deleted since
 		}
-		if err := s.swap(filepath.Join(next, "stacks", p.Stack), repo, filepath.Join(old, p.Stack)); err != nil {
+		if err := s.swap(filepath.Join(next, "stacks", string(p.Stack)), repo, filepath.Join(old, string(p.Stack))); err != nil {
 			return err
 		}
-		if err := s.stacks.MoveGitSource(p.Stack, p.Source, p.Same); err != nil {
+		if err := s.stacks.MoveGitSource(store.TmpName(p.Stack), p.Source, p.Same); err != nil {
 			return err
 		}
 	}

@@ -20,7 +20,7 @@ const (
 // savedChecks has the saved source of each stack that was planned last.
 type savedChecks struct {
 	mu sync.Mutex
-	by map[string]savedCheck
+	by map[store.StackID]savedCheck
 }
 
 type savedCheck struct {
@@ -67,7 +67,7 @@ func (s *Service) checkSource(ctx context.Context, st *store.Stack) {
 		return
 	}
 	source := hostdeploy.SameSource{Deploy: read.Last.RequestID, Files: s.sourceDigests(st).Files}
-	if !s.saved.due(st.Name, source) {
+	if !s.saved.due(st.ID, source) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, savedTimeout)
@@ -76,22 +76,22 @@ func (s *Service) checkSource(ctx context.Context, st *store.Stack) {
 	if _, err := s.Plan(ctx, st.Name, "", hostdeploy.ActionUp); err != nil {
 		check.again = time.Now().Add(savedAgain)
 	}
-	s.saved.keep(st.Name, check)
+	s.saved.keep(st.ID, check)
 }
 
 // due reports whether source is still to be planned.
-func (c *savedChecks) due(stack string, source hostdeploy.SameSource) bool {
+func (c *savedChecks) due(stack store.StackID, source hostdeploy.SameSource) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	last, ok := c.by[stack]
 	return !ok || last.source != source || !last.again.IsZero() && time.Now().After(last.again)
 }
 
-func (c *savedChecks) keep(stack string, check savedCheck) {
+func (c *savedChecks) keep(stack store.StackID, check savedCheck) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.by == nil {
-		c.by = map[string]savedCheck{}
+		c.by = map[store.StackID]savedCheck{}
 	}
 	c.by[stack] = check
 }

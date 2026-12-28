@@ -62,7 +62,7 @@ func (w MoveWork) Settled(ctx context.Context, stack store.StackID, request stri
 
 func (w MoveWork) Hold(ctx context.Context, stack store.StackID) (func(), error) {
 	// A return can begin while the move still holds the stack.
-	return w.Deploys.Hold(hostdeploy.ForMove(ctx), store.TmpName(stack))
+	return w.Deploys.Hold(hostdeploy.ForMove(ctx), stack)
 }
 
 // stack is the stack of m, and not a later one of its name.

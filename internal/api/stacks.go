@@ -398,7 +398,7 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 	// request can start in between and leave containers with no record.
 	holdCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	release, err := h.Deploys.Hold(holdCtx, stack.Name)
+	release, err := h.Deploys.Hold(holdCtx, stack.ID)
 	if err != nil {
 		msg := "A request for this stack on " + host.Name + " is being planned or sent."
 		if held, words := hostdeploy.HeldReason(err); held != "" {
@@ -408,7 +408,7 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	defer release()
-	unresolved, err := h.Deploys.Unresolved(stack.Name)
+	unresolved, err := h.Deploys.Unresolved(stack.ID)
 	if err != nil {
 		refuse(http.StatusInternalServerError, "The stack's requests on "+host.Name+" could not be read, so whether it can be deleted is unknown. Nothing was deleted.")
 		return
@@ -474,11 +474,11 @@ func (h *stackHandler) noContainersLeft(w http.ResponseWriter, r *http.Request, 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	release, err := h.Deploys.Hold(ctx, stack.Name)
+	release, err := h.Deploys.Hold(ctx, stack.ID)
 	if err != nil {
 		return refuse(http.StatusConflict, "A request for this stack is being planned or sent.")
 	}
-	if unresolved, err := h.Deploys.Unresolved(stack.Name); err != nil || unresolved {
+	if unresolved, err := h.Deploys.Unresolved(stack.ID); err != nil || unresolved {
 		release()
 		return refuse(http.StatusConflict, "A request for this stack has no final answer yet, or could not be read.")
 	}
@@ -522,7 +522,7 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 	}
 	holdCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	release, err := h.Deploys.Hold(holdCtx, stack.Name)
+	release, err := h.Deploys.Hold(holdCtx, stack.ID)
 	if err != nil {
 		msg := "A request for this stack is being planned or sent."
 		if held, words := hostdeploy.HeldReason(err); held != "" {
@@ -537,7 +537,7 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 		refuse(http.StatusConflict, host.Name+" is connected, so use Delete.")
 		return
 	}
-	unresolved, err := h.Deploys.Unresolved(stack.Name)
+	unresolved, err := h.Deploys.Unresolved(stack.ID)
 	if err != nil {
 		refuse(http.StatusInternalServerError, "The stack's requests could not be read.")
 		return

@@ -26,7 +26,8 @@ type passes struct {
 	started chan string
 }
 
-func (f *passes) deploy(_ context.Context, name string) (AutoDeployResult, error) {
+func (f *passes) deploy(_ context.Context, id store.StackID) (AutoDeployResult, error) {
+	name := string(id) // these stacks' IDs are their names
 	f.mu.Lock()
 	f.of[name]++
 	block, started := f.block, f.started
@@ -247,7 +248,7 @@ func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
 	cancel()
 	var pushes sync.WaitGroup
 	for i := range 20 {
-		pushes.Go(func() { _, _ = g.Now(context.Background(), fmt.Sprint(i)) })
+		pushes.Go(func() { _, _ = g.Now(context.Background(), store.TmpID(fmt.Sprint(i))) })
 	}
 	g.Run(ctx)
 	pushes.Wait()

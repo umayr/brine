@@ -109,14 +109,14 @@ type AutoDeployStatus struct {
 const GitActor = "git: "
 
 // NoteAutoDeploy keeps the last pass of a stack; an empty State forgets it.
-func (s *Service) NoteAutoDeploy(name string, last AutoDeployStatus) {
+func (s *Service) NoteAutoDeploy(id store.StackID, last AutoDeployStatus) {
 	s.lastMu.Lock()
 	defer s.lastMu.Unlock()
 	if last.State == "" {
-		delete(s.last, name)
+		delete(s.last, id)
 		return
 	}
-	s.last[name] = last
+	s.last[id] = last
 }
 
 // LastAutoDeploy is the last pass while Git auto-deploy runs for the stack, else
@@ -127,7 +127,7 @@ func (s *Service) LastAutoDeploy(stack *store.Stack) *AutoDeployStatus {
 	}
 	s.lastMu.Lock()
 	defer s.lastMu.Unlock()
-	if last, ok := s.last[stack.Name]; ok {
+	if last, ok := s.last[stack.ID]; ok {
 		return &last
 	}
 	return nil
@@ -140,9 +140,9 @@ func (s *Service) LastAutoDeploy(stack *store.Stack) *AutoDeployStatus {
 // hold: no take-over, no deploy without a readable recipe, nothing while an
 // earlier request is unresolved. A refusal sent nothing, so the next pass tries
 // the same commit again.
-func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployResult, error) {
+func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDeployResult, error) {
 	var out AutoDeployResult
-	stack, err := s.stacks.Get(name)
+	stack, err := s.stacks.Get(store.TmpName(id))
 	if err != nil {
 		return out, err
 	}
@@ -150,11 +150,11 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 		return out, ErrAutoDeployOff
 	}
 	// Before anything is pulled. It is not a failure: the move turns it off.
-	if err := s.Requests.NotMoving(ctx, store.TmpID(name)); err != nil {
+	if err := s.Requests.NotMoving(ctx, id); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrAutoDeployOff, err)
 	}
 	host, _ := s.Host(stack)
-	repo, err := s.stacks.RepoDir(name)
+	repo, err := s.stacks.RepoDir(store.TmpName(id))
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrSource, err)
 	}
@@ -163,7 +163,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	// commit the record names is the one sent: a person's pull or push waits.
 	lockCtx, cancelLock := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelLock()
-	lock, err := s.Lock(lockCtx, name)
+	lock, err := s.Lock(lockCtx, stack.Name)
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitBusy, err)
 	}
@@ -171,13 +171,13 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	defer unlock()
 	// A repository's copy pulls from the local checkout, which would look up to
 	// date while the repository cannot be fetched.
-	if id := stack.Git.Repository; id != "" && s.repos != nil {
-		if repo, err := s.repos.Get(id); err != nil || repo.SyncError != "" {
+	if from := stack.Git.Repository; from != "" && s.repos != nil {
+		if repo, err := s.repos.Get(from); err != nil || repo.SyncError != "" {
 			return out, fmt.Errorf("%w: its repository is not synchronised", ErrGitPull)
 		}
 	}
 	pullCtx, cancelPull := s.bounded(ctx)
-	_, out.Commit, err = git.PullAndRecord(pullCtx, s.git, s.stacks, name, repo, stack.Git)
+	_, out.Commit, err = git.PullAndRecord(pullCtx, s.git, s.stacks, store.TmpName(id), repo, stack.Git)
 	cancelPull()
 	if err != nil {
 		return out, fmt.Errorf("%w: %w", ErrGitPull, err)
@@ -191,7 +191,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	}
 	// One plan waits for each commit, and is not planned again, which would
 	// upload and ask the host. A person's waiting plan holds nothing up.
-	waiting, err := s.Requests.WaitingPlans(store.TmpID(name))
+	waiting, err := s.Requests.WaitingPlans(id)
 	if err != nil {
 		return out, err
 	}
@@ -214,10 +214,10 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 		defer cancel()
 	}
 	// before runs once the plan is made and before anything is applied.
-	out.Deploy, err = s.Unattended(deployCtx, name, GitActor+out.Commit, func() error {
+	out.Deploy, err = s.Unattended(deployCtx, store.TmpName(id), GitActor+out.Commit, func() error {
 		unlock()
 		// A go back may have paused auto-deploy while this was being planned.
-		if now, err := s.stacks.Get(name); err != nil || !s.AutoDeploys(now) {
+		if now, err := s.stacks.Get(store.TmpName(id)); err != nil || !s.AutoDeploys(now) {
 			return ErrAutoDeployOff
 		}
 		return nil

@@ -151,10 +151,14 @@ func (h *repositoryPages) syncRepository(ctx context.Context, id string, useRemo
 		}
 	}
 	moved, err := h.Repos.Sync(ctx, id)
-	for _, name := range moved {
-		h.RepositoryMoved(name)
+	var names []string
+	for _, stack := range moved {
+		h.RepositoryMoved(stack)
+		if st, err := h.Stacks.Get(store.TmpName(stack)); err == nil {
+			names = append(names, st.Name)
+		}
 	}
-	return moved, err
+	return names, err
 }
 
 func (h *repositoryPages) switchStack(w http.ResponseWriter, r *http.Request, id, stack, folder, token string) error {

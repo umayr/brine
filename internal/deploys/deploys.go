@@ -90,7 +90,7 @@ type Service struct {
 	saved   savedChecks
 	// last is what the last Git auto-deploy pass of each stack came to.
 	lastMu sync.Mutex
-	last   map[string]AutoDeployStatus
+	last   map[store.StackID]AutoDeployStatus
 }
 
 // New returns a Service, and gives d.Dill the rule of what it holds back.
@@ -105,7 +105,7 @@ func New(d Deps) (*Service, error) {
 	case d.Git == nil:
 		return nil, errors.New("deploys need Git")
 	}
-	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
+	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{}}
 	r := d.Requests
 	if r.Dir == nil {
 		r.Dir = d.Hosts
@@ -254,19 +254,19 @@ func (s *Service) Unsettled(stack string) bool {
 
 // Unresolved reports whether a request the stack sent to its host is still
 // unresolved. A reviewed record is not one: nothing was sent.
-func (s *Service) Unresolved(stack string) (bool, error) {
-	st, err := s.stacks.Get(stack)
+func (s *Service) Unresolved(stack store.StackID) (bool, error) {
+	st, err := s.stacks.Get(store.TmpName(stack))
 	if err != nil {
 		return false, err
 	}
-	rec, err := s.Requests.Store.UnresolvedSince(store.TmpID(stack), st.CreatedAt)
+	rec, err := s.Requests.Store.UnresolvedSince(stack, st.CreatedAt)
 	return rec != nil, err
 }
 
 // Hold keeps any request for the stack from being planned or sent until it is
 // released.
-func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
-	return s.Requests.Hold(ctx, store.TmpID(stack))
+func (s *Service) Hold(ctx context.Context, stack store.StackID) (func(), error) {
+	return s.Requests.Hold(ctx, stack)
 }
 
 // Lock takes the stack's own lock, under which its source is read and changed.

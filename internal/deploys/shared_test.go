@@ -123,8 +123,12 @@ func (r *repoRig) sync(t *testing.T) []string {
 	t.Helper()
 	moved, err := r.repos.Sync(t.Context(), r.id)
 	testutil.OK(t, err)
-	slices.Sort(moved)
-	return moved
+	var out []string
+	for _, id := range moved {
+		out = append(out, string(id))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // changed is what the pages say of each stack: the ones whose source differs
