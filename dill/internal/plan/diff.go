@@ -3,6 +3,7 @@ package plan
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -60,6 +61,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	c.compareDefinition()
 	c.compareImage()
 	c.compareEnvironment()
+	c.diffs = append(c.diffs, variableDiffs(live.SecretVariables, secretVariables(svc))...)
 	if err := c.comparePorts(); err != nil {
 		return nil, err
 	}
@@ -146,6 +148,39 @@ func (c *comparison) compareImage() {
 	if want != got && (svc.PinnedImage != "" || want != "" && got != "") {
 		c.add("image_id", shortImageID(got), shortImageID(want))
 	}
+}
+
+// secretVariables is the secret of each variable that a service's grants name.
+func secretVariables(svc *config.Service) map[string]string {
+	out := map[string]string{}
+	for _, g := range svc.Secrets {
+		if g.Variable != "" {
+			out[g.Variable] = g.Name
+		}
+	}
+	return out
+}
+
+// variableDiffs names the variables that are set from another secret, or no longer.
+func variableDiffs(has, wanted map[string]string) []FieldDiff {
+	describe := func(secret string) string {
+		if secret == "" {
+			return ""
+		}
+		return "secret " + secret
+	}
+	var out []FieldDiff
+	for _, k := range slices.Sorted(maps.Keys(has)) {
+		if wanted[k] == "" {
+			out = append(out, FieldDiff{Field: "variable." + k, Before: describe(has[k])})
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(wanted)) {
+		if has[k] != wanted[k] {
+			out = append(out, FieldDiff{Field: "variable." + k, Before: describe(has[k]), After: describe(wanted[k])})
+		}
+	}
+	return out
 }
 
 // compareEnvironment never renders a value: only names and the kind of change.
