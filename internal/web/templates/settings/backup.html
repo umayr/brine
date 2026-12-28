@@ -11,14 +11,14 @@
   <form class="set-switch" method="post" action="/settings/switches/backup" aria-label="Backups" data-weakens="off">
     <input type="hidden" name="_csrf" value="{{.Switch.CSRF}}">
     {{template "ui/switch-row" (dict "S" .Switch "Label" "Backups" "Help" "Snapshots of Brine's own state: stacks, history, hosts and keys.")}}
-    {{if and .Configured .Switch.May}}<details class="set-schedule"{{if .Switch.Error}} open{{end}}><summary>Schedule</summary>
+    {{if and .Configured .Switch.May}}<div class="set-schedule">{{template "ui/opens" (dict "ID" "backup-schedule" "Text" "Schedule" "Open" .Switch.Error)}}<div id="backup-schedule"{{if not .Switch.Error}} hidden{{end}}>
       {{template "ui/row" (dict "For" "backup-every" "Label" "How often")}}
       <select class="ui-input" id="backup-every" name="every"{{if .EveryBy}} disabled{{end}}>{{range .Every}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "backup-set-by" (dict "By" .EveryBy "Top" $.Switch.By)}}
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "backup-keep" "Label" "Snapshots kept")}}
       <input class="ui-input set-number" id="backup-keep" name="keep" type="number" min="1" max="1000" value="{{.Settings.Keep}}"{{if .KeepBy}} disabled{{end}}>{{template "backup-set-by" (dict "By" .KeepBy "Top" $.Switch.By)}}
       {{template "ui/row-end"}}
-    </details>{{end}}
+    </div></div>{{end}}
     {{template "ui/switch-end" (dict "S" .Switch "Save" (or (not .Switch.Fixed) (and .Configured (or (not .EveryBy) (not .KeepBy)))))}}
   </form>
   {{if and .Configured (or .Switch.On .Rows .Unavailable)}}
