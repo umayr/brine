@@ -115,6 +115,8 @@ func (h *groupPages) saveGroup(ctx context.Context, g groups.Group) (groups.Grou
 	}
 	saved, err := h.Groups.Save(g)
 	if err == nil {
+		// A new group has no ID in the address, so the log is told it.
+		audit.NoteObject(ctx, saved.ID)
 		h.SyncGroupRules(ctx)
 	}
 	return saved, err

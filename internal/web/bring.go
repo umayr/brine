@@ -246,6 +246,9 @@ func (h *bringPages) bringCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	made, problem := h.makeBrought(r, bringTarget(r.PostFormValue("host")), app.Name, pkl.WithStackName(recipe, app.Name), running, start)
+	if made {
+		audit.NoteTarget(r.Context(), "", app.Name, "")
+	}
 	switch {
 	case !made:
 		refuse(problem)

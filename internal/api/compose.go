@@ -224,6 +224,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		}
 		stack.Host = paired
 	}
+	audit.NoteTarget(r.Context(), "", name, "")
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

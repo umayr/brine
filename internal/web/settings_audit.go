@@ -17,6 +17,7 @@ const auditPageSize = 100
 
 type auditRow struct {
 	audit.Entry
+	auditWords
 	Tone, Label string
 	ISO, Exact  string
 }
@@ -87,6 +88,7 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 			data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
 				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC")})
 		}
+		h.inWords(data.Rows)
 	}
 	data.Shown = len(data.Rows)
 	link := func(page int) string {

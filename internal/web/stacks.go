@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -312,6 +313,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.created(r, name)
+	audit.NoteTarget(r.Context(), "", name, "")
 	left := composeNotice(r.PostForm)
 	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
 	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
@@ -396,6 +398,7 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
 	}
+	audit.NoteTarget(r.Context(), "", name, "")
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return

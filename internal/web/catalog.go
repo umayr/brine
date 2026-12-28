@@ -227,6 +227,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 		return refuse("", "The stack's host or author could not be saved, so no stack was made.")
 	}
 	audit.NoteObject(r.Context(), name)
+	audit.NoteTarget(r.Context(), "", name, "")
 	h.created(r, name)
 	h.keepTie(name, source, app)
 	var session context.Context

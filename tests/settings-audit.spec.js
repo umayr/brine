@@ -33,9 +33,13 @@ test('audit log lists entries newest first and filters by actor, action and obje
   await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
   const rows = page.locator('#audit-results [data-row]');
   await expect(rows).toHaveCount(9);
-  await expect(rows.first()).toContainText('container.stop');
+  await expect(rows.first().locator('[data-audit-action]')).toHaveText('container.stop');
+  await expect(rows.first().locator('[data-audit-words]')).toHaveText('Stopped container');
   await expect(rows.first().locator('time[data-relative]')).toBeVisible();
-  await expect(rows.last()).toContainText('stack.deploy');
+  await expect(rows.last().locator('[data-audit-action]')).toHaveText('stack.deploy');
+  await expect(rows.last().locator('[data-audit-words]')).toHaveText('Deployed');
+  // A code that has no words shows itself.
+  await expect(page.locator('[data-audit-words]', { hasText: 'stack.restore.confirm' })).toHaveCount(1);
   // Another host than Brine's own is named, and never breaks at its hyphen; an
   // option is said beside the action.
   const host = rows.first().locator('.ui-lines-fig').first();
@@ -71,7 +75,7 @@ test('audit log is keyboard operable and offers a JSONL export', async ({ browse
   await page.keyboard.press('/');
   await expect(page.locator('input[data-filter]')).toBeFocused();
   await page.keyboard.type('stack.restart');
-  await expect(page.locator('#audit-results [data-row]')).toHaveCount(1);
+  await expect(page.locator('#audit-results [data-audit-words]')).toHaveText(['Restarted']);
   await page.keyboard.press('Escape');
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Export' }).click();

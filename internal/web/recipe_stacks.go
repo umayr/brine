@@ -76,6 +76,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.created(r, name)
+	audit.NoteTarget(r.Context(), "", name, "")
 	left := url.Values{}
 	if len(secrets) > 0 {
 		left["secret"] = secrets

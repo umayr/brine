@@ -169,6 +169,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
+	audit.NoteTarget(r.Context(), "", stack.Name, "")
 	if err := h.Stacks.RecordMaker(stack.Name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -965,6 +966,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
+	audit.NoteTarget(r.Context(), "", stack.Name, "")
 	if err := h.Stacks.RecordMaker(stack.Name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

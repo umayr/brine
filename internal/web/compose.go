@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/pkl"
@@ -177,6 +178,7 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.created(r, name)
+	audit.NoteTarget(r.Context(), "", name, "")
 	left := composeNotice(r.PostForm)
 	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
 	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
