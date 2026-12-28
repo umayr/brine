@@ -50,7 +50,7 @@ func readRuleForm(form url.Values) updateRuleForm {
 func ruleOf(st *store.Stack, target string, f updateRuleForm) webhooks.Trigger {
 	t := ruleTrigger(f)
 	name := "Updates of " + st.Name
-	t.Name, t.StackID, t.TargetID = name[:min(len(name), 100)], webhooks.StackID(st.Name, st.CreatedAt), target
+	t.Name, t.StackID, t.TargetID = name[:min(len(name), 100)], webhooks.StackID(st.ID, st.CreatedAt), target
 	return t
 }
 
@@ -233,7 +233,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
 		return v
 	}
-	id := webhooks.StackID(st.Name, st.CreatedAt)
+	id := webhooks.StackID(st.ID, st.CreatedAt)
 	t, err := h.hooks().UpdateRule(ctx, id)
 	refusals, readErr := h.ruleRefusals(ctx, st)
 	if err != nil || readErr != nil {
@@ -277,7 +277,7 @@ func (h *updatePages) ruleRefusals(ctx context.Context, st *store.Stack) ([]rule
 	if h.hooks() == nil {
 		return out, nil
 	}
-	refused, err := h.hooks().UpdateRefusals(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	refused, err := h.hooks().UpdateRefusals(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	for _, r := range refused {
 		out = append(out, ruleRefusal{Reason: r.Reason, Why: ruleReason(r.Reason), Step: r.Change.Step, Service: r.Change.Service, From: r.Change.From, To: r.Change.To, At: r.UpdatedAt})
 	}
@@ -327,7 +327,7 @@ func (h *updatePages) saveUpdateRule(ctx context.Context, st *store.Stack, f upd
 	if !ok || h.Deploys.Updates() == nil {
 		return http.StatusServiceUnavailable, "This stack's target cannot be updated by a rule."
 	}
-	id := webhooks.StackID(st.Name, st.CreatedAt)
+	id := webhooks.StackID(st.ID, st.CreatedAt)
 	old, err := h.hooks().UpdateRule(ctx, id)
 	if err != nil {
 		return http.StatusServiceUnavailable, "The current rule cannot be read."
@@ -358,7 +358,7 @@ func (h *updatePages) storeRule(ctx context.Context, t webhooks.Trigger) (int, s
 }
 
 func (h *updatePages) removeUpdateRule(ctx context.Context, st *store.Stack) (int, string) {
-	t, err := h.hooks().UpdateRule(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	t, err := h.hooks().UpdateRule(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err == nil && t != nil && t.Group != "" {
 		return http.StatusConflict, "This rule is from a group. Change it there, or give the stack its own."
 	}

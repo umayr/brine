@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -12,7 +13,7 @@ import (
 func (r *saved) begin(state State, now time.Time) *Execution {
 	e := &Execution{ID: newID("exec_"), RunVersion: r.Run.Version, Action: r.Run.Action, State: state, At: now.UTC()}
 	for _, m := range r.Run.Order() {
-		e.Steps = append(e.Steps, Step{Stack: m.Stack, State: Pending})
+		e.Steps = append(e.Steps, Step{Stack: store.TmpName(m.Stack), State: Pending})
 	}
 	r.Executions = append([]*Execution{e}, r.Executions...)
 	r.Executions = r.Executions[:min(len(r.Executions), history)]

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 var (
@@ -94,8 +96,8 @@ type IncomingRequest struct {
 
 // DeployRef names a deploy record.
 type DeployRef struct {
-	Stack string `json:"stack"`
-	ID    string `json:"id"`
+	Stack store.StackID `json:"stack"`
+	ID    string        `json:"id"`
 }
 
 // Settler is a dispatcher that can settle a sent deploy from its record,
@@ -339,12 +341,13 @@ func firstRecord[T any](ctx context.Context, q querier, query string, args ...an
 	return v, nil
 }
 
-// StackID names a stack in a trigger: a stack of the same name made later has
-// another one. It is empty for a stack without a name or a creation time.
-func StackID(name string, created time.Time) string {
-	if name == "" || created.IsZero() {
+// StackID names a stack in a trigger and in events: a stack made later has
+// another one, and renaming changes nothing. It is empty for a stack without an
+// ID or a creation time.
+func StackID(id store.StackID, created time.Time) string {
+	if id == "" || created.IsZero() {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(name + "\x00" + created.UTC().Format(time.RFC3339Nano)))
+	sum := sha256.Sum256([]byte(string(id) + "\x00" + created.UTC().Format(time.RFC3339Nano)))
 	return "stack_" + hex.EncodeToString(sum[:])
 }

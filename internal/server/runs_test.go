@@ -25,7 +25,7 @@ var runner = runs.Person{By: "password", Name: "admin", Via: "cookie"}
 // hostRun saves a run of the rig's stack on its host.
 func hostRun(t *testing.T, s *Server, tr webhooks.Trigger, action string) runs.Run {
 	t.Helper()
-	run, err := s.runs.Save(runs.Run{Name: action, Action: action, Stacks: []runs.Member{{Stack: "example", StackID: tr.StackID, TargetID: tr.TargetID}}})
+	run, err := s.runs.Save(runs.Run{Name: action, Action: action, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: tr.TargetID}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	}
 
 	// A stack that moved since the run was saved is left alone.
-	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", StackID: tr.StackID, TargetID: "local"}}}
+	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: "local"}}}
 	if got := steps.Schedule(ctx, moved, moved.Stacks[0], func(string) {}); got.State != runs.Refused || host.applies != 3 {
 		t.Fatalf("moved: %+v applies=%d", got, host.applies)
 	}

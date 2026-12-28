@@ -68,7 +68,7 @@ func (w MoveWork) Hold(ctx context.Context, stack string) (func(), error) {
 // stack is the stack of m, and not a later one of its name.
 func (w MoveWork) stack(m moves.Move) (*store.Stack, error) {
 	st, err := w.Deploys.stacks.Get(m.Stack)
-	if errors.Is(err, store.ErrStackNotFound) || err == nil && webhooks.StackID(st.Name, st.CreatedAt) != m.StackID {
+	if errors.Is(err, store.ErrStackNotFound) || err == nil && webhooks.StackID(st.ID, st.CreatedAt) != m.StackID {
 		return nil, hostdeploy.ErrStackGone
 	}
 	return st, err

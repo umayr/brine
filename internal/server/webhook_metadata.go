@@ -10,11 +10,11 @@ import (
 )
 
 func observeMetadata(stacks *store.FSStore) webhooks.MetadataObservationFunc {
-	return func(ctx context.Context, name string) (webhooks.MetadataObservation, error) {
+	return func(ctx context.Context, id string) (webhooks.MetadataObservation, error) {
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
-		st, exists, e := stacks.ObserveMetadata(name)
+		st, exists, e := stacks.ObserveMetadata(id)
 		if e != nil {
 			return webhooks.MetadataObservation{}, webhooks.ErrInvalid
 		}
@@ -67,7 +67,7 @@ func journalMetadata(ctx context.Context, stacks *store.FSStore, svc *webhooks.S
 		}
 		prepareCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		id, e := svc.BeginMetadataMutation(prepareCtx, st.Name, sid, beforeHead, change.Kind, []webhooks.Event{event})
+		id, e := svc.BeginMetadataMutation(prepareCtx, string(st.ID), sid, beforeHead, change.Kind, []webhooks.Event{event})
 		if e != nil {
 			return store.MetadataCommit{}, e
 		}

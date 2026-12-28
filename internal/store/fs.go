@@ -174,6 +174,12 @@ func (s *FSStore) List() ([]*Stack, error) {
 	return stacks, nil
 }
 
+// Find is the one place that turns what a person or an address says, a stack's
+// name, into the stack. Everything else is by ID.
+func (s *FSStore) Find(name string) (*Stack, error) {
+	return s.Get(name)
+}
+
 func (s *FSStore) Get(name string) (*Stack, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

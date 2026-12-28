@@ -173,7 +173,7 @@ func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) s
 	}
 	var err, ownErr error
 	v.All, err = h.hooks().Reliability(ctx)
-	v.Own, ownErr = h.hooks().StackReliability(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	v.Own, ownErr = h.hooks().StackReliability(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err != nil || ownErr != nil {
 		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Not known", levelUnknown
 		return v
@@ -233,7 +233,7 @@ func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Reques
 		problem = reliabilityProblem(webhooks.ErrInvalid)
 	case h.hooks() != nil:
 		problem = ""
-		if err := h.hooks().SetStackReliability(r.Context(), webhooks.StackID(st.Name, st.CreatedAt), own); err != nil {
+		if err := h.hooks().SetStackReliability(r.Context(), webhooks.StackID(st.ID, st.CreatedAt), own); err != nil {
 			problem = reliabilityProblem(err)
 		}
 	}

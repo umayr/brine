@@ -315,7 +315,7 @@ func (h *deployPages) deployTriggers(ctx context.Context, stack *store.Stack) st
 	if err != nil {
 		return "unknown"
 	}
-	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	id := webhooks.StackID(stack.ID, stack.CreatedAt)
 	if slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool {
 		return t.Enabled && (t.Action == "deploy" || t.Action == webhooks.ActionUpdate) && t.StackID == id
 	}) {

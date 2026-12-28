@@ -260,7 +260,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
 	run.result.Status, run.result.Outcome, run.result.Reason = ended.Status, ended.Outcome, ended.Reason
 	if out.Sent && out.Record != nil {
-		run.result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
+		run.result.Deploy = &webhooks.DeployRef{Stack: st.ID, ID: out.Record.RequestID}
 	}
 	run.op.Report(eventVersion(out.Record), eventSnapshots(out.Record))
 	run.finish(kind, outcome, effects, reason)

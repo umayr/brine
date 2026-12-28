@@ -6,6 +6,7 @@ package server
 // "Back up now".
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -25,10 +26,18 @@ type runSteps struct{ s *Server }
 
 var _ runs.Steps = runSteps{}
 
+// name is what the run's stack is called now, or was when it was saved.
+func (r runSteps) name(m runs.Member) string {
+	if st, _, ok := r.member(m); ok {
+		return st.Name
+	}
+	return cmp.Or(m.Name, string(m.Stack))
+}
+
 // member finds the stack a run listed, and not a later one of its name.
 func (r runSteps) member(m runs.Member) (*store.Stack, string, bool) {
-	st, err := r.s.Stacks.Get(m.Stack)
-	if err != nil || webhookStackID(st) != m.StackID {
+	st, err := r.s.Stacks.Get(store.TmpName(m.Stack))
+	if err != nil || webhookStackID(st) != m.Identity {
 		return nil, "", false
 	}
 	host := ""
@@ -114,12 +123,12 @@ func (r runSteps) stopped(ctx context.Context, action string, st *store.Stack, s
 
 // Plan sends nothing and changes nothing the stack runs.
 func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m runs.Member) runs.Step {
-	step := runs.Step{Stack: m.Stack, State: runs.Planned}
+	step := runs.Step{Stack: cmp.Or(m.Name, string(m.Stack)), ID: m.Stack, State: runs.Planned}
 	st, host, ok := r.member(m)
 	if !ok {
 		return refusedStep(step, "stack_gone")
 	}
-	step.Host = host
+	step.Stack, step.Host = st.Name, host
 	// Bounded as the stack's own update is: a pull that hangs refuses the step.
 	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
@@ -295,19 +304,19 @@ func (r runSteps) await(ctx context.Context, step runs.Step, id string, sent fun
 }
 
 func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sent func(string)) runs.Step {
-	step := runs.Step{Stack: m.Stack}
+	step := runs.Step{Stack: cmp.Or(m.Name, string(m.Stack)), ID: m.Stack}
 	st, host, ok := r.member(m)
 	if !ok {
 		return refusedStep(step, "stack_gone")
 	}
-	step.Host = host
+	step.Stack, step.Host = st.Name, host
 	if r.stopped(ctx, run.Action, st, &step) {
 		return step
 	}
 	if r.s.hooks() == nil {
 		return refusedStep(step, "schedules_off")
 	}
-	t := webhooks.Trigger{ID: run.ID, Name: run.Name, StackID: m.StackID, TargetID: m.TargetID, Action: run.Action, Enabled: true, NoEndDate: true, Schedule: run.Schedule}
+	t := webhooks.Trigger{ID: run.ID, Name: run.Name, StackID: m.Identity, TargetID: m.TargetID, Action: run.Action, Enabled: true, NoEndDate: true, Schedule: run.Schedule}
 	if run.Action == runs.Backup {
 		backup, why := r.backup(ctx, st)
 		if why == "" && backup.TargetID != m.TargetID {
@@ -333,7 +342,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		return step
 	}
 	if hostdeploy.ValidRequestID(step.RequestID) {
-		rec, err := r.s.deploys.Requests.Store.Load(store.TmpID(step.Stack), step.RequestID)
+		rec, err := r.s.deploys.Requests.Store.Load(store.TmpID(store.TmpName(step.Ref())), step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
@@ -364,7 +373,7 @@ func (r runSteps) Missed(ctx context.Context, run runs.Run, reason string) {
 	}
 	for _, m := range run.Stacks {
 		err := r.s.webhooks.Publish(ctx, webhooks.Event{ID: webhooks.NewOperationID() + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: time.Now(),
-			Stack: webhooks.Resource{ID: m.StackID, Name: m.Stack, Kind: "stack"}, Target: webhooks.Resource{ID: m.TargetID}, Action: run.Action, Reason: reason})
+			Stack: webhooks.Resource{ID: m.Identity, Name: r.name(m), Kind: "stack"}, Target: webhooks.Resource{ID: m.TargetID}, Action: run.Action, Reason: reason})
 		if err != nil {
 			log.Print("A missed run could not be published; its history shows it")
 		}

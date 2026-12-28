@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -53,7 +54,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 	for _, g := range all {
 		for _, m := range g.Stacks {
 			if g.Rule != nil {
-				members[m.StackID] = m
+				members[m.Identity] = m
 			}
 		}
 	}
@@ -72,8 +73,8 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 		if own[id] || m.Unreadable {
 			continue
 		}
-		st, err := h.Stacks.Get(m.Stack)
-		if err != nil || webhooks.StackID(st.Name, st.CreatedAt) != id {
+		st, err := h.Stacks.Get(store.TmpName(m.Stack))
+		if err != nil || webhooks.StackID(st.ID, st.CreatedAt) != id {
 			continue
 		}
 		if from == nil || ruleNever(st) != "" {
@@ -163,7 +164,7 @@ func (h *groupPages) stackRuleGroup(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	code, problem := http.StatusServiceUnavailable, "Groups are not available."
 	code, problem = http.StatusOK, ""
-	if err := h.Groups.Choose(webhooks.StackID(st.Name, st.CreatedAt), id); err != nil {
+	if err := h.Groups.Choose(webhooks.StackID(st.ID, st.CreatedAt), id); err != nil {
 		code, problem = groupStatus(err), sentence(err.Error())+"."
 	} else {
 		h.SyncGroupRules(r.Context())

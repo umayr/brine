@@ -321,7 +321,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				}
 				ran := func(outcome hostdeploy.Outcome, state string, ago time.Duration) {
 					rec := hosttest.Record(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
-					rec.Stack = "web"
+					rec.Stack, rec.StackID = "web", "web"
 					testutil.OK(t, r.svc.Store.Save(rec))
 				}
 				// Later than the stack was made.

@@ -66,7 +66,7 @@ func (s *Service) ruleWait(ctx context.Context, st updates.Stack) int {
 	if hooks == nil {
 		return 0
 	}
-	t, err := hooks.UpdateRule(ctx, webhooks.StackID(st.Name, st.Created))
+	t, err := hooks.UpdateRule(ctx, webhooks.StackID(store.TmpID(st.Name), st.Created))
 	if err != nil || t == nil {
 		return 0
 	}

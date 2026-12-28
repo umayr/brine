@@ -109,7 +109,7 @@ func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store
 		return
 	}
 	triggers, err := h.hooks().Triggers(ctx)
-	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	id := webhooks.StackID(stack.ID, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
 		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
 	}

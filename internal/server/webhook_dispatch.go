@@ -28,7 +28,7 @@ func webhookStackID(st *store.Stack) string {
 	if st == nil {
 		return ""
 	}
-	return webhooks.StackID(st.Name, st.CreatedAt)
+	return webhooks.StackID(st.ID, st.CreatedAt)
 }
 func (d *webhookDispatcher) localTargetID() string {
 	r := d.s.Agent.Dill()

@@ -38,7 +38,7 @@ func (h *movePages) routes(r router) {
 	r.Get("/api/stacks/{name}/move", h.moveAPI)
 }
 
-func stackID(st *store.Stack) string { return webhooks.StackID(st.Name, st.CreatedAt) }
+func stackID(st *store.Stack) string { return webhooks.StackID(st.ID, st.CreatedAt) }
 
 // ---------------------------------------------------------------- the pages
 
@@ -369,7 +369,7 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 	}
 	all, _ := h.Runs.List() // the runs page says that they cannot be read
 	for _, run := range all {
-		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.StackID == id && (m.TargetID != now) == left }) {
+		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.Identity == id && (m.TargetID != now) == left }) {
 			out = append(out, moveLink{"The run " + run.Name, "/runs/" + url.PathEscape(run.ID)})
 		}
 	}
