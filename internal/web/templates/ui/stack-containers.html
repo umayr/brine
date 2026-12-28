@@ -62,4 +62,4 @@
   {{- if and .Newer .Source}}<div><dt>Releases</dt><dd><a href="{{.Source}}" target="_blank" rel="noopener noreferrer">Release notes</a></dd></div>{{end}}{{end}}
   {{- if not .Seen.IsZero}}<div><dt>New image</dt><dd>found {{template "ui/time" (stamp .Seen)}}</dd></div>{{end}}
   {{- with .Pinned}}<div><dt>Pinned</dt><dd>Update does not fetch it. Put this digest in the stack file: <code class="stack-mono">{{.}}</code> <button type="button" class="ui-button ui-button-link" data-copy="{{.}}" aria-label="Copy the new digest of {{$u.Service.Service}}"><span>Copy</span></button></dd></div>{{end}}
-  {{- with .Unclear}}<div><dt>Newer</dt><dd>cannot tell: {{.}}</dd></div>{{end}}{{end}}
+  {{- with .Unclear}}<div><dt>Newer</dt><dd>{{if not $u.Held}}cannot tell: {{end}}{{.}}</dd></div>{{end}}{{end}}

@@ -146,6 +146,26 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 		return d
 	}
 	d.ID = newest.RequestID + " " + string(newest.Outcome)
+	// Going back deploys with pull policy never. Whether the recipe itself says
+	// so is read from the newest deploy of the source.
+	earlier := wentBack(records, deployed)
+	recipeNever := map[string]bool{}
+	if earlier {
+		var source *hostdeploy.Record
+		var forward []*agentapi.PlannedImage
+		for _, r := range records {
+			var plan agentapi.DeployPlan
+			if r.Host == host && r.Succeeded() && r.ActionName() != hostdeploy.ActionJob && !r.PulledFirst() && !wentBack(records, r) &&
+				(source == nil || r.Sent().After(source.Sent())) && protojson.Unmarshal(r.Plan, &plan) == nil && plan.GetImages() != nil {
+				source, forward = r, plan.GetImages().GetItems()
+			}
+		}
+		for _, image := range forward {
+			for _, service := range image.GetServices() {
+				recipeNever[service] = image.GetPull() == "never"
+			}
+		}
+	}
 	never := map[string]bool{}
 	for _, image := range policies {
 		for _, service := range image.GetServices() {
@@ -154,11 +174,25 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 	}
 	for _, image := range images {
 		for _, service := range image.GetServices() {
-			d.Images = append(d.Images, updates.Image{Service: service, Reference: image.GetReference(), Never: never[service+" "+image.GetReference()]})
+			held := never[service+" "+image.GetReference()]
+			d.Images = append(d.Images, updates.Image{Service: service, Reference: image.GetReference(), Never: held, Earlier: earlier && held && !recipeNever[service]})
 		}
 	}
 	slices.SortFunc(d.Images, func(a, b updates.Image) int { return strings.Compare(a.Service, b.Service) })
 	return d
+}
+
+// wentBack reports whether r ran an earlier version: it went back, or restored
+// data with the files of a deploy that had.
+func wentBack(records []*hostdeploy.Record, r *hostdeploy.Record) bool {
+	for r.GoBack == "" && r.Base != "" {
+		i := slices.IndexFunc(records, func(b *hostdeploy.Record) bool { return b.RequestID == r.Base })
+		if i < 0 {
+			return false
+		}
+		r = records[i]
+	}
+	return r.GoBack != ""
 }
 
 func (u checkSource) Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {

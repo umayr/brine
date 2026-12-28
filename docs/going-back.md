@@ -92,6 +92,7 @@ the commit, the images that differ from what runs, or the time.
   engine is the same and the agent can run recorded images. Otherwise the history
   says what is missing.
 - A matching data snapshot is offered, unticked.
+- While it runs, newer images are **not checked**, as nothing was pulled.
 - The containers then run an image by its ID. Brine shows the tag it was
   deployed as, and the review shows the tag beside the ID.
 
