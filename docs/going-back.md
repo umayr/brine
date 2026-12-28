@@ -83,7 +83,9 @@ the commit, the images that differ from what runs, or the time.
 - Variables and secrets are the **current** ones; the review names variables that
   changed. Hook jobs run again.
 - The workspace or Git files do not change; the stack page shows which version
-  runs. Git auto-deploy would deploy the new version again on its next commit,
+  runs, and that the files are newer. **Restore** beside it, for a workspace
+  stack's owner, [restores the files](source-history.md#restore) that run. A
+  later save shows **Changes not deployed**. Git auto-deploy would deploy the new version again on its next commit,
   so the review offers to pause it. Turned on again, it [deploys the branch's
   newest commit](git.md#auto-deploy).
 - Offered only when Brine has the image IDs, the host still has the files, the

@@ -106,8 +106,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 		add(*a)
 	}
-	// Held source has its own alert above, and a version gone back to has too.
-	if d.Undeployed && !failed && held == nil && d.Earlier == nil {
+	// Held source has its own alert above. A version gone back to says on its own
+	// line that the files are newer, until more is saved.
+	if d.Undeployed && !failed && held == nil && (d.Earlier == nil || d.Earlier.Edited) {
 		add(stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Changes not deployed", Why: "The saved source differs from the last deploy.", Buttons: planButtons()})
 	}
 	if d.SourceUnknown {

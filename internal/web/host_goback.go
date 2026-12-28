@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -103,6 +104,12 @@ type earlierVersion struct {
 	// Source is where the stack's files come from, and Differs how they compare
 	// with what runs: "differs", "same", or "unknown" when they cannot be read.
 	Source, Differs string
+	// Restore is the kept version of a workspace stack that has the running
+	// files, or 0 when they differ in no known way or no version has them.
+	Restore int
+	// Edited is whether the source also differs from the newest deploy that was
+	// not a going back, so that it has changes nothing ever ran.
+	Edited bool
 }
 
 func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
@@ -110,7 +117,8 @@ func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, 
 	if err != nil {
 		return nil
 	}
-	rec := hostdeploy.RunningNow(records)
+	running := hostdeploy.RunningNow(records)
+	rec := running
 	// A restore runs an earlier deploy's files, and one that had itself gone
 	// back still is an earlier version.
 	for rec != nil && rec.GoBack == "" && rec.Base != "" {
@@ -128,7 +136,33 @@ func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, 
 		v.Source = "Git"
 	}
 	v.Differs, _ = h.Deploys.SourceSince(ctx, stack, rec)
+	if v.Differs != "differs" {
+		return v
+	}
+	if newest := newestForward(records, host, rec); newest != nil {
+		since, _ := h.Deploys.SourceSince(ctx, stack, newest)
+		v.Edited = since == "differs"
+	}
+	if stack.Git == nil && running.FilesDigest != "" {
+		// Without the history there is no Restore to offer, and History says why.
+		versions, _ := h.Versions.List(ctx, stack, 0, -1)
+		if i := slices.IndexFunc(versions, func(kept history.Version) bool { return kept.Digest == running.FilesDigest }); i >= 0 {
+			v.Restore = versions[i].Number
+		}
+	}
 	return v
+}
+
+// newestForward is the newest successful deploy on host before back that
+// deployed the source, not an earlier version.
+func newestForward(records []*hostdeploy.Record, host string, back *hostdeploy.Record) (newest *hostdeploy.Record) {
+	for _, r := range records {
+		if r.Host == host && r.Succeeded() && hostdeploy.IsDeploy(r.ActionName()) && r.GoBack == "" && r.Base == "" &&
+			r.Sent().Before(back.Sent()) && (newest == nil || r.Sent().After(newest.Sent())) {
+			newest = r
+		}
+	}
+	return newest
 }
 
 const autoDeployPaused = "Auto-deploy is paused. Turn it on again in the stack's Git settings."
