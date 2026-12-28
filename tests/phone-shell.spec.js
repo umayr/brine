@@ -71,7 +71,7 @@ test('More opens a sheet with the other pages, by keyboard alone, and Escape giv
   await opener.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'More pages' });
-  await expect(dialog.getByRole('link')).toHaveText(['Images', 'Settings', 'Building blocks', 'Repositories', 'Networks and volumes', 'Runs']);
+  await expect(dialog.getByRole('link')).toHaveText(['Resources', 'Settings', 'Building blocks', 'Repositories', 'Runs']);
   await expect(dialog.getByRole('button')).toHaveText(['Light or dark', 'Close']);
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
   await dialog.getByRole('button', { name: 'Light or dark' }).press('Enter');
@@ -84,8 +84,8 @@ test('More opens a sheet with the other pages, by keyboard alone, and Escape giv
   await page.mouse.click(200, 20);
   await expect(dialog).toBeHidden();
   await opener.click();
-  await dialog.getByRole('link', { name: 'Images' }).click();
-  await expect(page).toHaveURL(/\/images$/);
+  await dialog.getByRole('link', { name: 'Resources' }).click();
+  await expect(page).toHaveURL(/\/resources\/images$/);
   await expect(bar(page).getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'true');
 });
 

@@ -146,7 +146,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 			t.Fatalf("unauthenticated %s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	for _, path := range []string{"/stacks/demo", "/containers/ordinary", "/images"} {
+	for _, path := range []string{"/stacks/demo", "/containers/ordinary", "/resources/images"} {
 		w := call("GET", path, "")
 		if w.Code != 200 || !strings.Contains(w.Body.String(), sockets[1]) || strings.Contains(w.Body.String(), sockets[0]) || !strings.Contains(w.Body.String(), `aria-label="Unknown"`) {
 			t.Fatalf("identity %s: %d %s", path, w.Code, w.Body.String())

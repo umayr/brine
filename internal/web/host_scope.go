@@ -68,6 +68,12 @@ func (h *Handler) scoped(w http.ResponseWriter, r *http.Request) (hostScope, boo
 	return s, false
 }
 
+// Section is the menu entry of the page: "resources" for each of its tabs.
+func (p pageData) Section() string {
+	section, _, _ := strings.Cut(p.Page, "/")
+	return section
+}
+
 func missingHostPage(path string) string {
 	if page := strings.TrimPrefix(path, "/"); page != "" {
 		return page

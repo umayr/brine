@@ -1,14 +1,14 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Disk usage — Brine{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" (.At "/images") "Label" "Images")}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At "/resources/images") "Label" "Resources")}}{{end}}
 
 {{define "content"}}
 <div class="disk">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     <h1 class="ui-head-title">Disk usage</h1>
-    {{if .HostChoices}}<form method="get" action="/images/disk" class="disk-host">
+    {{if .HostChoices}}<form method="get" action="/resources/disk" class="disk-host">
       <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>{{end}}

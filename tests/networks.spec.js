@@ -25,7 +25,7 @@ async function open(page, path) {
 
 // Before the tests that make and remove networks.
 test('says what is used, what is not, and offers to remove only a network that nothing uses', async ({ page }) => {
-  await open(page, '/resources');
+  await open(page, '/resources/networks');
   await expectResources(page, { container: 'grafana', network: 'fixture-net', volume: 'fixture-data', unusedNetwork: 'byhand', unusedVolume: 'fixture-unused' });
 });
 
@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark']) {
     test(`the New network dialog fits, ${theme} at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      await open(page, '/resources');
+      await open(page, '/resources/networks');
       await page.getByRole('button', { name: 'New network' }).click();
       const dialog = page.getByRole('dialog', { name: 'New network' });
       await dialog.getByText('More', { exact: true }).click();
@@ -63,7 +63,7 @@ test('a Plan that misses a network makes it and plans again', async ({ page }) =
 });
 
 test('by keyboard: a refusal is said, and a network made elsewhere needs its name', async ({ page }) => {
-  await open(page, '/resources');
+  await open(page, '/resources/networks');
   await page.getByRole('button', { name: 'New network' }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New network' });
   await expect(dialog.getByLabel('Name')).toBeFocused();

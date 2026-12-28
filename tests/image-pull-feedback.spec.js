@@ -73,7 +73,7 @@ for (const [outcome, message] of [
       if (outcome === 'HTTP failure') return route.fulfill({ status: 504, contentType: 'text/html', body: '<strong>Unexpected error response</strong>' });
       return route.fulfill({ status: 200, contentType: 'text/html', body: `<div>${message}</div>` });
     });
-    await page.goto(new URL('/images', base).href);
+    await page.goto(new URL('/resources/images', base).href);
     await page.getByRole('button', { name: 'Pull image', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Pull image' });
     const ref = dialog.getByRole('textbox', { name: 'Image reference' });
@@ -97,7 +97,7 @@ for (const [outcome, message] of [
 test('a timed-out pull releases the dialog without resubmitting', async ({ page }) => {
   const fixture = await startImagePullFixture(() => {});
   try {
-    await page.goto(new URL('/images', fixture.base).href);
+    await page.goto(new URL('/resources/images', fixture.base).href);
     await page.getByRole('button', { name: 'Pull image', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Pull image' });
     const form = dialog.locator('form[hx-post]');

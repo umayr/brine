@@ -55,7 +55,9 @@ func (h *homePages) palettePages() []palettePage {
 		{Label: "Dashboard", Href: "/", Group: "page", Keys: []string{"g", "d"}},
 		{Label: "Stacks", Href: "/stacks", Group: "page", Keys: []string{"g", "s"}},
 		{Label: "Containers", Href: "/containers", Group: "page", Keys: []string{"g", "c"}},
-		{Label: "Images", Href: "/images", Group: "page", Keys: []string{"g", "i"}},
+		{Label: "Images", Href: "/resources/images", Group: "page", Keys: []string{"g", "i"}, Also: "resources"},
+		{Label: "Networks", Href: "/resources/networks", Group: "page", Also: "resources"},
+		{Label: "Volumes", Href: "/resources/volumes", Group: "page", Also: "resources"},
 		{Label: "Hosts", Href: hostsPath, Group: "page", Keys: []string{"g", "h"}},
 	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
@@ -66,7 +68,6 @@ func (h *homePages) palettePages() []palettePage {
 		palettePage{Label: "New stack", Href: "/stacks/new", Group: "page", Also: "app catalog compose"},
 		palettePage{Label: "Repositories", Href: "/repositories", Group: "page"},
 		palettePage{Label: "Building blocks", Href: "/recipes", Group: "page", Also: "recipes snippets"},
-		palettePage{Label: "Networks & volumes", Href: "/resources", Group: "page"},
 		palettePage{Label: "Runs", Href: "/runs", Group: "page"},
 		palettePage{Label: "Settings", Href: "/settings", Group: "settings", Keys: []string{"g", ","}},
 	)
