@@ -106,6 +106,7 @@ func main() {
 		}
 	}
 	handler, err := web.New(pages)
+	p.Names.Names = handler
 	if err != nil {
 		log.Fatal(err)
 	}

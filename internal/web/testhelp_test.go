@@ -58,6 +58,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 	d.Agents, d.Groups, d.Runs, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, p.Versions, func(store.StackID) {}
 	h, err := New(d)
 	fail(err)
+	p.Names.Names = h
 	return h
 }
 

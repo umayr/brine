@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
@@ -37,12 +38,35 @@ type Parts struct {
 	Runs           *runs.Service
 	Moves          *moves.Service
 	Versions       *history.History
+	// Names is to be given the handler once it is made: the parts name stacks by
+	// their hosts.
+	Names *Later
+}
+
+// Later is the hosts' names of what is made after the parts that ask for them.
+// Until Names is set, hosts go by their IDs.
+type Later struct{ Names hosts.Names }
+
+func (l *Later) HostName(id string) string {
+	if l.Names == nil {
+		return id
+	}
+	return l.Names.HostName(id)
+}
+
+func (l *Later) HostNamed(ctx context.Context, name string) (string, bool) {
+	if l.Names == nil {
+		return "", false
+	}
+	return l.Names.HostNamed(ctx, name)
 }
 
 // Open opens the parts in dir. The runs have no steps and the moves do no work.
 func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service) Parts {
 	versions := history.Open(context.Background(), dir, stacks, gr)
+	names := &Later{}
 	return Parts{
+		Names:          names,
 		Audit:          audit.Open(filepath.Join(dir, "audit"), audit.DefaultMaxBytes),
 		Secrets:        secretfiles.NewManager(secretfiles.NewStore(dir, stacks)),
 		RegistryLogins: registrylogin.Open(dir),
@@ -50,10 +74,10 @@ func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service
 		Repos:          repos.New(dir, stacks, gr, versions, on.Lock),
 		Catalogs:       catalog.NewSources(dir, gr),
 		Agents: &agents.Server{
-			Service:  &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), Versions: versions, Deploy: func() *hostdeploy.Service { return on.Requests }, Host: on.Host, Variables: on.Variables},
+			Service:  &agents.Service{Stacks: stacks, Names: names, Drafts: drafts.Open(dir), Versions: versions, Deploy: func() *hostdeploy.Service { return on.Requests }, Host: on.Host, Variables: on.Variables},
 			Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "test" },
 		},
-		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks, nil)),
+		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks, names)),
 		Runs:     runs.Open(filepath.Join(dir, "runs.json"), nil),
 		Moves:    moves.Open(filepath.Join(dir, "moves"), nil),
 		Versions: versions,

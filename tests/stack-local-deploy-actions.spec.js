@@ -115,7 +115,7 @@ for (const theme of ['light', 'dark']) {
 for (const [name, answer, words, why, signIn] of [
   ['Brine cannot be reached', route => route.abort(), 'Connection lost, checking', 'never sent again', null],
   ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Connection lost, checking', 'never sent again', null],
-  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Fobservability'],
+  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Flocal%2Fobservability'],
   ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome unknown', 'Request not found', null],
 ]) {
   test(`when ${name} after an apply is sent, the page says so and never shows success`, async ({ page }) => {

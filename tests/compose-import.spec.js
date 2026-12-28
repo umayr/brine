@@ -106,7 +106,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     } else {
       await expect(act).toContainText('./config');
       await expect(rest).toContainText('Volumes are new and empty');
-      await expect(rest).toContainText(`<deploy-dir>${stackPath(name)} on a paired host`);
+      await expect(rest).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
     }
     expect(await fits()).toBe(true);
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });

@@ -751,6 +751,72 @@ def recipes(case):
              "the web service to answer")
 
 
+def keep(brine, names):
+    """has Brine keep everything that it knows a stack by, for every stack of names,
+    and gives the token limited to each"""
+    for path, body in (("/api/groups", {"name": "kept", "stacks": names}),
+                       ("/api/runs", {"name": "kept", "action": "restart", "stacks": names})):
+        status, answer = brine.api("POST", path, body)
+        ensure(status in (200, 201), f"POST {path}", (status, answer))
+    options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
+    tokens = {}
+    for name in names:
+        option = options[name]
+        status, answer = brine.api("POST", "/api/webhooks/triggers", {
+            "name": name, "stack_id": option["stack_id"], "target_id": option["target_id"],
+            "action": "plan", "enabled": True, "requests_per_minute": 6})
+        ensure(status == 201, "saved a trigger", (status, answer))
+        status, body, _ = brine.post(f"/web/stacks/{name}/update-rule", {
+            "steps": "minor", "wait": "3", "days": "mon", "from": "00:00", "until": "00:00", "zone": "UTC"})
+        ensure(status == 200 and "minor" in page_text(body), "saved an update rule", (status, page_text(body)[:600]))
+        status, body, _ = brine.post("/settings/alerts", {
+            "name": name, "kind": "webhook", "address": "https://alerts.invalid/hook",
+            "kinds": "deploy_failed", "stacks": option["stack_id"]})
+        ensure(status in (200, 303), "saved an alert destination", (status, page_text(body)[:600]))
+        status, body, _ = brine.post("/settings/tokens", {
+            "password": brine.password, "name": name, "role": "limited", "right": "read", "stack": name, "days": "30"})
+        made = re.search(r'class="set-secret"[\s\S]*?data-copy="([^"]+)"', body)
+        ensure(status == 200 and made, "made a limited token", (status, page_text(body)[:600]))
+        tokens[name] = secret(made.group(1))
+    return tokens
+
+
+def kept(brine, tokens):
+    """everything that keep made still means the stack it was made for"""
+    def read(path):
+        status, body = brine.api("GET", path)
+        ensure(status == 200, f"GET {path}", (status, body[:600]))
+        return json.loads(body)
+
+    hosts = {s["name"]: s["host"] for s in read("/api/stacks")}
+    at = {name: f"{hosts[name]}/{name}" for name in tokens}
+
+    def listed(path, key):
+        found = read(path)
+        found = found if isinstance(found, list) else found[key]
+        return next(x for x in found if x["name"] == "kept")
+
+    group = listed("/api/groups", "groups")
+    ensure(sorted(f"{m['host']}/{m['name']}" for m in group["stacks"]) == sorted(at.values()), "the group", group)
+    run = listed("/api/runs", "runs")
+    ensure(sorted(f"{m['host']}/{m['stack']}" for m in run["stacks"]) == sorted(at.values()), "the run", run)
+    hooks, alerts = read("/api/webhooks/"), read("/api/alerts")
+    alerts = alerts if isinstance(alerts, list) else alerts["destinations"]
+    ids = {o["stack_name"]: o["stack_id"] for o in hooks["options"]}
+    for name in tokens:
+        ident = ids[name]
+        trigger = next(t for t in hooks["triggers"] if t["name"] == name)
+        ensure(trigger["stack_id"] == ident and hooks["stack_names"][ident] == at[name], "the trigger", (trigger, hooks["stack_names"]))
+        alert = next(a for a in alerts if a["name"] == name)
+        ensure(alert["stacks"] == [ident], "the alert destination", alert)
+        rule = read(f"/api/stacks/{at[name]}/update-rule")
+        ensure(rule.get("rule") and "minor" in rule["rule"]["steps"], "the update rule", rule)
+        for other in tokens:
+            status, _, _ = http_call("GET", f"{brine.base}/api/stacks/{at[other]}",
+                                     headers={"Authorization": "Bearer " + tokens[name]})
+            ensure((status == 200) == (other == name), f"the token of {name} on {at[other]}", status)
+
+
 def upgrade(case):
     previous = case.options.previous_image
     if not previous:
@@ -762,7 +828,7 @@ def upgrade(case):
         return case.engine.run("run", "--rm", "--network", "none", image, "--print-schema")
 
     dual = case.engine.kind == "docker" or bool(case.options.paired)
-    brine = Brine(case, previous, agents=dual)
+    brine = BackupBrine(case, previous, agents=dual)
     brine.start()
     stacks, host, health = [], None, ("true", "interval = 1.s retries = 2")
     if dual:
@@ -780,6 +846,7 @@ def upgrade(case):
         stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
     if not host:
         case.say("pairing not covered: it needs a second engine")
+    tokens = keep(brine, [s.name for s, _, _ in stacks])
 
     brine.replace(case.options.image)
     if host:
@@ -790,6 +857,7 @@ def upgrade(case):
         ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == container,
                "upgrading Brine recreated nothing")
         ensure(s.checksums() == data, "upgrading Brine changed no data")
+    kept(brine, tokens)
     if host:
         host.upgrade_agent(case.options.image)
     for s, data, container in stacks:
