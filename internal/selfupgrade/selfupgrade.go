@@ -17,11 +17,21 @@
 //	failed    O stopped, maybe W          the helper removes W, renames and starts O
 //	done      O runs as N                 O reports why, until the next upgrade
 //
+// W is accepted once Brine has asked it about itself and it has answered with
+// its engine.
+//
 // An agent connects to Brine only if it is the one that should: O while the
 // journal is none, failed or done, W while it is open or accepted. So there are
 // never two. There is never none, because the helper restarts with the engine,
 // every agent start starts it again or makes it anew, and O is removed only
 // after W was accepted.
+//
+// An O that runs waits for the helper to stop it. A helper that has not begun
+// within a minute, or has left O running for ten, is removed by O, which then
+// takes the upgrade back itself, as it does when it starts and finds it failed.
+// Once the helper has stopped O, O can do nothing until it is started: the
+// helper, which the engine restarts, is what goes on. Were it unable to run from
+// then on, a person would have to start O.
 //
 // The old agent writes the journal and the helper's command line, and a later
 // release reads them: add to them, never change them.
@@ -78,8 +88,11 @@ var (
 	acceptWait = 2 * time.Minute
 	// helperWait is how long the helper has to begin.
 	helperWait = time.Minute
-	poll       = time.Second
-	retry      = 5 * time.Second
+	// stuckWait is how long a helper that has begun may leave the old agent
+	// running: longer than its stop timeout and acceptWait together.
+	stuckWait = 10 * time.Minute
+	poll      = time.Second
+	retry     = 5 * time.Second
 )
 
 // Engine is what an upgrade needs of the engine. *client.Client is one, for

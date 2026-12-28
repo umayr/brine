@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/umayr/brine/internal/agentapi"
 )
 
@@ -29,6 +31,8 @@ type Agent struct {
 	Logf func(format string, args ...any)
 
 	mu sync.Mutex // one upgrade is started at a time
+	// later runs the wait that follows a started upgrade; tests hold it back.
+	later func(func())
 }
 
 func (a *Agent) dir() string { return a.Folders[0] }
@@ -114,7 +118,15 @@ func (a *Agent) Upgrade(ctx context.Context, version string) (agentapi.UpgradeCo
 		return a.failed(j, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED, err), nil
 	}
 	a.Logf("upgrading: the helper %s replaces this agent with %s", j.Helper, version)
-	go a.watch(j.ID, release)
+	wait := func() {
+		a.watch(context.Background(), j.ID)
+		release()
+	}
+	if a.later != nil {
+		a.later(wait)
+	} else {
+		go wait()
+	}
 	return agentapi.UpgradeCode_UPGRADE_CODE_STARTED, nil
 }
 
@@ -128,44 +140,90 @@ func (a *Agent) failed(j *journal, code agentapi.UpgradeCode, err error) agentap
 	return code
 }
 
-// watch lets deploys start again if the helper gives up while this agent still
-// runs, and gives up itself on one that does not begin, as with an image that
-// does not run here.
-func (a *Agent) watch(id string, release func()) {
-	ctx := context.Background()
-	begun := time.Now().Add(helperWait)
-	for {
-		time.Sleep(poll)
+// watch is the old agent's wait to be stopped by the helper of the upgrade id.
+// It returns true once this agent is the one to run after all: the helper gave
+// up, or was given up, as one that does not begin (an image that does not run
+// here) or does not get on. False means ctx ended.
+func (a *Agent) watch(ctx context.Context, id string) bool {
+	since := time.Now()
+	for sleep(ctx, poll) {
 		j, err := readJournal(a.dir())
 		switch {
 		case err != nil:
 			continue
 		case j == nil || j.ID != id || j.Verdict == failed:
-			release()
-			return
-		case j.Started || time.Now().Before(begun):
+			return true
+		}
+		limit := helperWait
+		if j.Started {
+			limit = stuckWait
+		}
+		// An accepted new agent is the one to run: this one is only removed.
+		if j.Verdict == accepted || a.wasAccepted(id) || time.Since(since) < limit {
 			continue
 		}
-		if err := a.Engine.ContainerStop(ctx, j.Helper, noWait()); err != nil {
-			a.Logf("upgrading: stop the helper: %v", err)
-			continue
+		if a.giveUp(ctx, j) {
+			return true
 		}
-		// It may have begun while it was being stopped.
-		if now, err := readJournal(a.dir()); err != nil || now == nil || now.Started {
-			_ = a.start(ctx, j.Helper)
-			continue
-		}
-		if err := remove(ctx, a.Engine, j.Helper); err != nil {
-			a.Logf("upgrading: remove the helper: %v", err)
-			continue
-		}
-		a.failed(j, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED, errors.New("the helper did not begin"))
-		release()
-		return
 	}
+	return false
 }
 
-// Connected tells the helper that Brine accepted the agent it made.
+// giveUp stops the helper of j and, unless it got on meanwhile, takes the
+// upgrade back.
+func (a *Agent) giveUp(ctx context.Context, j *journal) bool {
+	if err := a.Engine.ContainerStop(ctx, j.Helper, noWait()); err != nil && !cerrdefs.IsNotFound(err) {
+		a.Logf("upgrading: stop the helper: %v", err)
+		return false
+	}
+	now, err := readJournal(a.dir())
+	if err != nil || now == nil || now.Started != j.Started || now.Verdict != j.Verdict || a.wasAccepted(j.ID) {
+		_ = a.start(ctx, j.Helper)
+		return false
+	}
+	a.Logf("upgrading: the helper %s did not do its work, so this agent stays", j.Helper)
+	return a.takeBack(ctx, now)
+}
+
+// takeBack ends an upgrade from the side of the old agent, which is running: it
+// removes the helper and leaves this agent as the only one. It returns only once
+// the new one is gone, so that the two never both connect. False means ctx
+// ended.
+func (a *Agent) takeBack(ctx context.Context, j *journal) bool {
+	if j.Verdict != failed {
+		j.Verdict, j.Failure = failed, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED
+	}
+	for {
+		_ = a.Engine.ContainerStop(ctx, j.Helper, noWait()) // the removal says what is wrong
+		err := remove(ctx, a.Engine, j.Helper)
+		if err == nil {
+			// Before anything else: a new agent that starts now stays away.
+			err = writeJournal(a.dir(), j)
+		}
+		if err == nil {
+			err = restore(ctx, a.Engine, j)
+		}
+		if err == nil {
+			break
+		}
+		a.Logf("upgrading: taking it back: %v", err)
+		if !sleep(ctx, retry) {
+			return false
+		}
+	}
+	j.Done = true
+	if err := writeJournal(a.dir(), j); err != nil {
+		a.Logf("upgrading: %v", err)
+	}
+	return true
+}
+
+func (a *Agent) wasAccepted(id string) bool {
+	data, err := os.ReadFile(filepath.Join(a.dir(), acceptedFile))
+	return err == nil && string(data) == id
+}
+
+// Connected tells the helper that the agent it made has answered Brine.
 func (a *Agent) Connected() {
 	j, err := readJournal(a.dir())
 	if err != nil || j == nil || j.Done || a.Self == "" || a.Self == j.Old {
@@ -178,11 +236,15 @@ func (a *Agent) Connected() {
 
 // Boot is called when the agent starts, before it connects. It sets an upgrade
 // that was cut off going again, and reports whether this agent is the one that
-// should connect. If not, the helper stops it.
+// should connect. If not, it waits to be stopped, and reports true only if the
+// helper is given up.
 func (a *Agent) Boot(ctx context.Context) bool {
 	for {
-		connect, err := a.boot(ctx)
+		connect, waiting, err := a.boot(ctx)
 		if err == nil {
+			if waiting != "" {
+				return a.watch(ctx, waiting)
+			}
 			return connect
 		}
 		a.Logf("an upgrade was cut off, and cannot be looked at yet: %v", err)
@@ -192,28 +254,30 @@ func (a *Agent) Boot(ctx context.Context) bool {
 	}
 }
 
-func (a *Agent) boot(ctx context.Context) (connect bool, err error) {
+// boot also returns the ID of the upgrade whose helper this agent, the old one,
+// has to wait for, if any.
+func (a *Agent) boot(ctx context.Context) (connect bool, waiting string, err error) {
 	j, err := readJournal(a.dir())
 	if err != nil {
 		// What cannot be read gives no permission to change a container.
 		a.Logf("upgrading: %v", err)
-		return true, nil
+		return true, "", nil
 	}
 	if j == nil || a.Self == "" {
-		return true, nil
+		return true, "", nil
 	}
 	if j.Detail != "" && a.Self == j.Old {
 		a.Logf("upgrading: the upgrade to %s did not work: %s", j.Version, j.Detail)
 	}
 	if j.Done {
 		if a.Self == j.Old {
-			return true, remove(ctx, a.Engine, j.Helper)
+			return true, "", remove(ctx, a.Engine, j.Helper)
 		}
-		return true, errors.Join(remove(ctx, a.Engine, j.Helper), removeJournal(a.dir()))
+		return true, "", errors.Join(remove(ctx, a.Engine, j.Helper), removeJournal(a.dir()))
 	}
 	self, found, err := lookup(ctx, a.Engine, a.Self)
 	if err != nil || !found {
-		return false, errors.Join(err, errors.New("its own container is not found"))
+		return false, "", errors.Join(err, errors.New("its own container is not found"))
 	}
 	isOld, isNew := self.ID == j.Old, self.Config.Labels[label] == j.ID
 	if !isOld && !isNew {
@@ -226,33 +290,39 @@ func (a *Agent) boot(ctx context.Context) (connect bool, err error) {
 			errs = append(errs, remove(ctx, a.Engine, left.ID))
 		}
 		if err := errors.Join(errs...); err != nil {
-			return false, err
+			return false, "", err
 		}
-		return true, removeJournal(a.dir())
+		return true, "", removeJournal(a.dir())
+	}
+	if isOld && j.Verdict == failed {
+		// This agent runs, so it finishes what is left itself.
+		return a.takeBack(ctx, j), "", nil
 	}
 	// Which of the two should run, by the verdict.
 	connect = isOld == (j.Verdict == failed)
+	if isOld {
+		waiting = j.ID
+	}
 	_, found, err = lookup(ctx, a.Engine, j.Helper)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if found {
 		if err = a.start(ctx, j.Helper); err != nil {
 			err = errors.Join(err, remove(ctx, a.Engine, j.Helper))
 		}
-		return connect, err
+		return connect, waiting, err
 	}
 	a.Logf("an upgrade was cut off: its helper is made again")
 	if err := createHelper(ctx, a.Engine, self, j, a.dir(), a.Socket); err != nil {
+		a.Logf("upgrading: %v", err)
 		if !isOld {
-			a.Logf("upgrading: %v", err)
-			return true, nil // this is the only agent there is
+			return true, "", nil // this is the only agent there is
 		}
 		// Without a helper there is nothing to go on with: stay as before.
-		a.failed(j, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED, err)
-		return true, errors.Join(remove(ctx, a.Engine, j.Helper), restore(ctx, a.Engine, j))
+		return a.takeBack(ctx, j), "", nil
 	}
-	return connect, nil
+	return connect, waiting, nil
 }
 
 func (a *Agent) start(ctx context.Context, id string) error {

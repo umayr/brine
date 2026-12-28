@@ -20,6 +20,8 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agenthost"
+	"github.com/umayr/brine/internal/engine"
 )
 
 const (
@@ -49,6 +51,8 @@ type world struct {
 	next      int
 	pulls     int
 	brokenNew bool // the new image's agent never connects
+	blindNew  bool // it connects, but cannot reach its engine
+	waits     []func()
 	pullError string
 	calls     int
 	cutAt     int  // the call at which the power goes
@@ -57,6 +61,19 @@ type world struct {
 }
 
 type powerCut struct{}
+
+// hostEngine is what an agent asks to describe itself.
+type hostEngine struct {
+	agenthost.Engine
+	dead bool
+}
+
+func (e hostEngine) ReadHostDetails(context.Context) (engine.HostDetails, error) {
+	if e.dead {
+		return engine.HostDetails{}, errors.New("no engine")
+	}
+	return engine.HostDetails{ID: "engine-1"}, nil
+}
 
 // call counts one change, and cuts the power before or after it.
 func (w *world) call(do func() error) error {
@@ -198,6 +215,7 @@ func (w *world) ImagePull(context.Context, string, image.PullOptions) (io.ReadCl
 func (w *world) agentOf(b *box) *Agent {
 	version := b.config.Image[strings.LastIndex(b.config.Image, ":")+1:]
 	return &Agent{
+		later:  func(wait func()) { w.waits = append(w.waits, wait) },
 		Engine: w, Folders: []string{w.dir}, Socket: "/var/run/docker.sock", Self: b.id, Version: version, Allowed: true,
 		Hold: func() (func(), bool) { return func() {}, true }, Logf: w.t.Logf,
 	}
@@ -208,21 +226,51 @@ func (w *world) boot(b *box) {
 	if len(b.config.Cmd) > 0 && b.config.Cmd[0] == Command {
 		return
 	}
-	b.agent = w.agentOf(b)
-	connect, err := b.agent.boot(context.Background())
+	a := w.agentOf(b)
+	b.agent = a
+	connect, waiting, err := a.boot(context.Background())
 	if err != nil {
 		w.t.Log("boot:", err)
 	}
-	if !connect || !b.running || w.find(b.id) == nil || w.brokenNew && b.config.Image == newRef {
+	if !b.running || w.find(b.id) == nil {
 		return
 	}
+	if waiting != "" {
+		w.waits = append(w.waits, func() {
+			if b.running && b.agent == a && a.watch(context.Background(), waiting) {
+				w.connect(b)
+			}
+		})
+	}
+	if connect && !(w.brokenNew && b.config.Image == newRef) {
+		w.connect(b)
+	}
+}
+
+// connect has the agent of b reach Brine, which asks it about itself.
+func (w *world) connect(b *box) {
 	for _, other := range w.boxes {
 		if other != b && other.connected {
 			w.t.Fatalf("two agents at once: %s and %s", other.name, b.name)
 		}
 	}
 	b.connected = true
-	b.agent.Connected()
+	service := &agenthost.Service{
+		Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Engine: hostEngine{dead: w.blindNew && b.config.Image == newRef},
+		Access: func() agentapi.Access { return agentapi.Access_ACCESS_READ_ONLY }, Answered: b.agent.Connected,
+	}
+	if _, err := service.Describe(context.Background(), &agentapi.DescribeRequest{}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// wait lets the old agents that wait for a helper go on, as far as they will.
+func (w *world) wait() {
+	for len(w.waits) > 0 {
+		wait := w.waits[0]
+		w.waits = w.waits[1:]
+		wait()
+	}
 }
 
 func (w *world) helper() *box { return w.find("brine-agent-upgrade") }
@@ -252,7 +300,7 @@ func (w *world) powered(f func()) (cut bool) {
 
 // reboot starts again what the engine would, in this order.
 func (w *world) reboot(helperFirst bool) {
-	w.off, w.cutAt = false, 0
+	w.off, w.cutAt, w.waits = false, 0, nil
 	var again []*box
 	for _, b := range w.boxes {
 		policy := b.host.RestartPolicy.Name
@@ -321,9 +369,9 @@ func (w *world) settled() *box {
 }
 
 func shorten(t *testing.T) {
-	was := []time.Duration{acceptWait, poll, retry, helperWait}
-	acceptWait, poll, retry, helperWait = 20*time.Millisecond, time.Millisecond, time.Millisecond, time.Hour
-	t.Cleanup(func() { acceptWait, poll, retry, helperWait = was[0], was[1], was[2], was[3] })
+	was := []time.Duration{acceptWait, poll, retry, helperWait, stuckWait}
+	acceptWait, poll, retry, helperWait, stuckWait = 20*time.Millisecond, time.Millisecond, time.Millisecond, time.Hour, time.Hour
+	t.Cleanup(func() { acceptWait, poll, retry, helperWait, stuckWait = was[0], was[1], was[2], was[3], was[4] })
 }
 
 func TestUpgrade(t *testing.T) {
@@ -512,20 +560,73 @@ func TestOnlyToALaterRelease(t *testing.T) {
 
 func TestAHelperThatDoesNotBeginIsGivenUp(t *testing.T) {
 	shorten(t)
-	helperWait = 5 * time.Millisecond
+	helperWait = 0
 	w := newWorld(t)
-	released := make(chan struct{})
+	released := false
 	a := w.boxes[0].agent
-	a.Hold = func() (func(), bool) { return func() { close(released) }, true }
+	a.Hold = func() (func(), bool) { return func() { released = true }, true }
 	w.start()
-	select {
-	case <-released:
-	case <-time.After(5 * time.Second):
-		t.Fatal("never given up")
-	}
+	w.wait()
 	w.settled()
-	if d := a.Describe(context.Background()); d.Failure != agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED {
-		t.Fatal(d)
+	if d := a.Describe(context.Background()); !released || d.Failure != agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED {
+		t.Fatal(released, d)
+	}
+}
+
+// The helper's image does not run here, and the power goes before and after
+// every change the old agent makes: one agent connects in the end.
+func TestAHelperThatNeverBeginsAtEveryCut(t *testing.T) {
+	shorten(t)
+	helperWait = 0
+	for _, after := range []bool{false, true} {
+		for _, helperFirst := range []bool{false, true} {
+			for cutAt := 1; ; cutAt++ {
+				cut := false
+				t.Run(fmt.Sprintf("after=%v helperFirst=%v call=%d", after, helperFirst, cutAt), func(t *testing.T) {
+					w := newWorld(t)
+					w.calls, w.cutAt, w.cutAfter = 0, cutAt, after
+					if cut = w.powered(func() { w.start(); w.wait() }); cut {
+						w.reboot(helperFirst)
+						w.wait()
+					}
+					if b := w.settled(); b.config.Image != oldRef {
+						t.Fatal(b.config.Image)
+					}
+				})
+				if !cut || t.Failed() {
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestAHelperThatGetsNoFurtherIsGivenUp(t *testing.T) {
+	shorten(t)
+	stuckWait = 0
+	w := newWorld(t)
+	w.start()
+	// It begins, and is never run again.
+	w.calls, w.cutAt = 0, 1
+	if !w.powered(w.runHelper) {
+		t.Fatal("not cut")
+	}
+	w.reboot(false)
+	w.wait()
+	if b := w.settled(); b.config.Image != oldRef {
+		t.Fatal(b.config.Image)
+	}
+}
+
+func TestAnAgentThatCannotReachItsEngineGoesBack(t *testing.T) {
+	shorten(t)
+	w := newWorld(t)
+	w.blindNew = true
+	w.start()
+	w.runHelper()
+	b := w.settled()
+	if d := b.agent.Describe(context.Background()); b.config.Image != oldRef || d.Failure != agentapi.UpgradeCode_UPGRADE_CODE_NEVER_CONNECTED {
+		t.Fatal(b.config.Image, d)
 	}
 }
 

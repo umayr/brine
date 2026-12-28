@@ -112,7 +112,7 @@ func runAgent(args []string) error {
 		Version: version, Allowed: *selfUpgrade, Hold: service.HoldWork, Logf: log.Printf,
 	}
 	service.Upgrades = upgrades
-	agent.Connected = upgrades.Connected
+	service.Answered = sync.OnceFunc(upgrades.Connected)
 	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, pklFolder(*dir), *engineName, path, pairedBindRoot(*deployDir), true, service.HelperImage(publishedImage()))
 	if err != nil {
 		// An agent that cannot deploy can still read.

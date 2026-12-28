@@ -86,8 +86,9 @@ What the agent does: it pulls the new tag from the repository its own image came
 from, waits until nothing is being deployed or copied, and starts a helper
 `brine-agent-upgrade` from the new image. The helper renames and stops the old
 container, creates one with the same settings and the new image, and waits for
-Brine to accept it. After 2 minutes without that, it removes the new one and
-starts the old one again. A power cut in between ends the same way: the helper
+it to tell Brine about itself and its engine. After 2 minutes without that, it
+removes the new one and starts the old one again. A helper that does not run is
+removed by the old agent after a minute. A power cut in between ends the same way: the helper
 starts with the engine and finishes. If you removed the helper, start either
 agent container and it makes one.
 
