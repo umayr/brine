@@ -48,6 +48,8 @@ Docker, then none. After a read that failed it waits a minute.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
   unless set) before the engine kills it.
+- The container Brine itself runs in, or a host's agent, is not stopped or
+  restarted from Brine; do that on the host.
 - A container page shows live CPU (100% is one core), memory and network, as far as
   the engine reports them. Nothing is stored. Docker counts file cache and shared memory as
   memory, and Podman does not.
