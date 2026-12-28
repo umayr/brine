@@ -151,7 +151,7 @@ func TestProbeCoversEveryMutator(t *testing.T) {
 		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
 		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeMounts": true, "ListComposeContainers": true,
 		"CheckNetworkAttachments": true, "CheckNetworkAddressing": true, "CheckDevices": true, "PlanVolume": true, "PlanNetwork": true,
-		"SecretFilesSupported": true, "StartsUnlessStopped": true}
+		"SecretFilesSupported": true, "StartsUnlessStopped": true, "HostFacts": true}
 	probe := newProbe()
 	typ := reflect.TypeFor[orchestrator.Engine]()
 	for method := range typ.Methods() {

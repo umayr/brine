@@ -25,6 +25,10 @@ func (Empty) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) {
 func (Empty) Identity(context.Context) (string, string, uint32, error) {
 	return "", "", 0, errors.New("a test's engine says not which it is")
 }
+// HostFacts is a host that says nothing of itself, so that its disk is unknown.
+func (Empty) HostFacts(context.Context) (orchestrator.HostFacts, error) {
+	return orchestrator.HostFacts{}, nil
+}
 func (Empty) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }

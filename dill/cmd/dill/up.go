@@ -38,6 +38,8 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	fs.BoolVar(&opts.rollback, "rollback", false, "keep replaced containers until everything is ready, and put them back if it is not; does not undo data changes")
 	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
+	addHostDefaultFlags(fs, &opts)
+	addMinFreeDiskFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -101,6 +103,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	logger.Debug("using stack name", "stack", resolveStackNameWithOptions(cfg, opts))
 	held := hostStack{release: func() {}}
 	defer func() { held.release() }()
+	var given config.GivenDefaults
 	ordinaryOpen := open
 	open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
 		engine, err := ordinaryOpen(ctx, cfg)
@@ -112,6 +115,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		if err == nil {
 			held = locked
 			err = held.noteImages(ctx, stack, cfg, false)
+		}
+		if err == nil {
+			err = checkDisk(ctx, opts, engine)
+		}
+		if err == nil {
+			given, err = giveHostDefaults(ctx, opts, engine, cfg)
 		}
 		if err != nil {
 			engine.Close()
@@ -136,6 +145,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			if opts.DryRun {
 				p.Engine = taken
 				plan.Render(p, opts.output())
+				printGiven(opts.output(), given)
 			}
 		}},
 	})

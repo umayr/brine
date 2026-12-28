@@ -186,6 +186,9 @@ type Engine interface {
 	// is and, for a rootless one, the user it runs as.
 	Identity(context.Context) (daemonID, graphRoot string, rootlessUID uint32, err error)
 
+	// HostFacts is what the host's defaults and the disk check need to know.
+	HostFacts(context.Context) (HostFacts, error)
+
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.
 	PullImage(ctx context.Context, image string, o PullOptions, w io.Writer) error

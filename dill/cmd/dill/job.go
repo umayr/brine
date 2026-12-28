@@ -54,5 +54,8 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	if err := held.noteImages(ctx, stack, cfg, false); err != nil {
 		return err
 	}
+	if _, err := giveHostDefaults(ctx, o, engine, cfg); err != nil {
+		return err
+	}
 	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
 }

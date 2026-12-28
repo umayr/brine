@@ -4,6 +4,7 @@ package host_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -33,7 +34,8 @@ type fakeEngine struct {
 	// did between this one's inspect and its create.
 	beforeCreate func()
 	creates      int
-	podman       string // its version
+	podman       string         // its version
+	info         map[string]any // more of what Docker's /info says
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -106,8 +108,10 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 		if f.rootless {
 			options = append(options, "name=rootless")
 		}
-		reply(map[string]any{"ID": f.daemonID, "OSType": "linux", "SecurityOptions": options,
-			"host": map[string]any{"security": map[string]any{"rootless": f.rootless}}})
+		info := map[string]any{"ID": f.daemonID, "OSType": "linux", "SecurityOptions": options,
+			"host": map[string]any{"security": map[string]any{"rootless": f.rootless}}}
+		maps.Copy(info, f.info)
+		reply(info)
 	default:
 		http.NotFound(w, r)
 	}
