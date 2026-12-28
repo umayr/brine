@@ -46,14 +46,34 @@ Then look at Brine's log: a file it cannot read is named there with what is off.
 Sign in, and check that stacks and history are there.
 
 Brine does not use an agent of another version, and has the
-[agents of other hosts](hosts.md#upgrade) upgrade themselves. Agents of v0.45.0
-and older need the command on the host's page one last time. Until then their
-apps keep running, and Brine shows those hosts as **Refused**.
+[agents of other hosts](hosts.md#upgrade) upgrade themselves.
 
 A recipe keeps the version its first line names, and the new Brine reads it with
 its own schema. Nothing is deployed again. When a release no longer reads an old
 version, its notes say so
 ([which versions](../dill/docs/recipe.md#the-version-in-the-first-line)).
+
+## From 0.45
+
+- A stack is `host/name` in page addresses, the API and the
+  [command line](command-line.md). `local` is Brine's own host. Change your
+  scripts and bookmarks.
+- So are the stacks of a group in a [settings file](settings-file.md). Brine does
+  not start with a bare name there:
+
+  ```pkl
+  groups { ["home"] { "files" } }         // before
+  groups { ["home"] { "local/files" } }   // after
+  ```
+
+- A host name that [cannot stand in an address](hosts.md#hosts-and-their-pages)
+  is changed.
+- The `host` labels of [`/metrics`](metrics.md) follow these names.
+- Agents of v0.45.0 and older need the command on the host's page one last time.
+  Until then their apps keep running, and Brine shows those hosts as
+  **Refused**.
+
+## From older versions
 
 **From 0.44 or older: rewrite every recipe.** 0.45 reads recipes written for
 0.45.0 and later only. Your apps keep running, but a stack cannot be planned

@@ -33,8 +33,8 @@ records. **A missing series means unknown, not fine.** Alert on `_readable` too.
 
 ## Metrics
 
-All gauges. `host` is the paired host's name or `local`; duplicates get `#2`,
-`#3`. Renaming starts new series; deleted stacks, removed hosts and their stacks
+All gauges. `host` is the paired host's name or `local`; duplicates get `-2`,
+`-3`. Renaming starts new series; deleted stacks, removed hosts and their stacks
 disappear.
 
 | Metric | Labels | Value |

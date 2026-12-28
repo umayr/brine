@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | A failing deploy to undo itself | [Rollback](#rollback) | yes | no | no |
 | To finish an update that was cut off | [Recover](#recover) | yes | no | no |
-| To run an earlier successful deploy again | [Go back to this version](#go-back-to-this-version) | yes | no (optional restore) | no |
+| To run an earlier successful deploy again | [Go back](#go-back-to-an-earlier-deploy) | yes | no (optional restore) | no |
 | The stack's files as they were | [Restore](source-history.md#restore) | no | no | yes |
 | A service's saved data back | [Restore data](snapshots.md#restore) | yes | **yes, later writes are lost** | no |
 
@@ -56,7 +56,7 @@ API: `PUT /api/stacks/{host}/{name}/auto-rollback` with `{"auto_rollback":true}`
 A killed update can leave containers set aside as `*.dill-previous`, or a killed
 [take-over](deploying.md#take-over) as `*.dill-taken-over`, and the stack is
 refused as `update_interrupted`. Choose **Recover previous containers**
-or **Recover current containers**; there is no default. Acknowledge an unknown
+or **Recover current containers**; there is no default. **Unblock** an unknown
 request first.
 
 - The review lists each container's image, ID and creation time; empty means
@@ -72,12 +72,13 @@ request first.
 API: `POST /api/stacks/{host}/{name}/recover` with `{"choice":"previous"}` or
 `"current"`, with the role of a deploy.
 
-## Go back to this version
+## Go back to an earlier deploy
 
-On **History**, this deploys an earlier successful deploy again: the files the
-host kept, run with the image IDs its containers had. Nothing is pulled. It is
-reviewed like a deploy, with rollback on. The button says what it goes back to:
-the commit, the images that differ from what runs, or the time.
+On **History**, **Go back** deploys an earlier successful deploy again: the files
+the host kept, run with the image IDs its containers had. Nothing is pulled. It is
+reviewed like a deploy, with rollback on. The button says what it goes back to,
+as **Go back to …**: the commit, the images that differ from what runs, or the
+time.
 
 - Restores containers and configuration, **not data**. What the newer version
   wrote stays, and the old one may not read it.

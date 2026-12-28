@@ -383,8 +383,10 @@ npm ci && npx playwright install chromium && npm run test:ui
 Plain `go` commands need the build tags in the `Makefile`. See
 [UI components](docs/ui-components.md) and
 [Dill tests](docs/dill-integration-tests.md).
+A pull request gets a note, never a failure, on a Go function it leaves harder to
+follow; `scripts/complexity-hint.sh origin/main` says the same locally.
 
-Browser tests start their own fixtures on localhost ports 18082–18276. Set
+Browser tests start their own fixtures on localhost ports 18082–18285. Set
 `BRINE_TEST_PORT_BASE` (default 18000) to run a second copy, and
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use another browser.
 `go run ./cmd/brine-fixture` serves a read-only UI with sample data and no

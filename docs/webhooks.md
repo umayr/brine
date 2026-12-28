@@ -99,7 +99,7 @@ across restarts. One accepted or uncertain request holds its stack/target. After
 crash a running request becomes **unknown** and is **never replayed**. A request
 record that cannot be read is set aside, logged and counted on the page, and the
 queue goes on. One that may have run stays **unknown** and holds its stack, until
-the deploy it sent has an outcome in the stack's History or you acknowledge it
+the deploy it sent has an outcome in the stack's History or you **Unblock** it
 there.
 
 Under **Incoming → Unresolved requests** (or
@@ -164,7 +164,7 @@ ones are made as soon as there is room; [alerts](alerts.md) do not wait for them
 | `stack.storage_late`, `stack.storage_back` | An app [waits for its storage](reliability.md) too long or lost it while running (`reason`), and it is over |
 | `stack.restarts_spent` | An app is still unhealthy after its restarts |
 | `stack.move_waiting` | A [move](moving-a-stack.md#with-brine) of the stack stopped and needs a person. `reason` says why |
-| `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
+| `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed`, `target.capabilities_changed` | Observed, not commands |
 
 A terminal operation event that saved, restored or removed saved data has
 `snapshots`: up to 16 of `{service, operation, state, id}`, operation `save`,

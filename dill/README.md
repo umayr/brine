@@ -1,6 +1,6 @@
 # Dill
 
-Dill deploys container stacks to Docker or Podman from a typed [Pkl](https://pkl-lang.org) file. It catches mistakes before touching the engine, shows a plan, and only changes containers it created. It is a CLI and needs no server; [Brine](../README.md) is its optional web UI, released with the same version.
+Dill deploys container stacks to Docker or Podman from a typed [Pkl](https://pkl-lang.org) file. It catches mistakes before touching the engine, shows a plan, and changes only containers it created, unless you tell it to [take over](docs/move-from-compose.md#5-switch) others. It is a CLI and needs no server; [Brine](../README.md) is its optional web UI, released with the same version.
 
 ## Install
 
@@ -44,7 +44,7 @@ dill down       # keeps volumes and networks
 
 More in [`examples/`](examples). Evaluating a recipe runs Pkl, which reads environment variables and files: use only recipes you trust.
 
-Dill refuses a container that has the wanted name but not this stack's and service's labels, even with `--force-recreate`. Rename or remove it yourself.
+Dill refuses a container that has the wanted name but not this stack's and service's labels, even with `--force-recreate`. Rename or remove it yourself, or [take it over](docs/move-from-compose.md#5-switch).
 
 ## Commands
 

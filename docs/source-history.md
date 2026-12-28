@@ -36,7 +36,7 @@ an owner signed in with a browser can.
   restore would have to write over it, nothing is restored.
 
 To run an earlier deploy again without changing the files, use
-[Go back to this version](going-back.md#go-back-to-this-version).
+[Go back](going-back.md#go-back-to-an-earlier-deploy).
 
 ## Clear history
 

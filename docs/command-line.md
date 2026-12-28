@@ -73,7 +73,7 @@ Empty fields may be absent.
 The binary is in Brine's image. With cron, every night at four:
 
 ```text
-0 4 * * * docker run --rm --entrypoint brine -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:VERSION update blog
+0 4 * * * docker run --rm --entrypoint brine -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:VERSION update local/blog
 ```
 
 In GitHub Actions, after a step that pushed the stack's image:
@@ -83,7 +83,7 @@ In GitHub Actions, after a step that pushed the stack's image:
   env:
     BRINE_URL: https://brine.example.com
     BRINE_TOKEN: ${{ secrets.BRINE_TOKEN }}
-  run: docker run --rm --entrypoint brine -e BRINE_URL -e BRINE_TOKEN ghcr.io/umayr/brine:VERSION update blog
+  run: docker run --rm --entrypoint brine -e BRINE_URL -e BRINE_TOKEN ghcr.io/umayr/brine:VERSION update local/blog
 ```
 
-VERSION is the first release that has the command line, or a later one.
+VERSION is your Brine's release.

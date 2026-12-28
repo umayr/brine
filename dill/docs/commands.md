@@ -56,7 +56,7 @@ Limits for services and jobs whose recipe sets none. All are off unless given, a
 | `--default-pids-limit 500` | `pidsLimit` |
 | `--default-log-size 10m`, `--default-log-files 3` | `logging` size and file count, when the engine's driver writes log files (`json-file`, `local`, Podman's `k8s-file`; Podman takes no file count) |
 
-`up`, `plan`, `job`, `down` and `teardown` take them. Turning one on, off or changing it recreates the containers it concerns at the next `up`, so pass the same flags every time: an `up` without them plans the limits away. Jobs get them on their containers, which does not make a finished job run again.
+`up`, `plan`, `diff`, `job`, `down` and `teardown` take them. Turning one on, off or changing it recreates the containers it concerns at the next `up`, so pass the same flags every time: an `up` without them plans the limits away. Jobs get them on their containers, which does not make a finished job run again.
 
 ## Inspect
 
@@ -124,7 +124,7 @@ A program that deploys through Dill, such as Brine's agent, leaves a marker on t
 
 The command refuses when the folder is missing, unreadable, owned by another user or not the one the marker names (for example a Mac CLI against a VM engine). Run it on the engine's host as the folder's owner, or deploy through Brine. Markers naming different folders are refused too: remove the unused ones with `docker volume rm` (or `podman volume rm`).
 
-If an agent deploy of the stack ended **unknown**, the command warns, names the request and continues. Brine refuses that stack until someone acknowledges the request there.
+If an agent deploy of the stack ended **unknown**, the command warns, names the request and continues. Brine refuses that stack until someone presses **Unblock** there.
 
 `docker volume prune -a` removes the marker; until the agent recreates it, the CLI runs without the lock.
 

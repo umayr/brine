@@ -121,6 +121,12 @@ cannot be asked, the page claims neither way.
 A name with a binding or a typed value is **managed**: Brine writes its file.
 Any other is **external**: Brine never writes, replaces or removes it.
 
+## As a variable
+
+An app that reads a password only from a variable names it in the grant:
+`secrets { ["db-password"] { variable = "DB_PASSWORD" } }`. The secret is bound or
+typed as any other. [What the app and the engine then see](../dill/docs/secrets.md#as-a-variable).
+
 ## Type a value
 
 An owner can type the value of a granted secret (1 to 65536 bytes, several lines
