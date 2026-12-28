@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 func runUp(ctx context.Context, opts commandOptions, args []string) (retErr error) {
@@ -36,6 +37,7 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	retain := fs.Bool("no-prune", false, "retain omitted services (the default)")
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies when selecting services")
 	fs.BoolVar(&opts.rollback, "rollback", false, "keep replaced containers until everything is ready, and put them back if it is not; does not undo data changes")
+	fs.Var(&opts.takeOver, "take-over", "replace running containers Dill did not make; they are kept, stopped. Name them, as in --take-over=a,b, or answer the question")
 	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
 	addHostDefaultFlags(fs, &opts)
@@ -48,6 +50,9 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	}
 	if *prune && opts.rollback {
 		return usageError{"--rollback cannot bring back what --prune removes; run them separately"}
+	}
+	if *prune && opts.takeOver.set {
+		return usageError{"--take-over goes back if it fails, which cannot bring back what --prune removes; run them separately"}
 	}
 	opts.NoPrune = !*prune
 	if *pullPolicy != "" && *pullPolicy != "always" && *pullPolicy != "missing" && *pullPolicy != "never" {
@@ -102,8 +107,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	var pullMu sync.Mutex
 	logger.Debug("using stack name", "stack", resolveStackNameWithOptions(cfg, opts))
 	held := hostStack{release: func() {}}
+	var store takeOverStore
 	defer func() { held.release() }()
 	ordinaryOpen := open
+	scope := func(cfg *config.DillConfig) takeover.Scope {
+		return takeover.Scope{Stack: resolveStackNameWithOptions(cfg, opts), Config: cfg, Services: names, NoDeps: noDeps, Timeout: opts.Timeout}
+	}
 	open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
 		engine, err := ordinaryOpen(ctx, cfg)
 		if err != nil {
@@ -117,6 +126,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		if err == nil {
 			err = checkDisk(ctx, opts, engine)
+		}
+		if err == nil {
+			store, err = takeOverRecord(ctx, engine, cfg.Engine, stack, held, opts.takeOver.set && !opts.DryRun)
+		}
+		if err == nil && !opts.takeOver.set {
+			err = refuseBeside(ctx, engine, scope(cfg))
 		}
 		if err != nil {
 			engine.Close()
@@ -137,11 +152,34 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if err != nil {
 		return err
 	}
+	var replaced []core.Taken
+	var made []core.Made
+	deployOpen := open
+	if opts.takeOver.set {
+		engine, err := open(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		look := scope(cfg)
+		replaced, err = chooseTakeOver(ctx, opts, engine, look)
+		if err == nil && len(replaced) > 0 {
+			made, err = look.Made(ctx, engine)
+		}
+		if err == nil && len(replaced) > 0 && !opts.DryRun {
+			err = takeover.Begin(store.dir, store.engineID, look.Stack, "", replaced, made)
+		}
+		if err != nil {
+			engine.Close()
+			return err
+		}
+		// The deployment goes on with the engine that was looked at.
+		deployOpen = func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return engine, nil }
+	}
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
-		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,
+		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
-		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback},
+		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced, Made: made},
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
 		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {
@@ -151,6 +189,10 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			}
 		}},
 	})
+	if len(replaced) > 0 && !opts.DryRun {
+		err = settleTakeOver(ctx, opts, store, resolveStackNameWithOptions(cfg, opts), replaced, err,
+			func(ctx context.Context) (orchestrator.Engine, error) { return ordinaryOpen(ctx, cfg) })
+	}
 	if errors.Is(err, core.ErrSnapshotRequired) {
 		return fmt.Errorf("%w; dill up cannot save it: deploy through a host agent, or pass --skip-snapshots with the service names", err)
 	}

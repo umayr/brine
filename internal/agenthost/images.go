@@ -223,7 +223,7 @@ func (s *Service) RemoveImage(ctx context.Context, request *agentapi.RemoveImage
 			return nil, engineError(err)
 		}
 		if engine.SetAsideUses(containers, request.GetId()) {
-			return nil, agentapi.NewError(agentapi.ReasonBusy, "a container an update set aside uses this image; recover the stack first")
+			return nil, agentapi.NewError(agentapi.ReasonBusy, "a container kept by an update or a take-over uses this image; recover the stack or remove the kept containers first")
 		}
 	}
 	if err := s.Engine.RemoveImage(ctx, request.GetId(), request.GetForce()); err != nil {

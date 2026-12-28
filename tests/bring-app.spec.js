@@ -35,7 +35,7 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
     await result.locator('[data-create-submit]').press('Enter');
     await expect(page).toHaveURL(new RegExp(`${stackPath(name)}\\?brought=shop$`));
     const next = page.getByRole('status').filter({ hasText: 'Next: move the app over' });
-    await expect(next).toContainText('docker compose -p shop stop');
+    await expect(next).toContainText('tick Take over');
     expect(await fits()).toBe(true);
     await page.screenshot({ path: `test-results/bring-${label}-3.png`, fullPage: true });
   });

@@ -53,8 +53,9 @@ API: `PUT /api/stacks/{host}/{name}/auto-rollback` with `{"auto_rollback":true}`
 
 ## Recover
 
-A killed update can leave containers set aside as `*.dill-previous`, and the
-stack is refused as `update_interrupted`. Choose **Recover previous containers**
+A killed update can leave containers set aside as `*.dill-previous`, or a killed
+[take-over](deploying.md#take-over) as `*.dill-taken-over`, and the stack is
+refused as `update_interrupted`. Choose **Recover previous containers**
 or **Recover current containers**; there is no default. Acknowledge an unknown
 request first.
 

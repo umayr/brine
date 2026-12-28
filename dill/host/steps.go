@@ -184,7 +184,7 @@ func stepOf(it *item) StepKind {
 			return StepReplacing
 		case VerbRestart:
 			return StepRestarting
-		case VerbStop:
+		case VerbStop, VerbTakeOver:
 			return StepStopping
 		case VerbRestore:
 			return StepReturning
@@ -204,7 +204,7 @@ func stepOf(it *item) StepKind {
 func undoing(it *item, what string, mine bool) StepKind {
 	switch {
 	case it == nil:
-	case it.res.Verb == VerbRecreate && (mine || what == "start"), what == "put back":
+	case it.res.Verb == VerbRecreate && (mine || what == "start"), what == "put back", it.res.Verb == VerbTakeOver && what == "start":
 		return StepReturning
 	case mine:
 		return StepRemoving
@@ -224,7 +224,7 @@ func (a *applyRun) waited(ctx context.Context, inner orchestrator.Engine, id str
 	}
 	var it *item
 	a.with(func() {
-		if it = a.byKey[key(Container, a.known[id])]; it == nil {
+		if it = a.itemOf(id); it == nil {
 			return
 		}
 		now := a.did.in(it.res.Resource)
@@ -259,7 +259,7 @@ func (a *applyRun) waited(ctx context.Context, inner orchestrator.Engine, id str
 func (a *applyRun) overdue(ctx context.Context, engine orchestrator.Engine, id string) {
 	var it *item
 	a.with(func() {
-		if found := a.byKey[key(Container, a.known[id])]; found != nil {
+		if found := a.itemOf(id); found != nil {
 			if now := a.did.in(found.res.Resource); now == StepWaiting || now == StepHealth {
 				it = found
 			}

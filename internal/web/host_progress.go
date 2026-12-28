@@ -10,18 +10,19 @@ import (
 
 // progressWords are how a step on a resource reads while it runs and when done.
 var progressWords = map[string][2]string{
-	"create":   {"Creating", "Created"},
-	"recreate": {"Recreating", "Recreated"},
-	"start":    {"Starting", "Started"},
-	"stop":     {"Stopping", "Stopped"},
-	"restart":  {"Restarting", "Restarted"},
-	"remove":   {"Removing", "Removed"},
-	"run":      {"Running", "Ran"},
-	"keep":     {"Keeping", "Kept"},
-	"pull":     {"Pulling", "Pulled"},
-	"update":   {"Updating", "Updated"},
-	"save":     {"Saving data of", "Saved data of"},
-	"restore":  {"Restoring", "Restored"},
+	"create":    {"Creating", "Created"},
+	"recreate":  {"Recreating", "Recreated"},
+	"start":     {"Starting", "Started"},
+	"stop":      {"Stopping", "Stopped"},
+	"restart":   {"Restarting", "Restarted"},
+	"remove":    {"Removing", "Removed"},
+	"run":       {"Running", "Ran"},
+	"keep":      {"Keeping", "Kept"},
+	"pull":      {"Pulling", "Pulled"},
+	"update":    {"Updating", "Updated"},
+	"save":      {"Saving data of", "Saved data of"},
+	"restore":   {"Restoring", "Restored"},
+	"take_over": {"Taking over", "Taken over"},
 }
 
 // progress turns a run's events into the lines of the page. It holds back the

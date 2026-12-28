@@ -205,6 +205,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{host}/{name}/move/unmark":        {"stack.move.unmark", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/host/plan":          {"stack.host_plan", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/host/apply":         {"stack.deploy", []string{"name"}},
+	"POST /web/stacks/{host}/{name}/host/kept/remove":   {"stack.remove_kept", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/host/update-pull":   {"stack.host_update_pull", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/host/cancel":        {"stack.host_cancel", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/host/acknowledge":   {"stack.host_acknowledge", []string{"name"}},

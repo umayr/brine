@@ -49,6 +49,9 @@ type Options struct {
 	// has none of its own left, as [ParseNetworkRange] reads it. Empty is
 	// [DefaultNetworkRange].
 	NetworkRange string
+	// Own is the ID of the container this program runs in, if it does. It is
+	// never taken over, and neither is one of its image.
+	Own string `json:",omitempty"`
 }
 
 // DefaultNetworkRange is used when no other network range is set.
@@ -77,6 +80,7 @@ func CreateInRange(block netip.Prefix, taken func() ([]netip.Prefix, error), cre
 type Host struct {
 	state    *coordination.State
 	stateDir string
+	own      string // Options.Own
 	kind     EngineKind
 	socket   string
 	pkl      ValidateOptions

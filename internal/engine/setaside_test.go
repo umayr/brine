@@ -10,8 +10,9 @@ func TestSetAside(t *testing.T) {
 	if !SetAside(old) || !SetAside(stopped) || SetAside(current) || SetAside(stray) {
 		t.Fatal("set aside was not told apart")
 	}
-	all := []ContainerInfo{old, current, stray}
-	for _, image := range []string{"sha256:aaaaaaaaaaaabbbb", "aaaaaaaaaaaa", "web:1"} {
+	kept := ContainerInfo{Name: "shop-web-1.dill-taken-over", ImageID: "sha256:ffffffffffff"}
+	all := []ContainerInfo{old, current, stray, kept}
+	for _, image := range []string{"sha256:aaaaaaaaaaaabbbb", "aaaaaaaaaaaa", "web:1", "ffffffffffff"} {
 		if !SetAsideUses(all, image) {
 			t.Errorf("%s is in use", image)
 		}

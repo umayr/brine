@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/takeover"
 	"golang.org/x/sys/unix"
 )
 
@@ -169,7 +170,7 @@ func dataOf(ev *evaluated) (moveData, error) {
 				source := filepath.Clean(m.Source)
 				if rel, ok := within(ev.bindRoot, source); ok {
 					add(d.folders, Folder, filepath.ToSlash(rel), m)
-				} else if system := slices.ContainsFunc(systemFolders, func(dir string) bool { _, in := within(dir, source); return in }); !system && !saving {
+				} else if !orchestrator.SystemFolder(source) && !saving {
 					d.outside[source] = append(d.outside[source], w.Name)
 				}
 			}
@@ -564,6 +565,16 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 	}
 	if ev == nil || moving != nil {
 		return nil, nil
+	}
+	// The up is refused beside these, and by then the old copy is stopped.
+	held, err := takeover.Find(ctx, s.engine, s.host.takeOverScope(ev))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range held {
+		if why := c.Beside(); why != "" {
+			s.add(stop(CheckTakeOver, Resource{Kind: Container, Name: c.Name, Service: c.Service}, detail(why, ev.values), "stop that container, keeping its volumes"))
+		}
 	}
 	if ev.declaresFiles {
 		if err := s.refused(ctx, s.engine.SecretFilesSupported(ctx)); err != nil {

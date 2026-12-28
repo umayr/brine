@@ -281,6 +281,9 @@ func rolledBackNote(rec *hostdeploy.Record) string {
 	if rec.Outcome == hostdeploy.OutcomeCancelled {
 		what = "was cancelled"
 	}
+	if len(rec.TakesOver()) > 0 {
+		return "The take-over " + what + " and the old containers are back, running as before. Data is not restored: what the new ones wrote stays."
+	}
 	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
 }
 
@@ -290,6 +293,9 @@ func rolledBackNote(rec *hostdeploy.Record) string {
 func rollbackUncertainNote(rec *hostdeploy.Record) string {
 	if !rec.Replaces() {
 		return "The outcome is unknown: the host cannot tell what happened on the engine. Inspect the containers."
+	}
+	if len(rec.TakesOver()) > 0 {
+		return "The outcome is unknown: the host cannot tell whether the old containers are all back. Look at what each container's line says, then on the host."
 	}
 	note := "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers."
 	if rec.RootlessPodman {

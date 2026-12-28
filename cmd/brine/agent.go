@@ -259,6 +259,8 @@ func deployOpener(dir, secrets, pkl, pklDir, engineName, socket string, bindRoot
 		h, err := host.Open(ctx, host.Options{
 			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
 			PklPath: pklPath, KeepImages: keepImages, NetworkRange: networkRange, MoveImage: image,
+			// No take-over of the container this program runs in.
+			Own: ownContainerID(),
 		})
 		if err != nil {
 			return nil, err

@@ -117,6 +117,7 @@ var routeRoles = map[string]Role{
 	// Saving is reading, sent as a form so that it is checked and audited.
 	"POST /web/stacks/{host}/{name}/logs/save":                  logsRole,
 	"GET /web/stacks/{host}/{name}/host/history":                logsRole,
+	"GET /web/stacks/{host}/{name}/host/kept":                   logsRole,
 	"GET /web/stacks/{host}/{name}/host/snapshots":              logsRole,
 	"GET /web/stacks/{host}/{name}/host/output":                 logsRole,
 	"GET /web/stacks/{host}/{name}/host/status":                 logsRole,
