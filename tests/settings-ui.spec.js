@@ -36,6 +36,30 @@ test('Live updates switch is keyboard operable', async ({ page }) => {
   await expect(page.locator('#interval-row')).toBeVisible();
 });
 
+// The space between the knob and the inside of the track: left, top, right and bottom.
+const gaps = switchInput => switchInput.evaluate(el => {
+  const track = getComputedStyle(el), knob = getComputedStyle(el, '::before'), rect = el.getBoundingClientRect();
+  const moved = knob.transform === 'none' ? 0 : new DOMMatrix(knob.transform).m41;
+  const inside = side => rect[side] - 2 * parseFloat(track.borderTopWidth);
+  const left = parseFloat(knob.left) + moved, top = parseFloat(knob.top);
+  return [left, top, inside('width') - left - parseFloat(knob.width), inside('height') - top - parseFloat(knob.height)];
+});
+
+test('a switch keeps the same gap around its knob, on and off', async ({ page }) => {
+  for (const [theme, fontSize] of [['light', '16px'], ['dark', '20px']]) {
+    await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    await page.goto(url('/settings/live-updates'));
+    await page.addStyleTag({ content: `html { font-size: ${fontSize} !important } .ui-switch::before { transition: none !important }` });
+    const auto = page.getByRole('checkbox', { name: 'Auto-refresh' });
+    for (const [on, disabled] of [[true, false], [false, false], [false, true], [true, true]]) {
+      await auto.evaluate((el, state) => { [el.checked, el.disabled] = state; if (!el.disabled) el.focus(); }, [on, disabled]);
+      // 2px to the three sides it touches; the fourth also holds its travel, 0.75rem.
+      const far = 2 + 0.75 * parseFloat(fontSize), expected = on ? [far, 2, 2, 2] : [2, 2, far, 2];
+      (await gaps(auto)).forEach((gap, side) => expect(gap, `${theme} ${fontSize} on=${on} disabled=${disabled} side ${side}`).toBeCloseTo(expected[side], 1));
+    }
+  }
+});
+
 test('Appearance theme and density are segmented controls with pressed state', async ({ page }) => {
   await page.goto(url('/settings'));
   const theme = page.getByRole('group', { name: 'Theme' });
