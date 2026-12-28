@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/textdiff"
 )
 
 // draftFile is one file a draft changes, with every line that it removes and
@@ -89,34 +90,8 @@ func draftUnshown(files []draftFile) string {
 // draftLines compares two texts. Only lines that both have are left out, and
 // counted.
 func draftLines(before, after string) (out []sourceLine, whole bool) {
-	old, next := splitLines(before), splitLines(after)
-	head := 0
-	for head < min(len(old), len(next)) && old[head] == next[head] {
-		head++
-	}
-	tail := 0
-	for tail < min(len(old), len(next))-head && old[len(old)-1-tail] == next[len(next)-1-tail] {
-		tail++
-	}
-	for _, l := range old[:head] {
-		out = append(out, sourceLineOf(l, "same", " "))
-	}
-	a, b := old[head:len(old)-tail], next[head:len(next)-tail]
-	if len(a) > 0 && len(b) > 0 && len(a) > draftTable/len(b) {
-		whole = true
-		for _, l := range a {
-			out = append(out, sourceLineOf(l, "remove", "-"))
-		}
-		for _, l := range b {
-			out = append(out, sourceLineOf(l, "add", "+"))
-		}
-	} else {
-		out = append(out, compareLines(a, b)...)
-	}
-	for _, l := range old[len(old)-tail:] {
-		out = append(out, sourceLineOf(l, "same", " "))
-	}
-	return foldSame(out), whole
+	lines, whole := textdiff.Lines(before, after, draftTable)
+	return foldSame(sourceLinesOf(lines)), whole
 }
 
 // foldSame puts one line in place of a long run of unchanged ones.

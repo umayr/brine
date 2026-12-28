@@ -82,7 +82,7 @@
     <h2 id="networks-heading" class="ui-section-title">Networks</h2>
     {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved range not readable" "Why" "New networks take what the engine picks until you save the range again." "Role" "status")}}{{end}}
     <form hx-post="/settings/general/network-range" hx-target="#network-range-status" hx-swap="innerHTML">
-      {{template "ui/row" (dict "For" "network-range" "Label" "Addresses for new networks" "Help" "A new network with no subnet of its own takes a free /24 from this range. Empty: the engine picks.")}}
+      {{template "ui/row" (dict "For" "network-range" "Label" "Addresses for new networks" "Help" "A new network with no subnet of its own takes a free /24 from this range. Empty: the engine picks; when it has none left, the host's --network-range is used.")}}
       <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off" aria-describedby="network-range-help"{{if $.File.Networks.Range}} disabled{{end}}>{{if $.File.Networks.Range}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
       {{if not $.File.Networks.Range}}{{template "ui/save" (dict "Label" "Save range" "Answer" "network-range-status")}}{{end}}

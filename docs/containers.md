@@ -140,10 +140,16 @@ the host) and **IPv6**. It is a bridge network, labelled as made by Brine, and
 containers on it find each other by name.
 
 A subnet that overlaps another network, or a route of the host, is refused and
-says which. Without one the engine picks, unless **Settings → General** has a
-range: then the first free /24 of it is taken. To read the host's routes, an
-agent that runs in a container starts a short-lived container on the host's
-network, from its own image.
+says which. Without one:
+
+- with a range under **Settings → General**, the first free /24 of it is taken,
+  and the network is refused when none is free;
+- with none set there, the engine picks. Only when it has no range left is the
+  first free /26 of the host's `--network-range` taken,
+  [as a deploy does](../dill/docs/networks.md#when-the-engine-has-no-address-range-left).
+
+To read the host's routes, an agent that runs in a container starts a
+short-lived container on the host's network, from its own image.
 
 Whoever may deploy can make a network. An owner can remove one, when no
 container, running or stopped, is attached to it and no stack on that host names
