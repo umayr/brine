@@ -42,6 +42,7 @@ type GitSource struct {
 
 // Stack represents a dill stack managed by brine.
 type Stack struct {
+	ID         StackID    `json:"-"` // the folder's name
 	Name       string     `json:"name"`
 	EventHead  string     `json:"event_head,omitempty"` // opaque durable metadata-event commit marker; not source/authorization
 	CreatedAt  time.Time  `json:"created_at"`

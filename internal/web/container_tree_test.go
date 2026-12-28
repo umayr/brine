@@ -28,7 +28,7 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 		{ID: "8", Name: "far", Stack: "remote", State: "running"},
 	}
 	// "remote" deploys to a paired host, so what has its name here is not it.
-	tree := containerTree(localGroupID, "pantry", list, []*store.Stack{{Name: "alpha"}, {Name: "zulu"}, {Name: "remote", Host: "h1"}}, false)
+	tree := containerTree(localGroupID, "pantry", list, []*store.Stack{{ID: "alpha", Name: "alpha"}, {ID: "zulu", Name: "zulu"}, {ID: "remote", Name: "remote", Host: "h1"}}, false)
 	if got := treeNames(tree.Mine); !slices.Equal(got, []string{"zulu", "alpha"}) {
 		t.Fatalf("Brine's stacks: %v", got)
 	}
@@ -40,7 +40,7 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 		t.Fatalf("zulu: %+v", zulu)
 	}
 	list[2].Killed = engine.KilledByStop
-	zulu = containerTree(localGroupID, "pantry", list, []*store.Stack{{Name: "zulu"}}, false).Mine[0]
+	zulu = containerTree(localGroupID, "pantry", list, []*store.Stack{{ID: "zulu", Name: "zulu"}}, false).Mine[0]
 	if zulu.Open || zulu.Level != levelOff || zulu.Words[0].Text != "1 stopped" || zulu.Members[0].Label != "Stopped" {
 		t.Fatalf("zulu, stopped: %+v", zulu)
 	}
@@ -52,7 +52,7 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
 	t.Parallel()
 	list := []engine.ContainerInfo{{ID: "1", Name: "web", Stack: "alpha", State: "running"}, {ID: "2", Name: "db", Stack: "alpha", State: "running"}}
-	g := containerTree("h1", "attic", list, []*store.Stack{{Name: "alpha", Host: "h1"}}, true).Mine[0]
+	g := containerTree("h1", "attic", list, []*store.Stack{{ID: "alpha", Name: "alpha", Host: "h1"}}, true).Mine[0]
 	if g.Level != levelUnknown || g.Open || g.Words[0].Text != "last reported" {
 		t.Fatalf("group: %+v", g)
 	}

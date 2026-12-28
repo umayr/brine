@@ -49,8 +49,8 @@ type stackValues struct {
 }
 
 type document struct {
-	Global map[string]string      `json:"global"`
-	Stacks map[string]stackValues `json:"stacks"`
+	Global map[string]string             `json:"global"`
+	Stacks map[store.StackID]stackValues `json:"stacks"`
 }
 
 func New(dataDir string, stacks *store.FSStore) (*Store, error) {
@@ -81,7 +81,7 @@ func validate(name, value string) error {
 }
 
 func (s *Store) read() (document, error) {
-	d := document{Global: map[string]string{}, Stacks: map[string]stackValues{}}
+	d := document{Global: map[string]string{}, Stacks: map[store.StackID]stackValues{}}
 	fd, err := unix.Open(filepath.Join(s.dir, "variables.json"), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return d, nil
@@ -108,7 +108,7 @@ func (s *Store) read() (document, error) {
 		}
 	}
 	for stack, entry := range d.Stacks {
-		if store.ValidateStackName(stack) != nil || entry.Values == nil || entry.CreatedAt == "" {
+		if store.ValidateStackID(stack) != nil || entry.Values == nil || entry.CreatedAt == "" {
 			return d, errors.New("invalid variable store")
 		}
 		for name, value := range entry.Values {
@@ -138,7 +138,7 @@ func (s *Store) save(ctx context.Context, d document) error {
 	return nil
 }
 
-func (s *Store) identity(stack string) (string, error) {
+func (s *Store) identity(stack store.StackID) (string, error) {
 	if s.stacks == nil {
 		return "", errors.New("stack store unavailable")
 	}
@@ -155,11 +155,11 @@ func stackIdentity(item *store.Stack) string {
 }
 
 // Values returns a copy of the selected scope; empty stack denotes global.
-func (s *Store) Values(stack string) (map[string]string, error) {
+func (s *Store) Values(stack store.StackID) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stack != "" {
-		if err := store.ValidateStackName(stack); err != nil {
+		if err := store.ValidateStackID(stack); err != nil {
 			return nil, err
 		}
 	}
@@ -185,10 +185,10 @@ func (s *Store) Values(stack string) (map[string]string, error) {
 }
 
 // Snapshot returns shared and stack values from the same storage snapshot.
-func (s *Store) Snapshot(stack string) (map[string]string, map[string]string, error) {
+func (s *Store) Snapshot(stack store.StackID) (map[string]string, map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := store.ValidateStackName(stack); err != nil {
+	if err := store.ValidateStackID(stack); err != nil {
 		return nil, nil, err
 	}
 	d, err := s.read()
@@ -209,10 +209,10 @@ func (s *Store) Snapshot(stack string) (map[string]string, map[string]string, er
 }
 
 // Effective takes one consistent snapshot and applies stack overrides.
-func (s *Store) Effective(stack string) (map[string]string, error) {
+func (s *Store) Effective(stack store.StackID) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := store.ValidateStackName(stack); err != nil {
+	if err := store.ValidateStackID(stack); err != nil {
 		return nil, err
 	}
 	d, err := s.read()
@@ -236,6 +236,23 @@ func (s *Store) Effective(stack string) (map[string]string, error) {
 	return out, nil
 }
 
+// Forget removes a deleted stack's variables.
+func (s *Store) Forget(ctx context.Context, stack store.StackID) error {
+	release, err := s.ReadLease(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if _, kept := d.Stacks[stack]; err != nil || !kept {
+		return err
+	}
+	delete(d.Stacks, stack)
+	return s.save(ctx, d)
+}
+
 // ReadLease prevents in-process variable writes until release. It is exclusive
 // to keep both readers and writers context-cancellable without helper goroutines.
 func (s *Store) ReadLease(ctx context.Context) (func(), error) {
@@ -252,18 +269,18 @@ func (s *Store) ReadLease(ctx context.Context) (func(), error) {
 }
 
 // Set adds or deletes one item atomically within this process.
-func (s *Store) Set(stack, name, value string, remove bool) error {
+func (s *Store) Set(stack store.StackID, name, value string, remove bool) error {
 	return s.SetContext(context.Background(), stack, name, value, remove, nil)
 }
 
 // SetContext waits for the variable lease before acquiring optional authority.
 // Authority remains held until the mutation is published or abandoned.
-func (s *Store) SetContext(ctx context.Context, stack, name, value string, remove bool, authority func(context.Context) (context.Context, func(), error)) error {
+func (s *Store) SetContext(ctx context.Context, stack store.StackID, name, value string, remove bool, authority func(context.Context) (context.Context, func(), error)) error {
 	if err := validate(name, value); err != nil {
 		return err
 	}
 	if stack != "" {
-		if err := store.ValidateStackName(stack); err != nil {
+		if err := store.ValidateStackID(stack); err != nil {
 			return err
 		}
 	}

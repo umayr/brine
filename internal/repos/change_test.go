@@ -15,6 +15,7 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // changeRig has the stack web of a bare repository that allows changes, and db
@@ -54,7 +55,7 @@ func newChangeRig(t *testing.T) *changeRig {
 
 func (r *changeRig) stack(name string) *store.Stack {
 	r.t.Helper()
-	st, err := r.stacks.Get(name)
+	st, err := r.stacks.Get(store.StackID(name))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -390,7 +391,7 @@ func TestAnUnknownPushIsSettledByAskingTheRemote(t *testing.T) {
 			}
 			if arrives {
 				r.none()
-				if !slices.Equal(moved, []string{"web"}) || r.read("web", "compose.pkl") != recipe+"// mine\n" || r.inBare("rev-parse", "main^") != tip {
+				if !slices.Equal(ids(moved), []string{"web"}) || r.read("web", "compose.pkl") != recipe+"// mine\n" || r.inBare("rev-parse", "main^") != tip {
 					t.Fatalf("moved %v", moved)
 				}
 				return
@@ -413,11 +414,11 @@ func TestPushAndStop(t *testing.T) {
 	if data == "" {
 		t.Skip("only run by another test")
 	}
-	stacks, err := store.NewFSStore(data)
+	stacks, err := testutil.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(data, stacks, &gitpkg.Runner{Binary: os.Getenv("BRINE_TEST_PUSH_GIT")}, nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+	s := New(data, stacks, &gitpkg.Runner{Binary: os.Getenv("BRINE_TEST_PUSH_GIT")}, nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 	st, err := stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
@@ -504,8 +505,36 @@ func TestAChangeDoesNotOutliveItsStack(t *testing.T) {
 	if err := r.stacks.Delete("web"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.Add(context.Background(), r.id, "web", "web", "", ""); err != nil {
+	// An ID of its own, as every new stack has.
+	r.stacks.SetNewID(func(string) store.StackID { return "again" })
+	made, err := r.s.Add(context.Background(), r.id, "web", "web", "", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	r.none()
+	if _, err := r.s.Change(made); !errors.Is(err, ErrNoChange) {
+		t.Fatalf("a change is still pending: %v", err)
+	}
+}
+
+// A change is kept by the stack's ID, whatever the stacks are named.
+func TestAChangeIsKeptByTheStacksID(t *testing.T) {
+	r := newChangeRig(t)
+	of := func(id store.StackID, name string) *store.Stack {
+		return &store.Stack{ID: id, Name: name, Git: &store.GitSource{Repository: r.id}}
+	}
+	a, b := of("b", "a"), of("a", "b")
+	for _, st := range []*store.Stack{a, b} {
+		if err := r.s.saveChange(st, Change{Files: map[string]ChangedFile{"x.pkl": {Text: st.Name}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.s.Discard(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.Change(a); !errors.Is(err, ErrNoChange) {
+		t.Fatal(err)
+	}
+	if c, err := r.s.Change(b); err != nil || c.Files["x.pkl"].Text != "b" {
+		t.Fatalf("%+v %v", c, err)
+	}
 }

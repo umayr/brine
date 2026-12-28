@@ -44,7 +44,7 @@ func TestReliabilitySettings(t *testing.T) {
 	const all, own = "/settings/reliability", "/web/stacks/web/reliability"
 	ctx := t.Context()
 	st := r.stack(t)
-	id := webhooks.StackID(st.Name, st.CreatedAt)
+	id := webhooks.StackID(st.ID, st.CreatedAt)
 	form := url.Values{"start_held": {"on"}, "alert_minutes": {"20"}, "restart": {"on"}, "minutes": {"7"}, "tries": {"2"}}
 	mine := url.Values{"start_held": {"off"}, "restart": {""}, "minutes": {"9"}}
 	defaults := webhooks.Reliability{StartHeld: true, AlertMinutes: 10, Minutes: 5, Tries: 3}

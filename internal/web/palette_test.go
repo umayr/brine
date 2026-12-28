@@ -102,7 +102,7 @@ func TestPaletteShape(t *testing.T) {
 		{ID: "id2", Name: "db-1", Stack: "alpha", State: "exited"},
 		{ID: "id3", Name: "standalone", State: "running"},
 	}}
-	st := testutil.Stacks(t, "", &store.Stack{Name: "beta"}, &store.Stack{Name: "alpha"}, &store.Stack{Name: "gamma"})
+	st := testutil.Stacks(t, "", &store.Stack{ID: "beta", Name: "beta"}, &store.Stack{ID: "alpha", Name: "alpha"}, &store.Stack{ID: "gamma", Name: "gamma"})
 	router := paletteRouter(t, newPaletteHandler(t, eng, st))
 	w := getPalette(t, router, bearer)
 	var raw map[string]json.RawMessage
@@ -142,7 +142,7 @@ func TestPaletteShape(t *testing.T) {
 func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 	t.Parallel()
 	private := errors.New("private engine detail")
-	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{err: private}, testutil.Stacks(t, "", &store.Stack{Name: "alpha"})))
+	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{err: private}, testutil.Stacks(t, "", &store.Stack{ID: "alpha", Name: "alpha"})))
 	w := getPalette(t, router, bearer)
 	out := decodePalette(t, w)
 	if strings.Contains(w.Body.String(), private.Error()) {

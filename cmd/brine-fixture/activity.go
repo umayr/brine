@@ -35,7 +35,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		n++
 		sent := now.Add(-ago)
 		rec := &hostdeploy.Record{
-			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, Host: hostdeploy.LocalHost, Actor: actor,
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, StackID: idOf(stack), Host: hostdeploy.LocalHost, Actor: actor,
 			Action: action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: "workspace",
 			State: hostdeploy.StateRecorded, Outcome: outcome, Reason: reason,
 		}
@@ -80,7 +80,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		}
 	}
 	if mode == "unreadable" {
-		if err := os.WriteFile(filepath.Join(dir, "host-deploys", "edge-docs", hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "host-deploys", string(idOf("edge-docs")), hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			return err
 		}
 	}

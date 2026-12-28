@@ -49,12 +49,12 @@ func (s *FSStore) CreateAgentFiles(name, entrypoint string, files map[string]str
 
 // SourceDigest is a digest of everything a deploy sends of the stack: which file
 // is its entrypoint, and every file's name and text.
-func (s *FSStore) SourceDigest(name string) (string, error) {
-	stack, err := s.Get(name)
+func (s *FSStore) SourceDigest(id StackID) (string, error) {
+	stack, err := s.Get(id)
 	if err != nil {
 		return "", err
 	}
-	files, err := s.SourceFiles(name)
+	files, err := s.SourceFiles(id)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func (s *FSStore) SourceDigest(name string) (string, error) {
 	all := sha256.New()
 	fmt.Fprintf(all, "%q\n", stack.EffectiveEntrypoint())
 	for _, file := range files {
-		text, err := s.ReadSourceFile(name, file)
+		text, err := s.ReadSourceFile(id, file)
 		if err != nil {
 			return "", fmt.Errorf("read %s: %w", file, err)
 		}
@@ -75,27 +75,27 @@ func (s *FSStore) SourceDigest(name string) (string, error) {
 // SourceDigest is before. It is called before the files change, and again once
 // they have, so that a plan which read them in between is not taken for one of
 // the new text.
-func (s *FSStore) MarkAgentSource(name, before string) error {
-	return s.mark(name, func(stack *Stack) { stack.agentWrote(before) })
+func (s *FSStore) MarkAgentSource(id StackID, before string) error {
+	return s.mark(id, func(stack *Stack) { stack.agentWrote(before) })
 }
 
 // MarkRestored is MarkAgentSource for an earlier version of the stack's files. It
 // may hold an agent's text, and nobody has seen its plan since.
-func (s *FSStore) MarkRestored(name, before string) error {
-	return s.mark(name, func(stack *Stack) {
+func (s *FSStore) MarkRestored(id StackID, before string) error {
+	return s.mark(id, func(stack *Stack) {
 		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Restored
 		stack.agentWrote(before)
 		stack.Agent.Restored = !agents
 	})
 }
 
-func (s *FSStore) mark(name string, how func(*Stack)) error {
+func (s *FSStore) mark(id StackID, how func(*Stack)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
@@ -104,16 +104,16 @@ func (s *FSStore) mark(name string, how func(*Stack)) error {
 }
 
 // SourceRestored is whether what AgentUnseen reports is AgentSource.Restored.
-func (s *FSStore) SourceRestored(name string) (bool, error) {
-	stack, err := s.Get(name)
+func (s *FSStore) SourceRestored(id StackID) (bool, error) {
+	stack, err := s.Get(id)
 	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Restored, err
 }
 
 // AgentUnseen reports whether the stack's source holds what an agent wrote and
 // no person has deployed since. It does not while all of the source is again as
 // it was before. With an error it is not known.
-func (s *FSStore) AgentUnseen(name string) (bool, error) {
-	stack, err := s.Get(name)
+func (s *FSStore) AgentUnseen(id StackID) (bool, error) {
+	stack, err := s.Get(id)
 	if err != nil {
 		return false, err
 	}
@@ -124,19 +124,19 @@ func (s *FSStore) AgentUnseen(name string) (bool, error) {
 	if stack.Git != nil || stack.Agent.Before == "" {
 		return true, nil
 	}
-	now, err := s.SourceDigest(name)
+	now, err := s.SourceDigest(id)
 	return now != stack.Agent.Before, err
 }
 
 // AgentSourceSeen records that a person's apply succeeded, of a plan which began
 // to read the stack at through. A mark made since then stays.
-func (s *FSStore) AgentSourceSeen(name string, through time.Time) error {
+func (s *FSStore) AgentSourceSeen(id StackID, through time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateStackID(id); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}

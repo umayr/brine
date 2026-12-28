@@ -75,7 +75,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// failed is a deploy that did not end well, which its own line says
 	// (ui/host-record): that the source is not deployed follows from it.
 	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.atWork(d.LastAttempt)
-	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
+	held := h.Deploys.Requests.AgentSourceHeld(stack.ID)
 	if held != nil {
 		const until = " Nothing deploys it on its own until a person has applied its plan and that succeeded: "
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source", Why: "Nobody has applied it yet.", Buttons: planButtons()}
@@ -186,7 +186,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
 	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
-	d.Waiting = h.deploys.waitingOf(stack.Name)
+	d.Waiting = h.deploys.waitingOf(stack.ID)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
@@ -209,7 +209,7 @@ func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
 	if !hosted {
 		return nil
 	}
-	return h.lastHostAttempt(stack.Name, host)
+	return h.lastHostAttempt(stack.ID, host)
 }
 
 // sent is whether a request of the stack has ever been sent. Records that

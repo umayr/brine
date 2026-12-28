@@ -76,12 +76,16 @@ func secretsNameRefused(stack string) string {
 func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.readStack(w, r, name)
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, ok := h.readStack(w, r, id)
 	if !ok {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
@@ -98,7 +102,7 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	if h.Secrets.Providers != nil {
 		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(stack.ID)
 	if err != nil {
 		d.Unavailable = true
 		return d
@@ -142,7 +146,7 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 		}
 	}
 	if deploys {
-		written, err := h.Secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		written, err := h.Secrets.Store.Written(stack.ID, hostdeploy.SecretTarget(host))
 		if err != nil {
 			d.Unavailable = true
 			return d
@@ -217,12 +221,16 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	id, ok := h.stackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, ok := h.admitStack(w, r, id)
 	if !ok {
 		return
 	}
 	defer unlock()
-	if _, err := h.Stacks.Get(name); err != nil {
+	if _, err := h.Stacks.Get(id); err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
@@ -287,12 +295,12 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, why, http.StatusBadRequest)
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
 	defer made()
-	switch err := h.Secrets.Store.Set(name, form.Get("name"), revision, h.Auth.User(r), binding); {
+	switch err := h.Secrets.Store.Set(id, form.Get("name"), revision, h.Auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrTyped):
 		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):

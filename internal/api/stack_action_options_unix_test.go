@@ -13,12 +13,13 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	t.Parallel()
 	runner := dill.New()
-	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "demo", "demo", nil }
 	router := chi.NewRouter()
 	st := newStackActionTestStore(t)
 	host := newDeployRig(t, st)

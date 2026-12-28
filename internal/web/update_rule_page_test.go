@@ -207,7 +207,7 @@ func TestTagStepsWithoutImageChecks(t *testing.T) {
 	testutil.OK(t, os.Mkdir(filepath.Join(dir, "web"), 0o700))
 	testutil.OK(t, os.Chtimes(filepath.Join(dir, "web"), old, old))
 	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
-	if tags := r.handler.updates.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+	if tags := r.handler.updates.tagSteps(&store.Stack{ID: "web", Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
 	}
 }

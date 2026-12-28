@@ -5,6 +5,7 @@ package web
 // owner's; planning and starting one needs what the action needs on a stack.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -114,20 +115,20 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	defer cancel()
 	targets, _ := h.Triggers.(backupTargets)
 	for _, name := range in.Stacks {
-		st, err := h.Stacks.Get(name)
+		st, err := h.Stacks.Find(name)
 		if err != nil {
 			return run, runs.Invalid("There is no stack named " + strconv.Quote(name) + ".")
 		}
-		m := runs.Member{Stack: st.Name, StackID: webhooks.StackID(st.Name, st.CreatedAt)}
+		m := runs.Member{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
 		if targets != nil {
 			m.TargetID = targets.BackupTargetID(st)
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.hooks().BackupTrigger(ctx, m.StackID); err != nil || t == nil {
+				if t, err := h.hooks().BackupTrigger(ctx, m.Identity); err != nil || t == nil {
 					return run, runs.Invalid(st.Name + " has no backup job set up on its Backups tab.")
 				}
-			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {
+			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.Identity, TargetID: m.TargetID, Action: run.Action}) != nil {
 				return run, runs.Invalid(st.Name + " does not take a scheduled " + run.Action + ".")
 			}
 		}
@@ -256,6 +257,48 @@ func row(v runs.View) runRow {
 	return out
 }
 
+// named fills in what each of the run's stacks is called now. One that is gone
+// keeps the name it was saved with.
+func (h *runPages) named(run runs.Run) runs.Run {
+	run.Stacks = slices.Clone(run.Stacks)
+	for i := range run.Stacks {
+		m := &run.Stacks[i]
+		if st, err := h.Stacks.Get(m.Stack); err == nil {
+			m.Name = st.Name
+		}
+		m.Name = cmp.Or(m.Name, string(m.Stack))
+	}
+	return run
+}
+
+// apiRun is a run as the API has it, with its stacks by name.
+type apiRun struct {
+	runs.View
+	Stacks []apiMember `json:"stacks"`
+}
+
+type apiMember struct {
+	Stack    string `json:"stack"`
+	Identity string `json:"stack_id"`
+	TargetID string `json:"target_id,omitempty"`
+}
+
+func (h *runPages) api(v runs.View) apiRun {
+	out := apiRun{View: v, Stacks: []apiMember{}}
+	for _, m := range h.named(v.Run).Stacks {
+		out.Stacks = append(out.Stacks, apiMember{m.Name, m.Identity, m.TargetID})
+	}
+	// A step is by the name it had, and its ID is Brine's own.
+	out.Executions = slices.Clone(out.Executions)
+	for i := range out.Executions {
+		out.Executions[i].Steps = slices.Clone(out.Executions[i].Steps)
+		for j := range out.Executions[i].Steps {
+			out.Executions[i].Steps[j].ID = ""
+		}
+	}
+	return out
+}
+
 // runForm is the values of the form that saves a run.
 type runForm struct {
 	Action, Name, At, Zone, RunAction, CSRF string
@@ -300,6 +343,7 @@ type runPanelData struct {
 }
 
 func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
+	run = h.named(run)
 	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r), Zone: "UTC"}
 	if run.ID != "" {
 		f.Action += "/" + run.ID
@@ -309,7 +353,7 @@ func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
 	}
 	names := make([]string, len(run.Stacks))
 	for i, m := range run.Stacks {
-		names[i] = m.Stack
+		names[i] = m.Name
 	}
 	var others []string
 	if all, err := h.Stacks.List(); err == nil {
@@ -393,7 +437,7 @@ func (h *runPages) renderRun(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(v), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
+	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(runs.View{Run: h.named(v.Run), Executions: v.Executions}), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
 	for i := 1; i < len(v.Executions); i++ {
 		d.History = append(d.History, executionView(v.Executions[i]))
 	}
@@ -524,7 +568,7 @@ func runFor(ctx context.Context, v runs.View) (runs.View, bool) {
 		return v, true
 	}
 	for _, m := range v.Stacks {
-		if !slices.ContainsFunc(stacks, func(s auth.BoundStack) bool { return webhooks.StackID(s.Name, s.Made) == m.StackID }) {
+		if !slices.ContainsFunc(stacks, func(s auth.BoundStack) bool { return webhooks.StackID(s.Ref(), s.Made) == m.Identity }) {
 			return runs.View{}, false
 		}
 	}
@@ -541,10 +585,10 @@ func (h *runPages) runsAPI(w http.ResponseWriter, r *http.Request) {
 		runsError(w, err)
 		return
 	}
-	shown := []runs.View{}
+	shown := []apiRun{}
 	for _, v := range all {
 		if v, ok := runFor(r.Context(), v); ok {
-			shown = append(shown, v)
+			shown = append(shown, h.api(v))
 		}
 	}
 	hooksReply(w, http.StatusOK, map[string]any{"runs": shown})
@@ -565,7 +609,7 @@ func (h *runPages) runAPI(w http.ResponseWriter, r *http.Request) {
 		runsError(w, err)
 		return
 	}
-	hooksReply(w, http.StatusOK, v)
+	hooksReply(w, http.StatusOK, h.api(v))
 }
 
 func (h *runPages) runSaveAPI(w http.ResponseWriter, r *http.Request) {
@@ -578,7 +622,10 @@ func (h *runPages) runSaveAPI(w http.ResponseWriter, r *http.Request) {
 		runsError(w, err)
 		return
 	}
-	hooksReply(w, http.StatusOK, run)
+	hooksReply(w, http.StatusOK, struct {
+		runs.Run
+		Stacks []apiMember `json:"stacks"`
+	}{run, h.api(runs.View{Run: run}).Stacks})
 }
 
 func (h *runPages) runDeleteAPI(w http.ResponseWriter, r *http.Request) {

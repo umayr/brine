@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -128,7 +129,7 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 	rig := newLimitedRig(t)
 	member := func(name string) runs.Member {
 		made := rig.bound(name)[0].Made
-		return runs.Member{Stack: name, StackID: webhooks.StackID(name, made), TargetID: "local"}
+		return runs.Member{Stack: store.StackID(name), Identity: webhooks.StackID(store.StackID(name), made), TargetID: "local"}
 	}
 	ids := map[string]string{}
 	for name, members := range map[string][]runs.Member{"mine": {member("app")}, "theirs": {member("other")}, "both": {member("app"), member("other")}} {

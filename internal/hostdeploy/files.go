@@ -7,18 +7,23 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // ErrFileTooLarge is a read in which more of a file came than the limit allows.
 var ErrFileTooLarge = errors.New("the host sent more of the file than the limit allows")
 
 // FilePlaces lists the volumes and folders of a stack that can be looked into.
-func (s *Service) FilePlaces(ctx context.Context, host, stack string) ([]*agentapi.FilePlace, error) {
+func (s *Service) FilePlaces(ctx context.Context, host string, stack store.StackID) ([]*agentapi.FilePlace, error) {
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, err
+	}
 	client, _, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := client.ListFilePlaces(ctx, &agentapi.ListFilePlacesRequest{Stack: stack})
+	answer, err := client.ListFilePlaces(ctx, &agentapi.ListFilePlacesRequest{Stack: name})
 	if err != nil {
 		return nil, err
 	}
