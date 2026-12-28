@@ -83,6 +83,12 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if rec.ApprovedBy, err = s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
 		return nil, err
 	}
+	// The plan has the name in it, which another stack may have now.
+	if name, err := s.nameOf(in.Stack); err != nil {
+		return nil, err
+	} else if rec.Stack != name {
+		return nil, NewNotSent("the stack's name changed since the review")
+	}
 	if rec.Host != in.Host {
 		return nil, NewNotSent("the stack's host changed since the review")
 	}

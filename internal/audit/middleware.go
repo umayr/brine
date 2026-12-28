@@ -379,6 +379,16 @@ func NotePath(ctx context.Context, path string) {
 	n.mu.Unlock()
 }
 
+// NoteMade names the stack the request being audited made, which had no ID when
+// the request came.
+func NoteMade(ctx context.Context, name string, id store.StackID) {
+	if n, ok := ctx.Value(objectNoteKey{}).(*objectNote); ok {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.stack, n.stackID = noteText(name), id
+	}
+}
+
 // NoteTarget names the host, stack and source revision of the request being
 // audited, when its route does not: a stack's host, or the revision a deploy
 // sends. An empty argument leaves that field as it was. Only pass identifiers:

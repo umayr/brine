@@ -305,7 +305,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			rec.RecordKind, rec.Source, rec.Actor = "Scheduled run", "Schedule", ScheduleActor+b.Name
 		}
 		if r.Deploy != nil {
-			rec.run = string(r.Deploy.Stack) + "\x00" + r.Deploy.ID
+			rec.run = string(r.Deploy.Ref()) + "\x00" + r.Deploy.ID
 		}
 		switch r.Status {
 		case "accepted":

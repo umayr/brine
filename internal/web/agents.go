@@ -173,26 +173,36 @@ func tokenRole(t auth.Token) string {
 	return t.Role.String()
 }
 
-func stackNames(stacks []auth.BoundStack) (out []string) {
+// boundNames are what a token's stacks are called now. One that was deleted
+// keeps the name it had and says so, as another stack may have that name.
+func (h *accountPages) boundNames(stacks []auth.BoundStack) (out []string) {
 	for _, s := range stacks {
-		out = append(out, s.Name)
+		name := s.Name
+		st, err := h.Stacks.Get(s.Ref())
+		switch {
+		case err == nil && st.CreatedAt.Equal(s.Made):
+			name = st.Name
+		case err == nil || errors.Is(err, store.ErrStackNotFound):
+			name += " (deleted)"
+		}
+		out = append(out, name)
 	}
 	return out
 }
 
 // tokenScope says what a limited token, or one for an agent, is for.
-func tokenScope(t auth.Token) string {
+func (h *accountPages) tokenScope(t auth.Token) string {
 	if l := t.Limit; l != nil {
 		if l.All {
 			return l.Right.String() + ", all stacks"
 		}
-		return l.Right.String() + ": " + strings.Join(stackNames(l.Stacks), ", ")
+		return l.Right.String() + ": " + strings.Join(h.boundNames(l.Stacks), ", ")
 	}
 	p := t.Proposal
 	if p == nil {
 		return ""
 	}
-	parts := stackNames(p.Stacks)
+	parts := h.boundNames(p.Stacks)
 	if p.New {
 		parts = append(parts, "new stacks")
 	}
@@ -287,7 +297,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 			data.Blocked = draftBlocked(review.Blocked)
 		}
 		data.warn(data.Files, review.Marks)
-		data.Others, _, _ = h.Agents.Drafts.Waiting()
+		data.Others, _, _ = h.Agents.Waiting()
 		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.StackID != review.StackID || d.Stack != review.Stack })
 	}
 	if status != http.StatusOK {
@@ -500,10 +510,11 @@ func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	next := "/attention"
 	if d, err := h.Agents.Drafts.Get(id); err == nil {
+		d = h.Agents.Named(d)
 		audit.NoteTarget(r.Context(), "", d.Stack, "")
 		if !d.New {
-			if st, err := h.Stacks.Get(d.StackID); err == nil {
-				next = "/stacks/" + st.Name
+			if _, err := h.Stacks.Get(d.StackID); err == nil {
+				next = "/stacks/" + d.Stack
 			}
 		}
 	}
@@ -519,7 +530,7 @@ func (h *accountPages) waitingDrafts(r *http.Request, stack store.StackID) (out 
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
-	all, _, _ := h.Agents.Drafts.Waiting()
+	all, _, _ := h.Agents.Waiting()
 	for _, d := range all {
 		if d.StackID == stack {
 			out = append(out, d)
@@ -534,7 +545,7 @@ func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []a
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
-	all, damaged, err := h.Agents.Drafts.Waiting()
+	all, damaged, err := h.Agents.Waiting()
 	if err != nil {
 		return []attentionItem{{Sev: attentionUnknown, Title: "Drafts", Kind: "Unavailable", Reason: "Drafts could not be read, so whether any waits is not known.", At: now}}
 	}

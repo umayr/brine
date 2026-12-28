@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/ownerfile"
@@ -124,6 +125,7 @@ func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, runni
 	if err != nil {
 		return false, err.Error()
 	}
+	audit.NoteMade(r.Context(), name, stack.ID)
 	defer h.Agent.Dill().LockStack(stack.ID)()
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."

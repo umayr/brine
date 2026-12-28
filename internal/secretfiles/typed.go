@@ -79,7 +79,7 @@ func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, nam
 		return ErrExternal
 	}
 	written, err := m.Store.Written(id, target)
-	if err != nil || m.Store.markWritten(id, target, name) != nil {
+	if err != nil || m.Store.markWritten(id, stack, target, name) != nil {
 		return &Error{name, reasonStore}
 	}
 	// Recorded as unconfirmed first, so that a write with no answer leaves no

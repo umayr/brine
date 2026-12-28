@@ -212,6 +212,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, status, err.Error())
 		return
 	}
+	audit.NoteMade(r.Context(), name, stack.ID)
 	// Held so that nothing deploys it before its target is set.
 	unlock, admitted := h.admitStack(w, r, stack.ID)
 	if !admitted {

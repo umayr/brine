@@ -93,6 +93,12 @@ type Draft struct {
 	Expires time.Time `json:"expires"`
 }
 
+// sameStack reports whether two drafts are for one stack: by the ID, whatever
+// it was named when each was saved, and a new one by its name.
+func (d Draft) sameStack(o Draft) bool {
+	return d.StackID == o.StackID && (d.StackID != "" || d.Stack == o.Stack)
+}
+
 // Digest names everything of a draft that a person reviews.
 func (d Draft) Digest() string {
 	h := sha256.New()
@@ -447,7 +453,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 		if err != nil {
 			return Draft{}, err
 		}
-		if old.AuthorID != d.AuthorID || old.Stack != d.Stack || old.StackID != d.StackID || old.New != d.New {
+		if old.AuthorID != d.AuthorID || !old.sameStack(d) || old.New != d.New {
 			return Draft{}, ErrNotFound
 		}
 		d.Created, d.Expires = old.Created, old.Expires
@@ -459,7 +465,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 	}
 	ofStack, ofAuthor := 0, 0
 	for _, x := range live {
-		if x.Stack == d.Stack && x.StackID == d.StackID {
+		if x.sameStack(d) {
 			ofStack++
 		}
 		if x.AuthorID == d.AuthorID {

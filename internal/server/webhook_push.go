@@ -97,12 +97,12 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 		return result
 	}
 	out, err := d.s.gitDeployer.Now(ctx, st.ID)
-	if sent, ok := sentResult(st.ID, out.Deploy); ok {
+	if sent, ok := sentResult(out.Deploy); ok {
 		return sent
 	}
 	// An earlier pass sent this commit and its deploy is still unanswered.
 	if err == nil && out.AlreadySent {
-		if sent, ok := sentResult(st.ID, hostdeploy.AutomateResult{Record: out.Sent, Sent: true}); ok {
+		if sent, ok := sentResult(hostdeploy.AutomateResult{Record: out.Sent, Sent: true}); ok {
 			return sent
 		}
 	}

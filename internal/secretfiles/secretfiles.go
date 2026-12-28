@@ -247,7 +247,7 @@ func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, targe
 			return &Error{r.Name, "empty value"}
 		}
 		// Recorded first, so an interrupted write is still cleaned up later.
-		if err := m.Store.markWritten(id, target, r.Name); err != nil {
+		if err := m.Store.markWritten(id, stack, target, r.Name); err != nil {
 			clear(data)
 			return &Error{r.Name, reasonStore}
 		}

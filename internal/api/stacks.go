@@ -179,6 +179,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
+	audit.NoteMade(r.Context(), stack.Name, stack.ID)
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -402,6 +403,11 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		h.dropVersions(r.Context(), broken[i].ID)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		if h.OnDeleted(ctx, &store.Stack{ID: broken[i].ID, Name: name}) != nil {
+			log.Printf("stack %s was deleted, but not all that Brine kept for it", name)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -1036,6 +1042,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
+	audit.NoteMade(r.Context(), stack.Name, stack.ID)
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

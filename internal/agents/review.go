@@ -42,7 +42,10 @@ func (s *Service) Review(ctx context.Context, id string) (*Review, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Review{Draft: d, Digest: d.Digest()}
+	// The digest is of the draft as it was saved, so a rename is no change of it.
+	digest := d.Digest()
+	d = s.Named(d)
+	out := &Review{Draft: d, Digest: digest}
 	got, err := s.open(ctx, d)
 	out.Blocked, out.Entrypoint, out.Before, out.After = err, got.entrypoint, got.source, got.files()
 	var changed []string
@@ -88,6 +91,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 	if d.Digest() != digest {
 		return nil, drafts.ErrChanged
 	}
+	d = s.Named(d)
 	got, err := s.open(ctx, d)
 	if err != nil {
 		return nil, err
@@ -161,6 +165,7 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 		}
 	}
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
+		d = s.Named(d)
 		var err error
 		if d.New {
 			err = s.create(ctx, d, by)

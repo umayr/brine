@@ -1,7 +1,5 @@
 package store
 
-import "cmp"
-
 // ListReadable is List for a tool that must not pass over what it cannot read:
 // it also returns the names of the stacks that could not be read, which List
 // skips.
@@ -15,7 +13,7 @@ func (s *FSStore) ListReadable() (stacks []*Stack, unreadable []string, err erro
 	stacks = make([]*Stack, 0, len(folders))
 	for _, one := range folders {
 		if one.err != nil {
-			unreadable = append(unreadable, cmp.Or(one.name, string(one.id)))
+			unreadable = append(unreadable, one.label())
 			continue
 		}
 		stacks = append(stacks, one.stack)

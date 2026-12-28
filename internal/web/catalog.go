@@ -217,11 +217,12 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 		err = h.Stacks.RecordChange(stack.ID, auth.By(r.Context()))
 	}
 	if err != nil {
-		if h.Stacks.Delete(stack.ID) != nil {
+		if h.Agent.Dill().Variables.Forget(context.WithoutCancel(r.Context()), stack.ID) != nil || h.Stacks.Delete(stack.ID) != nil {
 			return refuse("", "The stack was made, but its host or author could not be saved. Check it before deploying.")
 		}
 		return refuse("", "The stack's host or author could not be saved, so no stack was made.")
 	}
+	audit.NoteMade(r.Context(), name, stack.ID)
 	audit.NoteObject(r.Context(), name)
 	h.created(r, stack.ID)
 	h.keepTie(stack.ID, source, app)

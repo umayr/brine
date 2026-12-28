@@ -206,7 +206,7 @@ func TestSettledIsWhatTheRecordSays(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	settled := func() bool {
 		rec := records(t, s)[0]
-		return d.Settled(webhooks.IncomingRequest{Deploy: &webhooks.DeployRef{Stack: rec.StackID, ID: rec.RequestID}})
+		return d.Settled(webhooks.IncomingRequest{Deploy: &webhooks.DeployRef{Stack: rec.Stack, StackID: rec.StackID, ID: rec.RequestID}})
 	}
 	run(d, tr, "one")
 	if !settled() {

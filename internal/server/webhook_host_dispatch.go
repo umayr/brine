@@ -253,14 +253,14 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		return run.refuse(d.s.deploys.Reason(err))
 	}
 	// The operation stays open until the record says how the deploy ended.
-	if sent, ok := sentResult(st.ID, out); ok {
+	if sent, ok := sentResult(out); ok {
 		return sent
 	}
 	d.settleRule(runCtx, t, request, out.Record)
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
 	run.result.Status, run.result.Outcome, run.result.Reason = ended.Status, ended.Outcome, ended.Reason
 	if out.Sent && out.Record != nil {
-		run.result.Deploy = &webhooks.DeployRef{Stack: st.ID, ID: out.Record.RequestID}
+		run.result.Deploy = &webhooks.DeployRef{Stack: st.Name, StackID: st.ID, ID: out.Record.RequestID}
 	}
 	run.op.Report(eventVersion(out.Record), eventSnapshots(out.Record))
 	run.finish(kind, outcome, effects, reason)

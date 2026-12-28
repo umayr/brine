@@ -67,6 +67,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
+	audit.NoteMade(r.Context(), name, made.ID)
 	defer h.Agent.Dill().LockStack(made.ID)()
 	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))

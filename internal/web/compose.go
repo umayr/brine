@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/pkl"
@@ -167,6 +168,7 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse(err.Error())
 		return
 	}
+	audit.NoteMade(r.Context(), name, made.ID)
 	defer h.Agent.Dill().LockStack(made.ID)()
 	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		refuse(sentence(err.Error()) + ".")

@@ -125,7 +125,7 @@ func TestAReplacedDraftKeepsItsEndAndItsAuthor(t *testing.T) {
 	}
 	for name, change := range map[string]func(*Draft){
 		"author": func(d *Draft) { d.AuthorID = "two" },
-		"stack":  func(d *Draft) { d.Stack = "other" },
+		"stack":  func(d *Draft) { d.StackID = "other" },
 		"gone":   func(d *Draft) { d.ID = strings.Repeat("0", 32) },
 	} {
 		other := next

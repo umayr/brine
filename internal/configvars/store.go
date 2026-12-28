@@ -236,6 +236,23 @@ func (s *Store) Effective(stack store.StackID) (map[string]string, error) {
 	return out, nil
 }
 
+// Forget removes a deleted stack's variables.
+func (s *Store) Forget(ctx context.Context, stack store.StackID) error {
+	release, err := s.ReadLease(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if _, kept := d.Stacks[stack]; err != nil || !kept {
+		return err
+	}
+	delete(d.Stacks, stack)
+	return s.save(ctx, d)
+}
+
 // ReadLease prevents in-process variable writes until release. It is exclusive
 // to keep both readers and writers context-cancellable without helper goroutines.
 func (s *Store) ReadLease(ctx context.Context) (func(), error) {

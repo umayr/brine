@@ -288,6 +288,14 @@ func (h *runPages) api(v runs.View) apiRun {
 	for _, m := range h.named(v.Run).Stacks {
 		out.Stacks = append(out.Stacks, apiMember{m.Name, m.Identity, m.TargetID})
 	}
+	// A step is by the name it had, and its ID is Brine's own.
+	out.Executions = slices.Clone(out.Executions)
+	for i := range out.Executions {
+		out.Executions[i].Steps = slices.Clone(out.Executions[i].Steps)
+		for j := range out.Executions[i].Steps {
+			out.Executions[i].Steps[j].ID = ""
+		}
+	}
 	return out
 }
 

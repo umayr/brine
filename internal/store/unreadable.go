@@ -45,7 +45,7 @@ func (s *FSStore) ListAll() ([]*Stack, []UnreadableStack, error) {
 	var broken []UnreadableStack
 	for _, one := range folders {
 		if one.err != nil {
-			broken = append(broken, UnreadableStack{one.id, cmp.Or(one.name, string(one.id)), errors.Is(one.err, ErrStackUnreadable)})
+			broken = append(broken, UnreadableStack{one.id, one.label(), errors.Is(one.err, ErrStackUnreadable)})
 			continue
 		}
 		stacks = append(stacks, one.stack)
@@ -79,6 +79,9 @@ type stackFolder struct {
 	stack *Stack // nil when err is not
 	err   error
 }
+
+// label is the folder's name, or its ID where nothing says that.
+func (f stackFolder) label() string { return cmp.Or(f.name, string(f.id)) }
 
 // scan reads every stack, of which there are none without a folder of stacks.
 func (s *FSStore) scan() ([]stackFolder, error) {
@@ -138,20 +141,17 @@ func (s *FSStore) lastName(id StackID) string {
 	return ""
 }
 
-// nameFree refuses a name for a new stack that a stack has, or may have. except
-// is the folder the new stack is being made in.
+// nameFree refuses a name for a new stack that a stack has. except is the folder
+// the new stack is being made in. A folder that does not say its name takes none,
+// as it would else take them all.
 func (s *FSStore) nameFree(name string, except StackID) error {
 	folders, err := s.scan()
 	if err != nil {
 		return err
 	}
 	for _, one := range folders {
-		switch {
-		case one.id == except:
-		case one.name == name:
+		if one.id != except && one.name == name {
 			return &ExistsError{name}
-		case one.name == "":
-			return fmt.Errorf("whether the name %q is free is not known: the data of stack %s cannot be read", name, one.id)
 		}
 	}
 	return nil

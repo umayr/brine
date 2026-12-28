@@ -65,8 +65,8 @@ func TestStacksAreFoundByNameAndKeptByID(t *testing.T) {
 	}
 }
 
-// Nothing acts on either of two stacks with one name, and a name that a stack
-// which cannot be read may have is not given out.
+// Nothing acts on either of two stacks with one name. A folder that lost its
+// name takes no other stack's, and is found by its ID to be deleted.
 func TestAnUnclearNameActsOnNoStack(t *testing.T) {
 	s, err := NewFSStore(t.TempDir())
 	if err != nil {
@@ -89,13 +89,13 @@ func TestAnUnclearNameActsOnNoStack(t *testing.T) {
 	}
 	const unnamed = "_0123456789abcdef0123456789abcdef"
 	write(t, s, unnamed, "")
-	if _, err := s.Create("db", "x"); err == nil {
-		t.Fatal("a name was given out beside a stack whose name is unknown")
+	if _, err := s.Create("db", "x"); err != nil {
+		t.Fatal("a folder without a name stopped another name", err)
+	}
+	if _, err := s.Find(unnamed); !errors.Is(err, ErrStackUnreadable) || s.FolderOf(unnamed) != unnamed {
+		t.Fatal("the folder cannot be found", err)
 	}
 	if err := s.DeleteUnreadable(unnamed); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Create("db", "x"); err != nil {
 		t.Fatal(err)
 	}
 }

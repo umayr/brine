@@ -83,7 +83,7 @@ func (h *accountPages) tokenPage(w http.ResponseWriter, r *http.Request, status 
 			} else if auth.RoleOf(r) == auth.RoleOwner {
 				data.Holders = true
 			}
-			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t), Ends: t.Expires, Expired: t.Expired, Whose: whose, Used: "not recorded"}
+			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: h.tokenScope(t), Ends: t.Expires, Expired: t.Expired, Whose: whose, Used: "not recorded"}
 			if t.Limit != nil {
 				data.Limited, row.Used = true, "never"
 				if !t.Used.IsZero() {

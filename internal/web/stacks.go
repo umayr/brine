@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -298,6 +299,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
+	audit.NoteMade(r.Context(), name, made.ID)
 	// Held until it has all its files.
 	defer h.Agent.Dill().LockStack(made.ID)()
 
@@ -410,6 +412,7 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
 	}
+	audit.NoteMade(r.Context(), name, made.ID)
 	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return

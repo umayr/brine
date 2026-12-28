@@ -157,7 +157,6 @@ func (s *Service) Stacklist(p auth.Proposer) (*StackList, error) {
 func (s *Service) ListStacks(p auth.Proposer) ([]StackRef, error) {
 	out := []StackRef{}
 	for _, bound := range p.Stacks {
-		noteStack(context.Background(), bound.Name)
 		st, err := s.Stacks.Get(bound.Ref())
 		st, err = covered(p, st, err, true)
 		if errors.Is(err, ErrNoStack) {
@@ -421,6 +420,32 @@ type DraftView struct {
 	Files map[string]string `json:"files"`
 }
 
+// Named is d under the name its stack has now: a draft follows its stack by the
+// ID. One for a new stack, or for a stack that cannot be read, is as it was saved.
+func (s *Service) Named(d drafts.Draft) drafts.Draft {
+	d.Stack = s.nameNow(d.StackID, d.Stack)
+	return d
+}
+
+// Waiting are the drafts that wait, each under the name its stack has now, and
+// the IDs of those that cannot be read.
+func (s *Service) Waiting() ([]drafts.Ref, []string, error) {
+	all, damaged, err := s.Drafts.Waiting()
+	for i := range all {
+		all[i].Stack = s.nameNow(all[i].StackID, all[i].Stack)
+	}
+	return all, damaged, err
+}
+
+func (s *Service) nameNow(id store.StackID, saved string) string {
+	if id != "" {
+		if st, err := s.Stacks.Get(id); err == nil {
+			return st.Name
+		}
+	}
+	return saved
+}
+
 func draftRef(p auth.Proposer, d drafts.Draft) DraftRef {
 	return DraftRef{ID: d.ID, Stack: d.Stack, New: d.New, Note: d.Note, Author: d.Author, Own: d.AuthorID == p.TokenID, Saved: d.Saved, Expires: d.Expires}
 }
@@ -447,7 +472,7 @@ func (s *Service) ListDrafts(p auth.Proposer) ([]DraftRef, error) {
 	out := []DraftRef{}
 	for _, d := range live {
 		if s.sees(p, d) {
-			out = append(out, draftRef(p, d))
+			out = append(out, draftRef(p, s.Named(d)))
 		}
 	}
 	return out, nil
@@ -461,6 +486,7 @@ func (s *Service) draft(ctx context.Context, p auth.Proposer, id string) (drafts
 	if err != nil || !s.sees(p, d) {
 		return drafts.Draft{}, ErrNoDraft
 	}
+	d = s.Named(d)
 	noteStack(ctx, d.Stack)
 	return d, nil
 }
