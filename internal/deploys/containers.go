@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -20,31 +20,17 @@ import (
 // Containers reads the containers a host's engine has, by stack. An error
 // means they were not read, which is not the same as having none.
 func (s *Service) Containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	c, err := s.Client(host)
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	list, err := hostengine.New(s.Requests.Dir, host).ListContainers(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]engine.ContainerInfo{}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == "" {
-			continue
+	for _, c := range list {
+		if c.Stack != "" {
+			out[c.Stack] = append(out[c.Stack], c)
 		}
-		info := engine.ContainerInfo{
-			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
-			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
-			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(), Killed: ct.GetKilled(), MemoryLimit: ct.MemoryLimit, NetworkOf: ct.GetNetworkOf(), CutOff: ct.GetCutOff(),
-		}
-		if ct.GetCreatedAt() != nil {
-			info.Created = ct.GetCreatedAt().AsTime()
-		}
-		out[info.Stack] = append(out[info.Stack], info)
 	}
 	return out, nil
 }
