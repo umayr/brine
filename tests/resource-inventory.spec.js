@@ -44,7 +44,8 @@ test('g i opens Resources, and the palette finds each tab by its name', async ({
   await page.keyboard.press('i');
   await expect(page).toHaveURL(/\/resources\/images$/);
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Resources' })).toHaveAttribute('aria-current', 'page');
-  for (const name of ['Images', 'Networks', 'Volumes']) {
+  // Each goes to another page than the one before, so that the address tells when it is there.
+  for (const name of ['Networks', 'Volumes', 'Images']) {
     await expect(page.locator('html')).toHaveAttribute('data-shell-ready', 'true');
     await page.keyboard.press('ControlOrMeta+k');
     await page.locator('#palette input').fill(name.toLowerCase());
