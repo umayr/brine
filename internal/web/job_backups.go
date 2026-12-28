@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -369,16 +370,24 @@ type backupPanel struct {
 	Notice   string
 	Error    string
 	Schedule *webhooks.Trigger
-	// The form's values. Job is empty while one has to be chosen.
-	Job, At, Zone string
-	MaxAge        int
-	// Recipe is the jobs to choose from, read only for who may run one.
+	// The form's values. Of is "data" or "job", and empty while what is backed
+	// up has to be chosen, as Job is while a job has to. Day is "" for daily.
+	Of, Job, Day, At, Zone string
+	MaxAge                 int
+	// Follows says that the limit is its day's preset, and changes with the day.
+	Follows bool
+	// Data is what is known of the stack's data, read only for the owner.
+	Data backupData
+	// Recipe is what the saved stack file offers, read only for who may run a
+	// job.
 	Recipe stackJobsData
 	// Gone says that the recipe no longer has the scheduled job.
 	Gone string
 	// Last is nil when no run is recorded.
-	Last            *webhooks.IncomingRequest
-	Tone, Label     string
+	Last        *webhooks.IncomingRequest
+	Tone, Label string
+	// Why is why the last run did not succeed, where no alert says it.
+	Why             string
 	ConcernKind     string
 	ConcernReason   string
 	ConcernTone     string
@@ -386,6 +395,98 @@ type backupPanel struct {
 	// Destination is the owner's choice of where the recipe's blocks copy to.
 	Destination *stackDestination
 	may
+}
+
+// backupData is what is known of the stack's data for the schedule form.
+type backupData struct {
+	// Offered says that it can be chosen.
+	Offered bool
+	// Note says why it cannot, or what is not known.
+	Note string
+	// Stops says that services stop while they are saved.
+	Stops bool
+}
+
+// backupData offers the stack's data when a service of the deployed stack has a
+// snapshot block, which the deploy's record says: no host is asked. A schedule
+// that saves it already stays a choice while what is deployed is not known.
+func (h *backupPages) backupData(ctx context.Context, stack *store.Stack, saving bool, recipe stackJobsData) backupData {
+	// The records say what was deployed also while deploys there are off.
+	host, on := h.Deploys.Host(stack)
+	if !on && host == "" {
+		host = hostdeploy.LocalHost
+	}
+	services, last, err := h.Deploys.Requests.SavedServices(stack.ID, host)
+	d := backupData{Offered: len(services) > 0}
+	unknown := ""
+	switch {
+	case errors.Is(err, hostdeploy.ErrSaveDeployFailed):
+		unknown = "the last deploy did not succeed"
+	case errors.Is(err, hostdeploy.ErrSaveRecovered):
+		unknown = "the stack was recovered since the last deploy"
+	case err != nil:
+		unknown = "the deploy records cannot be read"
+	}
+	switch {
+	case unknown != "":
+		d.Offered, d.Note = saving, "Stack data: not known, "+unknown+"."
+	case d.Offered:
+	case len(recipe.Snapshots) > 0:
+		d.Note = "Stack data: deploy the stack first."
+	case saving:
+		d.Note = "Stack data: the deployed stack has no snapshot block."
+	}
+	if d.Offered {
+		d.Stops = true
+		// The saved file says how the deployed blocks save only while it is
+		// what was deployed.
+		if last != nil && len(recipe.Snapshots) > 0 && !recipe.SnapshotsStop {
+			how, _ := h.Deploys.SourceSince(ctx, stack, last)
+			d.Stops = how != "same"
+		}
+	}
+	return d
+}
+
+// weekday is a schedule's day in words.
+func weekday(day string) string {
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String()[:3], day) {
+			return d.String()
+		}
+	}
+	return day
+}
+
+// When is how often the schedule runs, in words.
+func (p backupPanel) When() string {
+	if day := p.Schedule.Schedule.Day; day != "" {
+		return "weekly on " + weekday(day)
+	}
+	return "daily"
+}
+
+// Days are the choices of when: "" is daily.
+func (backupPanel) Days() []ruleChoice {
+	out := []ruleChoice{{Label: "Daily"}}
+	for _, day := range webhooks.UpdateDays {
+		out = append(out, ruleChoice{Value: day, Label: weekday(day)})
+	}
+	return out
+}
+
+// Presets are the limits of a daily and of a weekly schedule.
+func (backupPanel) Presets() map[string]int {
+	return map[string]int{"Daily": webhooks.DefaultBackupMaxAgeHours, "Weekly": webhooks.WeeklyBackupMaxAgeHours}
+}
+
+// OfData says that the page is about the stack's data: that is what is
+// scheduled, or what is chosen while nothing is.
+func (p backupPanel) OfData() bool {
+	if p.Schedule != nil {
+		return p.Schedule.SavesData()
+	}
+	return p.Of == "data"
 }
 
 const backupsOff = "Scheduled backups use Brine's schedules, which need webhooks to be enabled in the server configuration."
@@ -437,13 +538,22 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 		if b != nil {
 			t := b.Schedule
 			p.Schedule, p.Job, p.At, p.Zone, p.MaxAge = &t, t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours
+			p.Day, p.Of = t.Schedule.Day, "job"
+			if t.SavesData() {
+				p.Of = "data"
+			}
+			why := ""
 			if b.Last != nil {
 				p.Last = b.Last
-				p.Tone, p.Label, _ = backupResult(b.Last)
+				p.Tone, p.Label, why = backupResult(b.Last)
 				p.BlockedByUnsure = b.Last.Status == "unknown" || b.Last.Reason == "schedule_busy"
 			}
-			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {
-				p.ConcernTone, p.ConcernKind, p.ConcernReason = sev, kind, why
+			if sev, kind, concern, _, ok := stackBackupConcern(*b, time.Now()); ok {
+				p.ConcernTone, p.ConcernKind, p.ConcernReason = sev, kind, concern
+			}
+			// A success has no reason to give.
+			if p.Tone != "ok" && why != p.ConcernReason {
+				p.Why = why
 			}
 			if p.CanRun() && !t.SavesData() && p.Recipe.lacks(t.Job) {
 				p.Gone = NoJob(t.Job)
@@ -452,22 +562,39 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 				}
 			}
 		}
+		if p.CanOwn() {
+			p.Data = h.backupData(r.Context(), stack, p.Schedule != nil && p.Schedule.SavesData(), p.Recipe)
+		}
 	}
 	// A refused save keeps what was typed.
-	if code != http.StatusOK && r.PostForm.Has("job") {
-		p.Job, p.At, p.Zone = r.PostForm.Get("job"), r.PostForm.Get("at"), r.PostForm.Get("zone")
+	if code != http.StatusOK && r.PostForm.Has("at") {
+		p.Of, p.Job, p.Day, p.At, p.Zone = r.PostForm.Get("of"), r.PostForm.Get("job"), r.PostForm.Get("day"), r.PostForm.Get("at"), r.PostForm.Get("zone")
+		if p.Of == "" && p.Job != "" {
+			p.Of = "job"
+		}
 		if hours, err := strconv.Atoi(r.PostForm.Get("max_age_hours")); err == nil {
 			p.MaxAge = hours
 		}
 	}
-	// The only job is chosen; of several, none is chosen for the owner, nor is
-	// one in place of a save of the stack's data.
+	// Where nothing is scheduled the stack's data is chosen, else a job. What a
+	// schedule is of is never changed for the owner.
+	if p.Of == "" && p.Schedule == nil {
+		p.Of = "job"
+		if p.Data.Offered {
+			p.Of = "data"
+		}
+	}
+	if p.Of == "data" && !p.Data.Offered || p.Of == "job" && len(p.Recipe.Jobs) == 0 {
+		p.Of = ""
+	}
+	// The only job is chosen; of several, none is chosen for the owner.
 	if !slices.Contains(p.Recipe.Jobs, p.Job) {
 		p.Job = ""
-		if len(p.Recipe.Jobs) == 1 && (p.Schedule == nil || !p.Schedule.SavesData()) {
+		if len(p.Recipe.Jobs) == 1 {
 			p.Job = p.Recipe.Jobs[0]
 		}
 	}
+	p.Follows = p.MaxAge == webhooks.BackupMaxAgeFor(p.Day)
 	if code != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("X-Brine-Backups", "refused")
@@ -514,7 +641,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 	// job is not taken for one.
 	job, data := strings.TrimSpace(r.PostFormValue("job")), r.PostFormValue("of") == "data"
 	if err != nil || hours < 1 || (job == "") != data {
-		refuse(http.StatusBadRequest, "Choose a job and a limit of at least one hour.")
+		refuse(http.StatusBadRequest, "Choose what to back up and a limit of at least one hour.")
 		return
 	}
 	targets, ok := h.Triggers.(backupTargets)

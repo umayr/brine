@@ -31,7 +31,7 @@ type a path. Left out or closed:
 
 **Files can hold secrets**, and one that an app writes to at that moment can be part
 old and part new. To copy a database, use a [snapshot command](snapshots.md) or a
-[backup job](stack-backups.md).
+[scheduled backup](stack-backups.md).
 
 ## Listing, View and Download
 

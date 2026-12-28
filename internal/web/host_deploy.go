@@ -137,6 +137,10 @@ func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store
 
 type stackJobsData struct {
 	Jobs []string
+	// Snapshots are the recipe's services with a snapshot block, and
+	// SnapshotsStop says that saving one of them stops it.
+	Snapshots     []string
+	SnapshotsStop bool
 	// Problem says why the jobs are not known. Held says that nothing evaluated
 	// the recipe, because an agent wrote it.
 	Problem string
@@ -152,12 +156,12 @@ func (d stackJobsData) lacks(job string) bool {
 // NoJob says that a stack's recipe does not have the job a backup names.
 func NoJob(job string) string { return fmt.Sprintf("The stack has no job %q.", job) }
 
-// recipeJobs are the jobs of the stack's saved recipe, evaluated from the files
-// and variables a plan would send.
+// recipeJobs are the jobs and snapshot blocks of the stack's saved recipe,
+// evaluated from the files and variables a plan would send.
 func (h *Handler) recipeJobs(ctx context.Context, stack *store.Stack) stackJobsData {
 	var data stackJobsData
-	var err error
-	data.Jobs, err = h.Agent.Dill().Jobs(ctx, stack.PklPath)
+	found, err := h.Agent.Dill().Backable(ctx, stack.PklPath)
+	data.Jobs, data.Snapshots, data.SnapshotsStop = found.Jobs, found.Snapshots, found.SnapshotsStop
 	if err != nil {
 		_, held := hostdeploy.HeldReason(err)
 		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""

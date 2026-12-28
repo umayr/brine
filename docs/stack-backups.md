@@ -1,40 +1,47 @@
 # Scheduled stack backups
 
-A stack can name one of its **jobs** as its backup. Brine runs it daily
-and on **Backup** and records how it ended. The schedule can instead
-[save the stack's data](#save-the-stacks-data). This is not
-[Brine's own backup](control-plane-recovery.md) or
-[snapshots](snapshots.md). Needs [webhooks](webhooks.md) on.
+A stack's backup [saves its data](#save-the-stacks-data) or runs one of its
+**jobs**. Brine runs it daily or weekly, and on **Backup**, and records how it
+ended. This is not [Brine's own backup](control-plane-recovery.md) or the
+[snapshots](snapshots.md) before an update. Needs [webhooks](webhooks.md) on.
 
-**A success means only that the command reported success.** Brine restores and
-tests nothing and does not know where the data is.
+**A success means only that the save or the command reported success.** Brine
+restores and tests nothing, and does not know where a job keeps its data.
 [Check a backup yourself](#check-a-backup).
 
 ## Set up
 
-1. [Add a job](#add-a-job) and bind its secrets.
-2. On the stack's **Backups** tab choose the job, a daily time, an IANA time zone
-   (a new schedule starts with your browser's), and the age after which the last backup needs attention (36 hours by default).
-3. Click **Backup** once, to see that the job works.
+1. Give a service a [snapshot block](snapshots.md) and deploy the stack, or
+   [add a job](#add-a-job) and bind its secrets.
+2. On the stack's **Backups** tab choose **What** (Stack data or A job), **When**
+   (daily or one weekday), a time, an IANA time zone (a new schedule starts with
+   your browser's), and the age after which the last backup needs attention. That
+   age is 36 hours, or 180 for a weekly schedule, until you set your own.
+3. Click **Backup** once, to see that it works.
+
+**Stack data** is offered when a service of the deployed stack has a snapshot
+block, as the record of that deploy says; the host is not asked. A block that is
+only in the saved file is offered after a deploy. While what is deployed is not
+known (the last deploy did not succeed, a recover came since, or the records
+cannot be read), the tab says so, and only a schedule that saves it already keeps
+the choice.
 
 The jobs offered are those of the saved stack file, the ones
-[Run job](deploying.md#jobs) has. Nothing else can be saved, and nothing while
-the file cannot be read. If the job leaves the file, the tab says so and
-**Backup** is off; the API and [runs](runs.md) refuse it too. The schedule stays,
-and each daily run is recorded as not run, until you choose another job or remove
-it.
+[Run job](deploying.md#jobs) has. No other job can be saved, and none while the
+file cannot be read. If the job leaves the file, the tab says so and **Backup**
+is off; the API and [runs](runs.md) refuse it too. The schedule stays, and each
+run is recorded as not run, until you choose another or remove it.
 
 Owner only, in a signed-in browser. The schedule has no credential and does not
 expire. It is bound to the stack's target: after moving the stack, save it again.
-The job runs like [Run job](deploying.md#jobs), with current files, variables and
+A job runs like [Run job](deploying.md#jobs), with current files, variables and
 secrets; the services it depends on must be running.
 
 ## Save the stack's data
 
-A schedule can have no job: it then saves the data of the services with a
-[snapshot block](snapshots.md), daily or on one weekday, and changes nothing
-else. The **Backups** tab cannot set one up yet. A stack has one backup
-schedule, of either kind.
+It saves the data of the services with a [snapshot block](snapshots.md) and
+changes nothing else. Each service stops while it is saved, unless its block has
+`saveWhile = "running"`. A stack has one backup schedule, of either kind.
 
 - It runs the files of the last successful deploy on the stack's present host,
   never newer ones. A later deploy that certainly changed no container, such as
@@ -106,7 +113,10 @@ prerequisite: its ID changes each run, so a deploy would not count it as run.
 
 ## Restore
 
-Brine does not restore a backup: you do, with the tool that made it. Find it
+Saved stack data is restored from the stack's History, as
+[snapshots](snapshots.md#restore) are.
+
+Brine does not restore a job's backup: you do, with the tool that made it. Find it
 where the job wrote it (the **Backup ID** names the run), restore it into an
 empty place and check it, then stop what writes the data, put it back and start
 it again.

@@ -223,6 +223,9 @@ button.stack-row-newer:hover b { color: var(--accent); }
 .stack-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
 .stack-form-wide { grid-column: 1 / -1; }
 .stack-check { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.stack-choices { display: grid; flex: 1 1 100%; justify-items: start; }
+.stack-choices .stack-check { min-height: var(--control-height); }
+.stack-choices + .ui-none { flex: 1 1 100%; padding: 0; }
 .stack-job-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); padding: var(--space-3); }
 .stack-job-form[hidden] { display: none; }
 .stack-job-form .ui-field { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
