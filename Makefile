@@ -10,30 +10,39 @@ LDFLAGS := -ldflags "-X main.version=$(VERSION) -s -w"
 BUILD_TAGS := containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 export GOFLAGS := -tags=$(BUILD_TAGS)
 BUF_VERSION := v1.76.0
+HELPER := dill/internal/envhelper
 
-.PHONY: all build dill dist clean run web test test-race vet proto schema validate integration-test integration-test-offline realstack-test docker help
+.PHONY: all build dill helper dist clean run web test test-race vet proto schema validate integration-test integration-test-offline realstack-test docker help
 
 all: build
 
 ## build: build brine and Dill's programs into bin/
 build: web dill
-	go build $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)
+	go build -tags "$(BUILD_TAGS),embedhelper" $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
 
 ## dill: build only Dill's programs (dill, dill-import) into bin/
-dill:
+dill: helper
 	@mkdir -p $(BIN_DIR)
-	go build $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...
+	go build -tags "$(BUILD_TAGS),embedhelper" $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...
+
+## helper: build the program that sets secret variables, for the embedhelper tag
+# Nothing of this build or its version goes in, so that the same source and Go
+# make the same file: containers mount it by its content.
+helper:
+	@set -e; for arch in amd64 arm64; do \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch GOFLAGS= go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o $(HELPER)/helper-linux-$$arch ./$(HELPER)/helper; \
+	done
 
 ## dist: build the released dill and brine programs, each with Pkl inside, into bin/dist/
-dist: web
+dist: web helper
 	python3 dill/scripts/embed-pkl.py
 	@set -e; for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*} arch=$${target#*/}; \
 		for program in dill/cmd/dill cmd/brine; do \
 			out=$(BIN_DIR)/dist/$${program##*/}-$$os-$$arch; \
 			echo "$$out"; \
-			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags "$(BUILD_TAGS),embedpkl" $(LDFLAGS) -o $$out ./$$program; \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags "$(BUILD_TAGS),embedpkl,embedhelper" $(LDFLAGS) -o $$out ./$$program; \
 		done; \
 	done
 
@@ -87,7 +96,9 @@ validate:
 ifeq ($(DILL_BINARY),)
 integration-test integration-test-offline realstack-test: dill
 endif
-INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BIN_DIR)/dill}" go test -tags "$(BUILD_TAGS),integration" ./dill/test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-75m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
+# The tests that use the host package start containers themselves.
+integration-test integration-test-offline realstack-test: helper
+INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BIN_DIR)/dill}" go test -tags "$(BUILD_TAGS),embedhelper,integration" ./dill/test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-75m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
 
 ## integration-test: run Dill's engine tests on a throwaway engine (DILL_TEST_ENGINE=docker or podman)
 integration-test:
