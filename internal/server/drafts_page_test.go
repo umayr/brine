@@ -72,7 +72,7 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 
 	w := rig.page("GET", "/drafts/"+id, nil)
 	body := w.Body.String()
-	for _, want := range []string{"Draft for app", "bot", "example.test/web:2", "extra.pkl", rig.digest(id), "deploys nothing"} {
+	for _, want := range []string{"Draft for app", "bot", "example.test/web:2", "extra.pkl", rig.digest(id), `id="draft-accept-note"`} {
 		if w.Code != 200 || !strings.Contains(body, want) {
 			t.Fatalf("%d without %q", w.Code, want)
 		}

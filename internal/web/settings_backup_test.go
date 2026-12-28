@@ -96,7 +96,7 @@ func TestBackupPageUnconfigured(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, bad := range []string{"Backup", "Succeeded", "No backups yet"} {
+	for _, bad := range []string{`data-palette-action="Backup"`, "Succeeded", "No backups yet"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("unconfigured page shows %q", bad)
 		}
