@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -153,7 +154,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 			containers := deploys.ServiceContainers(s.Name, observed[s.Host+"/"+s.Name])
 			words := serviceNames(s.Name, containers)
 			address := addressOf(s.Name, containers)
-			words = append(words, address.Text)
+			words = append(words, cmp.Or(address.Text, address.Port))
 			for _, app := range address.Apps {
 				words = append(words, app.Text)
 			}

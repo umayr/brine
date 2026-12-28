@@ -121,8 +121,23 @@ labels {
 An `http` or `https` address, or a bare host name (opened with `https`). Anything
 else, or one carrying a user name or password, is ignored. A stack with several
 addresses lists them in a menu (`o` on its page), and search finds it by its
-services' names and addresses. With no address, the list shows the published port
-only when the stack has exactly one.
+services' names and addresses.
+
+With no address, a stack that publishes exactly one TCP port shows it as `:8201`,
+on its page and in the table, and search finds it. It is a link to
+`http://<the name or IP you opened Brine at>:8201` only when all of this holds:
+
+- the stack runs on Brine's own host,
+- the port is published on every address, or on the one you opened Brine at (a
+  port on loopback alone needs Brine opened at `localhost` or that loopback
+  address),
+- your browser reached Brine directly: through a proxy (a request with a
+  `Forwarded` or `X-Forwarded-*` header) the name is the proxy's, not the app's.
+
+A proxy that adds neither header is not noticed, and nothing checks that a web
+page answers on the port. A port on loopback alone that is no link says **only on
+this machine**, or **only on** the host. A phone's table and the list show the
+link, not the text.
 
 ## Images, networks and volumes
 

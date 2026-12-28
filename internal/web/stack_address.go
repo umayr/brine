@@ -2,6 +2,7 @@ package web
 
 import (
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -16,13 +17,17 @@ import (
 // addressLabel is the container label a recipe names a stack's address in.
 const addressLabel = "brine.address"
 
-// stackAddress is where a stack's apps are. URL is set only for an address the
-// recipe named and Brine could read; a published port is text, never a link,
-// as nothing says a web page answers there.
+// stackAddress is where a stack's apps are. URL is set for an address the
+// recipe named and Brine could read, and for a stack without one whose single
+// published port Brine can say the address of (seenFrom).
 type stackAddress struct {
-	URL, Text string     // of a stack with one address
-	Port      string     // ":8201": no address, and this is the one published port
-	Apps      []stackApp // of a stack with several addresses, by service name
+	URL, Text string // of a stack with one address
+	Port      string // ":8201": no address, and this is the one published port
+	// Only says where Port alone is reached: "only on this machine".
+	Only string
+	Apps []stackApp // of a stack with several addresses, by service name
+	// bound is the host addresses Port is published on.
+	bound []string
 }
 
 // stackApp is one address of a stack and the service that names it.
@@ -38,6 +43,11 @@ func (a stackAddress) Several() string {
 
 var hostNamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 
+// validHost is whether host is an IP address or a host name.
+func validHost(host string) bool {
+	return net.ParseIP(host) != nil || hostNamePattern.MatchString(host)
+}
+
 // parseAddress accepts an http or https URL, or a bare host name, which is
 // opened over https. A URL with a user name or password is refused: it would
 // put a secret on a page.
@@ -52,8 +62,7 @@ func parseAddress(value string) (stackAddress, bool) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" {
 		return stackAddress{}, false
 	}
-	host := u.Hostname()
-	if net.ParseIP(host) == nil && !hostNamePattern.MatchString(host) {
+	if !validHost(u.Hostname()) {
 		return stackAddress{}, false
 	}
 	if port := u.Port(); port != "" {
@@ -89,7 +98,7 @@ func addressOf(stack string, containers []engine.ContainerInfo) stackAddress {
 			ports = append(ports, c.Ports...)
 		}
 		if published := publishedPorts(ports); len(published) == 1 {
-			return stackAddress{Port: published[0]}
+			return stackAddress{Port: published[0], bound: boundOn(published[0], ports)}
 		}
 		return stackAddress{}
 	case 1:
@@ -134,6 +143,78 @@ func publishedPorts(mappings []string) []string {
 		out = append(out, ":"+strconv.Itoa(n))
 	}
 	return out
+}
+
+// boundOn is the host addresses these mappings publish port on: "0.0.0.0",
+// "::", "127.0.0.1", or "" where the engine names none, which is every one.
+func boundOn(port string, mappings []string) []string {
+	var out []string
+	for _, p := range mappings {
+		if m := publishedPort.FindStringSubmatchIndex(p); m != nil && ":"+p[m[2]:m[3]] == port {
+			out = append(out, p[:m[0]])
+		}
+	}
+	return out
+}
+
+// seenFrom is a, with the published port of a stack without an address as the
+// browser that sent r can use it: a link where Brine can know the app's
+// address, and else text. own is whether the stack runs on Brine's own host,
+// and host names the one it runs on.
+func (a stackAddress) seenFrom(r *http.Request, own bool, host string) stackAddress {
+	if a.Port == "" {
+		return a
+	}
+	if at := openedAt(r); own && at != "" && direct(r) && slices.ContainsFunc(a.bound, func(b string) bool { return reaches(at, b) }) {
+		u := url.URL{Scheme: "http", Host: net.JoinHostPort(at, strings.TrimPrefix(a.Port, ":"))}
+		return stackAddress{URL: u.String(), Text: a.Port}
+	}
+	if !slices.ContainsFunc(a.bound, func(b string) bool { return !net.ParseIP(b).IsLoopback() }) {
+		if own {
+			host = "this machine"
+		}
+		a.Only = "only on " + host
+	}
+	return a
+}
+
+// openedAt is the host name or IP address the browser asked for, or "" for
+// anything else: the header is the sender's to choose.
+func openedAt(r *http.Request) string {
+	u, err := url.Parse("//" + r.Host)
+	// What is more than a host and a port does not come back whole.
+	if err != nil || u.Host != r.Host || len(u.Hostname()) > 253 || !validHost(u.Hostname()) {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// direct is whether the browser reached Brine itself. The name a proxy was
+// opened at is not the app's machine.
+func direct(r *http.Request) bool {
+	for name := range r.Header {
+		if name == "Forwarded" || strings.HasPrefix(name, "X-Forwarded-") {
+			return false
+		}
+	}
+	return true
+}
+
+// reaches is whether a browser that opened Brine at the name or IP address at
+// gets to a port of the same machine published on bound. A loopback address is
+// reached only by one that opened Brine at it, or at localhost.
+func reaches(at, bound string) bool {
+	ip, on := net.ParseIP(at), net.ParseIP(bound)
+	switch {
+	case bound == "":
+		return true
+	case on.IsUnspecified():
+		// Every address of one family.
+		return ip == nil || (ip.To4() == nil) == (on.To4() == nil)
+	case strings.EqualFold(at, "localhost"):
+		return on.IsLoopback()
+	}
+	return ip != nil && ip.Equal(on)
 }
 
 // mainContainer is the one whose image says a stack's version: one an
