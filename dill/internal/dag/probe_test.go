@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 // failed preflight that touched a container or network would fail the test.
 type probeEngine struct {
 	enginetest.Empty
+	mu                sync.Mutex // probes run side by side
 	calls             []string
 	pullErr, probeErr error
 }
@@ -31,6 +33,8 @@ func (e *probeEngine) PullImage(_ context.Context, image string, _ orchestrator.
 	return e.pullErr
 }
 func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.calls = append(e.calls, "probe "+name)
 	return e.probeErr
 }
@@ -73,7 +77,7 @@ func TestRunProbesBeforeAnyChange(t *testing.T) {
 		engine *probeEngine
 		want   []string
 	}{
-		"probe": {&probeEngine{probeErr: failure}, []string{"cleanup", "pull app", "probe app"}},
+		"probe": {&probeEngine{probeErr: failure}, []string{"cleanup", "pull app", "probe app", "probe db"}},
 		"pull":  {&probeEngine{pullErr: failure}, []string{"cleanup", "pull app"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -82,6 +86,7 @@ func TestRunProbesBeforeAnyChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = g.Run(context.Background(), Options{Engine: tc.engine, Stack: "stack", Timeout: time.Second, Actions: actions})
+			slices.Sort(tc.engine.calls[min(2, len(tc.engine.calls)):]) // probes, side by side
 			if !errors.Is(err, failure) || !slices.Equal(tc.engine.calls, tc.want) {
 				t.Fatalf("err=%v calls=%v", err, tc.engine.calls)
 			}

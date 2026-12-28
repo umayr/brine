@@ -8,14 +8,15 @@ import (
 	logger "github.com/umayr/brine/dill/internal/log"
 )
 
-// SideBySide takes the n containers of a stop or down in their order. With
-// together it takes up to maxConcurrentStarts at once, and begins the i-th only
-// once every earlier one that waits names has ended; without, one at a time.
+// SideBySide takes the n containers of a stop, down or probe in their order.
+// With together it takes up to maxConcurrentStarts at once, and begins the i-th
+// only once every earlier one that waits names has ended; without, one at a
+// time.
 //
 // waits, begin and ended run on the caller's goroutine. begin returns what takes
-// the i-th away, or nil if it is left. Once ctx is over that is not run, and
-// ended gets ctx's error. After ended returns true nothing more is begun, and
-// what is under way is waited for.
+// the i-th, or nil if it is left. Once ctx is over that is not run, and ended
+// gets ctx's error. After ended returns true nothing more is begun, and what is
+// under way is waited for.
 func SideBySide(ctx context.Context, together bool, n int, waits func(i, j int) bool, begin func(i int) func() error, ended func(i int, err error) (stop bool)) {
 	limit := 1
 	if together {
