@@ -569,6 +569,7 @@ func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGrou
 			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
+		engine.AttachRestartCounts(ctx, eng, rows)
 		g.Containers, g.Count = rows, fmt.Sprint(len(rows))
 	}
 	g.State = groupRows

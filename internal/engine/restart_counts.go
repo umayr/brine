@@ -27,19 +27,60 @@ const (
 )
 
 type restartSample struct {
-	count uint64
-	at    time.Time
+	count  uint64
+	memory *int64 // the memory limit the same inspect told, 0 for none
+	at     time.Time
+}
+
+// memoryLimitReader is an engine that knows the memory limits of the containers
+// whose restart counts it read.
+type memoryLimitReader interface {
+	memoryLimits(containers []ContainerInfo) map[string]int64
+}
+
+func (e *DockerEngine) memoryLimits(containers []ContainerInfo) map[string]int64 {
+	out := map[string]int64{}
+	if e == nil {
+		return out
+	}
+	e.restartMu.Lock()
+	defer e.restartMu.Unlock()
+	for _, c := range containers {
+		if s := e.restartCache[c.ID]; s.memory != nil {
+			out[c.ID] = *s.memory
+		}
+	}
+	return out
+}
+
+func (g *LifecycleGuard) memoryLimits(containers []ContainerInfo) map[string]int64 {
+	if g == nil {
+		return nil
+	}
+	if r, ok := g.Engine.(memoryLimitReader); ok {
+		return r.memoryLimits(containers)
+	}
+	return nil
 }
 
 // AttachRestartCounts sets RestartCount on the containers whose count the
-// engine could read. Engines without the capability (remote targets) leave
-// every count nil.
+// engine could read, and MemoryLimit where the same read told it. Engines
+// without the capability (remote targets) leave every count nil.
 func AttachRestartCounts(ctx context.Context, eng Engine, containers []ContainerInfo) {
 	reader, ok := eng.(RestartCountReader)
 	if !ok || len(containers) == 0 {
 		return
 	}
 	counts := reader.ReadRestartCounts(ctx, containers)
+	// A remote engine's containers came with their limits.
+	if known, ok := eng.(memoryLimitReader); ok {
+		limits := known.memoryLimits(containers)
+		for i := range containers {
+			if n, ok := limits[containers[i].ID]; ok {
+				containers[i].MemoryLimit = &n
+			}
+		}
+	}
 	for i := range containers {
 		if n, ok := counts[containers[i].ID]; ok {
 			n := n
@@ -147,11 +188,15 @@ func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []Conta
 				if json.Unmarshal(raw, &body) != nil || body.Count == nil {
 					continue
 				}
+				var memory *int64
+				if inspected.HostConfig != nil {
+					memory = new(inspected.HostConfig.Memory)
+				}
 				mu.Lock()
 				out[id] = *body.Count
 				mu.Unlock()
 				e.restartMu.Lock()
-				e.restartCache[id] = restartSample{count: *body.Count, at: time.Now()}
+				e.restartCache[id] = restartSample{count: *body.Count, memory: memory, at: time.Now()}
 				e.restartMu.Unlock()
 			}
 		})

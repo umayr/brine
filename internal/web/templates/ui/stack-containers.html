@@ -8,6 +8,7 @@
   <ul class="stack-rows" aria-label="Containers">{{range .Services}}{{if eq (len .Rows) 1}}{{range .Rows}}{{template "stack-row" (dict "Row" . "Name" .Service "Stack" $.Name "Service" .Service)}}{{end}}{{else}}{{template "stack-row-group" (dict "Service" . "Stack" $.Name)}}{{end}}{{end}}</ul>
   {{else if .NotDeployed}}<p class="stack-empty" id="stack-not-deployed">Not deployed</p>
   {{else}}<p class="stack-empty">No containers</p>{{end}}
+  {{with .Unlimited}}<p class="ui-note" data-unlimited>No memory limit: {{range $i, $s := .}}{{if $i}}, {{end}}<bdi>{{$s}}</bdi>{{end}}.</p>{{end}}
   {{if .Jobs}}{{template "ui/opens" (dict "ID" "stack-jobs" "Text" "Finished jobs")}}
   <ul class="stack-rows" id="stack-jobs" aria-label="Finished jobs" hidden>{{range .Jobs}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Name)}}{{end}}</ul>{{end}}
 </div>{{end}}

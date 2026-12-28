@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
@@ -438,6 +439,12 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	view.tellDisk(h.diskOf(r.Context(), id))
 	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
+	if view.Local {
+		if all, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
+			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), all)
+			data.Summary.Unlimited = unlimitedSummary(all)
+		}
+	}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
 	for _, st := range stacks {
