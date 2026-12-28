@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -194,6 +195,25 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 		got := steps.Schedule(ctx, run, run.Stacks[0], func(id string) { sent = id })
 		if got.State != runs.Succeeded || sent == "" || host.applies != 2+i {
 			t.Fatalf("scheduled %s: %+v applies=%d", action, got, host.applies)
+		}
+	}
+
+	// A job the recipe no longer has is refused, at the plan and by the schedule.
+	recipe := hosttest.FakeRecipe(t, s.Agent.Dill())
+	recipe.Jobs(t, "backup")
+	member := runs.Member{Stack: "example", Identity: tr.StackID, TargetID: tr.TargetID}
+	if got := steps.Plan(ctx, runner, runs.Backup, member); got.State != runs.Planned {
+		t.Fatalf("a job the recipe has: %+v", got)
+	}
+	recipe.Jobs(t, "export")
+	nightly := runs.Run{ID: "run_gone", Name: "nightly", Action: runs.Backup, Stacks: []runs.Member{member}}
+	for when, got := range map[string]runs.Step{
+		"plan":     steps.Plan(ctx, runner, runs.Backup, member),
+		"start":    steps.Apply(ctx, runner, runs.Backup, member, runs.Step{State: runs.Planned, Job: "backup"}, func(string) {}),
+		"schedule": steps.Schedule(ctx, nightly, member, func(string) {}),
+	} {
+		if got.State != runs.Refused || got.Words != `The stack has no job "backup".` || host.applies != 3 {
+			t.Errorf("a gone job at %s: %+v applies=%d", when, got, host.applies)
 		}
 	}
 

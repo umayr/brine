@@ -7,13 +7,14 @@
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
       <button type="button" class="ui-live" hx-get="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
-      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
+      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now{{if .Gone}} disabled{{end}} hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
     </div>
   </div>
   {{if .Schedule}}
+  {{with .Gone}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "status" "Attr" (attr "data-backup-job-gone" ""))}}{{end}}
   {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}{{template "ui/opens" (dict "ID" "backup-why" "Text" .ConcernKind)}}{{template "ui/alert-more" "backup-why"}}<p>{{.ConcernReason}}</p>
     {{if and .BlockedByUnsure .CanOwn}}<p>An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}{{template "ui/alert-end"}}
-  {{else if eq .Tone "ok"}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}
+  {{else if and (eq .Tone "ok") (not .Gone)}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}
   <dl class="ui-rows" data-backup-last>
     {{with .Last}}
     <div><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}} {{template "ui/time" (stamp .CreatedAt)}}</dd></div>
@@ -26,16 +27,21 @@
 {{if .CanOwn}}
 <section class="stack-part" aria-labelledby="backup-schedule-title">
   <h2 id="backup-schedule-title" class="ui-section-title">Schedule</h2>
+  {{if .Recipe.Problem}}{{template "ui/jobs-unknown" .Recipe}}{{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
+  {{else if not .Recipe.Jobs}}<p class="ui-none" data-backup-no-job>This stack has no backup job. <a class="ui-button ui-button-outline ui-button-sm" href="https://github.com/umayr/brine/blob/main/docs/stack-backups.md#add-a-job" rel="noreferrer noopener" target="_blank">How to add one</a></p>{{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
+  {{else}}
   <form hx-post="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
-    {{template "ui/row" (dict "For" "backup-job" "Label" "Job" "Help" "One of the stack's manual jobs. It reads BRINE_BACKUP_ID, writes to a temporary name and renames it, and deletes its own old backups. Brine only knows whether it succeeded.")}}<input class="ui-input ui-mono" id="backup-job" name="job" required maxlength="256" value="{{.Job}}" list="backup-jobs" placeholder="backup" aria-describedby="backup-job-help"><datalist id="backup-jobs">{{range .Jobs}}<option value="{{.}}"></option>{{end}}</datalist>{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "backup-job" "Label" "Job" "Help" "One of the stack's jobs. It reads BRINE_BACKUP_ID, writes to a temporary name and renames it, and deletes its own old backups. Brine only knows whether it succeeded.")}}<select class="ui-select ui-mono" id="backup-job" name="job" required aria-describedby="backup-job-help">{{if not .Job}}<option value="">Choose a job</option>{{end}}{{range .Recipe.Jobs}}<option value="{{.}}"{{if eq . $.Job}} selected{{end}}>{{.}}</option>{{end}}</select>{{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "backup-at" "Label" "Daily at" "Help" "A run may start up to an hour late. One that does not run is recorded with the reason. One with an unknown outcome is never sent again.")}}<input class="ui-input" id="backup-at" type="time" name="at" required value="{{.At}}" aria-describedby="backup-at-help">{{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "backup-zone" "Label" "Time zone")}}<input class="ui-input" id="backup-zone" name="zone" required maxlength="100" value="{{or .Zone "UTC"}}"{{if not .Zone}} data-own-zone{{end}} placeholder="Europe/London">{{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "backup-age" "Label" "Overdue after (hours)")}}<input class="ui-input" id="backup-age" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}">{{template "ui/row-end"}}
-    <div class="stack-buttons"><button class="ui-button ui-button-primary">Save schedule</button>{{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Ref}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}</div>
+    <div class="stack-buttons"><button class="ui-button ui-button-primary">Save schedule</button>{{if .Schedule}}{{template "stack-backups-remove" .Ref}}{{end}}</div>
   </form>
+  {{end}}
 </section>
 {{end}}
 {{end}}
+{{define "stack-backups-remove"}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
 {{define "stack-backups-restoring"}}<div class="stack-part" data-backup-restoring>{{template "ui/opens" (dict "ID" "backup-restoring" "Text" "Restoring")}}
   <div class="stack-help" id="backup-restoring" hidden>
     <p>Brine does not restore a backup. Do it with the tool that made it:</p>

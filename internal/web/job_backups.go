@@ -295,10 +295,13 @@ type backupPanel struct {
 	Notice   string
 	Error    string
 	Schedule *webhooks.Trigger
-	// The form's values.
+	// The form's values. Job is empty while one has to be chosen.
 	Job, At, Zone string
 	MaxAge        int
-	Jobs          []string
+	// Recipe is the jobs to choose from, read only for who may run one.
+	Recipe stackJobsData
+	// Gone says that the recipe no longer has the scheduled job.
+	Gone string
 	// Last is nil when no run is recorded.
 	Last            *webhooks.IncomingRequest
 	Tone, Label     string
@@ -338,7 +341,13 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 	return stack, true
 }
 
-func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
+// jobsOnce reads the recipe's jobs when first asked for, so that a change that
+// checks them and the page that answers it evaluate the recipe once.
+func (h *backupPages) jobsOnce(r *http.Request, stack *store.Stack) func() stackJobsData {
+	return sync.OnceValue(func() stackJobsData { return h.recipeJobs(r.Context(), stack) })
+}
+
+func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, jobs func() stackJobsData, code int, notice, problem string) {
 	p := backupPanel{may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
 		p.Destination = h.stackDestination(stack)
@@ -348,8 +357,8 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
 		p.Off, p.Unread = "The backup schedule and its records cannot be read, so nothing is known about backups.", true
 	} else {
-		if p.CanOwn() {
-			p.Jobs = h.deploys.knownJobs(stack.ID)
+		if p.CanOwn() || p.CanRun() && b != nil {
+			p.Recipe = jobs()
 		}
 		if b != nil {
 			t := b.Schedule
@@ -362,6 +371,12 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {
 				p.ConcernTone, p.ConcernKind, p.ConcernReason = sev, kind, why
 			}
+			if p.CanRun() && p.Recipe.lacks(t.Job) {
+				p.Gone = NoJob(t.Job)
+				if p.CanOwn() && len(p.Recipe.Jobs) > 0 {
+					p.Gone += " Choose another below."
+				}
+			}
 		}
 	}
 	// A refused save keeps what was typed.
@@ -369,6 +384,13 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 		p.Job, p.At, p.Zone = r.PostForm.Get("job"), r.PostForm.Get("at"), r.PostForm.Get("zone")
 		if hours, err := strconv.Atoi(r.PostForm.Get("max_age_hours")); err == nil {
 			p.MaxAge = hours
+		}
+	}
+	// The only job is chosen; of several, none is chosen for the owner.
+	if !slices.Contains(p.Recipe.Jobs, p.Job) {
+		p.Job = ""
+		if len(p.Recipe.Jobs) == 1 {
+			p.Job = p.Recipe.Jobs[0]
 		}
 	}
 	if code != http.StatusOK {
@@ -381,7 +403,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 
 func (h *backupPages) stackBackups(w http.ResponseWriter, r *http.Request) {
 	if stack, ok := h.backupAccess(w, r, false); ok {
-		h.renderBackups(w, r, stack, http.StatusOK, "", "")
+		h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, "", "")
 	}
 }
 
@@ -391,7 +413,7 @@ func (h *backupPages) backupChange(w http.ResponseWriter, r *http.Request) (*sto
 	stack, r, release, ok := h.ownerChange(w, r)
 	if ok && h.hooks() == nil {
 		release()
-		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", backupsOff)
+		h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusServiceUnavailable, "", backupsOff)
 		return nil, r, nil, false
 	}
 	return stack, r, release, ok
@@ -404,7 +426,10 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-	refuse := func(code int, why string) { h.renderBackups(w, r, stack, code, "", why+" Nothing was saved.") }
+	jobs := h.jobsOnce(r, stack)
+	refuse := func(code int, why string) {
+		h.renderBackups(w, r, stack, jobs, code, "", why+" Nothing was saved.")
+	}
 	if r.ParseForm() != nil {
 		refuse(http.StatusBadRequest, "The request could not be read.")
 		return
@@ -412,7 +437,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 	hours, err := strconv.Atoi(r.PostFormValue("max_age_hours"))
 	job := strings.TrimSpace(r.PostFormValue("job"))
 	if err != nil || hours < 1 || job == "" {
-		refuse(http.StatusBadRequest, "Name a job and a limit of at least one hour.")
+		refuse(http.StatusBadRequest, "Choose a job and a limit of at least one hour.")
 		return
 	}
 	targets, ok := h.Triggers.(backupTargets)
@@ -438,6 +463,13 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
 		return
 	}
+	if recipe := jobs(); recipe.Problem != "" {
+		refuse(http.StatusServiceUnavailable, "The stack file cannot be read, so its jobs are unknown.")
+		return
+	} else if recipe.lacks(job) {
+		refuse(http.StatusBadRequest, NoJob(job))
+		return
+	}
 	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
@@ -451,7 +483,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		refuse(http.StatusServiceUnavailable, "The schedule could not be stored.")
 	default:
-		h.renderBackups(w, r, stack, http.StatusOK, "Schedule saved.", "")
+		h.renderBackups(w, r, stack, jobs, http.StatusOK, "Schedule saved.", "")
 	}
 }
 
@@ -471,14 +503,16 @@ func (h *backupPages) removeStackBackup(w http.ResponseWriter, r *http.Request) 
 		err = h.hooks().DeleteTrigger(r.Context(), t.ID, t.Version)
 	}
 	if err != nil {
-		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", "The schedule could not be removed.")
+		h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusServiceUnavailable, "", "The schedule could not be removed.")
 		return
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, "Schedule removed. A backup already running is not stopped, and no data is deleted.", "")
+	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, "Schedule removed. A backup already running is not stopped, and no data is deleted.", "")
 }
 
 // backUpNow queues one run of the stack's backup and says why when it cannot.
-func (h *backupPages) backUpNow(ctx context.Context, stack *store.Stack) (webhooks.IncomingRequest, int, string) {
+// A recipe that cannot be read is left to the run, which reads it before it
+// sends anything and records why it did not.
+func (h *backupPages) backUpNow(ctx context.Context, stack *store.Stack, jobs func() stackJobsData) (webhooks.IncomingRequest, int, string) {
 	var none webhooks.IncomingRequest
 	t, err := h.hooks().BackupTrigger(ctx, webhooks.StackID(stack.ID, stack.CreatedAt))
 	if err != nil {
@@ -486,6 +520,9 @@ func (h *backupPages) backUpNow(ctx context.Context, stack *store.Stack) (webhoo
 	}
 	if t == nil {
 		return none, http.StatusConflict, "This stack has no backup schedule."
+	}
+	if jobs().lacks(t.Job) {
+		return none, http.StatusConflict, NoJob(t.Job)
 	}
 	run, err := h.hooks().BackUpNow(ctx, t.ID)
 	switch {
@@ -505,11 +542,12 @@ func (h *backupPages) runStackBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	if _, code, problem := h.backUpNow(r.Context(), stack); problem != "" {
-		h.renderBackups(w, r, stack, code, "", problem+" Nothing was started.")
+	jobs := h.jobsOnce(r, stack)
+	if _, code, problem := h.backUpNow(r.Context(), stack, jobs); problem != "" {
+		h.renderBackups(w, r, stack, jobs, code, "", problem+" Nothing was started.")
 		return
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Refresh to see its result.", "")
+	h.renderBackups(w, r, stack, jobs, http.StatusOK, "Backup queued. Refresh to see its result.", "")
 }
 
 // ---------------------------------------------------------------- API
@@ -527,7 +565,7 @@ func (h *backupPages) backupAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		run, code, problem := h.backUpNow(r.Context(), stack)
+		run, code, problem := h.backUpNow(r.Context(), stack, h.jobsOnce(r, stack))
 		if problem != "" {
 			hooksReply(w, code, map[string]string{"error": problem + " Nothing was started."})
 			return

@@ -143,21 +143,35 @@ type stackJobsData struct {
 	Held    bool
 }
 
-// stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
-// files and variables a plan would send.
+// lacks says that the recipe was read and has no such job. Jobs that are not
+// known lack nothing.
+func (d stackJobsData) lacks(job string) bool {
+	return d.Problem == "" && !slices.Contains(d.Jobs, job)
+}
+
+// NoJob says that a stack's recipe does not have the job a backup names.
+func NoJob(job string) string { return fmt.Sprintf("The stack has no job %q.", job) }
+
+// recipeJobs are the jobs of the stack's saved recipe, evaluated from the files
+// and variables a plan would send.
+func (h *Handler) recipeJobs(ctx context.Context, stack *store.Stack) stackJobsData {
+	var data stackJobsData
+	var err error
+	data.Jobs, err = h.Agent.Dill().Jobs(ctx, stack.PklPath)
+	if err != nil {
+		_, held := hostdeploy.HeldReason(err)
+		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
+	}
+	return data
+}
+
+// stackJobs lists the jobs of the stack's recipe for Run job.
 func (h *deployPages) stackJobs(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	var data stackJobsData
-	var err error
-	data.Jobs, err = h.Agent.Dill().Jobs(r.Context(), stack.PklPath)
-	if err != nil {
-		_, held := hostdeploy.HeldReason(err)
-		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
-	}
-	h.render(w, "stack-jobs", data)
+	h.render(w, "stack-jobs", h.recipeJobs(r.Context(), stack))
 }
 
 // ---------------------------------------------------------------- view models
@@ -960,34 +974,6 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 }
 
 // ---------------------------------------------------------------- record
-
-// knownJobs are the job names Brine has seen for a stack, which the backup form
-// suggests: the hooks and image users a plan named, and the jobs it has run.
-// This is never the whole list, and unreadable records give none.
-func (h *deployPages) knownJobs(stack store.StackID) []string {
-	all, err := h.Deploys.Records(stack)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, rec := range all {
-		plan, err := hostdeploy.PlanOf(rec)
-		if err != nil {
-			continue
-		}
-		for _, hook := range plan.GetHooks() {
-			out = append(out, hook.GetJob())
-		}
-		for _, c := range plan.GetChanges() {
-			out = append(out, c.GetJobs()...)
-			if c.GetResource().GetKind() == "job" {
-				out = append(out, c.GetResource().GetName())
-			}
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
 
 // ---------------------------------------------------------------- target
 
