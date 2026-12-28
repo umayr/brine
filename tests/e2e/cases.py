@@ -764,7 +764,12 @@ def keep(brine, names):
 
     owner("/api/groups", {"name": "kept", "stacks": names})
     owner("/api/runs", {"name": "kept", "action": "restart", "stacks": names})
-    options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
+    def offered():
+        """the stacks a webhook can name: one whose host is slow to answer is left out"""
+        options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
+        return options if options.keys() >= set(names) else None
+
+    options = wait_for(offered, 60, "every host to answer for its stacks")
     tokens = {}
     for name in names:
         option = options[name]

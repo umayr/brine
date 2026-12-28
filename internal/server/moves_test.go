@@ -189,6 +189,45 @@ func TestTheMovePageFollowsAReturn(t *testing.T) {
 	}
 }
 
+// A request that falls together with the change of host finds the stack before
+// it or after it.
+func TestAMoveIsFoundWhileItChangesTheHost(t *testing.T) {
+	t.Parallel()
+	r := newMoveRig(t)
+	r.start()
+	r.until("done", func() bool { return r.last().State == moves.Done })
+	stop, stopped := make(chan struct{}), make(chan error)
+	go func() {
+		for {
+			for _, host := range []string{"", "h1"} {
+				if err := r.s.Stacks.SetHost("example", host); err != nil {
+					stopped <- err
+					return
+				}
+			}
+			select {
+			case <-stop:
+				stopped <- nil
+				return
+			default:
+			}
+		}
+	}()
+	for _, at := range []string{"/api/stacks/local/example/move", "/stacks/local/example/move", "/web/stacks/local/example/move"} {
+		missed := 0
+		for range 100 {
+			if w := r.serve(r.as(r.owner, false, http.MethodGet, at)); w.Code != http.StatusOK && w.Code != http.StatusSeeOther {
+				missed++
+			}
+		}
+		if missed > 0 {
+			t.Errorf("%s: %d of 100 requests did not find the stack", at, missed)
+		}
+	}
+	close(stop)
+	testutil.OK(t, <-stopped)
+}
+
 func (r *moveRig) page(path string) string {
 	w := r.serve(r.as(r.owner, false, http.MethodGet, path))
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "template error") {
