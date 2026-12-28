@@ -18,7 +18,7 @@
 .resource-lines { margin-bottom: var(--space-6); }
 .resource-lines .ui-lines { --lines-figs: minmax(0, max-content); }
 
-.ctr-label { margin: var(--space-4) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ctr-label { margin: var(--space-4) 0 var(--space-2); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ctr-label[hidden] { display: none; }
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 @media (max-width: 680px) {
