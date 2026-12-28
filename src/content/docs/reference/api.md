@@ -9,10 +9,9 @@ Call Brine from a script. All routes are under `/api`.
 curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://192.168.1.10:8080/api/stacks
 ```
 
-Send the owner's API token or a [personal token](/access/tokens/). A signed-in browser
-session works too, with its CSRF token for changes. `/api/health` needs nothing.
+Send the owner's API token or a [personal token](/access/tokens/). A browser session works too, with its CSRF token for changes. `/api/health` needs nothing.
 
-A route your token's role does not allow answers `403`:
+A route that your role does not allow answers `403`:
 
 | Role | May |
 |---|---|
@@ -20,12 +19,11 @@ A route your token's role does not allow answers `403`:
 | Deployer | Also read files and Git, validate, plan, apply and run actions |
 | Owner | Everything else, teardown included |
 
-A [limited token](/access/tokens/) reaches only a few of these routes, for its own stacks.
+A [limited token](/access/tokens/) reaches only a few routes, for its own stacks.
 
 ## Stacks
 
-A stack is `/api/stacks/{host}/{name}`. `local` is Brine's own host. Below, `…` stands for
-that address.
+A stack is `/api/stacks/{host}/{name}`, written `…` below. `local` is Brine's own host.
 
 | Route | Does |
 |---|---|
@@ -46,25 +44,25 @@ that address.
 | `PUT …/update-rule/group` | `{"group"}` for a stack in two groups. Browser session |
 | `GET …/recipe` | Whether the catalog app has a newer recipe |
 
-A file or stack `PUT` takes `If-Match` with the SHA-256 of the old content and answers
-`412` if it changed.
+A file or stack `PUT` takes `If-Match` with the old content's SHA-256. It answers `412` if that changed.
 
 ## Deploy
 
-1. `POST …/plan` saves a plan and returns `request_id`, `up_to_date`, `rollback` and
-   `plan`.
-2. `POST …/apply` with `{"request":"…"}` sends it and answers `202`. It answers `409` if
-   the plan was replaced or sent, or files or variables changed.
-3. `GET …/requests/{id}` gives `state` (`planned`, `running`, `unconfirmed`, `ended`) and,
-   when ended, `outcome` (`success`, `failure`, `unknown`) and `reason`.
+1. `POST …/plan` saves a plan and returns `request_id`, `up_to_date`, `rollback` and `plan`.
+2. `POST …/apply` with `{"request":"…"}` sends it and answers `202`.
+3. `GET …/requests/{id}` gives `state`: `planned`, `running`, `unconfirmed` or `ended`. An ended one has `outcome` (`success`, `failure`, `unknown`) and `reason`.
+
+`apply` answers `409` if the plan was replaced or sent, or files or variables changed.
 
 `GET …/requests` lists the last 20.
 
 ## Actions
 
-These plan and apply in one call and wait: `POST …/up`, `/start`, `/stop`, `/restart`,
-`/down`, `/teardown`. The answer ends `[brine:done]`, `[brine:error]` or
-`[brine:unknown]`. Check for that line, not only the status code.
+`POST …/up`, `/start`, `/stop`, `/restart`, `/down` and `/teardown` plan, apply and wait.
+
+:::caution
+The answer ends `[brine:done]`, `[brine:error]` or `[brine:unknown]`. Check for that line, not only the status code.
+:::
 
 | Route | Body |
 |---|---|
@@ -76,23 +74,25 @@ These plan and apply in one call and wait: `POST …/up`, `/start`, `/stop`, `/r
 | `…/recover` | `{"choice":"previous"}` or `"current"` |
 | `…/goback` | `{"request":"…"}`, `pause_auto_deploy` |
 
-A call is refused while another is open on the stack. A call that deploys or removes is
-also refused where the stack needs a second person's approval.
-
-All calls are refused until a person applies the stack in the page, if an agent wrote its
-files, its repository address changed or its files were restored.
+| Refused | When |
+|---|---|
+| Any call | Another is open on the stack |
+| A call that deploys or removes | The stack needs a second person's approval |
+| All calls, until a person applies the stack in the page | An agent wrote its files, its repository address changed or its files were restored |
 
 If a refusal lists existing volumes, send `take_over_volumes` with exactly those names.
 
 ## Delete and saved data
 
-`DELETE …` removes a stack. On Brine's own host, a stack with containers needs one of
-`{"remove_containers":true}` or `{"keep_containers":true}`. Add `remove_secret_files` to
-remove its secret files too, and `confirm` with the stack name when its files cannot be
-read.
+`DELETE …` removes a stack.
 
-On another host only Brine's record is removed. `{"forget":true,"confirm":"…"}` drops the
-record of a stack on a host that cannot be reached, and leaves its containers.
+| On | Body |
+|---|---|
+| Brine's host, with containers | `{"remove_containers":true}` or `{"keep_containers":true}` |
+| Brine's host, to remove secret files too | Add `remove_secret_files` |
+| Brine's host, when the files cannot be read | Add `confirm` with the stack name |
+| Another host | Only Brine's record is removed |
+| A host that cannot be reached | `{"forget":true,"confirm":"…"}` drops the record and leaves the containers |
 
 | Route | Does |
 |---|---|
@@ -105,7 +105,7 @@ takes `may_be_writing` and `start_fresh`.
 
 ## Containers and images
 
-These act on Brine's own host. The owner can add `?host=<id>` for another host.
+These act on Brine's host. The owner can add `?host=<id>` for another.
 
 | Route | Does |
 |---|---|
@@ -118,7 +118,7 @@ These act on Brine's own host. The owner can add `?host=<id>` for another host.
 
 ## Git repositories
 
-All are the owner's. They are for [repositories with many stacks](/stacks/git/).
+For [repositories with many stacks](/stacks/git/). Owner only.
 
 | Route | Does |
 |---|---|
@@ -150,7 +150,7 @@ The owner reads these with a token. Every change needs a browser session.
 
 ## Others
 
-Runs and groups are read by a viewer. The rest here is the owner's.
+A viewer reads runs and groups. The rest is the owner's.
 
 | Route | Does |
 |---|---|
