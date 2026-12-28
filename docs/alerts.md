@@ -74,10 +74,11 @@ stack waits for you (with failed deploys), an automatic deploy (Git, trigger or
 before anything was sent, with the reason's word as the page shows it. A trigger
 refused because [an agent wrote the
 source](security.md#agents) is told whatever its action, a stop with the words that the
-app keeps running. Optional: successful deploys, and for a
-[newer image](deploying.md#newer-images) or a
-[later version](deploying.md#later-versions), once for each. A destination you
-already had keeps its choices: tick the new kinds to get them.
+app keeps running. Optional: successful deploys; **A deploy waits for approval**;
+and, once for each, a [newer image](deploying.md#newer-images), a
+[later version](deploying.md#later-versions) and **A pinned image is behind its
+tag**. A destination you already had keeps its choices: tick the new kinds to get
+them.
 
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.
@@ -98,8 +99,8 @@ Needs attention: delete it and add it again.
 
 ## Only about some stacks
 
-A destination can be limited to stacks and [groups](groups.md), under **Only about
-some stacks**. It is then told only of those stacks: nothing about hosts or
+A destination can be limited to stacks and [groups](groups.md), in its **About**
+field. It is then told only of those stacks: nothing about hosts or
 Brine's own backup. With nothing ticked it is told everything it chose. A removed
 group or deleted stack stays ticked until you untick it, so the limit never
 widens by itself. While the groups cannot be read, a destination limited to a

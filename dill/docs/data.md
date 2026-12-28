@@ -66,7 +66,7 @@ A volume declaration takes `expect` too. Before creating or recreating a contain
 
 **After a reboot** the engine starts containers itself, and storage can be late. So a container also gets the marker file, read-only, under `/.dill/storage`, as does each service that depends on it. While the file is missing, the engine refuses to start them. It does not try again: once the storage is there, run `dill start`, or let [Brine](../../docs/reliability.md) do it.
 
-- A container made before this version has no such file until `up` recreates it (`--force-recreate`). `plan` shows no difference.
+- A container made without the file, such as before you added `expect`, gets it only when `up` recreates it (`--force-recreate`). `plan` shows no difference.
 - The engine sees that the file exists, not which ID is in it. `start` checks the ID.
 - Not for a stack with a `privileged` service or one that shares another's network, which `start` refuses. Not for volumes on Podman before 5.4.
 - To make Docker wait for the storage first, add `x-systemd.before=docker.service` and `x-systemd.mount-timeout=1min` to its line in `/etc/fstab`. After that minute Docker starts anyway.
@@ -111,11 +111,11 @@ The command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`, `DILL_SNAPSHOT_S
 
 **Saves, restores and removals run only through Brine** (Dill's `host` package). `dill up` refuses to replace such a service on another image unless you pass `--skip-snapshots NAME`, which saves nothing. After `down`, `up` has no container to compare with and replaces without saving.
 
-A save that fails or times out leaves the service on its old container and fails the deploy. If the snapshot container cannot be confirmed stopped, the service stays down and the outcome is unknown: stop the `dill-snapshot-…` container, then acknowledge the request in Brine.
+A save that fails or times out leaves the service on its old container and fails the deploy. If the snapshot container cannot be confirmed stopped, the service stays down and the outcome is unknown: stop the `dill-snapshot-…` container, then **Unblock** the request in Brine.
 
 ### Restore
 
-`restore` is run like `save` while the service is stopped. The current data is saved first, and the service runs on the image the snapshot was taken from. **Data written after the snapshot is lost.** **A restore that does not succeed leaves the data unknown**: nothing, including `dill up` and `dill start`, starts the service until Brine restores it again (that snapshot or the safety save) or accepts the data. Stopping and removing still work. A service with anonymous volumes, or with volumes that a running container outside the restore also mounts, cannot be restored.
+`restore` is run like `save` while the service is stopped. The current data is saved first, and the service runs on the image the snapshot was taken from. **Data written after the snapshot is lost.** **A restore that does not succeed leaves the data unknown**: nothing, including `dill up` and `dill start`, starts the service until Brine restores it again (that snapshot or the safety save), or you choose **Keep data** there, or **Start fresh** after deleting the old data yourself. Stopping and removing still work. A service with anonymous volumes, or with volumes that a running container outside the restore also mounts, cannot be restored.
 
 Verify the copy before deleting anything:
 

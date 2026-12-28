@@ -35,7 +35,7 @@ start with that address.
 | `POST /api/repositories/{id}/stacks` | `{"stacks":[{"folder":"web","name":"web","host":""}]}`; each answers with its own `error` |
 | `POST /api/repositories/{id}/place/review` | What [another address](git.md#another-address-branch-or-folder) would do: `{"url","branch","folder","poll_interval","submodules"}`, each optional. Answers a `token`, the `stacks`, each with the files that differ and whether it is then `held`, and the `new` folders. Changes nothing |
 | `POST /api/repositories/{id}/place` | The same body with that `token` makes the change. `409` changed nothing: something is open on a stack, or it is not what was reviewed; or, if it says so, the change is made and Brine is still completing it. `poll_interval` alone needs no token |
-| `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches |
+| `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches. `stack` is `host/name` |
 | `PUT /api/repositories/{id}/changes` | `{"allow_changes":true}` allows [changes from Brine](git.md#changes-from-brine). Only an owner's browser session, no token |
 | `GET/DELETE .../change` | The pending change of a repository's stack: its `state` (`pending`, `conflict`, `unknown`), files and `token`; or discard it. `404` if there is none |
 | `PUT/DELETE .../change/files/{file}` | Add a file's `{"content":"…"}`, or its deletion, to the change. `If-Match` as for stack files |
@@ -78,7 +78,7 @@ that would act on it is refused with `stack_moving`.
 | `.../update` | `{"request":"<request_id>"}` |
 | `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
-| `.../goback` | `{"request":"<request_id>"}`, optional `"pause_auto_deploy": false` ([go back](going-back.md#go-back-to-this-version)) |
+| `.../goback` | `{"request":"<request_id>"}`, optional `"pause_auto_deploy": false` ([go back](going-back.md#go-back-to-an-earlier-deploy)) |
 
 **Failed jobs and unready containers:** `[brine] output …` lines name each one,
 why it failed and the [last lines it wrote](deploying.md#when-something-goes-wrong).
@@ -164,6 +164,10 @@ answers `502` and keeps the stack. On a
 paired host it deletes only Brine's record, or answers `409` with the reason. An
 invalid body is `400` and changes nothing.
 
+`{"forget":true,"confirm":"<stack name>"}` drops Brine's record of a stack whose
+paired host cannot be reached: no longer paired, not connected or refused. Nothing
+is sent to any host, so what runs there stays.
+
 ## Git push
 
 `GET .../git/push` lists `files`, `commits`, `arrived`, `secrets` and a `token`.
@@ -182,15 +186,17 @@ stacks.
 ## Containers and images
 
 These act on Brine's own host; add `?host=<id>` (from **Hosts**) for a paired host.
-Owner only; the metrics key gets `403`.
+A viewer may read all of them, logs included. A deployer may also start, stop and
+restart. Everything else, and an emergency stop, is the owner's. The metrics key
+gets `403`.
 
 | Route | Does |
 |---|---|
 | `GET /api/containers`, `/{id}`, `/{id}/logs` | List, inspect, log stream (SSE) |
 | `POST /api/containers/{id}/start`, `/stop`, `/restart` | On a Dill-managed container these run Dill for its service; `/stop?emergency=true` goes straight to the engine. On a paired host only `start` and `restart` run Dill (for a stack deployed there) and only an emergency stop is sent; otherwise `409` |
 | `GET /api/images`, `POST /api/images/pull`, `DELETE /api/images/{id}` | `?force=true` removes an image in use (not on a Podman host); `?kept=true` removes a [kept](going-back.md#kept-images) one |
-| `GET /api/disk-usage` | [Disk usage](containers.md#disk-usage), slow on a big engine. A number the engine did not report is absent. `nothing_removable` says why no image can go. Any role may read it |
-| `POST /api/images/remove-unused` | `{"review":"<review>","images":["<id>",…]}`, at most 500, from that answer; a `review` serves once, for 15 minutes (`409` after). Owner only. Answers each image's `outcome`: `removed`, `in_use`, `kept` (with `reason`) or `unknown` |
+| `GET /api/disk-usage` | [Disk usage](containers.md#disk-usage), slow on a big engine. A number the engine did not report is absent. `nothing_removable` says why no image can go |
+| `POST /api/images/remove-unused` | `{"review":"<review>","images":["<id>",…]}`, at most 500, from that answer; a `review` serves once, for 15 minutes (`409` after). Answers each image's `outcome`: `removed`, `in_use`, `kept` (with `reason`) or `unknown` |
 
 - A host read waits 5 seconds (`504` timeout, `503` disconnected, `502` engine
   down). A change on a read-only host is `403`, on a disconnected one `503`, with

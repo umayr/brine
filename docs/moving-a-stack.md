@@ -22,8 +22,8 @@ data**, in an owner's browser session. Both hosts need deploy access.
 
 The stack's address changes to the new host's, and its history goes with it. A
 move to a host that has a stack of the name is refused at **Review**. While it
-runs, no other stack can take the name on either host, and **Return to the old
-copy** needs the name free on the old one.
+runs, no other stack can take the name on either host, and **Move back** needs
+the name free on the old one.
 
 The page of the move shows each step, what has been copied, and what went wrong.
 Anyone who may read the stack can open it. You can close it: the move goes on, also

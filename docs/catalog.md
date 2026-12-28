@@ -43,7 +43,7 @@ difference to your file, and asks new settings in the form. A value the stack
 already has stays, also when the app's default changed.
 
 - **Accept** saves the file, the new variables and secrets, and deploys nothing.
-- **Skip until it changes** hides the offer.
+- **Skip** hides the offer until it changes.
 - It is refused for a stack from Git, one whose entrypoint is gone, and one with
   [an agent's source](security.md#agents) nobody has applied.
 - New secrets need the same host as making the stack does.

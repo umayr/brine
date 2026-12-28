@@ -45,7 +45,7 @@ undone.**
 - Triggers, schedules, Git auto-deploy and the API cannot ask for it.
 
 If a down or teardown fails, do not retry at once. Check the stack's
-**Containers** tab and the engine, then clean up by hand if needed, without
+**Overview** tab and the engine, then clean up by hand if needed, without
 pruning. See [after a failed up](../dill/docs/lifecycle-failures.md).
 
 ## Delete a stack

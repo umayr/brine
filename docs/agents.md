@@ -112,6 +112,9 @@ is null. Variables are not for secrets.
 Infisical, on the stack's **Variables** tab ([how](secrets.md)). Prefer an app's
 `…_FILE` setting, as above. Rootful engines only.
 
+- An app that reads a password only from a variable takes it
+  [as a variable](secrets.md#as-a-variable):
+  `secrets { ["db-password"] { variable = "DB_PASSWORD" } }`.
 - **An app that does not run as root cannot read a secret with the default
   owner.** Give the grant the user from above: `uid = 65534; gid = 65534`.
 - An app that takes one address with the password in it, such as
@@ -240,7 +243,8 @@ A plan over the API is `GET /api/stacks/<host>/<name>/plan`. It changes no conta
 
 With a viewer's token, `GET /api/stacks/<host>/<name>/containers` shows each container's
 `state`, `status` and `health_status`, and
-`GET /api/containers/<id>/logs?tail=50` its log, as a stream: set a time limit.
+`GET /api/stacks/<host>/<name>/containers/<container>/logs?tail=50` its log, as a
+stream: set a time limit.
 Look before you say it works.
 
 | What you see | Do |
