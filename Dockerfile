@@ -32,8 +32,13 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web /src/internal/web/static ./internal/web/static
+# The helpers that set secret variables, built as `make helper` builds them.
+RUN for arch in amd64 arm64; do \
+      CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOFLAGS= go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" \
+        -o dill/internal/envhelper/helper-linux-$arch ./dill/internal/envhelper/helper || exit 1; \
+    done
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./dill/cmd/dill
+    go build -trimpath -tags "${GOFLAGS#-tags=},embedhelper" -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./dill/cmd/dill
 
 # --- pkl --------------------------------------------------------------------
 # Checked against the digest Dill pins for this version. A PKL_VERSION the file

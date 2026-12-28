@@ -398,3 +398,48 @@ func TestRequirements(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteHelper(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := NewRoot(filepath.Join(dir, "secrets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := root.WriteHelper([]byte("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(path, want string) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		info, statErr := os.Stat(path)
+		if err != nil || statErr != nil || string(data) != want || info.Mode().Perm() != 0o755 {
+			t.Fatal(string(data), info.Mode(), err, statErr)
+		}
+	}
+	check(path, "one")
+	first, _ := os.Stat(path)
+	again, err := root.WriteHelper([]byte("one"))
+	if second, _ := os.Stat(path); err != nil || again != path || !os.SameFile(first, second) {
+		t.Fatal("rewritten:", again, err)
+	}
+	other, err := root.WriteHelper([]byte("two"))
+	if err != nil || other == path {
+		t.Fatal(other, err)
+	}
+	check(path, "one")
+	// A file that is not what its name says is replaced.
+	if err := os.Chmod(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("bad"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.WriteHelper([]byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	check(path, "one")
+}

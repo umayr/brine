@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -23,10 +24,13 @@ type creation struct {
 	container, image string
 	secrets          []config.ResolvedSecret
 	secretTarget     string
-	ports            []config.PortBinding
-	volumes          []config.VolumeMount
-	resources        config.ResourceLimits
-	networks         []config.ResolvedNetwork
+	// As the recipe has them, or through the helper of secret variables.
+	entrypoint, command []string
+	files               []config.ResolvedSecret // secrets, and the helper
+	ports               []config.PortBinding
+	volumes             []config.VolumeMount
+	resources           config.ResourceLimits
+	networks            []config.ResolvedNetwork
 }
 
 // authorize refuses a service that may not run on the engine as it is.
@@ -46,6 +50,24 @@ func (c *creation) authorize(ctx context.Context, engine Engine) (err error) {
 		if strings.HasPrefix(key, config.SystemLabelPrefix) {
 			return config.ErrSecretUnavailable
 		}
+	}
+	return nil
+}
+
+// through settles the entrypoint and command, and what is mounted beside the
+// volumes. A probe runs nothing, and needs no helper.
+func (c *creation) through(ctx context.Context, engine Engine) error {
+	c.entrypoint, c.command, c.files = c.svc.Entrypoint, c.svc.Command, c.secrets
+	if c.probe != "" {
+		return nil
+	}
+	helper, err := throughHelper(ctx, engine, c.image, c.entrypoint, c.command, c.secrets)
+	if err != nil {
+		return c.failed(err)
+	}
+	if helper != nil {
+		c.entrypoint, c.command = helper.entrypoint, helper.command
+		c.files = append(slices.Clone(c.secrets), helper.mount)
 	}
 	return nil
 }
