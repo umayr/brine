@@ -11,6 +11,9 @@ type peopleSettingsData struct {
 	pageData
 	BrowserSession bool
 	Owner          string // the local owner's name
+	// Address is --public-url; without it the steps show an example, which
+	// the page replaces with its own origin. No header is read for it.
+	Address string
 	People         []personRow
 	// Unreadable says people.json cannot be used, so who is listed is unknown.
 	Unreadable bool
@@ -35,6 +38,7 @@ func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status
 	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
+		data.Address = h.Auth.PublicURL()
 		data.Owner, data.Groups = h.Auth.OwnerName(), h.Auth.ProviderGroups()
 		var people []auth.Person
 		if h.Auth.OIDCEnabled() {
