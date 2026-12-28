@@ -184,8 +184,7 @@
 // in the right place. Each save notes a keyed fingerprint of its block's mounts
 // (type, source, target and a volume's driver options) and environment, and a
 // snapshot is removed only while the block's are the same. One saved with
-// others, or by Dill 0.31.0, which noted none, is never removed, and
-// Plan.Removals says so. A place named only in the command's text is not in the
+// others, or with none noted, is never removed, and Plan.Removals says so. A place named only in the command's text is not in the
 // fingerprint: do not change it there. Where the copies are on storage that has
 // to be mounted, give that mount expect (a StorageMarker): the marker is read
 // before the command runs, and without it nothing is removed. Without it, an

@@ -1023,12 +1023,12 @@ func TestPassing(t *testing.T) {
 	}
 }
 
-// kept is a record as v0.40.0 writes it.
+// kept is a record as it is on disk.
 const kept = `{"id":"m1","stack":"notes","stack_id":"born","from":{"id":"local","name":"This host"},"to":{"id":"host-2","name":"Attic"},"by":{"By":"user:ada","Name":"ada","Via":"cookie"},` +
 	`"started":"2030-01-01T00:00:00Z","turn":"2030-01-01T00:00:00Z","ended":"2030-01-01T01:00:00Z","state":"returning","step":"back_down","why":{"code":"down_failed","warning":true,"host":"Attic","kind":"volume","name":"v","detail":"d","remedy":"r"},` +
 	`"request":"r1","items":[{"kind":"volume","name":"v","size_bytes":1,"files":2,"state":"verified","tries":3}],"survey":{"items":[]},"down_at":"2030-01-01T00:10:00Z","finished":true,"unasked":true,"left":true,"back_id":"m2"}`
 
-func TestTheRecordIsAsV0400HasIt(t *testing.T) {
+func TestTheRecordKeepsItsForm(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, theStack+".json")
 	must(t, os.WriteFile(path, []byte(kept), 0o600))
