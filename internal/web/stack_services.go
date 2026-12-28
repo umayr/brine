@@ -369,7 +369,7 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 		}
 		return "", ""
 	case "failed", "killed":
-		words = map[string]string{"failed": "crashed", "killed": "killed"}[cl.Class]
+		words = deploys.ClassWord(cl.Class)
 		if ago := engine.EndedAgo(c.Status); ago > 0 {
 			words += " " + shortAge(ago) + " ago"
 		}
@@ -383,17 +383,13 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 		}
 		return words, strings.TrimSpace(exit)
 	case "unhealthy":
-		return "unhealthy", "It runs, and its health check fails."
+		return deploys.ClassWord(cl.Class), "It runs, and its health check fails."
 	case "restarting":
-		return "restarting", "It ends, and the engine starts it again."
+		return deploys.ClassWord(cl.Class), "It ends, and the engine starts it again."
 	case "waiting":
-		return "waiting for storage", "It starts when its storage is there."
+		return deploys.ClassWord(cl.Class), "It starts when its storage is there."
 	case "aside":
-		return "set aside", "An update was interrupted."
-	case "unknown":
-		if c.State == "" || c.State == "unknown" || c.State == "unreachable" {
-			return "state not known", ""
-		}
+		return deploys.ClassWord(cl.Class), "An update was interrupted."
 	}
 	return strings.ToLower(cl.Label), ""
 }

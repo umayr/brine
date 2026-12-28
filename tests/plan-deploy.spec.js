@@ -54,7 +54,7 @@ test('a second Plan request while one is pending is dropped, never racing the fi
 for (const [outcome, level, words] of [
   ['success', 'done', 'Deployed'],
   ['failure', 'wrong', 'Deploy failed, rolled back'],
-  ['an unknown outcome', 'unknown', 'Deploy outcome not known'],
+  ['an unknown outcome', 'unknown', 'Deploy outcome unknown'],
   ['a cancelled run', 'wrong', 'Deploy cancelled'],
 ]) {
   test(`apply is sent once and the host's record decides: ${outcome}`, async ({ page }) => {
@@ -125,7 +125,7 @@ test('a lost apply connection reads the host record and is never sent again', as
   let applies = 0, away = true;
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => { applies++; return route.abort(); });
-  await page.route('**/web/stacks/observability/host/status**', route => away ? route.abort() : route.fulfill({ contentType: 'text/html', body: record('unknown', 'Deploy outcome not known') }));
+  await page.route('**/web/stacks/observability/host/status**', route => away ? route.abort() : route.fulfill({ contentType: 'text/html', body: record('unknown', 'Deploy outcome unknown') }));
   await page.goto(new URL('/stacks/observability', baseURL).href);
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
@@ -134,7 +134,7 @@ test('a lost apply connection reads the host record and is never sent again', as
   await line(page).getByRole('button').click();
   await expect(line(page)).toContainText('never sent again');
   away = false;
-  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
+  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deploy outcome unknown');
   await expect(page.locator('[data-host-apply]')).toHaveCount(0);
   expect(applies).toBe(1);
 });

@@ -68,12 +68,12 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "3", Name: "loop", State: "restarting", Status: "Restarting (1) 4 seconds ago"},
 				{ID: "4", Name: "sick", State: "running", Status: "Up 1 hour (unhealthy)", HealthStatus: &unhealthy},
 			}},
-			want: []string{"err:crashed:crashed", "err:gone:crashed", "warn:loop:is restarting", "warn:sick:is unhealthy"},
+			want: []string{"err:crashed:crashed", "err:gone:crashed", "warn:loop:restarting", "warn:sick:unhealthy"},
 		},
 		{
 			name: "an exit with no reported code is unknown, never failed or fine",
 			in:   attentionInput{Now: attentionNow, Containers: []engine.ContainerInfo{{ID: "1", Name: "odd", State: "exited", Status: "Exited"}}},
-			want: []string{"unknown:odd:state not known"},
+			want: []string{"unknown:odd:unknown"},
 		},
 		{
 			name: "managed containers roll up into one stack item at the worst severity",
@@ -92,7 +92,7 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "3", Name: "stray", State: "exited", Status: "Exited (137) 3 hours ago"},
 				{ID: "4", Name: "big", State: "exited", Status: "Exited (137) 3 hours ago", Killed: engine.KilledByMemory},
 				{ID: "5", Name: "jellyfin", State: "exited", Status: "Exited (137) 3 hours ago", Stack: "media", Killed: engine.KilledByStop}}},
-			want: []string{"err:big:crashed", "err:stray:was killed"},
+			want: []string{"err:big:crashed", "err:stray:killed"},
 		},
 		{
 			name: "another tool's crash is told for a week, and longer when its time is not known",
@@ -105,7 +105,7 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "6", Name: "codeless", State: "exited", Status: "Exited"},
 				{ID: "7", Name: "job", State: "exited", Status: "Exited (1) 3 weeks ago", Labels: map[string]string{"dill.job-stack": "byhand", "dill.job-name": "dump"}},
 				{ID: "8", Name: "jellyfin", State: "exited", Status: "Exited (1) 3 weeks ago", Stack: "media"}}},
-			want: []string{"err:gone:crashed", "err:media:jellyfin crashed", "err:six:crashed", "err:untimed:crashed", "unknown:codeless:state not known"},
+			want: []string{"err:gone:crashed", "err:media:jellyfin crashed", "err:six:crashed", "err:untimed:crashed", "unknown:codeless:unknown"},
 		},
 		{
 			name: "while Brine's stacks cannot be read, no container is said to be another's",
@@ -150,7 +150,7 @@ func TestBuildAttention(t *testing.T) {
 				deployAt("b", "this machine", "up", "failed", time.Hour),
 				deployAt("c", "this machine", "up", "unknown", time.Hour),
 			}},
-			want: []string{"err:b:Deploy failed", "unknown:c:Deploy outcome not known"},
+			want: []string{"err:b:Deploy failed", "unknown:c:Deploy outcome unknown"},
 		},
 		{
 			name: "a request without an outcome is unknown only once it is overdue",
@@ -158,7 +158,7 @@ func TestBuildAttention(t *testing.T) {
 				deployAt("fresh", "this machine", "up", "", time.Minute),
 				deployAt("stale", "this machine", "up", "", time.Hour),
 			}},
-			want: []string{"unknown:stale:Deploy outcome not known"},
+			want: []string{"unknown:stale:Deploy outcome unknown"},
 		},
 		{
 			name: "webhooks: exhausted and retrying are warnings; delivered and fresh pending are silent",
@@ -196,7 +196,7 @@ func TestBuildAttention(t *testing.T) {
 				Containers: []engine.ContainerInfo{
 					{ID: "1", Name: "no-time-err", State: "dead", Status: "Dead"},
 				}},
-			want: []string{"err:deploy-err:Deploy failed", "err:no-time-err:crashed", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Deploy outcome not known"},
+			want: []string{"err:deploy-err:Deploy failed", "err:no-time-err:crashed", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Deploy outcome unknown"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -175,7 +175,7 @@ func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) s
 	v.All, err = h.hooks().Reliability(ctx)
 	v.Own, ownErr = h.hooks().StackReliability(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err != nil || ownErr != nil {
-		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Not known", levelUnknown
+		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Unknown", levelUnknown
 		return v
 	}
 	if h.readOnlyHost(ctx, st) {

@@ -107,7 +107,7 @@ type updateRuleView struct {
 func (v updateRuleView) Line() string {
 	switch {
 	case v.Unread:
-		return "Not known"
+		return "Unknown"
 	case v.Rule == nil:
 		return "By hand"
 	case v.Idle != "":
@@ -463,7 +463,7 @@ var ruleReasons = map[string]string{
 	"approval_needed":           "The stack needs a second person, and a rule is not one.",
 	"from_git":                  "The stack is from Git, so the change belongs in the repository.",
 	"undeployed_changes":        "The stack holds changes that are not deployed, or its containers were changed outside Brine. Plan it to see them.",
-	"last_deploy_failed":        "The last deploy did not succeed. Deploy the stack once.",
+	"last_deploy_failed":        "The last deploy failed. Deploy the stack once.",
 	"agent_source_not_planned":  "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
 	"source_restored":           "An earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan.",
 	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
