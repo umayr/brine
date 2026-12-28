@@ -506,6 +506,7 @@ if (palette) {
 // ---------------------------------------------------------------- keyboard
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+if (!isMac) for (const key of $$('.ui-kbd')) key.textContent = key.textContent.replace('⌘', key.textContent === '⌘' ? 'Ctrl' : 'Ctrl ');
 
 // Cmd/Ctrl+K works everywhere, including inside fields and the editor.
 document.addEventListener('keydown', event => {
