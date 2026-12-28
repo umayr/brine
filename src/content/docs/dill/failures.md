@@ -3,8 +3,7 @@ title: When a deploy fails
 description: What a failed, interrupted or unknown dill command leaves behind, and what to do next.
 ---
 
-Here you find what is left on your host after something went wrong, and how to get it
-running again. In Brine, start at [how a deploy works](/start/how-a-deploy-works/).
+See what a failed deploy leaves on your host, and get it running again. In Brine, start at [how a deploy works](/start/how-a-deploy-works/).
 
 ## Before anything stops
 
@@ -45,7 +44,7 @@ first.
 | You see | Do |
 |---|---|
 | `rollback incomplete` | Check `dill ps`, then `dill recover --previous` |
-| The update is live, but an old container was not removed | `dill recover --current` |
+| `the update is live, but the previous container ... was not removed` | `dill recover --current` |
 | Dill was killed, and `plan` refuses the stack | `dill recover --previous` for the old, `--current` to keep the new |
 
 `dill recover` alone only lists. Until you recover, a restart of the engine can start an

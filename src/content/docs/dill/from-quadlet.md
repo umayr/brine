@@ -3,8 +3,8 @@ title: Move from Quadlet with Dill
 description: Convert Podman Quadlet units to a recipe and switch a running app to dill.
 ---
 
-Here you turn [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
-files into a recipe and switch to it. Your volumes are reused. The app is down while you
+Turn [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
+files into a recipe and switch to it, with your volumes reused. The app is down while you
 switch.
 
 In Brine, use **New stack → Paste Compose**, which takes Quadlet files too. For the

@@ -3,10 +3,11 @@ title: All recipe fields
 description: Every field of a recipe with its type, default and meaning.
 ---
 
-Here is every field a recipe can have. A field with no default and left out keeps what
-the image or the engine does. An unknown field is an error.
+Look up any field a recipe can have. A field with no default that you leave out keeps
+what the image or the engine does. An unknown field is an error.
 
-Removing a field from a deployed service replaces its container.
+A change to a service replaces its container, and so does removing a setting that was
+not the default. `hooks`, `snapshot` and `pullPolicy` are the exceptions.
 
 ## Value formats
 

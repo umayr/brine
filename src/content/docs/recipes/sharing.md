@@ -3,7 +3,11 @@ title: Share files between recipes
 description: Import shared pieces, amend your own templates and use files from a Git repository.
 ---
 
-Here you write something once and use it in several stacks.
+Write something once and use it in several stacks.
+
+The shared files must be where each stack can read them. In Brine, stacks that share a
+file come from one [Git repository](/stacks/git/); any other stack reads only its own
+folder. The examples use a repository with a `shared` folder.
 
 | You want | Make |
 |---|---|
@@ -57,13 +61,14 @@ services {
 }
 ```
 
-In a list, `{ … }` adds to what the template has. To replace the list, write
-`dns = new Listing { "192.168.1.10" }`. This holds for `command`, `capAdd` and every
-other list. To remove a mount's volume and use a folder, write
-`["/data"] { volume = null; bind = "/srv/data" }`.
+To change what the template has:
 
-`services { default { restart = "always" } }` sets something for every service that does
-not set it.
+| You want | Write |
+|---|---|
+| Add to a list, such as `command` or `capAdd` | `dns { "192.168.1.11" }` |
+| Replace a list | `dns = new Listing { "192.168.1.10" }` |
+| Use a folder in place of a volume | `["/data"] { volume = null; bind = "/srv/data" }` |
+| Set something for every service that does not set it | `services { default { restart = "always" } }` |
 
 ## Give a template its own settings
 
@@ -94,15 +99,15 @@ appImage = "docker.io/library/nginx:alpine"
 
 ## Files in a Git repository
 
-A stack [from Git](/stacks/git/) can import `.pkl` files from anywhere in its repository.
-Other stacks can import only from their own folder.
+A stack from Git can use `.pkl` files from anywhere in its repository, with `import` or
+`amends`.
 
 ![A Git repository's page with its stacks](shot:git-repository)
 
-- Only `import` of a `.pkl` file that Git tracks works. Links, submodules, `read("../x")`
-  and other repositories do not.
+- Only `.pkl` files that Git tracks work. Links, submodules, `read("../x")` and other
+  repositories do not.
 - A change to a shared file changes each stack that imports it. With auto-deploy on,
   they deploy.
 - With `import*`, every new commit counts as a change.
 - Change a shared file in the repository, not in Brine's editor.
-- A variable that only the template reads still belongs to the stack.
+- You set a variable on each stack, even if only the shared file reads it.

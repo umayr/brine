@@ -3,7 +3,7 @@ title: Connect containers
 description: The stack network, your own and shared networks, addresses at home, and one service using another's network.
 ---
 
-Here you learn how containers reach each other, other stacks and your home network.
+Let containers reach each other, other stacks and your home network.
 
 Without any network settings, all services of a stack share one network named after the
 stack. They reach each other by service name, such as `db`.
@@ -80,12 +80,13 @@ Nothing can tell whether another machine already uses an address. Keep fixed add
 and `ipRange` out of your router's DHCP pool.
 :::
 
-- The host itself cannot reach such a container. Add `["default"] {}` for what the host
-  must reach.
-- `ports` do nothing here: connect to the container's address.
-- It needs a rootful engine, and Podman 5 or newer. On Podman, names do not resolve.
-- Put fixed addresses outside `ipRange`.
-- To share the network with other stacks, declare it in one and as `external` in others.
+- Connect to the container's own address. A published port is refused if the service has
+  no other network.
+- The host itself cannot reach that address. To reach the container from the host, add
+  `["default"] {}` and publish a port.
+- It needs a rootful engine. Podman must be 5 or newer, and names do not resolve there.
+- Put fixed addresses outside `ipRange`, or the engine may hand one out first.
+- To use the network in another stack too, declare it there as `external`.
 
 ## Share another service's network
 
@@ -102,8 +103,8 @@ services {
 }
 ```
 
-Publish the ports on `vpn`. The other service cannot have its own ports or networks.
-Replacing `vpn` replaces it too.
+Publish the ports on `vpn`. The other service cannot have its own ports or networks,
+and neither of the two can be privileged or have hooks. Replacing `vpn` replaces both.
 
 If `vpn` restarts by itself, the other service loses its network.
 [Brine puts that right](/stacks/keep-running/); with Dill alone, run

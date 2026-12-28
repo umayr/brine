@@ -44,7 +44,8 @@ A string runs in the container's shell. A list, such as `{ "pg_isready" }`, runs
 program. The program must be in the image. `healthcheck = false` turns off the image's
 own check.
 
-Add one where you can. Without it, a deploy counts a running container as working.
+Add one where you can. Without one in the recipe, a deploy counts a running container
+as working.
 
 ## Start order
 
@@ -66,8 +67,8 @@ dependsOn {
 `restart` is `"unless-stopped"` unless you set `"always"`, `"on-failure"` or `"no"`.
 
 On an older Podman, such as 5.4, `unless-stopped` leaves a service down after a reboot.
-The plan warns you; use `"always"`. Podman also needs its `podman-restart` service, and
-rootless Podman needs `loginctl enable-linger`.
+The plan warns you; use `"always"`. Podman also needs
+[its restart service turned on](/hosts/podman/).
 
 ## Limits
 
@@ -95,10 +96,11 @@ to their own file system or need a capability.
 
 :::danger
 `privileged = true`, `pidMode = "host"` and some capabilities, such as `SYS_ADMIN`, give
-the container control of the host. Brine refuses to deploy them.
+the container control of the host.
 :::
 
-Only [`dill` on the host](/dill/commands/#privileged-services) can deploy such a service.
+Brine refuses to deploy such a service. Only
+[`dill` on the host](/dill/commands/#privileged-services) can.
 
 ## Give a service a GPU
 

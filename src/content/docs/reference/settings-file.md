@@ -3,7 +3,7 @@ title: Settings file
 description: Keep Brine's settings in one Pkl file that Brine reads when it starts.
 ---
 
-Here you learn to keep Brine's settings in a file, so that you can copy or version them.
+Keep Brine's settings in a file that you can copy or put under version control.
 
 ```sh
 brine --settings /config/brine.pkl
@@ -65,8 +65,11 @@ The file never holds a secret. It names a file that does: an absolute path, mode
 | `email` | `server`, `port`, `encryption`, `user`, `passwordFile`, `from`, `to`, `private` |
 
 Without the secret line, the alert keeps the secret saved under its name. If there is
-none, Brine does not start. `private = true` allows plain HTTP to your own network.
-`tellMeWhen` lists what to tell. `encryption` is `starttls`, `tls` or `none`.
+none, Brine does not start.
+
+- `private = true` allows plain HTTP to your own network.
+- `tellMeWhen` lists what to tell.
+- `encryption` is `starttls`, `tls` or `none`.
 
 ## Blocks
 
@@ -88,7 +91,8 @@ none, Brine does not start. `private = true` allows plain HTTP to your own netwo
 | `metrics`, `webhooks`, `console` | `true` or `false` |
 
 A destination's `secret` and `variables` name a secret provider: `connection`, `path`,
-`key` and an optional `version`.
+`key` and an optional `version`. A `secret` without a `connection` is typed on each
+stack.
 
 `webhooks` is on unless you turn it off, and alerts and reliability need it. Charts and
 backups of Brine are on, daily with 7 kept. `metrics` and `console` are off. With

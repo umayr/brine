@@ -3,7 +3,7 @@ title: Dill commands
 description: Every dill command and flag, how it picks an engine, image pins, secret files and jobs.
 ---
 
-Here is every command of `dill`, with its flags and defaults.
+Look up any command of `dill`, with its flags and defaults.
 
 ```sh
 dill [global flags] <command> [command flags] [services]
@@ -29,11 +29,14 @@ first name. `dill job` also takes them after the name.
 | `-y`, `--yes` | off | Answer yes to questions |
 | `-v` to `-vvvv` | off | Debug logs |
 
+Most commands also take the first six after their name. `--quiet`, `--dry-run` and
+`--yes` also go after the name of a command that changes something.
+
 ## Deploy and remove
 
 | Command | Flags | Does |
 |---|---|---|
-| `up` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--take-over[=names]`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--secrets-dir`, `--min-free-disk`, host defaults | Creates or updates |
+| `up` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--take-over[=names]`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--min-free-disk`, host defaults | Creates or updates |
 | `plan` | `--prune`, `--format text\|json`, `--secrets-dir`, host defaults | Shows what `up` would do. Exit 1 if anything would change |
 | `diff` | as `plan` | Also shows services left out of the recipe as removals. Exit 0 |
 | `down` | | Stops and removes containers. Keeps volumes and networks |
@@ -42,7 +45,7 @@ first name. `dill job` also takes them after the name.
 | `stop` | | Stops, keeps containers |
 | `start`, `restart` | `--no-deps`, `--timeout`, `--secrets-dir` | Starts existing containers, with what they depend on |
 | `pull` | `--min-free-disk` | Pulls all images |
-| `recover` | `--previous` or `--current` | [Finishes an interrupted rollback](/dill/failures/#after-up---rollback) |
+| `recover` | `--previous` or `--current`, `--timeout` | [Finishes an interrupted rollback](/dill/failures/#after-up---rollback) |
 
 :::danger
 `dill teardown --delete-volumes` deletes the stack's data and cannot be undone. Back up
@@ -58,8 +61,8 @@ an image has other tags.
 `up --prune`. `up` and `pull` refuse when the engine's disk has less than
 `--min-free-disk` free: `2g` by default, `0` to skip.
 
-`down`, `stop` and `rm` work without a readable recipe if you pass `-p`, and `--engine`
-when Dill cannot tell.
+Without service names, `down`, `stop` and `rm` work even if the recipe does not load.
+Pass `-p`, and `--engine` when Dill cannot tell which engine.
 
 ### Host defaults
 
@@ -80,7 +83,7 @@ Pass the same ones every time: an `up` without them removes the limits.
 |---|---|---|
 | `ps` | `--all`, `--format` | Containers |
 | `status` | `--format` | Summary of the stack |
-| `stacks`, `ls` | `--engine`, `--format` | All Dill stacks on one engine |
+| `stacks`, `ls` | `--engine`, `--engine-socket`, `--format` | All Dill stacks on one engine |
 | `logs [service]` | `--follow`, `--tail N`, `--since`, `--timestamps`, `--no-prefix` | Logs |
 | `wait` | `--timeout` | Waits until ready |
 | `port SERVICE [PORT]` | `--format` | Opened ports |
@@ -100,15 +103,16 @@ secrets, so read them before you share it.
 | Command | Flags | Does |
 |---|---|---|
 | `init` | | Writes a starter `compose.pkl` |
-| `validate` | `--format text\|json`, `--stdin` | Checks the recipe without an engine |
+| `validate` | `--format text\|json\|operation-v1`, `--stdin` | Checks the recipe without an engine |
 | `config` | `--format json\|yaml`, `--show-env` | The evaluated recipe. Values are hidden without `--show-env` |
 | `catalog` | `--format json` | What the stack exposes, for proxies and monitors |
 | `fmt` | `--stdin` | Formats the recipe |
 | `lock` | `--update NAME`, `--file PATH` | Pins images |
 | `cutover` | `--compose-project NAME`, `--format` | [Checks a move from Compose](/dill/from-compose/) |
 | `import` | | Runs `dill-import` |
-| `secrets`, `job` | | See below |
-| `coordination inspect\|acknowledge` | | Clears a record that blocks a state folder |
+| `secrets requirements\|status\|write\|remove` | `--secrets-dir`, and see [secret files](#secret-files) | Manages secret files |
+| `job NAME` | `--retry`, `--secrets-dir`, host defaults | [Runs a job](#jobs) |
+| `coordination inspect\|acknowledge` | `--state-dir`, `--daemon-id` or `--target-id`, `--stack` or `--resource-kind` and `--resource-name`, `--operation-id`, `--inspected`, `--timeout` | Clears an old record that blocks a state folder |
 | `licenses`, `version` | `version --format` | |
 
 Another word, such as `dill notes`, runs a program `dill-notes` on your `PATH` with your
@@ -169,15 +173,7 @@ The services the job depends on must already run. `--retry` is for an
 [unknown outcome](/dill/failures/#jobs). Each job's last container stays, stopped, as
 `dill-job-…`; read it with `docker logs`.
 
-## Exit codes and variables
-
-| Code | Meaning |
-|---|---|
-| 0 | Success |
-| 1 | Failure, `plan` found changes, or `doctor` found problems |
-| 2 | Wrong use or invalid recipe |
-| 3 | `cutover` found things to do |
-| 130 | `logs` was interrupted |
+## Variables and exit codes
 
 | Variable | Meaning |
 |---|---|
@@ -185,6 +181,8 @@ The services the job depends on must already run. `--retry` is for an
 | `DILL_SECRETS_DIR` | Folder of secret files |
 | `DILL_PKL_PATH` | Another Pkl program |
 | `DILL_VAR_NAME` | The recipe's variable `NAME` |
+
+See [what each exit code means](/dill/output/#exit-codes).
 
 ## On a host that Brine uses
 

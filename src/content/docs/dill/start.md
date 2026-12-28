@@ -3,8 +3,8 @@ title: Use Dill without Brine
 description: Install the dill command and deploy your first stack from the terminal.
 ---
 
-Dill is the program that does Brine's deploys, and you can run it by itself. Here you
-install it and deploy one stack from the terminal, with no server or web page.
+Deploy a stack from the terminal, with no server or web page. Dill is the program that
+does Brine's deploys, and you can run it by itself.
 
 You need Docker or Podman on the machine, and the right to use its socket.
 
@@ -26,9 +26,8 @@ environment variables, so run only recipes you trust.
    sudo install dill-linux-amd64 /usr/local/bin/dill
    ```
 
-   On macOS use `shasum -a 256` in place of `sha256sum`. Go on only if it says `OK`.
-
-3. Run `dill doctor`. It checks the engine and Pkl, which is inside `dill`.
+   Go on only if it says `OK`. On macOS use `shasum -a 256` in place of `sha256sum`, and
+   the name of your file.
 
 ## Your first stack
 
@@ -46,9 +45,10 @@ environment variables, so run only recipes you trust.
    }
    ```
 
-2. Check it, see what would change, and deploy:
+2. Check your setup and the recipe, see what would change, and deploy:
 
    ```sh
+   dill doctor
    dill validate
    dill plan
    dill up
@@ -64,8 +64,8 @@ To stop and remove the containers, run `dill down`. Volumes and networks stay.
 
 | You see | Do |
 |---|---|
-| A container of that name is not the stack's own | Rename or remove it, or [take it over](/dill/from-compose/) |
-| Both Docker and Podman answer | Write `engine = "docker"` or `engine = "podman"` in the recipe |
+| `... is not managed by stack ...` | A container has that name already. Rename or remove it, or [take it over](/dill/from-compose/) |
+| `both Docker and Podman answer here` | Write `engine = "docker"` or `engine = "podman"` in the recipe |
 | `permission denied` on the socket | Run as a user who may use the engine |
 | A failed or unknown deploy | [What to do](/dill/failures/) |
 

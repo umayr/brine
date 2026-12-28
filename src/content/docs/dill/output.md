@@ -3,7 +3,7 @@ title: Use dill in scripts
 description: JSON output, exit codes and errors of dill, for your own scripts.
 ---
 
-Here you find what a script can rely on: exit codes and JSON output.
+Read `dill` from a script: by its exit code and its JSON output.
 
 ## Exit codes
 
@@ -56,13 +56,13 @@ In `ps`, a failed lookup is `state: "error"`, and the command may still succeed.
 ```
 
 `kind` is `create`, `recreate`, `restart`, `remove` or `noop`. There can also be `engine`,
-`volumes`, `networks`, `hooks`, `snapshots` and `keptVolumes`. Environment values are
+`volumes`, `networks`, `hooks` and `snapshots`, and a change can have `keptVolumes`. Environment values are
 never shown. `orphans` are containers that `up` keeps; they do not change the exit code.
 
 ## Errors
 
-`validate`, `plan`, `diff`, `cutover` and `version` print `{"error": …, "kind": …}` when
-they fail. Other commands write to stderr.
+With `--format json`, `validate`, `plan`, `diff`, `cutover` and `version` print
+`{"error": …, "kind": …}` when they fail. Other commands write to stderr.
 
 | `kind` | Exit | Meaning |
 |---|---|---|

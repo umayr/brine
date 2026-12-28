@@ -3,8 +3,8 @@ title: Upgrade or go back
 description: Copy Brine's state, upgrade it, and return to the old version if you must.
 ---
 
-Here you upgrade Brine safely and can return to the version you had. Your apps keep
-running; only what Brine does by itself waits while it is stopped.
+Upgrade Brine so that you can return to the version you had. Your apps keep running;
+only what Brine does by itself waits while it is stopped.
 
 ## Copy the state first
 
@@ -62,7 +62,8 @@ Compose or systemd runs, or that is not in a container, you
    sudo mv /var/lib/brine-newer/local-agent/stacks /var/lib/brine/local-agent/stacks
    ```
 
-4. Restore your other folders, start the old version, and start old agents on other hosts.
+4. Put back the other folders you copied. Start the old version, and the old agents on
+   other hosts if they were upgraded.
 
 Snapshots of Brine in `backups` are now in `brine-newer`. What you saved since the copy is
 gone: stacks, edits, tokens and revoked tokens. Containers are not rolled back, so check
