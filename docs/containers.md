@@ -64,7 +64,9 @@ container alone. A container's own page shows its log in the same viewer.
 Each open page holds one stream for each container it follows and lists the
 host's containers every 5 seconds, less often after a failure. A container that
 starts, restarts or is replaced while you watch joins by itself. One that cannot be read says so in its place. Following stops at the
-newest line when you scroll up, and goes on when you scroll back down.
+newest line when you scroll up, and goes on when you scroll back down. A date
+stands above the first line of each day, and above the first line when it is not
+from today: your own day, or UTC's when times read UTC. It is not copied or saved.
 
 Limits:
 
