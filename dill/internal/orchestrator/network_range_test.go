@@ -176,7 +176,7 @@ func TestCreateRanged(t *testing.T) {
 		answers := append([]string{dockerFull}, slices.Repeat([]string{dockerTaken}, networkRangeTries)...)
 		asked, note, err := ranged(t, &pools{}, "", answers...)
 		if len(asked) != 1+networkRangeTries || note != "" || err == nil ||
-			err.Error() != "the engine refused 8 ranges of 10.213.0.0/16 as in use; deploy again, or set another range with --network-range: "+dockerTaken {
+			err.Error() != "the engine refused 8 ranges of 10.213.0.0/16 as in use; try again, or set another range with --network-range: "+dockerTaken {
 			t.Fatal(asked, note, err)
 		}
 	})
