@@ -3,29 +3,23 @@ title: Upgrade or go back
 description: Copy Brine's state, upgrade it, and return to the old version if you must.
 ---
 
-Upgrade Brine so that you can return to the version you had. Your apps keep running;
-only what Brine does by itself waits while it is stopped.
+Upgrade Brine and keep a way back.
 
 ## Copy the state first
 
 :::caution
-This copy is the only sure way back. An older Brine may refuse or lose what a newer one
-wrote.
+This copy is the only sure way back. An older Brine may refuse or lose what a newer one wrote.
 :::
 
-1. Read the [release notes](https://github.com/umayr/brine/releases) of every version you
-   pass. Note yours, with `brine --version` or the image tag, and your flags.
-2. Let running deploys end, then stop Brine: `docker stop brine`, `podman stop brine` or
-   `sudo systemctl stop brine`.
-3. Copy the data folder, here `/var/lib/brine`, and any folder that `--audit-dir` or
-   `--metrics-history-dir` names:
+1. Read the [release notes](https://github.com/umayr/brine/releases) of every version you pass. Note your version and flags.
+2. Let deploys end, then stop Brine: `docker stop brine`, `podman stop brine` or `sudo systemctl stop brine`.
+3. Copy the data folder, here `/var/lib/brine`. Keep the copy private: it holds keys and logins.
 
    ```sh
    sudo sh -c 'umask 077; tar -C /var/lib/brine --exclude=./local-agent/stacks --exclude=./pkl -cpf /root/brine-before.tar .'
    ```
 
-The copy holds keys and logins, so keep it private. It leaves out your apps' data in
-`local-agent/stacks`, which the apps are using.
+4. Also copy folders that `--audit-dir` or `--metrics-history-dir` names.
 
 ## Upgrade
 
@@ -36,13 +30,7 @@ The copy holds keys and logins, so keep it private. It leaves out your apps' dat
 | Unraid | Change the tag in the template and apply |
 | systemd | [Download](/start/install/) the new `brine`, check its sum, install it over the old one, start the service |
 
-Then read Brine's log, sign in and check your stacks and history. A file Brine cannot read
-is named in the log. Nothing is deployed again.
-
-Agents on other hosts must be the same version. Brine has them upgrade themselves, one at
-a time. Until then, a host shows **Refused** and its apps keep running. An agent that
-Compose or systemd runs, or that is not in a container, you
-[upgrade yourself](/hosts/settings/).
+Then read Brine's log, sign in and check your stacks and history.
 
 ## Go back
 
@@ -55,22 +43,29 @@ Compose or systemd runs, or that is not in a container, you
    sudo tar -C /var/lib/brine -xpf /root/brine-before.tar
    ```
 
-3. If `/var/lib/brine-newer/local-agent/stacks` exists, move it back. It is your apps'
-   newest data:
+3. If `/var/lib/brine-newer/local-agent/stacks` exists, move it back. It is your apps' newest data:
 
    ```sh
    sudo mv /var/lib/brine-newer/local-agent/stacks /var/lib/brine/local-agent/stacks
    ```
 
-4. Put back the other folders you copied. Start the old version, and the old agents on
-   other hosts if they were upgraded.
+4. Put back your other copies. Start the old version, and the old agents if they were upgraded.
 
-Snapshots of Brine in `backups` are now in `brine-newer`. What you saved since the copy is
-gone: stacks, edits, tokens and revoked tokens. Containers are not rolled back, so check
-what runs before you deploy.
+What you saved since the copy is gone, token revocations too. Snapshots of Brine in `backups` are now in `brine-newer`. Containers are not rolled back, so check what runs before you deploy.
 
-## When Brine names a damaged file
+## Fix a damaged file
 
-A file that "is damaged, or a newer Brine wrote it" is never changed. If you went back,
-start the newer version again or follow the steps above. Otherwise restore that file from
-a backup. Do not delete it: Brine would take what it held as never set.
+If Brine says a file "is damaged, or a newer Brine wrote it":
+
+- After going back, start the newer version again, or [use your copy](#go-back).
+- Otherwise restore that file from a backup.
+
+Do not delete it: Brine would take what it held as never set.
+
+<details>
+<summary>When a host shows Refused</summary>
+
+Agents on other hosts must be Brine's version. Brine has them upgrade themselves, one at a time; their apps keep running. [Upgrade yourself](/hosts/settings/) an agent that Compose or systemd runs, or that is not in a container.
+
+</details>
+

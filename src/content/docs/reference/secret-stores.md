@@ -1,9 +1,11 @@
 ---
-title: Vault and Infisical
+title: Connect Vault or Infisical
 description: Connect Brine to Vault or Infisical with a small file, so that it can read your apps' secrets.
 ---
 
-Brine reads secrets from Vault or Infisical when a file on its machine says where they are. You name that file with `--secret-providers` when Brine starts.
+Let Brine read your apps' secrets from Vault or Infisical.
+
+It needs Linux and sign-in turned on.
 
 ## Write the file
 
@@ -51,29 +53,39 @@ For Infisical, with a machine identity that uses Universal Auth:
 }
 ```
 
-To use both, put both under one `connections`. The name of a connection, such as `vault`, is what you choose from when you [bind a secret](/stacks/secrets/).
+To use both, put both under one `connections`.
 
 | Field | Meaning |
 |---|---|
 | `endpoint` | The `https://` address, with a port if needed. Plain HTTP is refused |
-| `mount`, `pathPrefix` | Brine reads only below this prefix. With the file above, the path `web/db` is `kv/data/brine/web/db` |
+| `mount`, `pathPrefix` | Brine reads only below this prefix. Above, the path `web/db` is `kv/data/brine/web/db` |
 | `projectId`, `environment` | The project's ID and the environment's short name |
 | `folder` | Brine reads only in this folder and below. `/` is the whole project |
-| `caFile` | For a certificate from your own authority: `{ "path": "/etc/brine/providers/ca.pem" }` |
+| `caFile` | For your own certificate authority: `{ "path": "/etc/brine/providers/ca.pem" }` |
 
 ## Protect the files
 
 | File | Must be |
 |---|---|
-| The JSON file | Owned by the user that Brine runs as, closed to group and others (`0600`) |
+| The JSON file | Owned by the user that Brine runs as, mode `0600` |
 | Token and identity files | One line each, mode `0600` or `0400`, owned by root or Brine's user, in folders that nobody else can write to |
 
 None may be a symlink. In a container, mount the folder at the same path, read-only.
 
 ## Start Brine with it
 
-Add `--secret-providers /etc/brine/providers.json` and restart Brine. It needs sign-in and Linux. **Settings → Secrets** then lists the connections.
+1. Add `--secret-providers /etc/brine/providers.json` and restart Brine.
+2. Check that **Settings → Secrets** lists the connections.
+3. [Bind a secret](/stacks/secrets/) and choose a connection by its name, such as `vault`.
 
-If the file has a mistake, Brine does not start, and its log names the field. If a deploy says `secret acquisition denied`, a token or identity file breaks a rule above.
+| You see | Do |
+|---|---|
+| Brine does not start | Fix the field that its log names |
+| `secret acquisition denied` | Fix the token or identity file by the rules above |
 
-You can replace a token or identity file without a restart. A change to the JSON file or the CA file needs one.
+<details>
+<summary>Change a token or the file later</summary>
+
+Replacing a token or identity file needs no restart. A change to the JSON file or the CA file needs one.
+
+</details>

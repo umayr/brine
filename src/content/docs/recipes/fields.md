@@ -3,11 +3,12 @@ title: All recipe fields
 description: Every field of a recipe with its type, default and meaning.
 ---
 
-Look up any field a recipe can have. A field with no default that you leave out keeps
-what the image or the engine does. An unknown field is an error.
+Look up any field of a recipe.
 
-A change to a service replaces its container, and so does removing a setting that was
-not the default. `hooks`, `snapshot` and `pullPolicy` are the exceptions.
+- Leave out a field with no default, and the image or engine decides.
+- An unknown field is an error.
+- A change to a service replaces its container. `hooks`, `snapshot` and `pullPolicy` do not.
+- Removing a setting that was not the default replaces it too.
 
 ## Value formats
 
@@ -142,7 +143,7 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 | `readOnly` | volume, bind | `false` | No writing |
 | `propagation` | bind | `"rprivate"` | `private`, `rprivate`, `shared`, `rshared`, `slave`, `rslave`. Shared and slave need a shared host mount |
 | `relabel` | bind | none | SELinux label: `"shared"` or `"private"`. Refused for system folders such as `/etc` |
-| `expect` | bind | none | `{ id = "…"; file = ".dill-storage" }`, a [storage marker](/recipes/data/#storage-markers). Needs an absolute path |
+| `expect` | bind | none | `{ id = "…"; file = ".dill-storage" }`, a [storage marker](/recipes/data/#require-a-storage-marker). Needs an absolute path |
 | `owner` | bind with `./` | root | `{ uid = …; gid = … }` for a folder Brine creates |
 | `size` | tmpfs | engine | Size limit |
 | `mode` | tmpfs | engine | Permission bits, 0 to `0o7777` |
@@ -189,7 +190,7 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 | `ownership` | `"managed"` | `"external"` must exist and is never changed |
 | `engineName` | `<stack>_<name>` | Name in the engine. Required if external |
 | `driver`, `driverOptions`, `labels` | none | Managed only. No passwords in options |
-| `expect` | none | [Storage marker](/recipes/data/#storage-markers) |
+| `expect` | none | [Storage marker](/recipes/data/#require-a-storage-marker) |
 
 ## Network
 

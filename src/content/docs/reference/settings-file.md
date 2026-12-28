@@ -3,14 +3,16 @@ title: Settings file
 description: Keep Brine's settings in one Pkl file that Brine reads when it starts.
 ---
 
-Keep Brine's settings in a file that you can copy or put under version control.
+Keep Brine's settings in a file, to copy or version.
 
-```sh
-brine --settings /config/brine.pkl
-```
+1. In **Settings → General**, press **Export** to get your present settings.
+2. Start Brine with the file:
 
-You can set `BRINE_SETTINGS` instead. In a container, mount the file. Brine reads it once
-at start. A mistake stops the start and names the line.
+   ```sh
+   brine --settings /config/brine.pkl
+   ```
+
+`BRINE_SETTINGS` works too. In a container, mount the file. Brine reads it once at start. A mistake stops the start and names the line.
 
 ```pkl title="brine.pkl"
 amends "brine:settings"
@@ -40,22 +42,17 @@ alerts {
 }
 ```
 
-The easiest start is **Settings → General → Export**, which writes your present settings.
-
 ## What the file does
 
-- A setting in the file shows **Set by file** and cannot be changed in the page or the
-  API.
+- A setting in the file shows **Set by file** and cannot be changed in the page or the API.
 - Take it out and restart, and the value saved in Brine is back.
-- A group, alert or backup destination replaces a saved one of the same name. A group
-  keeps its note and update rule, and an alert keeps which stacks it is about.
+- A group, alert or backup destination replaces a saved one of the same name. A group keeps its note and update rule, and an alert keeps which stacks it is about.
 - A group lists `host/name`. `local` is Brine's own host.
 - A flag on the command line wins over the file.
 
 ## Secrets
 
-The file never holds a secret. It names a file that does: an absolute path, mode 0600 or
-0400, owned by the user Brine runs as, with one line.
+The file never holds a secret. It names a file that does: an absolute path, one line, mode 0600 or 0400, owned by Brine's user.
 
 | Alert `kind` | Fields |
 |---|---|
@@ -64,9 +61,7 @@ The file never holds a secret. It names a file that does: an absolute path, mode
 | `discord`, `slack` | `webhookUrlFile` |
 | `email` | `server`, `port`, `encryption`, `user`, `passwordFile`, `from`, `to`, `private` |
 
-Without the secret line, the alert keeps the secret saved under its name. If there is
-none, Brine does not start.
-
+- Without the secret line, an alert keeps the secret saved under its name. If there is none, Brine does not start.
 - `private = true` allows plain HTTP to your own network.
 - `tellMeWhen` lists what to tell.
 - `encryption` is `starttls`, `tls` or `none`.
@@ -90,17 +85,16 @@ none, Brine does not start.
 | `signIn` | `publicUrl`, `issuer`, `clientId`, `clientSecretFile`, `ownerGroup`, `deployerGroup`, `viewerGroup`, `groupsClaim` |
 | `metrics`, `webhooks`, `console` | `true` or `false` |
 
-A destination's `secret` and `variables` name a secret provider: `connection`, `path`,
-`key` and an optional `version`. A `secret` without a `connection` is typed on each
-stack.
+A destination's `secret` and `variables` name a secret provider: `connection`, `path`, `key` and an optional `version`. A `secret` without a `connection` is typed on each stack.
 
-`webhooks` is on unless you turn it off, and alerts and reliability need it. Charts and
-backups of Brine are on, daily with 7 kept. `metrics` and `console` are off. With
-`folder` and `keep` but no `every`, Brine backs up only by hand.
+| Setting | Unless you set it |
+|---|---|
+| `webhooks` | On. Alerts and reliability need it |
+| Charts, backups of Brine | On; backups daily, 7 kept |
+| `metrics`, `console` | Off |
+
+With `folder` and `keep` but no `every`, Brine backs up only by hand.
 
 ## What it cannot set
 
-People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and
-registry logins, catalogs, secret providers, webhooks, schedules, requiring a second
-factor, the Files page, what a stack made from a running app starts with, and which
-stacks an alert is about.
+People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.

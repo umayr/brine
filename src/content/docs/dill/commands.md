@@ -9,8 +9,7 @@ Look up any command of `dill`, with its flags and defaults.
 dill [global flags] <command> [command flags] [services]
 ```
 
-`dill` alone prints help. Put flags before service names, since reading stops at the
-first name. `dill job` also takes them after the name.
+`dill` alone prints help. Put flags before service names; `dill job` also takes them after the name.
 
 ## Global flags
 
@@ -29,10 +28,13 @@ first name. `dill job` also takes them after the name.
 | `-y`, `--yes` | off | Answer yes to questions |
 | `-v` to `-vvvv` | off | Debug logs |
 
-Most commands also take the first six after their name. `--quiet`, `--dry-run` and
-`--yes` also go after the name of a command that changes something.
+Most commands also take the first six after their name. `--quiet`, `--dry-run` and `--yes` also go after a command that changes something.
 
 ## Deploy and remove
+
+:::danger
+`dill teardown --delete-volumes` deletes the stack's data for good, even a volume that a stopped stack shares. Back up first.
+:::
 
 | Command | Flags | Does |
 |---|---|---|
@@ -45,29 +47,13 @@ Most commands also take the first six after their name. `--quiet`, `--dry-run` a
 | `stop` | | Stops, keeps containers |
 | `start`, `restart` | `--no-deps`, `--timeout`, `--secrets-dir` | Starts existing containers, with what they depend on |
 | `pull` | `--min-free-disk` | Pulls all images |
-| `recover` | `--previous` or `--current`, `--timeout` | [Finishes an interrupted rollback](/dill/failures/#after-up---rollback) |
+| `recover` | `--previous` or `--current`, `--timeout` | [Finishes an interrupted rollback](/dill/failures/#recover-after---rollback) |
 
-:::danger
-`dill teardown --delete-volumes` deletes the stack's data and cannot be undone. Back up
-first.
-:::
-
-It deletes only volumes that the recipe names, that Dill made for this stack and that no
-container has. A stopped stack that shares one is not noticed. External volumes, folders
-and volumes with driver options stay. `--force` also removes the recipe's image tags when
-an image has other tags.
-
-`up` keeps containers of services you took out of the recipe. Read `plan --prune` before
-`up --prune`. `up` and `pull` refuse when the engine's disk has less than
-`--min-free-disk` free: `2g` by default, `0` to skip.
-
-Without service names, `down`, `stop` and `rm` work even if the recipe does not load.
-Pass `-p`, and `--engine` when Dill cannot tell which engine.
+`up` keeps containers of services you took out of the recipe. Read `plan --prune` before `up --prune`. `up` and `pull` refuse when the engine's disk has less than `--min-free-disk` free: `2g` by default, `0` to skip.
 
 ### Host defaults
 
-These set limits only where the recipe has none. They work with `up`, `plan`, `diff`,
-`job`, `down` and `teardown`.
+These set limits only where the recipe has none. They work with `up`, `plan`, `diff`, `job`, `down` and `teardown`.
 
 | Flag | Sets |
 |---|---|
@@ -95,8 +81,7 @@ Pass the same ones every time: an `up` without them removes the limits.
 | `caps` | `--engine`, `--format json` | Engine limits |
 | `diagnostics` | `--output FILE.tar.gz`, `--include-logs SERVICE`, `--since` | Writes a support file |
 
-The support file holds no environment values or credentials. Logs you include can hold
-secrets, so read them before you share it.
+The support file holds no environment values or credentials. Logs you include can hold secrets, so read them before you share it.
 
 ## Recipe and tool
 
@@ -107,7 +92,7 @@ secrets, so read them before you share it.
 | `config` | `--format json\|yaml`, `--show-env` | The evaluated recipe. Values are hidden without `--show-env` |
 | `catalog` | `--format json` | What the stack exposes, for proxies and monitors |
 | `fmt` | `--stdin` | Formats the recipe |
-| `lock` | `--update NAME`, `--file PATH` | Pins images |
+| `lock` | `--update NAME`, `--file PATH` | [Pins images](#pin-images) |
 | `cutover` | `--compose-project NAME`, `--format` | [Checks a move from Compose](/dill/from-compose/) |
 | `import` | | Runs `dill-import` |
 | `secrets requirements\|status\|write\|remove` | `--secrets-dir`, and see [secret files](#secret-files) | Manages secret files |
@@ -115,8 +100,7 @@ secrets, so read them before you share it.
 | `coordination inspect\|acknowledge` | `--state-dir`, `--daemon-id` or `--target-id`, `--stack` or `--resource-kind` and `--resource-name`, `--operation-id`, `--inspected`, `--timeout` | Clears an old record that blocks a state folder |
 | `licenses`, `version` | `version --format` | |
 
-Another word, such as `dill notes`, runs a program `dill-notes` on your `PATH` with your
-rights. Put it first, and install only what you trust.
+Another word, such as `dill notes`, runs `dill-notes` from your `PATH` with your rights. Install only what you trust.
 
 ## Privileged services
 
@@ -130,19 +114,14 @@ Do not put them in unattended jobs.
 
 ## Which engine Dill uses
 
-The first of these: `--engine`, the recipe's `engine`, the engine that answers. If Docker
-and Podman both answer, Dill takes the one that already has something of the stack, or
-refuses.
+1. `--engine`, else the recipe's `engine`, else the engine that answers.
+2. If Docker and Podman both answer, the one that already has something of the stack. Else Dill refuses.
 
-The socket: `--engine-socket`, else `DILL_ENGINE_SOCKET`, else `DOCKER_HOST` or
-`PODMAN_SOCKET`, else the default. Dill does not read Docker contexts, so check which
-engine you are on before you remove anything.
+The socket is `--engine-socket`, else `DILL_ENGINE_SOCKET`, else `DOCKER_HOST` or `PODMAN_SOCKET`, else the default. Dill does not read Docker contexts, so check your engine before you remove anything.
 
 ## Pin images
 
-`dill lock` writes `dill.lock` with the exact digest of each image and deploys nothing.
-Keep it with the recipe. A stale lock is an error. Dill takes no registry login: for a
-private image, pull it with the engine, then run `dill up --pull never`.
+`dill lock` writes each image's exact digest to `dill.lock`. Keep it with the recipe; a stale lock is an error. Dill takes no registry login: pull a private image with the engine, then run `dill up --pull never`.
 
 ## Secret files
 
@@ -153,14 +132,7 @@ dill secrets status -f compose.pkl -p notes
 dill secrets remove -p notes --name db-password
 ```
 
-Files are `<root>/<stack>/<name>`, where the root is `--secrets-dir` or
-`DILL_SECRETS_DIR`, default `/var/lib/dill/secrets`. They are not encrypted, so keep the
-folder out of backups. Under `/run` they stay in memory and are gone after a reboot.
-
-A file you make yourself must be a normal file of 1 to 65536 bytes, with the owner and
-mode the recipe asks, without links in its path, and in folders only root or your user
-can change. `write` and `remove` refuse files they did not write. Secrets need a rootful
-engine. Writing for another user needs root.
+Files are `<root>/<stack>/<name>`, default root `/var/lib/dill/secrets`. They are not encrypted, so keep them out of backups. Secrets need a rootful engine.
 
 ## Jobs
 
@@ -169,9 +141,7 @@ dill job migrate
 dill job migrate --retry
 ```
 
-The services the job depends on must already run. `--retry` is for an
-[unknown outcome](/dill/failures/#jobs). Each job's last container stays, stopped, as
-`dill-job-…`; read it with `docker logs`.
+The services it depends on must already run. `--retry` is for an [unknown outcome](/dill/failures/#rerun-a-job). Read the last run with `docker logs` on its `dill-job-…` container.
 
 ## Variables and exit codes
 
@@ -186,7 +156,26 @@ See [what each exit code means](/dill/output/#exit-codes).
 
 ## On a host that Brine uses
 
-A deploying Brine leaves an empty volume `dill-state-…` on the engine. While it is there,
-`dill` commands that change a stack wait for Brine's lock. Run them on the engine's host
-as the owner of Brine's state folder, often with `sudo`. Do not run
-`docker volume prune -a`, which removes the marker.
+A deploying Brine leaves an empty volume `dill-state-…` on the engine. While it is there, `dill` commands that change a stack wait for Brine's lock.
+
+:::caution
+Do not run `docker volume prune -a`, which removes that marker.
+:::
+
+Run those commands on the engine's host as the owner of Brine's state folder, often with `sudo`.
+
+<details>
+<summary>What teardown and down leave, or need</summary>
+
+`--delete-volumes` deletes only volumes that the recipe names, that Dill made for this stack and that no container has. External volumes, folders and volumes with driver options stay. `--force` also removes the recipe's image tags when an image has other tags.
+
+Without service names, `down`, `stop` and `rm` work even if the recipe does not load. Pass `-p`, and `--engine` when Dill cannot tell which engine.
+
+</details>
+
+<details>
+<summary>Make a secret file yourself</summary>
+
+It must be a normal file of 1 to 65536 bytes, with the owner and mode the recipe asks. Its path has no links, in folders only root or your user can change. `write` and `remove` refuse files they did not write. Under `/run`, files are gone after a reboot. Writing for another user needs root.
+
+</details>

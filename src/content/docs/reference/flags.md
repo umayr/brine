@@ -3,11 +3,11 @@ title: Flags
 description: Every flag of the Brine server and the host agent, with its default.
 ---
 
-Look up any flag of `brine` and `brine agent`. To turn a flag off, write `--flag=false`,
-with the `=`.
+Look up any flag of `brine` and `brine agent`.
 
-Where a default says "Settings", an owner switches it in the page. A flag, or the
-[settings file](/reference/settings-file/), fixes it instead. A flag wins over the file.
+- To turn a flag off, write `--flag=false`, with the `=`.
+- A default of "Settings" means an owner switches it in the page.
+- A flag or the [settings file](/reference/settings-file/) fixes it instead. A flag wins.
 
 ## Server
 
@@ -100,6 +100,7 @@ well. Other words are [the command line](/automation/command-line/).
 | `--shutdown-wait` | `3m` | Wait for running deploys when stopped |
 | `--pkl` | `DILL_PKL_PATH`, else the built-in one | Pkl program |
 
-Mount `--deploy-dir` at the same path in the container and on the host. Give the container
-a stop timeout longer than `--shutdown-wait`, such as `--stop-timeout 200`, or a running
-deploy ends as unknown. The agent reads its pairing code from `BRINE_JOIN`.
+The agent reads its pairing code from `BRINE_JOIN`. In a container:
+
+- Mount `--deploy-dir` at the same path inside and on the host.
+- Set a stop timeout longer than `--shutdown-wait`, such as `--stop-timeout 200`. Else a running deploy ends as unknown.
