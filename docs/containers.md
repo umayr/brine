@@ -265,6 +265,8 @@ One console at a time on Brine and one per host. It closes after 30 idle minutes
 agent stops. **Closing does not stop what you started.** Only who opened it, on
 what, is recorded.
 
+The shell takes `Tab` and `Esc`; `Shift+Tab` leaves it, for **Close console**.
+
 ## Appearance and Live updates
 
 Both are under **Settings** and stored in your browser. **Appearance**: theme,
