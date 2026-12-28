@@ -417,7 +417,7 @@ test('log filtering is case-insensitive and can restore previously hidden lines'
 
 test('container log EventSource closes when it ends and goes on after it was lost', () => {
   const source = read('internal/web/static/log-viewer.js');
-  function harness() {
+  function harness(shown) {
     const elements = {
       'container-logs': { dataset: { logUrl: '/web/containers/x/logs' }, querySelector: () => ({ addEventListener() {} }), hasAttribute: () => false },
       'log-container': { childElementCount: 0, replaceChildren() {}, classList: { toggle() {} } },
@@ -432,7 +432,7 @@ test('container log EventSource closes when it ends and goes on after it was los
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
-    const document = { getElementById: id => elements[id], visibilityState: 'visible', addEventListener: (_, seen) => { document.seen = seen; } };
+    const document = { getElementById: id => elements[id], visibilityState: 'visible', addEventListener: (_, seen) => { document.seen = seen; }, querySelector: () => shown ? { content: shown } : null };
     const waits = [];
     class EventSource {
       static CLOSED = 2;
@@ -450,6 +450,8 @@ test('container log EventSource closes when it ends and goes on after it was los
   }
   const said = status => status.lastElementChild.textContent;
   const marked = status => status.firstElementChild.className;
+  // A stack's page says which stack it shows with its stream too.
+  assert.equal(new URL(harness('lab/web id1').stream.url, 'http://brine.test/').searchParams.get('_stack'), 'lab/web id1');
   {
     const { status, stream, waits, follow } = harness();
     assert.equal(said(status), 'connecting');
