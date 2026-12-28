@@ -3,8 +3,12 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"testing"
 	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
@@ -37,14 +41,14 @@ func TestHereIsReadAsAHost(t *testing.T) {
 
 	eng.SetDown(true)
 	r, err = f.ReadContainers(t.Context(), "local")
-	if err == nil || r.State != OutOfDate || r.Why != ReadFailed || r.FailedAt.IsZero() || len(r.Containers) != 1 {
+	if err == nil || r.State != OutOfDate || r.Why != EngineDown || r.FailedAt.IsZero() || len(r.Containers) != 1 {
 		t.Errorf("after a failed read: %+v %v", r, err)
 	}
 
 	// Another engine than the one read, or one not known, has no reading.
 	for _, now := range []string{"docker:other", ""} {
 		id = now
-		if r := f.Containers("local"); r.State != Unknown || r.Containers != nil || r.Why != ReadFailed {
+		if r := f.Containers("local"); r.State != Unknown || r.Containers != nil || r.Why != EngineDown {
 			t.Errorf("engine %q: %+v", now, r)
 		}
 	}
@@ -63,7 +67,7 @@ func TestHereWithNoEngineID(t *testing.T) {
 		t.Errorf("kept: %+v", r)
 	}
 	eng.SetDown(true)
-	if r, err := f.ReadContainers(t.Context(), "local"); err == nil || r.State != Unknown || r.Containers != nil || r.Why != ReadFailed {
+	if r, err := f.ReadContainers(t.Context(), "local"); err == nil || r.State != Unknown || r.Containers != nil || r.Why != EngineDown {
 		t.Errorf("after a failed read: %+v %v", r, err)
 	}
 }
@@ -135,6 +139,44 @@ func TestWatcherNeverReadsHere(t *testing.T) {
 	}
 	if len(told) != 3 || told[0] != "alpha" || told[1] != "alpha" || told[2] != "alpha" || here.Calls() != 0 {
 		t.Errorf("told of %v, this machine asked %d times", told, here.Calls())
+	}
+}
+
+// failingList is an engine whose list fails as told.
+type failingList struct {
+	*hosttest.Engine
+	err error
+}
+
+func (e failingList) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return nil, e.err
+}
+
+// What an agent takes as its engine not answering is taken so of this machine,
+// and of no paired host, whose agent says so itself.
+func TestWhatIsAnEngineThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	id := ""
+	for _, tc := range []struct {
+		err          error
+		here, paired Failure
+	}{
+		{fmt.Errorf("list containers: %w", cerrdefs.ErrUnavailable), EngineDown, ReadFailed},
+		{fmt.Errorf("list containers: %w", io.ErrUnexpectedEOF), EngineDown, ReadFailed},
+		{context.DeadlineExceeded, TimedOut, TimedOut},
+		{errors.New("something else"), ReadFailed, ReadFailed},
+	} {
+		eng := failingList{hosttest.NewEngine("e"), tc.err}
+		f := withHere(New(directory{host("alpha", "docker:a")}), eng, &id)
+		f.Engine = func(string) engine.Engine { return eng }
+		for name, want := range map[string]Failure{"local": tc.here, "alpha": tc.paired} {
+			if r, err := f.ReadContainers(t.Context(), name); err == nil || r.Why != want {
+				t.Errorf("%s, %v: %q, want %q", name, tc.err, r.Why, want)
+			}
+			if r := f.Containers(name); r.Why != want {
+				t.Errorf("%s, %v: kept %q, want %q", name, tc.err, r.Why, want)
+			}
+		}
 	}
 }
 

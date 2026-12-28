@@ -166,7 +166,7 @@ func (f *Fleet) run(id, kind string, call *readCall) {
 		f.last[key] = &lastRead{val: val, at: f.Now(), engine: engineID, changes: call.changes}
 		delete(f.failed, key)
 	} else {
-		f.failed[key] = readFailure{at: f.Now(), why: FailureOf(err)}
+		f.failed[key] = readFailure{at: f.Now(), why: f.why(id, err)}
 	}
 	if f.flight[key] == call {
 		delete(f.flight, key)

@@ -31,11 +31,13 @@ const (
 	attentionWarn    = "warn"
 )
 
-// kindUnavailable is the item for an inventory that could not be read, and
-// kindNotRead the one for a host whose containers could not.
+// kindUnavailable is the item for an inventory that could not be read,
+// kindNotRead the one for a host whose containers could not, and kindEngineDown
+// the one for a host whose engine does not answer.
 const (
 	kindUnavailable = "Inventory unavailable"
 	kindNotRead     = "Containers not read"
+	kindEngineDown  = "Engine unavailable"
 )
 
 // attentionItem is one row of the "needs attention" queue. Reason is text the
@@ -285,7 +287,13 @@ func buildAttention(in attentionInput) []attentionItem {
 			Href: "/stacks", Action: "Open", At: in.Now})
 	}
 	if in.ContainersUnavailable {
-		add(containersNotRead(in.Machine, hostdeploy.LocalHost, in.Local))
+		item := containersNotRead(in.Machine, hostdeploy.LocalHost, in.Local)
+		// A paired host's agent says that its engine is down. Of this machine the
+		// failed read does, agent or none, and it is as wrong.
+		if in.Local.Why == fleet.EngineDown {
+			item.Sev, item.Kind = attentionErr, kindEngineDown
+		}
+		add(item)
 	}
 
 	if in.PeopleLow {

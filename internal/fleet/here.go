@@ -2,8 +2,13 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"io"
 	"slices"
 	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/internal/engine"
 )
@@ -30,6 +35,17 @@ func (f *Fleet) here(id string) *Here {
 	return nil
 }
 
+// why is FailureOf for a host. The engine of Here gives its own errors, where an
+// agent gives a reason, so those an agent takes as the engine not answering are
+// taken so here.
+func (f *Fleet) why(id string, err error) Failure {
+	why := FailureOf(err)
+	if why == ReadFailed && f.here(id) != nil && (client.IsErrConnectionFailed(err) || cerrdefs.IsUnavailable(err) || errors.Is(err, io.ErrUnexpectedEOF)) {
+		return EngineDown
+	}
+	return why
+}
+
 // ReadContainers reads the host's containers now and says what is then known of
 // them. What it gives is Known also where the engine's ID, which keeping a
 // reading takes, is not known. err is why this read gave nothing, which the
@@ -45,7 +61,7 @@ func (f *Fleet) ReadContainers(ctx context.Context, id string) (Reading, error) 
 		out.State = OutOfDate
 	}
 	if out.Why == "" {
-		out.Why, out.FailedAt = FailureOf(err), f.Now()
+		out.Why, out.FailedAt = f.why(id, err), f.Now()
 	}
 	return out, err
 }

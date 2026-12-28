@@ -133,6 +133,16 @@ func TestBuildAttention(t *testing.T) {
 			want: []string{"unknown:nas:Containers not read"},
 		},
 		{
+			name: "an engine that does not answer is wrong, as a paired host's is",
+			in:   attentionInput{Now: attentionNow, Machine: "nas", ContainersUnavailable: true, Local: fleet.Reading{Why: fleet.EngineDown}},
+			want: []string{"err:nas:Engine unavailable"},
+		},
+		{
+			name: "a read that timed out is not known",
+			in:   attentionInput{Now: attentionNow, Machine: "nas", ContainersUnavailable: true, Local: fleet.Reading{Why: fleet.TimedOut}},
+			want: []string{"unknown:nas:Containers not read"},
+		},
+		{
 			name: "every inventory failure is its own error",
 			in:   attentionInput{Now: attentionNow, Machine: "nas", StacksUnavailable: true, ContainersUnavailable: true},
 			want: []string{"err:Stacks:Inventory unavailable", "unknown:nas:Containers not read"},

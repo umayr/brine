@@ -2,12 +2,18 @@ package web
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"html/template"
 	"slices"
 	"strings"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
@@ -63,40 +69,69 @@ func TestThisMachinesReadingIsKeptOnceDescribed(t *testing.T) {
 	}
 }
 
-// Where this machine's containers are not read, Needs attention says so in the
-// words it uses for a paired host, and judges nothing read earlier.
+// brokenLocal is this machine's engine, whose list fails once told to.
+type brokenLocal struct {
+	*hosttest.Engine
+	err *error
+}
+
+func (e brokenLocal) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	if *e.err != nil {
+		return nil, *e.err
+	}
+	return e.Engine.ListContainers(ctx)
+}
+
+// Where this machine's containers are not read, Needs attention says why: an
+// engine that does not answer is wrong, as a paired host's is, and any other
+// failure leaves them not known, in the words used for a paired host. Nothing
+// read earlier is judged.
 func TestAttentionOnThisMachineNotRead(t *testing.T) {
 	t.Parallel()
-	rig, _ := quietRig(t)
-	rig.local.Add(stackContainer("app", "db", "exited", "Exited (1) 2 minutes ago"))
-	if body := rig.get("/attention").Body.String(); !strings.Contains(body, "crashed") {
-		t.Fatalf("a crashed container is not listed: %s", body)
-	}
-	rig.local.SetDown(true)
-	for _, path := range []string{"/attention", "/web/dashboard"} {
-		body := rig.get(path).Body.String()
-		for _, want := range []string{"Containers not read", readFailedReason[fleet.ReadFailed], `href="/containers?host=local"`} {
-			if !strings.Contains(body, strings.ReplaceAll(want, "'", "&#39;")) {
-				t.Errorf("%s lacks %q: %s", path, want, body)
+	for name, tc := range map[string]struct {
+		err               error
+		why               fleet.Failure
+		kind, level, pill string
+	}{
+		"engine down": {fmt.Errorf("list containers: %w", cerrdefs.ErrUnavailable), fleet.EngineDown, "Engine unavailable", "err", "wrong"},
+		"time-out":    {context.DeadlineExceeded, fleet.TimedOut, "Containers not read", "unknown", "unknown"},
+		"other":       {errors.New("synthetic failure"), fleet.ReadFailed, "Containers not read", "unknown", "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig, _ := quietRig(t)
+			var failure error
+			eng := brokenLocal{hosttest.NewEngine("local-engine", stackContainer("app", "db", "exited", "Exited (1) 2 minutes ago")), &failure}
+			rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(eng, nil), rig.handler.Stacks, t.TempDir())
+			if body := rig.get("/attention").Body.String(); !strings.Contains(body, "crashed") {
+				t.Fatalf("a crashed container is not listed: %s", body)
 			}
-		}
-		for _, unwanted := range []string{"app-db", "crashed", "Nothing needs you", "All fine"} {
-			if strings.Contains(body, unwanted) {
-				t.Errorf("%s says %q of containers it did not read: %s", path, unwanted, body)
+			failure = tc.err
+			for _, path := range []string{"/attention", "/web/dashboard"} {
+				body := rig.get(path).Body.String()
+				for _, want := range []string{tc.kind, `data-attention="` + tc.level + `"`, template.HTMLEscapeString(readFailedReason[tc.why]), `href="/containers?host=local"`} {
+					if !strings.Contains(body, want) {
+						t.Errorf("%s lacks %q: %s", path, want, body)
+					}
+				}
+				for _, unwanted := range []string{"app-db", "crashed", "Nothing needs you", "All fine"} {
+					if strings.Contains(body, unwanted) {
+						t.Errorf("%s says %q of containers it did not read: %s", path, unwanted, body)
+					}
+				}
 			}
-		}
-	}
-	// With no stacks the Dashboard is New stack, whose notice of the engine says
-	// it, and nothing says it twice.
-	if body := rig.get("/").Body.String(); !strings.Contains(body, "data-engine-help") || strings.Contains(body, "Containers not read") {
-		t.Errorf("first start: %s", body)
-	}
-	// It is not known, which is no problem and no all-clear.
-	if body := rig.get("/web/attention/count").Body.String(); !strings.Contains(body, `data-level="unknown"`) {
-		t.Errorf("count: %s", body)
-	}
-	if out := decodePalette(t, rig.get("/web/palette")); !slices.Contains(out.Unavailable, "containers") || len(out.Containers) != 0 {
-		t.Errorf("palette: containers %+v, unavailable %v", out.Containers, out.Unavailable)
+			// With no stacks the Dashboard is New stack, whose notice of the engine
+			// says it, and nothing says it twice.
+			if body := rig.get("/").Body.String(); !strings.Contains(body, "data-engine-help") || strings.Contains(body, `href="/containers?host=local"`) || strings.Contains(body, tc.kind) {
+				t.Errorf("first start: %s", body)
+			}
+			if body := rig.get("/web/attention/count").Body.String(); !strings.Contains(body, `data-level="`+tc.pill+`"`) {
+				t.Errorf("count: %s", body)
+			}
+			if out := decodePalette(t, rig.get("/web/palette")); !slices.Contains(out.Unavailable, "containers") || len(out.Containers) != 0 {
+				t.Errorf("palette: containers %+v, unavailable %v", out.Containers, out.Unavailable)
+			}
+		})
 	}
 }
 
