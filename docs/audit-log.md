@@ -32,8 +32,13 @@ values.
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
+<<<<<<< HEAD
+- A deploy is `stack.deploy`. So is sending any reviewed plan: when it is not a
+  deploy, `options` of its result says what it is, such as `stop`.
+=======
 - A deploy is `stack.deploy`. So is sending any reviewed plan: when it is not a deploy, `options` of its result says what it
   is, such as `stop`.
+>>>>>>> origin/main
 - Creating a stack names it in `stack`, and creating a group its ID in `object`.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
