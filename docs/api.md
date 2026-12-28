@@ -13,8 +13,9 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://localhost:8080/api/stack
 
 ## Stacks
 
-A stack is addressed by its host and its name: `/api/stacks/{host}/{name}`, where
-`local` is Brine's own host. The list gives each stack's `host`. All `.../` routes below
+A stack is addressed by its host and its name: `/api/stacks/{host}/{name}`. `{host}`
+is the [host's name](hosts.md), and `local` is always Brine's own host. The list
+gives each stack's `host` by name, so read it again after a host is renamed. All `.../` routes below
 start with that address.
 
 | Route | Does |

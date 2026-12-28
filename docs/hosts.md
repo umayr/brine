@@ -265,7 +265,10 @@ stacks. A full disk is known from live figures or the
 [metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: a paired
 host by the one you gave it, Brine's own by the machine name its engine reports,
 made to fit (`local` until it has). That name is saved the first time and stays
-when the machine is renamed. In addresses `local` always means Brine's own host.
+when the machine is renamed. A stack's addresses, `/stacks/<host>/<name>`, use
+this name, so renaming a host changes them and nothing else: links and scripts
+with the old name stop working, and an open page has to be opened again. `local`
+in an address always means Brine's own host.
 Where there are several hosts, it is marked **here**. Two hosts that already share a name both say so and the later one is
 shown with a number; give one another name. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
