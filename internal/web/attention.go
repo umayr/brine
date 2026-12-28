@@ -57,16 +57,21 @@ func severityRank(sev string) int {
 	return 2
 }
 
+// peopleHref is where the items about people lead. None of them is a failure.
+const peopleHref = "/settings/people"
+
 // Level is the item's alert level: something wrong, not known, or only waiting.
 func (i attentionItem) Level() string {
 	switch {
+	case i.Href == peopleHref:
+		return "waiting"
 	case i.Sev == attentionErr:
 		return "wrong"
 	case i.Sev == attentionUnknown:
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
 		return "waiting"
 	}
 	return "wrong"
@@ -222,6 +227,9 @@ type attentionInput struct {
 	// more without a role; for the owner only.
 	PeopleLow  bool
 	PeopleFree int
+	// Newcomers are those who signed in and wait for a role; for the owner
+	// only. It is no alert.
+	Newcomers []string
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
 	// toldJobs and ours are set by buildAttention: see containerPlace.
@@ -246,7 +254,15 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	if in.PeopleLow {
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: peopleHref, Action: "Open", At: in.Now})
+	}
+	if n := len(in.Newcomers); n > 0 {
+		// The title is never a person's name: the dashboard takes a title to be a stack's or a host's.
+		kind := in.Newcomers[0] + " waits for a role"
+		if n > 1 {
+			kind = fmt.Sprintf("%d people wait for a role", n)
+		}
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {
@@ -917,6 +933,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	}
 	if auth.IsOwner(r) {
 		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
+		in.Newcomers = h.newcomers()
 	}
 	if auth.IsAccount(r) {
 		st := h.Audit.Status()
@@ -971,6 +988,22 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap.Items = slices.DeleteFunc(snap.Items, func(i attentionItem) bool { return i.Other })
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	return snap
+}
+
+// newcomers are those who wait for an owner to give them a role. Where the
+// provider's groups give the roles, nobody does.
+func (h *Handler) newcomers() (out []string) {
+	if !h.Auth.OIDCEnabled() || h.Auth.ProviderGroups() {
+		return nil
+	}
+	// Unread, none is named; the People page says it cannot be read.
+	people, _ := h.Auth.People()
+	for _, p := range people {
+		if p.Role == 0 && !p.Disabled {
+			out = append(out, personName(p.Handle))
+		}
+	}
+	return out
 }
 
 type attentionPageData struct {
