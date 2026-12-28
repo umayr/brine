@@ -152,7 +152,7 @@
     <div class="stack-logs-pick" id="stack-logs">
       <label><span>Show</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
     </div>
-    <p class="stack-empty" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers{{else}}Containers not readable{{end}}</p>
+    <p class="ui-none" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers{{else}}Containers not readable{{end}}</p>
     {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true "Stack" $name)}}
   </section>
 

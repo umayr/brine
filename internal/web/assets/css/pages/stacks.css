@@ -19,7 +19,6 @@
 .stack-host-detail td { border-top: 0; padding-top: 0; }
 .stack-strong { font-weight: var(--font-weight-semibold); }
 .stack-contents { display: contents; }
-.stack-empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-dim); }
 
 /* list */
 .ui-mini-table td { white-space: normal; }
@@ -146,7 +145,6 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-wrong .ui-button-outline { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
 /* The containers of one service stand under it; its line has their figures. */
 .stack-row > .stack-rows { padding: 0; }
-.stack-none, #stack-containers .stack-empty { margin: 0; padding: var(--space-3) 0; color: var(--text-muted); text-align: start; }
 .stack-drift-changes { margin: 0; padding-left: var(--space-4); }
 @media (hover: none) { .stack-row-acts .ui-button-xs:not([data-open-logs]) { opacity: 1; } }
 @media (max-width: 680px) {

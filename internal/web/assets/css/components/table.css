@@ -43,7 +43,6 @@
 .ui-cell-num { font-variant-numeric: tabular-nums; }
 .ui-cell-muted { color: var(--text-muted); }
 .ui-cell-right { text-align: right; }
-.ui-table-empty { padding: var(--space-6) var(--space-3); color: var(--text-muted); border-top: var(--border-width) solid var(--line-default); }
 
 @media (max-width: 680px) {
   .ui-table-cards { --card-label: var(--text-dim); }
