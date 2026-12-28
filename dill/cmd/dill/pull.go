@@ -19,6 +19,7 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 	fs := flag.NewFlagSet("pull", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	addActionFlags(fs, &opts)
+	addMinFreeDiskFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -39,6 +40,9 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		return fmt.Errorf("initialising engine: %w", err)
 	}
 	defer engine.Close()
+	if err := checkDisk(ctx, opts, engine); err != nil {
+		return err
+	}
 
 	isTTY := term.IsTerminal(int(os.Stdout.Fd()))
 	if opts.Quiet {

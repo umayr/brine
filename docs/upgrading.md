@@ -45,9 +45,10 @@ or Brine keeps using that `pkl` and not its own.
 Then look at Brine's log: a file it cannot read is named there with what is off.
 Sign in, and check that stacks and history are there.
 
-Upgrade the [agents of other hosts](hosts.md#change-upgrade-move-remove) after
-Brine: it does not use an agent of another version. Until then their apps keep
-running, and Brine shows those hosts as **Refused**, with the command to run.
+Brine does not use an agent of another version, and has the
+[agents of other hosts](hosts.md#upgrade) upgrade themselves. Agents of v0.45.0
+and older need the command on the host's page one last time. Until then their
+apps keep running, and Brine shows those hosts as **Refused**.
 
 A recipe keeps the version its first line names, and the new Brine reads it with
 its own schema. Nothing is deployed again. When a release no longer reads an old

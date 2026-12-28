@@ -67,7 +67,11 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
-func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string, alone bool) error {
+	// What has lost its network is sent without what it depends on.
+	if alone {
+		action += " alone"
+	}
 	if len(f.before) > 0 {
 		f.log = append(f.log, string(action)+" "+st.Name+" "+strings.Join(services, ","))
 		return f.fails
@@ -80,7 +84,7 @@ func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdep
 // with the minute it was done in.
 func (f *fakeKeeping) runs(d time.Duration, s keptSample) []string {
 	f.t.Helper()
-	s.stack, s.res, s.target = &store.Stack{Name: "app"}, webhooks.Resource{ID: "st"}, webhooks.Resource{ID: "here"}
+	s.stack, s.res, s.target = &store.Stack{ID: "app", Name: "app"}, webhooks.Resource{ID: "st"}, webhooks.Resource{ID: "here"}
 	s.held = func() bool { return f.held }
 	start, out := f.at, []string{}
 	for f.at.Before(start.Add(d)) {
@@ -180,6 +184,55 @@ func TestKeeperTellsOfStorageThatGoesAndStopsNothing(t *testing.T) {
 	f.want(f.runs(5*time.Minute, appUp), "4 storage_back")
 }
 
+func TestKeeperBringsBackWhatLostTheNetworkItShares(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	down := keptSample{lost: []string{"dl", "idx"}}
+	// Seen twice, so not at what is still at them.
+	f.want(f.runs(5*time.Second, down))
+	f.want(f.runs(5*time.Second, down), "0 start alone dl,idx")
+	f.want(f.runs(5*time.Second, appWell))
+	f.want(f.runs(2*time.Hour, appWell))
+	if f.kept != (webhooks.KeptApp{}) {
+		t.Error("tries kept after an hour of calm:", f.kept)
+	}
+	// One that runs without its network is restarted, and with it what is down.
+	f.want(f.runs(time.Minute, keptSample{stale: []string{"dl"}, lost: []string{"idx"}}), "0 restart alone idx,dl")
+	f.want(f.runs(time.Minute, appWell))
+}
+
+func TestKeeperBacksOffFromSharersThatDoNotComeBack(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.fails = errors.New("no")
+	f.want(f.runs(12*time.Hour, keptSample{lost: []string{"dl"}}), "0 start alone dl", "1 start alone dl", "6 start alone dl", "21 start alone dl", "81 start alone dl")
+}
+
+func TestKeeperBringsBackNothingItMayNot(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*fakeKeeping){
+		"a request is open":     func(f *fakeKeeping) { f.held = true },
+		"a person stopped it":   func(f *fakeKeeping) { f.may = deploys.ErrStoppedByPerson },
+		"an outcome is unknown": func(f *fakeKeeping) { f.may = errors.New("unknown") },
+		"the setting is off":    func(f *fakeKeeping) { f.set.StartHeld = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeKeeping(t)
+			change(f)
+			f.want(f.runs(time.Hour, keptSample{lost: []string{"dl"}, stale: []string{"idx"}}))
+		})
+	}
+}
+
+// What stays cut off, here as the setting is off, holds up nothing else.
+func TestKeeperStillRestartsTheUnhealthyBesideWhatStaysCutOff(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.set.StartHeld, f.set.Restart = false, true
+	got := f.runs(10*time.Minute, keptSample{stale: []string{"dl"}, unhealthy: []string{"web"}})
+	f.want(got, "5 restart web")
+}
+
 // Its storage went since the last look, which can be a while ago.
 func TestKeeperLooksAtTheStorageOfAnAppThatTurnsUnhealthy(t *testing.T) {
 	t.Parallel()
@@ -276,7 +329,7 @@ func (f *fakeKeeping) pair(d time.Duration, ready bool, dbStorage []string) []st
 	for f.at.Before(start.Add(d)) {
 		var samples []keptSample
 		for _, name := range []string{"app", "db"} {
-			s := keptSample{stack: &store.Stack{Name: name}, res: webhooks.Resource{ID: name}, target: webhooks.Resource{ID: name}, down: []string{"web"}, held: func() bool { return false }}
+			s := keptSample{stack: &store.Stack{ID: store.StackID(name), Name: name}, res: webhooks.Resource{ID: name}, target: webhooks.Resource{ID: name}, down: []string{"web"}, held: func() bool { return false }}
 			if name == "db" {
 				s.down = dbStorage
 				if started && ready {
@@ -319,7 +372,7 @@ func TestKeeperStartsInTheOrderOfAGroup(t *testing.T) {
 			f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 			dbReady := name == "never held back by one that is ready"
 			if dbReady {
-				f.k.sample("db", []keptSample{{stack: &store.Stack{Name: "db"}, res: webhooks.Resource{ID: "db"}, target: webhooks.Resource{ID: "db"}, ready: true, held: func() bool { return false }}})
+				f.k.sample("db", []keptSample{{stack: &store.Stack{ID: "db", Name: "db"}, res: webhooks.Resource{ID: "db"}, target: webhooks.Resource{ID: "db"}, ready: true, held: func() bool { return false }}})
 				f.k.workers.Wait()
 			}
 			got := f.pair(3*time.Minute, c.ready && !dbReady, c.storage)

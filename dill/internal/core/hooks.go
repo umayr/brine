@@ -283,7 +283,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		spec := orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		spec := orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Limits: j.Limits, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,

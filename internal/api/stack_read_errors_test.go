@@ -95,7 +95,7 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 				return errors.New("synthetic source guard")
 			}
 			r := chi.NewRouter()
-			mount(t, r, Deps{LocalOff: "Brine's own agent did not start", Agent: agent.NewLocalAgent(nil, runner), Stacks: unreadableDemo(t, &store.Stack{Name: "demo"}), DeployTimeout: time.Second})
+			mount(t, r, Deps{LocalOff: "Brine's own agent did not start", Agent: agent.NewLocalAgent(nil, runner), Stacks: unreadableDemo(t, &store.Stack{ID: "demo", Name: "demo"}), DeployTimeout: time.Second})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(route.method, "/api/stacks/demo"+route.suffix, nil))
 			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"code":"local_deploys_off"`) || strings.Contains(w.Body.String(), "private diagnostic") {
@@ -112,10 +112,10 @@ func TestStackReadAndUpdateErrors(t *testing.T) {
 		stack        store.Stack
 		status       int
 	}{
-		{"GET", "", store.Stack{Name: "demo"}, http.StatusInternalServerError},
-		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "other"}, http.StatusNotFound},
-		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "demo", Git: &store.GitSource{ReadOnly: true}}, http.StatusForbidden},
-		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "demo"}, http.StatusInternalServerError},
+		{"GET", "", store.Stack{ID: "demo", Name: "demo"}, http.StatusInternalServerError},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{ID: "other", Name: "other"}, http.StatusNotFound},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{ID: "demo", Name: "demo", Git: &store.GitSource{ReadOnly: true}}, http.StatusForbidden},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{ID: "demo", Name: "demo"}, http.StatusInternalServerError},
 	} {
 		r := chi.NewRouter()
 		st := testutil.Stacks(t, "", &tc.stack)

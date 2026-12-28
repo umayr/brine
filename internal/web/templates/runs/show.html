@@ -20,7 +20,7 @@
     </form>
   </section>{{end}}
   <div class="runs-plan"><span>{{.Run.ActionWord}}{{with .Run.Schedule}} daily {{.At}} {{.Zone}}{{end}}</span>
-    <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol></div>
+    <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Name}}">{{.Name}}</a></li>{{end}}</ol></div>
   <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s" data-poll-seen{{end}}>{{template "run-latest" .Panel}}</div>
   {{if .History}}
   <h2 class="ui-section-title">History</h2>

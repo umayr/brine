@@ -70,12 +70,6 @@ type ctrMember struct {
 	Search string
 }
 
-// ctrClassWords is how a group counts its members that are not fine.
-var ctrClassWords = map[string]string{
-	"unhealthy": "unhealthy", "restarting": "restarting", "failed": "crashed", "killed": "killed", "aside": "set aside",
-	"waiting": "waiting for storage", "stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
-}
-
 // containerTree groups a host's containers. stale marks them as the last ones a
 // host reported, which never look current. stacks are Brine's, on every host.
 func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []*store.Stack, stale bool) ctrTree {
@@ -147,20 +141,20 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range list {
 		cl := classifyContainer(c)
 		m := ctrMember{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID,
-			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: c.Status + healthNote(c), Stale: stale, Other: other}
+			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: cmp.Or(c.Status, c.State) + healthNote(c), Stale: stale, Other: other}
 		if host != localGroupID {
 			m.RowID, m.Href = "hc-"+host+"-"+c.ID, "/hosts/"+host+"/containers/"+c.ID
 		}
 		if stale {
 			m.Level, m.Label = levelUnknown, "Last reported: "+cl.Label
 		} else if cl.Class != "running" {
-			m.Words = ctrClassWords[cl.Class]
+			m.Words = deploys.ClassWord(cl.Class)
 		}
 		m.Search = strings.ToLower(strings.Join(append([]string{c.Name, c.Image, name, c.Status, cl.Label, c.ID}, c.Ports...), " "))
 		g.Members = append(g.Members, m)
 
 		if !stale && counted[c.ID] && cl.Class != "running" {
-			w := ctrWord{Level: m.Level, Text: ctrClassWords[cl.Class]}
+			w := ctrWord{Level: m.Level, Text: deploys.ClassWord(cl.Class)}
 			if count[w] == 0 {
 				words = append(words, w)
 			}

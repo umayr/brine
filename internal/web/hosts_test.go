@@ -466,6 +466,12 @@ type fakePairing struct {
 	req     hosts.JoinRequest
 	err     error
 	revoked []string
+	upgrade []string
+}
+
+func (f *fakePairing) UpgradeAgent(id string) error {
+	f.upgrade = append(f.upgrade, id)
+	return f.err
 }
 
 func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.Join, error) {
@@ -625,7 +631,7 @@ func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
 		}
 		return v
 	}
-	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "agent --allow-console") {
+	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "agent --self-upgrade --allow-console") {
 		t.Fatalf("allowed: %d %s", w.Code, w.Body)
 	}
 	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", false)); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "allow-console") {

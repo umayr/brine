@@ -36,6 +36,7 @@ func (h *updatePages) routes(r router) {
 	r.Delete("/api/stacks/{name}/update-rule", h.updateRuleAPI)
 	r.Get("/settings/reliability", h.settingsReliability)
 	r.Post("/settings/reliability", h.reliabilitySave)
+	r.Post("/settings/limits", h.limitsSave)
 	r.Post("/web/stacks/{name}/reliability", h.saveStackReliability)
 }
 
@@ -162,7 +163,7 @@ func (h *updatePages) updateRequest(w http.ResponseWriter, r *http.Request) (*st
 		http.Error(w, "Sign in to see or check for updates", http.StatusForbidden)
 		return nil, false
 	}
-	st, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	st, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if errors.Is(err, store.ErrStackNotFound) {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return nil, false

@@ -58,7 +58,7 @@ func TestARequestOpenAcrossAnUpgradeWaitsForTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle := func() *hostdeploy.Record {
-		s.deploys.Requests.SettleOpen(t.Context(), st.Name, st.CreatedAt)
+		s.deploys.Requests.SettleOpen(t.Context(), st.ID, st.CreatedAt)
 		return records(t, s)[0]
 	}
 

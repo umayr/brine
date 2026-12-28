@@ -23,7 +23,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "")
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The checkout is a link to another place.
@@ -60,7 +60,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 		testutil.Write(t, target, item.content)
 		testutil.OK(t, os.Symlink(target, filepath.Join(repo, item.name+".pkl")))
 	}
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
@@ -114,7 +114,7 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 			testutil.OK(t, os.MkdirAll(repo, 0700))
 			entry := filepath.Join(repo, "compose.pkl")
 			testutil.Write(t, entry, "original")
-			if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+			if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			testutil.OK(t, os.Remove(entry))

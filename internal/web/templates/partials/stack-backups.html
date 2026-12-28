@@ -36,6 +36,13 @@
 </section>
 {{end}}
 {{end}}
+{{define "stack-backups-restoring"}}<div class="stack-part" data-backup-restoring>{{template "ui/opens" (dict "ID" "backup-restoring" "Text" "Restoring")}}
+  <div class="stack-help" id="backup-restoring" hidden>
+    <p>Brine does not restore a backup. Do it with the tool that made it:</p>
+    <ol><li>Find the backup where the job wrote it.</li><li>Restore it into an empty place and check it.</li><li>Stop what writes the data, put it back, then start it again.</li></ol>
+    <p><a href="https://github.com/umayr/brine/blob/main/docs/stack-backups.md#restore" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
+  </div>
+</div>{{end}}
 {{with .Destination}}
 <section class="stack-part" aria-labelledby="backup-destination-title" data-backup-destination>
   <h2 id="backup-destination-title" class="ui-section-title">Destination</h2>
@@ -56,3 +63,4 @@
   {{end}}
 </section>
 {{end}}
+{{template "stack-backups-restoring"}}

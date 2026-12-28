@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -56,7 +57,7 @@ func (rig *proposeRig) page(method, path string, form url.Values) *httptest.Resp
 
 func (rig *proposeRig) source(stack, name string) string {
 	rig.t.Helper()
-	text, err := rig.stacks.ReadSourceFile(stack, name)
+	text, err := rig.stacks.ReadSourceFile(store.StackID(stack), name)
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -136,7 +137,7 @@ func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
 	changed := proposeRecipe(`"example.test/web:2"`)
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": changed}))
 	rig.page("POST", "/drafts/"+id+"/review", url.Values{"digest": {rig.digest(id)}})
-	rig.s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	rig.s.deploys.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code == 303 || !strings.Contains(w.Body.String(), "being moved") {
 		t.Fatal(w.Code, w.Body)
 	}

@@ -40,7 +40,7 @@ func (s *Server) appSamples(targetID string, stacks map[string]*store.Stack, con
 			}
 		}
 		sample.Held = func() bool {
-			return s.deploys.Requests.Occupied(st.Name, st.CreatedAt) || s.deploys.Requests.Moving(st.Name) != nil
+			return s.deploys.Requests.Occupied(st.ID, st.CreatedAt) || s.deploys.Requests.Moving(st.ID) != nil
 		}
 		samples = append(samples, sample)
 	}

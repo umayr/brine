@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Moving a stack with its data: what package moves asks of this service, and
@@ -24,7 +25,7 @@ func ForMove(ctx context.Context) context.Context { return context.WithValue(ctx
 
 // NotMoving refuses a call for a stack that is being moved. It is asked under
 // the stack's lock, so that a move that has begun is always seen.
-func (s *Service) NotMoving(ctx context.Context, stack string) error {
+func (s *Service) NotMoving(ctx context.Context, stack store.StackID) error {
 	if ctx.Value(moveKey{}) != nil {
 		return nil
 	}
@@ -34,11 +35,14 @@ func (s *Service) NotMoving(ctx context.Context, stack string) error {
 // SurveyMove has the stack's host say what a move of in's project would copy
 // and what stands against it. measuring is told what is being read.
 func (s *Service) SurveyMove(ctx context.Context, in PlanInput, measuring func(*agentapi.MoveItem)) (*agentapi.MoveSurvey, error) {
+	if err := s.named(&in); err != nil {
+		return nil, err
+	}
 	client, recipe, err := s.moveRecipe(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	stream, err := client.SurveyMove(ctx, &agentapi.SurveyMoveRequest{Stack: in.Stack, Recipe: recipe})
+	stream, err := client.SurveyMove(ctx, &agentapi.SurveyMoveRequest{Stack: in.name, Recipe: recipe})
 	if err != nil {
 		return nil, err
 	}
@@ -59,11 +63,14 @@ func (s *Service) SurveyMove(ctx context.Context, in PlanInput, measuring func(*
 
 // CheckMoveTarget has in.Host, the new host, judge the survey of the old one.
 func (s *Service) CheckMoveTarget(ctx context.Context, in PlanInput, survey *agentapi.MoveSurvey) (*agentapi.MoveTarget, error) {
+	if err := s.named(&in); err != nil {
+		return nil, err
+	}
 	client, recipe, err := s.moveRecipe(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := client.CheckMoveTarget(ctx, &agentapi.CheckMoveTargetRequest{Stack: in.Stack, Recipe: recipe, Source: survey})
+	answer, err := client.CheckMoveTarget(ctx, &agentapi.CheckMoveTargetRequest{Stack: in.name, Recipe: recipe, Source: survey})
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +95,7 @@ func (s *Service) moveRecipe(ctx context.Context, in PlanInput) (agentapi.HostSe
 
 // NeverDeployed reports whether Brine has no record of having deployed the stack
 // on a paired host, whose containers it then takes down only with a person.
-func (s *Service) NeverDeployed(stack, host string) (bool, error) {
+func (s *Service) NeverDeployed(stack store.StackID, host string) (bool, error) {
 	if host == LocalHost {
 		return false, nil
 	}

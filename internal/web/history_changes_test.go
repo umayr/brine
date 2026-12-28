@@ -17,7 +17,7 @@ func deployedAs(t *testing.T, at time.Duration, revision string, vars map[string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &hostdeploy.Record{Stack: "web", CreatedAt: attentionNow.Add(at), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,
+	return &hostdeploy.Record{Stack: "web", StackID: "web", CreatedAt: attentionNow.Add(at), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,
 		Source: "git", Revision: revision, VariableDigests: vars, Versions: versions, Plan: plan}
 }
 
@@ -58,5 +58,20 @@ func TestGoBackNamesNoAbsoluteTime(t *testing.T) {
 	rec := &hostdeploy.Record{CreatedAt: time.Date(2026, 12, 23, 19, 27, 0, 0, time.UTC)}
 	if got := goBackName(rec, nil); got != "this version" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A version no revision names is told by its time, which pages show as they show
+// every other: they cut the words there.
+func TestEarlierVersionWordsAreDated(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 23, 19, 27, 0, 0, time.UTC)
+	what := earlierWhat(&hostdeploy.Record{GoBack: "x", GoBackFrom: &at})
+	got := dated("Deploy of " + what + " failed")
+	if len(got) != 2 || got[0].Text != "Deploy of the version deployed " || !got[0].At.Equal(at) || got[1].Text != " failed" {
+		t.Fatalf("%q: %+v", what, got)
+	}
+	if got := dated("Saved 2026-12-23 19:27 UTC"); len(got) != 1 {
+		t.Fatalf("%+v", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -89,7 +90,7 @@ func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 // notDeployed is which pages say that the stack's saved source is not deployed.
 func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 	t.Helper()
-	st, err := r.store.Get(stack)
+	st, err := r.store.Get(store.StackID(stack))
 	if err != nil {
 		t.Fatal(err)
 	}

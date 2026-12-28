@@ -9,7 +9,7 @@
   {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>{{end}}
   <form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not .BrowserSession}} disabled{{end}}>
     <legend class="sr-only">Reliability</legend>
-    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
+    {{template "ui/row" (dict "For" "rel-start" "Label" "Start apps when storage is back" "Help" "After a reboot, an app whose storage was late, and one that lost the network it shares with another. A stack can differ, under its name. Brine does nothing while a request is open or its outcome is not known, after you stopped the app, or during a move. Each start and restart is in the stack's History.")}}
       <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-help"{{if .StartHeld}} checked{{end}}{{if .File.Reliability.StartWhenStorageIsBack}} disabled{{end}}>{{if .File.Reliability.StartWhenStorageIsBack}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "rel-alert" "Label" "Alert when still waiting after")}}
@@ -27,6 +27,20 @@
     {{template "ui/save" (dict "Answer" "reliability-result")}}
   </fieldset></form>
   {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
+  {{end}}
+  {{with .Limits}}
+  <section aria-labelledby="limits-title">
+    <h2 class="ui-section-title" id="limits-title">Limits for apps without their own</h2>
+    <p class="ui-note">For every host. A recipe's own value wins. Plan shows what changes, and an app gets it at its next deploy.</p>
+    {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Limits not readable" "Why" "Until they are saved again, nothing is deployed." "Role" "alert")}}{{end}}
+    <form hx-post="/settings/limits" hx-target="#limits-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not $.BrowserSession}} disabled{{end}}>
+      <legend class="sr-only">Limits for apps without their own</legend>
+      {{range .Fields}}{{$id := printf "lim-%s" .Name}}{{template "ui/row" (dict "For" $id "Label" .Label "Help" .Help)}}
+        <input class="ui-input set-number" id="{{$id}}" name="{{.Name}}" type="number" inputmode="numeric" min="{{if eq .Name "free_disk"}}0{{else}}{{.Min}}{{end}}" max="{{.Max}}" value="{{.Value}}"{{if eq .Name "free_disk"}} required{{end}} aria-describedby="{{$id}}-unit {{$id}}-help"{{if .ByFile}} disabled{{end}}><span id="{{$id}}-unit">{{.Unit}}</span>{{if .ByFile}}{{template "ui/by-file"}}{{end}}
+      {{template "ui/row-end"}}{{end}}
+      {{template "ui/save" (dict "Answer" "limits-result")}}
+    </fieldset></form>
+  </section>
   {{end}}
 </div></div>
 {{end}}

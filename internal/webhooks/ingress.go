@@ -65,7 +65,7 @@ func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
-		json.NewEncoder(w).Encode(accepted)
+		json.NewEncoder(w).Encode(Shown(accepted)[0])
 	})
 }
 

@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
@@ -14,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -85,6 +85,41 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 	}
 }
 
+// After going back from changed files, the stack's line says that they are newer
+// and offers to restore the ones that run. Only a later save is not deployed.
+func TestGoBackSaysTheFilesAreNewer(t *testing.T) {
+	t.Parallel()
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := rollbackRig(t, target)
+			r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+			ran := func(image string) *hostdeploy.Record {
+				r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: image}}
+				return r.apply(t, r.plan(nil))
+			}
+			write := func(line string) {
+				testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// "+line+"\n"))
+			}
+			page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+			write("one")
+			first := ran("sha256:old")
+			write("two")
+			ran("sha256:new")
+			r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
+			r.host.Resources[0].ImageId = "sha256:old"
+			r.apply(t, r.plan(goBackForm(first)))
+
+			if out := page(); !strings.Contains(out, "the files are newer") || !strings.Contains(out, `href="/stacks/web/restore?version=`) || strings.Contains(out, "Changes not deployed") {
+				t.Fatalf("page: %s", out)
+			}
+			write("three")
+			if out := page(); !strings.Contains(out, "the files are newer") || !strings.Contains(out, "Changes not deployed") {
+				t.Fatalf("page after a save: %s", out)
+			}
+		})
+	}
+}
+
 // A go back whose saved data cannot be read says so, and one that was read and
 // has nothing to offer does not.
 func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
@@ -143,12 +178,12 @@ func TestGoBackRefusals(t *testing.T) {
 func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
-	r.svc.Known = func(name string) (time.Time, error) {
+	r.svc.Known = func(name store.StackID) (*store.Stack, error) {
 		stack, err := r.store.Get(name)
 		if err != nil {
-			return time.Time{}, err
+			return nil, err
 		}
-		return stack.CreatedAt, nil
+		return stack, nil
 	}
 	testutil.OK(t, r.store.Delete("web"))
 	testutil.Create(t, r.store, "web", "amends \"x\"\n")

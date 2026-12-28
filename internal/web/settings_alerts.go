@@ -76,7 +76,7 @@ func (h *settingsPages) alertLimits(d webhooks.AlertDestination) (out alertLimit
 	if stacks, err := h.Stacks.List(); err == nil {
 		slices.SortFunc(stacks, func(a, b *store.Stack) int { return strings.Compare(a.Name, b.Name) })
 		for _, st := range stacks {
-			ids, names = append(ids, webhooks.StackID(st.Name, st.CreatedAt)), append(names, st.Name)
+			ids, names = append(ids, webhooks.StackID(st.ID, st.CreatedAt)), append(names, st.Name)
 		}
 	}
 	out.Stacks = choice(d.Stacks, "A stack that is gone or cannot be read", ids, names)

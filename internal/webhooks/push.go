@@ -150,7 +150,7 @@ func (s *ingress) servePush(w http.ResponseWriter, r *http.Request, id string, d
 		reply(200, map[string]string{"status": ignored})
 	default:
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(accepted)
+		_ = json.NewEncoder(w).Encode(Shown(accepted)[0])
 	}
 }
 

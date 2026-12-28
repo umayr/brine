@@ -54,7 +54,7 @@ func TestStartFreshHasItsOwnName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := &hostdeploy.Record{Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
+		rec := &hostdeploy.Record{Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
 		if got := newDeployRig(t).handler.deploys.recordView(rec, nil).Words; got != "Deployed, "+strings.ToLower(want) {
 			t.Errorf("history: %q, want %q", got, want)
 		}

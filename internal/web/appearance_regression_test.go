@@ -128,7 +128,7 @@ func TestDashboardAvailability(t *testing.T) {
 			st := testutil.Stacks(t, "")
 			eng := dashboardEngine{containerErr: tc.containerErr}
 			if tc.populated {
-				st = testutil.Stacks(t, "", &store.Stack{Name: "example-stack"})
+				st = testutil.Stacks(t, "", &store.Stack{ID: "example-stack", Name: "example-stack"})
 				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}
 			}
 			if tc.stacksFail {

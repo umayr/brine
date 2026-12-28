@@ -6,6 +6,7 @@
     "hosts-history.spec.js",
     "hosts-inventory.spec.js",
     "hosts-local.spec.js",
+    "hosts-upgrade.spec.js",
     "hosts.spec.js",
     "runs.spec.js"
   ],

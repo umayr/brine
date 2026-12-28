@@ -4,6 +4,7 @@ Brine records every state-changing request (POST, PUT, PATCH, DELETE), refused
 ones included. The one exception is the editor's
 [check while typing](editor.md#checks): an accepted one is not recorded. It is always on. Read and export it under **Settings → Audit log**
 (owner session or API token; `GET /settings/audit/export` gives JSON lines).
+For the owner, **Activity** links it as **Changes to Brine**.
 Filter by actor, action, object, host, stack or revision; an entry opens to all
 that was recorded.
 
@@ -11,9 +12,11 @@ that was recorded.
 
 `time`, `actor` (user or `anonymous`), `via` (cookie, bearer, key, none),
 `action` (such as `stack.deploy`), `object`, `host` (`local` for Brine's own host),
-`stack`, `revision`, `options`, `volumes`, `result`, `status`, `request_id`,
-`remote` and `op`.
+`stack`, `stack_id`, `revision`, `options`, `volumes`, `result`, `status`,
+`request_id`, `remote` and `op`.
 
+- `stack` is the name at that time, and `stack_id` the ID of the stack that had
+  it, which tells it from a later stack of the name.
 - `revision` is the Git commit, or `sha256:` of the uploaded archive.
 - `options` holds only fixed words, such as `emergency`, `force`, `kept`,
   `private-network` (an [alert destination](alerts.md)) and `delete data`;

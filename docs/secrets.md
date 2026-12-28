@@ -121,7 +121,8 @@ Any other is **external**: Brine never writes, replaces or removes it.
 
 An owner can type the value of a granted secret (1 to 65536 bytes, several lines
 allowed): **Set**, or **Change** once there is one. **Save value** writes it at once to the stack's host with the grant's owner and
-mode. Nothing is deployed or restarted; **Plan** shows which services are
+mode. **Enter** saves too; **Shift+Enter** makes a new line, and a pasted value
+keeps its lines. Nothing is deployed or restarted; **Plan** shows which services are
 recreated. No provider is needed.
 
 - Brine records that it was typed, by whom, when and for which host. It never
@@ -166,9 +167,9 @@ until you deploy, and without that running containers keep the old value.
 
 Removing a binding or a typed value removes its managed file before the next
 operation on each target that got it. **Deleting a stack deletes its files only if you tick the
-box on the stack page.** Otherwise local ones stay until you remove them, or the
-name is reused and the next operation removes those the new stack has no source for.
-Remote ones stay until the next operation on that host or until you remove them.
+box on the stack page.** Otherwise they stay, on Brine's machine or a paired host,
+until you remove them or a new stack of that name runs there. Its next operation
+first removes those it has no source for, and does not run if it cannot.
 
 When a plan fails for a file, the page names it and why (`owner_mismatch`,
 `missing`). A file that Brine or Dill did not write is refused by name. When

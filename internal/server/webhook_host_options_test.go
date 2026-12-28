@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -75,7 +76,7 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 		for i := range perHost {
 			name := fmt.Sprintf("%s-%02d", host, i)
 			testutil.Create(t, st, name, "engine = \"docker\"\n")
-			testutil.OK(t, st.SetHost(name, host))
+			testutil.OK(t, st.SetHost(store.StackID(name), host))
 		}
 	}
 	var logs bytes.Buffer

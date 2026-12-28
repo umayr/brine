@@ -12,6 +12,8 @@ import (
 type updatesSettingsData struct {
 	pageData
 	Available, On, Unreadable bool
+	// Agents is "Upgrade agents by themselves".
+	Agents bool
 	// Days is the default wait of update rules.
 	Days int
 }
@@ -21,12 +23,13 @@ func (h *updatePages) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	data := &updatesSettingsData{pageData: h.head(r, "settings")}
 	if c := h.Deploys.Updates(); c != nil {
 		data.Available, data.On, data.Unreadable, data.Days = true, c.Enabled(), c.Err() != nil, c.DefaultWait()
+		data.Agents = c.UpgradesAgents()
 	}
 	h.render(w, "settings/updates.html", data)
 }
 
-// saveUpdates turns the background checks on or off, and sets the default wait
-// of update rules.
+// saveUpdates turns the background checks and the upgrading of agents on or
+// off, and sets the default wait of update rules.
 func (h *updatePages) saveUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.Deploys.Updates()
@@ -43,7 +46,8 @@ func (h *updatePages) saveUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := h.File.Updates
-	if file.Check != nil && r.PostForm.Has("enabled") || file.WaitDays != nil && r.PostForm.Has("days") {
+	if file.Check != nil && r.PostForm.Has("enabled") || file.WaitDays != nil && r.PostForm.Has("days") ||
+		file.UpgradeAgents != nil && r.PostForm.Has("upgrade_agents") {
 		h.renderAlert(w, "error", setByFile)
 		return
 	}
@@ -57,12 +61,15 @@ func (h *updatePages) saveUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A checkbox that is off sends nothing.
-	on := r.PostFormValue("enabled") == "on"
+	on, agents := r.PostFormValue("enabled") == "on", r.PostFormValue("upgrade_agents") == "on"
 	if file.WaitDays == nil {
 		err = c.SetDefaultWait(days)
 	}
 	if err == nil && file.Check == nil && on != c.Enabled() {
 		err = c.SetEnabled(on)
+	}
+	if err == nil && file.UpgradeAgents == nil {
+		err = c.SetUpgradesAgents(agents)
 	}
 	if err != nil {
 		log.Printf("update checks setting: %v", err)

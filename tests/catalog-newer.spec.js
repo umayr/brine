@@ -101,11 +101,12 @@ for (const [theme, width] of variants) {
       await page.getByRole('tab', { name: 'Overview' }).press('Enter');
       await page.locator('h1 .ui-opens').press('Enter');
     };
-    await details();
+    // It waits on the page like other things, not behind the name.
+    await page.getByRole('tab', { name: 'Overview' }).press('Enter');
     const line = page.locator('#stack-recipe');
     await expect(line).toContainText('Newer recipe');
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot('details');
+    await shot('line');
     await line.getByRole('link', { name: 'Review' }).press('Enter');
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Newer recipe for ${name}`);

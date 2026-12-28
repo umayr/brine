@@ -71,7 +71,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 		}
 		if !resolved {
-			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names not known", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names unknown", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
@@ -86,7 +86,11 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		for _, stack := range stacks {
 			rows, err := h.Deploys.Requests.Store.List(stack)
 			if err != nil {
-				unread = append(unread, stack)
+				name := "a stack that cannot be read"
+				if st, getErr := h.Stacks.Get(stack); getErr == nil {
+					name = st.Name
+				}
+				unread = append(unread, name)
 			}
 			recs = append(recs, rows...)
 		}
@@ -109,6 +113,8 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
+	// Audit is whether to link the audit log, where changes to Brine itself are.
+	Audit             bool
 	Rows              []activityRecord
 	Filter            activityFilter
 	Chips             []activityChip
@@ -195,6 +201,7 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	_, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
 		pageData: h.head(r, "activity"),
+		Audit:    auth.IsOwner(r),
 		Rows:     matching[:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),

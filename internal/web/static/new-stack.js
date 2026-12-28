@@ -152,6 +152,7 @@ converted.addEventListener('htmx:afterSwap', event => {
   }
   const recipe = converted.querySelector('[data-compose-recipe]');
   if (recipe) attachEditor(recipe);
+  converted.querySelector('#compose-create-button')?.focus();
 });
 
 // ---------------------------------------------------------------- Pkl

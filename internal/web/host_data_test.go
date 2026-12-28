@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -96,7 +97,7 @@ func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
 	t.Parallel()
 	r := dataRig(t, "paired")
 	born := time.Now()
-	r.svc.Known = func(string) (time.Time, error) { return born, nil }
+	r.svc.Known = func(id store.StackID) (*store.Stack, error) { return hosttest.Stack(id, born), nil }
 	dbImage := "sha256:" + strings.Repeat("d", 64)
 	db := hosttest.PlannedImage("db:1", "db")
 	db.Id = dbImage

@@ -9,10 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 func draft(stack string) Draft {
-	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
+	return Draft{Stack: stack, StackID: store.StackID(stack), Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
 }
 
 func save(t *testing.T, s *Store, d Draft) Draft {
@@ -123,7 +125,7 @@ func TestAReplacedDraftKeepsItsEndAndItsAuthor(t *testing.T) {
 	}
 	for name, change := range map[string]func(*Draft){
 		"author": func(d *Draft) { d.AuthorID = "two" },
-		"stack":  func(d *Draft) { d.Stack = "other" },
+		"stack":  func(d *Draft) { d.StackID = "other" },
 		"gone":   func(d *Draft) { d.ID = strings.Repeat("0", 32) },
 	} {
 		other := next
@@ -257,5 +259,22 @@ func TestWaitingFollowsEveryChange(t *testing.T) {
 	s.now = func() time.Time { return time.Now().Add(Life + time.Hour) }
 	if names() != "" {
 		t.Fatal("an ended draft still waits")
+	}
+}
+
+// A stack's drafts go with its ID, whatever the stacks are named.
+func TestDraftsAreForgottenByTheStacksID(t *testing.T) {
+	s := Open(t.TempDir())
+	for id, name := range map[store.StackID]string{"b": "a", "a": "b"} {
+		d := Draft{Stack: name, StackID: id, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
+		if _, err := s.Save(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Forget("b"); err != nil {
+		t.Fatal(err)
+	}
+	if live, _, err := s.List(); err != nil || len(live) != 1 || live[0].StackID != "a" || live[0].Stack != "b" {
+		t.Fatalf("%+v %v", live, err)
 	}
 }

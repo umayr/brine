@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // NotCheckedError means a drift check cannot plan the deployed revision. Its
@@ -37,14 +38,14 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// answer, there is nothing settled to compare, and the next check asks
 	// again. Dill's Plan takes no lock of its own, so a deploy that starts
 	// during a check is not declined because of it.
-	if s.busy(rec.Stack) {
+	if s.busy(rec.StackID) {
 		return nil, &NotCheckedError{"a request on this stack is being planned or applied"}
 	}
-	born, err := s.known(rec.Stack)
+	born, err := s.known(rec.StackID)
 	if err != nil {
 		return nil, err
 	}
-	if blocking, err := s.Store.UnresolvedSince(rec.Stack, born); err != nil {
+	if blocking, err := s.Store.UnresolvedSince(rec.StackID, born); err != nil {
 		return nil, err
 	} else if blocking != nil {
 		return nil, &NotCheckedError{"request " + blocking.RequestID + " has no final answer yet"}
@@ -69,8 +70,10 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// An update's pull is not replayed: a plan that pulls says what an update
 	// would do, not whether the stack still runs what was deployed.
 	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
-	// Nothing is applied, and Dill refuses to plan some rollbacks.
-	req.Rollback = false
+	// Nothing is applied, and Dill refuses to plan some rollbacks. The host's
+	// defaults are those of the last deploy: a setting changed since is not the
+	// stack changing.
+	req.Rollback, req.MinFreeDisk = false, 0
 	// What was done once to saved data is not asked again: a restore would plan
 	// to recreate its service. The images it ran stay.
 	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false
@@ -127,7 +130,7 @@ func TagMoved(last *Record, later []*Record, change *agentapi.PlannedChange) (mo
 // last successful deploy of the stack on host needed. False when the record
 // cannot be read. It does not say who changed a file: Dill does not name the
 // one that did, and Brine keeps no time or content of what it wrote.
-func (s *Service) WritesSecretFiles(stack, host string) bool {
+func (s *Service) WritesSecretFiles(stack store.StackID, host string) bool {
 	if s.Secrets == nil {
 		return false
 	}

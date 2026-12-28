@@ -62,6 +62,17 @@ test('a crashed container says so, and its last log lines are read once it is op
   expect(reads).toHaveLength(1);
 });
 
+test('on a phone a broken row offers its logs, and restarting waits for the opened row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/stacks/sandbox', process.env.BRINE_BIG_FIXTURE_BASE_URL).href);
+  const row = containers(page).locator('.stack-row-wrong');
+  await expect(row.getByRole('link', { name: /^Logs of / })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeHidden();
+  await row.locator('.ui-opens-row').click();
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeVisible();
+  await expect(row.getByRole('link', { name: /^Logs of / })).toBeVisible();
+});
+
 test('unavailable stack inventory has bounded keyboard retry and can recover to confirmed empty', async ({ page }) => {
   let requests = 0;
   let release;

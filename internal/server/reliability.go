@@ -44,6 +44,13 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 			case c.State == "running" && h.Value != nil && *h.Value == "unhealthy":
 				sample.unhealthy = append(sample.unhealthy, service)
 			}
+			if c.CutOff == engine.CutOffDue {
+				if c.State == "running" {
+					sample.stale = append(sample.stale, service)
+				} else {
+					sample.lost = append(sample.lost, service)
+				}
+			}
 			switch {
 			case !c.HoldsStorage:
 			case c.State == "exited" || c.State == "created" || c.State == "dead":
@@ -54,8 +61,10 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		}
 		slices.Sort(sample.down)
 		slices.Sort(sample.up)
+		slices.Sort(sample.lost)
+		slices.Sort(sample.stale)
 		sample.held = func() bool {
-			return s.deploys.Requests.Occupied(st.Name, st.CreatedAt) || s.deploys.Requests.NotMoving(context.Background(), st.Name) != nil
+			return s.deploys.Requests.Occupied(st.ID, st.CreatedAt) || s.deploys.Requests.NotMoving(context.Background(), st.ID) != nil
 		}
 		out = append(out, sample)
 	}
@@ -95,15 +104,15 @@ func (w keeperOf) May(ctx context.Context, st *store.Stack) (time.Time, error) {
 
 // Request records what Brine sends by itself in the audit log, as a person's
 // own start or restart would be.
-func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
+func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string, alone bool) error {
 	host := st.Host
 	if host == "" {
 		host = audit.LocalHost
 	}
 	name := map[hostdeploy.Action]string{hostdeploy.ActionStart: "stack.start", hostdeploy.ActionRestart: "stack.restart"}[action]
-	e := audit.Entry{Time: time.Now(), Actor: "brine", Action: name, Object: st.Name, Stack: st.Name, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
+	e := audit.Entry{Time: time.Now(), Actor: "brine", Action: name, Object: st.Name, Stack: st.Name, StackID: st.ID, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
 	w.s.audit.Record(e)
-	err := w.s.deploys.Keep(ctx, st.Name, action, services)
+	err := w.s.deploys.Keep(ctx, st.ID, action, services, alone)
 	e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
 	if err != nil {
 		e.Result, e.Status = audit.ResultInvalid, http.StatusConflict

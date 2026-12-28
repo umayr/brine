@@ -221,7 +221,7 @@ remove one.
   lost, checking**, then what Dill's record says.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
   started again; no other is touched. The request may keep running.
-- **Outcome not known** means Dill cannot tell what happened. The stack is
+- **Outcome unknown** means Dill cannot tell what happened. The stack is
   blocked until you check the host, open the line and choose **Unblock this
   stack**. The outcome stays unknown, and nothing is retried.
 - A request the host has no record of can be refused for ever with **Mark as not

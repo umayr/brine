@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
@@ -34,6 +36,7 @@ func (h *hostPages) routes(r router) {
 	r.short.Get(hostsPath+"/{id}", h.hostDetail)
 	r.short.Post(hostsPath+"/join", h.hostsJoin)
 	r.short.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
+	r.short.Post(hostsPath+"/{id}/upgrade", h.hostUpgrade)
 	r.short.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
 	r.short.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
 	r.short.Get("/web/hosts/{host}/usage", h.hostUsagePart)
@@ -145,6 +148,16 @@ type hostView struct {
 	// gives one refused for its version the right agent.
 	Refused, Upgrade string
 	Connected        bool
+	// Upgrading is the version its agent is being replaced with. CanUpgrade,
+	// UpgradeFailed, UpgradeRetries and UpgradeNote are of one refused for its
+	// version: see hosts.Host.
+	Upgrading, UpgradeFailed, UpgradeNote string
+	CanUpgrade, UpgradeRetries            bool
+	// Wrong and Todo are the two lines about an agent of another version: what
+	// is wrong and what to do.
+	Wrong, Todo string
+	// EditSelfUpgrade prefills the dialog for a read-only host.
+	EditSelfUpgrade bool
 	// LastKnown marks details read from an earlier connection.
 	LastKnown bool
 	// Local is Brine's own machine: it is not paired, so it has no address,
@@ -213,6 +226,9 @@ func hasFeature(d *agentapi.DescribeResponse, f agentapi.Feature) bool {
 // hostDownText says why a host that is not usable cannot be reached: a refusal
 // with its reason, or that it is disconnected.
 func hostDownText(host hosts.Host) string {
+	if host.Upgrading != "" {
+		return host.Name + " is being upgraded."
+	}
 	if host.Refused != "" {
 		return host.Name + " was refused: " + host.Refused
 	}
@@ -240,6 +256,8 @@ func buildHostView(host hosts.Host) hostView {
 			v.Access = "read-only"
 		}
 		v.EditConsole = hasFeature(d, agentapi.Feature_FEATURE_CONSOLE)
+		v.EditSelfUpgrade = d.GetAccess() == agentapi.Access_ACCESS_READ_ONLY && d.SelfUpgrade != nil &&
+			d.SelfUpgrade.Refusal != agentapi.UpgradeCode_UPGRADE_CODE_OFF
 		if d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 			v.EditEngine = "podman"
 			if d.GetEngine().GetRootless() {
@@ -284,9 +302,31 @@ func buildHostView(host hosts.Host) hostView {
 
 	v.Metrics = "none"
 	switch {
+	case host.Upgrading != "":
+		v.Upgrading = host.Upgrading
+		v.says(levelUnknown, "upgrading", "Its apps keep running, and Brine reads nothing here until the new agent is back.")
+		v.Wrong, v.Todo = "Its agent is being replaced with "+host.Upgrading+".", "Nothing to do but wait."
+		return v
 	case host.Refused != "":
-		v.says(levelWrong, "refused", host.Refused+" Brine does not read or deploy to this host.")
+		words := "refused"
+		if host.UpgradeFailed != "" {
+			words = "upgrade failed"
+		}
+		v.says(levelWrong, words, host.Refused+" Brine does not read or deploy to this host.")
 		v.Refused, v.Upgrade = host.Refused, host.Upgrade
+		v.UpgradeFailed, v.UpgradeNote, v.CanUpgrade = host.UpgradeFailed, host.UpgradeNote, host.CanUpgrade
+		v.UpgradeRetries = !host.UpgradeRetry.IsZero()
+		if host.Upgrade != "" || host.CanUpgrade || host.UpgradeNote != "" {
+			v.Wrong = cmp.Or(host.UpgradeFailed, host.RefusedNote+": both have to match.")
+			switch {
+			case host.UpgradeNote != "":
+				v.Todo = host.UpgradeNote
+			case v.UpgradeRetries:
+				v.Todo = "Brine tries again by itself."
+			case !host.CanUpgrade:
+				v.Todo = "Run this on the host:"
+			}
+		}
 		return v
 	case !host.Connected:
 		why := "Brine has no connection to this host's agent, so its containers and images are not known."
@@ -438,6 +478,12 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	view.tellDisk(h.diskOf(r.Context(), id))
 	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
+	if view.Local {
+		if all, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
+			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), all)
+			data.Summary.Unlimited = unlimitedSummary(all)
+		}
+	}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
 	for _, st := range stacks {
@@ -477,6 +523,7 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
 	req.Console = r.PostFormValue("console") == "1"
+	req.SelfUpgrade = r.PostFormValue("self_upgrade") == "1"
 	// Only the edit dialog replaces a running agent.
 	req.Replace = r.PostFormValue("replace") == "1"
 	switch r.PostFormValue("access") {
@@ -517,6 +564,32 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		"expires_at": join.ExpiresAt.UTC().Format(time.RFC3339),
 		"name":       req.Name,
 	})
+}
+
+// hostUpgrade asks the agent of a host refused for its version to upgrade
+// itself. It goes on after the answer; the page shows how it stands.
+func (h *hostPages) hostUpgrade(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsWriteAllowed(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	host, ok := h.fleet.dir.Get(id)
+	if !ok {
+		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was removed."})
+		return
+	}
+	audit.NoteObject(r.Context(), host.Name)
+	switch err := h.fleet.pairing.UpgradeAgent(id); {
+	case errors.Is(err, hosts.ErrNotFound):
+		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was removed."})
+	case errors.Is(err, hosts.ErrNoUpgrade):
+		writeHostJSON(w, http.StatusConflict, map[string]any{"error": "Its agent cannot upgrade itself now. Refresh to see why."})
+	case err != nil:
+		log.Printf("hosts: could not upgrade host %s: %v", id, err)
+		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't start the upgrade."})
+	default:
+		writeHostJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // hostRevoke removes a host after the owner typed its name.

@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestLeaseCancellationPreventsLateWrites(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

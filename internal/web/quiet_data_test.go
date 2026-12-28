@@ -130,7 +130,7 @@ func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
 	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		testutil.OK(t, st.SetHost(name, host))
+		testutil.OK(t, st.SetHost(store.StackID(name), host))
 	}
 }
 
@@ -511,7 +511,7 @@ func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 		{"Exited (0) 2 hours ago", "", levelOff, "stopped"},
 		{"Exited (143) 2 hours ago", "", levelOff, "stopped"},
 		{"Exited (137) 2 hours ago", engine.KilledByStop, levelOff, "stopped"},
-		{"Exited (137) 2 hours ago", "", levelWrong, "db was killed"},
+		{"Exited (137) 2 hours ago", "", levelWrong, "db killed"},
 		{"Exited (137) 2 hours ago", engine.KilledByMemory, levelWrong, "db crashed"},
 		{"Exited (1) 2 hours ago", engine.KilledByStop, levelWrong, "db crashed"},
 	} {

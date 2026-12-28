@@ -33,6 +33,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	addSecretsDirFlag(fs, &opts)
 	prune := fs.Bool("prune", false, "include owned containers for omitted services in the removal plan")
 	format := fs.String("format", "text", "output format: text or json")
+	addHostDefaultFlags(fs, &opts)
 	// Once JSON mode is selected, failures before rendering still produce one
 	// JSON document. Successful plan output and drift exits remain unchanged.
 	defer func() {
@@ -80,6 +81,10 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	}
 	defer engine.Close()
 
+	given, err := giveHostDefaults(ctx, opts, engine, cfg)
+	if err != nil {
+		return err
+	}
 	sn := resolveStackNameWithOptions(cfg, opts)
 	result, err := core.ComputePlan(ctx, cfg, engine, sn)
 	if err != nil {
@@ -107,6 +112,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 			return fmt.Errorf("rendering plan: %w", err)
 		}
 	default:
+		printGiven(os.Stdout, given)
 		if err := plan.Render(result, os.Stdout, orphans...); err != nil {
 			return fmt.Errorf("rendering plan: %w", err)
 		}
