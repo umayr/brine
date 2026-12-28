@@ -21,7 +21,7 @@
 <div id="bring-result" class="nf-compose-result" aria-live="polite"><p class="ui-note">Reading the containers…</p></div>
 
 <script type="module">
-import { createBrinePklEditor } from '/static/vendor/editor.js';
+import { createBrinePklEditor } from '{{static "vendor/editor.js"}}';
 const result = document.getElementById('bring-result');
 document.getElementById('bring').addEventListener('input', () => { result.hidden = true; });
 result.addEventListener('change', event => {

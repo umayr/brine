@@ -8,7 +8,7 @@
 {{if .First}}{{template "ui/needs-you" .Alerts}}{{end}}
 {{with .Engine}}{{template "ui/engine-help" (dict "Help" . "Open" $.NoApps "Again" (or (and $.First "/") "/stacks/new"))}}{{end}}
 {{if .NoApps}}<h1 class="sr-only">Dashboard</h1>{{else}}
-<div id="new-stack" class="new-stack" data-engine="{{.RuntimeEngine}}" data-schema="{{dillSchema}}">
+<div id="new-stack" class="new-stack" data-engine="{{.RuntimeEngine}}" data-schema="{{dillSchema}}" data-editor="{{static "vendor/editor.js"}}">
   <h1 class="ui-head-title">{{if .First}}What do you want to run?{{else}}New stack{{end}}</h1>
   <div class="new-ways" role="group" aria-label="Other ways">
     {{if .Bring}}<div>{{template "ui/opens-start" (dict "ID" "new-bring" "Attr" (attr "data-opens-one" "new"))}}{{icon "layers"}}<span>Bring in {{with .BringCount}}{{.}} {{end}}running</span></button></div>{{end}}
@@ -24,6 +24,6 @@
   </div>
   {{template "ui/new-apps" .}}
 </div>
-<script src="/static/new-stack.js" type="module"></script>
+<script src="{{static "new-stack.js"}}" type="module"></script>
 {{end}}
 {{end}}

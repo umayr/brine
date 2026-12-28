@@ -31,6 +31,7 @@ var funcMap = template.FuncMap{
 	"dict":             dict,
 	"crumbs":           crumbs,
 	"icon":             icon,
+	"static":           staticURL,
 	"markKind":         markKind,
 	"levelName":        levelName,
 	"noticeLevel":      noticeLevel,

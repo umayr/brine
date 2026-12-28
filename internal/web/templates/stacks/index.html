@@ -29,7 +29,7 @@
   </div>
   <template id="stacks-request-error"><div data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Stacks not readable</b>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-sm" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</div></template>
 </div>
-<script src="/static/stack-list.js" defer></script>
+<script src="{{static "stack-list.js"}}" defer></script>
 <script>
 // A stack page sends its reader here after deleting the stack.
 document.addEventListener('DOMContentLoaded', () => {
