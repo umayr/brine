@@ -209,10 +209,25 @@ func (d *DockerEngine) SetRestartPolicy(ctx context.Context, id, policy string, 
 	return err
 }
 
-// SetRestartPolicy needs Podman 5.1. An older one ignores the change, which is
-// an error here: its container would start again at the next boot.
+// SetRestartPolicy needs Podman 5.1, unless the container has the policy. An
+// older one ignores the change, which is an error here: its container would start
+// again at the next boot. It also cannot update a container that is stopped.
 func (p *PodmanEngine) SetRestartPolicy(ctx context.Context, id, policy string, retries int) error {
 	policy = cmp.Or(policy, "no")
+	set := func() (bool, error) {
+		data, err := containers.Inspect(p.operationContext(ctx), id, nil)
+		if err != nil {
+			return false, err
+		}
+		now, max := "no", 0
+		if data.HostConfig != nil && data.HostConfig.RestartPolicy != nil {
+			now, max = cmp.Or(data.HostConfig.RestartPolicy.Name, "no"), int(data.HostConfig.RestartPolicy.MaximumRetryCount)
+		}
+		return now == policy && (policy != "on-failure" || max == retries), nil
+	}
+	if done, err := set(); done || err != nil {
+		return err
+	}
 	options := &types.ContainerUpdateOptions{NameOrID: id, RestartPolicy: &policy}
 	if policy == "on-failure" {
 		n := uint(retries)
@@ -221,18 +236,11 @@ func (p *PodmanEngine) SetRestartPolicy(ctx context.Context, id, policy string, 
 	if _, err := containers.Update(p.operationContext(ctx), options); err != nil {
 		return err
 	}
-	data, err := containers.Inspect(p.operationContext(ctx), id, nil)
-	if err != nil {
-		return err
+	done, err := set()
+	if err == nil && !done {
+		err = fmt.Errorf("the engine did not change the restart policy; Podman 5.1 or later can")
 	}
-	now := ""
-	if data.HostConfig != nil && data.HostConfig.RestartPolicy != nil {
-		now = data.HostConfig.RestartPolicy.Name
-	}
-	if cmp.Or(now, "no") != policy {
-		return fmt.Errorf("the engine did not change the restart policy; Podman 5.1 or later can")
-	}
-	return nil
+	return err
 }
 
 // StopWithin stops a container that has at most limit to end by itself.
