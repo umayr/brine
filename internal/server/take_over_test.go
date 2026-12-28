@@ -8,12 +8,17 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // A take-over and the removal of what it keeps are a person's: who is signed in
@@ -128,4 +133,45 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
 	audited("stack.remove_kept", "shop-web-1")
+}
+
+// The containers a take-over left stopped and renamed have no labels of Dill's,
+// so the keeper does not start them, though they lost the network they shared.
+func TestKeeperLeavesTakenOverContainersAlone(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("deploy: %+v", got)
+	}
+	now := time.Now()
+	s.keeper.now = func() time.Time { return now }
+	// old is a container of Compose that was taken over, renamed or about to be.
+	old := func(id, name string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: id, Name: name, State: "exited", CutOff: engine.CutOffDue, NetworkOf: "vpn", HoldsStorage: true,
+			Labels: map[string]string{"com.docker.compose.project": "example", "com.docker.compose.service": id}}
+	}
+	web := engine.ContainerInfo{ID: "new", Name: "example-web", Stack: "example", State: "running",
+		Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": "web"}}
+	list := []engine.ContainerInfo{old("db", "example-db-1.dill-taken-over"), old("web", "example-web-1"), web}
+	// samples reads the list as often as it takes to act on what it says.
+	samples := func() {
+		t.Helper()
+		for range 3 {
+			testutil.OK(t, s.observeRuntime(t.Context(), runtimeSample{target: webhooks.Resource{ID: hostTargetID("h1"), Name: "edge", Kind: "host"},
+				listed: list, inspected: map[string]*engine.ContainerInfo{}, deploys: func(*store.Stack) bool { return true }}))
+			s.keeper.workers.Wait()
+			now = now.Add(time.Minute)
+		}
+	}
+	samples()
+	if host.appliesNow() != 1 {
+		t.Fatalf("the keeper sent %v", host.last)
+	}
+	// The same trouble of one of the stack's own containers is acted on.
+	list[2].State, list[2].CutOff = "exited", engine.CutOffDue
+	samples()
+	// It is tried again while it does not help.
+	if host.appliesNow() < 2 || !slices.Equal(host.last.GetServices(), []string{"web"}) {
+		t.Fatalf("applies %d, last %v", host.appliesNow(), host.last)
+	}
 }

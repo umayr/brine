@@ -40,14 +40,14 @@ func TestMayKeep(t *testing.T) {
 		t.Fatal("deployed:", err)
 	}
 	applies := r.host.Applies
-	if err := r.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}); err != nil || r.host.Applies != applies+1 {
+	if err := r.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}, false); err != nil || r.host.Applies != applies+1 {
 		t.Fatal("restart:", err)
 	}
 	if err := may(); err != nil {
 		t.Fatal("after its own restart:", err)
 	}
 
-	r.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	r.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)
 	}

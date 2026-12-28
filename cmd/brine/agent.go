@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/selfupgrade"
 )
 
 // keepImages is how many replaced images Dill keeps for each service, to go
@@ -59,6 +60,7 @@ func runAgent(args []string) error {
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
 	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in this host's containers (needs deploy access). Off by default")
+	selfUpgrade := flags.Bool("self-upgrade", false, "let Brine replace this agent's container with one of a later release, from the repository its image came from. Off by default")
 	pklName := flags.String("pkl", "", "the Pkl program Dill evaluates projects with (default: DILL_PKL_PATH, then the one inside brine or, in a build without one, pkl in PATH)")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	flags.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
@@ -125,6 +127,17 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
+	upgrading, closeUpgrading, err := upgradeEngine(path)
+	if err != nil {
+		return err
+	}
+	defer closeUpgrading()
+	upgrades := &selfupgrade.Agent{
+		Engine: upgrading, Folders: []string{*dir, *deployDir}, Socket: path, Self: service.Self,
+		Version: version, Allowed: *selfUpgrade, Hold: service.HoldWork, Logf: log.Printf,
+	}
+	service.Upgrades = upgrades
+	service.Answered = sync.OnceFunc(upgrades.Connected)
 	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, pklFolder(*dir), *engineName, path, pairedBindRoot(*deployDir), true, service.HelperImage(publishedImage()))
 	if err != nil {
 		// An agent that cannot deploy can still read.
@@ -151,7 +164,14 @@ func runAgent(args []string) error {
 		}
 		stop()
 	}()
-	err = agent.Run(ctx, service)
+	// An agent that an upgrade is replacing must not connect: it waits to be
+	// stopped.
+	if upgrades.Boot(ctx) {
+		err = agent.Run(ctx, service)
+	} else {
+		<-ctx.Done()
+		err = ctx.Err()
+	}
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

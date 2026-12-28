@@ -40,6 +40,8 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	fs.Var(&opts.takeOver, "take-over", "replace running containers Dill did not make; they are kept, stopped. Name them, as in --take-over=a,b, or answer the question")
 	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
+	addHostDefaultFlags(fs, &opts)
+	addMinFreeDiskFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -120,6 +122,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			err = held.noteImages(ctx, stack, cfg, false)
 		}
 		if err == nil {
+			err = checkDisk(ctx, opts, engine)
+		}
+		if err == nil {
 			store, err = takeOverRecord(ctx, engine, cfg.Engine, stack, held, opts.takeOver.set && !opts.DryRun)
 		}
 		if err != nil {
@@ -134,6 +139,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	if taken != "" && !opts.DryRun && !opts.Quiet {
 		fmt.Printf("Engine: %s (the recipe names none)\n", taken)
+	}
+	// The defaults go in before core.Deploy, which copies the services: what it
+	// plans and what it creates both have to carry them.
+	given, err := defaultsOfHost(ctx, opts, cfg, ordinaryOpen)
+	if err != nil {
+		return err
 	}
 	var replaced []core.Taken
 	deployOpen := open
@@ -164,6 +175,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			if opts.DryRun {
 				p.Engine = taken
 				plan.Render(p, opts.output())
+				printGiven(opts.output(), given)
 			}
 		}},
 	})

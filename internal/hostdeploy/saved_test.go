@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -58,7 +59,7 @@ func TestRecordFile(t *testing.T) {
 	t.Parallel()
 	var rec Record
 	fill(t, "", reflect.ValueOf(&rec).Elem())
-	rec.RequestID, rec.Stack = strings.Repeat("a", 32), "web"
+	rec.RequestID, rec.Stack, rec.StackID = strings.Repeat("a", 32), "web", "web"
 	s := NewStore(t.TempDir())
 	s.now = func() time.Time { return savedAt }
 	testutil.OK(t, s.Save(&rec))
@@ -95,8 +96,8 @@ func TestRecordFile(t *testing.T) {
 func TestDeletedStackIsForgotten(t *testing.T) {
 	t.Parallel()
 	s := NewStore(t.TempDir())
-	for _, stack := range []string{"web", "web-2"} {
-		testutil.OK(t, s.Save(&Record{RequestID: strings.Repeat("a", 32), Stack: stack, State: StateRecorded}))
+	for _, stack := range []store.StackID{"web", "web-2"} {
+		testutil.OK(t, s.Save(&Record{RequestID: strings.Repeat("a", 32), Stack: string(stack), StackID: stack, State: StateRecorded}))
 		if _, err := s.List(stack); err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +154,7 @@ func TestPlansAsSaved(t *testing.T) {
 			{Id: "s2", Service: "db", State: "expired", ImageId: "sha256:then", RequestId: earlier}}
 		s, in := setup(t, f)
 		testutil.OK(t, os.WriteFile(filepath.Join(s.Store.dir, ".digest-key"), make([]byte, 32), 0o600))
-		if err := s.Store.Save(&Record{RequestID: earlier, Stack: "web", Host: "h1", EngineID: "docker:one", CreatedAt: savedAt, SentAt: &savedAt,
+		if err := s.Store.Save(&Record{RequestID: earlier, Stack: "web", StackID: "web", Host: "h1", EngineID: "docker:one", CreatedAt: savedAt, SentAt: &savedAt,
 			State: StateRecorded, Outcome: OutcomeSucceeded, Source: "git", Revision: "c0ffee", SnapshotID: "copy", ArchiveDigest: "files",
 			Request: encode(&agentapi.DeployRequest{Recipe: &agentapi.DeployRecipe{SnapshotId: "copy", Entrypoint: "old.pkl"}}),
 			Plan: encode(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{

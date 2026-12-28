@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -39,6 +40,9 @@ type DockerEngine struct {
 	restartMu    sync.Mutex
 	restartCache map[string]restartSample
 
+	// modes are the network modes of containers whose engine does not list them.
+	modesMu  sync.Mutex
+	modes    map[string]string
 	killedMu sync.Mutex
 	killed   map[string]killedAnswer
 	// killedWait replaces killedTimeout, if set, so that a test's reads are
@@ -136,12 +140,15 @@ func (e *DockerEngine) listContainers(ctx context.Context) ([]ContainerInfo, err
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
 	out := make([]ContainerInfo, 0, len(list))
+	modes := make([]string, 0, len(list))
 	for _, c := range list {
 		out = append(out, toContainerInfo(c))
+		modes = append(modes, c.HostConfig.NetworkMode)
 	}
 	e.fillHealth(ctx, out)
 	e.settleStates(ctx, out)
 	e.explainKilled(ctx, out, asked)
+	e.readNetworks(ctx, out, modes)
 	return out, nil
 }
 
@@ -204,8 +211,9 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 		return
 	}
 	var list []struct {
-		ID     string `json:"Id"`
-		Status string `json:"Status"` // Podman's list: the health, or empty
+		ID       string   `json:"Id"`
+		Status   string   `json:"Status"` // Podman's list: the health, or empty
+		Networks []string // none for one that shares a network or has the host's
 	}
 	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 32<<20)).Decode(&list) != nil {
 		return
@@ -215,6 +223,9 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 	for _, c := range list {
 		if c.Status == "healthy" || c.Status == "unhealthy" || c.Status == "starting" {
 			health[c.ID] = c.Status
+		}
+		if len(c.Networks) > 0 {
+			e.keepMode(c.ID, ownNetwork)
 		}
 	}
 	for i := range out {
@@ -253,8 +264,21 @@ func healthOfStatus(status string) *string {
 }
 
 func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*ContainerInfo, error) {
-	info, _, err := e.inspect(ctx, id)
-	return info, err
+	info, got, err := e.inspect(ctx, id)
+	if err != nil || got.ContainerJSONBase == nil || got.HostConfig == nil {
+		return info, err
+	}
+	if ref, shares := strings.CutPrefix(string(got.HostConfig.NetworkMode), "container:"); shares {
+		info.NetworkOf = ref
+		var owner *ContainerInfo
+		if other, _, err := e.inspect(ctx, ref); err == nil {
+			info.NetworkOf, owner = other.ID, other
+		} else if !cerrdefs.IsNotFound(err) {
+			return info, nil // not known, so not said to be lost
+		}
+		info.CutOff = e.cutOff(ctx, info.ID, info.State, owner)
+	}
+	return info, nil
 }
 
 func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, container.InspectResponse, error) {

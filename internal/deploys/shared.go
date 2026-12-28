@@ -15,12 +15,12 @@ import (
 )
 
 // repository is dill.Runner.Repository.
-func (s *Service) repository(ctx context.Context, name string) (*dill.Repository, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) repository(ctx context.Context, id store.StackID) (*dill.Repository, error) {
+	stack, err := s.stacks.Get(id)
 	if err != nil || stack.Git == nil || stack.Git.Folder == "" {
 		return nil, err
 	}
-	repo, err := s.stacks.RepoDir(name)
+	repo, err := s.stacks.RepoDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ var searches = regexp.MustCompile(`import\*|"\.\.\./`)
 
 // sharedNames is git.Runner.Shared.
 func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error) {
-	stack, err := s.stacks.Get(filepath.Base(filepath.Dir(repo)))
+	stack, err := s.stacks.Get(store.StackID(filepath.Base(filepath.Dir(repo))))
 	if err != nil {
 		return nil, err
 	}
@@ -98,12 +98,12 @@ func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error
 // the top of the repository. folder is the stack's there. Where what it imports
 // cannot be listed, modules holds the folder's, with the error. Nothing is
 // evaluated.
-func (s *Service) RepositoryModules(ctx context.Context, name string, read func(stack, file string) (string, error)) (modules map[string]string, folder string, err error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) RepositoryModules(ctx context.Context, id store.StackID, read func(stack store.StackID, file string) (string, error)) (modules map[string]string, folder string, err error) {
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return nil, "", err
 	}
-	own, err := Modules(s.stacks, name, read)
+	own, err := Modules(s.stacks, id, read)
 	if err != nil {
 		return nil, "", err
 	}
@@ -114,7 +114,7 @@ func (s *Service) RepositoryModules(ctx context.Context, name string, read func(
 	for file, text := range own {
 		modules[path.Join(folder, file)] = text
 	}
-	repo, err := s.stacks.RepoDir(name)
+	repo, err := s.stacks.RepoDir(id)
 	if err != nil {
 		return modules, folder, err
 	}

@@ -88,7 +88,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 // The state is read from the deploy records of this stack on one host.
 func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	t.Parallel()
-	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
+	stack := &store.Stack{ID: "demo", Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
 	dir := t.TempDir()
 	records := hostdeploy.NewStore(dir)
 	mine := hosttest.Record("local", "up", "succeeded", "workspace", "", time.Hour, "")
@@ -103,7 +103,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	if d, err := s.DeployState(stack, "local"); err != nil || d.State != StateDeployed || d.Last.RequestID != mine.RequestID {
 		t.Fatalf("got %+v %v", d, err)
 	}
-	recreated := &store.Stack{Name: "demo", CreatedAt: time.Now()}
+	recreated := &store.Stack{ID: "demo", Name: "demo", CreatedAt: time.Now()}
 	if d, err := s.DeployState(recreated, "local"); err != nil || d.State != StateNever {
 		t.Fatalf("records of an earlier stack of the same name: %+v %v", d, err)
 	}

@@ -5,6 +5,7 @@
 package runs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -85,12 +87,14 @@ type Invalid string
 
 func (e Invalid) Error() string { return string(e) }
 
-// Member is one stack of a run. StackID tells it from a later stack of the
-// same name, and TargetID is where it deployed when the run was saved, which a
+// Member is one stack of a run. Identity is the stack's in triggers,
+// webhooks.StackID, and TargetID is where it deployed when the run was saved, which a
 // scheduled step never leaves.
 type Member struct {
-	Stack    string `json:"stack"`
-	StackID  string `json:"stack_id"`
+	Stack store.StackID `json:"stack"`
+	// Name is the stack's name when the run was saved, to show once it is gone.
+	Name     string `json:"name,omitempty"`
+	Identity string `json:"stack_id"`
 	TargetID string `json:"target_id,omitempty"`
 }
 
@@ -106,6 +110,10 @@ type Run struct {
 }
 
 // Order is the stacks in the order an execution goes through them.
+// Ref is the ID of the step's stack; a step saved before stacks had IDs has
+// none, and its stack's is its name then.
+func (s Step) Ref() store.StackID { return cmp.Or(s.ID, store.StackID(s.Stack)) }
+
 func (r Run) Order() []Member {
 	if r.Action != Stop {
 		return r.Stacks
@@ -117,9 +125,11 @@ func (r Run) Order() []Member {
 
 // Step is one stack's part of an execution.
 type Step struct {
-	Stack string `json:"stack"`
-	Host  string `json:"host,omitempty"`
-	State State  `json:"state"`
+	// Stack is the stack's name when the step was made, and ID the stack's.
+	Stack string        `json:"stack"`
+	ID    store.StackID `json:"id,omitempty"`
+	Host  string        `json:"host,omitempty"`
+	State State         `json:"state"`
 	// Reason is a fixed word, and Words what the stack's page would say of it.
 	Reason string `json:"reason,omitempty"`
 	Words  string `json:"words,omitempty"`

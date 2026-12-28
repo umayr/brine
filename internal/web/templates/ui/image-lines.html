@@ -9,7 +9,7 @@
     <span class="ui-lines-fig ui-lines-num">{{formatBytes .Size}}</span>
     <span class="ui-lines-acts">{{if $d.Removes .}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-image-remove data-url="{{if $d.Remote}}/web/hosts/{{$d.Host}}/images/{{.ID}}/remove{{else}}/api/images/{{.ID}}{{end}}" data-method="{{if $d.Remote}}POST{{else}}DELETE{{end}}" data-label="{{$name}}" data-host="{{$d.HostName}}" aria-label="Remove {{$name}}">Remove</button>{{end}}</span>
     <div class="ui-lines-more" id="{{$id}}-more" hidden><dl class="ui-lines-facts">
-      <div class="ui-lines-phone"><dt>Used by</dt><dd>{{if .UsedBy}}{{join .UsedBy}}{{else if $d.UsedByUnavailable}}not known{{else}}nothing{{end}}</dd></div>
+      <div class="ui-lines-phone"><dt>Used by</dt><dd>{{if .UsedBy}}{{join .UsedBy}}{{else if $d.UsedByUnavailable}}unknown{{else}}nothing{{end}}</dd></div>
       {{with .FullName}}<div><dt>Name</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
       {{with .OtherTags}}<div><dt>Also tagged</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
       {{if not .Created.IsZero}}<div><dt>Created</dt><dd>{{template "stack-time" .Created}}</dd></div>{{end}}

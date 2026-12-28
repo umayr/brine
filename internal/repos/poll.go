@@ -5,6 +5,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -23,7 +25,7 @@ const (
 // when the repository changed. A submodule is fetched only when its commit is
 // new, and one that fails is asked for less and less. Nothing per container. A
 // repository that fails is tried half as often each time, down to once an hour.
-func (s *Service) Run(ctx context.Context, moved func(stack string)) {
+func (s *Service) Run(ctx context.Context, moved func(store.StackID)) {
 	var mu sync.Mutex // of the maps
 	due, failures, running := map[string]time.Time{}, map[string]int{}, map[string]bool{}
 	slots := make(chan struct{}, syncsAtOnce)
@@ -32,9 +34,9 @@ func (s *Service) Run(ctx context.Context, moved func(stack string)) {
 	one := func(r Repository) {
 		syncCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
-		names, err := s.sync(syncCtx, r.ID, false)
-		for _, name := range names {
-			moved(name)
+		ids, err := s.sync(syncCtx, r.ID, false)
+		for _, id := range ids {
+			moved(id)
 		}
 		mu.Lock()
 		defer mu.Unlock()

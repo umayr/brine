@@ -145,13 +145,12 @@ func (a *applyRun) buildStart() {
 	}
 }
 
-// runStartSteps stops the containers a restart is for, dependents first, and
+// runStartSteps stops the containers that are restarted, dependents first, and
 // then starts them all, dependencies first, and waits as the dill command does.
 func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) error {
-	r := a.req.Request
 	s := a.starting
 	var stopErr error
-	if r.Action == Restart {
+	if len(s.restart) > 0 {
 		var stopped []string
 		stopped, stopErr = a.stopForRestart(ctx)
 		if stopErr != nil && len(stopped) == 0 {
@@ -168,7 +167,7 @@ func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) err
 		Progress: a.progress, RecoverPanics: true}))
 }
 
-// stopForRestart stops the requested containers by the IDs reviewed, dependents
+// stopForRestart stops the containers to restart by the IDs reviewed, dependents
 // first, and returns the services it stopped.
 func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err error) {
 	s := a.starting
@@ -176,7 +175,7 @@ func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err er
 	resources := make([]struct{ name, service, id string }, 0, len(s.names))
 	for _, name := range s.names {
 		container := s.selected[name].EffectiveContainerName(a.stack, name)
-		if len(a.req.Request.Services) == 0 || s.asked[name] {
+		if s.restart[name] {
 			resources = append(resources, struct{ name, service, id string }{container, name, s.ids[container]})
 		}
 	}

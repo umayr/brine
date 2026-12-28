@@ -225,6 +225,7 @@ POST /drafts/{id}/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /drafts/{id}/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /hosts/join	owner	csrf	GET:/hosts/{id} PUT:405 PATCH:405 DELETE:405
 POST /hosts/{id}/revoke	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /hosts/{id}/upgrade	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /login	public	-	PUT:405 PATCH:405 DELETE:405
 POST /login/factor	public	-	PUT:405 PATCH:405 DELETE:405
 POST /logout	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -264,6 +265,7 @@ POST /settings/people/role	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/registries	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/registries/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/registries/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/limits	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/reliability	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/switches/{name}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

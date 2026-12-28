@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A take-over reaches Dill as asked, what holds the services comes back on a
@@ -40,4 +41,38 @@ func TestTakeOverOverTheAgent(t *testing.T) {
 	if agentapi.Allowed(agentapi.Access_ACCESS_READ_ONLY, agentapi.HostService_RemoveKeptContainers_FullMethodName) {
 		t.Fatal("a read-only agent removes containers")
 	}
+}
+
+// The agent is not replaced while it takes containers over: the old ones are
+// stopped and the new ones not yet ready.
+func TestAnAgentIsNotReplacedDuringATakeOver(t *testing.T) {
+	t.Parallel()
+	c, fake, service, _ := deploying(t)
+	apply := applyRequest(mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"})), requestID)
+	apply.Request.TakeOver = []string{"one"}
+	stream, err := c.Apply(t.Context(), apply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	fake.mu.Lock()
+	taking := fake.requests[len(fake.requests)-1].TakeOver
+	fake.mu.Unlock()
+	if !slices.Equal(taking, []string{"one"}) {
+		t.Fatal("applying", taking)
+	}
+	if _, ok := service.HoldWork(); ok {
+		t.Fatal("held for an upgrade during a take-over")
+	}
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded}
+	for err == nil {
+		_, err = stream.Recv()
+	}
+	testutil.Eventually(t, "the take-over to be let go of", func() bool {
+		release, ok := service.HoldWork()
+		if ok {
+			release()
+		}
+		return ok
+	})
 }

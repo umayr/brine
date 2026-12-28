@@ -36,7 +36,7 @@ func TestOutcomeWordsSayWhatIsLeft(t *testing.T) {
 		"partly":             {outcome: hostdeploy.OutcomeFailed, resources: []*agentapi.ResourceResult{result("container", "a", "done"), result("container", "b", "failed")}, want: "Deploy failed, partly done"},
 		"the host said none": {outcome: hostdeploy.OutcomeFailed, want: "Deploy failed"},
 		"cancelled":          {outcome: hostdeploy.OutcomeCancelled, action: hostdeploy.ActionStop, want: "Stop cancelled"},
-		"unknown":            {outcome: hostdeploy.OutcomeUnknown, steps: []*agentapi.DeployStep{crashed}, want: "Deploy outcome not known"},
+		"unknown":            {outcome: hostdeploy.OutcomeUnknown, steps: []*agentapi.DeployStep{crashed}, want: "Deploy outcome unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			action := tc.action
@@ -98,7 +98,7 @@ func TestRowsFollowADeploy(t *testing.T) {
 	}{
 		"its turn":  {rec("running", "replacing", "running"), "web", levelRunning, "2", "Replacing web"},
 		"another's": {rec("running", "replacing", "running"), "db", levelOK, "", ""},
-		"lost":      {rec("unknown", "replacing", "unknown"), "web", levelUnknown, "2", "Replacing web, outcome not known"},
+		"lost":      {rec("unknown", "replacing", "unknown"), "web", levelUnknown, "2", "Replacing web, outcome unknown"},
 		"ended":     {rec("succeeded", "replacing", "done"), "web", levelOK, "", ""},
 		"none":      {nil, "web", levelOK, "", ""},
 	} {

@@ -46,12 +46,12 @@ for (const outcome of ['an unterminated stream', 'network loss']) {
       return route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'Synthetic progress without a terminal result\n' });
     });
     await page.route(`**/web/stacks/${stack}/host/status**`, route => route.fulfill({
-      contentType: 'text/html', body: parts.record('unknown', 'Down outcome not known'),
+      contentType: 'text/html', body: parts.record('unknown', 'Down outcome unknown'),
     }));
     await page.goto(new URL(`/stacks/${stack}`, base).href);
     await page.locator('#host-down-button').click();
     await page.locator('[data-host-apply-button]').click();
-    await expect(parts.line(page).locator('[data-host-outcome]')).toHaveText('Down outcome not known');
+    await expect(parts.line(page).locator('[data-host-outcome]')).toHaveText('Down outcome unknown');
     await expect(parts.line(page)).toHaveAttribute('data-level', 'unknown');
     await expect(page.locator('[data-host-apply]')).toHaveCount(0);
     expect(applies).toBe(1);

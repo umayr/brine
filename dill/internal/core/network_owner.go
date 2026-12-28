@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 	"maps"
@@ -43,9 +44,6 @@ func (d *deployment) prepareNamespaceReplacement(ctx context.Context) error {
 		kind, ok := kinds[owner]
 		if !ok {
 			continue
-		}
-		if kind == plan.KindRestart {
-			return fmt.Errorf("network owner %q cannot restart in place; replace with its consumers", owner)
 		}
 		if kind != plan.KindRecreate {
 			continue
@@ -128,4 +126,20 @@ func (d *deployment) takeAway(ctx context.Context) error {
 		return err
 	}
 	return then(ctx)
+}
+
+// restartSharers restarts what shares the network of a service that restarts in
+// place, after it: it would be left in the old network, without any.
+func restartSharers(out *plan.Plan, services map[string]*config.Service) {
+	restarts := map[string]bool{}
+	for _, c := range out.Changes {
+		restarts[c.Service] = c.Kind == plan.KindRestart
+	}
+	for i := range out.Changes {
+		c := &out.Changes[i]
+		if s := services[c.Service]; s != nil && restarts[s.NetworkOwner] && c.Kind == plan.KindNoop {
+			c.Kind = plan.KindRestart
+			c.Diffs = append(c.Diffs, plan.FieldDiff{Field: "reason", After: "shares the network of " + s.NetworkOwner + ", which restarts"})
+		}
+	}
 }

@@ -177,7 +177,7 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, os.WriteFile(filepath.Join(repo, "certs", "leak.bin"), []byte{9, 9}, 0o600))

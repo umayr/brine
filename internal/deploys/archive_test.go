@@ -119,7 +119,7 @@ func TestGitStackEditorFilesAreSentStrictly(t *testing.T) {
 			git("init", "-q")
 			git("add", ".")
 			git("commit", "-q", "-m", "source")
-			if _, err := r.stacks.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
+			if _, err := r.stacks.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
 				t.Fatal(err)
 			}
 			// An editor file nobody committed.
@@ -193,7 +193,7 @@ func TestGitStackSendsItsSourceNotItsBindData(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err := r.stacks.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
+	if _, err := r.stacks.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	// What the container wrote, and a file the editor added and nobody pushed.
@@ -250,7 +250,7 @@ func TestGitStackWithNoTrackedFilesIsRefused(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if _, err := r.stacks.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "./apps/db"}, "compose.pkl"); err != nil {
+	if _, err := r.stacks.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "./apps/db"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	st, err := r.stacks.Get("g")

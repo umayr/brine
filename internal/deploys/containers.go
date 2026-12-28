@@ -39,7 +39,7 @@ func (s *Service) Containers(ctx context.Context, host string) (map[string][]eng
 			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
 			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
 			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(), Killed: ct.GetKilled(),
+			HoldsStorage: ct.GetHoldsStorage(), Killed: ct.GetKilled(), MemoryLimit: ct.MemoryLimit, NetworkOf: ct.GetNetworkOf(), CutOff: ct.GetCutOff(),
 		}
 		if ct.GetCreatedAt() != nil {
 			info.Created = ct.GetCreatedAt().AsTime()
@@ -79,7 +79,8 @@ func CompareNames(a, b string) int {
 
 // ContainerClass is the one reading of a container's reported state: running,
 // unhealthy, restarting, failed, killed, paused, stopped, completed, aside (kept
-// by an update that did not end), waiting (for its storage) or unknown. code is
+// by an update that did not end), waiting (for its storage), cutoff (from the
+// network it shares) or unknown. code is
 // set only when it exited and the engine said with what.
 func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 	switch {
@@ -87,6 +88,9 @@ func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 		return "aside", nil
 	case c.WaitsForStorage:
 		return "waiting", nil
+	case c.CutOff != "":
+		// However it ended, or running without any network.
+		return "cutoff", nil
 	}
 	switch c.State {
 	case "running":
@@ -120,6 +124,18 @@ func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 	return "unknown", nil
 }
 
+// classWords is the one word for each ContainerClass, as a line has it. A label
+// is the same with a capital.
+var classWords = map[string]string{
+	"running": "running", "unhealthy": "unhealthy", "restarting": "restarting", "waiting": "waiting for storage",
+	"cutoff": "no network",
+	"failed": "crashed", "killed": "killed", "aside": "set aside", "paused": "paused",
+	"stopped": "stopped", "completed": "stopped", "unknown": "unknown",
+}
+
+// ClassWord is the word every page says for a class of ContainerClass.
+func ClassWord(class string) string { return classWords[class] }
+
 // ContainerSays is the one rule of what a container says of its stack. The
 // stack's row, its alert, the headline and the header's count all read it.
 // wrong is what is wrong with it, or empty; for the state "unknown" it is that
@@ -129,20 +145,16 @@ func ContainerSays(c engine.ContainerInfo) (state, wrong string) {
 	switch class {
 	case "running":
 		return "run", ""
-	case "unhealthy", "restarting":
-		return "warn", class
-	case "waiting":
-		return "warn", "waiting for storage"
+	case "unhealthy", "restarting", "waiting", "cutoff":
+		return "warn", ClassWord(class)
 	case "aside":
-		return "stop", "set aside"
+		return "stop", ClassWord(class)
 	case "stopped", "completed", "paused":
 		return "stop", ""
-	case "failed":
-		return "err", "crashed"
-	case "killed":
-		return "err", class
+	case "failed", "killed":
+		return "err", ClassWord(class)
 	}
-	return "unknown", "not known"
+	return "unknown", ClassWord("unknown")
 }
 
 // AppContainer is what a container of a stack says for the alert of a broken
@@ -207,6 +219,10 @@ func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.
 		}
 		if c.HoldsStorage && c.State != "running" && slices.Contains(waits, ServiceOf(*c, st.Name)) {
 			c.WaitsForStorage = true
+		}
+		// One that was down before the stack was stopped is stopped like the rest.
+		if c.CutOff != "" && c.State != "running" && stopped() {
+			c.CutOff = ""
 		}
 		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stopped() {
 			c.Killed = engine.KilledByStop

@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -69,7 +70,7 @@ func TestDiagnosticSentinelAuthenticatedProducerToHTTP(t *testing.T) {
 	testutil.Create(t, st, "demo", "x")
 	runner := dill.New()
 	runner.Engine, runner.Socket = "docker", "/tmp/synthetic-never-contacted.sock"
-	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "demo", "demo", nil }
 	eng := &sentinelLogEngine{}
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: password, APIToken: token})
 	s := newServer(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Auth: a})

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 )
@@ -255,7 +256,7 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	}
 	path := s.metrics.diskPath
 	if path == nil {
-		path = engineDiskPath
+		path = host.EngineDiskPath
 	}
 	sample.disk = diskUsage(path(dataRoot))
 	// Inside LXC, /proc can show the physical machine rather than the limits
@@ -292,18 +293,6 @@ func cpuTimes(fields []string) (busy, total uint64, ok bool) {
 		}
 	}
 	return busy, total, true
-}
-
-// engineDiskPath is a path on the filesystem that holds the engine's data. In a
-// container that is the container's own root, which the engine keeps beside its
-// images and volumes, so nothing extra has to be mounted.
-func engineDiskPath(dataRoot string) string {
-	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if _, err := os.Stat(marker); err == nil {
-			return "/"
-		}
-	}
-	return dataRoot
 }
 
 func diskUsage(path string) *agentapi.DiskUsage {

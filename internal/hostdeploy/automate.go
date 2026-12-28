@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/store"
 )
 
 // AutomateResult is what an automated deploy knows when it returns.
@@ -38,10 +39,13 @@ var ErrReviewReplaced = Named("review_replaced", NewNotSent("the review was repl
 // by labels removes. Nothing automated has the name, so automation never runs
 // by labels.
 func (s *Service) Automate(ctx context.Context, in PlanInput, before func() error) (AutomateResult, error) {
+	if err := s.named(&in); err != nil {
+		return AutomateResult{}, err
+	}
 	var out AutomateResult
 	// A restore or an accept is only ever a person's: a trigger, a Git deploy
 	// and a retry name no stack to confirm it.
-	if in.data() && (in.Confirm == "" || in.Confirm != in.Stack) {
+	if in.data() && (in.Confirm == "" || in.Confirm != in.name) {
 		return out, ErrConfirmStack
 	}
 	// Deleting data is never automatic, whatever confirms the request.
@@ -162,6 +166,9 @@ func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
 // review page, by its request ID, and waits for the answer unless in.SentOnly.
 // One that needs a take-over confirmation is not applied.
 func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
+	if err := s.named(&in); err != nil {
+		return AutomateResult{}, err
+	}
 	var out AutomateResult
 	rec, err := s.Store.Load(in.Stack, requestID)
 	if err != nil {
@@ -180,7 +187,7 @@ func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID str
 		if err != nil {
 			return out, err
 		}
-		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = s.stackVolumes(ctx, client, rec.Host, rec.Stack, plan, nil)
+		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = s.stackVolumes(ctx, client, rec.Host, rec.StackID, plan, nil)
 	}
 	if err := rec.ConfirmTakeOver(in.TakeOverVolumes); err != nil {
 		return out, err
@@ -191,7 +198,7 @@ func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID str
 
 // notSent keeps a plan that waits for another person and discards any other
 // that was not sent.
-func (s *Service) notSent(stack string, rec *Record, why error) {
+func (s *Service) notSent(stack store.StackID, rec *Record, why error) {
 	if errors.Is(why, ErrNeedsApproval) {
 		s.waits(rec)
 		return

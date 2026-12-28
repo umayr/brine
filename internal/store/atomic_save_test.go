@@ -45,7 +45,7 @@ func TestFailedSaveKeepsTheOldFile(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
-	st, err := NewFSStore(dir)
+	st, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestFailedSaveKeepsTheOldFile(t *testing.T) {
 }
 
 func TestSaveKeepsModeAndRefusesLinks(t *testing.T) {
-	st, err := NewFSStore(t.TempDir())
+	st, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

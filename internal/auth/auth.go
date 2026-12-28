@@ -28,6 +28,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth/rounds"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -56,15 +57,15 @@ type Authenticator struct {
 	tokenHash   []byte
 	metricsHash []byte // nil: no metrics key
 	management  *credentialManagement
-	people      *people                              // nil: no personal tokens
-	limited     *limitedTokens                       // nil: no limited tokens
-	tokenDays   int                                  // of the settings file, or 0
-	stackMade   func(name string) (time.Time, error) // see SetStacks
-	factors     *factors                             // nil: no second factors
-	oidc        *provider                            // nil: no sign-in through a provider
-	public      *url.URL                             // --public-url; nil: not told
-	routes      chi.Routes                           // see SetRoutes
-	pages       func(http.Handler) http.Handler      // see SetPages
+	people      *people                                             // nil: no personal tokens
+	limited     *limitedTokens                                      // nil: no limited tokens
+	tokenDays   int                                                 // of the settings file, or 0
+	stackNamed  func(name string) (store.StackID, time.Time, error) // see SetStacks
+	factors     *factors                                            // nil: no second factors
+	oidc        *provider                                           // nil: no sign-in through a provider
+	public      *url.URL                                            // --public-url; nil: not told
+	routes      chi.Routes                                          // see SetRoutes
+	pages       func(http.Handler) http.Handler                     // see SetPages
 
 	noAuth bool
 	secure bool

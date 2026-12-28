@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Going back deploys an earlier successful deploy again: the project the host
@@ -107,19 +108,23 @@ type GoBacks struct {
 
 // GoBacks asks the host what it can run and which uploads and images it still
 // has. It changes nothing.
-func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, error) {
+func (s *Service) GoBacks(ctx context.Context, stack store.StackID, host string) (*GoBacks, error) {
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, err
+	}
 	client, desc, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	list, err := client.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: stack})
+	list, err := client.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: name})
 	if err != nil {
 		return nil, err
 	}
 	// Images that could not be read rule nothing out: the plan asks Dill.
 	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), snapshots: map[string]string{}, images: s.HostImages(ctx, host)}
 	for _, snapshot := range list.GetSnapshots() {
-		if snapshot.GetStack() == stack {
+		if snapshot.GetStack() == name {
 			g.snapshots[snapshot.GetSnapshotId()] = snapshot.GetDigest()
 		}
 	}

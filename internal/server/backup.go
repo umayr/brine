@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -71,11 +73,8 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 	if err != nil {
 		return nil, errors.New("the stack inventory is unavailable")
 	}
-	names := make([]string, 0, len(stacks))
-	for _, stack := range stacks {
-		names = append(names, stack.Name)
-	}
-	slices.Sort(names)
+	// In the order of their names, as every holder of several takes them.
+	slices.SortFunc(stacks, func(a, b *store.Stack) int { return strings.Compare(a.Name, b.Name) })
 	var held []func()
 	release := func() {
 		for _, unlock := range held {
@@ -85,11 +84,11 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 	runner := s.Agent.Dill()
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	for _, name := range names {
-		unlock, err := runner.RunStackContext(wait, name)
+	for _, stack := range stacks {
+		unlock, err := runner.RunStackContext(wait, stack.ID)
 		if wait.Err() != nil {
 			release()
-			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")
+			return nil, errors.New("stack " + stack.Name + " is busy; try again when its operation ends")
 		}
 		// A refused admission means no operation can start on it.
 		if err == nil {

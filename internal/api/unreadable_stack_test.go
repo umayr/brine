@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -42,5 +43,58 @@ func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
 	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
 		t.Fatal("still there", err)
+	}
+}
+
+// One folder in a stack's files that Brine may not empty, as a container running as
+// root leaves it, is enough: Delete fails after it has removed meta.json.
+func TestAHalfDeletedStackIsNotInTheWayForever(t *testing.T) {
+	for name, id := range map[string]store.StackID{"the name as ID": "web", "an ID of its own": "_0123456789abcdef0123456789abcdef"} {
+		t.Run(name, func(t *testing.T) { halfDeleted(t, id) })
+	}
+}
+
+func halfDeleted(t *testing.T, id store.StackID) {
+	if os.Getuid() == 0 {
+		t.Skip("root may delete anything")
+	}
+	root := t.TempDir()
+	st, err := testutil.NewFSStore(root)
+	testutil.OK(t, err)
+	testutil.Create(t, st, "db", "name = \"db\"\n")
+	st.SetNewID(func(string) store.StackID { return id })
+	made := testutil.Create(t, st, "web", "name = \"web\"\n")
+	st.SetNewID(func(name string) store.StackID { return store.StackID(name) })
+	data := filepath.Join(root, "stacks", string(id), "data")
+	testutil.Write(t, filepath.Join(data, "file"), "x")
+	testutil.OK(t, os.Chmod(data, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(data, 0o700) })
+	if err := st.Delete(made.ID); err == nil {
+		t.Fatal("it was deleted")
+	}
+
+	r := chi.NewRouter()
+	mount(t, r, Deps{Stacks: st})
+	do := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	_, list := do(http.MethodGet, "/api/stacks", "")
+	t.Log("the list:", list)
+
+	if code, body := do(http.MethodPost, "/api/stacks", `{"name":"other","pkl_content":"name = \"other\"\n"}`); code != http.StatusCreated {
+		t.Errorf("a stack of another name cannot be made: %d %s", code, body)
+	}
+	broken, err := st.Unreadable()
+	if err != nil || len(broken) != 1 {
+		t.Fatal(broken, err)
+	}
+	// What was in the way is put right, and Delete is pressed again, with the name the
+	// list shows.
+	testutil.OK(t, os.Chmod(data, 0o700))
+	name := broken[0].Name
+	if code, body := do(http.MethodDelete, "/api/stacks/"+name, `{"remove_containers":false,"confirm":"`+name+`"}`); code != http.StatusNoContent {
+		t.Errorf("it cannot be deleted either: %d %s", code, body)
 	}
 }

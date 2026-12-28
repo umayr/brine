@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // How long Await pauses between asking, growing from the first to the last, and
@@ -19,7 +20,7 @@ const (
 // Occupied reports whether the stack made at born has work on it that ends by
 // itself: a plan being made, or a request without an outcome yet. An unknown
 // outcome is not: it waits for a person.
-func (s *Service) Occupied(stack string, born time.Time) bool {
+func (s *Service) Occupied(stack store.StackID, born time.Time) bool {
 	if s.busy(stack) {
 		return true
 	}
@@ -30,7 +31,7 @@ func (s *Service) Occupied(stack string, born time.Time) bool {
 // SettleOpen asks once what became of the request of the stack made at born
 // that has no outcome yet and that Brine is not driving, and saves the answer.
 // It sends nothing. A host that cannot answer now leaves the request open.
-func (s *Service) SettleOpen(ctx context.Context, stack string, born time.Time) {
+func (s *Service) SettleOpen(ctx context.Context, stack store.StackID, born time.Time) {
 	r, err := s.Store.UnresolvedSince(stack, born)
 	if err != nil || r == nil || r.Outcome == OutcomeUnknown || s.Follow(stack, r.RequestID) != nil {
 		return
@@ -43,7 +44,7 @@ func (s *Service) SettleOpen(ctx context.Context, stack string, born time.Time) 
 // only asks, never sends, and waits however long the request runs or its host
 // stays away. The record it returns may not be final, and is nil when it is
 // gone. It returns an error only when ctx ends.
-func (s *Service) Await(ctx context.Context, stack, id string) (*Record, error) {
+func (s *Service) Await(ctx context.Context, stack store.StackID, id string) (*Record, error) {
 	for pause := awaitFirstPause; ; pause = min(2*pause, awaitLastPause) {
 		// While Brine is driving the request, its run says when to look.
 		if run := s.Follow(stack, id); run != nil {
@@ -72,7 +73,7 @@ func (s *Service) Await(ctx context.Context, stack, id string) (*Record, error) 
 
 // ask reads what became of a request, asking its host when the record does not
 // say. settled is false when a later ask may learn more.
-func (s *Service) ask(ctx context.Context, stack, id string) (rec *Record, settled bool) {
+func (s *Service) ask(ctx context.Context, stack store.StackID, id string) (rec *Record, settled bool) {
 	rec, err := s.Store.Load(stack, id)
 	if err != nil {
 		return nil, errors.Is(err, ErrNotFound)

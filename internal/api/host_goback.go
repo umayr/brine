@@ -31,8 +31,8 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	var back deploys.GoBackResult
-	run := h.run(r, stack.Name, func(ctx context.Context, by string) (_ hostdeploy.AutomateResult, err error) {
-		back, err = h.Deploys.GoBack(ctx, stack.Name, by, body.Request, body.Pause == nil || *body.Pause, body.TakeOverVolumes...)
+	run := h.run(r, stack.ID, func(ctx context.Context, by string) (_ hostdeploy.AutomateResult, err error) {
+		back, err = h.Deploys.GoBack(ctx, stack.ID, by, body.Request, body.Pause == nil || *body.Pause, body.TakeOverVolumes...)
 		return back.AutomateResult, err
 	})
 	if run.Refused == "" {

@@ -18,7 +18,7 @@ func TestCreateGitAttempt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			st, err := NewFSStore(root)
+			st, err := newNameStore(root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestCreateGitAttempt(t *testing.T) {
 
 func TestGitAttemptCancelsWhileStoreLockHeld(t *testing.T) {
 	root := t.TempDir()
-	st, err := NewFSStore(root)
+	st, err := newNameStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}

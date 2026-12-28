@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // reviewLasts is how long a move can be started from its review. The hosts are
@@ -110,11 +111,11 @@ func from(h Host, err error) Reason {
 }
 
 // ReviewOf is the stack's review, if it is recent.
-func (s *Service) ReviewOf(stack, stackID string) (Review, bool) {
+func (s *Service) ReviewOf(stack store.StackID, identity string) (Review, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.reviews[stack]
-	if r == nil || r.Move.StackID != stackID || s.now().Sub(r.At) > reviewLasts {
+	if r == nil || r.Move.Identity != identity || s.now().Sub(r.At) > reviewLasts {
 		return Review{}, false
 	}
 	return *r, true

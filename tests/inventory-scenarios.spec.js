@@ -42,7 +42,7 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   const levels = await apart.locator('.ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
   expect(levels).toEqual(['err', 'err', 'warn', 'warn', 'unknown', 'unknown']);
   const other = name => page.locator(others).filter({ has: page.locator('.ui-alert-text b', { hasText: name }) });
-  await expect(other('mystery')).toContainText('state not known');
+  await expect(other('mystery')).toContainText('unknown');
   await expect(other('mystery')).toHaveClass(/ui-alert-unknown/);
   await expect(other('edge')).toContainText('Engine did not report a state');
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Dashboard');
@@ -250,8 +250,8 @@ test('containers: groups with a problem come first and open, each state is said 
     jellyfin: ['stopped', 'Exited (137) 2 hours ago'],
     'adhoc-job': ['stopped', 'Exited (0) 4 hours ago'],
     grafana: ['Running', 'Up 3 days'],
-    mystery: ['not known', 'Exited'],
-    edge: ['not known', 'Engine did not report a state'],
+    mystery: ['unknown', 'Exited'],
+    edge: ['unknown', 'Engine did not report a state'],
   };
   for (const [name, [label, status]] of Object.entries(expected)) {
     const row = rowFor(page, name);

@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // transfer streams one item from the old host to the new one. It holds one chunk
@@ -99,7 +100,7 @@ func watch(ctx context.Context) (_ context.Context, alive, stop func()) {
 }
 
 // measuring shows what the survey reads.
-func (s *Service) measuring(stack string, i *agentapi.MoveItem) {
+func (s *Service) measuring(stack store.StackID, i *agentapi.MoveItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.live[stack]; l != nil {
@@ -108,7 +109,7 @@ func (s *Service) measuring(stack string, i *agentapi.MoveItem) {
 }
 
 // progress shows how far the copy of an item is, or with reading its comparison.
-func (s *Service) progress(stack string, item Item, reading bool) func(uint64) {
+func (s *Service) progress(stack store.StackID, item Item, reading bool) func(uint64) {
 	return func(bytes uint64) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

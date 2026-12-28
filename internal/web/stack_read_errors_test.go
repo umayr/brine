@@ -21,7 +21,7 @@ func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
 		{"detail", "repo", ""}, {"editor", "compose.pkl", ""}, {"editor", "compose.pkl", "?file=other.pkl"}, {"editor", "other.pkl", "?file=other.pkl"},
 	} {
 		t.Run(tc.page+tc.query+"/"+tc.file, func(t *testing.T) {
-			stack := &store.Stack{Name: "demo"}
+			stack := &store.Stack{ID: "demo", Name: "demo"}
 			if tc.file == "repo" {
 				stack.Git = &store.GitSource{}
 			}

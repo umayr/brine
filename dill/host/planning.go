@@ -144,6 +144,7 @@ type evaluated struct {
 	// request does.
 	held  []takeover.Container
 	taken []core.Taken
+	given config.GivenDefaults
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -213,6 +214,9 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
 		root: evaluator.Root, bindRoot: recipe.BindRoot}
 	if err := h.pin(ev); err != nil {
+		return nil, err
+	}
+	if err := h.giveDefaults(ctx, ev); err != nil {
 		return nil, err
 	}
 	if err := checkSkips(cfg, request); err != nil {
@@ -370,6 +374,7 @@ func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images, Held: ev.heldList()}
+	markDefaults(result.Changes, ev.given)
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
 	result.DataUnknown = dataUnknown(found.left)
 	result.Removals = planRemovals(cfg, request, result.Snapshots, found, time.Now())
@@ -455,6 +460,9 @@ func checkShip(r Request) error {
 	if err := checkPins(r); err != nil {
 		return err
 	}
+	if err := checkHostLimits(r); err != nil {
+		return err
+	}
 	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
 		return &Error{Reason: ReasonInvalidRequest, Detail: "ShipBinds applies to up only"}
 	}
@@ -536,6 +544,7 @@ type observed struct {
 	// service a container is created for.
 	images  []PlanImage
 	created map[string]string
+	disk    *Check // the engine's data disk, when it is not fine
 	// What a snapshot block needs: the image a service without a container was
 	// last run with, which of them run, and who else writes what they mount.
 	lastImages map[string]string
@@ -635,6 +644,14 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
+	// Recorded images are going back, which a full disk never stops.
+	if request.MinFreeDisk > 0 && request.Images == nil && request.Restore == nil {
+		facts, err := engine.HostFacts(ctx)
+		if err != nil {
+			return out, err
+		}
+		out.disk = CheckDisk(facts.DataRoot, request.MinFreeDisk)
+	}
 	return out, nil
 }
 

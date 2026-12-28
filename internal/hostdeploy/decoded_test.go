@@ -16,7 +16,7 @@ import (
 func removing(t *testing.T, s *Store, id, outcome string) *Record {
 	t.Helper()
 	r := removalRecord(t, id, 0, OutcomeSucceeded, []*agentapi.PlannedRemoval{{Service: "db", Snapshots: []*agentapi.RemovableSnapshot{{Id: "a1"}}}}, map[string]string{"a1": outcome})
-	r.RequestID, r.Stack = NewRequestID(), "web"
+	r.RequestID, r.Stack, r.StackID = NewRequestID(), "web", "web"
 	r.Request = []byte(`{"removeSnapshots":true,"restore":{"db":"a0"},"acceptData":["cache"],"skipSnapshots":["cache"],"services":["db"]}`)
 	testutil.OK(t, s.Save(r))
 	return r

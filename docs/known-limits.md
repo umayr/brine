@@ -56,11 +56,11 @@ A container left at exit code 137 was killed. Brine tells a stop from a crash
 as wrong when in doubt:
 
 - On Docker, one that you stopped by hand, that ignored the stop and has the restart
-  policy `no` or `on-failure`, says **was killed**: Docker does not say who did it.
+  policy `no` or `on-failure`, says **Killed**: Docker does not say who did it.
 - Podman 5 forgets at a reboot who stopped a container, so one that you stopped
-  before it says **was killed** afterwards. Podman 6 remembers.
+  before it says **Killed** afterwards. Podman 6 remembers.
 - A program that ends with an error code when it is stopped, such as 1, says
-  **crashed**.
+  **Crashed**.
 
 One crash is missed. A signal sent through the engine, even `docker kill -s HUP` to
 reload a program, counts as a stop to the engine from then on, and it does not
@@ -121,6 +121,14 @@ with `"always"`, Docker would start after a reboot what you stopped.
 - **Why:** Linux does not pass traffic between a parent interface and its macvlan
   or ipvlan children.
 - **Do:** attach a second, bridge network for what the host must reach.
+
+## A container can lose the network it shares
+
+- **You see:** after the engine or the other container restarts, a container with
+  another's network is down (`cannot join network`), or runs without a network.
+- **Why:** the engine restarts by its own policy and leaves the sharer as it is.
+- **Do:** [Brine brings it back](reliability.md#apps-that-share-anothers-network)
+  for a stack it deployed. Restart any other one yourself, after its owner.
 
 ## A fixed address can already be in use
 

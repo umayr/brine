@@ -92,14 +92,14 @@
           : ["paused", "disabled", "cancelled"].includes(state)
             ? "off"
             : "unknown";
-    const word = esc(words[state] || state || "not known");
+    const word = esc(words[state] || state || "unknown");
     if (kind === "ok")
       return `<span class="ui-mark ui-mark-ok" role="img" aria-label="${word}" data-tip="${word}"></span>`;
     return `<span class="ui-state"><span class="ui-mark ui-mark-${kind}" aria-hidden="true"></span><span class="ui-word ui-word-${kind}">${word}</span></span>`;
   };
   function stamp(value) {
     const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return "time not known";
+    if (!Number.isFinite(date.getTime())) return "time unknown";
     const exact = esc(date.toLocaleString());
     return `<span class="relative-time"><time data-relative datetime="${esc(value)}">${exact}</time><span class="exact-time" hidden>${exact}</span></span>`;
   }
@@ -291,7 +291,7 @@
             )
           : notice(
               "unknown",
-              `${name} not known`,
+              `${name} unknown`,
               "Brine could not read whether this part works.",
             );
       })
@@ -525,7 +525,7 @@
   }
   function requestTable(rows, recovery = false) {
     const trigger = (r) => {
-      if (!available || !data) return "trigger not known";
+      if (!available || !data) return "trigger unknown";
       return (
         data.triggers.find((t) => t.id === r.trigger_id)?.name ||
         (r.binding?.step ? `Run ${r.binding.name}` : "removed trigger")

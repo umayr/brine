@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
+	"github.com/umayr/brine/internal/store"
 )
 
 // openSecretSources opens the providers that managed secret bindings use. The files
@@ -35,7 +36,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 		log.Printf("secrets: bindings unavailable; no files rewritten")
 		return
 	}
-	var pending []string
+	var pending []store.StackID
 	for _, name := range names {
 		stack, err := s.Stacks.Get(name)
 		// A stack that deploys to a host has nothing to rewrite here.
@@ -55,7 +56,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		var failed []string
+		var failed []store.StackID
 		for _, name := range pending {
 			if ctx.Err() != nil {
 				return
@@ -66,7 +67,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			switch {
 			case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, secretfiles.ErrRetype):
 				// Refused, not busy: another attempt is refused too.
-				log.Printf("secrets: %s: managed files not rewritten: %v", name, err)
+				log.Printf("secrets: %s: managed files not rewritten: %v", s.Stacks.Label(name), err)
 				refused++
 			case err != nil:
 				failed = append(failed, name)

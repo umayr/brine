@@ -53,6 +53,10 @@ func (s *Server) applySettingsFile() error {
 		return wrong("agents", err)
 	}
 	s.agents.Settings.File = f.Agents
+	s.limits.File = f.Limits
+	if err := s.limits.CheckFile(); err != nil {
+		return wrong("limits", err)
+	}
 	if f.Tokens.EndAfter != nil {
 		s.Auth.FixTokenDays(f.Tokens.EndAfter.Days())
 	}
