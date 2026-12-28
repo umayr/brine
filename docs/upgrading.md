@@ -75,6 +75,10 @@ version, its notes say so
 
 ## From older versions
 
+**From 0.39 or older,** or if you have not signed in with the password since: it
+is not accepted. Set a new one with
+[`--reset-owner-password`](../README.md#first-login).
+
 **From 0.44 or older: rewrite every recipe.** 0.45 reads recipes written for
 0.45.0 and later only. Your apps keep running, but a stack cannot be planned
 until its recipe, and each shared file it imports, is rewritten as the
@@ -117,8 +121,8 @@ did.
 4. Put back the folders you copied in step 3 above, start the old version, and
    the old agents on other hosts if you had upgraded them.
 
-Without the copy, Brine 0.39 and older do not accept your password once a newer
-one has: they hash it with fewer rounds. Set a new one with
+Without the copy, Brine 0.39 and older do not accept a password that a newer one
+has hashed: they use fewer rounds. Set a new one with
 [`--reset-owner-password`](../README.md#first-login).
 
 What was saved in Brine since the copy is gone from it: stacks, edits, tokens and

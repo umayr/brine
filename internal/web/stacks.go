@@ -282,7 +282,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Multi-file form sends filename[] + filecontent[]; fall back to legacy pkl_content.
+	// Multi-file form sends filename[] + filecontent[]; without them, pkl_content.
 	filenames := r.Form["filename"]
 	filecontents := r.Form["filecontent"]
 

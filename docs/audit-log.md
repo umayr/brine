@@ -32,10 +32,8 @@ values.
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
-- A deploy is `stack.deploy`. Up to 0.39 one from the browser was
-  `stack.host_deploy`; a search for either name finds both. So is sending any
-  reviewed plan: when it is not a deploy, `options` of its result says what it
-  is, such as `stop`.
+- A deploy is `stack.deploy`. So is sending any reviewed plan: when it is not a
+  deploy, `options` of its result says what it is, such as `stop`.
 - Creating a stack names it in `stack`, and creating a group its ID in `object`.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
