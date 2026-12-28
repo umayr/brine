@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func TestBrokenAppIsToldOnlyToThoseWhoChoseIt(t *testing.T) {
 }
 
 var (
-	broken = AppSample{Broken: []string{"web", "db", "web"}}
+	broken = AppSample{Broken: map[string]string{"web": "crashed", "db": "crashed"}}
 	fine   = AppSample{Running: []string{"web", "db"}}
 )
 
@@ -86,17 +87,17 @@ func TestBrokenAppIsToldAfterTwoMinutesAndOnce(t *testing.T) {
 	r := newAppRig(t)
 	r.want(r.sample(0, broken), "")
 	r.want(r.sample(119*time.Second, broken), "")
-	r.want(r.sample(time.Second, broken), "media on Local: broken: db, web.")
+	r.want(r.sample(time.Second, broken), "media on Local: db and web crashed. Open the stack.")
 	r.want(r.sample(time.Hour, broken), "")
 	// One service well again is nothing to say, and breaking again is the
 	// same trouble.
-	r.want(r.sample(minute, AppSample{Broken: []string{"web"}, Running: []string{"db"}}), "")
+	r.want(r.sample(minute, AppSample{Broken: map[string]string{"web": "crashed"}, Running: []string{"db"}}), "")
 	r.want(r.sample(10*minute, broken), "")
 	r.want(r.sample(10*minute, broken), "")
 	// Another service is new trouble.
-	more := AppSample{Broken: []string{"web", "db", "cache"}}
+	more := AppSample{Broken: map[string]string{"web": "crashed", "db": "crashed", "cache": "crashed"}}
 	r.want(r.sample(minute, more), "")
-	r.want(r.sample(2*minute, more), "broken: cache, db, web.")
+	r.want(r.sample(2*minute, more), "cache, db and web crashed.")
 }
 
 func TestBrokenAppIsFineAfterFiveCalmMinutes(t *testing.T) {
@@ -118,7 +119,7 @@ func TestBrokenAppIsFineAfterFiveCalmMinutes(t *testing.T) {
 	r.want(r.sample(5*minute, fine), "media on Local: fine again.")
 	// And it can break again.
 	r.sample(minute, broken)
-	r.want(r.sample(2*minute, broken), "broken: db, web.")
+	r.want(r.sample(2*minute, broken), "db and web crashed.")
 }
 
 func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
@@ -130,7 +131,7 @@ func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
 	r.want(r.sample(5*minute, AppSample{Running: []string{"db"}}), "")
 	// It is forgotten, so breaking again is told.
 	r.sample(minute, broken)
-	r.want(r.sample(2*minute, broken), "broken: db, web.")
+	r.want(r.sample(2*minute, broken), "db and web crashed.")
 	// A stack that is gone from the target is forgotten too.
 	ctx := context.Background()
 	for _, d := range []time.Duration{minute, 5 * minute} {
@@ -158,8 +159,61 @@ func TestBrokenAppTimesStartAgain(t *testing.T) {
 	r.want(r.sample(10*minute, broken), "")
 	// A restart of Brine: the first sight is not told, and what was told is
 	// not told again.
-	r.want(r.sample(2*minute, broken), "broken: db, web.")
+	r.want(r.sample(2*minute, broken), "db and web crashed.")
 	r.s.seen = nil
 	r.want(r.sample(minute, broken), "")
 	r.want(r.sample(10*minute, broken), "")
+}
+
+func TestBrokenAppAlertSaysWhatHappened(t *testing.T) {
+	t.Parallel()
+	for want, broken := range map[string]map[string]string{
+		"notes killed":                         {"notes": "killed"},
+		"db restarting, web unhealthy":         {"web": "unhealthy", "db": "restarting"},
+		"db and web crashed":                   {"web": "crashed", "db": "crashed"},
+		"cache, db and web no network":         {"web": "no network", "db": "no network", "cache": "no network"},
+		"cache and web crashed, db restarting": {"web": "crashed", "db": "restarting", "cache": "crashed"},
+	} {
+		r := newAppRig(t)
+		r.sample(0, AppSample{Broken: broken})
+		got := r.sample(2*minute, AppSample{Broken: broken})
+		if want = "media on Local: " + want + ". Open the stack."; got != want {
+			t.Errorf("sent %q, want %q", got, want)
+		}
+	}
+}
+
+// The word is the one when the alert is made, and another one later is the same
+// trouble.
+func TestBrokenAppWithAnotherWordIsNotToldAgain(t *testing.T) {
+	t.Parallel()
+	r := newAppRig(t)
+	ctx := context.Background()
+	endpoint, _, err := r.s.SaveEndpoint(ctx, Endpoint{Name: "apps", URL: "https://hooks.example.test/apps", Enabled: true, Events: []string{"stack.broken"}})
+	testutil.OK(t, err)
+	restarting := AppSample{Broken: map[string]string{"web": "restarting"}}
+	crashed := AppSample{Broken: map[string]string{"web": "crashed"}}
+	r.sample(0, crashed)
+	r.want(r.sample(2*minute, restarting), "web restarting.")
+	r.want(r.sample(minute, crashed), "")
+	r.want(r.sample(10*minute, crashed), "")
+	deliveries, err := r.s.Deliveries(ctx, endpoint.ID)
+	testutil.OK(t, err)
+	if len(deliveries) != 1 || !slices.Equal(deliveries[0].Event.Services, []string{"web"}) || !slices.Equal(deliveries[0].Event.ServiceWords, []string{"restarting"}) {
+		t.Fatalf("%+v", deliveries)
+	}
+}
+
+// An alert that was queued without the words says what it did then.
+func TestBrokenAppAlertQueuedWithoutWords(t *testing.T) {
+	t.Parallel()
+	r := newAppRig(t)
+	destinations, err := r.s.AlertDestinations(context.Background())
+	testutil.OK(t, err)
+	_, err = r.s.db.Exec("INSERT INTO alert_items(destination,subject,body,due) VALUES(?,?,?,?)", destinations[0].ID, appSubject(appStack.ID, appTarget.ID),
+		[]byte(`{"kind":"app_broke","type":"stack.broken","state":"broken","stack":{"id":"st_media","name":"media","kind":"stack"},"target":{"id":"local","name":"Local","kind":"docker"},"services":["db","web"]}`), encodeTime(*r.now))
+	testutil.OK(t, err)
+	if got, want := r.sent(), "media on Local: broken: db, web. Open the stack."; got != want {
+		t.Fatalf("sent %q, want %q", got, want)
+	}
 }

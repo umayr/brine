@@ -521,6 +521,8 @@ type alertItem struct {
 	Target   Resource `json:"target"`
 	Action   string   `json:"action,omitempty"`
 	Services []string `json:"services,omitempty"`
+	// ServiceWords are what is wrong with each of Services of a broken app.
+	ServiceWords []string `json:"service_words,omitempty"`
 }
 
 // alertChange is what one event means for alerts.
@@ -637,7 +639,7 @@ func alertChanges(e Event) []alertChange {
 	case MoveWaiting:
 		return one(alertChange{kinds: []string{"deploy_failed"}})
 	case "stack.broken":
-		item.Services, item.State = e.Services, "broken"
+		item.Services, item.ServiceWords, item.State = e.Services, e.ServiceWords, "broken"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: strings.Join(e.Services, ",")})
 	case "stack.recovered":
 		item.State = "fine"
