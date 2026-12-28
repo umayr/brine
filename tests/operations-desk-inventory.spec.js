@@ -16,7 +16,7 @@ for (const kind of ['containers', 'images']) {
         return row(kind, name, i % 2 === 0 ? 'running' : 'stopped');
       }).join(''),
     }));
-    await page.goto(`${base}/${kind}`);
+    await page.goto(`${base}${containers ? '/containers' : '/resources/images'}`);
     const search = page.getByRole('searchbox', { name: `Search ${kind}` });
     const visible = page.locator('[data-inventory-row]:visible');
     const summary = page.locator('[data-inventory-summary]');
@@ -67,7 +67,7 @@ for (const kind of ['containers', 'images']) {
       contentType: 'text/html',
       body: Array.from({ length: 60 }, (_, i) => row(kind, `example-${String(i).padStart(2, '0')}`, 'running')).join(''),
     }));
-    await page.goto(`${base}/${kind}`);
+    await page.goto(`${base}${kind === 'containers' ? '/containers' : '/resources/images'}`);
     const visible = page.locator('[data-inventory-row]:visible');
     if (kind === 'containers') {
       await expect(visible).toHaveCount(60);
@@ -97,7 +97,7 @@ for (const kind of ['containers', 'images']) {
       return route.continue();
     });
     await page.setViewportSize({ width: 320, height: 850 });
-    await page.goto(`${base}/${kind}`);
+    await page.goto(`${base}${kind === 'containers' ? '/containers' : '/resources/images'}`);
     const body = page.locator(`#${kind}-body`);
     const search = page.locator(`[data-inventory-controls="${kind}-body"]`).getByRole('searchbox', { includeHidden: true });
     // Images have a footer with "Show more"; containers only the line saying what a filter shows.

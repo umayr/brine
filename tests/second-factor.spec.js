@@ -127,6 +127,7 @@ test('sign-in asks for the second factor, and the passkey gives it', async ({}, 
   await page.goto(`${base}/stacks`);
   await expect(page).toHaveURL(/\/login\?/);
   await page.goto(`${base}/login/factor`);
+  await expect(page.getByLabel('One-time code')).toBeFocused();
   await page.keyboard.type('000000');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('That did not match');

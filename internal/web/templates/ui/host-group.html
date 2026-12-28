@@ -1,4 +1,4 @@
-{{/* ui/host-group: one host's part of the lists of containers, images, or networks and volumes. Data: web.hostGroup.
+{{/* ui/host-group: one host's part of the lists of containers, images, networks or volumes. Data: web.hostGroup.
      The section reads itself again (outerHTML) and is replaced by the same markup. A host that was not read says so in
      one notice; it never has a count. */ -}}
 {{define "ui/host-group"}}<section class="ui-host-group" id="hg-{{.ID}}" data-host-group="{{.ID}}" data-host-state="{{.State}}" aria-labelledby="hg-{{.ID}}-name"
@@ -12,7 +12,8 @@
   {{if eq .State "loading"}}{{template "ui/lines-wait" .Name}}
   {{else if or (eq .State "rows") (eq .State "stale")}}<div{{if eq .State "stale"}} class="ui-host-group-dim"{{end}}>
   {{if eq .Kind "images"}}{{template "ui/image-lines" .Images}}
-  {{else if eq .Kind "resources"}}{{template "ui/resource-lines" .Net}}
+  {{else if eq .List "networks"}}{{template "ui/network-lines" .Net}}
+  {{else if eq .List "volumes"}}{{template "ui/volume-lines" .Net}}
   {{else if or .Tree.Mine .Tree.Others}}{{template "ui/container-tree" .Tree}}
   {{else}}{{template "ui/empty" (dict "Icon" "box" "Title" "No containers")}}{{end}}</div>{{end}}
 </section>{{end}}

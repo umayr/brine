@@ -82,7 +82,7 @@ test('the header pill counts what is Brine\'s, with error styling when any of it
   await expect(pill).toHaveAttribute('href', '/');
   await expect(page).toHaveTitle(/^\(2\) Dashboard/);
   // Every page gets it, loaded lazily.
-  await page.goto(fixtures.urls.busy + '/images');
+  await page.goto(fixtures.urls.busy + '/resources/images');
   await expect(page.locator('#attention-pill')).toContainText('2');
   await expect(page).toHaveTitle(/^\(2\) Images/);
   // Failed containers of other tools alone show no pill.

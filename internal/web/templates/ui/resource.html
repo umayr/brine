@@ -1,12 +1,11 @@
-{{/* ui/resource-lines: one host's networks and volumes, and what may be done to them. Data: web.networkList. A list the
-     host did not give is not readable, which is not the same as empty. */ -}}
-{{define "ui/resource-lines"}}{{$l := .}}
-{{if not .AttachmentsComplete}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Use not fully known" "On" (printf "on %s" .HostName) "Why" "Not every container could be read, so more of them may use what is listed." "Role" "status")}}{{end}}
-<section class="resource-lines" aria-labelledby="networks-{{.Host}}">
-  <h3 id="networks-{{.Host}}" class="ui-section-title">Networks{{if .Rows}} <span class="ui-section-count">{{len .Rows}}</span>{{end}}</h3>
+{{/* ui/network-lines and ui/volume-lines: one host's list, and what may be done to it. Data: web.networkList. A list
+     the host did not give is not readable, which is not the same as empty. */ -}}
+{{define "resource-partly"}}{{if not .AttachmentsComplete}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Use not fully known" "On" (printf "on %s" .HostName) "Why" "Not every container could be read, so more of them may use what is listed." "Role" "status")}}{{end}}{{end}}
+{{define "ui/network-lines"}}{{$l := .}}{{template "resource-partly" .}}
+<section class="resource-lines" aria-label="Networks">
   {{if eq .Rows nil}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Networks not readable" "Role" "status")}}
   {{else if not .Rows}}{{template "ui/empty" (dict "Icon" "network" "Title" "No networks")}}
-  {{else}}<ul class="ui-lines ui-lines-plain" aria-labelledby="networks-{{.Host}}">
+  {{else}}<ul class="ui-lines ui-lines-plain" aria-label="Networks on {{.HostName}}">
     <li class="ui-lines-head ui-lines-wide" aria-hidden="true"><span></span><span>Containers</span></li>
     {{range .Rows}}{{$id := partID "net" $l.Host .Name}}
     <li class="ui-lines-row ui-line" id="{{$id}}" data-row data-inventory-row data-network="{{.Name}}" data-search="{{.Search}}">
@@ -28,12 +27,12 @@
       </dl></div>
     </li>{{end}}
   </ul>{{end}}
-</section>
-<section class="resource-lines" aria-labelledby="volumes-{{.Host}}">
-  <h3 id="volumes-{{.Host}}" class="ui-section-title">Volumes{{if .Volumes}} <span class="ui-section-count">{{len .Volumes}}</span>{{end}}</h3>
+</section>{{end}}
+{{define "ui/volume-lines"}}{{$l := .}}{{template "resource-partly" .}}
+<section class="resource-lines" aria-label="Volumes">
   {{if eq .Volumes nil}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Volumes not readable" "Role" "status")}}
   {{else if not .Volumes}}{{template "ui/empty" (dict "Icon" "hard-drive" "Title" "No volumes")}}
-  {{else}}<ul class="ui-lines ui-lines-plain" aria-labelledby="volumes-{{.Host}}">
+  {{else}}<ul class="ui-lines ui-lines-plain" aria-label="Volumes on {{.HostName}}">
     <li class="ui-lines-head ui-lines-wide" aria-hidden="true"><span></span><span>Containers</span></li>
     {{range .Volumes}}{{$id := partID "vol" $l.Host .Name}}
     <li class="ui-lines-row ui-line" id="{{$id}}" data-row data-inventory-row data-search="{{volumeSearch .}}">
@@ -48,7 +47,7 @@
 </section>{{end}}
 
 {{define "resource-use"}}{{if eq . "unavailable"}} <span class="ui-word ui-word-unknown">use not known</span>{{else if eq . "unused-candidate"}} <span class="ui-word ui-word-waiting">probably unused</span>{{end}}{{end}}
-{{define "resource-why"}}{{if eq . "unavailable"}}<p>The engine did not say whether anything uses it.</p>{{else if eq . "unused-candidate"}}<p>The engine sees nothing that uses it now. That can change at any time, and it is not proof that removing it is safe.</p>{{end}}{{end}}
+{{define "resource-why"}}{{if eq . "unavailable"}}<p>Whether anything uses it could not be read.</p>{{else if eq . "unused-candidate"}}<p>The engine sees nothing that uses it now. That can change at any time, and it is not proof that removing it is safe.</p>{{end}}{{end}}
 {{define "resource-kind"}}{{with .Driver}}<div><dt>Driver</dt><dd>{{.}}</dd></div>{{end}}{{with .Scope}}<div><dt>Scope</dt><dd>{{.}}</dd></div>{{end}}{{end}}
 
 {{/* network-slot: where the dialog that makes a network opens. */ -}}
