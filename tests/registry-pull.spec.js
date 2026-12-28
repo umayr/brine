@@ -5,11 +5,11 @@ const password = process.env.BRINE_VISUAL_PASSWORD;
 test('one-time pull sends credentials in the POST body and clears the dialog', async ({ page }) => {
   test.skip(!base || !password, 'Requires a disposable authenticated fixture');
   await page.setViewportSize({ width: 390, height: 850 });
-  await page.goto(new URL('/login?next=%2Fimages', base).href);
+  await page.goto(new URL('/login?next=%2Fresources%2Fimages', base).href);
   await page.getByLabel('Username').fill('admin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(new URL('/images', base).href);
+  await expect(page).toHaveURL(new URL('/resources/images', base).href);
   const marker = 'synthetic-one-time-fixture';
   const registry = 'registry.example.test';
   let release;

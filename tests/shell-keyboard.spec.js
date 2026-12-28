@@ -212,7 +212,7 @@ test('? opens the shortcuts dialog and other keys stay quiet while it is open', 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   // Cmd/Ctrl+K does not stack over another open dialog.
-  await open(page, '/images');
+  await open(page, '/resources/images');
   await page.getByRole('button', { name: 'Pull image' }).click();
   await expect(page.locator('#pull-modal')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');

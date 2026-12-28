@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,7 +77,7 @@ func TestResourceInventoryProjection(t *testing.T) {
 	// Lists are separate engine reads; resources can change between them.
 	contradictory.Store(true)
 	got = (&DockerEngine{cli: cli}).ReadResourceInventory(context.Background())
-	if got.Networks[0].UsageSignal() != "unavailable" || got.Volumes[1].UsageSignal() != "unavailable" ||
+	if got.Networks[0].UsageSignal() != "not-flagged" || got.Volumes[1].UsageSignal() != "not-flagged" ||
 		got.Networks[1].UsageSignal() != "unused-candidate" || got.Volumes[0].UsageSignal() != "unused-candidate" {
 		t.Fatal("an observed attachment was flagged as an unused candidate, or valid unrelated candidates lost")
 	}
@@ -133,5 +134,65 @@ func TestResourceInventoryEmpty(t *testing.T) {
 	got := (&DockerEngine{cli: cli}).ReadResourceInventory(context.Background())
 	if got.Networks == nil || len(got.Networks) != 0 || got.Volumes == nil || len(got.Volumes) != 0 || !got.AttachmentsComplete {
 		t.Fatalf("empty responses confused with unavailable data: %+v", got)
+	}
+}
+
+// Stopped containers, and ones Brine did not make, use what they name even when
+// the engine calls it dangling. What no known container uses is not called
+// unused unless every list was read.
+func TestResourceInventoryUse(t *testing.T) {
+	for _, test := range []struct {
+		fails                 string
+		used, free, notInList string
+	}{
+		{fails: "", used: "not-flagged", free: "unused-candidate", notInList: "not-flagged"},
+		{fails: "containers", used: "unavailable", free: "unavailable", notInList: "not-flagged"},
+		{fails: "dangling", used: "not-flagged", free: "unavailable", notInList: "unavailable"},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			dangling := r.URL.Query().Get("filters") != ""
+			containers := strings.HasSuffix(r.URL.Path, "/containers/json")
+			if test.fails == "containers" && containers || test.fails == "dangling" && dangling {
+				w.WriteHeader(500)
+				return
+			}
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/networks"):
+				if dangling {
+					w.Write([]byte(`[{"Id":"n1"},{"Id":"n2"},{"Id":"n3"}]`))
+				} else {
+					w.Write([]byte(`[{"Id":"n1","Name":"a-stopped"},{"Id":"n2","Name":"b-created"},{"Id":"n3","Name":"c-free"},{"Id":"n4","Name":"d-busy"}]`))
+				}
+			case strings.HasSuffix(r.URL.Path, "/volumes"):
+				if dangling {
+					w.Write([]byte(`{"Volumes":[{"Name":"a-stopped"},{"Name":"c-free"}]}`))
+				} else {
+					w.Write([]byte(`{"Volumes":[{"Name":"a-stopped"},{"Name":"c-free"},{"Name":"d-busy"}]}`))
+				}
+			case containers:
+				// Neither has a label; the one that never ran has no network ID.
+				w.Write([]byte(`[{"Names":["/byhand"],"State":"exited","NetworkSettings":{"Networks":{"a-stopped":{"NetworkID":"n1"}}},"Mounts":[{"Type":"volume","Name":"a-stopped"}]},
+					{"Names":["/never"],"State":"created","NetworkSettings":{"Networks":{"b-created":{"NetworkID":""}}},"Mounts":[]}]`))
+			}
+		}))
+		cli, err := client.NewClientWithOpts(client.WithHost(s.URL), client.WithVersion("1.45"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := (&DockerEngine{cli: cli}).ReadResourceInventory(context.Background())
+		cli.Close()
+		s.Close()
+		if len(got.Networks) != 4 || len(got.Volumes) != 3 {
+			t.Fatalf("%q: %+v", test.fails, got)
+		}
+		signals := []string{
+			got.Networks[0].UsageSignal(), got.Networks[1].UsageSignal(), got.Networks[2].UsageSignal(), got.Networks[3].UsageSignal(),
+			got.Volumes[0].UsageSignal(), got.Volumes[1].UsageSignal(), got.Volumes[2].UsageSignal(),
+		}
+		want := []string{test.used, test.used, test.free, test.notInList, test.used, test.free, test.notInList}
+		if !slices.Equal(signals, want) {
+			t.Errorf("%q: %v, want %v", test.fails, signals, want)
+		}
 	}
 }

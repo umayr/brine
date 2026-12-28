@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,8 +36,9 @@ import (
 )
 
 type DockerEngine struct {
-	cli       *client.Client
-	networkMu sync.Mutex // serialises declared-network creation across services
+	cli          *client.Client
+	networkMu    sync.Mutex // serialises declared-network creation across services
+	networkRange netip.Prefix
 }
 
 func (d *DockerEngine) EngineName() string { return "docker" }
@@ -913,13 +915,10 @@ func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
 			return nil
 		}
 	}
-	_, err = d.cli.NetworkCreate(ctx, name, network.CreateOptions{
-		Driver: "bridge",
-		Labels: map[string]string{
-			"dill.managed": "true",
-			"dill.stack":   name,
-		},
-	})
+	err = d.createDeclaredNetwork(ctx, name, map[string]string{
+		"dill.managed": "true",
+		"dill.stack":   name,
+	}, false, nil)
 	if err != nil {
 		return fmt.Errorf("creating network %s: %w", name, err)
 	}

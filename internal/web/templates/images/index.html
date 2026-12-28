@@ -5,11 +5,12 @@
 {{define "content"}}
 <div class="inv" data-inventory-view="images">
   <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images</h1>
+  {{template "ui/resource-tabs" .}}
   <div class="ui-toolbar" data-inventory-controls="{{if .Groups}}images-groups{{else}}images-body{{end}}">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <span class="ui-grow"></span>
     {{if .Groups}}{{template "inventory-live"}}{{end}}
-    <a class="ui-button ui-button-ghost" href="{{.At "/images/disk"}}">Disk usage</a>
+    <a class="ui-button ui-button-ghost" href="{{.At "/resources/disk"}}">Disk usage</a>
     {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
   </div>
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}

@@ -70,8 +70,6 @@ GET /drafts/{id}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /hosts	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /hosts/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /hosts/{id}/containers/{cid}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
-GET /images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
-GET /images/disk	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /login	public	-	PUT:405 PATCH:405 DELETE:405
 GET /login/factor	public	-	PUT:405 PATCH:405 DELETE:405
 GET /login/oidc	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -84,6 +82,10 @@ GET /recipes/{slug}/edit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /repositories	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /repositories/{id}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /resources	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /resources/disk	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /resources/images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /resources/networks	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /resources/volumes	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /runs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /runs/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405

@@ -69,11 +69,11 @@ async function main() {
     await waitStatus(`${base}/api/health`, 200);
     browser = await chromium.launch();
     const page = await browser.newPage();
-    await page.goto(`${base}/login?next=%2Fimages`);
+    await page.goto(`${base}/login?next=%2Fresources%2Fimages`);
     await page.locator('[name="user"]').fill('operator');
     await page.locator('[name="password"]').fill('synthetic-browser-only');
     await page.getByRole('button', { name: /sign in/i }).click();
-    await expect(page).toHaveURL(`${base}/images`);
+    await expect(page).toHaveURL(`${base}/resources/images`);
     await page.getByRole('button', { name: 'Pull image', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Pull image' });
     const submit = dialog.getByRole('button', { name: 'Pull', exact: true });

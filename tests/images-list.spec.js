@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 
 test('images: a line each with what uses it and its size, the rest behind it, a filter and Pull', async ({ page }) => {
-  await page.goto(`${base}/images`);
+  await page.goto(`${base}/resources/images`);
   const row = name => page.locator(`#images-body [data-inventory-row][data-name="${name}"]`);
   await expect(page.locator('#images-body [data-inventory-row]')).toHaveCount(4);
   const grafana = row('grafana/grafana:11.4');
@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark']) {
   test(`images on a phone are lines that open with Remove: ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
-    await page.goto(`${base}/images`);
+    await page.goto(`${base}/resources/images`);
     const card = page.locator('#images-body [data-name="example/unused:1"]');
     await expect(card).toBeVisible();
     const remove = card.getByRole('button', { name: /^Remove/ });

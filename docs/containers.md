@@ -120,15 +120,16 @@ list shows the first published port.
 
 ## Images, networks and volumes
 
-**Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
+**Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
 no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
 
-**Networks & volumes** (under **More**) lists both, and makes and removes
-[shared networks](#shared-networks). Volumes are only shown. **Probably unused** is
-only a hint; there is no prune.
+**Networks** lists, makes and removes [shared networks](#shared-networks).
+**Volumes** are only shown. What a container uses, running or stopped, is in use.
+**Probably unused** is only a hint, and **use not known** means that nothing is
+known to use it and not everything could be read; there is no prune.
 
 ## Shared networks
 
@@ -159,7 +160,7 @@ is not changed, and automatic deploys never do it.
 
 ## Disk usage
 
-**Images → Disk usage** shows what takes up a host's disk: images, unused
+**Resources → Images → Disk usage** shows what takes up a host's disk: images, unused
 images, stopped containers, volumes and build cache. It asks the engine only when
 you open the view or press **Refresh**, which can take a while. What the engine
 does not report reads **not reported** (Podman's build cache, for one).
@@ -202,7 +203,7 @@ A read-only agent reports disk usage and removes nothing.
 
 ## Other hosts
 
-With paired hosts, **Containers**, **Images** and **Networks & volumes** group by
+With paired hosts, **Containers**, **Images**, **Networks** and **Volumes** group by
 host, this one first; pick one in the header. A group says what is wrong:
 **Not connected** or **Refused** (no count, never 0), **Engine unavailable**, **No answer**
 (no reply in 5 seconds, with Retry) and **Not refreshed since HH:MM** (dimmed rows).

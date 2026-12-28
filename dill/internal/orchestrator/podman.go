@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"sort"
@@ -81,6 +82,8 @@ type PodmanEngine struct {
 	conn      context.Context
 	socket    string
 	networkMu sync.Mutex // serialises declared-network creation across services
+	// networkRange is set by [SetNetworkRange].
+	networkRange netip.Prefix
 }
 
 func (p *PodmanEngine) EngineName() string { return "podman" }
@@ -1053,17 +1056,10 @@ func (p *PodmanEngine) EnsureNetwork(ctx context.Context, name string) error {
 		logger.Debug("network already exists", "name", name)
 		return nil
 	}
-	// DNS must be enabled explicitly: the REST API defaults it to off, which
-	// would leave service names unresolvable on the implicit stack network.
-	_, err = podmannetwork.Create(p.operationContext(ctx), &nettypes.Network{
-		Name:       name,
-		Driver:     "bridge",
-		DNSEnabled: true,
-		Labels: map[string]string{
-			"dill.managed": "true",
-			"dill.stack":   name,
-		},
-	})
+	err = p.createDeclaredNetwork(ctx, name, map[string]string{
+		"dill.managed": "true",
+		"dill.stack":   name,
+	}, false, nil)
 	if err != nil {
 		return fmt.Errorf("creating network %s: %w", name, err)
 	}

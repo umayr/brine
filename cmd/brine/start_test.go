@@ -46,6 +46,21 @@ func TestTheImageNeedsADataFolder(t *testing.T) {
 	}
 }
 
+func TestAnUnusableNetworkRangeStopsTheStart(t *testing.T) {
+	args, flags, set := os.Args, flag.CommandLine, networkRange
+	t.Cleanup(func() { os.Args, flag.CommandLine, networkRange = args, flags, set })
+	for _, value := range []string{"8.8.0.0/16", "10.0.0.0/30", ""} {
+		flag.CommandLine = flag.NewFlagSet("brine", flag.ContinueOnError)
+		os.Args = []string{"brine", "--network-range", value}
+		if _, _, err := parseFlags(); err == nil || !strings.HasPrefix(err.Error(), "--network-range: ") {
+			t.Errorf("brine, %q: %v", value, err)
+		}
+		if err := runAgent([]string{"--network-range", value}); err == nil || !strings.HasPrefix(err.Error(), "--network-range: ") {
+			t.Errorf("brine agent, %q: %v", value, err)
+		}
+	}
+}
+
 // The help is also what a mistyped flag prints, into the container's log.
 func TestTheHelpShowsNoSecretOfTheEnvironment(t *testing.T) {
 	t.Setenv("BRINE_AUTH_PASSWORD", "synthetic-password")
