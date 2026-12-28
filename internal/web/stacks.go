@@ -248,6 +248,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
 	h.fillStackPage(r, detail, on, failure)
+	detail.pageData = detail.pageData.showing(detail.Ref, id)
 	h.render(w, "stacks/detail.html", detail)
 }
 

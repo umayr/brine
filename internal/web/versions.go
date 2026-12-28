@@ -312,7 +312,7 @@ func (h *versionPages) showRestore(w http.ResponseWriter, r *http.Request, stack
 		d.Refused = historyProblem(stack.Name, err)
 		d.Version.Number = number
 	}
-	d.pageData, d.Note = h.head(r, "stacks").under(stackHref(h.at(stack))), note
+	d.pageData, d.Note = h.head(r, "stacks").under(stackHref(h.at(stack))).showing(h.at(stack), stack.ID), note
 	if status != http.StatusOK {
 		audit.Failed(w)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

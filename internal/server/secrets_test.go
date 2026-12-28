@@ -140,6 +140,12 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 	}
 	return &agentapi.WriteSecretResponse{}, nil
 }
+
+// No stack was moved off this host.
+func (h *secretHost) MoveStatus(context.Context, *agentapi.MoveStatusRequest, ...grpc.CallOption) (*agentapi.MoveStatusResponse, error) {
+	return &agentapi.MoveStatusResponse{Answer: &agentapi.MoveAnswer{Answer: &agentapi.MoveAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}}, nil
+}
+
 func (h *secretHost) RemoveSecret(_ context.Context, in *agentapi.RemoveSecretRequest, _ ...grpc.CallOption) (*agentapi.RemoveSecretResponse, error) {
 	h.record("secrets remove " + in.GetName())
 	if h.refuseRemove {

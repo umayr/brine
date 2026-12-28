@@ -189,6 +189,9 @@
     asked = single() ? [] : [...hidden];
     for (const name of asked) next.searchParams.append('hide', name);
     if (again) for (const [name, at] of marks) next.searchParams.append('after', `${at.at}~${at.lines}~${name}`);
+    // An event stream takes no header: see layout.html.
+    const shown = document.querySelector('meta[name="brine-stack"]')?.content;
+    if (shown) next.searchParams.set('_stack', shown);
     return next.pathname + next.search;
   }
   // again goes on after a stream that was lost.

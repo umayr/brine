@@ -176,7 +176,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, "stacks/editor.html", &stackEditorData{
 		Ref:                addressed(r),
-		pageData:           h.head(r, "stacks").under(stackHref(addressed(r))),
+		pageData:           h.head(r, "stacks").under(stackHref(addressed(r))).showing(addressed(r), stack.ID),
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         store.IsNestedModule(activeFile),

@@ -244,6 +244,7 @@ func (s *Server) route() error {
 	// and the health endpoint.
 	r.Use(authn.Middleware)
 	r.Use(audit.Throttle)
+	r.Use(s.shownStack)
 	r.Use(web.SharedReads)
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.

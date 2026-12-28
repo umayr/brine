@@ -228,6 +228,7 @@ func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		_, d.Error = changeError(err)
 	}
+	d.pageData = d.pageData.showing(d.Ref, st.ID)
 	h.render(w, "stacks/change.html", d)
 }
 

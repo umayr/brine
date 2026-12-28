@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/umayr/brine/internal/settingsfile"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
 )
 
@@ -16,8 +17,10 @@ type pageData struct {
 	EngineState   engineState
 	Target        target.Identity
 	CSRF          string
-	User          string
-	AuthEnabled   bool
+	// Shown is, on a page of one stack, its "host/name" and ID.
+	Shown       string
+	User        string
+	AuthEnabled bool
 	// SSO is set where people can sign in through a provider, and Person where
 	// one did to see this page.
 	SSO, Person bool
@@ -42,6 +45,12 @@ func (h *Handler) head(r *http.Request, page string) pageData {
 	if s, known := h.scopeOf(r); known {
 		d.Scope = s
 	}
+	return d
+}
+
+// showing is the head of the page of the stack id, addressed as at.
+func (d pageData) showing(at string, id store.StackID) pageData {
+	d.Shown = at + " " + string(id)
 	return d
 }
 

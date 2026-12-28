@@ -152,3 +152,32 @@ for (const [name, answer, want] of [
     await expect(page.locator('#host-plan-button')).toBeEnabled();
   });
 }
+
+test('each request of a stack page says which stack it shows, and a refusal for another is read out', async ({ page }) => {
+  const refusal = 'This page shows another stack now. Reload it.';
+  await page.goto(new URL(stackPath('observability'), base).href);
+  const shown = await page.locator('meta[name="brine-stack"]').getAttribute('content');
+  expect(shown).toMatch(/^\S+\/observability \S+$/);
+  const said = [];
+  const refuse = (contentType, body) => route => {
+    said.push(route.request().headers()['x-brine-stack']);
+    return route.fulfill({ status: 409, contentType, body });
+  };
+  await page.route(`**${webStackPath('observability')}/host/plan`, refuse('text/plain', refusal));
+  await page.route(`**${apiStackPath('observability')}`, refuse('application/json', JSON.stringify({ error: refusal, code: 'not_deleted' })));
+  await page.locator('#host-plan-button').click();
+  await expect(page.locator('[data-toast]')).toContainText(refusal);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await typeName(page, 'observability');
+  await expect(page.locator('#stack-delete-result')).toHaveText(refusal);
+  // A fetch of the page's own, and a plain form.
+  await page.route('**/said', refuse('text/plain', ''));
+  await page.evaluate(() => fetch('/said'));
+  expect(said).toEqual([shown, shown, shown]);
+  await page.locator('body').evaluate(body => {
+    body.insertAdjacentHTML('beforeend', '<form method="post" action="/said"></form>');
+    body.lastElementChild.addEventListener('submit', event => event.preventDefault());
+    body.lastElementChild.requestSubmit();
+  });
+  expect(await page.locator('form[action="/said"] input[name="_stack"]').inputValue()).toBe(shown);
+});

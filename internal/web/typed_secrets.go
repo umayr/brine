@@ -53,7 +53,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	for k, v := range r.PostForm {
 		switch k {
-		case "_csrf", "revision", "action", "name", "value":
+		case "_csrf", "_stack", "revision", "action", "name", "value":
 			if len(v) == 1 {
 				continue
 			}

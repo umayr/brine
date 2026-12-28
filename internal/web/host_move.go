@@ -178,7 +178,7 @@ func (h *movePages) movePanel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *movePages) renderMove(w http.ResponseWriter, r *http.Request, stack *store.Stack, err error) {
-	d := &movePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))), Panel: h.movePanelOf(r, stack)}
+	d := &movePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))).showing(h.at(stack), stack.ID), Panel: h.movePanelOf(r, stack)}
 	if err != nil {
 		d.Error = h.moveProblem(err)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -332,9 +332,6 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack store.StackID, ho
 	return s.Secrets.RemoveWritten(ctx, stack, name, secretTarget(host), hostWriter{c})
 }
 
-// errOldCopy says why a stack's secret files are left as they are.
-var errOldCopy = &secretfiles.Error{Reason: "a stack of this name was moved off this host, and its old copy's secret files are still here. End the unfinished move first"}
-
 // keptForOldCopy refuses to write or remove secret files under a stack's name
 // while another stack's are there for the old copy of a move: the host holds
 // that move's mark until someone ends it there. Without files of another stack
@@ -355,5 +352,5 @@ func (s *Service) keptForOldCopy(ctx context.Context, c agentapi.HostServiceClie
 	case state.GetState() == "", state.GetState() == host.MoveFinished, state.GetState() == host.MoveCancelled:
 		return nil
 	}
-	return errOldCopy
+	return &secretfiles.Error{Reason: "a stack of this name was moved off this host, and its old copy's secret files are still here. End the unfinished move first"}
 }

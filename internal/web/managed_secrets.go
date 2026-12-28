@@ -239,7 +239,7 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid reference", http.StatusBadRequest)
 		return
 	}
-	allowed := map[string]bool{"_csrf": true, "revision": true, "action": true, "name": true, "connection": true, "vaultPath": true, "property": true, "folder": true, "key": true, "version": true}
+	allowed := map[string]bool{"_csrf": true, "_stack": true, "revision": true, "action": true, "name": true, "connection": true, "vaultPath": true, "property": true, "folder": true, "key": true, "version": true}
 	for k, v := range r.PostForm {
 		if !allowed[k] || len(v) != 1 {
 			http.Error(w, "Invalid reference fields", http.StatusBadRequest)
