@@ -110,8 +110,8 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.waitForLoadState('load');
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.locator('#palette')).toBeVisible();
-  await page.locator('#palette-input').fill('add a host');
-  await expect(page.locator('#palette').getByRole('option', { name: /Add a host/ })).toBeVisible();
+  await page.locator('#palette-input').fill('add host');
+  await expect(page.locator('#palette').getByRole('option', { name: /Add host/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('#host-dialog')).toBeVisible();
   await context.close();
@@ -583,7 +583,7 @@ test('removing a host needs the typed name and says what it does not cancel', as
 for (const theme of ['dark', 'light']) {
   test(`phone layout keeps actions and values visible in ${theme}`, async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts', { theme, width: 390 });
-    await expect(page.getByRole('button', { name: 'Add a host' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add host' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
     for (const key of ['cpu', 'mem', 'disk']) await expect(row(page, 'node-b').locator(`[data-fig="${key}"] .ui-meter-value`)).toHaveText(/^\d+%$/);
     await noOverflow(page);

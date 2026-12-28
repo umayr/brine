@@ -9,7 +9,7 @@
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 {{$name := .Stack.Name}}{{$git := .Stack.Git}}{{$sent := .Change.Sent}}
-<div class="draft-page">
+<div class="draft-page ui-flow">
   {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" $name (printf "/stacks/%s" $name) "Change" ""))}}
   <div class="ui-head"><h1 class="ui-head-title">Change to {{.Stack.Name}}</h1></div>
   {{if .None}}<p class="ui-note">{{$name}} has no pending change.</p>
@@ -22,14 +22,15 @@
   {{if .Conflict}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "change-conflict"))}}<b>The repository changed the same files</b>{{template "ui/alert-more"}}<span>Nothing can be pushed as it is. The difference below is from the repository's files as they are now: keep yours in their place, edit yours first, or discard them.</span>
     <div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{$name}}/change/keep" hx-vals='{"token":"{{.Token}}"}' hx-target="#change-result" hx-disabled-elt="this">Keep mine</button></div>{{template "ui/alert-end"}}{{end}}
   {{if and .Files (not .Conflict)}}
-  <form class="ui-form" id="change-push" hx-post="/web/stacks/{{$name}}/change/push" hx-target="#change-result" hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-request='{"timeout":1500000}'
+  <form id="change-push" hx-post="/web/stacks/{{$name}}/change/push" hx-target="#change-result" hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-request='{"timeout":1500000}'
     data-tell="change-result" data-tell-busy="Pushing…" data-tell-lost="What came of it is not known. Reload this page.">
     <input type="hidden" name="token" value="{{.Token}}">
-    <label for="change-message">Message</label>
+    {{template "ui/row" (dict "For" "change-message" "Label" "Message")}}
     <input class="ui-input" id="change-message" name="message" value="{{.Message}}" maxlength="500" required aria-describedby="change-note">
-    <p class="ui-form-hint" id="change-note">One commit of these files alone, pushed to <span class="ui-mono">{{$git.Branch}}</span> of {{$git.Repository}}. {{if .AutoDeploy}}Auto-deploy is on, so it is then deployed as after any push.{{else}}Nothing is deployed.{{end}}</p>
-    <div class="ui-form-actions">
-      <button type="submit" class="ui-button ui-button-primary">Commit and push</button>
+    {{template "ui/row-end"}}
+    <p class="ui-note" id="change-note">One commit of these files alone, pushed to <span class="ui-mono">{{$git.Branch}}</span> of {{$git.Repository}}. {{if .AutoDeploy}}Auto-deploy is on, so it is then deployed as after any push.{{else}}Nothing is deployed.{{end}}</p>
+    <div class="ui-save">
+      <button type="submit" class="ui-button ui-button-primary">Push</button>
       {{template "change-ways" .}}
     </div>
   </form>

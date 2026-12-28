@@ -14,7 +14,7 @@ async function open(page, base) {
   await page.waitForURL('**/settings/backup');
 }
 const history = page => page.getByRole('table', { name: 'Backup history, newest first' });
-const nowButton = page => page.getByRole('button', { name: 'Back up now', exact: true });
+const nowButton = page => page.getByRole('button', { name: 'Backup', exact: true });
 
 test('Backup is off: the switch says so, with no fabricated data or button', async ({ page }) => {
   await open(page, off);
@@ -48,7 +48,7 @@ test('Configured: schedule, retention, destination and newest-first history; no 
   await expect(page.locator('main')).not.toContainText('Backup failed');
 });
 
-test('Back up now succeeds and reports the snapshot', async ({ page }) => {
+test('Backup succeeds and reports the snapshot', async ({ page }) => {
   await open(page, ok);
   await nowButton(page).click();
   await expect(page.locator('#backup-outcome')).toContainText('Backup succeeded');

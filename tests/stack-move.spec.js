@@ -80,16 +80,16 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
 
   // The panel follows the move without a reload.
   await expect(page.locator('.move-status')).toContainText('Moved', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on barn');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
   await expect(page.locator('.move-command')).toHaveText('docker volume rm notes_db');
   await looks(page, info, 'moved');
 
-  await press(page.locator('summary', { hasText: 'Return to the old copy' }));
+  await press(page.locator('summary', { hasText: 'Move back' }));
   await expect(page.locator('details[open]')).toContainText('Everything written on barn');
   await page.getByLabel('Type notes to continue').first().fill('notes');
   await page.getByLabel('Type notes to continue').first().press('Enter');
   await expect(page.locator('.move-status')).toContainText('Back on the old copy', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on attic');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
 });
 
 test('a copy that differs waits for a person, who cancels', async ({ page }, info) => {
@@ -112,7 +112,7 @@ test('a copy that differs waits for a person, who cancels', async ({ page }, inf
   await expect(dialog).toContainText('stays on cabin');
   await press(dialog.getByRole('button', { name: 'Cancel the move' }));
   await expect(page.locator('.move-status')).toContainText('Cancelled', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on cabin');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
 });
 
 test('everything that stands against a move is said at once', async ({ page }, info) => {

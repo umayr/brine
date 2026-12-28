@@ -181,7 +181,7 @@ func TestStackBackupMetrics(t *testing.T) {
 	if err != nil || schedule == nil {
 		t.Fatal(schedule, err)
 	}
-	// run is one "Back up now" answered with result. A worker may drop what was
+	// run is one "Backup" answered with result. A worker may drop what was
 	// queued before it started; only then is it asked for again, so that no
 	// second request is left behind the one that ran.
 	run := func(result webhooks.TriggerResult) string {

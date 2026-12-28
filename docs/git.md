@@ -86,7 +86,7 @@ turns it on in the browser. The saved credential then needs write access.
 The stack's Pkl files can then be edited in Brine, also by **Change version**. What
 is typed is a **pending change**: plans, deploys and auto-deploy go on using the
 repository's files. The stack's page says so and offers **Review**, which shows
-the difference, a commit message and **Commit and push**.
+the difference, a commit message and **Push**.
 
 - The push is one commit of that stack's files on the connected branch, by the Git
   identity of Brine's user, or `Brine`. It is never forced and nothing is merged.
@@ -209,7 +209,7 @@ of the stack like any other.
 - **Pull latest** keeps uncommitted edits, unless an incoming commit changes an
   edited file; then it names the files and changes nothing. A pull that would
   overwrite an untracked or ignored file is refused.
-- **Commit and push** commits changed and deleted tracked files and files made in
+- **Push** commits changed and deleted tracked files and files made in
   the editor, listed first; other untracked and ignored files are left out. It
   commits nothing if the list holds a secret-looking name (`.env`, `.env.*`, `*.env`,
   `*.pem`, `*.key`, keystores, SSH private keys, `.htpasswd`, `.netrc`) or the

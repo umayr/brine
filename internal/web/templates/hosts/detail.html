@@ -9,7 +9,7 @@
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <div id="host-head">
     <header class="ui-head">
-      <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "host-facts")}}<span><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here"}}{{end}}</span></button></h1>
+      <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "host-facts")}}<span><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here" $h.Title}}{{end}}</span></button></h1>
       {{if and $h.Connected $h.EngineKnown}}<span class="ui-lines-version">{{$h.Engine}}</span>{{end}}
       <span class="ui-head-spacer"></span>
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
@@ -67,8 +67,8 @@
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and past deploys keep the old name.")}}
         <input class="ui-input" id="host-rename" name="name" value="{{$h.Title}}" maxlength="64" required spellcheck="false" aria-describedby="host-rename-help">
+        {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
     </form>
     {{if $h.Local}}
     {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address.")}}

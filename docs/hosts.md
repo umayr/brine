@@ -15,7 +15,7 @@ and [deploys stacks](deploying.md).
 
 ## Add a host
 
-Open **Hosts → Add a host**, choose the access and engine, then
+Open **Hosts → Add host**, choose the access and engine, then
 run the command in a root shell on the host. Do not just prefix `sudo`: the
 Podman command has two parts.
 
@@ -71,7 +71,7 @@ under **Settings → General**.
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays;
 access that the command lowered stays lowered.
-**Add a host** never removes a container, so it cannot take over a host paired with
+**Add host** never removes a container, so it cannot take over a host paired with
 another Brine.
 
 **Changing engine** (say Docker to rootless Podman): the new command cannot

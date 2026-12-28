@@ -4,15 +4,15 @@
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
-<div class="draft-page">
+<div class="draft-page ui-flow">
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Stack) "Restore" ""))}}
 <div class="ui-head"><h1 class="ui-head-title">Restore version {{.Version.Number}} of {{.Stack}}</h1></div>
 {{with .Note}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "restore-note"))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
 {{if .Refused}}
 <p class="ui-note stack-break" id="restore-refused">{{.Refused}}</p>
-<div class="nf-actions"><a href="/stacks/{{.Stack}}?tab=history" class="ui-button ui-button-outline">Back to History</a></div>
+<div class="nf-actions"><a href="/stacks/{{.Stack}}?tab=history" class="ui-button ui-button-outline">History</a></div>
 {{else}}
-<p class="set-lead">Puts the stack's files back as they were in this version, as a new version. Nothing is deployed, and containers, volumes, databases, variables and secrets stay as they are.</p>
+<p class="set-lead">Saved as a new version. Nothing is deployed; data, variables and secrets stay.</p>
 {{if .Outside}}<p class="ui-note" id="restore-outside">The files as they are now are not a version yet. They are kept as one first.</p>{{end}}
 <section aria-labelledby="restore-changes">
   <h2 id="restore-changes" class="ui-section-title">What changes</h2>

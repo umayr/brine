@@ -21,7 +21,7 @@
 .ui-lines-acts .ui-button-ghost { --btn-fg: var(--text-muted); opacity: 0; }
 .ui-lines-acts .ui-button-ghost:hover { --btn-fg: var(--text-default); }
 .ui-lines-row:is(:hover, :focus-within, :has(> [aria-expanded="true"])) > .ui-lines-acts .ui-button-ghost { opacity: 1; }
-.ui-lines-more { grid-column: says / -1; min-width: 0; padding: 2px 0 var(--space-4); }
+.ui-lines-more { grid-column: says / -1; min-width: 0; padding: 0 0 var(--space-4); }
 .ui-lines-more > p { max-width: 72ch; margin: 0 0 var(--space-3); }
 .ui-lines-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; }
 .ui-lines-facts > div { min-width: 0; }

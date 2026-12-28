@@ -1,5 +1,5 @@
 /* One host's part of a list: its name with how many it has, then the rows, or one notice why there are none. */
-.ui-host-group { min-width: 0; margin: 0 0 var(--space-6); }
+.ui-host-group { min-width: 0; margin: 0 0 var(--space-8); }
 .ui-host-group-name { margin: 0 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-host-group-count { margin-left: var(--space-1); font-variant-numeric: tabular-nums; }
 .ui-host-group-dim { opacity: var(--disabled-opacity); }

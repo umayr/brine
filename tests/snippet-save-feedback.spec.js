@@ -4,7 +4,7 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 const editPath = '/recipes/simple-web-service/edit';
 
 for (const [mode, routePath, endpoint, method, action] of [
-  ['create', '/recipes/new', '**/web/recipes', 'POST', 'Create building block'],
+  ['create', '/recipes/new', '**/web/recipes', 'POST', 'Create'],
   ['edit', editPath, '**/web/recipes/simple-web-service', 'PUT', 'Save'],
 ]) {
   test(`${mode} keeps an unconfirmed save visible and drops duplicate submits`, async ({ page }) => {

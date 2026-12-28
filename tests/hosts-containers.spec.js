@@ -182,8 +182,8 @@ test('the remote detail page has logs, metrics and no console', async ({ browser
   await expect(page.locator('#log-container')).toContainText('synthetic log line 1 from web', { timeout: 10000 });
   await expect(page.locator('#log-status')).toHaveText('live');
   await page.getByRole('heading', { level: 1 }).getByRole('button').click();
-  await expect(page.getByText(/No console here/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Console' })).toHaveCount(0);
+  await expect(page.locator('#console-remote-note')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Console', exact: true })).toHaveCount(0);
   await page.locator('#container-metrics-refresh').click();
   await expect(page.locator('#container-metrics')).toContainText('CPU');
   await snap(page, 'detail-dark-1440');
