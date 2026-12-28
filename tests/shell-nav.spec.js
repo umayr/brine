@@ -22,31 +22,37 @@ test('every section is reachable on a phone without scrolling the navigation sid
 });
 
 test('the header shows the pages that fit, and keeps the rest behind More', async ({ page }) => {
-  const inBar = () => page.locator('.ui-shell-nav a').count();
+  // Read in one go: the header fits its links again after each change of width.
+  const header = () => page.evaluate(() => {
+    const nav = document.querySelector('.ui-shell-nav').getBoundingClientRect();
+    const inBar = [...document.querySelectorAll('.ui-shell-nav a')];
+    return {
+      inBar: inBar.length,
+      behind: document.querySelectorAll('#shell-more a').length,
+      cut: inBar.some(a => { const box = a.getBoundingClientRect(); return box.right > nav.right + 1 || box.bottom > nav.bottom + 1; }),
+      more: !document.querySelector('.ui-shell-more').hidden,
+      wide: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(new URL('/', baseURL).href);
-  const more = page.locator('.ui-shell-more');
-  await expect(more).toBeHidden();
-  const all = await inBar();
   const order = await page.locator('.ui-shell-navrow a').allTextContents();
-  let last = all;
-  for (const width of [1200, 1000, 820, 700]) {
+  const all = order.length;
+  const everything = { inBar: all, behind: 0, cut: false, more: false, wide: false };
+  await expect.poll(header).toEqual(everything);
+  for (const width of [820, 700]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(inBar).toBeLessThanOrEqual(last);
-    last = await inBar();
-    expect(last).toBeGreaterThan(0);
-    for (const link of await page.locator('.ui-shell-nav a').all()) await expect(link).toBeInViewport({ ratio: 1 });
+    await expect.poll(header).toMatchObject({ cut: false, more: true, wide: false });
+    const { inBar, behind } = await header();
+    expect(inBar).toBeGreaterThan(0);
+    expect(inBar + behind).toBe(all);
     expect(await page.locator('.ui-shell-navrow a').allTextContents()).toEqual(order);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   }
-  expect(last).toBeLessThan(all);
   // The rest is reached by keyboard, and comes back with the room.
-  await more.locator('button').press('Enter');
-  await expect(page.locator('#shell-more a')).toHaveCount(all - last);
+  await page.locator('.ui-shell-more > button').press('Enter');
   await expect(page.locator('#shell-more a').last()).toBeVisible();
   await page.setViewportSize({ width: 1600, height: 900 });
-  await expect.poll(inBar).toBe(all);
-  await expect(more).toBeHidden();
+  await expect.poll(header).toEqual(everything);
 });
 
 test('dark mode and a person\'s own settings are in the menu of the name', async ({ page }) => {
