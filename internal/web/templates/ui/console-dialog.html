@@ -1,7 +1,7 @@
 {{/* ui/console-dialog: the one console dialog of a page. A button with data-console-open
      opens it for its data-console-url and data-console-name. */ -}}
 {{define "ui/console-dialog"}}
-<link rel="stylesheet" href="/static/vendor/container-console.css">
+<link rel="stylesheet" href="{{static "vendor/container-console.css"}}">
 <dialog class="ui-dialog" data-console-dialog aria-labelledby="console-heading" aria-describedby="console-warning">
   <section class="ui-dialog-panel ui-console-panel">
     <h2 id="console-heading" class="ui-dialog-title">Console: <span data-console-name></span></h2>
@@ -14,5 +14,5 @@
     </div>
   </section>
 </dialog>
-<script type="module" src="/static/vendor/container-console.js"></script>
+<script type="module" src="{{static "vendor/container-console.js"}}"></script>
 {{end}}

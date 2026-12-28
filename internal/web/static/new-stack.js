@@ -42,7 +42,7 @@ byId('git-auto-deploy').addEventListener('change', event => { byId('poll-row').h
 // ---------------------------------------------------------------- the editor
 
 let editor;
-const loadEditor = () => editor ??= import('/static/vendor/editor.js');
+const loadEditor = () => editor ??= import(page.dataset.editor);
 
 async function attachEditor(textarea) {
   const { createBrinePklEditor } = await loadEditor();

@@ -92,21 +92,21 @@
     <div id="container-metrics" hx-get="{{$metrics}}" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false"></div>
     <button id="container-metrics-refresh" type="button" class="ui-live" hx-get="{{$metrics}}" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh<span class="sr-only"> metrics</span></span></button>
   </section>
-  <script src="/static/live-updates.js" defer></script>
+  <script src="{{static "live-updates.js"}}" defer></script>
   {{end}}
 
   {{$logs := printf "/web/containers/%s/logs" .Container.ID}}{{if .Remote}}{{$logs = .Remote.LogsURL}}{{end}}
   {{template "ui/log-viewer" (dict "URL" $logs "Label" (printf "Container logs for %s" .Container.Name))}}
 
   {{if .Remote}}
-  <script src="/static/host-containers.js" defer></script>{{end}}
+  <script src="{{static "host-containers.js"}}" defer></script>{{end}}
 
   {{if and .ConsoleAvailable .CSRF}}{{template "ui/console-dialog"}}{{end}}
 
 </div>
 
-<script src="/static/log-prefs.js" defer></script>
-<script src="/static/log-viewer.js" defer></script>
+<script src="{{static "log-prefs.js"}}" defer></script>
+<script src="{{static "log-viewer.js"}}" defer></script>
 <script>
 // Start is off while the container runs. The state each action returns says
 // whether it runs now, so Start follows it without a reload.
