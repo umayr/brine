@@ -28,7 +28,7 @@
 <section class="stack-part" aria-labelledby="backup-schedule-title">
   <h2 id="backup-schedule-title" class="ui-section-title">Schedule</h2>
   {{if .Recipe.Problem}}{{template "ui/jobs-unknown" .Recipe}}{{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
-  {{else if not .Recipe.Jobs}}<p class="ui-none" data-backup-no-job>This stack has no backup job. <a class="ui-button ui-button-outline ui-button-sm" href="https://umayr.github.io/brine/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">How to add one</a></p>{{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
+  {{else if not .Recipe.Jobs}}<p class="ui-none" data-backup-no-job>This stack has no backup job. <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">How to add one</a></p>{{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
   {{else}}
   <form hx-post="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
     {{template "ui/row" (dict "For" "backup-job" "Label" "Job" "Help" "One of the stack's jobs. It reads BRINE_BACKUP_ID, writes to a temporary name and renames it, and deletes its own old backups. Brine only knows whether it succeeded.")}}<select class="ui-select ui-mono" id="backup-job" name="job" required aria-describedby="backup-job-help">{{if not .Job}}<option value="">Choose a job</option>{{end}}{{range .Recipe.Jobs}}<option value="{{.}}"{{if eq . $.Job}} selected{{end}}>{{.}}</option>{{end}}</select>{{template "ui/row-end"}}
@@ -46,7 +46,7 @@
   <div class="stack-help" id="backup-restoring" hidden>
     <p>Brine does not restore a backup. Do it with the tool that made it:</p>
     <ol><li>Find the backup where the job wrote it.</li><li>Restore it into an empty place and check it.</li><li>Stop what writes the data, put it back, then start it again.</li></ol>
-    <p><a href="https://umayr.github.io/brine/backups/daily/#get-the-data-back" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
+    <p><a href="https://brine.umayr.ca/backups/daily/#get-the-data-back" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
   </div>
 </div>{{end}}
 {{with .Destination}}

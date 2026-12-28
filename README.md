@@ -14,8 +14,8 @@ really happened after.
 > break what the last one did. Try it on something you can afford to lose, and
 > keep your own backups.
 
-**[Documentation](https://umayr.github.io/brine/)** · [Install](https://umayr.github.io/brine/start/install/) ·
-[Your first stack](https://umayr.github.io/brine/start/first-stack/) · [Security](https://umayr.github.io/brine/access/security/)
+**[Documentation](https://brine.umayr.ca/)** · [Install](https://brine.umayr.ca/start/install/) ·
+[Your first stack](https://brine.umayr.ca/start/first-stack/) · [Security](https://brine.umayr.ca/access/security/)
 
 ## Why Brine
 
@@ -81,7 +81,7 @@ run, and hosts connect out to Brine, so they open no port.
 ### When not to use it
 
 - You want to keep your Compose files as they are. Brine
-  [converts them](https://umayr.github.io/brine/start/from-compose/), once, and does
+  [converts them](https://brine.umayr.ca/start/from-compose/), once, and does
   not run them.
 - You need image builds, Swarm or Kubernetes.
 - You need something long proven. Brine is young: try it on a stack you can
@@ -94,7 +94,7 @@ repository and share one version.
 
 You need Docker 26 or newer, or Podman 4.9 or newer. **Access to the engine's
 socket is root access to the host**, so read about
-[security](https://umayr.github.io/brine/access/security/) before you open Brine to others.
+[security](https://brine.umayr.ca/access/security/) before you open Brine to others.
 
 ```sh
 sudo install -d -m 0700 /var/lib/brine
@@ -107,7 +107,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
 docker logs brine   # the password and API token, shown once
 ```
 
-Then open <http://localhost:8080>. [Install](https://umayr.github.io/brine/start/install/) also has
+Then open <http://localhost:8080>. [Install](https://brine.umayr.ca/start/install/) also has
 Compose, Unraid, Podman and systemd.
 
 Working with a coding agent? Give it the [guide for agents](docs/agents.md). It can

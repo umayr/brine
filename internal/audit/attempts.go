@@ -22,9 +22,7 @@ func (s *Store) ReadAttempts(filter, host string, offset, limit int) (Page, erro
 			ended[attempt{e.Op, e.Action}] = true
 		}
 	}
-	if filter = strings.ToLower(strings.TrimSpace(filter)); filter == oldDeploy {
-		filter = deploy
-	}
+	filter = strings.ToLower(strings.TrimSpace(filter))
 	// Filtered after pairing, so that a filter that misses a result does not
 	// show its operation as still running.
 	page := Page{Status: all.Status}

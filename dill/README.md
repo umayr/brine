@@ -1,6 +1,6 @@
 # Dill
 
-Dill deploys container stacks to Docker or Podman from a typed [Pkl](https://pkl-lang.org) file. It catches mistakes before touching the engine, shows a plan, and changes only containers it created, unless you tell it to [take over](https://umayr.github.io/brine/dill/from-compose/) others. It is a CLI and needs no server; [Brine](../README.md) is its optional web UI, released with the same version.
+Dill deploys container stacks to Docker or Podman from a typed [Pkl](https://pkl-lang.org) file. It catches mistakes before touching the engine, shows a plan, and changes only containers it created, unless you tell it to [take over](https://brine.umayr.ca/dill/from-compose/) others. It is a CLI and needs no server; [Brine](../README.md) is its optional web UI, released with the same version.
 
 ## Install
 
@@ -44,7 +44,7 @@ dill down       # keeps volumes and networks
 
 More in [`examples/`](examples). Evaluating a recipe runs Pkl, which reads environment variables and files: use only recipes you trust.
 
-Dill refuses a container that has the wanted name but not this stack's and service's labels, even with `--force-recreate`. Rename or remove it yourself, or [take it over](https://umayr.github.io/brine/dill/from-compose/).
+Dill refuses a container that has the wanted name but not this stack's and service's labels, even with `--force-recreate`. Rename or remove it yourself, or [take it over](https://brine.umayr.ca/dill/from-compose/).
 
 ## Commands
 
@@ -57,15 +57,15 @@ Dill refuses a container that has the wanted name but not this stack's and servi
 | `logs`, `exec`, `ps`, `status`, `stacks` | Inspect |
 | `job`, `lock`, `secrets`, `cutover`, `recover` | Jobs, image pins, secret files, Compose moves, rollback recovery |
 
-All commands, flags and exit codes: [commands](https://umayr.github.io/brine/dill/commands/). `dill up` keeps containers of services you removed from the recipe unless you pass `--prune`.
+All commands, flags and exit codes: [commands](https://brine.umayr.ca/dill/commands/). `dill up` keeps containers of services you removed from the recipe unless you pass `--prune`.
 
 ## Documentation
 
-- [Use Dill without Brine](https://umayr.github.io/brine/dill/start/)
-- [Commands](https://umayr.github.io/brine/dill/commands/) and [every recipe field](https://umayr.github.io/brine/recipes/fields/)
-- [Keep data](https://umayr.github.io/brine/recipes/data/): volumes, storage markers, snapshots
-- [From Compose](https://umayr.github.io/brine/dill/from-compose/) and [from Quadlet](https://umayr.github.io/brine/dill/from-quadlet/)
-- [When a deploy fails](https://umayr.github.io/brine/dill/failures/)
+- [Use Dill without Brine](https://brine.umayr.ca/dill/start/)
+- [Commands](https://brine.umayr.ca/dill/commands/) and [every recipe field](https://brine.umayr.ca/recipes/fields/)
+- [Keep data](https://brine.umayr.ca/recipes/data/): volumes, storage markers, snapshots
+- [From Compose](https://brine.umayr.ca/dill/from-compose/) and [from Quadlet](https://brine.umayr.ca/dill/from-quadlet/)
+- [When a deploy fails](https://brine.umayr.ca/dill/failures/)
 
 For contributors: [testing and conformance](docs/conformance.md),
 [config hash policy](docs/config-hash-policy.md), [schema release](docs/schema-release.md).

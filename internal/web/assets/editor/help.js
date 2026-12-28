@@ -5,7 +5,7 @@ import { blockAt, read, tokenAt } from './scan.js';
 import { fileOf, model } from './state.js';
 import { plain } from './help-text.js';
 
-const REFERENCE = 'https://umayr.github.io/brine/recipes/fields/';
+const REFERENCE = 'https://brine.umayr.ca/recipes/fields/';
 // The heading there of each class. scripts/site-check.mjs looks for them.
 const SECTION = {
   Recipe: 'stack', Service: 'service', Dependency: 'dependency', HealthCheck: 'health-check', LifecycleHooks: 'hooks', Port: 'port', Mount: 'mount',

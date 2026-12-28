@@ -19,7 +19,7 @@
 {{else if .Recipe}}
 {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Check before you create</b>{{template "ui/alert-buttons"}}<button type="submit" form="compose-create" id="compose-create-button" data-create-submit class="ui-button ui-button-primary ui-button-sm">Create</button>{{template "ui/alert-more"}}
     {{with .Warnings}}<ul class="nf-compose-list" data-compose-act>
-      {{range .}}<li>{{.Text}}{{with .Names}} <span class="ui-mono">{{.}}</span>.{{end}}{{if .Secrets}} <a href="https://umayr.github.io/brine/stacks/secrets/" rel="noreferrer noopener" target="_blank">Move {{if eq .Secrets 1}}it to a secret{{else}}them to secrets{{end}}</a>.{{end}}</li>{{end}}
+      {{range .}}<li>{{.Text}}{{with .Names}} <span class="ui-mono">{{.}}</span>.{{end}}{{if .Secrets}} <a href="https://brine.umayr.ca/stacks/secrets/" rel="noreferrer noopener" target="_blank">Move {{if eq .Secrets 1}}it to a secret{{else}}them to secrets{{end}}</a>.{{end}}</li>{{end}}
     </ul>{{end}}
     <p class="nf-compose-more">{{template "ui/opens" (dict "ID" "compose-notes" "Text" .NotesTitle)}}</p>
     <div id="compose-notes" hidden>

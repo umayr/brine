@@ -678,8 +678,7 @@ func (s *Store) DeployedOrMayHave(stack store.StackID, host string, since time.T
 
 // DeployedLocally reports whether this machine has deployed the stack made at
 // since: a deploy or update that succeeded, or any request sent while its
-// containers were there, such as the Teardown of a stack an older Brine
-// deployed.
+// containers were there.
 func (s *Store) DeployedLocally(stack store.StackID, since time.Time) (bool, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {

@@ -37,7 +37,7 @@ person reads the plan and deploys it.**
 
 ## Install Brine
 
-Follow [Install](https://umayr.github.io/brine/start/install/) for Docker, Podman, Unraid or systemd,
+Follow [Install](https://brine.umayr.ca/start/install/) for Docker, Podman, Unraid or systemd,
 with a version tag, never `latest`. What matters:
 
 - The data folder is private (`0700`) and mounted **at the same path** inside and
@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "dill:schema@0.45.0"
+amends "dill:schema@0.46.1"
 
 import "dill:helpers" as dill
 
@@ -84,7 +84,7 @@ volumes { ["data"] {} }
 secrets { "db-password" }
 ```
 
-- Every property is in the [recipe reference](https://umayr.github.io/brine/recipes/fields/). Look it up;
+- Every property is in the [recipe reference](https://brine.umayr.ca/recipes/fields/). Look it up;
   do not carry names over from Compose.
 - Take the image's port, data path and variables from its own documentation. Use an
   exact version, not `latest`, and make sure it exists:
@@ -109,11 +109,11 @@ not set. `dill.required("TZ")` fails when it is not set, and `dill.optional("TZ"
 is null. Variables are not for secrets.
 
 **Secrets** are files. The person types the value, or binds it to Vault or
-Infisical, on the stack's **Variables** tab ([how](https://umayr.github.io/brine/stacks/secrets/)). Prefer an app's
+Infisical, on the stack's **Variables** tab ([how](https://brine.umayr.ca/stacks/secrets/)). Prefer an app's
 `…_FILE` setting, as above. Rootful engines only.
 
 - An app that reads a password only from a variable takes it
-  [as a variable](https://umayr.github.io/brine/stacks/secrets/#ask-for-a-secret):
+  [as a variable](https://brine.umayr.ca/stacks/secrets/#ask-for-a-secret):
   `secrets { ["db-password"] { variable = "DB_PASSWORD" } }`.
 - **An app that does not run as root cannot read a secret with the default
   owner.** Give the grant the user from above: `uid = 65534; gid = 65534`.
@@ -127,7 +127,7 @@ In Brine, **New stack → Paste Compose** converts it. Over the API,
 `POST /api/compose` answers with `recipe`, `variables`, `secrets` and `notes`, or
 with `problems`, each with its line and what to do; it stores nothing and needs an
 owner's token. Without Brine, write the recipe by hand with the
-[table of differences](https://umayr.github.io/brine/dill/from-compose/).
+[table of differences](https://brine.umayr.ca/dill/from-compose/).
 
 Afterwards move each password from `environment` to a secret, and check that
 nothing private is left in the file.
@@ -135,9 +135,9 @@ nothing private is left in the file.
 ### An app that already runs
 
 Its data must come along, and two copies must never write to it at once.
-[Bring in running apps](https://umayr.github.io/brine/start/bring-in/) is the procedure: keep
+[Bring in running apps](https://brine.umayr.ca/start/bring-in/) is the procedure: keep
 the volumes by their real names with `ownership = "external"` and back up.
-**The person does the [take-over](https://umayr.github.io/brine/start/bring-in/#take-over), never you:** write the
+**The person does the [take-over](https://brine.umayr.ca/start/bring-in/#take-over), never you:** write the
 recipe, then ask them to Plan, tick **Take over** and Apply, or to stop the old
 containers, **keeping the volumes**. Never suggest `docker compose down -v` or a
 prune.
@@ -218,7 +218,7 @@ each against the saved file: see that only what you meant changed. A diff marked
   and give a new stack the one that the guide names.
 - `409`: the files changed, so read the stack again. `429`: wait, then try again.
 
-**With another token.** [The API](https://umayr.github.io/brine/reference/api/) takes `Authorization: Bearer <token>`. The
+**With another token.** [The API](https://brine.umayr.ca/reference/api/) takes `Authorization: Bearer <token>`. The
 person makes one under **Settings → API tokens**, with an end date. Read any token
 from an environment variable or a file; never put it in a command line, a
 repository or your answer.
@@ -260,5 +260,5 @@ Look before you say it works.
 | Permission denied on `/data` | Set `user`, or `owner` on a relative bind mount |
 | Outcome **unknown** | Do not try again. The person inspects the host first |
 
-More: [deploying](https://umayr.github.io/brine/stacks/deploy/), [variables and files](https://umayr.github.io/brine/stacks/variables/),
-[Git stacks](https://umayr.github.io/brine/stacks/git/), [other hosts](https://umayr.github.io/brine/hosts/add/), [known limits](https://umayr.github.io/brine/reference/limits/).
+More: [deploying](https://brine.umayr.ca/stacks/deploy/), [variables and files](https://brine.umayr.ca/stacks/variables/),
+[Git stacks](https://brine.umayr.ca/stacks/git/), [other hosts](https://brine.umayr.ca/hosts/add/), [known limits](https://brine.umayr.ca/reference/limits/).

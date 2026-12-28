@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });
-const SITE = 'https://umayr.github.io/brine/';
+const SITE = 'https://brine.umayr.ca/';
 const wanted = process.argv[2]?.replace(/^v/, '');
 const wrong = [];
 

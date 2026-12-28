@@ -15,7 +15,7 @@ import (
 )
 
 // StateAdvice is what to do about a file of Brine's state that cannot be used.
-const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://umayr.github.io/brine/reference/upgrade/"
+const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://brine.umayr.ca/reference/upgrade/"
 
 type Config struct {
 	Version         string // this Brine's release, not a setting: main fills it
