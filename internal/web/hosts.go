@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // hostPages are the hosts, and what is recorded of them over time.
@@ -134,6 +135,9 @@ type hostView struct {
 	Here  bool
 	// Shared says that the name is not this host's alone, or is empty.
 	Shared string
+	// InSettings is set where the host's Settings show its access, which its
+	// facts then leave out.
+	InSettings bool
 	// Last is what a silent host last reported, or nil.
 	Last *hostLast
 	// Socket and Location are of Brine's own machine; Location is empty when
@@ -338,7 +342,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 	if local, ok := h.localHost(ctx); ok {
 		v = buildHostView(local)
 	} else {
-		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Href: "/containers", Local: true, Metrics: "none"}
+		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Href: hostsPath + "/" + hostdeploy.LocalHost, Local: true, Metrics: "none"}
 		var err error
 		live := liveOf(ctx)
 		if live != nil {
@@ -412,6 +416,8 @@ type hostDetailData struct {
 	pageData
 	Host    hostView
 	History historyView
+	// ConsoleSwitch is the console in the containers of Brine's own host.
+	ConsoleSwitch featureSwitch
 	// Summary is the links to its inventories, counted once the page is open.
 	Summary hostSummary
 	// PairingOff says why the host cannot be edited, or is empty.
@@ -438,24 +444,49 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	h.showHost(w, r, chi.URLParam(r, "id"), answer)
 }
 
-// showHost is the page of the host id.
+// showOwnHost is the page of Brine's own host, for a change that was not asked
+// under its address.
+func (h *hostPages) showOwnHost(w http.ResponseWriter, r *http.Request) {
+	h.showHost(w, r, hostdeploy.LocalHost, hostAnswer{})
+}
+
+// showHost is the page of the host id. Brine's own host has one with or without
+// its agent.
 func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, answer hostAnswer) {
-	if !h.hostPageAllowed(w, r, id) {
+	local := id == hostdeploy.LocalHost
+	if local {
+		w.Header().Set("Cache-Control", "no-store")
+		if !hostsOwner(w, r) {
+			return
+		}
+	} else if !h.hostsReadAllowed(w, r) {
 		return
 	}
-	host, ok := h.hostDirectory(r.Context()).Get(id)
-	if !ok {
-		w.WriteHeader(http.StatusNotFound)
-		h.render(w, "refused.html", h.missingHost(r, "hosts", hostsPath))
-		return
-	}
-	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
-	if view.Local {
-		view.Title, view.Here = view.Name, h.marksHere()
+	history := h.historyView()
+	var view hostView
+	if local && !h.Deploys.LocalOn() {
+		// Nothing measures it without its agent.
+		view, history = h.localRow(r.Context()), historyView{}
+	} else {
+		host, ok := h.hostDirectory(r.Context()).Get(id)
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			h.render(w, "refused.html", h.missingHost(r, "hosts", hostsPath))
+			return
+		}
+		view = h.pairedView(r.Context(), host, h.hostNames(r.Context()))
+		if local {
+			view.Title, view.Here = view.Name, h.marksHere()
+		}
 	}
 	view.Shared = h.namesakes(r.Context())[id]
 	view.tellDisk(h.diskOf(r.Context(), id))
-	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason(), hostAnswer: answer}
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: history, PairingOff: h.pairingOffReason(), hostAnswer: answer}
+	if local {
+		data.ConsoleSwitch = h.switchOf(r, switches.Console, h.console.local != nil && h.console.local.local)
+	} else {
+		data.Host.InSettings = data.CSRF != "" && data.CanOwn()
+	}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil

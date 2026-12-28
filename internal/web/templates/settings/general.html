@@ -72,10 +72,6 @@
     {{template "ui/row-end"}}
     {{end}}
   </section>
-  <section aria-labelledby="console-heading">
-    <h2 id="console-heading" class="ui-section-title">Console</h2>
-    {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console on this host" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address. A paired host has its own permission.")}}
-  </section>
   {{end}}
 {{with .NetworkRange}}
   <section aria-labelledby="networks-heading">

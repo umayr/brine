@@ -14,15 +14,14 @@
       <span class="ui-head-spacer"></span>
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
       {{if $change}}
-      {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
       <button type="button" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-host-revoke-open data-palette-action="Remove host">{{icon "x"}}<span>Remove host</span></button>
       {{end}}
     </header>
     <div class="hosts-facts" id="host-facts" hidden>
       <dl class="ui-lines-facts">{{template "host-facts" $h}}</dl>
-      {{if and .PairingOff (not $h.Local)}}<p class="ui-note">{{.PairingOff}}</p>{{end}}
     </div>
-    {{if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
+    {{if and $h.Why (not $h.Words)}}<p class="ui-note">{{$h.Why}}</p>
+    {{else if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
     {{- if $h.Upgrade}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
     {{- if and $h.LastSeen.ISO (not $h.Connected)}} <small>last seen {{template "ui/time" $h.LastSeen}}</small>{{end}}
     {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/resources/disk?host={{$h.ID}}">Disk usage</a>{{end}}
@@ -64,11 +63,26 @@
     <h2 id="host-settings-heading" class="ui-section-title">Settings</h2>
     <form method="post" action="/hosts/{{$h.ID}}/name" aria-label="Name" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and records of the past keep the name of their time.")}}
+      {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and past deploys keep the old name.")}}
         <input class="ui-input" id="host-rename" name="name" value="{{$h.Title}}" maxlength="64" required spellcheck="false" aria-describedby="host-rename-help">
       {{template "ui/row-end"}}
       {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
     </form>
+    {{if $h.Local}}
+    {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address.")}}
+    {{else}}
+    <div id="host-access">
+      {{template "ui/row" (dict "For" "host-access-now" "Group" true "Label" "Access" "Help" "The host holds its access, console and engine. Change gives a command to run there.")}}
+        <span>{{if eq $h.Access "deploy"}}Deploy{{else if $h.Access}}Read-only{{else}}Unknown{{end}}{{if and $h.Access $h.LastKnown}}, as last reported{{end}}</span>
+        {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline" id="host-change" data-host-open data-palette-action="Change host access" aria-label="Change access, console or engine" aria-describedby="host-access-now-label">Change</button>{{end}}
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "host-console-now" "Group" true "Label" "Console")}}
+        <span>{{if not $h.Access}}Unknown{{else if $h.EditConsole}}Allowed{{else}}Not allowed{{end}}{{if and $h.Access $h.LastKnown}}, as last reported{{end}}</span>
+      {{template "ui/row-end"}}
+    </div>
+    {{with .PairingOff}}<p class="ui-note">{{.}}</p>{{end}}
+    {{end}}
+    {{/* Further settings of a host go here: its limits, its agent's version. */}}
   </section>
   {{end}}
 </div>

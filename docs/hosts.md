@@ -49,11 +49,20 @@ Choose **Podman, rootless**.
 
 ## Change, upgrade, move, remove
 
-**Rename** a host under **Settings** on its page, Brine's own included. It changes
-names and addresses only: nothing is redeployed, no agent is paired again, and
-records of the past keep the name of their time.
+Each host's page has **Settings**, for an owner:
 
-**Edit** changes the access, console or engine. Its command stops and
+- **Name**, Brine's own host included. Renaming changes names and addresses only:
+  nothing is redeployed and no agent is paired again. Past deploys, moves, runs
+  and sent events keep the name of their time.
+- **Access** and **Console** of a paired host. **Change** there changes the
+  access, console or engine.
+- **Console** of Brine's own host: the [switch](containers.md#console). Its agent
+  always has deploy access.
+
+The range for [new networks](containers.md#shared-networks) is one for all hosts,
+under **Settings → General**.
+
+**Change** gives a command to run on the host. It stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays;
 access that the command lowered stays lowered.

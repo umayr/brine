@@ -668,7 +668,8 @@
   // dialogs on the page are untouched.
   let lastRegion = '';
   async function refreshRegion() {
-    const selectors = detail ? ['#host-head'] : ['#hosts-head', '#hosts-region'];
+    // Settings that the host itself holds; Brine's own host has none.
+    const selectors = detail ? ['#host-head', ...($('#host-access') ? ['#host-access'] : [])] : ['#hosts-head', '#hosts-region'];
     if (!selectors.every(selector => $(selector))) return false;
     try {
       const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Brine-Wait': 'all' }, cache: 'no-store' });
@@ -867,7 +868,8 @@
       dialog.showModal();
       ($('#host-name', dialog) || $('input[name="access"]:checked', dialog)).focus();
     }
-    for (const button of $$('[data-host-open]')) button.addEventListener('click', open);
+    // The buttons are in parts that a refresh replaces.
+    document.addEventListener('click', event => { if (event.target.closest('[data-host-open]')) open(); });
     for (const button of $$('[data-host-close]', dialog)) button.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', reset);
 
@@ -931,7 +933,10 @@
     const form = $('[data-revoke-form]', revoke), confirm = $('#host-revoke-confirm', revoke), go = $('[data-revoke-submit]', revoke), error = $('[data-revoke-error]', revoke);
     const name = revoke.dataset.hostName;
     confirm.addEventListener('input', () => { go.disabled = confirm.value !== name; });
-    $('[data-host-revoke-open]')?.addEventListener('click', () => { confirm.value = ''; go.disabled = true; error.hidden = true; revoke.showModal(); confirm.focus(); });
+    document.addEventListener('click', event => {
+      if (!event.target.closest('[data-host-revoke-open]')) return;
+      confirm.value = ''; go.disabled = true; error.hidden = true; revoke.showModal(); confirm.focus();
+    });
     $('[data-revoke-close]', revoke).addEventListener('click', () => revoke.close());
     form.addEventListener('submit', async event => {
       event.preventDefault();

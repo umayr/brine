@@ -5,7 +5,7 @@
 {{define "ui/host-dialog"}}
 <dialog id="host-dialog" class="ui-dialog" aria-labelledby="host-dialog-title" data-host-dialog data-mode="{{.Mode}}">
   <div class="ui-dialog-panel hosts-dialog">
-    <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Edit host{{else}}Add a host{{end}}</h3>
+    <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Change access or engine{{else}}Add a host{{end}}</h3>
     <div data-step="form">
       <form method="post" action="/hosts/join" autocomplete="off" data-host-form>
         {{if eq .Mode "edit"}}<input type="hidden" name="host" value="{{.Host}}">{{else}}<div class="ui-field ui-dialog-field">

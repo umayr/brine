@@ -95,7 +95,7 @@ func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool, stacks
 		if !live {
 			local.Metrics = "none"
 		}
-		if !live || local.Href == "/containers" {
+		if !live {
 			local.Href = pageData{Scope: scope}.At("/containers")
 		}
 		add(local)

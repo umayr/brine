@@ -213,3 +213,45 @@ func TestRenamingAHost(t *testing.T) {
 		t.Errorf("changing an unknown host: %d", w.Code)
 	}
 }
+
+// The settings of a host are on its page, for an owner's browser session alone.
+func TestHostSettings(t *testing.T) {
+	t.Parallel()
+	rig := newHostsRig(t, true)
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(listedDirectory{{ID: "h1", Name: "media"}}, &fakePairing{})
+	session := rig.session()
+	page := func(path string, header map[string]string) string {
+		w := rig.do("GET", path, header, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+
+	own := page("/hosts/local", session)
+	for _, want := range []string{`action="/hosts/local/name"`, `action="/settings/switches/console"`} {
+		if !strings.Contains(own, want) {
+			t.Errorf("Brine's own host lacks %q", want)
+		}
+	}
+	// What a host that has not said cannot be taken for "off".
+	paired := page("/hosts/h1", session)
+	for _, want := range []string{`action="/hosts/h1/name"`, "data-host-open", "<span>Unknown</span>"} {
+		if !strings.Contains(paired, want) {
+			t.Errorf("a paired host lacks %q", want)
+		}
+	}
+	if strings.Contains(paired, "/settings/switches/console") || strings.Contains(paired, "Not allowed") {
+		t.Error("a paired host shows Brine's own console, or an unknown one as off")
+	}
+	for _, path := range []string{"/hosts/local", "/hosts/h1"} {
+		for _, refused := range []string{"/name\"", "/settings/switches/", "data-host-open"} {
+			if body := page(path, hostsBearer()); strings.Contains(body, refused) {
+				t.Errorf("%s shows an API token %q", path, refused)
+			}
+		}
+	}
+	if strings.Contains(page("/settings/general", session), "switch-console") {
+		t.Error("the console is still in Settings")
+	}
+}

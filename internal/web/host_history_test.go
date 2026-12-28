@@ -166,7 +166,8 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if _, err := rig.lab.Pair("own", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-own"), true)); err != nil {
 		t.Fatal(err)
 	}
-	if w := rig.do("GET", "/hosts/local", hostsBearer(), nil); w.Code != http.StatusNotFound {
+	// Without Brine's own agent it has its page, with nothing to measure.
+	if w := rig.do("GET", "/hosts/local", hostsBearer(), nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `data-host-metrics="none"`) || strings.Contains(w.Body.String(), "data-range=") {
 		t.Fatalf("without Brine's own agent: %d", w.Code)
 	}
 	if w := rig.do("GET", "/web/hosts/stream?host=local&interval=5", hostsBearer(), nil); w.Code != http.StatusNotFound {
