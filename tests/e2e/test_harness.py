@@ -259,9 +259,21 @@ class Running(unittest.TestCase):
         with self.assertRaises(harness.Skip):
             cases.upgrade(case)
 
-    def test_newest_release(self):
-        self.assertEqual(run.newest_release("verify-x v0.19.0-rc1 v0.18.0 v0.9.0"), "v0.18.0")
-        self.assertIsNone(run.newest_release("verify-x"))
+    def test_releases(self):
+        self.assertEqual(run.releases("verify-x v0.19.0-rc1 v0.18.0 v0.9.0"), ["v0.18.0", "v0.9.0"])
+
+    def test_a_tag_without_an_image_was_not_released(self):
+        def previous(error):
+            args, engine = mock.Mock(previous_image=None), mock.Mock()
+            engine.pull.side_effect = [harness.Failure(error), None]
+            with mock.patch.object(run, "output", return_value="v0.2.0 v0.1.0"):
+                run.previous_release(args, engine)
+            return args.previous_image
+
+        for error in ("manifest unknown", f"{run.RELEASE_IMAGE}:v0.2.0: not found"):
+            self.assertEqual(previous("pull: " + error), f"{run.RELEASE_IMAGE}:v0.1.0")
+        with self.assertRaises(harness.Failure):
+            previous("pull: toomanyrequests")
 
     def test_a_release_is_not_upgraded_from_itself(self):
         args = mock.Mock(previous_image=None)
@@ -270,7 +282,7 @@ class Running(unittest.TestCase):
                          ["commit", "-q", "--allow-empty", "-m", "two"], ["tag", "v0.2.0"]):
                 run.output("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
                            "-c", "tag.gpgsign=false", *argv)
-            run.previous_release(args)
+            run.previous_release(args, mock.Mock())
         self.assertEqual(args.previous_image, f"{run.RELEASE_IMAGE}:v0.1.0")
 
 

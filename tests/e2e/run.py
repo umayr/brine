@@ -21,7 +21,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from cases import CASES, FEATURES  # noqa: E402
-from harness import BUSYBOX, Case, Refused, Skip, open_engine, redact  # noqa: E402
+from harness import BUSYBOX, Case, Failure, Refused, Skip, open_engine, redact  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RELEASE_IMAGE = "ghcr.io/umayr/brine"
@@ -34,7 +34,7 @@ def parse(argv):
     p.add_argument("--podman-socket")
     p.add_argument("--paired-podman-socket", help="a second Podman engine for the paired agent, e.g. rootless beside rootful")
     p.add_argument("--image", help="Brine image under test, already on the engine (default: build this checkout)")
-    p.add_argument("--previous-image", help="released image to upgrade from (default: the newest v*.*.* tag's)")
+    p.add_argument("--previous-image", help="released image to upgrade from (default: the newest v*.*.* tag's that has one)")
     p.add_argument("--dill-pkl", help="dill.pkl of the image under test (default: this checkout's)")
     p.add_argument("--logs", default=None, help="folder for the logs (default: a new temporary one)")
     p.add_argument("--jobs", type=int, default=3, help="cases run side by side")
@@ -56,8 +56,8 @@ def dill_pkl():
     return os.path.join(ROOT, "dill", "dill.pkl")
 
 
-def newest_release(tags):
-    return next((t for t in tags.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)), None)
+def releases(tags):
+    return [t for t in tags.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
 
 
 def markers(engine):
@@ -65,13 +65,23 @@ def markers(engine):
     return set(engine.lines("volume", "ls", "-q", "--filter", "label=dill.state-marker"))
 
 
-def previous_release(args):
+def previous_release(args, engine):
     """fills in the released image; leaves it unset when unknown"""
-    if not args.previous_image:
-        # Not the tag this very commit is being released as: its image comes later.
-        tag = newest_release(output("git", "tag", "--sort=-v:refname", "--no-contains", "HEAD"))
-        if tag:
-            args.previous_image = f"{RELEASE_IMAGE}:{tag}"
+    if args.previous_image:
+        return
+    # Not the tag this very commit is being released as: its image comes later.
+    for tag in releases(output("git", "tag", "--sort=-v:refname", "--no-contains", "HEAD")):
+        image = f"{RELEASE_IMAGE}:{tag}"
+        try:
+            engine.pull(image)
+        except Failure as e:
+            # A tag whose release failed its tests has no image. Docker says it in
+            # one of two ways, by its image store.
+            if "manifest unknown" not in str(e) and f"{image}: not found" not in str(e):
+                raise
+            continue
+        args.previous_image = image
+        return
 
 
 def run_case(name, engine, run_id, index, args):
@@ -130,7 +140,7 @@ def main(argv=None):
         os.makedirs(args.logs, exist_ok=True)
         args.dill_pkl = args.dill_pkl or dill_pkl()
         if "upgrade" in names:
-            previous_release(args)
+            previous_release(args, engine)
         engine.pull(BUSYBOX)
         claimed = [(e, markers(e)) for e in (engine, args.paired) if e]
         if not args.image:
