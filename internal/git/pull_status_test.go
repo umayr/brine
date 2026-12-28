@@ -35,12 +35,12 @@ type fakePullStatus struct {
 	by                    []string
 }
 
-func (s *fakePullStatus) UpdateGitStatus(name, commit, syncErr string, at time.Time) error {
-	s.name, s.commit, s.syncErr, s.at = name, commit, syncErr, at
+func (s *fakePullStatus) UpdateGitStatus(id store.StackID, commit, syncErr string, at time.Time) error {
+	s.name, s.commit, s.syncErr, s.at = string(id), commit, syncErr, at
 	return s.err
 }
 
-func (s *fakePullStatus) RecordChange(_, by string) error {
+func (s *fakePullStatus) RecordChange(_ store.StackID, by string) error {
 	s.by = append(s.by, by)
 	return nil
 }

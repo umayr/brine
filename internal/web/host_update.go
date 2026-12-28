@@ -77,7 +77,7 @@ func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request,
 // by the person, or the review at once when there is nothing to pull first.
 func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
 	var notes []string
-	u, err := h.Deploys.Discover(r.Context(), stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(r.Context(), stack.ID, auth.Identity(r), &notes)
 	if err != nil {
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
@@ -180,7 +180,7 @@ func (h *deployPages) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	var notes []string
 	var rec *hostdeploy.Record
-	u, err := h.Deploys.Discover(ctx, stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(ctx, stack.ID, auth.Identity(r), &notes)
 	if err == nil {
 		updateChoices(r, u)
 		rec, err = h.Deploys.PlanUpdate(ctx, u, logins, progress)

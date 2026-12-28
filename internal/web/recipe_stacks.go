@@ -62,20 +62,18 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.refuseEntries(w, "No stack was created", refused...)
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	if _, err := h.Stacks.CreateFiles(name, recipes.MainFile, files); err != nil {
+	made, err := h.Stacks.CreateFiles(name, recipes.MainFile, files)
+	if err != nil {
 		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	audit.NoteMade(r.Context(), name, made.ID)
+	defer h.Agent.Dill().LockStack(made.ID)()
+	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
-	h.created(r, name)
+	h.created(r, made.ID)
 	left := url.Values{}
 	if len(secrets) > 0 {
 		left["secret"] = secrets
@@ -87,8 +85,8 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 // lackedSecrets names, for the address of the page that follows, the secrets a
 // stack just made grants that have no file on its host. It says nothing when
 // they cannot be asked about: a Plan says it then.
-func (h *catalogPages) lackedSecrets(ctx context.Context, name string) url.Values {
-	stack, err := h.Stacks.Get(name)
+func (h *catalogPages) lackedSecrets(ctx context.Context, id store.StackID) url.Values {
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		return nil
 	}

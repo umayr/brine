@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -42,11 +43,16 @@ var proposeRoutes = map[string]bool{
 const maxBoundStacks = 50
 
 // BoundStack is a stack a token is for. Made is when it was made, which tells it
-// from a later one of the same name.
+// from another of the same ID, and Name what it was called when the token was.
 type BoundStack struct {
-	Name string    `json:"name"`
-	Made time.Time `json:"made"`
+	ID   store.StackID `json:"id,omitempty"`
+	Name string        `json:"name"`
+	Made time.Time     `json:"made"`
 }
+
+// Ref is the stack's ID. A token made before stacks had IDs has only the name,
+// which is the ID.
+func (s BoundStack) Ref() store.StackID { return cmp.Or(s.ID, store.StackID(s.Name)) }
 
 // Proposal is what a token of the role "propose" may do.
 type Proposal struct {
@@ -73,25 +79,21 @@ func validStacks(stacks []BoundStack) bool {
 	if len(stacks) > maxBoundStacks {
 		return false
 	}
-	seen := map[string]bool{}
+	seen := map[store.StackID]bool{}
 	for _, s := range stacks {
-		if store.ValidateStackName(s.Name) != nil || s.Made.IsZero() || seen[s.Name] {
+		if store.ValidateStackName(s.Name) != nil || store.ValidateStackID(s.Ref()) != nil || s.Made.IsZero() || seen[s.Ref()] {
 			return false
 		}
-		seen[s.Name] = true
+		seen[s.Ref()] = true
 	}
 	return true
 }
 
 // Covers reports whether the token is bound to this very stack.
-func (p Proposal) Covers(name string, made time.Time) bool { return covers(p.Stacks, name, made) }
+func (p Proposal) Covers(id store.StackID, made time.Time) bool { return covers(p.Stacks, id, made) }
 
-func covers(stacks []BoundStack, name string, made time.Time) bool {
-	return !made.IsZero() && slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name && s.Made.Equal(made) })
-}
-
-func (p Proposal) names(name string) bool {
-	return slices.ContainsFunc(p.Stacks, func(s BoundStack) bool { return s.Name == name })
+func covers(stacks []BoundStack, id store.StackID, made time.Time) bool {
+	return !made.IsZero() && slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Ref() == id && s.Made.Equal(made) })
 }
 
 // Proposer is the token behind a request that proposes changes.
@@ -128,7 +130,18 @@ func (a *Authenticator) permitsProposal(r *http.Request, p *Proposer) bool {
 		return false
 	}
 	name, inPath := a.routeStack(r)
-	return !inPath || p.names(name)
+	return !inPath || a.listed(p.Stacks, name)
+}
+
+// listed reports whether the stack that has the name is one of stacks. Where
+// none can be told, the name they were listed by counts, and reading says so.
+func (a *Authenticator) listed(stacks []BoundStack, name string) bool {
+	if a.stackNamed != nil {
+		if id, _, err := a.stackNamed(name); err == nil {
+			return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Ref() == id })
+		}
+	}
+	return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name })
 }
 
 // CreateProposeToken makes a token that only proposes changes, as CreateToken

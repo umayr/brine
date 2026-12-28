@@ -40,7 +40,7 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Dir(repo), 0700)
 	runGit("clone", origin, repo)
-	stack, e := st.CreateFromGit("example", &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl")
+	stack, e := st.CreateFromGit("example", "example", &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl")
 	if e != nil {
 		t.Fatal(e)
 	}

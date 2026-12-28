@@ -77,7 +77,7 @@ func main() {
 	}
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	pages := web.Deps{Agent: agent.NewLocalAgent(local, runner), Stacks: stacks, Recipes: recipes, Git: git.Open(dir), Auth: authn,
-		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: 30 * time.Second}
+		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: 30 * time.Second}
 	var control *fixtureControl
 	var stop func()
 	if *containers {

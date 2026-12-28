@@ -12,7 +12,7 @@ import (
 func replaceRig(t *testing.T) (*FSStore, string, func(map[string]string)) {
 	t.Helper()
 	data := t.TempDir()
-	s, err := NewFSStore(data)
+	s, err := newNameStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}

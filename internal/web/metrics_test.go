@@ -45,7 +45,7 @@ func lacks(t *testing.T, body string, parts ...string) {
 func (r *deployRig) record(t *testing.T, id string, age time.Duration, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, saves map[string]string) {
 	t.Helper()
 	at := time.Now().Add(-age).UTC()
-	rec := &hostdeploy.Record{RequestID: strings.Repeat(id, 32), Stack: "web", Host: host, Action: action,
+	rec := &hostdeploy.Record{RequestID: strings.Repeat(id, 32), Stack: "web", StackID: "web", Host: host, Action: action,
 		CreatedAt: at, SentAt: &at, State: hostdeploy.StateRecorded, Outcome: outcome}
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending

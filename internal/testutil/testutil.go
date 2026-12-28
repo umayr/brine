@@ -2,6 +2,7 @@
 package testutil
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -30,6 +31,16 @@ func OK(t testing.TB, err error) {
 	}
 }
 
+// NewFSStore is store.NewFSStore with each new stack's ID its name, so that a
+// test can say which stack it means.
+func NewFSStore(dir string) (*store.FSStore, error) {
+	st, err := store.NewFSStore(dir)
+	if err == nil {
+		st.SetNewID(func(name string) store.StackID { return store.StackID(name) })
+	}
+	return st, err
+}
+
 // Stacks returns a store in dir, a temporary folder when that is "", that holds
 // the stacks as they are given, each with a stack file.
 func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
@@ -37,17 +48,18 @@ func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
 	if dir == "" {
 		dir = t.TempDir()
 	}
-	st, err := store.NewFSStore(dir)
+	st, err := NewFSStore(dir)
 	OK(t, err)
 	for _, s := range stacks {
-		files := folder(st, s.Name)
+		id := cmp.Or(s.ID, store.StackID(s.Name))
+		files := folder(st, id)
 		if s.Git != nil {
 			files = filepath.Join(files, "repo", s.Git.Folder)
 		}
 		Write(t, filepath.Join(files, s.EffectiveEntrypoint()), "name = \""+s.Name+"\"\n")
 		meta, err := json.Marshal(s)
 		OK(t, err)
-		Write(t, filepath.Join(folder(st, s.Name), "meta.json"), string(meta))
+		Write(t, filepath.Join(folder(st, id), "meta.json"), string(meta))
 	}
 	return st
 }
@@ -56,7 +68,7 @@ func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
 func Unlisted(t testing.TB, st *store.FSStore) { deny(t, filepath.Dir(folder(st, "any"))) }
 
 // Unreadable makes a file of the stack fail to open until the test ends.
-func Unreadable(t testing.TB, st *store.FSStore, stack, file string) {
+func Unreadable(t testing.TB, st *store.FSStore, stack store.StackID, file string) {
 	deny(t, filepath.Join(folder(st, stack), file))
 }
 
@@ -65,13 +77,13 @@ func Forgetful(st *store.FSStore) {
 	st.SetMetadataObserver(func(c store.MetadataChange) (store.MetadataCommit, error) {
 		return store.MetadataCommit{ID: "made", Done: func(error) {
 			if c.After != nil {
-				_ = os.Chmod(filepath.Join(folder(st, c.After.Name), "meta.json"), 0400)
+				_ = os.Chmod(filepath.Join(folder(st, c.After.ID), "meta.json"), 0400)
 			}
 		}}, nil
 	})
 }
 
-func folder(st *store.FSStore, stack string) string {
+func folder(st *store.FSStore, stack store.StackID) string {
 	repo, _ := st.RepoDir(stack)
 	return filepath.Dir(repo)
 }
@@ -104,7 +116,7 @@ func Write(t testing.TB, path, text string) {
 // Repo is the folder of a stack's checkout.
 func Repo(t testing.TB, st *store.FSStore, name string) string {
 	t.Helper()
-	dir, err := st.RepoDir(name)
+	dir, err := st.RepoDir(store.StackID(name))
 	OK(t, err)
 	return dir
 }

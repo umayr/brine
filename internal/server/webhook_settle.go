@@ -42,7 +42,7 @@ func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
-	return err == nil && d.s.deploys.Requests.Occupied(st.Name, st.CreatedAt)
+	return err == nil && d.s.deploys.Requests.Occupied(st.ID, st.CreatedAt)
 }
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
@@ -51,11 +51,11 @@ type webhookRequestKey struct{}
 
 // sentResult is a request whose deploy has no final answer yet, or ok false
 // when it has one, or nothing was sent.
-func sentResult(stack string, out hostdeploy.AutomateResult) (webhooks.TriggerResult, bool) {
+func sentResult(out hostdeploy.AutomateResult) (webhooks.TriggerResult, bool) {
 	if !out.Sent || out.Record == nil || out.Record.Final() {
 		return webhooks.TriggerResult{}, false
 	}
-	return webhooks.TriggerResult{Status: webhooks.StatusSent, Deploy: &webhooks.DeployRef{Stack: stack, ID: out.Record.RequestID}}, true
+	return webhooks.TriggerResult{Status: webhooks.StatusSent, Deploy: &webhooks.DeployRef{Stack: out.Record.Stack, StackID: out.Record.StackID, ID: out.Record.RequestID}}, true
 }
 
 // recordResult is a sent deploy's end in a request's words.
@@ -74,14 +74,14 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind s
 // Settled reads the record of the deploy a request sent. One that is missing or
 // cannot be read settles nothing.
 func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
-	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Ref(), r.Deploy.ID)
 	return err == nil && !rec.Unresolved()
 }
 
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
-	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Ref(), r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}

@@ -163,7 +163,7 @@ func (h *updatePages) updateRequest(w http.ResponseWriter, r *http.Request) (*st
 		http.Error(w, "Sign in to see or check for updates", http.StatusForbidden)
 		return nil, false
 	}
-	st, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	st, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if errors.Is(err, store.ErrStackNotFound) {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return nil, false

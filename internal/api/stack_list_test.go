@@ -24,7 +24,7 @@ func TestStackListDiagnostic(t *testing.T) {
 	}{
 		{"store failure", nil, http.StatusInternalServerError, `{"error":"Stack list unavailable; check local stack storage"}`},
 		{"empty list", nil, http.StatusOK, "[]"},
-		{"stack metadata", []*store.Stack{{Name: "demo"}}, http.StatusOK, `"entrypoint":"compose.pkl"`},
+		{"stack metadata", []*store.Stack{{ID: "demo", Name: "demo"}}, http.StatusOK, `"entrypoint":"compose.pkl"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()

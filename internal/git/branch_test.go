@@ -12,8 +12,8 @@ import (
 
 type noStatus struct{}
 
-func (noStatus) UpdateGitStatus(string, string, string, time.Time) error { return nil }
-func (noStatus) RecordChange(string, string) error                       { return nil }
+func (noStatus) UpdateGitStatus(store.StackID, string, string, time.Time) error { return nil }
+func (noStatus) RecordChange(store.StackID, string) error                       { return nil }
 
 // A branch changed in Git settings is not silently ignored: the pull says so,
 // and the remote's version takes the checkout there.

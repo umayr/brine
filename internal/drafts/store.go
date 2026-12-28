@@ -67,8 +67,11 @@ func invalid(format string, args ...any) error { return &InputError{fmt.Sprintf(
 
 // Draft is a set of files for one stack.
 type Draft struct {
-	ID    string `json:"id"`
-	Stack string `json:"stack"`
+	ID string `json:"id"`
+	// Stack is the stack's name, and StackID the stack's ID, which a new stack
+	// does not have yet.
+	Stack   string        `json:"stack"`
+	StackID store.StackID `json:"stack_id,omitempty"`
 	// New is a stack Brine does not have yet.
 	New bool `json:"new,omitempty"`
 	// Made tells the stack from another one of its name, and Base is the digest
@@ -88,6 +91,12 @@ type Draft struct {
 	Created time.Time `json:"created"`
 	Saved   time.Time `json:"saved"`
 	Expires time.Time `json:"expires"`
+}
+
+// sameStack reports whether two drafts are for one stack: by the ID, whatever
+// it was named when each was saved, and a new one by its name.
+func (d Draft) sameStack(o Draft) bool {
+	return d.StackID == o.StackID && (d.StackID != "" || d.Stack == o.Stack)
 }
 
 // Digest names everything of a draft that a person reviews.
@@ -211,6 +220,7 @@ type waiting struct {
 // Ref is a draft without what it holds.
 type Ref struct {
 	ID, Stack, Author string
+	StackID           store.StackID
 	New               bool
 	Saved, Expires    time.Time
 }
@@ -230,7 +240,7 @@ func (s *Store) Waiting() (live []Ref, damaged []string, err error) {
 		}
 		s.waiting = &waiting{damaged: damaged}
 		for _, d := range all {
-			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.New, d.Saved, d.Expires})
+			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires})
 		}
 	}
 	for _, d := range s.waiting.drafts {
@@ -303,6 +313,10 @@ func (s *Store) read(id string) (Draft, error) {
 	d.DisallowUnknownFields()
 	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || doc.Version != version || doc.ID != id || doc.Expires.IsZero() || doc.Maker == "" || doc.Check() != nil {
 		return Draft{}, ErrDamaged
+	}
+	// A draft saved before stacks had IDs: the stack's is its name.
+	if !doc.New && doc.StackID == "" {
+		doc.StackID = store.StackID(doc.Stack)
 	}
 	return doc.Draft, nil
 }
@@ -420,7 +434,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 	if err := d.Check(); err != nil {
 		return Draft{}, err
 	}
-	if d.Author == "" || d.AuthorID == "" || d.Maker == "" || d.New != (d.Made == "") || d.New != (d.Base == "") {
+	if d.Author == "" || d.AuthorID == "" || d.Maker == "" || d.New != (d.StackID == "") || d.New != (d.Made == "") || d.New != (d.Base == "") {
 		return Draft{}, ErrUnavailable
 	}
 	s.mu.Lock()
@@ -439,7 +453,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 		if err != nil {
 			return Draft{}, err
 		}
-		if old.AuthorID != d.AuthorID || old.Stack != d.Stack || old.New != d.New {
+		if old.AuthorID != d.AuthorID || !old.sameStack(d) || old.New != d.New {
 			return Draft{}, ErrNotFound
 		}
 		d.Created, d.Expires = old.Created, old.Expires
@@ -451,7 +465,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 	}
 	ofStack, ofAuthor := 0, 0
 	for _, x := range live {
-		if x.Stack == d.Stack {
+		if x.sameStack(d) {
 			ofStack++
 		}
 		if x.AuthorID == d.AuthorID {
@@ -521,7 +535,7 @@ func (s *Store) remove(id string) error {
 }
 
 // Forget removes every draft for a stack that was deleted.
-func (s *Store) Forget(stack string) error {
+func (s *Store) Forget(stack store.StackID) error {
 	if s == nil {
 		return nil
 	}
@@ -532,7 +546,7 @@ func (s *Store) Forget(stack string) error {
 		return err
 	}
 	for _, d := range live {
-		if d.Stack == stack {
+		if d.StackID == stack {
 			err = errors.Join(err, s.remove(d.ID))
 		}
 	}

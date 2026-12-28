@@ -38,8 +38,8 @@ type Deps struct {
 	Disk    DiskUsage
 	// Words is what the stack page says of err, a refusal of the stack, and
 	// DataUnknownNote what it says of the stack's unknown data.
-	Words           func(stack string, err error) string
-	DataUnknownNote func(stack string) string
+	Words           func(stack store.StackID, err error) string
+	DataUnknownNote func(stack store.StackID) string
 	// LocalOff says why stacks on this machine cannot deploy, one sentence without
 	// its full stop; "" where they can.
 	LocalOff string

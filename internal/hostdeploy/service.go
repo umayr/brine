@@ -168,26 +168,26 @@ type Deps struct {
 	// holds the lock (Hold) cannot be followed by a request for the stack it
 	// removed. Records outlive a deleted stack; one made before this stack was is
 	// another stack's and earns this one no trust.
-	Known func(stack string) (time.Time, error)
+	Known func(stack store.StackID) (*store.Stack, error)
 	// StackState differs once any stack changed.
 	StackState func() (string, error)
 	// Approval is the stack's Needs a second person setting.
-	Approval func(stack string) (*store.Approval, error)
+	Approval func(stack store.StackID) (*store.Approval, error)
 	// Changers is everyone who changed what a plan of the stack reads since the
 	// last approved deploy, and ChangesDeployed ends that once one succeeded.
-	Changers        func(stack string) ([]string, error)
-	ChangesDeployed func(stack string, through time.Time) error
+	Changers        func(stack store.StackID) ([]string, error)
+	ChangesDeployed func(stack store.StackID, through time.Time) error
 	// Current is the stack's source and entrypoint as they are now.
-	Current func(ctx context.Context, stack string) (Source, string, error)
+	Current func(ctx context.Context, stack store.StackID) (Source, string, error)
 	// Agents says whether an agent wrote the stack's source and nobody has applied
 	// a plan of it.
 	Agents AgentSources
 	// Moving refuses a stack that is being moved to another host, with
 	// ErrStackMoving or ErrMoveUnread.
-	Moving func(stack string) error
+	Moving func(stack store.StackID) error
 	// Moved is the ID of the move that brought the stack to a host with its data,
 	// or "". What that move wrote there is the stack's own.
-	Moved func(stack, host string) string
+	Moved func(stack store.StackID, host string) string
 
 	// The rest is nil where a Brine has none of it.
 
@@ -195,10 +195,10 @@ type Deps struct {
 	// Journal hears each request Apply sends.
 	Journal Journal
 	// BackupJob is the job of the stack's backup schedule, "" without one.
-	BackupJob func(ctx context.Context, stack string) (string, error)
+	BackupJob func(ctx context.Context, stack store.StackID) (string, error)
 	// Confined evaluates the stack's source in Brine for the secret files it asks
 	// for, without its variables.
-	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
+	Confined func(ctx context.Context, stack store.StackID) ([]secretfiles.Requirement, error)
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -213,7 +213,7 @@ type Service struct {
 	mu       sync.Mutex
 	reviews  map[string]review // of disk usage, by ID
 	external externalNames
-	locks    map[string]chan struct{}
+	locks    map[store.StackID]chan struct{}
 	runs     map[string]*Run
 }
 
@@ -231,12 +231,12 @@ func New(d Deps) (*Service, error) {
 			return nil, fmt.Errorf("deploys need %s", need.what)
 		}
 	}
-	return &Service{Deps: d, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}, nil
+	return &Service{Deps: d, locks: map[store.StackID]chan struct{}{}, runs: map[string]*Run{}}, nil
 }
 
 // busy reports whether the stack's lock is held, without waiting for it or
 // keeping it.
-func (s *Service) busy(stack string) bool {
+func (s *Service) busy(stack store.StackID) bool {
 	s.mu.Lock()
 	l := s.locks[stack]
 	s.mu.Unlock()
@@ -252,7 +252,7 @@ func (s *Service) busy(stack string) bool {
 	}
 }
 
-func (s *Service) lock(stack string) func() {
+func (s *Service) lock(stack store.StackID) func() {
 	unlock, _ := s.lockCtx(context.Background(), stack)
 	return unlock
 }
@@ -260,7 +260,7 @@ func (s *Service) lock(stack string) func() {
 // Hold takes the stack's lock, under which every request is planned and saved
 // as sending, so that while it is held none starts. The caller releases it.
 // It is refused for a stack that is being moved.
-func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
+func (s *Service) Hold(ctx context.Context, stack store.StackID) (func(), error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
 		return nil, err
@@ -272,17 +272,27 @@ func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
 	return unlock, nil
 }
 
-func (s *Service) known(stack string) (born time.Time, err error) {
-	if born, err = s.Known(stack); err != nil {
+func (s *Service) known(stack store.StackID) (born time.Time, err error) {
+	st, err := s.Known(stack)
+	if err != nil {
 		return born, ErrStackGone
 	}
-	return born, nil
+	return st.CreatedAt, nil
+}
+
+// nameOf is what the host knows the stack by.
+func (s *Service) nameOf(stack store.StackID) (string, error) {
+	st, err := s.Known(stack)
+	if err != nil {
+		return "", ErrStackGone
+	}
+	return st.Name, nil
 }
 
 // mayAct refuses, under the stack's lock, a stack Brine no longer has, one ctx
 // may not act on, since the name may be a later stack's by now, and one that is
 // being moved. It answers when the stack was made.
-func (s *Service) mayAct(ctx context.Context, stack string) (born time.Time, err error) {
+func (s *Service) mayAct(ctx context.Context, stack store.StackID) (born time.Time, err error) {
 	if born, err = s.known(stack); err != nil {
 		return born, err
 	}
@@ -293,7 +303,7 @@ func (s *Service) mayAct(ctx context.Context, stack string) (born time.Time, err
 }
 
 // unblocked refuses a stack with a request that is not resolved.
-func (s *Service) unblocked(stack string, born time.Time) error {
+func (s *Service) unblocked(stack store.StackID, born time.Time) error {
 	blocking, err := s.Store.UnresolvedSince(stack, born)
 	if err == nil && blocking != nil {
 		err = &BlockedError{blocking}
@@ -303,7 +313,7 @@ func (s *Service) unblocked(stack string, born time.Time) error {
 
 // lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
 // one held by a hung engine ends at its own deadline rather than never.
-func (s *Service) lockCtx(ctx context.Context, stack string) (func(), error) {
+func (s *Service) lockCtx(ctx context.Context, stack store.StackID) (func(), error) {
 	s.mu.Lock()
 	l := s.locks[stack]
 	if l == nil {
@@ -317,6 +327,12 @@ func (s *Service) lockCtx(ctx context.Context, stack string) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// named fills in what the host knows in's stack by.
+func (s *Service) named(in *PlanInput) (err error) {
+	in.name, err = s.nameOf(in.Stack)
+	return err
 }
 
 // PlanOf decodes the stored plan for display.
@@ -341,7 +357,7 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 }
 
 // Discard removes a review that was never sent.
-func (s *Service) Discard(stack, id string) error {
+func (s *Service) Discard(stack store.StackID, id string) error {
 	unlock := s.lock(stack)
 	defer unlock()
 	rec, err := s.Store.Load(stack, id)
@@ -353,7 +369,7 @@ func (s *Service) Discard(stack, id string) error {
 
 // Follow returns the in-memory run of a request, or nil if Brine is not driving
 // it (it finished, or Brine restarted) or the request belongs to another stack.
-func (s *Service) Follow(stack, id string) *Run {
+func (s *Service) Follow(stack store.StackID, id string) *Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r := s.runs[id]; r != nil && r.Stack == stack {
@@ -364,7 +380,7 @@ func (s *Service) Follow(stack, id string) *Run {
 
 // SetTarget runs change, which moves a stack to or from a host, while no
 // request can start on the stack, and only if none is unresolved.
-func (s *Service) SetTarget(ctx context.Context, stack string, change func() error) error {
+func (s *Service) SetTarget(ctx context.Context, stack store.StackID, change func() error) error {
 	unlock, err := s.Hold(ctx, stack)
 	if err != nil {
 		return err
@@ -384,7 +400,7 @@ func (s *Service) SetTarget(ctx context.Context, stack string, change func() err
 // longer paired. A request sent there can never be answered, so it is marked as
 // such, with its outcome as it was, and no longer blocks the stack. Any other
 // unresolved request still does.
-func (s *Service) LeaveHost(ctx context.Context, stack, removed string, change func() error) error {
+func (s *Service) LeaveHost(ctx context.Context, stack store.StackID, removed string, change func() error) error {
 	unlock, err := s.Hold(ctx, stack)
 	if err != nil {
 		return err

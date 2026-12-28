@@ -21,8 +21,8 @@ import (
 
 // Workspace components are opened relative to trusted directory descriptors;
 // repositories may contain symlinks, but editor paths must never follow them.
-func (s *FSStore) stackFD(name string) (int, error) {
-	if ValidateStackName(name) != nil {
+func (s *FSStore) stackFD(id StackID) (int, error) {
+	if ValidateStackID(id) != nil {
 		return -1, fmt.Errorf("invalid stack")
 	}
 	root, err := unix.Open(s.dataDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -35,10 +35,10 @@ func (s *FSStore) stackFD(name string) (int, error) {
 		return -1, err
 	}
 	defer unix.Close(stacks)
-	return unix.Openat(stacks, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	return unix.Openat(stacks, string(id), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 }
-func (s *FSStore) workspaceFD(name string, git *GitSource) (int, error) {
-	fd, err := s.stackFD(name)
+func (s *FSStore) workspaceFD(id StackID, git *GitSource) (int, error) {
+	fd, err := s.stackFD(id)
 	if err != nil {
 		return -1, err
 	}

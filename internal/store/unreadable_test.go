@@ -11,7 +11,7 @@ import (
 // deleted and its name used again. A stack that can be read is not.
 func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 	root := t.TempDir()
-	s, err := NewFSStore(root)
+	s, err := newNameStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Unreadable()
-	if err != nil || len(got) != 2 || got[0] != (UnreadableStack{"damaged", true}) || got[1] != (UnreadableStack{"half", true}) {
+	if err != nil || len(got) != 2 || got[0] != (UnreadableStack{"damaged", "damaged", true}) || got[1] != (UnreadableStack{"half", "half", true}) {
 		t.Fatalf("unreadable: %+v %v", got, err)
 	}
 	if err := s.DeleteUnreadable("good"); err == nil {
@@ -37,7 +37,7 @@ func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"damaged", "half"} {
-		if err := s.DeleteUnreadable(name); err != nil {
+		if err := s.DeleteUnreadable(StackID(name)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Create(name, "x"); err != nil {
@@ -54,7 +54,7 @@ func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 func TestListAllIsListAndUnreadable(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	s, err := NewFSStore(dir)
+	s, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

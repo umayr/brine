@@ -199,7 +199,7 @@ func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
 			f := newFake()
 			s, in := setup(t, f)
 			earlier := removalRecord(t, "0123456789abcdef0123456789abcdef", 0, OutcomeSucceeded, nil, map[string]string{"a1": "unknown"})
-			earlier.Stack, earlier.Host = in.Stack, in.Host
+			earlier.Stack, earlier.StackID, earlier.Host = string(in.Stack), in.Stack, in.Host
 			testutil.OK(t, s.Store.Save(earlier))
 			switch tc.listed {
 			case "":

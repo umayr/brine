@@ -16,14 +16,14 @@ const secretStatusTimeout = 5 * time.Second
 
 // evaluated is the stack as its host evaluates it to say which files it needs.
 func (s *Service) evaluated(ctx context.Context, stack *store.Stack) (hostdeploy.PlanInput, error) {
-	in := hostdeploy.PlanInput{Stack: stack.Name, Entrypoint: stack.EffectiveEntrypoint()}
+	in := hostdeploy.PlanInput{Stack: stack.ID, Entrypoint: stack.EffectiveEntrypoint()}
 	host, deploys := s.Host(stack)
 	if !deploys {
 		return in, hostdeploy.ErrNotDeployable
 	}
 	in.Host = host
 	var err error
-	if in.Variables, err = s.Variables(stack.Name); err != nil {
+	if in.Variables, err = s.Variables(stack.ID); err != nil {
 		return in, err
 	}
 	in.Source, err = s.Source(ctx, stack, nil)
@@ -63,7 +63,7 @@ func (s *Service) SecretStatus(ctx context.Context, stack *store.Stack, declared
 	}
 	ctx, cancel := context.WithTimeout(ctx, secretStatusTimeout)
 	defer cancel()
-	states, err := s.Requests.SecretStatus(ctx, host, stack.Name, required)
+	states, err := s.Requests.SecretStatus(ctx, host, stack.ID, required)
 	if err != nil {
 		return
 	}
@@ -84,13 +84,13 @@ func (s *Service) TypeSecret(ctx context.Context, stack *store.Stack, secret str
 
 // RewriteSecrets writes the managed secret files of a stack on this machine
 // again through Brine's own agent, under the stack's lock, and starts nothing.
-func (s *Service) RewriteSecrets(ctx context.Context, name string) error {
-	unlock, err := s.Lock(ctx, name)
+func (s *Service) RewriteSecrets(ctx context.Context, id store.StackID) error {
+	unlock, err := s.Lock(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	stack, err := s.stacks.Get(name)
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return err
 	}

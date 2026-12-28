@@ -7,11 +7,12 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestFSStore_MultiFile(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatalf("NewFSStore: %v", err)
 	}
@@ -101,7 +102,7 @@ func TestFSStore_MultiFile(t *testing.T) {
 }
 
 func TestFSStore_FilesListsOnlyAddressableRootFiles(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
+	st, err := testutil.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestFSStore_FilesListsOnlyAddressableRootFiles(t *testing.T) {
 
 func TestFSStore_ReadOnly(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatalf("NewFSStore: %v", err)
 	}
@@ -164,7 +165,7 @@ func TestFSStore_ReadOnly(t *testing.T) {
 	}
 
 	src := &store.GitSource{URL: "https://example.com/repo.git", Branch: "main", ReadOnly: true}
-	if _, err := st.CreateFromGit("ro-git", src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("ro-git", "ro-git", src, "compose.pkl"); err != nil {
 		t.Fatalf("CreateFromGit: %v", err)
 	}
 
@@ -188,7 +189,7 @@ func TestFSStore_ReadOnly(t *testing.T) {
 
 func TestFSStore_ReadPkl_UsesEntrypoint(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatalf("NewFSStore: %v", err)
 	}

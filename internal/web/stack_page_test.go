@@ -136,7 +136,7 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 	} {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
-		rec.Stack = "web"
+		rec.Stack, rec.StackID = "web", "web"
 		testutil.OK(t, r.svc.Store.Save(rec))
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 		line := deployLine(t, page)
