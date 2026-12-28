@@ -54,6 +54,8 @@ type stackFacts struct {
 	HostID, HostName string
 	Here             bool
 	Address          stackAddress
+	// Search is the names of the services, which find the stack.
+	Search []string
 	// Version is the main image's tag and Image its reference as reported.
 	Version, Image string
 	// Deployed is nil for a stack with no deploy record, and for a reader who
@@ -177,7 +179,8 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if on.known {
 		running = runningSayings(containers)
 	}
-	row.Address = addressOf(containers)
+	row.Address = addressOf(stack.Name, containers)
+	row.Search = serviceNames(stack.Name, containers)
 	if main, ok := mainContainer(containers); ok {
 		row.Version, row.Image = versionOf(containers, main), main.Image
 	}

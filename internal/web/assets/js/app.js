@@ -350,7 +350,7 @@ function things() {
     keys: el.dataset.key ? [el.dataset.key] : [], run: () => el.click(),
   }));
   const covered = new Set(actions.map(action => action.name));
-  const stacks = (data?.stacks || []).map(stack => ({ name: stack.name, kind: 'stack', stack: stack.name, href: stack.href, run: visit(stack.href) }));
+  const stacks = (data?.stacks || []).map(stack => ({ name: stack.name, kind: 'stack', stack: stack.name, also: stack.also, href: stack.href, run: visit(stack.href) }));
   const containers = (data?.containers || []).map(c => ({
     name: c.name, kind: 'container', hint: c.host ? `container · ${c.host}` : 'container', stack: c.stack, also: `${c.stack} ${c.host || ''}`, href: c.href, run: visit(c.href),
   }));
@@ -359,7 +359,7 @@ function things() {
   }));
   const commands = [];
   const command = (name, also, run, keys) => commands.push({ name, kind: 'action', also, run, keys });
-  if (data?.actions?.includes('pair') && !covered.has('Pair a host')) command('Pair a host', 'add host', () => pressOn('/hosts', 'pair'));
+  if (data?.actions?.includes('pair') && !covered.has('Add a host')) command('Add a host', 'pair host', () => pressOn('/hosts', 'pair'));
   command('Switch theme', 'dark light mode color', () => window.setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
   const signOut = $('form[action="/logout"]');
   if (signOut) command('Sign out', 'log out logout', () => signOut.requestSubmit());
@@ -373,7 +373,8 @@ function typedActions(query, { current, actions, stacks }) {
   const meant = typed(query, data?.actions?.filter(verb => verb !== 'pair') || []);
   if (!meant) return { rest: false, list: [] };
   const offered = new Set(actions.map(action => action.name.toLowerCase()));
-  const list = rank(stacks, meant.stack, current).flatMap(stack => meant.verbs
+  // By name only: "stop sonarr" must not offer to stop the whole stack a service is in.
+  const list = rank(stacks.map(stack => ({ ...stack, also: '' })), meant.stack, current).flatMap(stack => meant.verbs
     // On the page one is on, what has no button there is not offered, nor listed twice.
     .filter(verb => stack.name !== current || ($(BUTTONS[verb]) && (meant.stack || !offered.has(verb))))
     .map(verb => ({
@@ -579,6 +580,8 @@ document.addEventListener('keydown', event => {
   // A page may bind a single key to one of its own actions (data-key). Reserved keys above win.
   if (key.length === 1 && !event.shiftKey) {
     const action = pageActions().find(el => el.dataset.key === key);
+    // A key that opens a menu leaves the focus on its button, for the arrow keys.
+    if (action?.closest('.ui-menu')) action.focus();
     if (action) { event.preventDefault(); action.click(); }
   }
 });

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -26,6 +27,7 @@ type palettePage struct {
 type paletteStack struct {
 	Name string `json:"name"`
 	Href string `json:"href"`
+	Also string `json:"also,omitempty"` // its services and addresses
 }
 
 type paletteContainer struct {
@@ -96,8 +98,8 @@ func (h *homePages) paletteActions(r *http.Request) []string {
 	return actions
 }
 
-// palette serves the command palette's data: names only. It reads stack names from
-// the store and container names from the engine listing and from what Brine read
+// palette serves the command palette's data: names and apps' addresses. It reads stack names from
+// the store and containers from the engine listing and from what Brine read
 // last of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
 func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +119,11 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	observed := map[string][]engine.ContainerInfo{}
 	add := func(host, href string, rows []engine.ContainerInfo) {
+		for stack, list := range byStack(rows) {
+			observed[stack] = append(observed[stack], list...)
+		}
 		for _, c := range rows[:min(len(rows), paletteLimit-len(out.Containers))] {
 			out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: host, Href: href + url.PathEscape(c.ID)})
 		}
@@ -144,7 +150,14 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
 		for _, s := range stacks[:min(len(stacks), paletteLimit)] {
-			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, Href: "/stacks/" + url.PathEscape(s.Name)})
+			containers := deploys.ServiceContainers(s.Name, observed[s.Name])
+			words := serviceNames(s.Name, containers)
+			address := addressOf(s.Name, containers)
+			words = append(words, address.Text)
+			for _, app := range address.Apps {
+				words = append(words, app.Text)
+			}
+			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, Href: "/stacks/" + url.PathEscape(s.Name), Also: strings.TrimSpace(strings.Join(words, " "))})
 		}
 	}
 

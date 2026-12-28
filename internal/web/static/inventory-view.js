@@ -1,7 +1,7 @@
 // Containers and Images lists: one filter box, state chips and a Live indicator
 // that follows the browser's live-update preference. Rows arrive as HTMX partials;
 // this script only filters, hides and counts them, never rewrites them.
-// Images past 50 stay behind "Show N more"; containers are in groups by stack,
+// Images past 50 stay behind "Show more"; containers are in groups by stack,
 // closed unless something is wrong.
 (function () {
   const LIMIT = 50;
@@ -114,7 +114,6 @@
       if (!more) return;
       const hiddenCount = matches.length - shown.size;
       more.hidden = hiddenCount <= 0;
-      more.textContent = `Show ${hiddenCount} more`;
     }
 
     search.addEventListener('input', () => { expanded = false; render(); });

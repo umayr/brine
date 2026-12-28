@@ -75,6 +75,7 @@
     line.className = note ? 'log-line log-note' : 'log-line';
     if (at) {
       line.dataset.at = at;
+      line.dataset.day = dayText(at);
       const time = span('log-time', timeText(at));
       time.title = at;
       line.append(time);
@@ -90,7 +91,22 @@
     return line;
   }
   const off = line => hidden.has(line.dataset.service);
-  const refilter = () => BrineUI.filterLogLines(box, filter.value, off);
+  // Days are the browser's own, or UTC's where the times beside them are.
+  const written = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+  const localDays = new Intl.DateTimeFormat(undefined, written);
+  const utcDays = new Intl.DateTimeFormat(undefined, { ...written, timeZone: 'UTC' });
+  const dayText = at => (timesSelect.value === 'utc' ? utcDays : localDays).format(new Date(at));
+  // The first line shown of each day says its date, and so does the first line of all unless it is from today. CSS
+  // draws it from the attribute, so it is no part of what is copied, saved or searched.
+  function days() {
+    let last = dayText(Date.now());
+    for (const line of box.children) {
+      if (line.hidden || !line.dataset.day) continue;
+      line.toggleAttribute('data-new-day', line.dataset.day !== last);
+      last = line.dataset.day;
+    }
+  }
+  const refilter = () => { BrineUI.filterLogLines(box, filter.value, off); days(); };
 
   function append(rows) {
     if (!rows.length) return;
@@ -110,6 +126,7 @@
       oldest.remove();
       retention.hidden = false;
     }
+    days();
     if (followToggle.checked && pinned) box.scrollTop = box.scrollHeight;
   }
   function received(data) {
@@ -261,6 +278,7 @@
   timesSelect.addEventListener('change', () => {
     prefs.write({ times: timesSelect.value });
     for (const time of box.querySelectorAll('.log-time')) time.textContent = timeText(time.title);
+    for (const line of box.querySelectorAll('[data-at]')) line.dataset.day = dayText(line.dataset.at);
     zone();
     refilter();
   });

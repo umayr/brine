@@ -77,7 +77,7 @@ for (const kind of ['containers', 'images']) {
     }
     await expect(visible).toHaveCount(50);
     await expect(page.locator('[data-inventory-summary]')).toHaveText('Showing 50 of 60');
-    const more = page.getByRole('button', { name: 'Show 10 more' });
+    const more = page.getByRole('button', { name: 'Show more' });
     await expect(more).toBeVisible();
     await more.click();
     await expect(visible).toHaveCount(60);

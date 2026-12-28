@@ -116,7 +116,7 @@ On by default; **Settings → Metrics history** turns it off and on. It records 
 sample a minute per host, Brine's own included, into `metrics-history.db` in the
 data folder (or `--metrics-history-dir`), and adds 1 h, 24 h and 7 d charts. Each
 point is the average of its time, 1 to 30 minutes long; the number above a chart
-is the reading of now. A gap reads **not recorded**, never zero.
+is the reading of now, or before there is one the last recorded, with its time. A gap reads **not recorded**, never zero.
 
 - About 0.85 MB per host per week. **Settings → Metrics history** shows the size.
 - **Nothing is deleted to make room.** On a full disk, at
