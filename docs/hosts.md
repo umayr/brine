@@ -80,6 +80,7 @@ page one last time. It holds no code or secret.
 - A failure is shown on the host's page, and in the alert for a host that is
   gone. Brine tries again after 1, 5 and 15 minutes, then leaves it to you, and
   meanwhile upgrades no other host by itself. Every attempt is in the audit log.
+  What the engine answered is only in the agent's own log.
 
 What the agent does: it pulls the new tag from the repository its own image came
 from, waits until nothing is being deployed or copied, and starts a helper

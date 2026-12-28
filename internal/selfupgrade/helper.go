@@ -75,6 +75,7 @@ func finish(ctx context.Context, e Engine, dir string, logf func(format string, 
 		}
 		if err != nil {
 			logf("upgrading: %v", err)
+			j.Detail = err.Error()
 			verdict, failure = failed, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED
 		}
 		// Saved before anything is removed, so that a restart goes the same way.

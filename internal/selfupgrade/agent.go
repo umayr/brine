@@ -202,6 +202,9 @@ func (a *Agent) boot(ctx context.Context) (connect bool, err error) {
 	if j == nil || a.Self == "" {
 		return true, nil
 	}
+	if j.Detail != "" && a.Self == j.Old {
+		a.Logf("upgrading: the upgrade to %s did not work: %s", j.Version, j.Detail)
+	}
 	if j.Done {
 		if a.Self == j.Old {
 			return true, remove(ctx, a.Engine, j.Helper)

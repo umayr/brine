@@ -372,6 +372,22 @@ func TestANewAgentThatNeverConnectsGoesBack(t *testing.T) {
 	}
 }
 
+func TestReplacementLeavesTheEngineItsNames(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for name, c := range map[string]struct {
+		uts      container.UTSMode
+		hostname string
+	}{"its container's": {"", id[:12]}, "the machine's, as Podman reports it": {"host", "nas"}} {
+		config, host, _ := replacement(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: id, HostConfig: &container.HostConfig{UTSMode: c.uts, IpcMode: "host", ShmSize: 65536000}},
+			Config:            &container.Config{Hostname: c.hostname, Env: []string{"HOSTNAME=" + c.hostname, "KEPT=1"}},
+		}, image.InspectResponse{}, newRef, "upgrade")
+		if host.ShmSize != 0 || config.Hostname != "" || !slices.Equal(config.Env, []string{"KEPT=1"}) {
+			t.Fatalf("%s: %q %q", name, config.Hostname, config.Env)
+		}
+	}
+}
+
 // The power goes before and after every change the agent and the helper make,
 // the engine starts again what it would, in either order, and one agent is left.
 func TestPowerCutAtEveryStep(t *testing.T) {

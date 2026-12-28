@@ -108,6 +108,9 @@ type journal struct {
 	// Verdict is empty while it is open.
 	Verdict string               `json:"verdict,omitempty"`
 	Failure agentapi.UpgradeCode `json:"failure,omitempty"`
+	// Detail is the engine's own words for a failure. The helper's log goes with
+	// it, so the old agent says them in its own, and they stay on this host.
+	Detail string `json:"detail,omitempty"`
 	// Started says the helper has begun, and Done that nothing is left to do:
 	// the journal is kept only to report a failure.
 	Started bool `json:"started,omitempty"`
@@ -284,8 +287,14 @@ func replacement(c container.InspectResponse, old image.InspectResponse, ref, id
 		}
 	}
 	config.Labels[label] = id
+	// Podman reports what a container shares with the machine as if it had been
+	// asked for, and then refuses to be asked for it.
+	if host.IpcMode.IsHost() {
+		host.ShmSize = 0
+	}
 	// The engine names a host after its container unless told otherwise.
-	if len(c.ID) >= 12 && config.Hostname == c.ID[:12] {
+	if host.UTSMode.IsHost() || len(c.ID) >= 12 && config.Hostname == c.ID[:12] {
+		config.Env = slices.DeleteFunc(config.Env, func(v string) bool { return v == "HOSTNAME="+config.Hostname })
 		config.Hostname = ""
 	}
 	host.Binds = binds(c)
