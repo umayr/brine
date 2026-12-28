@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -256,7 +257,7 @@ func (w *world) Down(ctx context.Context, m Move, host string, planned func(stri
 	return w.at("after down " + host)
 }
 
-func (w *world) Record(_, request string) (*hostdeploy.Record, error) {
+func (w *world) Record(_ store.StackID, request string) (*hostdeploy.Record, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if rec := w.requests[request]; rec != nil {
@@ -266,14 +267,14 @@ func (w *world) Record(_, request string) (*hostdeploy.Record, error) {
 	return nil, hostdeploy.ErrNotFound
 }
 
-func (w *world) Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error) {
+func (w *world) Settled(ctx context.Context, stack store.StackID, request string) (*hostdeploy.Record, error) {
 	if err := w.at("before settled"); err != nil {
 		return nil, err
 	}
 	return w.Record(stack, request)
 }
 
-func (w *world) Target(string) (string, error) {
+func (w *world) Target(store.StackID) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.target, nil
@@ -289,7 +290,7 @@ func (w *world) SetTarget(_ context.Context, _ Move, host string) error {
 	return w.at("after target")
 }
 
-func (w *world) Hold(context.Context, string) (func(), error) { return func() {}, nil }
+func (w *world) Hold(context.Context, store.StackID) (func(), error) { return func() {}, nil }
 
 func (w *world) Tell(m Move, step Step, why *Reason) {
 	w.mu.Lock()
@@ -349,7 +350,7 @@ func (w *world) until(done func() bool) {
 }
 
 func (w *world) move() Move {
-	return Move{Stack: theStack, StackID: "born", From: Host{oldHost, "This host"}, To: Host{newHost, "Attic"}}
+	return Move{Stack: theStack, Name: theStack, Identity: "born", From: Host{oldHost, "This host"}, To: Host{newHost, "Attic"}}
 }
 
 // begin reviews and starts the move.
@@ -863,7 +864,7 @@ func twoMovesTakeTurns(t *testing.T, w *world) {
 	}
 	w.begin()
 	other := w.move()
-	other.ID, other.Stack, other.State, other.Step, other.Turn = newID(), "wiki", Moving, Switch, time.Now().Add(time.Minute)
+	other.ID, other.Stack, other.Name, other.State, other.Step, other.Turn = newID(), "wiki", "wiki", Moving, Switch, time.Now().Add(time.Minute)
 	other.From, other.To = Host{newHost, "Attic"}, Host{"host-third", "Shed"}
 	w.svc.mu.Lock()
 	err := w.svc.put(&other)
@@ -953,16 +954,16 @@ func TestUnmark(t *testing.T) { inWorld(t, unmark) }
 func unmark(t *testing.T, w *world) {
 	w.begin()
 	v := w.rest()
-	if err := w.svc.Unmark(t.Context(), theStack, newHost, theStack); !errors.Is(err, ErrNoMark) {
+	if err := w.svc.Unmark(t.Context(), theStack, theStack, newHost, theStack); !errors.Is(err, ErrNoMark) {
 		t.Errorf("unmarked the host that runs it: %v", err)
 	}
 	// The new host is lost, and somebody has set the target back by hand.
 	w.target = oldHost
 	w.hosts[newHost].Data = nil
-	if err := w.svc.Unmark(t.Context(), theStack, oldHost, ""); !errors.Is(err, ErrConfirm) {
+	if err := w.svc.Unmark(t.Context(), theStack, theStack, oldHost, ""); !errors.Is(err, ErrConfirm) {
 		t.Errorf("unmarked without the name: %v", err)
 	}
-	must(t, w.svc.Unmark(t.Context(), theStack, oldHost, theStack))
+	must(t, w.svc.Unmark(t.Context(), theStack, theStack, oldHost, theStack))
 	if v = w.now(); v.State != Returned || !w.hosts[oldHost].may() {
 		t.Fatalf("%+v", v)
 	}
@@ -1029,7 +1030,9 @@ func TestTheRecordIsAsV0400HasIt(t *testing.T) {
 	must(t, os.WriteFile(path, []byte(kept), 0o600))
 	s := Open(dir, nil)
 	must(t, s.write(s.all[theStack]))
-	if got, _ := os.ReadFile(path); string(got) != kept {
+	// Only the name is new: before stacks had IDs, it was the key.
+	want := strings.Replace(kept, `"stack":"notes",`, `"stack":"notes","name":"notes",`, 1)
+	if got, _ := os.ReadFile(path); string(got) != want {
 		t.Errorf("written again as\n%s", got)
 	}
 }

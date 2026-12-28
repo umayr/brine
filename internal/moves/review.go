@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // reviewLasts is how long a move can be started from its review. The hosts are
@@ -43,10 +44,10 @@ func (r *Review) Refused() bool { return stopped(r.Reasons) != nil }
 func (s *Service) StartReview(m Move) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.free(m.Stack); err != nil {
+	if err := s.free(store.TmpName(m.Stack)); err != nil {
 		return err
 	}
-	if old := s.reviews[m.Stack]; old != nil {
+	if old := s.reviews[store.TmpName(m.Stack)]; old != nil {
 		old.stop()
 	}
 	for stack, r := range s.reviews {
@@ -58,7 +59,7 @@ func (s *Service) StartReview(m Move) error {
 	m.ID = newID()
 	ctx, stop := context.WithTimeout(s.life, reviewLasts)
 	r := &Review{ID: m.ID, At: s.now().UTC(), Move: m, stop: stop}
-	s.reviews[m.Stack] = r
+	s.reviews[store.TmpName(m.Stack)] = r
 	s.wg.Go(func() {
 		defer stop()
 		s.review(ctx, r)
@@ -110,11 +111,11 @@ func from(h Host, err error) Reason {
 }
 
 // ReviewOf is the stack's review, if it is recent.
-func (s *Service) ReviewOf(stack, stackID string) (Review, bool) {
+func (s *Service) ReviewOf(stack store.StackID, identity string) (Review, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.reviews[stack]
-	if r == nil || r.Move.StackID != stackID || s.now().Sub(r.At) > reviewLasts {
+	r := s.reviews[store.TmpName(stack)]
+	if r == nil || r.Move.Identity != identity || s.now().Sub(r.At) > reviewLasts {
 		return Review{}, false
 	}
 	return *r, true
