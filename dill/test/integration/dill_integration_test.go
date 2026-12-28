@@ -216,6 +216,95 @@ func TestDillImageUpdateRecreates(t *testing.T) {
 	}
 }
 
+// Podman reports the name it resolved a short reference to: a local tag as
+// localhost/…, an image of a registry under that registry's name. Neither is a
+// change of the recipe.
+func TestDillShortImageNameIsNotRecreated(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dill-it-%s-short-%d", env.engine, time.Now().UnixNano())
+	cfg := filepath.Join(t.TempDir(), "compose.pkl")
+	first, second := stack+":1", stack+":2"
+
+	runEngine(t, env.engine, "pull", "docker.io/library/busybox:1.36")
+	runEngine(t, env.engine, "pull", "docker.io/library/alpine:3.20")
+	_, digest, ok := strings.Cut(runEngine(t, env.engine, "image", "inspect", "--format", "{{index .RepoDigests 0}}", "docker.io/library/alpine:3.20"), "@")
+	if !ok {
+		t.Fatal("alpine has no digest")
+	}
+	runEngine(t, env.engine, "tag", "docker.io/library/busybox:1.36", first)
+	runEngine(t, env.engine, "tag", "docker.io/library/busybox:1.36", second)
+	t.Cleanup(func() {
+		_ = exec.Command(engineBinaryName(env.engine), "rmi", "-f", first, second).Run()
+	})
+
+	write := func(local string) {
+		t.Helper()
+		body := fmt.Sprintf(`amends "%s"
+
+name = "%s"
+engine = "%s"
+services {
+`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
+		for _, service := range [][2]string{{"local", local}, {"hub", "alpine:3.20"}, {"pinned", "alpine@" + digest}} {
+			body += fmt.Sprintf(`  ["%s"] {
+    image = "%s"
+    restart = "no"
+    pullPolicy = "never"
+    stopGracePeriod = 1.s; command { "sleep"; "300" }
+  }
+`, service[0], service[1])
+		}
+		if err := os.WriteFile(cfg, []byte(body+"}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func() (out [3]string) {
+		t.Helper()
+		for i, service := range []string{"local", "hub", "pinned"} {
+			out[i] = runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_"+service)
+		}
+		return out
+	}
+	up := func() {
+		t.Helper()
+		runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+		assertNoopPlan(t, bin, cfg, 3)
+	}
+	// recreatesLocal plans the one change and applies it.
+	recreatesLocal := func(field string) {
+		t.Helper()
+		before := ids()
+		out := runDill(t, false, bin, "-f", cfg, "plan", "--format", "json")
+		var p planOutput
+		if err := json.Unmarshal([]byte(out), &p); err != nil {
+			t.Fatalf("parsing plan JSON: %v\n%s", err, out)
+		}
+		if p.Summary.Recreate != 1 || p.Summary.Noop != 2 || !strings.Contains(out, `"`+field+`"`) {
+			t.Fatalf("plan should replace one service for %s: %+v\n%s", field, p.Summary, out)
+		}
+		up()
+		if after := ids(); after[0] == before[0] || after[1] != before[1] || after[2] != before[2] {
+			t.Fatalf("up should replace only the first: %v -> %v", before, after)
+		}
+	}
+
+	write(first)
+	cleanupStack(t, bin, cfg, stack)
+	up()
+	before := ids()
+	up()
+	if after := ids(); after != before {
+		t.Fatalf("an unchanged up replaced containers: %v -> %v", before, after)
+	}
+
+	runEngine(t, env.engine, "tag", "docker.io/library/alpine:3.20", first)
+	recreatesLocal("image_id")
+	write(second)
+	recreatesLocal("image")
+}
+
 // A NoTest service reports no health state, so readiness must not wait for one.
 func TestDillNoTestHealthCheckIsReady(t *testing.T) {
 	env := integrationEnv(t)
