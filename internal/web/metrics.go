@@ -41,23 +41,15 @@ type metricPages struct {
 type metricsData struct {
 	mu    sync.Mutex // one scrape at a time
 	cache map[store.StackID]cachedSummary
-
-	lookMu sync.Mutex
-	look   localLook
-}
-
-// localLook is the newest background read of this machine's containers.
-type localLook struct {
-	at     time.Time // of the newest read that succeeded
-	failed bool      // the newest read did not
-	rows   []engine.ContainerInfo
 }
 
 // localHostLabel is the host label of Brine's own machine.
 const localHostLabel = hostdeploy.LocalHost
 
 // WatchLocalContainers reads this machine's containers now and then every
-// interval until ctx ends, so that a scrape never has to.
+// interval until ctx ends. A scrape asks no engine, and the Watcher of the
+// paired hosts never reads this machine, so without this nothing would renew
+// its reading while no page is open.
 func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -70,20 +62,9 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 	}
 }
 
+// lookLocal reads them once. The fleet keeps what it gave, or that it failed.
 func (h *metricPages) lookLocal(ctx context.Context) {
-	read, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	rows, err := h.Agent.Engine().ListContainers(read)
-	if ctx.Err() != nil {
-		return
-	}
-	h.data.lookMu.Lock()
-	defer h.data.lookMu.Unlock()
-	if err != nil {
-		h.data.look.failed, h.data.look.rows = true, nil
-		return
-	}
-	h.data.look = localLook{at: time.Now(), rows: rows}
+	_, _ = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
 }
 
 // stackSummary is what the records of one stack say. Times that decide whether
@@ -339,17 +320,16 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	e := exposition{}
 	e.add("brine_build_info", 1, "version", version)
 
-	h.data.lookMu.Lock()
-	local := h.data.look
-	h.data.lookMu.Unlock()
-	if !local.at.IsZero() {
-		e.add("brine_host_containers_timestamp_seconds", local.at.Unix(), "host", localHostLabel)
-	}
-
 	labels := map[string]string{localHostLabel: localHostLabel}
-	containers := map[string][]engine.ContainerInfo{} // by host, only where the last look is current
-	if !local.failed && !local.at.IsZero() && now.Sub(local.at) < fleet.Fresh {
-		containers[localHostLabel] = local.rows
+	containers := map[string][]engine.ContainerInfo{} // by host, only where the last read is current
+	// This machine's by whoever read it last, also without its engine's ID, which
+	// is not known where Brine's own agent did not start.
+	rows, at, ok := h.engines.Latest(localHostLabel)
+	if !at.IsZero() {
+		e.add("brine_host_containers_timestamp_seconds", at.Unix(), "host", localHostLabel)
+	}
+	if ok && now.Sub(at) < fleet.Fresh {
+		containers[localHostLabel] = rows
 	}
 	if h.fleet != nil {
 		paired := h.fleet.dir.List()

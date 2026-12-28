@@ -341,7 +341,8 @@ func (s *Server) work() {
 	s.workUpgrades()
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
-	// Scrapes never ask this machine's engine; this does, for them.
+	// Scrapes never ask this machine's engine; this does, for them, as the
+	// watcher of paired hosts never reads it.
 	s.workers.start("the reading of containers for metrics", func(ctx context.Context) {
 		s.follow(ctx, switches.Metrics, func(ctx context.Context) { s.web.WatchLocalContainers(ctx, hostWatchInterval) })
 	})

@@ -193,6 +193,38 @@ func TestEngineOfHereThatCannotBeReachedIsDown(t *testing.T) {
 	}
 }
 
+// The newest reading is had also without the engine's ID, until a read fails or
+// another engine is known to have replaced the one that was read.
+func TestLatestNeedsNoEngineID(t *testing.T) {
+	t.Parallel()
+	eng, id := hosttest.NewEngine("here", running("web")), ""
+	f := withHere(New(nil), eng, &id)
+	if rows, at, ok := f.Latest("local"); ok || rows != nil || !at.IsZero() {
+		t.Errorf("before a read: %v %v %v", rows, at, ok)
+	}
+	for _, now := range []string{"", "docker:here"} {
+		id = now
+		if _, err := f.ReadContainers(t.Context(), "local"); err != nil {
+			t.Fatal(err)
+		}
+		if rows, at, ok := f.Latest("local"); !ok || len(rows) != 1 || at.IsZero() {
+			t.Errorf("engine %q: %v %v %v", now, rows, at, ok)
+		}
+	}
+	id = "docker:other"
+	if rows, at, ok := f.Latest("local"); ok || rows != nil || at.IsZero() {
+		t.Errorf("replaced engine: %v %v %v", rows, at, ok)
+	}
+	id = "docker:here"
+	eng.SetDown(true)
+	if _, err := f.ReadContainers(t.Context(), "local"); err == nil {
+		t.Fatal("a down engine answered")
+	}
+	if rows, at, ok := f.Latest("local"); ok || rows != nil || at.IsZero() {
+		t.Errorf("after a failed read: %v %v %v", rows, at, ok)
+	}
+}
+
 // Anew takes no earlier result, however recent.
 func TestReadAnew(t *testing.T) {
 	t.Parallel()

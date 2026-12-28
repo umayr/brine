@@ -121,6 +121,28 @@ func (f *Fleet) lastOf(key, engineID string) *lastRead {
 	return nil
 }
 
+// Latest is what the newest read of the host's containers that worked gave, and
+// when it was made, which is zero if none has. ok is false when there is none, a
+// read has failed since, or it is of an engine known to have been replaced.
+// Unlike Containers it gives a reading whose engine's ID is not known, as that of
+// Here is without Brine's own agent. It never asks the host and judges no age.
+// The rows are not the caller's to change.
+func (f *Fleet) Latest(id string) (rows []engine.ContainerInfo, at time.Time, ok bool) {
+	key := flightKey(id, KindContainers)
+	engineID := f.engineOf(id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	last := f.last[key]
+	if last == nil {
+		return nil, time.Time{}, false
+	}
+	_, failed := f.failed[key]
+	if failed || last.engine != "" && engineID != "" && last.engine != engineID {
+		return nil, last.at, false
+	}
+	return last.val.([]engine.ContainerInfo), last.at, true
+}
+
 // ReadAt is when the host's containers were last read, or zero. It says nothing
 // of what that reading is good for.
 func (f *Fleet) ReadAt(id string) time.Time {
