@@ -625,7 +625,7 @@ def shared(case):
 
     commit({"shared/web.pkl": module("America/Halifax")})
     status, body = brine.api("POST", path + "/sync")
-    ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
+    ensure(status == 200 and sorted(m.split("/")[1] for m in json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
     for s in (here, there):
         plan = s.plan()
         ensure("data-host-nothing" not in plan["html"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
