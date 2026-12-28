@@ -107,7 +107,7 @@ func upgradeNote(code agentapi.UpgradeCode) string {
 	case agentapi.UpgradeCode_UPGRADE_CODE_NO_CONTAINER:
 		return "Install this Brine version on the host and restart the agent."
 	case agentapi.UpgradeCode_UPGRADE_CODE_MANAGED:
-		return "Put the new image in Compose, systemd or what else runs it."
+		return "Update its image in Compose, systemd or whatever runs it."
 	case agentapi.UpgradeCode_UPGRADE_CODE_UNSUPPORTED:
 		return "It cannot replace its own container: run the command on the host."
 	case agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED:
@@ -222,7 +222,7 @@ func (m *Manager) runUpgrade(ctx context.Context, with Upgrades, id string, clie
 	if i := m.index(id); i >= 0 {
 		name = m.saved[i].Name
 	}
-	began, version := m.now(), m.version
+	version := m.version
 	m.mu.Unlock()
 	ended := with.Record(id, name, version)
 	m.logf("host %s: upgrading its agent to %s", id, version)
@@ -230,15 +230,17 @@ func (m *Manager) runUpgrade(ctx context.Context, with Upgrades, id string, clie
 	call, cancel := context.WithTimeout(ctx, upgradeCall)
 	answer, err := client.Upgrade(call, &agentapi.UpgradeRequest{Version: version})
 	cancel()
+	// What was said before this answer may tell of an earlier try.
+	answered := m.now()
 	problem := ""
 	switch code := status.Code(err); {
 	case code == codes.InvalidArgument || code == codes.PermissionDenied || code == codes.Unimplemented:
 		problem = "The agent did not take the upgrade."
 	case err != nil:
 		// The connection broke, perhaps because the agent is being replaced.
-		problem = m.awaitUpgrade(ctx, id, began)
+		problem = m.awaitUpgrade(ctx, id, answered)
 	case answer.Code == agentapi.UpgradeCode_UPGRADE_CODE_STARTED:
-		problem = m.awaitUpgrade(ctx, id, began)
+		problem = m.awaitUpgrade(ctx, id, answered)
 	case answer.Code == agentapi.UpgradeCode_UPGRADE_CODE_BUSY:
 		m.mu.Lock()
 		if u := m.upgrades[id]; u != nil {
@@ -275,7 +277,7 @@ func (m *Manager) runUpgrade(ctx context.Context, with Upgrades, id string, clie
 
 // awaitUpgrade waits for the host's agent to describe itself as upgraded, or as
 // gone back, and returns why it did not work, or "".
-func (m *Manager) awaitUpgrade(ctx context.Context, id string, began time.Time) string {
+func (m *Manager) awaitUpgrade(ctx context.Context, id string, since time.Time) string {
 	deadline := time.After(upgradeBack)
 	for {
 		m.mu.Lock()
@@ -285,7 +287,7 @@ func (m *Manager) awaitUpgrade(ctx context.Context, id string, began time.Time) 
 		switch said := d.GetSelfUpgrade(); {
 		case !paired:
 			return "The host was removed."
-		case !host.DescribedAt.After(began):
+		case !host.DescribedAt.After(since):
 		case d.GetAgentVersion() == m.version:
 			return ""
 		case said.GetFailedVersion() == m.version && said.GetFailure() != agentapi.UpgradeCode_UPGRADE_CODE_UNSPECIFIED:

@@ -637,8 +637,8 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 }
 
 // follow asks the agent to describe itself now and then, until the connection
-// ends. A host on Brine's own engine, or whose agent runs another version, is refused:
-// following ends, and with it the connection.
+// ends. A host on Brine's own engine, or whose agent runs another version and
+// cannot upgrade, is refused: following ends, and with it the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
 	recheck, inUse := recheckAfter, false
@@ -662,11 +662,11 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 				if !wasRefused {
 					m.logf("host %s refused: %s", id, why)
 				}
-				// The one call a refused agent gets needs its connection.
-				if verdict == otherVersion && m.upgradable(description) {
-					<-done
+				// One that can upgrade keeps its connection, for that call, and is
+				// asked again: it may give an upgrade up without leaving.
+				if verdict == ownSame || !m.upgradable(description) {
+					return
 				}
-				return
 			case verdict == ownOther && why != "" && !wasCleared:
 				m.logf("host %s accepted: %s", id, why)
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,16 @@ type upgradeAgent struct {
 	dir    string
 	answer agentapi.UpgradeCode
 	stop   func()
+	// gaveUp has it say so on the connection it has.
+	gaveUp atomic.Bool
+}
+
+func (a *upgradeAgent) Describe(ctx context.Context, in *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	d, err := a.engineHost.Describe(ctx, in)
+	if err == nil && a.gaveUp.Load() {
+		d.SelfUpgrade = &agentapi.SelfUpgrade{FailedVersion: "v0.17.0", Failure: agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED}
+	}
+	return d, err
 }
 
 func (a *upgradeAgent) Upgrade(_ context.Context, in *agentapi.UpgradeRequest) (*agentapi.UpgradeResponse, error) {
@@ -172,6 +183,18 @@ func TestAnAgentThatWentBackIsAFailure(t *testing.T) {
 	}
 }
 
+func TestAnUpgradeGivenUpWithoutReconnectingIsAFailure(t *testing.T) {
+	u := newUpgrades(t)
+	upgradeRetries = []time.Duration{time.Hour}
+	a := u.agent("alpha", nil)
+	u.run(true)
+	u.waitCalls("alpha v0.17.0")
+	a.gaveUp.Store(true)
+	testutil.Eventually(t, "the failure shows", func() bool {
+		return u.host("alpha").UpgradeFailed == upgradeFailure(agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED)
+	})
+}
+
 func TestABusyHostIsAskedAgainAndIsNoFailure(t *testing.T) {
 	u := newUpgrades(t)
 	upgradeRetries = nil // a failure would end it
@@ -224,6 +247,7 @@ func TestAgentsThatCannotBeAsked(t *testing.T) {
 			}
 		})
 	}
+	u.t = t
 	u.run(true)
 	time.Sleep(20 * time.Millisecond)
 	u.waitCalls()

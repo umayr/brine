@@ -87,8 +87,9 @@ func TestAgentCommandsCarryTheNetworkRange(t *testing.T) {
 			t.Fatal(err)
 		}
 		upgrade := m.upgradeCommand(describing(docker, "docker:x", "edge-box"))
-		for _, command := range []string{join.Command, upgrade} {
-			if !strings.HasSuffix(command, " example/brine:v0.42.0 agent"+want) {
+		// Deploy access upgrades by itself; the agent described here says nothing of it.
+		for command, flags := range map[string]string{join.Command: " --self-upgrade" + want, upgrade: want} {
+			if !strings.HasSuffix(command, " example/brine:v0.42.0 agent"+flags) {
 				t.Errorf("%q: %s", set, command)
 			}
 		}
