@@ -266,9 +266,17 @@ func (a *Agent) Reconnect(m *hosts.Manager, name string) error {
 			return fmt.Errorf("host %q stayed connected", name)
 		}
 	}
+	// Brine keeps what the host said on the earlier connection, and reports the
+	// host connected with it until it has answered on the new one.
+	var before time.Time
+	for _, h := range m.List() {
+		if h.Name == name {
+			before = h.DescribedAt
+		}
+	}
 	a.start()
 	a.once = sync.Once{}
-	return waitConnected(m, name)
+	return waitConnected(m, name, before)
 }
 
 func (a *Agent) start() {
@@ -278,12 +286,14 @@ func (a *Agent) start() {
 	go func() { defer close(ended); a.run(ctx) }()
 }
 
-func waitConnected(m *hosts.Manager, name string) error {
+// waitConnected waits until Brine has what the host described after since, and
+// has it connected or refused.
+func waitConnected(m *hosts.Manager, name string, since time.Time) error {
 	// An agent tries until it is connected. One try can take 15 seconds, as a
 	// dial on a busy machine now and then does, so this has to outlast several.
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		for _, h := range m.List() {
-			if h.Name == name && (h.Connected && h.Description != nil || h.Refused != "") {
+			if h.Name == name && h.DescribedAt.After(since) && (h.Connected || h.Refused != "") {
 				return nil
 			}
 		}
@@ -332,7 +342,7 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 	l.mu.Lock()
 	l.agents = append(l.agents, agent)
 	l.mu.Unlock()
-	if err := waitConnected(m, name); err != nil {
+	if err := waitConnected(m, name, time.Time{}); err != nil {
 		agent.Stop()
 		return nil, err
 	}
