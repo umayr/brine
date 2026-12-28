@@ -55,6 +55,7 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		// Dill refuses each on an action that does not take it.
 		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(), RemoveSnapshots: in.GetRemoveSnapshots(),
 	}
+	request.Defaults, request.MinFreeDisk = hostDefaults(in.GetDefaults()), in.GetMinFreeDisk()
 	if len(in.GetRestore()) > 0 {
 		request.Restore = in.GetRestore()
 	}
@@ -78,6 +79,12 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		request.Recipe = &recipe
 	}
 	return request, nil
+}
+
+// hostDefaults are Dill's for a message. Dill refuses what it cannot take.
+func hostDefaults(in *agentapi.HostDefaults) host.HostDefaults {
+	return host.HostDefaults{MemoryPercent: int(in.GetMemoryPercent()), PidsLimit: int(in.GetPidsLimit()),
+		LogMaxSize: in.GetLogMaxSize(), LogMaxFile: int(in.GetLogMaxFile())}
 }
 
 // recipe is Dill's recipe for a message.
@@ -115,7 +122,10 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 			}
 		}
 		for _, f := range c.Fields {
-			change.Fields = append(change.Fields, &agentapi.PlannedField{Name: f.Name, Before: f.Before, After: f.After, Redacted: f.Redacted})
+			change.Fields = append(change.Fields, &agentapi.PlannedField{Name: f.Name, Before: f.Before, After: f.After, Redacted: f.Redacted, HostDefault: f.HostDefault})
+		}
+		for _, f := range c.Defaults {
+			change.Defaults = append(change.Defaults, &agentapi.PlannedField{Name: f.Name, After: f.After})
 		}
 		out.Changes = append(out.Changes, change)
 	}

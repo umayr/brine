@@ -251,6 +251,21 @@ func TestHostSettings(t *testing.T) {
 			}
 		}
 	}
+	// The agent's version is in its settings alone, and unknown where unsaid.
+	if !strings.Contains(paired, "data-host-version>Unknown<") || strings.Contains(paired, "<dt>Agent</dt>") {
+		t.Error("the agent's version is not in Settings alone")
+	}
+	if strings.Contains(own, `id="host-agent"`) {
+		t.Error("Brine's own host shows an agent to upgrade")
+	}
+	// The limits show on a host that Brine deploys to.
+	enableDeploys(t, rig.handler, hosttest.Requests(failingLocal{&atomic.Int32{}}, hostdeploy.NewStore(t.TempDir())), true)
+	rig.handler.Deploys.Requests.Limits = &hostdeploy.LimitStore{Dir: t.TempDir()}
+	for _, path := range []string{"/hosts/local", "/hosts/h1"} {
+		if body := page(path, session); !strings.Contains(body, "Memory off · Processes off · Logs off · Free disk 2 GiB") {
+			t.Errorf("%s does not say its limits", path)
+		}
+	}
 	if strings.Contains(page("/settings/general", session), "switch-console") {
 		t.Error("the console is still in Settings")
 	}

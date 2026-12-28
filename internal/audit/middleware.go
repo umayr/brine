@@ -142,6 +142,11 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				for _, o := range note.each {
 					one := e
 					one.Object = o.name
+					// Each is its own stack, not the one noted last.
+					one.Stack, one.StackID = "", ""
+					if o.made {
+						one.Stack, one.StackID = o.name, store.stackID(o.name)
+					}
 					if !o.made && e.Result == ResultAccepted {
 						one.Result = ResultInvalid
 					}

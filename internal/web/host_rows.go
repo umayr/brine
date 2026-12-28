@@ -141,7 +141,7 @@ func hostsHeadline(rows []hostRow) string {
 	for _, n := range []struct {
 		count int
 		words string
-	}{{silent, " " + hostNotConnected}, {unknown, " not known"}, {reading, " being read"}} {
+	}{{silent, " " + hostNotConnected}, {unknown, " unknown"}, {reading, " being read"}} {
 		if n.count > 0 {
 			out = append(out, strconv.Itoa(n.count)+n.words)
 		}

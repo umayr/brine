@@ -67,6 +67,13 @@ const (
 // missing external network in its Resource.
 const CheckExternalNetwork = "network.external"
 
+// CheckHostDefaults says why a default of [Request.Defaults] was not used.
+const CheckHostDefaults = "host.defaults"
+
+// CheckDiskFree looks at the free space of the engine's data disk: see
+// [Request.MinFreeDisk].
+const CheckDiskFree = "disk.free"
+
 // The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
 // lacks.
 const (
@@ -653,7 +660,7 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 			out[i].Status = CheckUnknown
 		}
 	}
-	return ev.presented(out)
+	return ev.presented(append(out, defaultChecks(ev.given)...))
 }
 
 // checks are those of an Up, in a fixed order.
@@ -662,6 +669,10 @@ func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found obser
 	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
 	out = append(out, parentChecks(ev.cfg, ev.stack, changes, found.sight.seen)...)
 	out = append(out, bootChecks(ev.cfg, ev.stack, found.staysDown)...)
+	out = append(out, defaultChecks(ev.given)...)
+	if found.disk != nil && slices.ContainsFunc(changes, func(c Change) bool { return c.Verb == VerbCreate || c.Verb == VerbRecreate || c.Verb == VerbPull }) {
+		out = append(out, *found.disk)
+	}
 	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
 }
 

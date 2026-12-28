@@ -1503,17 +1503,29 @@ func realStackEngineRestart(t *testing.T, s *realStack) {
 		_, err := runEngineRaw(t, s.engine.name, "info")
 		return err
 	})
-	// The restart policies bring every container back on its own.
+	// The restart policies bring every container back on its own, but for one
+	// that shares another's network: Docker can start it before the owner runs,
+	// and then does not try again. Brine's keeper starts those (cmd/brine tests
+	// it); here Dill does.
 	for _, stack := range []*realStack{s, database} {
+		var lost []string
 		stack.eventually("all containers running", func() error {
+			lost = nil
 			for _, name := range stack.stackContainers() {
 				state, err := runEngineRaw(t, s.engine.name, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}} {{.State.Error}}", name)
-				if err != nil || !strings.HasPrefix(state, "running ") {
+				switch {
+				case err == nil && strings.HasPrefix(state, "running "):
+				case err == nil && strings.HasPrefix(state, "exited ") && strings.Contains(state, "cannot join network"):
+					lost = append(lost, strings.TrimPrefix(name, stack.name+"_"))
+				default:
 					return fmt.Errorf("%s: %v %s", name, err, state)
 				}
 			}
 			return nil
 		})
+		if len(lost) > 0 {
+			stack.do(stackRequest{action: "start", services: lost})
+		}
 		stack.expectPlan(nil)
 	}
 	s.vpnUp(port)

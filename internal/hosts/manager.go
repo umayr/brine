@@ -133,6 +133,10 @@ type Manager struct {
 	// a host is not used until its agent has described itself and passed.
 	own     func(context.Context) (OwnEngine, error)
 	version string
+
+	upgrades map[string]*upgrade // by host
+	// wake is sent when there may be an upgrade to start or to finish.
+	wake chan struct{}
 }
 
 var (
@@ -169,6 +173,8 @@ func Open(dir string, o Options) (*Manager, error) {
 		status:     map[string]Host{},
 		live:       map[string]*session{},
 		joins:      map[[sha256.Size]byte]pendingJoin{},
+		upgrades:   map[string]*upgrade{},
+		wake:       make(chan struct{}, 1),
 	}
 	data, err := agentlink.ReadFile(m.path())
 	isNew := errors.Is(err, fs.ErrNotExist)
@@ -225,7 +231,9 @@ func (m *Manager) host(saved savedHost) Host {
 	host := m.status[saved.ID]
 	host.ID, host.Name, host.PairedAt = saved.ID, saved.Name, saved.PairedAt
 	s, connected := m.live[saved.ID]
-	host.Connected = connected
+	// The connection to a refused host is kept only to have it upgraded.
+	host.Connected = connected && host.Refused == ""
+	m.describeUpgrade(&host, connected)
 	// A new connection is unused until its first check, while the last
 	// description is still the earlier connection's.
 	host.Checking = connected && m.unchecked(s) && host.Refused == ""
@@ -295,7 +303,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	if err != nil {
 		return Join{}, InvalidJoinError("Choose an access level, and an address for Brine like https://brine.example.com.")
 	}
-	command, err := joinCommand(request.Engine, request.Access, request.Rootless, request.Console, m.image, code, request.Replace)
+	command, err := joinCommand(request.Engine, request.Access, request.Rootless, request.Console, request.SelfUpgrade, m.image, code, request.Replace)
 	if err != nil {
 		return Join{}, err
 	}
@@ -342,9 +350,10 @@ const stopTimeout = "200"
 // that user's id and home. The agent reaches the user's Podman socket, and
 // keeps its folder in the home at the same path inside and out. Such an engine
 // cannot run stacks with secret files, which Dill reports and Brine refuses.
-func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, console bool, image, code string, replace bool) (string, error) {
+func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, console, selfUpgrade bool, image, code string, replace bool) (string, error) {
 	state := "/var/lib/brine-agent"
 	var prepare, run, mount, flags string
+	restart := "unless-stopped"
 	if rootless && engine != agentapi.EngineKind_ENGINE_KIND_PODMAN {
 		return "", InvalidJoinError("Rootless is offered for Podman only.")
 	}
@@ -363,6 +372,8 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 			prepare = "podman stop -t " + stopTimeout + " --ignore brine-agent && podman rm -f --ignore brine-agent && "
 		}
 		run = "podman run --security-opt label=disable"
+		// Before Podman 5.5, podman-restart starts only these after a reboot.
+		restart = "always"
 		// The folder, not the socket: a restarted podman.socket makes a new one.
 		mount = "/run/podman"
 		flags = " --engine podman"
@@ -374,6 +385,9 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 	default:
 		return "", InvalidJoinError("Choose Docker or Podman.")
 	}
+	if selfUpgrade || access == agentapi.Access_ACCESS_DEPLOY {
+		flags += " --self-upgrade"
+	}
 	if console {
 		flags += " --allow-console"
 	}
@@ -381,8 +395,8 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 	if code != "" {
 		run, pass = agentlink.JoinVariable+"="+code+" "+run, " -e "+agentlink.JoinVariable
 	}
-	return prepare + fmt.Sprintf("%s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck%s -v %s -v %s --entrypoint brine %s agent%s",
-		run, stopTimeout, pass, sameInside(mount), sameInside(state), image, flags), nil
+	return prepare + fmt.Sprintf("%s -d --name brine-agent --restart %s --stop-timeout %s --no-healthcheck%s -v %s -v %s --entrypoint brine %s agent%s",
+		run, restart, stopTimeout, pass, sameInside(mount), sameInside(state), image, flags), nil
 }
 
 // sameInside mounts a host path at the same path in the container. A quoted
@@ -424,6 +438,7 @@ func (m *Manager) Revoke(_ context.Context, id string) error {
 	s := m.live[id]
 	delete(m.live, id)
 	delete(m.status, id)
+	delete(m.upgrades, id)
 	m.mu.Unlock()
 	if s != nil {
 		_ = s.client.Close()
@@ -611,6 +626,7 @@ func (m *Manager) recordOwn(id string, s *session, description *agentapi.Describ
 	switch verdict {
 	case ownOther:
 		s.cleared = true
+		m.upgraded(id)
 	case ownSame, otherVersion:
 		s.cleared = false
 		status.Refused, status.RefusedNote = why, note
@@ -619,6 +635,7 @@ func (m *Manager) recordOwn(id string, s *session, description *agentapi.Describ
 		}
 	}
 	m.status[id] = status
+	m.signal()
 	return current, wasCleared, wasRefused
 }
 
@@ -642,8 +659,8 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 }
 
 // follow asks the agent to describe itself now and then, until the connection
-// ends. A host on Brine's own engine, or whose agent runs another version, is refused:
-// following ends, and with it the connection.
+// ends. A host on Brine's own engine, or whose agent runs another version and
+// cannot upgrade, is refused: following ends, and with it the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
 	recheck, inUse := recheckAfter, false
@@ -667,7 +684,11 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 				if !wasRefused {
 					m.logf("host %s refused: %s", id, why)
 				}
-				return
+				// One that can upgrade keeps its connection, for that call, and is
+				// asked again: it may give an upgrade up without leaving.
+				if verdict == ownSame || !m.upgradable(description) {
+					return
+				}
 			case verdict == ownOther && why != "" && !wasCleared:
 				m.logf("host %s accepted: %s", id, why)
 			}

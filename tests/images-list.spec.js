@@ -26,6 +26,26 @@ test('images: a line each with what uses it and its size, the rest behind it, a 
   await expect(page.locator('[data-inventory-summary]')).toHaveText('No matches');
 });
 
+test('images: the Unused chip shows what nothing uses, and Remove unused beside it leads to the Disk usage review', async ({ page }) => {
+  await page.goto(`${base}/resources/images`);
+  const rows = page.locator('#images-body [data-inventory-row]');
+  await expect(rows).toHaveCount(4);
+  const offer = page.locator('[data-chip-action="unused"]');
+  await expect(offer).toBeHidden();
+  const chip = page.locator('[data-chip="unused"]');
+  await expect(chip.locator('[data-chip-count]')).toHaveText('1');
+  await chip.press('Enter');
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#images-body [data-inventory-row]:visible')).toHaveCount(1);
+  // It opens the review and removes nothing itself.
+  await expect(offer).toHaveAttribute('href', '/resources/disk?host=local');
+  await page.keyboard.press('Tab');
+  await expect(offer).toBeFocused();
+  await page.locator('[data-chip="all"]').press('Enter');
+  await expect(offer).toBeHidden();
+  await expect(page.locator('#images-body [data-inventory-row]:visible')).toHaveCount(4);
+});
+
 for (const colorScheme of ['light', 'dark']) {
   test(`images on a phone are lines that open with Remove: ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });

@@ -155,8 +155,10 @@ func (r Result) Asked() (oldest *time.Time) {
 }
 
 type state struct {
-	Off    bool                     `json:"off,omitempty"`
-	Stacks map[store.StackID]Result `json:"stacks,omitempty"`
+	Off bool `json:"off,omitempty"`
+	// AgentsKept turns "Upgrade agents by themselves" off.
+	AgentsKept bool                     `json:"agents_kept,omitempty"`
+	Stacks     map[store.StackID]Result `json:"stacks,omitempty"`
 	// Versions are by "host repository:tag", with no host for this machine.
 	Versions map[string]Version `json:"versions,omitempty"`
 	// WaitDays is the default wait of update rules, and Seen when digests were
@@ -250,6 +252,25 @@ func (c *Checker) SetEnabled(on bool) error {
 			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
 		}
 	}
+	return c.save()
+}
+
+// UpgradesAgents is whether Brine upgrades its hosts' agents by itself. It is
+// false while the settings cannot be read.
+func (c *Checker) UpgradesAgents() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err == nil && settingsfile.Or(c.file.UpgradeAgents, !c.st.AgentsKept)
+}
+
+// SetUpgradesAgents keeps the setting.
+func (c *Checker) SetUpgradesAgents(on bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.st.AgentsKept = !on
 	return c.save()
 }
 

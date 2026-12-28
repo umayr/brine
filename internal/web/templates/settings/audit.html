@@ -20,13 +20,14 @@
   <ul class="ui-lines record-lines" aria-label="Audit log, newest first">
     {{range $i, $row := .Rows}}{{with $row}}{{$more := printf "audit-%d" $i}}<li class="ui-lines-row ui-line" data-row data-result="{{.Result}}">
       {{template "ui/mark" (dict "Kind" (markKind .Tone) "Label" (and (eq .Label "Accepted") .Label))}}
-      {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<span class="ui-lines-says"><b>{{.Action}}</b>{{with or .Stack .Object}} <bdi>{{.}}</bdi>{{end}}{{range .Options}} <span class="ui-word ui-word-waiting">{{.}}</span>{{end}}{{if ne .Label "Accepted"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}{{if gt .Count 1}} <span class="ui-lines-version">{{.Count}} times</span>{{end}}</span></button>
-      <span class="ui-lines-fig ui-lines-wide">{{if not .Local}}<bdi>{{.Host}}</bdi>{{end}}</span>
+      {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<span class="ui-lines-says"><b data-audit-words>{{.Words}}</b>{{with .Subject}} <bdi data-audit-subject>{{.}}</bdi>{{end}}{{range .Marks}} <span class="ui-word ui-word-waiting">{{.}}</span>{{end}}{{if ne .Label "Accepted"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}{{if gt .Count 1}} <span class="ui-lines-version">{{.Count}} times</span>{{end}}</span></button>
+      <span class="ui-lines-fig ui-lines-wide">{{if not .NoHost}}<bdi>{{.Host}}</bdi>{{end}}</span>
       <span class="ui-lines-fig ui-lines-wide"><bdi>{{.Actor}}</bdi></span>
       <span class="ui-lines-fig ui-lines-num">{{template "ui/time" .}}</span>
       <div class="ui-lines-more" id="{{$more}}" hidden>
         {{if eq .Label "Accepted"}}<p>Brine accepted the request. How the operation ended is in <a href="/activity">Activity</a>.</p>{{end}}
         <dl class="ui-lines-facts">
+          <div><dt>Action</dt><dd class="ui-mono" data-audit-action>{{.Action}}</dd></div>
           <div><dt>Result</dt><dd>{{.Label}}{{with .Status}}, HTTP {{.}}{{end}}</dd></div>
           <div><dt>By</dt><dd><bdi>{{.Actor}}</bdi>{{with .Via}} ({{.}}){{end}}</dd></div>
           {{with .Host}}<div><dt>Host</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}

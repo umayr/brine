@@ -32,7 +32,7 @@
 {{with .Socket}}<div><dt>Socket</dt><dd class="ui-mono">{{.}}</dd></div>{{end}}
 {{with .System}}<div><dt>System</dt><dd>{{.}}</dd></div>{{end}}
 {{if not .InSettings}}{{with .Access}}<div><dt>Access</dt><dd>{{.}}</dd></div>{{end}}{{end}}
-{{with .Agent}}<div><dt>Agent</dt><dd>{{.}}</dd></div>{{end}}
+{{if not .InSettings}}{{with .Agent}}<div><dt>Agent</dt><dd>{{.}}</dd></div>{{end}}{{end}}
 {{with .RemoteAddr}}<div><dt>Address</dt><dd class="ui-mono">{{.}}</dd></div>{{end}}
 {{if .Paired.ISO}}<div><dt>Added</dt><dd>{{template "ui/time" .Paired}}</dd></div>{{end}}{{end}}
 

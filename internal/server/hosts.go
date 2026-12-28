@@ -19,7 +19,9 @@ func (s *Server) openDeploys() error {
 		return s.deploys.Lock(ctx, id)
 	})
 	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")), Secrets: s.secrets,
-		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
+		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting,
+		Limits: &hostdeploy.LimitStore{Dir: s.Config.DataDir}}
+	s.limits = requests.Limits
 	// The pages, which name the hosts, and the moves are opened after this.
 	requests.HostName = func(host string) string { return s.web.HostName(host) }
 	requests.Moving = func(stack store.StackID) error { return s.moves.Held(stack) }

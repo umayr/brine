@@ -5,8 +5,6 @@
 
 /* shared small helpers */
 .stack-flow { display: grid; gap: var(--space-3); min-width: 0; }
-.stack-pad { padding: var(--space-4) var(--space-4); }
-.stack-rule { border-top: var(--border-width) solid var(--line-default); }
 .stack-part + .stack-part { margin-top: var(--space-6); }
 .stack-part .ui-opens { font-size: var(--font-size-sm); color: var(--text-muted); }
 .stack-part .ui-alert .ui-opens { font-size: inherit; color: inherit; }
@@ -201,12 +199,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-section-head :is(.ui-section-title, .ui-actions) { margin: 0; }
 
-/* panels (git source, project transfer, variables, history) */
-.stack-panel { padding: 0; overflow: hidden; }
-.stack-flow.stack-panel { padding: var(--space-4) var(--space-4); }
-.stack-panel > .stack-flow { padding: 0 var(--space-4) var(--space-4); }
-.stack-panel > .stack-panel-title { padding: var(--space-3) var(--space-4); }
-.stack-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-default); }
+/* Git source, under Compose: its title and actions, then the label and value rows of the stack's details. */
+.stack-git-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
 .stack-panel-lead { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-panel-title { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .stack-panel-toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -217,9 +211,11 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .git-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* The last auto-deploy: a compact badge, then commit, reason and time, wrapping. */
 .git-auto-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
-.stack-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-4); }
-.stack-facts > div { min-width: 0; overflow-wrap: anywhere; }
-.stack-facts .ui-field-caption { margin-bottom: var(--space-1); }
+.stack-fact-grid.git-source-grid { padding-left: 0; }
+.git-source-grid > div { min-width: 0; }
+.git-source-grid > .git-source-url { grid-column: span 2; }
+.git-submodules > li { border-top: 0; padding: 0; }
+#git-result:not(:empty), .stack-git .stack-settings { margin-top: var(--space-3); }
 .stack-settings > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); cursor: pointer; list-style: none; }
 .stack-settings > summary::-webkit-details-marker { display: none; }
 .stack-settings > summary:hover { color: var(--text-default); }
@@ -239,8 +235,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 details.stack-help > summary { cursor: pointer; }
 details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (max-width: 680px) {
-  .stack-facts, .stack-form { grid-template-columns: minmax(0, 1fr); }
-  .stack-pad, .stack-panel-head, .stack-facts { padding-inline: var(--space-4); }
+  .stack-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* compose */
@@ -272,9 +267,16 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
 /* saved data: what a review saves and restores, and the stack's snapshots */
-.stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
-.stack-snapshot-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
-.stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
+.stack-snapshot-steps ul { display: grid; gap: var(--space-3); }
+.ui-lines.snapshot-lines { --lines-figs: [when] auto; }
+.snapshot-lines .ui-lines-num { overflow: visible; }
+/* A narrow screen has no room beside Restore data: when it was saved stands under the words. */
+@media (max-width: 680px) {
+  .ui-lines.snapshot-lines { --lines-figs: ; }
+  .snapshot-lines .ui-lines-row > .ui-opens-row { min-height: 0; padding-block-start: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-num { grid-column: says; grid-row: 2; justify-self: start; padding-block-end: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-acts { grid-column: acts; grid-row: 1 / span 2; padding-bottom: 0; }
+}
 #stack-snapshots { min-block-size: 1px; }
 #stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }
 

@@ -51,6 +51,8 @@ type PlanInput struct {
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
 	Services []string
+	// NoDeps leaves what those services depend on as it is, running or not.
+	NoDeps bool
 	// Job names the job the job action runs. RetryJob lets Dill start it again
 	// when its last attempt has no known exit: a person's explicit choice, never
 	// set by Brine itself.
@@ -148,7 +150,7 @@ const MaxJobName = 256
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.name, Services: in.Services, Pull: pullPolicy(in.Action, in.Pulled)}
+	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.name, Services: in.Services, NoDeps: in.NoDeps, Pull: pullPolicy(in.Action, in.Pulled)}
 	waits := false // for health; Dill refuses a timeout on the other actions
 	switch in.Action {
 	case ActionUp, ActionUpdate:
@@ -526,6 +528,9 @@ func (p *planning) askEarlier(ctx context.Context, id string) (err error) {
 	}
 	p.in.Entrypoint = old.GetRecipe().GetEntrypoint()
 	p.req = request(&p.in, p.earlier.SnapshotID)
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	maps.Copy(images, p.chosen.images)
 	p.req.Images, p.req.JobImages = images, jobs
 	p.plan, err = p.planProject(ctx, p.req)
@@ -538,6 +543,9 @@ func (p *planning) askProject(ctx context.Context) (err error) {
 		return err
 	}
 	p.req = request(&p.in, p.upload.GetSnapshotId())
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	if len(p.in.Restore) > 0 { // no earlier deploy gives the images
 		if p.req.Images, p.req.JobImages, err = p.currentImages(ctx); err != nil {
 			return err
@@ -558,6 +566,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		switch se := (*SourceError)(nil); {
 		case err == nil:
 			req := request(&p.in, upload.GetSnapshotId())
+			if err = p.limit(req, p.in.Host); err != nil {
+				return err
+			}
 			plan, err := p.planAsk(ctx, p.client, p.withVariables(req))
 			if err == nil {
 				p.upload, p.req, p.plan, p.fallback = upload, req, plan, ""
@@ -578,6 +589,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		}
 	}
 	p.req = request(&p.in, "")
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	p.plan, err = p.planAsk(ctx, p.client, p.req)
 	return err
 }

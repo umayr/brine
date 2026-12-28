@@ -41,10 +41,25 @@ type ContainerInfo struct {
 	// Self is set for a paired host's own agent, which cannot stop or restart
 	// itself.
 	Self bool `json:"-"`
+	// NetworkOf is the ID of the container whose network this one shares, empty
+	// for one with a network of its own or when that was not read.
+	NetworkOf string `json:"-"`
+	// CutOff says that it has lost that network: CutOffOwnerDown or CutOffDue,
+	// or empty. It is down because it was started while the other did not run,
+	// or runs in what the other has left.
+	CutOff string `json:"-"`
 	// HoldsStorage says that it does not start while storage it needs is missing.
 	HoldsStorage bool `json:"-"`
 	// WaitsForStorage is set by Brine for one that is down because of it.
 	WaitsForStorage bool `json:"-"`
+	// MemoryLimit is the container's memory limit in bytes, 0 for none. Nil
+	// means unknown, never none.
+	MemoryLimit *int64 `json:"-"`
+}
+
+// Unlimited is a running container that is known to have no memory limit.
+func (c ContainerInfo) Unlimited() bool {
+	return c.State == "running" && c.MemoryLimit != nil && *c.MemoryLimit == 0
 }
 
 type NetworkAttachment struct {

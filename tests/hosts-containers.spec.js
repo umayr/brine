@@ -69,10 +69,8 @@ test('the list is one group for each host, this host first, with no Host column'
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
-  // What is wrong is open without being asked, and comes first.
-  const first = group(page, 'alpha').locator('[data-ctr-list] > li').first();
-  await expect(first.locator('[data-ctr-open]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(first.locator('[data-inventory-row]').first()).toBeVisible();
+  // What is wrong shows without being asked, and comes first. A container of no project is a plain row of its own.
+  await expect(group(page, 'alpha').locator('[data-ctr-list] > li').first()).toHaveAttribute('data-name', 'api');
   await expect(rowOf(page, 'alpha', 'api')).toBeVisible();
   await expect(rowOf(page, 'alpha', 'crashloop')).toBeVisible();
   await settled(page, 'gone', 'disconnected');
@@ -198,7 +196,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
   await detail(page, 'alpha', 'web');
   const button = name => actions(page).getByRole('button', { name, exact: true });
   await button('Stop').click();
-  await expect(page.locator('#container-state')).toContainText('Completed');
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await button('Start').click();
   await expect(page.locator('#container-state')).toContainText('Running');
   // The list says the same when read again.
@@ -271,7 +269,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await back('tempo');
   await button('Emergency stop').click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
-  await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
 });

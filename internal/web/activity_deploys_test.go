@@ -141,14 +141,14 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 		{"failed", mk("failed", time.Hour, nil), outFailed, "Failed"},
 		{"cancelled", mk("cancelled", time.Hour, nil), outFailed, "Cancelled"},
 		{"declined", mk("declined", time.Hour, nil), outFailed, "Declined"},
-		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Outcome not known"},
-		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Outcome not known, acknowledged"},
+		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Outcome unknown"},
+		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Outcome unknown, acknowledged"},
 		{"fenced", mk("failed", time.Hour, func(r *hostdeploy.Record) { r.Fenced = true }), outRefused, "Fenced"},
 		{"running", mk("running", time.Minute, nil), outPending, "In progress"},
-		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Outcome not known"},
+		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Outcome unknown"},
 		{"sending", mk("", time.Minute, nil), outPending, "In progress"},
-		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Outcome not known"},
-		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Outcome not known"},
+		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Outcome unknown"},
+		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Outcome unknown"},
 	}
 	now := time.Now().UTC()
 	for _, c := range cases {
@@ -224,7 +224,7 @@ func TestActivityDeployOpensToItsRecord(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome not known, acknowledged", `id="record-` + r.ID + `"`, "/stacks/demo?tab=history"} {
+	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome unknown, acknowledged", `id="record-` + r.ID + `"`, "/stacks/demo?tab=history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the record lacks %q", want)
 		}

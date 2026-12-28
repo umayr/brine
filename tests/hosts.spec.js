@@ -145,8 +145,10 @@ test('detail page: facts, four live charts, tooltip and keyboard reading', async
   await expect(page.locator('h1')).toHaveText('node-b');
   await page.getByRole('heading', { level: 1 }).getByRole('button').click();
   const facts = page.locator('#host-facts');
-  await expect(page.locator('#host-access')).toContainText('Deploy');
-  for (const fact of ['Docker 27.3.1', 'Ubuntu 24.04', '16 CPUs', '64 GiB', '0.25.0']) await expect(facts).toContainText(fact);
+  await expect(page.locator('#host-reported')).toContainText('Deploy');
+  for (const fact of ['Docker 27.3.1', 'Ubuntu 24.04', '16 CPUs', '64 GiB']) await expect(facts).toContainText(fact);
+  await expect(page.locator('#host-agent')).toContainText('0.25.0');
+  await expect(page.locator('[data-host-limits]')).toContainText('Free disk');
   await expect(page.getByRole('button', { name: '24 h' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '7 d' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'History off' })).toBeVisible();
@@ -206,7 +208,7 @@ test('an agent of another version is refused wherever the host is met, with the 
   await page.goto(new URL('/hosts/' + await hostId(page, 'attic'), base).href);
   await expect(page.locator('[data-host-state="refused"]')).toHaveClass(/ui-alert-wrong/);
   await expect(page.getByRole('alert').first()).toContainText('Its agent runs Brine v0.43.0 and this Brine is v0.44.0');
-  const upgrade = page.locator('[data-host-upgrade]');
+  const upgrade = page.locator('#host-agent [data-host-upgrade]');
   await expect(upgrade.locator('pre')).toContainText('brine-agent');
   await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
   await expect(upgrade.getByRole('button', { name: 'Copy the command' })).toHaveAttribute('data-copy', await upgrade.locator('pre').textContent());
@@ -311,7 +313,25 @@ test.describe('add a host', () => {
     await dialog.locator('[name=name]').fill('console-box');
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
     await dialog.getByRole('button', { name: 'Create command' }).click();
-    await expect(dialog.locator('[data-command]')).toContainText('agent --allow-console');
+    await expect(dialog.locator('[data-command]')).toContainText('agent --self-upgrade --allow-console');
+    await context.close();
+  });
+
+  test('lets a read-only agent upgrade by itself only when ticked', async ({ browser }) => {
+    const { page, context } = await open(browser, '/hosts');
+    await page.locator('[data-host-open]').click();
+    const dialog = page.locator('#host-dialog');
+    const box = dialog.locator('[name=self_upgrade]');
+    await dialog.locator('[name=access][value=deploy]').check();
+    await expect(box).toBeHidden();
+    await dialog.locator('[name=access][value=read-only]').check();
+    await expect(box).not.toBeChecked();
+    await box.focus();
+    await page.keyboard.press('Space');
+    await dialog.locator('[name=name]').fill('upgrading-box');
+    await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+    await dialog.getByRole('button', { name: 'Create command' }).click();
+    await expect(dialog.locator('[data-command]')).toContainText('agent --self-upgrade');
     await context.close();
   });
 
