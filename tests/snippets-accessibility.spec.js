@@ -42,19 +42,36 @@ for (const enhanced of [true, false]) {
   });
 }
 
-test('the populated building blocks table has an accessible name', async ({ page }) => {
+test('the populated building blocks list has an accessible name', async ({ page }) => {
   await page.goto(new URL('/recipes', process.env.BRINE_FIXTURE_BASE_URL).href);
-  const table = page.getByRole('table', { name: 'Building blocks', exact: true });
-  await expect(table.getByRole('cell', { name: 'Simple Web Service', exact: true })).toBeVisible();
+  await expect(page.locator('#recipes-body')).toHaveAccessibleName('Building blocks');
+  await expect(page.locator('#recipe-simple-web-service > a')).toHaveText('Simple Web Service');
 });
 
-test('snippet Edit links identify their targets without row context', async ({ page }) => {
+test('a block opens from its name, and Delete is in its opened row, by keyboard', async ({ page }) => {
   await page.goto(new URL('/recipes', process.env.BRINE_FIXTURE_BASE_URL).href);
-  const table = page.getByRole('table', { name: 'Building blocks', exact: true });
-  for (const [name, slug] of [['Simple Web Service', 'simple-web-service'], ['PostgreSQL Database', 'postgresql-database']]) {
-    await expect(table.getByRole('cell', { name, exact: true })).toBeVisible();
-    const edit = table.getByRole('link', { name: `Edit ${name}`, exact: true });
-    await expect(edit).toHaveAttribute('href', `/recipes/${slug}/edit`);
-    await expect(edit).toHaveText('Edit');
+  for (const slug of ['simple-web-service', 'postgresql-database']) {
+    await expect(page.locator(`#recipe-${slug} > a`)).toHaveAttribute('href', `/recipes/${slug}/edit`);
   }
+  const row = page.locator('#recipe-simple-web-service');
+  const remove = row.locator('[data-delete-recipe]');
+  await expect(remove).toBeHidden();
+  const name = row.locator(':scope > a');
+  await name.focus();
+  await page.keyboard.press('Tab');
+  await expect(row.locator('.ui-opens')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeVisible();
+  await expect(remove).toHaveAccessibleName('Delete Simple Web Service');
+  // Past the time, which shows the exact one.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(remove).toBeFocused();
+  // It asks first, and leaving the question deletes nothing.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#confirm-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeVisible();
+  await name.press('Enter');
+  await expect(page).toHaveURL(/\/recipes\/simple-web-service\/edit$/);
 });
