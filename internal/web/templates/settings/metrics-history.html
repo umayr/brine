@@ -22,7 +22,7 @@
     {{if .ClearError}}{{template "ui/alert" (dict "Level" "unknown" "Text" "History not readable" "Why" .ClearError "Role" "alert")}}
     {{else}}
     <form method="get" action="/settings/metrics-history/clear">
-      {{template "ui/row" (dict "For" "clear-host" "Label" "Host" "Help" "A host that was removed and paired again starts a new history. Its old samples stay until they are cleared here.")}}
+      {{template "ui/row" (dict "For" "clear-host" "Label" "Host" "Help" "A host that was removed and added again starts a new history. Its old samples stay until they are cleared here.")}}
       <select class="ui-select" id="clear-host" name="host" aria-describedby="clear-host-help">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "clear-days" "Label" "Older than")}}

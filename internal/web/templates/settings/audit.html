@@ -43,7 +43,7 @@
     </li>
     {{end}}{{end}}
   </ul>
-  {{template "record-pages" .}}
+  {{template "record-pages" (dict "Page" . "In" "#audit-results")}}
   {{else}}{{template "ui/empty" (dict "Icon" "scroll-text" "Title" (or (and .Filter "No entries match") "No entries"))}}{{end}}
   </div>
   {{end}}

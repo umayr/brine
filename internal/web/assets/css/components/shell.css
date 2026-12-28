@@ -1,7 +1,9 @@
 /* App shell header: brand, primary navigation, search trigger and the right-hand cluster.
    On a phone it is one line, and the navigation is the bar at the bottom. */
+/* The header's height is the root's, so that what floats at the top can stay under it. */
+:root { --shell-h: 3.25rem; }
 .ui-shell {
-  --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-6);
+  --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-6);
   --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
   position: sticky; top: 0; z-index: var(--z-header);
   display: flex; align-items: center; gap: var(--shell-gap); min-height: calc(var(--shell-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--app-side) 0;
@@ -52,7 +54,8 @@
 /* A phone's header is one line: the mark, or the way up on a detail page, then what needs you and search. The places are
    on the bar (ui/bar). */
 @media (max-width: 680px) {
-  .ui-shell { --shell-h: 3rem; gap: var(--space-2); }
+  :root { --shell-h: 3rem; }
+  .ui-shell { gap: var(--space-2); }
   .ui-shell-navrow, .ui-shell-account, .ui-shell-search kbd, .ui-shell-brand > span:not(.ui-shell-mark) { display: none; }
   .ui-shell:has(.ui-shell-back) .ui-shell-brand { display: none; }
   .ui-shell-back { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: 2.75rem; margin-left: calc(-1 * var(--space-1)); padding-right: var(--space-2); color: var(--text-default); font-weight: var(--font-weight-medium); }

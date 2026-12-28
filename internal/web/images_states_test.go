@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +125,34 @@ func TestImageRowsUsedBy(t *testing.T) {
 				t.Errorf("a stack is listed once for each of its containers: %s", body)
 			}
 		})
+	}
+}
+
+// The list shows a short name. What it leaves out is in the opened row and in
+// the search.
+func TestImageRowNamesAreShort(t *testing.T) {
+	t.Parallel()
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	kept := "localhost/dill-kept/0011223344556677/8899aabbccddeeff:1798329114207-" + strings.Repeat("c", 64)
+	for _, c := range []struct {
+		tags            []string
+		repository, tag string
+		full            []string
+	}{
+		{[]string{"example/cli:1.2@" + digest}, "example/cli", "1.2@sha256:abababababab", []string{"example/cli:1.2@" + digest}},
+		{[]string{"example/cli@" + digest}, "example/cli", "@sha256:abababababab", []string{"example/cli@" + digest}},
+		{[]string{kept}, "old image, kept", "", []string{kept}},
+		{[]string{kept, "example/app:2"}, "example/app", "2", nil},
+		{[]string{"example/app:2"}, "example/app", "2", nil},
+	} {
+		r := imageRow{ImageInfo: engine.ImageInfo{Tags: c.tags}}
+		if r.Repository() != c.repository || r.Tag() != c.tag || !slices.Equal(r.FullName(), c.full) {
+			t.Errorf("%v: %q %q %v", c.tags, r.Repository(), r.Tag(), r.FullName())
+		}
+		for _, tag := range c.tags {
+			if !strings.Contains(r.Search(), strings.ToLower(tag)) {
+				t.Errorf("%v: %s is not searched", c.tags, tag)
+			}
+		}
 	}
 }
