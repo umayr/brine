@@ -15,8 +15,9 @@
 :where([data-density="compact"]) .ui-table-sm { --tbl-pad-y: var(--table-padding-y-sm-compact); }
 .ui-table th { color: var(--tbl-head); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 .ui-table :where(th, td) { padding: var(--tbl-pad-y) var(--tbl-pad-x); border-bottom: var(--border-width) solid var(--tbl-line); vertical-align: middle; }
-.ui-table :where(th, td):first-child { padding-left: var(--space-3); }
-.ui-table :where(th, td):last-child { padding-right: var(--space-3); }
+/* At the edges of the list its words stand flush with what is above and below. */
+.ui-table :where(th, td):first-child { padding-left: 0; }
+.ui-table :where(th, td):last-child { padding-right: 0; }
 .ui-table tbody tr:hover { background: var(--tbl-hover); }
 
 /* interactive rows */
@@ -24,7 +25,7 @@
 .ui-table tbody tr.ui-row:hover { background: transparent; }
 .ui-table tbody tr.ui-row:hover > td { background: var(--tbl-row-hover); }
 .ui-table tbody tr.ui-row[aria-selected="true"] > td { background: var(--tbl-row-selected); }
-.ui-table tbody tr.ui-row[aria-selected="true"] > td:first-child { box-shadow: inset var(--border-emphasis) 0 0 var(--tbl-edge); }
+.ui-table tbody tr.ui-row[aria-selected="true"] > td:first-child { box-shadow: calc(var(--space-2) * -1) 0 0 var(--tbl-row-selected), calc((var(--space-2) + var(--border-emphasis)) * -1) 0 0 var(--tbl-edge); }
 
 /* expanded detail row, group and member rows, "more" row */
 .ui-mini-table { width: auto; border-collapse: collapse; font-size: var(--font-size-sm); }
@@ -53,7 +54,7 @@
   .ui-table-cards tr.ui-row > td.ui-cell-name { flex: 1 1 calc(100% - 10rem); font-size: var(--font-size-base); color: var(--text-default); }
   .ui-table-cards tr.ui-row > td.ui-cell-state { flex: none; margin-left: auto; }
   .ui-table-cards tr.ui-row > td.ui-cell-act { flex: 1 1 100%; text-align: left; margin-left: calc(var(--space-2) * -1); }
-  .ui-table-cards tr.ui-row[aria-selected="true"] { background: var(--surface-raised); box-shadow: inset var(--border-emphasis) 0 0 var(--tbl-edge); }
+  .ui-table-cards tr.ui-row[aria-selected="true"] { background: var(--surface-raised); box-shadow: calc(var(--space-2) * -1) 0 0 var(--tbl-row-selected), calc((var(--space-2) + var(--border-emphasis)) * -1) 0 0 var(--tbl-edge); }
   .ui-table-cards td[data-l]:not([data-l=""])::before { content: attr(data-l) " "; color: var(--card-label); }
   .ui-table-cards .ui-mini-table, .ui-table-cards .ui-mini-table tbody { display: block; }
   .ui-table-cards .ui-mini-table tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); padding: var(--space-1) 0; }
