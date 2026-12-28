@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"time"
 
@@ -16,6 +17,39 @@ import (
 // files and images of an earlier successful deploy. Here it is offered, warned
 // about and reported.
 
+// earlierStamp is how earlierWhat writes a time: pages show it as they show
+// other times (dated), and the API gives it as it is.
+const earlierStamp = "2006-01-02 15:04 UTC"
+
+var earlierDated = regexp.MustCompile(`version deployed (\d{4}-\d\d-\d\d \d\d:\d\d UTC)`)
+
+// datedPart is some words, and the time that follows them, if any.
+type datedPart struct {
+	Text any
+	At   time.Time
+}
+
+// dated cuts what a page says at the time of an earlier version.
+func dated(said any) []datedPart {
+	words, _ := said.(string)
+	var out []datedPart
+	for {
+		m := earlierDated.FindStringSubmatchIndex(words)
+		if m == nil {
+			break
+		}
+		at, err := time.Parse(earlierStamp, words[m[2]:m[3]])
+		if err != nil {
+			break
+		}
+		out, words = append(out, datedPart{Text: words[:m[2]], At: at}), words[m[3]:]
+	}
+	if len(out) == 0 {
+		return []datedPart{{Text: said}}
+	}
+	return append(out, datedPart{Text: words})
+}
+
 // earlierWhat names the version a deploy went back to: its revision, or when
 // the deploy that first ran it was made. It is empty for any other request.
 func earlierWhat(rec *hostdeploy.Record) string {
@@ -25,7 +59,7 @@ func earlierWhat(rec *hostdeploy.Record) string {
 	case rec.Revision != "":
 		return "revision " + rec.Revision
 	case rec.GoBackFrom != nil:
-		return "the version of " + rec.GoBackFrom.UTC().Format("2006-01-02 15:04 UTC")
+		return "the version deployed " + rec.GoBackFrom.UTC().Format(earlierStamp)
 	}
 	return "an earlier version"
 }
