@@ -17,9 +17,10 @@ import (
 
 // What the containers on a host say of a stack.
 
-// Containers reads the containers a host's engine has, by stack. An error
-// means they were not read, which is not the same as having none.
-func (s *Service) Containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
+// containers reads the containers a host's engine has, by stack, from the host
+// itself, for what decides about a change. An error means they were not read,
+// which is not the same as having none.
+func (s *Service) containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	list, err := hostengine.New(s.Requests.Dir, host).ListContainers(ctx)
@@ -264,7 +265,7 @@ func (s *Service) UpdateState(ctx context.Context, st *store.Stack) (why string,
 	if !ok {
 		return StackNotRead, false
 	}
-	read, err := s.Containers(ctx, host)
+	read, err := s.containers(ctx, host)
 	if err != nil {
 		return StackNotRead, false
 	}

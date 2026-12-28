@@ -73,7 +73,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	live := h.readLive(wait, ages)
 	r = withLive(r, live)
-	rows, _ := h.stackRows(r, stacks, live.hosts)
+	rows := h.stackRows(r, stacks, live.hosts)
 	view := buildStacks(rows, unreadable, h.atOf, h.groups.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))
 	chosen := h.groups.listGroupsOf(r)
 	chosen.apply(&view)

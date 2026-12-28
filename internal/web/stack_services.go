@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
@@ -139,7 +140,7 @@ func (h *stackPages) stackReading(ctx context.Context, stack *store.Stack) (on h
 		if !h.Deploys.PairedOn() {
 			return hostReading{words: "not read"}, &stackAlert{Level: levelUnknown, Subject: "Host deploys", Text: "are off", Why: "This stack's host cannot be read."}
 		}
-		on = h.readHost(ctx, stack.Host, 0)
+		on = h.readHost(ctx, stack.Host, fleet.Anew)
 		if !on.known && on.stale == nil {
 			if a := h.silentAlert(stack); a != nil {
 				return on, a
@@ -147,19 +148,14 @@ func (h *stackPages) stackReading(ctx context.Context, stack *store.Stack) (on h
 			return on, notRead("The host's containers could not be read. Nothing is known about them from here.")
 		}
 		return on, nil
-	case h.Deploys.LocalRuns():
-		// Brine's own agent lists them, as a host does, even when it cannot deploy.
-		all, err := h.Deploys.Containers(ctx, hostdeploy.LocalHost)
-		if err != nil {
-			return hostReading{words: "not read"}, notRead("Brine's agent could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here.")
-		}
-		return hostReading{known: true, by: all}, nil
 	}
-	all, err := h.Agent.Engine().ListContainers(ctx)
+	// What this page shows also decides what a set-aside stack offers, so no
+	// result of an earlier read answers.
+	val, err := h.engines.ReadWithin(ctx, hostdeploy.LocalHost, kindContainers, fleet.Anew)
 	if err != nil {
 		return hostReading{words: "not read"}, notRead("The engine could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here.")
 	}
-	mine := byStack(all)[name]
+	mine := byStack(val.([]engine.ContainerInfo))[name]
 	engine.AttachRestartCounts(ctx, h.Agent.Engine(), mine)
 	return hostReading{known: true, by: map[string][]engine.ContainerInfo{name: mine}}, nil
 }

@@ -107,6 +107,10 @@ func (f *Fleet) Read(ctx context.Context, id, kind string) (any, error) {
 // unless a read since has failed or it is not of the engine the host has now,
 // both known. The check for one and for a read in flight are made together,
 // so a read that ends in between cannot cause a second one.
+// Anew, as ReadWithin's age, takes no result of an earlier read, however recent:
+// only what a read made now, or running now, answers.
+const Anew time.Duration = -1
+
 func (f *Fleet) ReadWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
 	key := flightKey(id, kind)
 	engineID := f.engineOf(id)

@@ -192,3 +192,19 @@ func TestEngineOfHereThatCannotBeReachedIsDown(t *testing.T) {
 		t.Errorf("an engine that is not there: %q %v", r.Why, err)
 	}
 }
+
+// Anew takes no earlier result, however recent.
+func TestReadAnew(t *testing.T) {
+	t.Parallel()
+	eng, id := hosttest.NewEngine("here", running("web")), "docker:here"
+	f := withHere(New(nil), eng, &id)
+	shared := engine.SharedRead(t.Context())
+	for range 3 {
+		if _, err := f.ReadWithin(shared, "local", KindContainers, Anew); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := eng.Lists(); n != 3 {
+		t.Errorf("three reads made anew listed %d times", n)
+	}
+}
