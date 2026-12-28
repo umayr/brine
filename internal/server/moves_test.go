@@ -203,7 +203,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	contains(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
 	r.new.move.Spoil = 1
 	r.review()
-	contains(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Take down and move")
+	contains(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Move")
 	r.start()
 	r.until("waiting", func() bool { return r.last().Waits() })
 	if v := r.last(); v.Step != moves.Copy || v.Why.Code != "copy_differs" || r.old.appliesNow() != 1 {
@@ -254,7 +254,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if st, _ = r.s.Stacks.Get("example"); st.Host != "h1" || r.new.appliesNow() != 0 {
 		t.Fatalf("target %q, %d applied on the new host", st.Host, r.new.appliesNow())
 	}
-	contains(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return to the old copy", "is lost to it")
+	contains(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return", "is lost to it")
 	if got := run(d, trigger, "tied"); got.Status != "rejected" {
 		t.Errorf("a trigger of the old host ran: %+v", got)
 	}
@@ -306,7 +306,7 @@ func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
 	if st, _ := r.s.Stacks.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
 		t.Fatalf("on %q: %+v", st.Host, v)
 	}
-	contains(t, r.page("/stacks/example/move"), "Return to the old copy")
+	contains(t, r.page("/stacks/example/move"), "Return")
 	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}

@@ -78,7 +78,7 @@
       {{template "ui/row" (dict "For" "default-days" "Label" "New tokens end after")}}
       <input class="ui-input set-number" id="default-days" name="days" type="number" min="1" max="365" value="{{.Days}}" required aria-describedby="default-days-unit"{{if .File.Tokens.EndAfter}} disabled{{end}}> <span id="default-days-unit">days</span>{{if .File.Tokens.EndAfter}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
-      {{if not .File.Tokens.EndAfter}}{{template "ui/save" (dict)}}{{end}}
+      {{if not .File.Tokens.EndAfter}}{{template "ui/save" (dict "Tone" "outline")}}{{end}}
     </form>
   </section>
   {{end}}

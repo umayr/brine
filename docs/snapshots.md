@@ -94,9 +94,9 @@ review:
 | Choice | Result |
 |---|---|
 | Retry the restore | The same snapshot again |
-| Restore the safety copy | The data from just before |
-| Use the data as it is | Runs on whatever is there, maybe half restored |
-| The old data was deleted, start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
+| Restore copy | The data from just before |
+| Keep data | Runs on whatever is there, maybe half restored |
+| Start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
 
 Acknowledge an unknown request first, after checking the host. A
 `dill-snapshot-` container may still be writing: stop it, then confirm. The host

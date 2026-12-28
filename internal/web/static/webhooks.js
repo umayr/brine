@@ -361,7 +361,7 @@
       ep.name,
       `<bdi>${esc(ep.url)}</bdi>`,
       manage
-        ? action("Send a test", "test", ep.id, "outline", `to ${ep.name}`) +
+        ? action("Test", "test", ep.id, "outline", `to ${ep.name}`) +
             action("Edit", "edit-endpoint", ep.id, "ghost", ep.name) +
             action(
               ep.enabled ? "Pause" : "Enable",
@@ -929,7 +929,7 @@
     }
     if (a === "test")
       confirm(
-        "Send a test",
+        "Test",
         `Sends a real event to ${ep?.name}. No stack is touched.`,
         () =>
           mutate("/endpoints/" + id + "/test", "POST", {}, () => {

@@ -30,7 +30,7 @@
     {{template "ui/row-end"}}
     <p class="ui-note" id="change-note">One commit of these files alone, pushed to <span class="ui-mono">{{$git.Branch}}</span> of {{$git.Repository}}. {{if .AutoDeploy}}Auto-deploy is on, so it is then deployed as after any push.{{else}}Nothing is deployed.{{end}}</p>
     <div class="ui-save">
-      <button type="submit" class="ui-button ui-button-primary">Commit and push</button>
+      <button type="submit" class="ui-button ui-button-primary">Push</button>
       {{template "change-ways" .}}
     </div>
   </form>

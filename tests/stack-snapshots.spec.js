@@ -81,7 +81,7 @@ for (const theme of ['dark', 'light']) {
         const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
         await expect(record).toContainText('Deployed, snapshot removal not known');
         await expect(record.locator('[data-snapshot-result]')).toHaveAttribute('data-snapshot-result', 'remove_unknown');
-        await expect(record.getByRole('button', { name: 'Unblock this stack' })).toHaveCount(0);
+        await expect(record.getByRole('button', { name: 'Unblock' })).toHaveCount(0);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await record.screenshot({ path: info.outputPath('stuck.png') });
         await page.goto(`${base}/attention`);
@@ -142,7 +142,7 @@ for (const theme of ['dark', 'light']) {
 
       test('a review over unknown data offers the ways on in place', async ({ page }, info) => {
         await open(page, 'reports');
-        await page.locator('[data-data-unknown="web"]').getByRole('button', { name: 'Use the data as it is' }).click();
+        await page.locator('[data-data-unknown="web"]').getByRole('button', { name: 'Keep data' }).click();
         const review = page.locator('[data-host-review]');
         await expect(review.locator('[data-host-accept-data]')).toContainText('will run on whatever is there now');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -166,7 +166,7 @@ for (const theme of ['dark', 'light']) {
         await open(page, 'reports');
         const banner = page.locator('[data-data-unknown="web"]');
         await expect(banner).toContainText('web is down: its data is unknown');
-        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Use the data as it is/, /The old data was deleted, start fresh/]);
+        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Keep data/, /Start fresh/]);
         // The fixture's safety copy is expired and its image is gone.
         await expect(banner.locator('[data-unknown-image-gone]')).toContainText('image of the safety copy');
         expect(await overflow(page)).toBeLessThanOrEqual(0);

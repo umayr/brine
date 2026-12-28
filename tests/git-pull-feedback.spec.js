@@ -6,16 +6,16 @@ const pushBase = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
 test('the Git Push dialog skips its invisible backdrop in the tab order', async ({ page }, testInfo) => {
   await page.goto(new URL('/stacks/repo?tab=compose', pushBase).href);
-  const opener = page.getByRole('button', { name: 'Commit and push', exact: true });
+  const opener = page.getByRole('button', { name: 'Push', exact: true });
   await opener.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Commit and push', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Push', exact: true });
   await expect(dialog.getByRole('textbox', { name: 'Commit message', exact: true })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Commit and push', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Push', exact: true })).toBeEnabled();
   await focusNext(page, testInfo);
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await focusNext(page, testInfo);
-  await expect(dialog.getByRole('button', { name: 'Commit and push', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Push', exact: true })).toBeFocused();
   await focusNext(page, testInfo);
   await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).not.toBeFocused();
   await page.keyboard.press('Escape');
@@ -40,7 +40,7 @@ for (const failure of ['network', 'http']) {
     await expect(result).toContainText('Pull outcome could not be confirmed');
     await expect(result).toContainText('Inspect the working tree and revision before retrying');
     expect(requests).toBe(1);
-    const push = page.getByRole('button', { name: 'Commit and push', exact: true }).first();
+    const push = page.getByRole('button', { name: 'Push', exact: true }).first();
     // The page puts in the button again after a pull, so one look can miss it.
     await expect(async () => {
       const box = await push.boundingBox();

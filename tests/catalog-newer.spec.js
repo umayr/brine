@@ -117,7 +117,7 @@ for (const [theme, width] of variants) {
     await keep.focus();
     await page.keyboard.press('ArrowDown'); // the catalog's
     await expect(page.getByRole('radio', { name: "Take the catalog's" })).toBeChecked();
-    await page.getByRole('button', { name: 'Show the difference' }).press('Enter');
+    await page.getByRole('button', { name: 'Compare' }).press('Enter');
 
     await expect(page.locator('.ui-diff-src')).toContainText('+     image = "notes:2"');
     await expect(page.getByLabel('Title')).toHaveValue('My notes');

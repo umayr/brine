@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
 
   <div class="ui-actions">
-    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create building block{{end}}</button>
+    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create{{end}}</button>
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
       hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"

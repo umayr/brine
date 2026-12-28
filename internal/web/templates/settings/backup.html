@@ -5,7 +5,7 @@
   <div class="ui-head"><h1 class="ui-head-title">Backup</h1>{{if and .Configured .Switch.On}}<span class="ui-head-spacer"></span>
     <form method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <button class="ui-button ui-button-outline" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Back up now</button>
+      <button class="ui-button ui-button-outline" type="submit" data-palette-action="Backup"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Backup</button>
     </form>{{end}}</div>
   <p>Brine only, not your apps' data.</p>
   <form class="set-switch" method="post" action="/settings/switches/backup" aria-label="Backups" data-weakens="off">

@@ -256,7 +256,7 @@ already uses an address.
 
 An owner turns this on for a stack, under its name, with **Change** beside
 **Approval**. Whoever applies a plan must then not be whoever made it, owners
-included: the review says **Approve and deploy**.
+included: the review says **Approve**.
 
 - It covers deploy, update, go back, recover, jobs, down, teardown, restore and
   accept data. A stack that has it on cannot be deleted.

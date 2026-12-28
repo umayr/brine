@@ -1,7 +1,7 @@
 # Scheduled stack backups
 
 A stack can name one of its **manual jobs** as its backup. Brine runs it daily
-and on **Back up now** and records how it ended. This is not
+and on **Backup** and records how it ended. This is not
 [Brine's own backup](control-plane-recovery.md) or
 [snapshots](snapshots.md). Needs [webhooks](webhooks.md) on.
 
@@ -14,7 +14,7 @@ tests nothing and does not know where the data is.
 1. Add the job (below) and bind its secrets.
 2. On the stack's **Backups** tab name the job, a daily time, an IANA time zone,
    and the age after which the last backup needs attention (36 hours by default).
-3. Click **Back up now** once. Brine cannot check the job name before it runs.
+3. Click **Backup** once. Brine cannot check the job name before it runs.
 
 Owner only, in a signed-in browser. The schedule has no credential and does not
 expire. It is bound to the stack's target: after moving the stack, save it again.

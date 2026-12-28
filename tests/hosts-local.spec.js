@@ -23,7 +23,7 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#hosts-add-off')).toBeHidden();
       await page.getByRole('button', { name: 'Cannot add a host' }).click();
       await expect(page.locator('#hosts-add-off')).toContainText('sign-in');
-      await expect(page.getByRole('button', { name: 'Add a host', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Add host', exact: true })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: testInfo.outputPath(`hosts-${theme}-${label}.png`), fullPage: true });
     });

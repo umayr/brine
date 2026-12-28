@@ -64,7 +64,7 @@ test('one-time codes are added by keyboard, and give recovery codes', async ({},
   const section = page.getByRole('region', { name: 'Second factor' });
   await expect(section.getByRole('table')).toHaveCount(0);
   await looks(page, info, 'none');
-  await section.getByRole('link', { name: 'Add a factor' }).click();
+  await section.getByRole('link', { name: 'Add factor' }).click();
 
   await expect(page.getByLabel('Current password')).toBeFocused();
   await looks(page, info, 'add');
@@ -162,7 +162,7 @@ test('changes ask for a factor, and a switch that was not confirmed goes back', 
   await page.reload();
   await expect(must).toBeChecked();
 
-  await page.getByRole('button', { name: 'New recovery codes' }).click();
+  await page.getByRole('button', { name: 'New codes' }).click();
   await dialog.getByLabel('One-time or recovery code').fill('aaaa-aaaa-aaaa-aaaa');
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('alert')).toContainText('That did not match');
@@ -196,7 +196,7 @@ test('a login that must have a factor opens only the page that adds one', async 
   await page.getByRole('button', { name: 'Remove Laptop' }).click();
   await give(recovery[2]);
   await expect(page.getByRole('row', { name: /Laptop/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'New recovery codes' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New codes' })).toHaveCount(0);
   await must.click();
   await expect(dialog).toContainText('You are signed out');
   await give(password);

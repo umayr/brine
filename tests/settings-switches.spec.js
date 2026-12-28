@@ -86,7 +86,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await turn(page, 'webhooks', false);
   await expect(page.locator('#hooks-view')).toHaveCount(0);
   await page.goto(`${base}/settings/alerts`);
-  await page.getByRole('link', { name: 'Switch on in Webhooks' }).press('Enter');
+  await page.getByRole('link', { name: 'Switch on' }).press('Enter');
   await page.waitForURL('**/settings/webhooks');
   await turn(page, 'webhooks', true);
   await expect(page.locator('#hooks-view')).toBeVisible();
@@ -99,7 +99,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await turn(page, 'metrics-history', true);
   await expect(page.locator('#metrics-history-stopped')).toHaveCount(0);
 
-  const now = page.getByRole('button', { name: 'Back up now', exact: true });
+  const now = page.getByRole('button', { name: 'Backup', exact: true });
   await page.goto(`${base}/settings/backup`);
   await expect(page.locator('main')).toContainText("On the same disk as Brine's data.");
   await expect(page.locator('.ui-rows')).toContainText('Every day');
