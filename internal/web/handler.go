@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
@@ -100,6 +101,8 @@ type Handler struct {
 	Deps
 	devFS fs.FS
 	fleet *hostsAccess // nil without paired hosts
+	// engines reads this machine and the paired hosts, and keeps what it read.
+	engines *fleet.Fleet
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
@@ -163,6 +166,8 @@ func New(d Deps) (*Handler, error) {
 	h.settings, h.accounts, h.metrics, h.versions = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}, &versionPages{h}
 	if d.Paired != nil && d.Pairing != nil {
 		h.fleet = h.hosts.newHostsAccess(d.Paired, d.Pairing)
+	} else {
+		h.engines = h.newFleet(nil)
 	}
 	if d.Console != nil && d.Auth.Enabled() {
 		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())

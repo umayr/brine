@@ -66,7 +66,8 @@ type hostsAccess struct {
 
 // newHostsAccess lets the pages list the paired hosts, and add or remove them.
 func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
-	return &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: fleet.New(dir)}
+	h.engines = h.newFleet(dir)
+	return &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: h.engines}
 }
 
 // pairingOffReason is why no host can be paired, or "" when one can.

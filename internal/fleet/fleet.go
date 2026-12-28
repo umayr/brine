@@ -1,7 +1,8 @@
-// Package fleet reads what hosts run and keeps the last answer of each. It shares
-// one read between those who ask at the same time, remembers when it was made
-// and why a later one failed, says what a reading is still good for, and reads
-// every host's containers in the background.
+// Package fleet reads what hosts run and keeps the last answer of each: the
+// paired hosts, and the machine Brine runs on (Here). It shares one read between
+// those who ask at the same time, remembers when it was made and why a later one
+// failed, says what a reading is still good for, and reads every paired host's
+// containers in the background.
 //
 // It only reads, and what it keeps is for showing and telling. A check before a
 // change asks the host itself. It knows nothing of pages, requests or roles.
@@ -45,9 +46,11 @@ var ErrUnreadable = errors.New("the host did not give this inventory")
 // Fleet reads hosts and keeps what it read. The exported fields may be changed
 // before the first read.
 type Fleet struct {
-	// Engine is a host's engine. Reads go through it.
+	// Engine is a paired host's engine. Reads go through it.
 	Engine func(id string) engine.Engine
-	// Timeout is how long one read may take.
+	// Here is the machine Brine runs on, if it is read.
+	Here *Here
+	// Timeout is how long one read of a paired host may take.
 	Timeout time.Duration
 	// Now is the clock that readings are timed by.
 	Now func() time.Time
@@ -64,7 +67,7 @@ type Fleet struct {
 	flight map[string]*readCall   // by host and kind
 }
 
-// New reads the hosts of dir.
+// New reads the hosts of dir, which may be nil.
 func New(dir hosts.Directory) *Fleet {
 	return &Fleet{
 		dir: dir, Now: time.Now, Timeout: ReadTimeout,
@@ -82,8 +85,10 @@ type readCall struct {
 	done chan struct{}
 	// changes is engine.Changes() as the read began.
 	changes uint64
-	val     any
-	err     error
+	// shared is whether who began it takes a shared read (engine.SharedRead).
+	shared bool
+	val    any
+	err    error
 }
 
 // recentRead is how fresh a list of containers must be to be used again by the
@@ -121,7 +126,7 @@ func (f *Fleet) ReadWithin(ctx context.Context, id, kind string, age time.Durati
 	call, running := f.flight[key]
 	// A read that began before a change does not answer for after it.
 	if !running || call.changes != current {
-		call = &readCall{done: make(chan struct{}), changes: current}
+		call = &readCall{done: make(chan struct{}), changes: current, shared: engine.IsSharedRead(ctx)}
 		f.flight[key] = call
 		go f.run(id, kind, call)
 	}
@@ -138,15 +143,24 @@ func (f *Fleet) ReadWithin(ctx context.Context, id, kind string, age time.Durati
 }
 
 func (f *Fleet) run(id, kind string, call *readCall) {
-	ctx, cancel := context.WithTimeout(context.Background(), f.Timeout)
+	base, timeout := context.Background(), f.Timeout
+	if here := f.here(id); here != nil {
+		// Its engine is in this process and shares reads of its own, with the
+		// pages that read it directly too.
+		timeout = here.Timeout
+		if call.shared {
+			base = engine.SharedRead(base)
+		}
+	}
+	ctx, cancel := context.WithTimeout(base, timeout)
 	defer cancel()
 	engineID := f.engineOf(id)
 	val, err := f.fetch(ctx, id, kind)
 	err = hostengine.ReadFailed(ctx, err)
-	paired := f.paired(id)
+	listed := f.listed(id)
 	f.mu.Lock()
 	key := flightKey(id, kind)
-	if !paired || f.flight[key] != call {
+	if !listed || f.flight[key] != call {
 		// Revoked or overtaken while it was read: nothing of it is kept.
 	} else if err == nil {
 		f.last[key] = &lastRead{val: val, at: f.Now(), engine: engineID, changes: call.changes}
@@ -163,7 +177,7 @@ func (f *Fleet) run(id, kind string, call *readCall) {
 }
 
 func (f *Fleet) fetch(ctx context.Context, id, kind string) (any, error) {
-	eng := f.Engine(id)
+	eng := f.engineFor(id)
 	switch kind {
 	case KindImages:
 		images, err := eng.ListImages(ctx)
@@ -195,7 +209,17 @@ func (f *Fleet) fetch(ctx context.Context, id, kind string) (any, error) {
 	return eng.ListContainers(ctx)
 }
 
+func (f *Fleet) engineFor(id string) engine.Engine {
+	if here := f.here(id); here != nil {
+		return here.Engine()
+	}
+	return f.Engine(id)
+}
+
 func (f *Fleet) connected(id string) bool {
+	if f.here(id) != nil {
+		return true
+	}
 	if f.dir == nil {
 		return false
 	}
@@ -203,17 +227,20 @@ func (f *Fleet) connected(id string) bool {
 	return ok && host.Connected
 }
 
-// paired is whether the directory still has the host.
-func (f *Fleet) paired(id string) bool {
-	if f.dir == nil {
+// listed is whether the host is still one that is read.
+func (f *Fleet) listed(id string) bool {
+	if f.here(id) != nil || f.dir == nil {
 		return true
 	}
 	_, ok := f.dir.Get(id)
 	return ok
 }
 
-// engineOf is the engine ID the directory has for a host now, or empty.
+// engineOf is the engine ID that is known of a host now, or empty.
 func (f *Fleet) engineOf(id string) string {
+	if here := f.here(id); here != nil {
+		return here.EngineID()
+	}
 	if f.dir == nil {
 		return ""
 	}

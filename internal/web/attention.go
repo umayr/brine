@@ -31,8 +31,12 @@ const (
 	attentionWarn    = "warn"
 )
 
-// kindUnavailable is the item for an inventory that could not be read.
-const kindUnavailable = "Inventory unavailable"
+// kindUnavailable is the item for an inventory that could not be read, and
+// kindNotRead the one for a host whose containers could not.
+const (
+	kindUnavailable = "Inventory unavailable"
+	kindNotRead     = "Containers not read"
+)
 
 // attentionItem is one row of the "needs attention" queue. Reason is text the
 // system reported (engine status, sync error, delivery error), not Brine's guess.
@@ -167,6 +171,8 @@ type attentionInput struct {
 	Labels map[string]string
 
 	StacksUnavailable, ContainersUnavailable bool
+	// Local is this machine's read when ContainersUnavailable.
+	Local fleet.Reading
 	// Changed is the stacks changed outside Brine, and AutoFailed an auto-deploy
 	// that failed, was refused or whose outcome is not known.
 	Changed    []string
@@ -274,14 +280,12 @@ func buildAttention(in attentionInput) []attentionItem {
 	var items []attentionItem
 	add := func(item attentionItem) { items = append(items, item) }
 
-	for _, src := range []struct {
-		unavailable bool
-		name, route string
-	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}} {
-		if src.unavailable {
-			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: kindUnavailable, Reason: "No current inventory was returned.",
-				Href: src.route, Action: "Open", At: in.Now})
-		}
+	if in.StacksUnavailable {
+		add(attentionItem{Sev: attentionErr, Title: "Stacks", Kind: kindUnavailable, Reason: "No current inventory was returned.",
+			Href: "/stacks", Action: "Open", At: in.Now})
+	}
+	if in.ContainersUnavailable {
+		add(containersNotRead(in.Machine, hostdeploy.LocalHost, in.Local))
 	}
 
 	if in.PeopleLow {
@@ -883,14 +887,21 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 		}
 	}
 	var err error
+	var local fleet.Reading
 	live := liveOf(r.Context())
 	if live != nil {
 		// One that has not answered yet is not one that failed.
-		snap.Containers, err = live.containers, live.containersErr
+		local, err = live.local, live.containersErr
 	} else {
-		snap.Containers, err = h.Agent.Engine().ListContainers(r.Context())
+		local, err = h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost)
 	}
-	in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
+	if in.ContainersUnavailable = err != nil && (live == nil || !live.reading); in.ContainersUnavailable {
+		in.Local, in.Machine = local, h.machineName(r.Context())
+	}
+	// Only what this read gave is judged, never what an earlier one found.
+	if err == nil {
+		snap.Containers = slices.Clone(local.Containers)
+	}
 	// A restart count costs one inspect per container, so read it only for the
 	// containers that are restarting right now (the cache cap bounds the rest).
 	var looping []int
@@ -911,9 +922,6 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	}
 	if in.StacksUnavailable {
 		snap.Stacks = nil
-	}
-	if in.ContainersUnavailable {
-		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	in.AutoFailed = map[string]autoStatus{}

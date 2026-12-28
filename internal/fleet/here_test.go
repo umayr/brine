@@ -1,0 +1,152 @@
+package fleet
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosttest"
+)
+
+// withHere adds this machine to f, with the engine ID that id holds.
+func withHere(f *Fleet, eng engine.Engine, id *string) *Fleet {
+	f.Here = &Here{ID: "local", Engine: func() engine.Engine { return eng }, EngineID: func() string { return *id }, Timeout: 3 * time.Second}
+	return f
+}
+
+func TestHereIsReadAsAHost(t *testing.T) {
+	t.Parallel()
+	eng, id := hosttest.NewEngine("here", running("web")), "docker:here"
+	// Brine without paired hosts reads this machine too.
+	f := withHere(New(nil), eng, &id)
+
+	if r := f.Containers("local"); r.State != Unknown || r.Containers != nil {
+		t.Errorf("before a read: %+v", r)
+	}
+	r, err := f.ReadContainers(t.Context(), "local")
+	if err != nil || r.State != Known || len(r.Containers) != 1 || r.At.IsZero() {
+		t.Fatalf("read: %+v %v", r, err)
+	}
+	// The rows are the caller's: changing them does not change what is kept.
+	r.Containers[0].Name = "changed"
+	if kept := f.Containers("local"); kept.State != Known || kept.Containers[0].Name != "web" || kept.At.IsZero() || kept.Why != "" {
+		t.Errorf("kept: %+v", kept)
+	}
+
+	eng.SetDown(true)
+	r, err = f.ReadContainers(t.Context(), "local")
+	if err == nil || r.State != OutOfDate || r.Why != ReadFailed || r.FailedAt.IsZero() || len(r.Containers) != 1 {
+		t.Errorf("after a failed read: %+v %v", r, err)
+	}
+
+	// Another engine than the one read, or one not known, has no reading.
+	for _, now := range []string{"docker:other", ""} {
+		id = now
+		if r := f.Containers("local"); r.State != Unknown || r.Containers != nil || r.Why != ReadFailed {
+			t.Errorf("engine %q: %+v", now, r)
+		}
+	}
+}
+
+// An engine that answers gives its rows also where its ID is not known, so that
+// nothing can be kept of it.
+func TestHereWithNoEngineID(t *testing.T) {
+	t.Parallel()
+	eng, id := hosttest.NewEngine("here", running("web")), ""
+	f := withHere(New(nil), eng, &id)
+	if r, err := f.ReadContainers(t.Context(), "local"); err != nil || r.State != Known || len(r.Containers) != 1 {
+		t.Fatalf("read: %+v %v", r, err)
+	}
+	if r := f.Containers("local"); r.State != Unknown {
+		t.Errorf("kept: %+v", r)
+	}
+	eng.SetDown(true)
+	if r, err := f.ReadContainers(t.Context(), "local"); err == nil || r.State != Unknown || r.Containers != nil || r.Why != ReadFailed {
+		t.Errorf("after a failed read: %+v %v", r, err)
+	}
+}
+
+// This machine has its own limit, longer than a paired host's, and a caller that
+// stops waiting does not end the read.
+func TestHereHasItsOwnTimeLimit(t *testing.T) {
+	t.Parallel()
+	eng, id := hosttest.NewEngine("here", running("web")), "docker:here"
+	f := withHere(New(nil), eng, &id)
+	f.Timeout = time.Millisecond
+	eng.SetListDelay(100 * time.Millisecond)
+	if r, err := f.ReadContainers(t.Context(), "local"); err != nil || r.State != Known {
+		t.Fatalf("a slow read within the limit: %+v %v", r, err)
+	}
+	gone, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	if _, err := f.ReadContainers(gone, "local"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a caller that stopped waiting: %v", err)
+	}
+	// The read that was left still runs, so the limit is another fleet's.
+	short := withHere(New(nil), eng, &id)
+	short.Here.Timeout = time.Millisecond
+	eng.SetListDelay(time.Hour)
+	if r, err := short.ReadContainers(t.Context(), "local"); err == nil || r.Why != TimedOut {
+		t.Errorf("past the limit: %+v %v", r, err)
+	}
+}
+
+// ctxEngine records whether its last list was a shared read.
+type ctxEngine struct {
+	*hosttest.Engine
+	shared *bool
+}
+
+func (e ctxEngine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	*e.shared = engine.IsSharedRead(ctx)
+	return e.Engine.ListContainers(ctx)
+}
+
+// This machine's engine shares reads with the pages that read it directly, so a
+// read for a page that only shows asks it to.
+func TestHereReadKeepsTheSharedMark(t *testing.T) {
+	t.Parallel()
+	shared, id := false, ""
+	f := withHere(New(nil), ctxEngine{hosttest.NewEngine("here"), &shared}, &id)
+	for _, want := range []bool{true, false} {
+		ctx := t.Context()
+		if want {
+			ctx = engine.SharedRead(ctx)
+		}
+		if _, err := f.Read(ctx, "local", KindContainers); err != nil || shared != want {
+			t.Errorf("shared = %v, want %v (%v)", shared, want, err)
+		}
+	}
+}
+
+// This machine has a sampler of its own: a watcher that told of it too would
+// repeat its alerts and restarts.
+func TestWatcherNeverReadsHere(t *testing.T) {
+	t.Parallel()
+	here, id := hosttest.NewEngine("here", running("mine")), "docker:here"
+	f := withHere(testFleet(directory{host("alpha", "docker:a")}, map[string]*hosttest.Engine{"alpha": hosttest.NewEngine("e", running("x"))}), here, &id)
+	var told []string
+	watch := f.Watcher(func(_ context.Context, r HostRead) { told = append(told, r.Host.ID) })
+	for range 3 {
+		watch.Pass(t.Context())
+		watch.Wait()
+	}
+	if len(told) != 3 || told[0] != "alpha" || told[1] != "alpha" || told[2] != "alpha" || here.Calls() != 0 {
+		t.Errorf("told of %v, this machine asked %d times", told, here.Calls())
+	}
+}
+
+func TestEngineOfHereThatCannotBeReachedIsDown(t *testing.T) {
+	t.Parallel()
+	eng, err := engine.NewDockerEngineWithHost("unix:///nonexistent/brine-test.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	id := ""
+	if r, err := withHere(New(nil), eng, &id).ReadContainers(t.Context(), "local"); err == nil || r.Why != EngineDown {
+		t.Errorf("an engine that is not there: %q %v", r.Why, err)
+	}
+}

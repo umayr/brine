@@ -110,11 +110,11 @@ test('a single problem keeps its count; a calm inventory says all is fine and ha
   await expect(pill).toHaveAttribute('data-level', 'wrong');
 });
 
-test('an unreadable inventory is an error with the time it was observed, never fine', async ({ page }) => {
+test('containers that could not be read are not known, with the time they were tried, never fine', async ({ page }) => {
   await page.goto(fixtures.urls.unavailable + '/');
   const panel = page.getByRole('list', { name: 'What needs you' });
-  await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(1);
-  await expect(panel).toContainText('Inventory unavailable');
+  await expect(panel.locator('.ui-alert[data-attention="unknown"]')).toContainText('Containers not read');
+  await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers could not be read');
   await page.locator('.ui-head-title .ui-opens').click();
   const counts = page.locator('#headline-behind');

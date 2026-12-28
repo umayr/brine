@@ -127,15 +127,15 @@ func TestBuildAttention(t *testing.T) {
 			want: []string{"err:stray:crashed"},
 		},
 		{
-			name: "an unreadable container list is one error and invents no container items",
-			in: attentionInput{Now: attentionNow, ContainersUnavailable: true, Containers: []engine.ContainerInfo{
+			name: "containers that were not read are not known, and no item is made of them",
+			in: attentionInput{Now: attentionNow, Machine: "nas", ContainersUnavailable: true, Containers: []engine.ContainerInfo{
 				{ID: "1", Name: "ghost", State: "dead"}}},
-			want: []string{"err:Containers:Inventory unavailable"},
+			want: []string{"unknown:nas:Containers not read"},
 		},
 		{
 			name: "every inventory failure is its own error",
-			in:   attentionInput{Now: attentionNow, StacksUnavailable: true, ContainersUnavailable: true},
-			want: []string{"err:Containers:Inventory unavailable", "err:Stacks:Inventory unavailable"},
+			in:   attentionInput{Now: attentionNow, Machine: "nas", StacksUnavailable: true, ContainersUnavailable: true},
+			want: []string{"err:Stacks:Inventory unavailable", "unknown:nas:Containers not read"},
 		},
 		{
 			name: "git sync errors are warnings carrying the reported text",

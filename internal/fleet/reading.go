@@ -3,6 +3,8 @@ package fleet
 import (
 	"time"
 
+	"github.com/docker/docker/client"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostengine"
@@ -39,7 +41,8 @@ func FailureOf(err error) Failure {
 	switch {
 	case hostengine.TimedOut(err):
 		return TimedOut
-	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
+	// The second is how the engine of Here says it.
+	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable, client.IsErrConnectionFailed(err):
 		return EngineDown
 	}
 	return ReadFailed
