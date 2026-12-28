@@ -7,11 +7,11 @@ ones included. The one exception is the editor's
 Filter by actor, action, object, host, stack or revision; an entry opens to all
 that was recorded.
 
-The page says each action in the words of its buttons, such as **Planned** or
-**Changed group** and the group's name. An accepted request reads as done; any
-other reads as asked, such as **Restart** beside **Error**. The opened entry has
-the recorded `action`, which the filter finds; the export and the API have only
-the recorded values.
+The page says each action in the words of its button and names what it was for,
+such as **Deploy** and the stack. That is what was asked: an accepted deploy can
+still fail, and **Activity** says how it ended. The opened entry has the recorded
+`action`, which the filter finds; the export and the API have only the recorded
+values.
 
 ## Fields
 

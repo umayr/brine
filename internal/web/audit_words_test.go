@@ -23,7 +23,7 @@ func TestEveryRecordedActionHasWords(t *testing.T) {
 		actions = append(actions, "stack.move."+string(step))
 	}
 	for _, action := range actions {
-		if says := auditActions[action]; says.done == "" || says.do == "" {
+		if auditActions[action] == "" {
 			t.Errorf("the audit log has no words for %s", action)
 		}
 	}
@@ -44,7 +44,7 @@ func TestAuditRowsInWords(t *testing.T) {
 	for i, want := range []struct {
 		words string
 		marks int
-	}{{"Planned", 0}, {"Restart", 0}, {"Stopped", 0}, {"Tear down", 1}, {"stack.of_tomorrow", 0}} {
+	}{{"Plan", 0}, {"Restart", 0}, {"Stop", 0}, {"Tear down", 1}, {"stack.of_tomorrow", 0}} {
 		if got := rows[i]; got.Words != want.words || len(got.Marks) != want.marks || got.Subject != "media" {
 			t.Errorf("%s: %+v, want %q and %d marks", got.Action, got.auditWords, want.words, want.marks)
 		}
@@ -62,7 +62,7 @@ func TestAuditRowsNameTheGroup(t *testing.T) {
 		{Entry: audit.Entry{Action: "group.delete", Object: "grp_gone", Result: audit.ResultAccepted}},
 	}
 	(&activityPages{h}).inWords(rows)
-	if rows[0].Words != "Changed group" || rows[0].Subject != "Media" || rows[1].Subject != "grp_gone" {
+	if rows[0].Words != "Change group" || rows[0].Subject != "Media" || rows[1].Subject != "grp_gone" {
 		t.Errorf("%+v %+v", rows[0].auditWords, rows[1].auditWords)
 	}
 }
@@ -87,7 +87,7 @@ func TestApplyingAStopSaysSoInTheAuditLog(t *testing.T) {
 	}
 	rows := []auditRow{{Entry: page.Entries[0]}}
 	(&activityPages{&Handler{}}).inWords(rows)
-	if rows[0].Action != "stack.deploy" || rows[0].Words != "Stopped" || len(rows[0].Marks) != 0 {
+	if rows[0].Action != "stack.deploy" || rows[0].Words != "Stop" || len(rows[0].Marks) != 0 {
 		t.Errorf("%+v", rows[0])
 	}
 }

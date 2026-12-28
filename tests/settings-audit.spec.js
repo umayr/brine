@@ -34,14 +34,14 @@ test('audit log lists entries newest first and filters by actor, action and obje
   const rows = page.locator('#audit-results [data-row]');
   await expect(rows).toHaveCount(10);
   await expect(rows.first().locator('[data-audit-action]')).toHaveText('container.stop');
-  await expect(rows.first().locator('[data-audit-words]')).toHaveText('Stopped container');
+  await expect(rows.first().locator('[data-audit-words]')).toHaveText('Stop container');
   await expect(rows.first().locator('time[data-relative]')).toBeVisible();
   await expect(rows.last().locator('[data-audit-action]')).toHaveText('stack.deploy');
-  await expect(rows.last().locator('[data-audit-words]')).toHaveText('Deployed');
+  await expect(rows.last().locator('[data-audit-words]')).toHaveText('Deploy');
   // What started and ended is told once, by its result; with no result it is Started.
   await expect(page.locator('#audit-results [data-result="started"]')).toHaveCount(1);
   await expect(page.locator('#audit-results [data-result="started"] [data-audit-words]')).toHaveText('Deploy');
-  await expect(page.locator('[data-audit-words]', { hasText: 'Restart' })).toHaveText(['Restarted']);
+  await expect(page.locator('[data-audit-words]', { hasText: 'Restart' })).toHaveText(['Restart']);
   // A code that has no words shows itself.
   await expect(page.locator('[data-audit-words]', { hasText: 'stack.restore.confirm' })).toHaveCount(1);
   // Another host than Brine's own is named, and never breaks at its hyphen; an
@@ -79,7 +79,7 @@ test('audit log is keyboard operable and offers a JSONL export', async ({ browse
   await page.keyboard.press('/');
   await expect(page.locator('input[data-filter]')).toBeFocused();
   await page.keyboard.type('stack.restart');
-  await expect(page.locator('#audit-results [data-audit-words]')).toHaveText(['Restarted']);
+  await expect(page.locator('#audit-results [data-audit-words]')).toHaveText(['Restart']);
   await page.keyboard.press('Escape');
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Export' }).click();
