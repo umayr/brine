@@ -3,13 +3,15 @@ name: Publish the site
 on:
   push:
     branches: [site]
+  pull_request:
+    branches: [site]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: site
+  group: site-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,11 +26,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Check the recipes with the release's dill
+        run: |
+          version=v$(jq -r .version site.json)
+          mkdir "$RUNNER_TEMP/dill" && cd "$RUNNER_TEMP/dill"
+          release=https://github.com/umayr/brine/releases/download/$version
+          curl -fsSL --remote-name-all "$release/dill-linux-amd64" "$release/SHA256SUMS"
+          sha256sum --check --ignore-missing SHA256SUMS
+          chmod +x dill-linux-amd64
+          cd "$GITHUB_WORKSPACE" && DILL="$RUNNER_TEMP/dill/dill-linux-amd64" node scripts/recipes.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
   publish:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
