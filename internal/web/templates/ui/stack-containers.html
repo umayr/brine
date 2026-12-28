@@ -52,7 +52,6 @@
       {{with $r.Update}}{{template "stack-row-update" .}}{{end}}
       <div><dt>Container</dt><dd><a href="{{$r.Href}}">{{$r.Name}}</a></dd></div>
     </dl>
-    {{if $wrong}}<a class="ui-button ui-button-outline stack-row-phone" href="{{$r.LogsHref}}" aria-label="All logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>{{end}}
   </div>
 </li>{{end}}
 
