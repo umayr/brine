@@ -46,7 +46,7 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   await home.getByText('Edit', { exact: true }).click();
   await home.getByLabel('Topic address').fill('http://192.168.77.1/alerts');
   await home.getByRole('button', { name: 'Save' }).click();
-  await expect(home).toContainText('Enter an https address');
+  await expect(home).toContainText('turn on “On this machine or a private network”');
   await home.getByRole('checkbox', { name: 'On this machine or a private network' }).focus();
   await page.keyboard.press('Space');
   await Promise.all([page.waitForEvent('load'), home.getByRole('button', { name: 'Save' }).click()]);
