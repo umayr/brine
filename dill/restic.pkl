@@ -1,5 +1,5 @@
 /// Snapshot and backup blocks that keep data in a restic repository.
-/// The guide is Brine's docs/offsite-backups.md.
+/// The guide is <https://brine.umayr.ca/backups/offsite/>.
 module restic
 
 extends "offsite.pkl"

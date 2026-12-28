@@ -404,8 +404,7 @@ func (s *realStack) refuse(request stackRequest, want string) {
 	}
 }
 
-// down removes the containers. Dill keeps the networks, as
-// docs/lifecycle-failures.md describes.
+// down removes the containers. Dill keeps the networks.
 func (s *realStack) down() {
 	s.t.Helper()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down"})
