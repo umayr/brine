@@ -355,6 +355,8 @@ func leasedRange(subnet netip.Prefix, r *nettypes.LeaseRange) string {
 }
 
 func podmanNetworkSpec(name string, labels map[string]string, internal bool, s *config.NetworkSettings) (*nettypes.Network, error) {
+	// DNS must be enabled explicitly: the REST API defaults it to off, which
+	// would leave service names unresolvable.
 	out := &nettypes.Network{Name: name, Driver: config.DriverBridge, DNSEnabled: true, Internal: internal, Labels: labels}
 	if s == nil {
 		return out, nil

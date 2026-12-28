@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"sync"
@@ -72,6 +73,9 @@ type Service struct {
 	AllowConsole bool
 	// Self is the ID of the agent's own container, or "" if unknown.
 	Self string
+	// NetworkRange is where a new network gets its addresses from when the
+	// engine has none left. Unset, that is host.DefaultNetworkRange.
+	NetworkRange netip.Prefix
 	// OwnDataFolder is that of Brine's own agent: what it deploys from is in
 	// Brine's data folder, so it refuses when the engine does not see it there.
 	OwnDataFolder bool

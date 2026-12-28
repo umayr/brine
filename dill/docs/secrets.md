@@ -14,6 +14,24 @@ services {
 }
 ```
 
+## As a variable
+
+Many images read a password from a variable only. Name it in the grant:
+
+```pkl
+secrets { ["db-password"] { variable = "DATABASE_PASSWORD" } }
+```
+
+The file is mounted as above, with the same `uid`, `gid` and `mode`. **The value never enters the container's configuration**, so `inspect` and the engine's files do not hold it. Instead the container starts with a small static program of Dill's (mounted read-only at `/run/dill-env`), which reads the files, sets the variables, drops one trailing newline and `exec`s the real command: the recipe's `entrypoint` and `command`, or else the image's. PID 1, `init`, the user, signals and exit codes are as without it, and the image needs no shell.
+
+- The user the container runs as must be able to read the file: set `uid` to it, unless the container starts as root.
+- **`docker exec` and health checks run beside the app and do not see the variable.** A health check that needs the value reads the file.
+- The process's own environment holds the value, so the app can pass it on, and root on the host can read it.
+- Images must be Linux, amd64 or arm64. A file that cannot be read ends the container with exit status 126 and a message naming the secret.
+- Two grants cannot set one variable, nor one that `environment` sets.
+- The program is in `<root>/.helpers/`, named by its content. Containers mount it from there: do not delete it.
+- Released Dill, `make build` and `make dill` carry it. A plain `go build` does not, and refuses to deploy a recipe with `variable` before changing anything.
+
 ## Commands
 
 ```sh

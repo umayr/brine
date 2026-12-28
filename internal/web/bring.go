@@ -188,7 +188,7 @@ func (h *bringPages) bringRead(r *http.Request) (dill.App, dill.Running, string)
 	audit.NoteObject(r.Context(), app.Name)
 	// The form lists the services, and none of them is ticked.
 	if r.PostForm.Get("choose") != "" && len(app.Services) == 0 {
-		return app, dill.Running{}, "Choose at least one service, then read again."
+		return app, dill.Running{}, "Choose at least one service, then press Refresh."
 	}
 	running, err := dill.FromHost(r.Context(), h.Deploys.Requests.Dir, on, app)
 	if err != nil {

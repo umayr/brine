@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,6 +152,9 @@ type hostView struct {
 	// version: see hosts.Host.
 	Upgrading, UpgradeFailed, UpgradeNote string
 	CanUpgrade, UpgradeRetries            bool
+	// Wrong and Todo are the two lines about an agent of another version: what
+	// is wrong and what to do.
+	Wrong, Todo string
 	// EditSelfUpgrade prefills the dialog for a read-only host.
 	EditSelfUpgrade bool
 	// LastKnown marks details read from an earlier connection.
@@ -299,7 +303,8 @@ func buildHostView(host hosts.Host) hostView {
 	switch {
 	case host.Upgrading != "":
 		v.Upgrading = host.Upgrading
-		v.says(levelUnknown, "upgrading", "Its agent is being replaced with "+host.Upgrading+". Its apps keep running, and Brine reads nothing here until it is back.")
+		v.says(levelUnknown, "upgrading", "Its apps keep running, and Brine reads nothing here until the new agent is back.")
+		v.Wrong, v.Todo = "Its agent is being replaced with "+host.Upgrading+".", "Nothing to do but wait."
 		return v
 	case host.Refused != "":
 		words := "refused"
@@ -310,6 +315,17 @@ func buildHostView(host hosts.Host) hostView {
 		v.Refused, v.Upgrade = host.Refused, host.Upgrade
 		v.UpgradeFailed, v.UpgradeNote, v.CanUpgrade = host.UpgradeFailed, host.UpgradeNote, host.CanUpgrade
 		v.UpgradeRetries = !host.UpgradeRetry.IsZero()
+		if host.Upgrade != "" || host.CanUpgrade || host.UpgradeNote != "" {
+			v.Wrong = cmp.Or(host.UpgradeFailed, host.RefusedNote+": both have to match.")
+			switch {
+			case host.UpgradeNote != "":
+				v.Todo = host.UpgradeNote
+			case v.UpgradeRetries:
+				v.Todo = "Brine tries again by itself."
+			case !host.CanUpgrade:
+				v.Todo = "Run this on the host:"
+			}
+		}
 		return v
 	case !host.Connected:
 		why := "Brine has no connection to this host's agent, so its containers and images are not known."

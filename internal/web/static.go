@@ -11,9 +11,10 @@ import (
 	"net/http"
 	"path"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/auth"
 )
 
 //go:embed static
@@ -29,10 +30,13 @@ func ThemeCSS() string {
 	return string(css)
 }
 
-// A phone takes the manifest only under its own type, which not every system knows.
+// A phone takes the manifest only under its own type, and Go names no type for a
+// font; not every system knows either.
 func init() {
-	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
-		panic(err)
+	for ext, kind := range map[string]string{".webmanifest": "application/manifest+json", ".woff2": "font/woff2"} {
+		if err := mime.AddExtensionType(ext, kind); err != nil {
+			panic(err)
+		}
 	}
 }
 
@@ -47,6 +51,9 @@ type asset struct {
 // carry no modification time a browser could revalidate with.
 var embeddedAssets = sync.OnceValue(func() map[string]asset {
 	assets := map[string]asset{}
+	// One of each for all files: a compressor alone takes over a megabyte.
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	err := fs.WalkDir(staticFS, "static", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -57,12 +64,12 @@ var embeddedAssets = sync.OnceValue(func() map[string]asset {
 		}
 		sum := sha256.Sum256(raw)
 		a := asset{raw: raw, tag: hex.EncodeToString(sum[:16])}
-		var buf bytes.Buffer
-		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		buf.Reset()
+		zw.Reset(&buf)
 		_, _ = zw.Write(raw) // a bytes.Buffer takes everything
 		_ = zw.Close()
 		if buf.Len() < len(raw) {
-			a.gz = buf.Bytes()
+			a.gz = bytes.Clone(buf.Bytes())
 		}
 		assets["/"+name] = a
 		return nil
@@ -72,6 +79,19 @@ var embeddedAssets = sync.OnceValue(func() map[string]asset {
 	}
 	return assets
 })
+
+// The sign-in pages are auth's, which cannot ask for an address itself.
+func init() { auth.StaticURL = staticURL }
+
+// staticURL is the address a page loads the file of static/ at. It names the
+// content, so what a browser got there is good for as long as it asks for it.
+func staticURL(name string) string {
+	at := "/static/" + name
+	if a, ok := embeddedAssets()[at]; ok {
+		at += "?v=" + a.tag
+	}
+	return at
+}
 
 // serveEmbedded serves the embedded files, and leaves what is not one to next.
 func serveEmbedded(next http.Handler) http.Handler {
@@ -92,16 +112,11 @@ func serveEmbedded(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("ETag", `"`+tag+`"`)
+		// Only of the content asked for: a page of another release asks for
+		// another, and must not keep this one in its place.
+		if r.URL.Query().Get("v") == a.tag {
+			w.Header().Set("Cache-Control", "max-age=31536000, immutable")
+		}
 		http.ServeContent(w, r, path.Base(r.URL.Path), time.Time{}, bytes.NewReader(body))
 	})
-}
-
-func acceptsGzip(r *http.Request) bool {
-	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
-		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		if name == "gzip" {
-			return strings.TrimSpace(params) != "q=0"
-		}
-	}
-	return false
 }

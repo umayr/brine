@@ -221,10 +221,9 @@ func (h *stackPages) silentHost(stack *store.Stack) string {
 	return ""
 }
 
-// fillStackPage reads what the page shows above and on its Overview.
-func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
+// fillStackPage fills what the page shows above and on its Overview.
+func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostReading, failure *stackAlert) {
 	stack := d.Stack
-	on, failure := h.stackReading(r.Context(), stack)
 	row := h.pageRow(r, stack, on)
 	d.Overview = h.stackOverviewOf(r, stack, on, failure, row)
 	d.Address = row.Address

@@ -67,7 +67,7 @@ test('source styles use Brine tokens and not DaisyUI selectors or theme variable
     assert.match(theme, new RegExp(`--${token}\\s*:`), `missing --${token}`);
   }
   const layout = read('internal/web/templates/layout.html');
-  assert.ok(layout.indexOf('/static/theme.css') >= 0 && layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
+  assert.ok(layout.indexOf('static "theme.css"') >= 0 && layout.indexOf('static "theme.css"') < layout.indexOf('static "vendor/brine.css"'));
 });
 
 // Exercise preference behavior without a browser, server or third-party DOM.
@@ -84,6 +84,8 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
     return button;
   });
   const pressed = property => prefs.filter(b => b.pressed === 'true' && b.dataset.pref.startsWith(property + ':')).map(b => b.dataset.pref.split(':')[1]);
+  const switches = [{}];
+  const found = { '[data-pref]': prefs, 'input[name="brine-accent"]': radios, '[data-theme-toggle]': switches };
   const root = { dataset: {}, style: {} };
   const storage = {
     getItem(key) { if (failReads) throw new Error('storage disabled'); return values.get(key) ?? null; },
@@ -102,14 +104,14 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
     documentElement: root,
     getElementById: id => controls[id] || null,
     querySelector: () => null, // no theme-color tag
-    querySelectorAll: selector => (selector === '[data-pref]' ? prefs : radios),
+    querySelectorAll: selector => found[selector] || [],
     addEventListener(type, callback) { docListeners[type] = callback; },
   };
   vm.runInNewContext(read('internal/web/static/theme.js'), {
     window, document, localStorage: storage,
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
   });
-  return { window, root, controls, radios, prefs, pressed, values, storage, listeners, docListeners, events, media,
+  return { window, root, controls, radios, switches, prefs, pressed, values, storage, listeners, docListeners, events, media,
     systemChange(value) { media.matches = value; mediaChanged(); } };
 }
 
@@ -136,7 +138,8 @@ test('appearance updates controls, persists selections and resets only owned key
   choose('theme:light');
   choose('density:compact');
   assert.deepEqual([h.pressed('theme'), h.pressed('density')], [['light'], ['compact']]);
-  h.docListeners.change({ target: { value: 'rose', matches: () => true } });
+  const change = (selector, target) => h.docListeners.change({ target: { ...target, matches: s => s === selector } });
+  change('input[name="brine-accent"]', { value: 'rose' });
   assert.deepEqual(h.root.dataset, { theme: 'light', accent: 'rose', density: 'compact' });
   assert.equal(h.values.get('brine-accent'), 'rose');
   assert.equal(h.values.get('brine-density'), 'compact');
@@ -144,6 +147,11 @@ test('appearance updates controls, persists selections and resets only owned key
   assert.deepEqual(h.radios.filter(r => r.checked).map(r => r.value), ['rose']);
   assert.equal(h.events.at(-1).type, 'brine:theme');
   assert.equal(h.events.at(-1).detail.density, 'compact');
+  for (const [checked, theme] of [[true, 'dark'], [false, 'light']]) {
+    assert.equal(h.switches[0].checked, !checked);
+    change('[data-theme-toggle]', { checked });
+    assert.deepEqual([h.root.dataset.theme, h.values.get('theme'), h.switches[0].checked], [theme, theme, checked]);
+  }
   h.docListeners.click({ target: { closest: selector => (selector === '[data-reset-appearance]' ? {} : null) } });
   assert.deepEqual([...h.values], [['draft', 'unsaved source']]);
   assert.deepEqual(h.root.dataset, { theme: 'light', accent: 'sage', density: 'comfortable' });
@@ -348,7 +356,7 @@ test('every ui-* class used by templates, Go and JS is defined in the stylesheet
 
 test('layout loads theme tokens before the bundled stylesheet', () => {
   const layout = read('internal/web/templates/layout.html');
-  assert.ok(layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
+  assert.ok(layout.indexOf('static "theme.css"') >= 0 && layout.indexOf('static "theme.css"') < layout.indexOf('static "vendor/brine.css"'));
   assert.doesNotMatch(layout, /vendor\/app\.css/);
 });
 

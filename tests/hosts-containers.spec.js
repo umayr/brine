@@ -345,3 +345,28 @@ test('the filter is kept by the links between pages, and an unknown host says so
   await expect(page.locator('main')).toContainText('not found');
   await context.close();
 });
+
+test('a host\'s unchanged answer is left alone, and one still being read goes on being read', async ({ browser }) => {
+  const { page, context } = await open(browser, '/containers', { prefs: off });
+  await settled(page, 'alpha', 'rows');
+  const section = group(page, 'alpha');
+  const [url, id] = await section.evaluate(element => [element.getAttribute('hx-get'), element.dataset.hostGroup]);
+  const answer = (state, trigger) => `<section class="ui-host-group" id="hg-${id}" data-host-group="${id}" data-host-state="${state}" hx-get="${url}" hx-trigger="${trigger}" hx-swap="outerHTML" hx-sync="this:drop"><h2 class="ui-host-group-name">alpha</h2></section>`;
+  let body = answer('timeout', 'inventory-refresh'), reads = 0;
+  await page.route(new URL(url, base).href, route => { reads++; return route.fulfill({ contentType: 'text/html', body }); });
+  const reread = () => section.evaluate(element => new Promise(resolve => {
+    document.body.addEventListener('htmx:afterRequest', () => setTimeout(resolve), { once: true });
+    htmx.trigger(element, 'inventory-refresh');
+  }));
+  await reread();
+  await expect(section).toHaveAttribute('data-host-state', 'timeout');
+  await section.evaluate(element => { window.drawnGroup = element; });
+  await reread();
+  expect(await page.evaluate(() => window.drawnGroup.isConnected)).toBe(true);
+  body = answer('changed', 'load delay:1s, inventory-refresh');
+  const before = reads;
+  await reread();
+  // Each answer is the same and asks for the next one.
+  await expect.poll(() => reads - before, { timeout: 8000 }).toBeGreaterThanOrEqual(3);
+  await context.close();
+});

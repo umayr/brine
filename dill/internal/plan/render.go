@@ -67,6 +67,9 @@ func Render(p *Plan, w io.Writer, orphans ...string) error {
 			creates++
 			fmt.Fprintf(w, "  %s %-20s will be created\n",
 				colour("+", ansiGreen), ch.Service)
+			for _, d := range ch.Diffs {
+				renderDiff(w, d, 16, colour)
+			}
 		case KindRestart:
 			restarts++
 			fmt.Fprintf(w, "  ~ %-20s will be restarted\n", ch.Service)

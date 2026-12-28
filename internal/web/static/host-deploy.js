@@ -91,8 +91,11 @@ const hostRecords = (() => {
     const text = lines.get(record.dataset.hostRecord);
     if (text) partOf(record, 'lines').hidden = false;
     const log = partOf(record, 'log');
-    if (text === undefined || log.textContent === text) return;
-    log.textContent = text;
+    if (text === undefined || (log.shown ?? '') === text) return;
+    // Only what is new is written; the whole text where it does not go on from what is there.
+    if (log.shown && text.startsWith(log.shown)) log.append(text.slice(log.shown.length));
+    else log.textContent = text;
+    log.shown = text;
     log.scrollTop = log.scrollHeight;
   }
   async function keepLines(id, response) {

@@ -60,8 +60,8 @@ var (
 	ErrUnavailable = errors.New("the secret writer is unavailable")
 	// ErrBusy means another operation of the stack holds its files.
 	ErrBusy = errors.New("the stack is busy on the host")
-	// ErrRetype matches an Error that only typing the value again cures.
-	ErrRetype = errors.New("type it again")
+	// ErrRetype matches an Error that only setting the value again cures.
+	ErrRetype = errors.New("set it again")
 )
 
 // Error is safe to show: a secret name and a fixed reason, never a value.

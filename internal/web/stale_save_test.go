@@ -11,7 +11,7 @@ import (
 )
 
 // A save says what the editor opened, and one made from content the file no
-// longer holds is refused until the person chooses to save over it.
+// longer holds is refused until the person chooses to overwrite it.
 func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
@@ -47,7 +47,7 @@ func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 			!strings.Contains(body, `data-save-over="`+now+`"`) || !strings.Contains(body, "Load the new one") {
 			t.Fatalf("%s: stale save: %q %q %s", name, redirect, read(), body)
 		}
-		// Save over it.
+		// Overwrite.
 		if redirect, body := save(now, "mine\n"); redirect == "" || read() != "mine\n" {
 			t.Fatalf("%s: save over: %s", name, body)
 		}

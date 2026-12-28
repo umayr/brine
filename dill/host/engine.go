@@ -36,6 +36,7 @@ func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
 	if err != nil {
 		return nil, engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
+	orchestrator.SetNetworkRange(engine, h.networkRange)
 	return engine, nil
 }
 

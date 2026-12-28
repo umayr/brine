@@ -63,13 +63,17 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Unknown inventory", http.StatusBadRequest)
 		return
 	}
+	list := r.URL.Query().Get("list")
+	if kind == kindResources && list != listNetworks && list != listVolumes {
+		http.Error(w, "Unknown inventory", http.StatusBadRequest)
+		return
+	}
 	id := chi.URLParam(r, "host")
 	var g hostGroup
 	if id == localGroupID {
 		g = h.localGroupOf(r.Context(), kind)
 		if kind == kindResources && g.State == groupRows {
 			g.Net = h.objects.localNetworks(r, &g.Resources)
-			g.Count = resourceCount(g.Resources)
 		}
 	} else {
 		host, ok := h.fleet.dir.Get(id)
@@ -87,13 +91,19 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+	if kind == kindResources {
+		g.List = list
+		if g.Net != nil {
+			g.Count = resourceCount(g.Resources, list)
+		}
+	}
 	g.limit(mayOf(r))
 	if kind == kindContainers {
 		stacks := h.brineStacks()
 		g.Tree = containerTree(g.ID, g.Name, h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
-	h.render(w, "container-group", g)
+	h.renderPacked(w, r, "container-group", g)
 }
 
 // ---------------------------------------------------------------- detail

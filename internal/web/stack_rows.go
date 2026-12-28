@@ -205,7 +205,9 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if row.PinOutdated > 0 {
 		said = append(said, saying{levelWaiting, "pin outdated"})
 	}
-	if h.deploys.waitingOf(stack.Name) != nil {
+	// Only a stack that needs a second person has plans that wait, and asking
+	// reads its setting and records again.
+	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.Name) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {

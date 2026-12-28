@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/testutil"
@@ -68,6 +69,29 @@ func TestTheUpgradeCommandKeepsTheAgentsChoices(t *testing.T) {
 	}
 	if got := m.upgradeCommand(d); !strings.HasPrefix(got, "docker stop -t 200 brine-agent && docker rm brine-agent && docker run -d --name brine-agent") {
 		t.Error(got)
+	}
+}
+
+// An agent takes the range for new networks from its Brine's commands, which
+// need not say the default.
+func TestAgentCommandsCarryTheNetworkRange(t *testing.T) {
+	t.Parallel()
+	for set, want := range map[string]string{"": "", host.DefaultNetworkRange: "", "10.9.0.0/16": " --network-range 10.9.0.0/16"} {
+		m, err := Open(t.TempDir(), Options{Image: "example/brine:v0.42.0", NetworkRange: set, Logf: t.Logf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(m.Close)
+		join, err := m.CreateJoin(t.Context(), JoinRequest{Name: "nas", Access: deploy, Engine: docker, BrineURL: "https://brine.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upgrade := m.upgradeCommand(describing(docker, "docker:x", "edge-box"))
+		for _, command := range []string{join.Command, upgrade} {
+			if !strings.HasSuffix(command, " example/brine:v0.42.0 agent"+want) {
+				t.Errorf("%q: %s", set, command)
+			}
+		}
 	}
 }
 

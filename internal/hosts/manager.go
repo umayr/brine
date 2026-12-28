@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/httpx"
@@ -104,11 +105,13 @@ type session struct {
 // Manager keeps the paired hosts and their connections. It implements
 // [Directory] and [Pairing], and serves [agentlink.Path].
 type Manager struct {
-	dir      string
-	image    string
-	identity *agentlink.Identity
-	logf     func(format string, args ...any)
-	now      func() time.Time
+	dir   string
+	image string
+	// networkRange is Options.NetworkRange.
+	networkRange string
+	identity     *agentlink.Identity
+	logf         func(format string, args ...any)
+	now          func() time.Time
 
 	mu sync.Mutex
 	// handshakes counts unproven connections by address.
@@ -144,6 +147,9 @@ var (
 type Options struct {
 	// Image is the Brine image that join commands run.
 	Image string
+	// NetworkRange is this Brine's --network-range, which join commands carry
+	// when it is not the default.
+	NetworkRange string
 	// Version, when set, is this Brine's: an agent of another version is refused,
 	// with a message naming both.
 	Version string
@@ -161,7 +167,7 @@ func Open(dir string, o Options) (*Manager, error) {
 		return nil, fmt.Errorf("hosts folder: %w", err)
 	}
 	m := &Manager{
-		dir: dir, image: o.Image, version: o.Version, own: o.OwnEngine, logf: o.Logf, now: time.Now,
+		dir: dir, image: o.Image, networkRange: o.NetworkRange, version: o.Version, own: o.OwnEngine, logf: o.Logf, now: time.Now,
 		handshakes: map[string]int{},
 		status:     map[string]Host{},
 		live:       map[string]*session{},
@@ -300,6 +306,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	if err != nil {
 		return Join{}, err
 	}
+	command += m.rangeFlag()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -315,6 +322,15 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	expires := now.Add(joinLifetime)
 	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, expires: expires}
 	return Join{Command: command, CreatedAt: now, ExpiresAt: expires}, nil
+}
+
+// rangeFlag ends a join command with the network range for the agent, which
+// needs none for the default.
+func (m *Manager) rangeFlag() string {
+	if m.networkRange == "" || m.networkRange == host.DefaultNetworkRange {
+		return ""
+	}
+	return " --network-range " + m.networkRange
 }
 
 // joinCommand is what the owner runs on the host, or without a code, what gives a

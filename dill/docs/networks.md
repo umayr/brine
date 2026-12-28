@@ -35,6 +35,16 @@ Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`
 
 A service may set `network` in place of `networks`: `"bridge"`, `"host"` or `"none"` of the engine. `"host"` and `"none"` cannot be combined with `ports`.
 
+## When the engine has no address range left
+
+Docker gives out about 30 networks from its own pools, and then refuses to make another. Only then does Dill pick the range itself: the first free `/26` of `10.213.0.0/16` that no network of the engine overlaps, with the first address as gateway. The deploy says which it picked.
+
+- Set another block with `--network-range`: private IPv4, `/8` to `/24`. `brine`, `brine agent` and `dill` each take it. Brine's [New network](../../docs/containers.md#shared-networks) uses it too.
+- It applies to the stack network and to managed bridge networks without `ipv4`. External, `macvlan` and `ipvlan` networks and a subnet of your own are left as they are.
+- The range is not part of the recipe: `plan` does not predict it, and reuses the network afterwards.
+- Docker does not check it against the host's routes. If your network uses addresses in the block, set another.
+- When the block is full, remove unused networks or set another block.
+
 ## Give a container its own address at home
 
 A `macvlan` network puts containers on the network of a host interface, each with its own address:

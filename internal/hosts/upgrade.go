@@ -98,21 +98,22 @@ func (m *Manager) describeUpgrade(host *Host, connected bool) {
 	}
 }
 
-// upgradeNote says why an agent cannot upgrade itself.
+// upgradeNote says in one line what to do with an agent that cannot upgrade
+// itself.
 func upgradeNote(code agentapi.UpgradeCode) string {
 	switch code {
 	case agentapi.UpgradeCode_UPGRADE_CODE_OFF:
-		return "Its agent is not allowed to upgrade itself. The command keeps it so; add --self-upgrade to change that."
+		return "It may not upgrade itself: run the command on the host."
 	case agentapi.UpgradeCode_UPGRADE_CODE_NO_CONTAINER:
-		return "Its agent is not in a container. Install this version of brine on the host and restart the agent."
+		return "Install this Brine version on the host and restart the agent."
 	case agentapi.UpgradeCode_UPGRADE_CODE_MANAGED:
-		return "Compose, systemd or another manager runs its agent. Put the new image there and start it again."
+		return "Put the new image in Compose, systemd or what else runs it."
 	case agentapi.UpgradeCode_UPGRADE_CODE_UNSUPPORTED:
-		return "Its agent cannot replace its container: its folder is not on a mount, or its image names no repository."
+		return "It cannot replace its own container: run the command on the host."
 	case agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED:
-		return "Its agent could not ask its engine about its own container."
+		return "It cannot read its own container: run the command on the host."
 	}
-	return "Its agent cannot upgrade itself."
+	return "It cannot upgrade itself: run the command on the host."
 }
 
 // upgradeFailure says why an upgrade did not work.

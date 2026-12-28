@@ -302,7 +302,7 @@ const factorAlert = `<div class="ui-alert ui-alert-wrong" role="alert"{{if not .
 var factorTemplates = template.New("").Funcs(template.FuncMap{"json": func(v any) (string, error) {
 	text, err := json.Marshal(v)
 	return string(text), err
-}})
+}}).Funcs(staticFuncs)
 
 var factorSignInTemplate = template.Must(template.Must(factorTemplates.Clone()).Parse(signInPage("Sign in", `    <h1>One more step.</h1>
     <p class="login-intro">Confirm that it is you with your second factor.</p>
@@ -327,7 +327,7 @@ var factorSignInTemplate = template.Must(template.Must(factorTemplates.Clone()).
     </form></details>
     <p class="login-hint">Lost them all? Stop Brine and run <span class="mono">brine --reset-second-factor</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.</p>
     <p class="login-hint"><a href="/login">Start again</a></p>
-<script src="/static/second-factor.js" defer></script>
+<script src="{{static "second-factor.js"}}" defer></script>
 `)))
 
 var addFactorTemplate = template.Must(template.Must(factorTemplates.Clone()).Parse(signInPage("Add a second factor", `    <h1>Add a second factor</h1>
@@ -371,5 +371,5 @@ var addFactorTemplate = template.Must(template.Must(factorTemplates.Clone()).Par
     </section>{{end}}
     {{if .Must}}<form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="login-quiet" type="submit">Sign out</button></form>
     {{else}}<p class="login-hint" id="factor-cancel"><a href="/settings/general">Back to Settings</a></p>{{end}}
-<script src="/static/second-factor.js" defer></script>
+<script src="{{static "second-factor.js"}}" defer></script>
 `)))

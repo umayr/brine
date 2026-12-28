@@ -260,8 +260,8 @@
       const value = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) : p.recorded ? 'Not recorded' : 'Not reported';
       tip.replaceChildren();
       const strong = document.createElement('b');
-      // A recorded minute is an average, and has no byte counts.
-      strong.textContent = value + (p.recorded ? (reading ? ' average' : '') : reading?.raw ? ` · ${reading.raw}` : '');
+      // A recorded minute has no byte counts.
+      strong.textContent = value + (!p.recorded && reading?.raw ? ` · ${reading.raw}` : '');
       const when = document.createElement('span');
       when.textContent = `${clockSeconds(p.t)}`;
       tip.append(strong, when);
@@ -297,7 +297,7 @@
       const reading = metric.read(p.s);
       const row = body.insertRow();
       row.insertCell().textContent = clockSeconds(p.t);
-      row.insertCell().textContent = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) + (p.recorded ? ' average' : reading.raw ? ` · ${reading.raw}` : '') : p.recorded ? 'not recorded' : 'not reported';
+      row.insertCell().textContent = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) + (!p.recorded && reading.raw ? ` · ${reading.raw}` : '') : p.recorded ? 'not recorded' : 'not reported';
     }
     table.append(body);
     wrap.replaceChildren(table);
@@ -409,7 +409,7 @@
       cross.setAttribute('display', ''); cross.setAttribute('x1', x(mid(p))); cross.setAttribute('x2', x(mid(p)));
       if (v != null) { dot.setAttribute('display', ''); dot.setAttribute('cx', x(mid(p))); dot.setAttribute('cy', y(v)); } else dot.setAttribute('display', 'none');
       const strong = document.createElement('b');
-      strong.textContent = valueText(key, v, p) + (v != null && step > 60000 ? ' average' : '');
+      strong.textContent = valueText(key, v, p);
       const when = document.createElement('span');
       when.textContent = `${historyClock(p.t)}–${clock(p.t + step)}`;
       tip.replaceChildren(strong, when);
@@ -446,17 +446,24 @@
     wrap.replaceChildren(table);
   }
 
-  function renderHistory() {
-    const notice = $('[data-chart-notice]');
+  // A chart's heading is the reading of now, whatever range the chart shows.
+  function headline(card, st, now) {
+    const key = card.dataset.chartCard, metric = METRICS[key], reading = metric.read(st.anchor.s);
+    const missing = !reading || (key === 'disk' && st.engineMissing);
+    $('[data-value]', card).textContent = missing ? '' : (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2));
+    $('[data-sub]', card).textContent = missing ? 'not reported' : stale(st, liveInterval, now) ? 'last reported' : '';
+  }
+
+  function renderHistory(now) {
+    const notice = $('[data-chart-notice]'), st = hosts.get(page.dataset.host);
     if (notice) notice.hidden = true;
     for (const card of $$('[data-chart-card]')) {
       const key = card.dataset.chartCard;
-      const value = $('[data-value]', card), sub = $('[data-sub]', card), box = $('[data-chart]', card);
-      if (!history) { value.textContent = ''; sub.textContent = 'reading'; box.replaceChildren(); continue; }
-      const values = history.points.map(HISTORY[key]).filter(v => v != null);
-      const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      value.textContent = average == null ? '' : valueText(key, average);
-      sub.textContent = average == null ? 'not recorded' : 'average';
+      const sub = $('[data-sub]', card), box = $('[data-chart]', card);
+      if (st?.anchor) headline(card, st, now);
+      else { $('[data-value]', card).textContent = ''; sub.textContent = ''; }
+      if (!history) { sub.textContent = 'reading'; box.replaceChildren(); continue; }
+      if (!st?.anchor && history.points.every(p => HISTORY[key](p) == null)) sub.textContent = 'not recorded';
       drawHistory(box, key);
       historyTable($('[data-values]', card), key);
     }
@@ -485,7 +492,7 @@
 
   function render() {
     const now = Date.now();
-    if (detail && range !== 'live') renderHistory();
+    if (detail && range !== 'live') renderHistory(now);
     else if (detail) renderDetail(now);
     else renderList(now);
   }
@@ -552,12 +559,8 @@
     const isStale = stale(st, liveInterval, now);
     if (notice) { notice.textContent = st.notice; notice.hidden = !st.notice; }
     for (const card of $$('[data-chart-card]')) {
-      const key = card.dataset.chartCard, metric = METRICS[key];
-      const reading = metric.read(st.anchor.s);
-      const value = $('[data-value]', card), sub = $('[data-sub]', card);
-      const missing = !reading || (key === 'disk' && st.engineMissing);
-      value.textContent = missing ? '' : (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2));
-      sub.textContent = missing ? 'not reported' : isStale ? 'last reported' : '';
+      const key = card.dataset.chartCard;
+      headline(card, st, now);
       drawChart($('[data-chart]', card), st, key, liveInterval, now, isStale);
       valuesTable($('[data-values]', card), st, key, now);
     }

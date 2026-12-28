@@ -61,7 +61,8 @@ func (h *Handler) machineName(ctx context.Context) string {
 	if !h.machine.at.IsZero() && time.Since(h.machine.at) < localDescribeFor {
 		return h.machine.name
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	// Kept for others too, so a reader that leaves does not make it a failure.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	h.machine.name, h.machine.at = thisHost, time.Now()
 	if d, err := e.(hostDetailsReader).ReadHostDetails(ctx); err == nil {

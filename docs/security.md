@@ -190,6 +190,11 @@ the host's answer.
 - Only Brine's own script files run, and the scripts a page is sent with, marked
   anew for each answer. A script in text Brine shows does not run. Styles are not
   limited this way: the editor and the console write their own.
+- The length of a compressed answer can tell something of what it holds, so only
+  the lists that pages read again and again are sent gzipped: Dashboard, Stacks,
+  Containers, Images, a host's group and what needs attention. They show no key,
+  code or variable value, and one that holds your CSRF token is sent as it is.
+  Pages and streams are not compressed.
 
 ## Sign-in through a provider
 

@@ -46,11 +46,11 @@ func (r *Record) request() *agentapi.DeployRequest {
 }
 
 // Rollback reports whether the request was reviewed with rollback.
-func (r *Record) Rollback() bool { return r.request().GetRollback() }
+func (r *Record) Rollback() bool { return r.peek().GetRollback() }
 
 // Recover is the choice a recover request made, or "".
 func (r *Record) Recover() RecoverChoice {
-	choice := r.request().GetRecover()
+	choice := r.peek().GetRecover()
 	for name, c := range protoChoices {
 		if c == choice {
 			return name
