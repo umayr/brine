@@ -47,7 +47,7 @@ const (
 
 	draftFields = `"stack":{"type":"string","description":"The stack's name."},` +
 		`"new":{"type":"boolean","description":"True for a stack that does not exist yet. Only some tokens may."},` +
-		`"files":{"type":"object","additionalProperties":{"type":"string"},"minProperties":1,"maxProperties":32,"description":"Whole files by name, written over the stack's files of those names. The others stay. A new stack needs compose.pkl."},` +
+		`"files":{"type":"object","additionalProperties":{"type":"string"},"minProperties":1,"maxProperties":32,"description":"Whole files by name, written over the stack's files of those names, as read_stack gives them. The others stay. A new stack needs compose.pkl."},` +
 		`"source_digest":{"type":"string","description":"source_digest from read_stack. The call is refused if the stack's files changed since."}`
 )
 
@@ -114,7 +114,7 @@ var tools = []Tool{
 	{
 		Name: ToolCheckDraft, Title: "Check a draft",
 		Allows:      "Have files checked as a recipe, without saving them.",
-		description: "Evaluate files over a stack's own without saving anything. Says what is wrong, what the recipe asks of the host, and in changed_files a unified diff of each file against the saved one. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
+		description: "Evaluate files over a stack's own without saving anything. Says what is wrong, what the recipe asks of the host, and in changed_files a unified diff of each file against the saved one. For a stack that exists, read_stack first and send only the files you change, each whole; at least one must differ. A stack with drafts false (from Git) is refused. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
 		schema:      `{"type":"object","properties":{` + draftFields + `},"required":["stack","files"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			var in Input
