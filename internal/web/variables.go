@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -131,31 +132,34 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	out := make(map[string]string, len(values))
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
-	ids := map[string]store.StackID{}
+	labels := map[store.StackID]string{}
 	for _, s := range stacks {
-		ids[h.label(s)] = s.ID
+		labels[s.ID] = h.label(s)
 	}
 	for _, s := range broken {
-		ids[h.label(&store.Stack{Name: s.Name, Host: s.Host})] = s.ID
+		labels[s.ID] = h.label(&store.Stack{Name: s.Name, Host: s.Host})
 	}
-	names := slices.Sorted(maps.Keys(ids))
-	local := make(map[string]map[string]string, len(names))
-	for _, stack := range names {
-		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(ids[stack])
+	// By ID: two damaged folders can be shown under one label.
+	ids := slices.SortedFunc(maps.Keys(labels), func(a, b store.StackID) int {
+		return cmp.Or(cmp.Compare(labels[a], labels[b]), cmp.Compare(a, b))
+	})
+	local := make(map[store.StackID]map[string]string, len(ids))
+	for _, stack := range ids {
+		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(stack)
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
 	for name := range values {
 		var losers []string
-		for _, stack := range names {
+		for _, stack := range ids {
 			if _, own := local[stack][name]; !own {
-				losers = append(losers, stack)
+				losers = append(losers, labels[stack])
 			}
 		}
 		switch {
 		case errors.Join(err, brokenErr) != nil:
 			out[name] = "Which stacks lose it is unknown."
-		case len(names) == 0:
+		case len(ids) == 0:
 			out[name] = "There are no stacks, so none loses it."
 		case len(losers) == 0:
 			out[name] = "No stack loses it: each has its own value."

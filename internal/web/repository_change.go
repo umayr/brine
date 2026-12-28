@@ -90,9 +90,13 @@ func (h *repositoryPages) editChange(w http.ResponseWriter, r *http.Request, in 
 	}
 	release := sync.OnceFunc(unlock)
 	defer release()
-	st, err := h.changedStack(r)
+	// Read again now that it is held, by ID: the address may name another by now.
+	st, err := h.Stacks.Get(found.ID)
 	if err != nil {
-		return err
+		return store.ErrStackNotFound
+	}
+	if st.Git == nil || st.Git.Repository == "" {
+		return errNotOfRepository
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()

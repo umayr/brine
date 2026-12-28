@@ -726,3 +726,19 @@ func TestAgentLimits(t *testing.T) {
 	// Another token has its own.
 	rig.ok(rig.agent("second", auth.Proposal{Stacks: rig.bound("app")}), "GET", "/api/agent/stacks", nil)
 }
+
+// The own machine is "local" in an address also when it has a name, and a
+// stack's drafts are read with it by either.
+func TestAStacksDraftsAreReadByEveryWordForItsHost(t *testing.T) {
+	t.Parallel()
+	rig := newProposeRig(t)
+	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
+	id := rig.ok(token, "POST", "/api/agent/drafts", draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}))["id"].(string)
+	testutil.Write(t, filepath.Join(rig.dir, "host-name.json"), `{"name":"cellar"}`)
+	rig.s = remake(t, rig.s, func(*Deps) {})
+	for _, host := range []string{"local", "cellar"} {
+		if w := rig.do(token, "GET", "/api/agent/stacks/"+host+"/app", nil); !strings.Contains(w.Body.String(), id) {
+			t.Error(host, w.Body)
+		}
+	}
+}

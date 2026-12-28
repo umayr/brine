@@ -314,7 +314,7 @@ func (s *Service) ReadStack(ctx context.Context, p auth.Proposer, hostName, name
 		return nil, err
 	}
 	for _, d := range all {
-		if d.Stack == st.Name && d.Host == hostName && !d.New {
+		if d.Stack == st.Name && d.Host == out.Host && !d.New {
 			out.Drafts = append(out.Drafts, d)
 		}
 	}

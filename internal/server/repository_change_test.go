@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -318,5 +320,41 @@ func TestChangeRoutesRefuse(t *testing.T) {
 	f.api(http.MethodGet, "/api/repositories/homelab", "", 200, `"allow_changes":true`)
 	if f.git("rev-parse", "main") != head {
 		t.Error("something was pushed")
+	}
+}
+
+// A change is to the stack that was locked, also when its address says something
+// else by the time the lock is had.
+func TestAChangeIsToTheStackThatWasLocked(t *testing.T) {
+	f := newChangeFixture(t)
+	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
+	unlock, err := f.s.Agent.Dill().LockStackContext(t.Context(), "web")
+	testutil.OK(t, err)
+	body, _ := json.Marshal(map[string]string{"content": changeRecipe + "// waited\n"})
+	r := withToken(f.ownerToken, http.MethodPut, "/api/stacks/local/web/change/files/compose.pkl")
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answer <- f.send(r) }()
+	waiting := func() bool {
+		all := make([]byte, 1<<22)
+		for _, one := range strings.Split(string(all[:runtime.Stack(all, true)]), "\n\n") {
+			if strings.Contains(one, "LockStackContext") && strings.Contains(one, ".editChange(") {
+				return true
+			}
+		}
+		return false
+	}
+	for !waiting() {
+		select {
+		case w := <-answer:
+			t.Fatal("answered without the lock:", w.Code, w.Body)
+		default:
+			runtime.Gosched()
+		}
+	}
+	testutil.OK(t, f.s.Stacks.SetHost("web", "h1"))
+	unlock()
+	if w := <-answer; w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, w.Body)
 	}
 }
