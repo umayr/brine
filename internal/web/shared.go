@@ -191,29 +191,42 @@ func (h *Handler) csrf(r *http.Request) string {
 // same people who may run a deploy here may run it on the stack's host, and the
 // metrics key never reaches these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !h.Deploys.PairedOn() && !h.Deploys.LocalOn() {
-		http.NotFound(w, r)
-		return nil, false
-	}
-	if !auth.Authenticated(r) {
-		http.Error(w, "Authentication is required", http.StatusUnauthorized)
-		return nil, false
-	}
-	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
-		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
+	if !h.hostAdmits(w, r, write) {
 		return nil, false
 	}
 	stack, err := h.stackNamed(r)
-	if err != nil {
-		if errors.Is(err, store.ErrStackNotFound) {
-			http.Error(w, "Stack not found", http.StatusNotFound)
-		} else {
-			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
-		}
-		return nil, false
+	return stack, stackFound(w, err)
+}
+
+// hostAdmits is hostAccess before it looks for the stack.
+func (h *Handler) hostAdmits(w http.ResponseWriter, r *http.Request, write bool) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.Deploys.PairedOn() && !h.Deploys.LocalOn() {
+		http.NotFound(w, r)
+		return false
 	}
-	return stack, true
+	if !auth.Authenticated(r) {
+		http.Error(w, "Authentication is required", http.StatusUnauthorized)
+		return false
+	}
+	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
+		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// stackFound answers a request whose stack was not found or cannot be read.
+func stackFound(w http.ResponseWriter, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrStackNotFound):
+		http.Error(w, "Stack not found", http.StatusNotFound)
+	default:
+		http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
+	}
+	return false
 }
 
 // hostsReadAllowed lets only the owner read host pages. They show addresses and

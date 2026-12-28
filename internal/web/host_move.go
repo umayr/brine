@@ -110,35 +110,39 @@ type movePageData struct {
 	Error string
 }
 
-// moveAccess admits a signed-in account to a stack's move, and to change it only
-// an owner's browser session, which passed the CSRF check.
-func (h *movePages) moveAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
-	stack, ok := h.hostAccess(w, r, write)
+// moveAccess admits only an owner's browser session, which passed the CSRF check,
+// to change a stack's move.
+func (h *movePages) moveAccess(w http.ResponseWriter, r *http.Request) (*store.Stack, bool) {
+	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return nil, false
 	}
-	if write && !mayOf(r).CanOwn() {
+	if !mayOf(r).CanOwn() {
 		http.Error(w, "Only an owner can move a stack", http.StatusForbidden)
 		return nil, false
 	}
 	return stack, true
 }
 
-// movedFrom is the move page's new address of a stack that a move took off the
-// host this address names, or "": the page reads itself again while the move
-// that changes its address runs.
-func (h *movePages) movedFrom(r *http.Request) string {
-	if st := h.movedStack(r); st != nil {
-		return stackHref(h.at(st)) + "/move"
+// moveRead admits a signed-in account to read a stack's move, and also finds a stack that a move took off
+// the host this address names: the page reads itself again while the move that
+// changes its address runs. to is then the page's new address. The stack is looked
+// up once, since the move may change its host between two looks.
+func (h *movePages) moveRead(w http.ResponseWriter, r *http.Request) (stack *store.Stack, to string, ok bool) {
+	if !h.hostAdmits(w, r, false) {
+		return nil, "", false
 	}
-	return ""
+	stack, err := h.stackNamed(r)
+	if errors.Is(err, store.ErrStackNotFound) {
+		if moved := h.movedStack(r); moved != nil {
+			return moved, stackHref(h.at(moved)) + "/move", true
+		}
+	}
+	return stack, "", stackFound(w, err)
 }
 
-// movedStack is that stack, or nil.
+// movedStack is the stack that a move took off the host this address names, or nil.
 func (h *movePages) movedStack(r *http.Request) *store.Stack {
-	if _, err := h.stackNamed(r); !errors.Is(err, store.ErrStackNotFound) {
-		return nil
-	}
 	// The address may say the host by its name or its ID.
 	was, known := hosts.ByAddressName(h, chi.URLParam(r, "host"))
 	stacks, err := h.Stacks.List()
@@ -158,21 +162,21 @@ func (h *movePages) movedStack(r *http.Request) *store.Stack {
 }
 
 func (h *movePages) movePage(w http.ResponseWriter, r *http.Request) {
-	if to := h.movedFrom(r); to != "" {
+	stack, to, ok := h.moveRead(w, r)
+	switch {
+	case to != "":
 		http.Redirect(w, r, to, http.StatusSeeOther)
-		return
-	}
-	if stack, ok := h.moveAccess(w, r, false); ok {
+	case ok:
 		h.renderMove(w, r, stack, nil)
 	}
 }
 
 func (h *movePages) movePanel(w http.ResponseWriter, r *http.Request) {
-	if to := h.movedFrom(r); to != "" {
+	stack, to, ok := h.moveRead(w, r)
+	switch {
+	case to != "":
 		w.Header().Set("HX-Redirect", to)
-		return
-	}
-	if stack, ok := h.moveAccess(w, r, false); ok {
+	case ok:
 		h.render(w, "stack-move", h.movePanelOf(r, stack))
 	}
 }
@@ -191,7 +195,7 @@ func (h *movePages) renderMove(w http.ResponseWriter, r *http.Request, stack *st
 // when nothing was done.
 func (h *movePages) moveAction(do func(*http.Request, *store.Stack) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		stack, ok := h.moveAccess(w, r, true)
+		stack, ok := h.moveAccess(w, r)
 		if !ok {
 			return
 		}
@@ -606,12 +610,9 @@ type moveAPIAnswer struct {
 func (h *movePages) moveAPI(w http.ResponseWriter, r *http.Request) {
 	// A program that asks how a move goes keeps asking at the address it
 	// started with, which the move itself changes.
-	stack := h.movedStack(r)
-	if stack == nil {
-		var ok bool
-		if stack, ok = h.moveAccess(w, r, false); !ok {
-			return
-		}
+	stack, _, ok := h.moveRead(w, r)
+	if !ok {
+		return
 	}
 	m, err := h.Moves.Get(stack.ID, stackID(stack))
 	if err != nil {
