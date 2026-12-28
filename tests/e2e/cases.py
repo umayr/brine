@@ -571,7 +571,7 @@ def paired(case):
     s.expect(2)
 
 
-DILL ="package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
+DILL = "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 
 
 def shared(case):
