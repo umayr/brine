@@ -41,7 +41,7 @@ The overview and the stack list say what is wrong in a few words.
 
 ## Actions
 
-**Plan**, **Update** and the actions on containers show you a review first.
+Unlike the buttons on a container's line, **Plan**, **Update**, **Restart**, **Stop** and **Start** here show you a review first.
 
 | Button | Does |
 |---|---|
