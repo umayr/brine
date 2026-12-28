@@ -1077,6 +1077,7 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 // One unreadable stack makes the whole set unavailable rather than partial.
 func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
+	hostName := h.hostNamer()
 	for _, st := range stacks {
 		host, hosted := h.Deploys.Host(st)
 		if !hosted {
@@ -1086,7 +1087,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if err != nil {
 			return nil, true
 		}
-		name := h.hostName(host)
+		name := hostName(host)
 		for _, rec := range recs {
 			if rec.Host == host && rec.State != hostdeploy.StateReviewed {
 				out = append(out, stackDeploy{Stack: st.Name, HostName: name, Record: rec})
@@ -1100,6 +1101,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 // stack whose note cannot be read, as an unreadable record is.
 func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
+	hostName := h.hostNamer()
 	for _, st := range stacks {
 		host, hosted := h.Deploys.Host(st)
 		if !hosted {
@@ -1110,7 +1112,7 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 			return nil, true
 		}
 		if len(noted.Items) > 0 {
-			out = append(out, stackNoted{Stack: st.Name, HostName: h.hostName(host), Host: host, Born: st.CreatedAt, Noted: noted})
+			out = append(out, stackNoted{Stack: st.Name, HostName: hostName(host), Host: host, Born: st.CreatedAt, Noted: noted})
 		}
 	}
 	return out, false
