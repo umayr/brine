@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/umayr/brine/docs"
@@ -60,8 +61,7 @@ var tools = []Tool{
 		description: "How to write a stack's Pkl files for Brine and how to propose a change. Read it first. It says nothing about any particular stack.",
 		schema:      noArguments,
 		call: func(_ *Service, _ context.Context, _ auth.Proposer, args json.RawMessage, _ string) (any, error) {
-			here := "This Brine gives new stacks `amends \"" + pkl.SchemaURI + "\"`. The links below are relative to https://github.com/umayr/brine/tree/main/docs.\n\n"
-			return here + docs.Agents, decode(args, &struct{}{})
+			return guide(pkl.SchemaURI), decode(args, &struct{}{})
 		},
 	},
 	{
@@ -157,6 +157,17 @@ var tools = []Tool{
 			return s.Plan(ctx, p, in.Draft, brine)
 		},
 	},
+}
+
+var guideImage = regexp.MustCompile(`(ghcr\.io/umayr/brine:v)[0-9]+\.[0-9]+\.[0-9]+`)
+
+// guide is the guide as the Brine that gives new stacks schema serves it. Its
+// commands run the release of that schema, which is this one, and not the one
+// that was out when the guide was written.
+func guide(schema string) string {
+	_, version, _ := strings.Cut(schema, "@")
+	return "This Brine gives new stacks `amends \"" + schema + "\"`. The links below are relative to https://github.com/umayr/brine/tree/main/docs.\n\n" +
+		guideImage.ReplaceAllString(docs.Agents, "${1}"+version)
 }
 
 // Tools are all there are, for the page in Settings.
