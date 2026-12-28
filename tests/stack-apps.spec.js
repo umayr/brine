@@ -121,7 +121,7 @@ test('a service finds its stack, in the filter and in the search', async ({ page
     await expect(shown).toHaveCount(1);
     await expect(shown).toHaveAttribute('data-stack', 'media');
   }
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox').fill('sonarr.example');
   await expect(page.getByRole('option', { name: /^media/ })).toBeVisible();
 });

@@ -46,7 +46,7 @@ test('the table says the same, and the search finds a stack by its port', async 
   const row = name => page.locator(`tr[data-stack="${name}"]`);
   await expect(row('homepage').locator('[data-stack-address]')).toHaveAttribute('href', 'http://127.0.0.1:8201');
   await expect(row('observability').locator('[data-stack-address]')).toHaveAttribute('href', 'http://127.0.0.1:29710');
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox').fill('29710');
   await expect(page.getByRole('option', { name: /^observability/ })).toBeVisible();
 
