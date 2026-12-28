@@ -16,7 +16,7 @@ func (s *FSStore) MoveGitSource(id StackID, to GitSource, same *SameFiles) error
 	}
 	return s.updateRepositoryStack(id, func(stack *Stack) error {
 		if stack.Git.Repository != to.Repository {
-			return fmt.Errorf("stack %q is of another repository", id)
+			return fmt.Errorf("stack %q is of another repository", stack.Name)
 		}
 		to.ReadOnly, to.AutoDeploy, to.AutoDeployOn = stack.Git.ReadOnly, stack.Git.AutoDeploy, stack.Git.AutoDeployOn
 		stack.Git = &to
@@ -50,7 +50,7 @@ func (s *FSStore) updateRepositoryStack(id StackID, change func(*Stack) error) e
 		return err
 	}
 	if stack.Git == nil || stack.Git.Repository == "" {
-		return fmt.Errorf("stack %q is of no connected repository", id)
+		return fmt.Errorf("stack %q is of no connected repository", stack.Name)
 	}
 	if err := change(stack); err != nil {
 		return err

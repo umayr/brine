@@ -67,7 +67,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			switch {
 			case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, secretfiles.ErrRetype):
 				// Refused, not busy: another attempt is refused too.
-				log.Printf("secrets: %s: managed files not rewritten: %v", name, err)
+				log.Printf("secrets: %s: managed files not rewritten: %v", s.Stacks.Label(name), err)
 				refused++
 			case err != nil:
 				failed = append(failed, name)

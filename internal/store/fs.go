@@ -180,13 +180,22 @@ func (s *FSStore) Find(name string) (*Stack, error) {
 	return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
 }
 
+// Label is what to call the stack in a log or a list: its name, or its ID where
+// that cannot be read, as of a stack that is gone.
+func (s *FSStore) Label(id StackID) string {
+	if stack, err := s.Get(id); err == nil {
+		return stack.Name
+	}
+	return string(id)
+}
+
 func (s *FSStore) Get(id StackID) (*Stack, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	stack, err := s.readMeta(id)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("stack %q %w", id, ErrStackNotFound)
+			return nil, fmt.Errorf("stack %w", ErrStackNotFound)
 		}
 		return nil, err
 	}
@@ -207,10 +216,10 @@ func (s *FSStore) Update(id StackID, pklContent string) (result *Stack, resultEr
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("read stack %q metadata: %w", id, err)
+		return nil, fmt.Errorf("read stack metadata: %w", err)
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return nil, fmt.Errorf("stack %q is read-only (git-backed): %w", id, ErrReadOnly)
+		return nil, fmt.Errorf("stack %q is read-only (git-backed): %w", stack.Name, ErrReadOnly)
 	}
 	ep := entrypointOrDefault(stack.Entrypoint)
 	fd, err := s.workspaceFD(id, stack.Git)
@@ -240,7 +249,7 @@ func (s *FSStore) Delete(id StackID) error {
 		return err
 	}
 	if _, err := s.readMeta(id); err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	commit, e := s.prepareMetadata(nil, "delete", id)
 	if e != nil {
@@ -262,7 +271,7 @@ func (s *FSStore) ReadPkl(id StackID) (string, error) {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return "", fmt.Errorf("stack %q not found", id)
+		return "", errors.New("stack not found")
 	}
 	ep := entrypointOrDefault(stack.Entrypoint)
 	fd, err := s.workspaceFD(id, stack.Git)
@@ -272,7 +281,7 @@ func (s *FSStore) ReadPkl(id StackID) (string, error) {
 	defer unix.Close(fd)
 	data, err := readWorkspaceFile(fd, ep)
 	if err != nil {
-		return "", fmt.Errorf("read pkl for %q: %w", id, err)
+		return "", fmt.Errorf("read pkl: %w", err)
 	}
 	return string(data), nil
 }
@@ -313,7 +322,7 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("stack %q not found", id)
+		return nil, errors.New("stack not found")
 	}
 	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {
@@ -424,7 +433,7 @@ func (s *FSStore) ReadSourceFile(id StackID, filename string) (string, error) {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return "", fmt.Errorf("stack %q not found", id)
+		return "", errors.New("stack not found")
 	}
 	if stack.Git != nil {
 		return "", fmt.Errorf("invalid module path")
@@ -464,7 +473,7 @@ func (s *FSStore) ReadFileBytes(id StackID, filename string) ([]byte, error) {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return nil, fmt.Errorf("stack %q not found", id)
+		return nil, errors.New("stack not found")
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return nil, err
@@ -501,7 +510,7 @@ func (s *FSStore) ReadGitFile(id StackID, filename string) ([]byte, error) {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil || stack.Git == nil {
-		return nil, fmt.Errorf("stack %q not found", id)
+		return nil, errors.New("stack not found")
 	}
 	if err := validateSourceFilename(filename); err != nil && validateFilename(filename) != nil {
 		return nil, err
@@ -540,13 +549,13 @@ func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary 
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", id)
+		return fmt.Errorf("stack %q is read-only (git-backed)", stack.Name)
 	}
 	if binary && stack.Git != nil {
 		return fmt.Errorf("a Git stack's files come from Git")
@@ -627,13 +636,13 @@ func (s *FSStore) DeleteFile(id StackID, filename string) (resultErr error) {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", id)
+		return fmt.Errorf("stack %q is read-only (git-backed)", stack.Name)
 	}
 	if entrypointOrDefault(stack.Entrypoint) == filename {
 		return fmt.Errorf("cannot delete the entrypoint file %q", filename)
@@ -696,10 +705,10 @@ func (s *FSStore) SetEntrypoint(id StackID, filename string) error {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", id)
+		return fmt.Errorf("stack %q is read-only (git-backed)", stack.Name)
 	}
 	dir := s.filesDir(id, stack.Git)
 	fd, err := s.workspaceFD(id, stack.Git)
@@ -735,7 +744,7 @@ func (s *FSStore) SetHost(id StackID, host string) error {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if stack.Host == host {
 		return nil
@@ -754,7 +763,7 @@ func (s *FSStore) SetAutoRollback(id StackID, on bool) error {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if stack.AutoRollback == on {
 		return nil
@@ -841,10 +850,10 @@ func (s *FSStore) UpdateGitStatus(id StackID, commit, syncErr string, syncTime t
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if stack.Git == nil {
-		return fmt.Errorf("stack %q is not git-backed", id)
+		return fmt.Errorf("stack %q is not git-backed", stack.Name)
 	}
 	stack.Git.LastSyncAt = &syncTime
 	if syncErr == "" {
@@ -869,10 +878,10 @@ func (s *FSStore) UpdateGitSource(id StackID, src *GitSource) error {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if stack.Git == nil {
-		return fmt.Errorf("stack %q is not git-backed", id)
+		return fmt.Errorf("stack %q is not git-backed", stack.Name)
 	}
 	// A stack added from a repository follows that repository's settings.
 	if was := stack.Git; was.Repository != "" && (src.Repository != was.Repository || src.URL != was.URL || src.Branch != was.Branch || src.Folder != was.Folder || src.ReadOnly != was.ReadOnly || src.Submodules != was.Submodules) {
@@ -930,7 +939,7 @@ func (s *FSStore) SetApproval(id StackID, required bool, by string) error {
 	}
 	stack, err := s.readMeta(id)
 	if err != nil {
-		return fmt.Errorf("stack %q not found", id)
+		return errors.New("stack not found")
 	}
 	if (stack.Approval != nil && stack.Approval.Required) == required {
 		return nil
@@ -961,7 +970,7 @@ func (s *FSStore) SwitchToGit(id StackID, src *GitSource, entrypoint string) err
 		return err
 	}
 	if stack.Git != nil {
-		return fmt.Errorf("stack %q already takes its source from Git", id)
+		return fmt.Errorf("stack %q already takes its source from Git", stack.Name)
 	}
 	stack.Git, stack.Entrypoint, stack.SourceFiles = src, entrypoint, nil
 	stack.PklPath = filepath.Join(s.filesDir(id, src), entrypoint)

@@ -129,8 +129,8 @@ func loadData(inventory Inventory, data string) error {
 		if err != nil {
 			return err
 		}
-		for stack, n := range summary {
-			inventory["host deploy requests"] = append(inventory["host deploy requests"], fmt.Sprintf("%s=%d (%d unresolved)", stack, n[0], n[1]))
+		for id, n := range summary {
+			inventory["host deploy requests"] = append(inventory["host deploy requests"], fmt.Sprintf("%s=%d (%d unresolved)", st.Label(id), n[0], n[1]))
 		}
 		slices.Sort(inventory["host deploy requests"])
 	}

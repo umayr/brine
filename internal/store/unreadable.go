@@ -50,7 +50,7 @@ func (s *FSStore) DeleteUnreadable(id StackID) error {
 	defer s.mu.Unlock()
 	switch _, err := s.readMeta(id); {
 	case err == nil:
-		return fmt.Errorf("stack %q can be read; delete it from its page", id)
+		return errors.New("this stack can be read; delete it from its page")
 	case !errors.Is(err, ErrStackUnreadable):
 		return err
 	}

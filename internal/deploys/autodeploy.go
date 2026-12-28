@@ -32,7 +32,7 @@ func (s *Service) PauseAutoDeploy(id store.StackID) error {
 		err = s.stacks.UpdateGitSource(id, &src)
 	}
 	if err != nil {
-		log.Printf("stack %s: auto-deploy could not be paused: %v", id, err)
+		log.Printf("stack %s: auto-deploy could not be paused: %v", s.stacks.Label(id), err)
 		return ErrPauseAutoDeploy
 	}
 	return nil

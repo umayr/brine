@@ -243,7 +243,7 @@ func (h *catalogPages) keepTie(id store.StackID, source string, app catalog.App)
 		err = h.Catalogs.SaveTie(stack.ID, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
 	}
 	if err != nil {
-		log.Printf("keep the app %s was made from: %v", id, err)
+		log.Printf("keep the app %s was made from: %v", h.Stacks.Label(id), err)
 	}
 }
 

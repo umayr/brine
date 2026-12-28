@@ -229,6 +229,6 @@ func (s *Service) putBackUpdate(ctx context.Context, id store.StackID, change we
 	}()
 	// The stack then holds a change that is not deployed, which its rule stops at.
 	if err != nil {
-		log.Printf("update rule of %s: the recipe was not put back: %v", id, err)
+		log.Printf("update rule of %s: the recipe was not put back: %v", s.stacks.Label(id), err)
 	}
 }
