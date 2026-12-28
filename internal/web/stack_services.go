@@ -95,8 +95,11 @@ type serviceView struct {
 
 type stackOverview struct {
 	may
-	Name     string
-	Services []serviceView
+	Name string
+	// Unlimited are the services with a running container that has no memory
+	// limit, where the host gives none either.
+	Unlimited []string
+	Services  []serviceView
 	// Jobs are the containers of jobs that ended well: not services, and still
 	// within reach.
 	Jobs []serviceRow
@@ -265,6 +268,9 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		v.Head.Level, v.Head.Sentence = levelUnknown, "Container inventory unavailable; the last state is unknown."
 	}
 	v.Head.Sentence = cmp.Or(v.Head.Sentence, "Running")
+	if !v.Stale {
+		v.Unlimited = h.unlimited(stack, containers)
+	}
 	return v
 }
 
@@ -430,4 +436,24 @@ func (u *rowUpdate) Seen() time.Time {
 		return time.Time{}
 	}
 	return *u.Since
+}
+
+// unlimited are the services of a stack's running containers that have no
+// memory limit and will get none: the host has no default for it. A limit that
+// is not known is not said to be missing.
+func (h *stackPages) unlimited(stack *store.Stack, containers []engine.ContainerInfo) []string {
+	if store := h.Deploys.Requests.Limits; store != nil {
+		host, _ := h.Deploys.Host(stack)
+		if limits, err := store.For(host); err != nil || limits.MemoryPercent != 0 {
+			return nil
+		}
+	}
+	var out []string
+	for _, c := range containers {
+		if name := deploys.ServiceOf(c, stack.Name); c.Unlimited() && name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

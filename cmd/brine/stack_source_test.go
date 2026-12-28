@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackPathResolverFindsSafeSibling(t *testing.T) {
-	st, e := store.NewFSStore(t.TempDir())
+	st, e := testutil.NewFSStore(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -22,11 +22,11 @@ func TestStackPathResolverFindsSafeSibling(t *testing.T) {
 		t.Fatal(e)
 	}
 	resolve := stackPathResolver(st)
-	name, e := resolve(filepath.Join(filepath.Dir(stack.PklPath), "service.pkl"))
+	_, name, e := resolve(filepath.Join(filepath.Dir(stack.PklPath), "service.pkl"))
 	if e != nil || name != "demo" {
 		t.Fatalf("sibling resolution: %q %v", name, e)
 	}
-	if _, e = resolve(filepath.Join(filepath.Dir(stack.PklPath), "missing.pkl")); e == nil {
+	if _, _, e = resolve(filepath.Join(filepath.Dir(stack.PklPath), "missing.pkl")); e == nil {
 		t.Fatal("missing file resolved")
 	}
 	outside := filepath.Join(t.TempDir(), "outside.pkl")
@@ -36,7 +36,7 @@ func TestStackPathResolverFindsSafeSibling(t *testing.T) {
 	if e = os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "link.pkl")); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = resolve(filepath.Join(filepath.Dir(stack.PklPath), "link.pkl")); e == nil {
+	if _, _, e = resolve(filepath.Join(filepath.Dir(stack.PklPath), "link.pkl")); e == nil {
 		t.Fatal("symlink resolved")
 	}
 }

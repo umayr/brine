@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const heldRecipe = `amends "dill.pkl"
@@ -50,7 +51,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 	const value = "value-of-the-variable"
 	r := inProcessRunner(t, inProcessPkl(t))
 	data := t.TempDir()
-	st, err := store.NewFSStore(data)
+	st, err := testutil.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := errors.New("held")
-	r.Held = func(stack string) error {
+	r.Held = func(stack store.StackID) error {
 		if stack != inProcessStack {
 			t.Errorf("asked of %q", stack)
 		}

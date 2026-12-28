@@ -36,7 +36,7 @@ func whole(t testing.TB, d Deps) Deps {
 		d.Config.BackupKeep = max(d.Config.BackupKeep, 1)
 	}
 	if d.Stacks == nil {
-		d.Stacks, err = store.NewFSStore(d.Config.DataDir)
+		d.Stacks, err = testutil.NewFSStore(d.Config.DataDir)
 		testutil.OK(t, err)
 	}
 	if d.Recipes == nil {

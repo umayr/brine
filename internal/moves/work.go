@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 
 // start has a worker go on with the stack's move, if there is something to do
 // and none yet. The caller holds s.mu.
-func (s *Service) start(stack string) {
+func (s *Service) start(stack store.StackID) {
 	if s.life.Err() != nil || !s.all[stack].works() || s.working[stack] != nil {
 		return
 	}
@@ -40,7 +41,7 @@ func (s *Service) start(stack string) {
 // worker goes on with one stack's move until it has ended or waits for a person.
 type worker struct {
 	*Service
-	stack string
+	stack store.StackID
 	pause time.Duration // before a failure is tried again
 	since time.Time     // the first of the failures without a success between
 	told  bool          // that they go on for long
@@ -117,7 +118,7 @@ func (w *worker) wait(m Move, trouble string) {
 }
 
 // well takes back what wait shows.
-func (s *Service) well(stack string) {
+func (s *Service) well(stack store.StackID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.live[stack]; l != nil {
@@ -166,13 +167,13 @@ func (s *Service) behind(m *Move) string {
 	}
 	first := ""
 	var at time.Time
-	for stack, o := range s.all {
-		if stack == m.Stack || !o.Active() || !o.Turn.Before(m.Turn) && (!o.Turn.Equal(m.Turn) || stack > m.Stack) {
+	for _, o := range s.all {
+		if o.Stack == m.Stack || !o.Active() || !o.Turn.Before(m.Turn) && (!o.Turn.Equal(m.Turn) || o.Stack > m.Stack) {
 			continue
 		}
 		shared := o.From.ID == m.From.ID || o.From.ID == m.To.ID || o.To.ID == m.From.ID || o.To.ID == m.To.ID
 		if shared && (first == "" || o.Turn.Before(at)) {
-			first, at = stack, o.Turn
+			first, at = o.Name, o.Turn
 		}
 	}
 	return first
@@ -311,7 +312,7 @@ func (s *Service) mark(ctx context.Context, m Move) error {
 		on, other Host
 		role      agentapi.MoveRole
 	}{{m.From, m.To, agentapi.MoveRole_MOVE_ROLE_SOURCE}, {m.To, m.From, agentapi.MoveRole_MOVE_ROLE_TARGET}} {
-		if err := s.markOn(ctx, mark.on.ID, &agentapi.MarkMoveRequest{Stack: m.Stack, MoveId: m.ID, Role: mark.role, Items: survey.GetItems(), OtherHost: called(mark.other)}); err != nil {
+		if err := s.markOn(ctx, mark.on.ID, &agentapi.MarkMoveRequest{Stack: m.Name, MoveId: m.ID, Role: mark.role, Items: survey.GetItems(), OtherHost: called(mark.other)}); err != nil {
 			return err
 		}
 	}
@@ -379,7 +380,7 @@ func (s *Service) copyItem(ctx context.Context, m Move) error {
 	}); err != nil {
 		return err
 	}
-	ref := &agentapi.MoveItemRef{Stack: m.Stack, MoveId: m.ID, Kind: item.Kind, Name: item.Name}
+	ref := &agentapi.MoveItemRef{Stack: m.Name, MoveId: m.ID, Kind: item.Kind, Name: item.Name}
 	target, err := s.work.Client(m.To.ID)
 	if err != nil {
 		return on(m.To.ID, err)
@@ -410,7 +411,7 @@ func (s *Service) target(ctx context.Context, m Move, to Host, next func(*Move))
 
 func (s *Service) finish(ctx context.Context, m Move) error {
 	if err := s.ask(ctx, m.To.ID, m.ID, host.MoveFinished, func(ctx context.Context, c agentapi.HostServiceClient) (answered, error) {
-		return c.FinishMove(ctx, &agentapi.FinishMoveRequest{Stack: m.Stack, MoveId: m.ID})
+		return c.FinishMove(ctx, &agentapi.FinishMoveRequest{Stack: m.Name, MoveId: m.ID})
 	}); err != nil {
 		return err
 	}
@@ -422,7 +423,7 @@ func (s *Service) finish(ctx context.Context, m Move) error {
 // run twice. Its copies are deleted afterwards, however long it stays away.
 func (s *Service) cancel(ctx context.Context, m Move) error {
 	if !m.Unasked {
-		to, err := s.status(ctx, m.To.ID, m.Stack, m.ID)
+		to, err := s.status(ctx, m.To.ID, m, m.ID)
 		if err != nil {
 			return err
 		}
@@ -435,14 +436,14 @@ func (s *Service) cancel(ctx context.Context, m Move) error {
 
 // unlock ends the mark of a move on a host and goes on.
 func (s *Service) unlock(ctx context.Context, m Move, on Host, id string, next func(*Move)) error {
-	if err := s.unmark(ctx, on.ID, m.Stack, id); err != nil {
+	if err := s.unmark(ctx, on.ID, m.Name, id); err != nil {
 		return err
 	}
 	return s.advance(m, next)
 }
 
 func (s *Service) cleanUp(ctx context.Context, m Move) error {
-	if err := s.unmark(ctx, m.To.ID, m.Stack, m.ID); err != nil && !errors.Is(err, hosts.ErrNotFound) {
+	if err := s.unmark(ctx, m.To.ID, m.Name, m.ID); err != nil && !errors.Is(err, hosts.ErrNotFound) {
 		return err
 	}
 	return s.advance(m, func(m *Move) { m.Left = false })
@@ -451,7 +452,7 @@ func (s *Service) cleanUp(ctx context.Context, m Move) error {
 // backDown sees that nothing of the stack runs on the new host. If the move was
 // never finished there, its copies are deleted: the old host has all of the data.
 func (s *Service) backDown(ctx context.Context, m Move) error {
-	to, err := s.status(ctx, m.To.ID, m.Stack, m.ID, m.BackID)
+	to, err := s.status(ctx, m.To.ID, m, m.ID, m.BackID)
 	if err != nil {
 		return err
 	}
@@ -472,7 +473,7 @@ func (s *Service) backDown(ctx context.Context, m Move) error {
 // backMark leaves a mark on the new host, which tells whoever runs dill by hand
 // there where the stack went.
 func (s *Service) backMark(ctx context.Context, m Move) error {
-	if err := s.markOn(ctx, m.To.ID, &agentapi.MarkMoveRequest{Stack: m.Stack, MoveId: m.BackID, Role: agentapi.MoveRole_MOVE_ROLE_SOURCE, OtherHost: called(m.From)}); err != nil {
+	if err := s.markOn(ctx, m.To.ID, &agentapi.MarkMoveRequest{Stack: m.Name, MoveId: m.BackID, Role: agentapi.MoveRole_MOVE_ROLE_SOURCE, OtherHost: called(m.From)}); err != nil {
 		return err
 	}
 	return s.advance(m, func(m *Move) { m.Step = BackSwitch })

@@ -83,7 +83,7 @@ type Service struct {
 	// Host is where a stack deploys, and whether that can be asked.
 	Host func(*store.Stack) (string, bool)
 	// Variables are a stack's variables with their values, as a deploy gets them.
-	Variables func(stack string) (map[string]string, error)
+	Variables func(stack store.StackID) (map[string]string, error)
 
 	limits limits
 	turn   turn
@@ -157,7 +157,8 @@ func (s *Service) Stacklist(p auth.Proposer) (*StackList, error) {
 func (s *Service) ListStacks(p auth.Proposer) ([]StackRef, error) {
 	out := []StackRef{}
 	for _, bound := range p.Stacks {
-		st, err := s.stack(context.Background(), p, bound.Name)
+		st, err := s.Stacks.Get(bound.Ref())
+		st, err = covered(p, st, err, true)
 		if errors.Is(err, ErrNoStack) {
 			continue
 		}
@@ -181,18 +182,21 @@ func refOf(st *store.Stack) StackRef {
 // name.
 func (s *Service) stack(ctx context.Context, p auth.Proposer, name string) (*store.Stack, error) {
 	noteStack(ctx, name)
-	i := slices.IndexFunc(p.Stacks, func(b auth.BoundStack) bool { return b.Name == name })
-	if i < 0 {
-		return nil, ErrNoStack
-	}
-	st, err := s.Stacks.Get(name)
-	if errors.Is(err, store.ErrStackNotFound) {
+	st, err := s.Stacks.Find(name)
+	listed := slices.ContainsFunc(p.Stacks, func(b auth.BoundStack) bool { return b.Name == name })
+	return covered(p, st, err, listed)
+}
+
+// covered is the stack that was read, if the token is bound to this very one.
+// Only of one the token lists is it told that it cannot be read.
+func covered(p auth.Proposer, st *store.Stack, err error, listed bool) (*store.Stack, error) {
+	if errors.Is(err, store.ErrStackNotFound) || err != nil && !listed {
 		return nil, ErrNoStack
 	}
 	if err != nil {
 		return nil, errUnavailable
 	}
-	if !p.Covers(st.Name, st.CreatedAt) {
+	if !p.Covers(st.ID, st.CreatedAt) {
 		return nil, ErrNoStack
 	}
 	return st, nil
@@ -217,13 +221,13 @@ func (s *Service) deploy(st *store.Stack) (*hostdeploy.Service, string, error) {
 
 // locked holds the stack's lock, as every save does, so that what is read is
 // one state of it.
-func (s *Service) locked(ctx context.Context, name string) (func(), error) {
+func (s *Service) locked(ctx context.Context, id store.StackID) (func(), error) {
 	if s.Dill == nil {
 		return func() {}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, lockTime)
 	defer cancel()
-	unlock, err := s.Dill.LockStackContext(ctx, name)
+	unlock, err := s.Dill.LockStackContext(ctx, id)
 	if err != nil {
 		return nil, &Problem{409, "the stack is busy; try again"}
 	}
@@ -236,13 +240,13 @@ func (s *Service) source(st *store.Stack) (map[string]string, error) {
 	if st.Git != nil {
 		list, read = s.Stacks.Files, s.Stacks.ReadFile
 	}
-	names, err := list(st.Name)
+	names, err := list(st.ID)
 	if err != nil {
 		return nil, errSource
 	}
 	out := map[string]string{}
 	for _, name := range names {
-		if out[name], err = read(st.Name, name); err != nil {
+		if out[name], err = read(st.ID, name); err != nil {
 			return nil, errSource
 		}
 	}
@@ -273,7 +277,7 @@ func (s *Service) ReadStack(ctx context.Context, p auth.Proposer, name string) (
 	if err != nil {
 		return nil, err
 	}
-	unlock, err := s.locked(ctx, name)
+	unlock, err := s.locked(ctx, st.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +420,32 @@ type DraftView struct {
 	Files map[string]string `json:"files"`
 }
 
+// Named is d under the name its stack has now: a draft follows its stack by the
+// ID. One for a new stack, or for a stack that cannot be read, is as it was saved.
+func (s *Service) Named(d drafts.Draft) drafts.Draft {
+	d.Stack = s.nameNow(d.StackID, d.Stack)
+	return d
+}
+
+// Waiting are the drafts that wait, each under the name its stack has now, and
+// the IDs of those that cannot be read.
+func (s *Service) Waiting() ([]drafts.Ref, []string, error) {
+	all, damaged, err := s.Drafts.Waiting()
+	for i := range all {
+		all[i].Stack = s.nameNow(all[i].StackID, all[i].Stack)
+	}
+	return all, damaged, err
+}
+
+func (s *Service) nameNow(id store.StackID, saved string) string {
+	if id != "" {
+		if st, err := s.Stacks.Get(id); err == nil {
+			return st.Name
+		}
+	}
+	return saved
+}
+
 func draftRef(p auth.Proposer, d drafts.Draft) DraftRef {
 	return DraftRef{ID: d.ID, Stack: d.Stack, New: d.New, Note: d.Note, Author: d.Author, Own: d.AuthorID == p.TokenID, Saved: d.Saved, Expires: d.Expires}
 }
@@ -430,7 +460,7 @@ func (s *Service) sees(p auth.Proposer, d drafts.Draft) bool {
 		return p.New && d.AuthorID == p.TokenID
 	}
 	made, err := time.Parse(time.RFC3339Nano, d.Made)
-	return err == nil && p.Covers(d.Stack, made)
+	return err == nil && p.Covers(d.StackID, made)
 }
 
 // ListDrafts are the drafts the token may read.
@@ -442,7 +472,7 @@ func (s *Service) ListDrafts(p auth.Proposer) ([]DraftRef, error) {
 	out := []DraftRef{}
 	for _, d := range live {
 		if s.sees(p, d) {
-			out = append(out, draftRef(p, d))
+			out = append(out, draftRef(p, s.Named(d)))
 		}
 	}
 	return out, nil
@@ -456,6 +486,7 @@ func (s *Service) draft(ctx context.Context, p auth.Proposer, id string) (drafts
 	if err != nil || !s.sees(p, d) {
 		return drafts.Draft{}, ErrNoDraft
 	}
+	d = s.Named(d)
 	noteStack(ctx, d.Stack)
 	return d, nil
 }
@@ -513,12 +544,13 @@ func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (propo
 	if err := d.Check(); err != nil {
 		return out, inputProblem(err)
 	}
-	unlock, err := s.locked(ctx, st.Name)
+	d.StackID, out.StackID = st.ID, st.ID
+	unlock, err := s.locked(ctx, st.ID)
 	if err != nil {
 		return out, err
 	}
 	defer unlock()
-	if out.stack, out.source, err = s.current(st.Name, Identity(st)); err != nil {
+	if out.stack, out.source, err = s.current(st.ID, Identity(st)); err != nil {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()
@@ -535,7 +567,7 @@ func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (propo
 // nameFree refuses a name for a new stack that is taken or could not be used,
 // alike, since who may propose one may not know the others.
 func (s *Service) nameFree(name string) error {
-	if _, err := s.Stacks.Get(name); !errors.Is(err, store.ErrStackNotFound) {
+	if _, err := s.Stacks.Find(name); !errors.Is(err, store.ErrStackNotFound) {
 		return ErrName
 	}
 	return nil
@@ -543,8 +575,8 @@ func (s *Service) nameFree(name string) error {
 
 // current is a stack's source as it is now, if it is still the same stack. The
 // caller holds its lock.
-func (s *Service) current(name, made string) (*store.Stack, map[string]string, error) {
-	st, err := s.Stacks.Get(name)
+func (s *Service) current(id store.StackID, made string) (*store.Stack, map[string]string, error) {
+	st, err := s.Stacks.Get(id)
 	if errors.Is(err, store.ErrStackNotFound) || err == nil && Identity(st) != made {
 		return nil, nil, ErrNoStack
 	}
@@ -629,12 +661,12 @@ func (s *Service) open(ctx context.Context, d drafts.Draft) (proposal, error) {
 	if d.New {
 		return out, s.nameFree(d.Stack)
 	}
-	unlock, err := s.locked(ctx, d.Stack)
+	unlock, err := s.locked(ctx, d.StackID)
 	if err != nil {
 		return out, err
 	}
 	defer unlock()
-	if out.stack, out.source, err = s.current(d.Stack, d.Made); err != nil {
+	if out.stack, out.source, err = s.current(d.StackID, d.Made); err != nil {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()

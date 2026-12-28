@@ -324,6 +324,8 @@ message Container {
   // killed says why a container that ended with exit code 137 was killed: "stop"
   // when someone stopped it, "out_of_memory", or empty when that is not known.
   string killed = 17;
+  // memory_limit is in bytes, 0 for none. Unset means unknown.
+  optional int64 memory_limit = 20;
 }
 
 message InspectContainerRequest {
@@ -442,6 +444,9 @@ message PullImageRequest {
   // platform, such as "linux/arm64", is the one to pull. Empty is the engine's
   // own.
   string platform = 3;
+  // min_free_disk refuses the pull when the engine's data disk has fewer bytes
+  // free. Zero checks nothing.
+  int64 min_free_disk = 4;
 }
 
 message RegistryCredentials {
@@ -1027,6 +1032,18 @@ message DeployRequest {
   // delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
   // volumes its plan lists to remove.
   bool delete_volumes = 23;
+  // defaults are host.Request.Defaults: the host's limits for services and jobs
+  // whose recipe sets none. Unset is none.
+  HostDefaults defaults = 24;
+  // min_free_disk is host.Request.MinFreeDisk, in bytes.
+  int64 min_free_disk = 25;
+}
+
+message HostDefaults {
+  int32 memory_percent = 1;
+  int32 pids_limit = 2;
+  int64 log_max_size = 3;
+  int32 log_max_file = 4;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -1123,6 +1140,8 @@ message PlanDraftBegin {
   // entrypoint and variables are as in DeployRecipe.
   string entrypoint = 2;
   map<string, string> variables = 3 [debug_redact = true];
+  // defaults are as in DeployRequest.
+  HostDefaults defaults = 4;
 }
 
 message PlanDraftResponse {
@@ -1254,6 +1273,8 @@ message PlannedChange {
   PlannedContainer container = 7;
   // detail says why a teardown keeps a network or volume.
   string detail = 8;
+  // defaults are what of the host's defaults the container runs with.
+  repeated PlannedField defaults = 9;
 }
 
 // PlannedContainer is host.ContainerInfo: it tells containers of the same
@@ -1274,6 +1295,8 @@ message PlannedField {
   string after = 3;
   // redacted means before and after are placeholders, not the values.
   bool redacted = 4;
+  // host_default marks a value that is the host's default.
+  bool host_default = 5;
 }
 
 message PlannedHook {

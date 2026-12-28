@@ -6,29 +6,33 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // stacks is the identity of each stack there is; "?" is one that cannot be read.
 type stacks map[string]string
 
-func (s stacks) lookup(name string) (string, error) {
-	if s[name] == "?" {
-		return "", errors.New("unreadable")
+func (s stacks) Stack(id store.StackID) (string, string, error) {
+	if s[string(id)] == "?" {
+		return "", "", errors.New("unreadable")
 	}
-	return s[name], nil
+	return s[string(id)], string(id), nil
 }
+
+func (s stacks) Find(name string) (store.StackID, error) { return store.StackID(name), nil }
 
 func members(names ...string) []Member {
 	var out []Member
 	for _, n := range names {
-		out = append(out, Member{Stack: n, StackID: n + "1"})
+		out = append(out, Member{Stack: store.StackID(n), Identity: n + "1"})
 	}
 	return out
 }
 
 func setup(t *testing.T) (*Service, stacks) {
 	have := stacks{"db": "db1", "app": "app1", "web": "web1"}
-	return Open(filepath.Join(t.TempDir(), "groups.json"), have.lookup), have
+	return Open(filepath.Join(t.TempDir(), "groups.json"), have), have
 }
 
 func save(t *testing.T, s *Service, g Group) Group {

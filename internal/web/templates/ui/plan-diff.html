@@ -16,7 +16,8 @@
         {{- range .Fields}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
           <div class="ui-diff-lines">
             {{- if .Redacted}}<div class="ui-diff-note">Value hidden by the host; it changes.</div>{{end}}
-            {{- template "plan-diff-lines" .}}
+            {{- if not .Same}}{{template "plan-diff-lines" .}}{{end}}
+            {{- with .Default}}<span class="ui-cell-sub" data-host-default>host default: {{.}}</span>{{end}}
             {{- if .IDs}}{{$ids := partID $d.ID $of .Name}}{{template "ui/opens" (dict "ID" $ids "Text" "ID")}}<div class="ui-diff-ids" id="{{$ids}}" hidden>{{range .IDs}}<div>{{.}}</div>{{end}}</div>{{end}}
           </div></div>{{end}}
       </div>{{end}}

@@ -34,6 +34,8 @@ type PullError struct {
 	Saved, Given bool
 	// NotSent is why the host did not send the saved login, so nothing was pulled.
 	NotSent error
+	// DiskFull says how full the engine's disk is, so nothing was pulled.
+	DiskFull string
 }
 
 // Refusal says which registry refused, and whether a saved login was used.
@@ -49,6 +51,9 @@ func (e *PullError) Refusal() string {
 }
 
 func (e *PullError) Error() string {
+	if e.DiskFull != "" {
+		return "the pull of " + e.Image + " was not made. " + strings.TrimSuffix(e.DiskFull, ".")
+	}
 	if e.NotSent != nil {
 		return "the login for " + cmp.Or(e.Registry, "the registry of "+e.Image) + " was not sent: " + e.NotSent.Error()
 	}
@@ -87,6 +92,13 @@ func (s *Service) pull(ctx context.Context, u *Update, logins []engine.RegistryP
 	used, err := s.logins(u.In.Host, support, u.Pulls.Refs(), logins)
 	if err != nil {
 		return err
+	}
+	if store := s.Requests.Limits; store != nil {
+		limits, err := store.For(u.In.Host)
+		if err != nil {
+			return err
+		}
+		host = host.LeaveFree(limits.MinFreeDisk())
 	}
 	checked := map[string]bool{} // registries the host asked before their first pull
 	for i, pull := range u.Pulls.Images {
@@ -211,6 +223,8 @@ func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pul
 		return &PullError{Image: ref, Unknown: true}
 	case steps.notSent != nil:
 		return &PullError{Image: ref, NotSent: steps.notSent}
+	case steps.full != "":
+		return &PullError{Image: ref, DiskFull: steps.full}
 	case steps.login:
 		return &PullError{Image: ref, Login: true, Saved: login != nil && login.Saved, Given: login != nil && !login.Saved}
 	}
@@ -225,6 +239,8 @@ type layerProgress struct {
 	login bool // the agent reported that the registry needs a login
 	// notSent is why the agent did not send the login.
 	notSent error
+	// full is what the agent said of a disk too full to pull onto.
+	full string
 }
 
 func (p *layerProgress) Write(b []byte) (int, error) {
@@ -238,6 +254,12 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 		var record struct{ Status, ID, Error string }
 		err := json.Unmarshal(p.line, &record)
 		p.login = p.login || (err == nil && record.Error == agentapi.PullLoginText)
+		if why, ok := strings.CutPrefix(record.Error, agentapi.PullDiskFullText); err == nil && ok {
+			p.full = why
+		}
+		if err == nil && record.Status == agentapi.PullDiskUnknownStatus {
+			p.emit("The free space of the engine's disk could not be read, so it was not checked.")
+		}
 		if why, ok := strings.CutPrefix(record.Error, agentapi.PullNotSentText); err == nil && ok {
 			p.notSent = hostdeploy.LoginNotSent(why)
 		}

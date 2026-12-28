@@ -74,8 +74,8 @@ func (s *Service) AllowsChanges(st *store.Stack) bool {
 	return err == nil && r.AllowChanges
 }
 
-func (s *Service) changePath(id, stack string) string {
-	return filepath.Join(s.root, id, "changes", stack+".json")
+func (s *Service) changePath(id string, stack store.StackID) string {
+	return filepath.Join(s.root, id, "changes", string(stack)+".json")
 }
 
 // Change reads the stack's pending change, or ErrNoChange.
@@ -84,7 +84,7 @@ func (s *Service) Change(st *store.Stack) (Change, error) {
 	if s == nil || st.Git == nil || st.Git.Repository == "" {
 		return c, ErrNoChange
 	}
-	data, err := os.ReadFile(s.changePath(st.Git.Repository, st.Name))
+	data, err := os.ReadFile(s.changePath(st.Git.Repository, st.ID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, ErrNoChange
 	}
@@ -99,9 +99,9 @@ func (s *Service) Change(st *store.Stack) (Change, error) {
 
 func (s *Service) saveChange(st *store.Stack, c Change) error {
 	if len(c.Files) == 0 {
-		return s.dropChange(st.Git.Repository, st.Name)
+		return s.dropChange(st.Git.Repository, st.ID)
 	}
-	at := s.changePath(st.Git.Repository, st.Name)
+	at := s.changePath(st.Git.Repository, st.ID)
 	err := os.MkdirAll(filepath.Dir(at), 0o700)
 	if err == nil {
 		err = ownerfile.WriteDocument(at, c)
@@ -112,7 +112,7 @@ func (s *Service) saveChange(st *store.Stack, c Change) error {
 	return nil
 }
 
-func (s *Service) dropChange(id, stack string) error {
+func (s *Service) dropChange(id string, stack store.StackID) error {
 	if err := os.Remove(s.changePath(id, stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return errors.New("the pending change could not be removed")
 	}
@@ -149,11 +149,11 @@ func (s *Service) changeFile(ctx context.Context, st *store.Stack, file string, 
 	if c.Sent != "" {
 		return ErrUnsettled
 	}
-	now, readErr := s.stacks.ReadFile(st.Name, file)
+	now, readErr := s.stacks.ReadFile(st.ID, file)
 	was, changed := c.Files[file]
 	if to.Base = was.Base; !changed {
 		// The stack's own copy is what the person saw.
-		repo, err := s.stacks.RepoDir(st.Name)
+		repo, err := s.stacks.RepoDir(st.ID)
 		if err != nil {
 			return errors.New("the stack's files cannot be read")
 		}
@@ -196,7 +196,7 @@ func (s *Service) Discard(st *store.Stack) error {
 	case c.Sent != "":
 		return ErrUnsettled
 	}
-	return s.dropChange(st.Git.Repository, st.Name)
+	return s.dropChange(st.Git.Repository, st.ID)
 }
 
 // files are the change's files as Git names them, in order.
@@ -310,7 +310,7 @@ func DefaultMessage(stack string) string { return "Update " + stack + " from Bri
 // that none of them is the second person who approves deploying it.
 func (s *Service) recordAuthors(st *store.Stack, c Change) error {
 	for _, by := range c.By {
-		if err := s.stacks.RecordChange(st.Name, by); err != nil {
+		if err := s.stacks.RecordChange(st.ID, by); err != nil {
 			return errors.New("who changed the stack could not be saved, so nothing was done")
 		}
 	}
@@ -344,5 +344,5 @@ func (s *Service) settle(ctx context.Context, st *store.Stack) error {
 	if err := s.recordAuthors(st, c); err != nil {
 		return err
 	}
-	return s.dropChange(st.Git.Repository, st.Name)
+	return s.dropChange(st.Git.Repository, st.ID)
 }

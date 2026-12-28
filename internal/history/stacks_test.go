@@ -117,8 +117,8 @@ func TestRemove(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
 	h := open(t, data)
-	again := &store.Stack{Name: "web", CreatedAt: web.CreatedAt.Add(time.Hour)}
-	other := &store.Stack{Name: "web-2", CreatedAt: web.CreatedAt}
+	again := &store.Stack{ID: "web", Name: "web", CreatedAt: web.CreatedAt.Add(time.Hour)}
+	other := &store.Stack{ID: "web-2", Name: "web-2", CreatedAt: web.CreatedAt}
 	for _, stack := range []*store.Stack{web, again, other} {
 		keep(t, h, stack, text("one"))
 	}

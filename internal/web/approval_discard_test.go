@@ -18,7 +18,7 @@ func TestAnothersWaitingPlanIsDiscardedOnlyKnowingWhose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, PlannedBy: "sso:bob", CreatedAt: stack.CreatedAt.Add(1)}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateReviewed, PlannedBy: "sso:bob", CreatedAt: stack.CreatedAt.Add(1)}
 	testutil.OK(t, r.handler.Deploys.Requests.Store.Save(rec))
 	for name, whose := range map[string][]string{"unsaid": nil, "someone else's": {"local"}} {
 		body := r.post("/web/stacks/web/host/discard", url.Values{"request": {rec.RequestID}, "planned_by": whose}).Body.String()

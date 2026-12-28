@@ -134,3 +134,10 @@ func (h *Host) SeedSnapshots(ctx context.Context, request Request, engineID stri
 func (h *Host) RemoveSecretFileForTest(stack, name string) (bool, error) {
 	return h.secrets.Remove(stack, name)
 }
+
+// SetFreeSpace says what the engine's disk has free, and returns how to undo it.
+func SetFreeSpace(free func(path string) (uint64, bool)) (undo func()) {
+	old := orchestrator.FreeSpace
+	orchestrator.FreeSpace = free
+	return func() { orchestrator.FreeSpace = old }
+}

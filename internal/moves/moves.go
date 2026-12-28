@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // State is where a move is. The first three hold the stack.
@@ -130,13 +131,15 @@ func (i Item) key() string { return i.Kind + " " + i.Name }
 // Move is the record of a stack's last move.
 type Move struct {
 	ID string `json:"id"` // the hosts' move_id
-	// StackID tells the stack from a later one of its name.
-	Stack   string    `json:"stack"`
-	StackID string    `json:"stack_id"`
-	From    Host      `json:"from"`
-	To      Host      `json:"to"`
-	By      Person    `json:"by"`
-	Started time.Time `json:"started"`
+	// Stack is the stack's ID and Name what the hosts know it by. Identity
+	// tells it from another of the same ID.
+	Stack    store.StackID `json:"stack"`
+	Name     string        `json:"name,omitempty"`
+	Identity string        `json:"stack_id"`
+	From     Host          `json:"from"`
+	To       Host          `json:"to"`
+	By       Person        `json:"by"`
+	Started  time.Time     `json:"started"`
 	// Turn is when it, or the return, asked for its hosts: the first goes first.
 	Turn  time.Time `json:"turn"`
 	Ended time.Time `json:"ended,omitzero"`
@@ -240,13 +243,13 @@ type Work interface {
 	Down(ctx context.Context, m Move, host string, planned func(request string) error) error
 	// Record reads a request, and Settled follows one until nothing more will be
 	// learned of it.
-	Record(stack, request string) (*hostdeploy.Record, error)
-	Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error)
-	Target(stack string) (string, error)
+	Record(stack store.StackID, request string) (*hostdeploy.Record, error)
+	Settled(ctx context.Context, stack store.StackID, request string) (*hostdeploy.Record, error)
+	Target(stack store.StackID) (string, error)
 	SetTarget(ctx context.Context, m Move, host string) error
 	// Hold keeps requests of the stack from starting. A move that holds the stack
 	// already does not stand in its way.
-	Hold(ctx context.Context, stack string) (func(), error)
+	Hold(ctx context.Context, stack store.StackID) (func(), error)
 	// Tell records how a step ended: why is nil for a success.
 	Tell(m Move, step Step, why *Reason)
 }
@@ -261,13 +264,13 @@ type Service struct {
 	mu sync.Mutex
 	// all is by stack. unread are the stacks whose file cannot be read, and
 	// broken says that the folder cannot.
-	all     map[string]*Move
-	unread  map[string]bool
+	all     map[store.StackID]*Move
+	unread  map[store.StackID]bool
 	broken  bool
-	live    map[string]*Live
-	reviews map[string]*Review
+	live    map[store.StackID]*Live
+	reviews map[store.StackID]*Review
 	// working has the function that interrupts the step of each worker.
-	working map[string]context.CancelFunc
+	working map[store.StackID]context.CancelFunc
 	changed chan struct{} // closed and replaced at every change
 
 	life context.Context
@@ -277,8 +280,8 @@ type Service struct {
 
 // Open reads the moves kept in dir. Nothing is worked on before Run.
 func Open(dir string, work Work) *Service {
-	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[string]*Move{}, unread: map[string]bool{},
-		live: map[string]*Live{}, reviews: map[string]*Review{}, working: map[string]context.CancelFunc{}, changed: make(chan struct{})}
+	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[store.StackID]*Move{}, unread: map[store.StackID]bool{},
+		live: map[store.StackID]*Live{}, reviews: map[store.StackID]*Review{}, working: map[store.StackID]context.CancelFunc{}, changed: make(chan struct{})}
 	s.life, s.stop = context.WithCancel(context.Background())
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -292,11 +295,13 @@ func Open(dir string, work Work) *Service {
 		}
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		var m Move
-		if err != nil || json.Unmarshal(data, &m) != nil || m.Stack != stack || m.ID == "" || m.State == "" {
-			s.unread[stack] = true
+		if err != nil || json.Unmarshal(data, &m) != nil || string(m.Stack) != stack || m.ID == "" || m.State == "" {
+			s.unread[store.StackID(stack)] = true
 			continue
 		}
-		s.all[stack] = &m
+		// A move saved before stacks had IDs has no name: the ID is it.
+		m.Name = cmp.Or(m.Name, stack)
+		s.all[m.Stack] = &m
 	}
 	return s
 }
@@ -322,7 +327,7 @@ func (s *Service) Stop() {
 }
 
 // Held refuses a stack that is being moved, or of which that is not known.
-func (s *Service) Held(stack string) error {
+func (s *Service) Held(stack store.StackID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch m := s.all[stack]; {
@@ -336,14 +341,14 @@ func (s *Service) Held(stack string) error {
 
 // Get is the stack's last move. It is ErrNotFound for a stack without one, and
 // for one of a deleted stack of the name that has ended.
-func (s *Service) Get(stack, stackID string) (View, error) {
+func (s *Service) Get(stack store.StackID, identity string) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.broken || s.unread[stack] {
 		return View{}, hostdeploy.ErrMoveUnread
 	}
 	m := s.all[stack]
-	if m == nil || m.StackID != stackID && !m.Active() && !m.Left {
+	if m == nil || m.Identity != identity && !m.Active() && !m.Left {
 		return View{}, ErrNotFound
 	}
 	return s.view(m), nil
@@ -360,7 +365,7 @@ func (s *Service) view(m *Move) View {
 
 // Arrived is the ID of the move that brought the stack to host with its data, or
 // "".
-func (s *Service) Arrived(stack, host string) string {
+func (s *Service) Arrived(stack store.StackID, host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if m := s.all[stack]; m != nil && m.To.ID == host && m.Finished {
@@ -377,7 +382,7 @@ func (s *Service) write(m *Move) error {
 	}
 	// The name has to last too: a mark must never be on a host that the record
 	// does not know.
-	if s.save(filepath.Join(s.dir, m.Stack+".json"), data) != nil {
+	if s.save(filepath.Join(s.dir, string(m.Stack)+".json"), data) != nil {
 		return errStorage
 	}
 	return nil
@@ -397,7 +402,7 @@ func (s *Service) put(m *Move) error {
 
 // change saves what f makes of the stack's move, if f allows it, and interrupts
 // the step that is worked on.
-func (s *Service) change(stack string, f func(*Move) error) error {
+func (s *Service) change(stack store.StackID, f func(*Move) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -437,15 +442,13 @@ func (s *Service) advance(m Move, f func(*Move)) error {
 
 // StartInput is what a person confirmed.
 type StartInput struct {
-	Stack, Review, Confirm string
-	By                     Person
+	Stack           store.StackID
+	Review, Confirm string
+	By              Person
 }
 
 // Start begins the reviewed move.
 func (s *Service) Start(ctx context.Context, in StartInput) error {
-	if in.Confirm == "" || in.Confirm != in.Stack {
-		return ErrConfirm
-	}
 	s.mu.Lock()
 	r := s.reviews[in.Stack]
 	if r == nil || r.ID != in.Review || !r.Ready() || s.now().Sub(r.At) > reviewLasts {
@@ -453,6 +456,10 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 		return ErrNotReview
 	}
 	m := r.Move
+	if in.Confirm != m.Name {
+		s.mu.Unlock()
+		return ErrConfirm
+	}
 	refused := r.Refused()
 	s.mu.Unlock()
 	if refused {
@@ -481,7 +488,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 }
 
 // free refuses a stack that no move can begin for. The caller holds s.mu.
-func (s *Service) free(stack string) error {
+func (s *Service) free(stack store.StackID) error {
 	switch m := s.all[stack]; {
 	case s.broken || s.unread[stack]:
 		return hostdeploy.ErrMoveUnread
@@ -498,13 +505,12 @@ func (s *Service) free(stack string) error {
 // Cancel ends a move whose target has not changed, or a return that has changed
 // nothing but the new host. unasked goes on without the new host's answer, which
 // takes the stack's name.
-func (s *Service) Cancel(stack, id, confirm string, unasked bool) error {
-	if unasked && confirm != stack {
-		return ErrConfirm
-	}
+func (s *Service) Cancel(stack store.StackID, id, confirm string, unasked bool) error {
 	return s.change(stack, func(m *Move) error {
 		now := s.now().UTC()
 		switch {
+		case unasked && confirm != m.Name:
+			return ErrConfirm
 		case m.ID != id:
 			return ErrNotFound
 		case unasked && m.State == Cancelling:
@@ -527,7 +533,7 @@ func (s *Service) Cancel(stack, id, confirm string, unasked bool) error {
 }
 
 // Continue goes on with a move that waits for a person.
-func (s *Service) Continue(stack, id string) error {
+func (s *Service) Continue(stack store.StackID, id string) error {
 	return s.change(stack, func(m *Move) error {
 		if m.ID != id {
 			return ErrNotFound
@@ -551,20 +557,20 @@ func (s *Service) Continue(stack, id string) error {
 }
 
 // Return begins the way back to the old copy, which the old host still has.
-func (s *Service) Return(ctx context.Context, stack, id, confirm string, by Person) error {
-	if confirm == "" || confirm != stack {
-		return ErrConfirm
-	}
+func (s *Service) Return(ctx context.Context, stack store.StackID, id, confirm string, by Person) error {
 	s.mu.Lock()
 	m := s.all[stack]
 	s.mu.Unlock()
+	if m != nil && confirm != m.Name {
+		return ErrConfirm
+	}
 	if m == nil || m.ID != id || !m.Returnable() {
 		return ErrNoReturn
 	}
 	if at, err := s.work.Target(stack); err != nil || at != m.To.ID {
 		return cmp.Or(err, ErrNoReturn)
 	}
-	old, err := s.status(ctx, m.From.ID, stack, m.ID)
+	old, err := s.status(ctx, m.From.ID, *m, m.ID)
 	if err != nil {
 		return err
 	}
@@ -589,8 +595,8 @@ func (s *Service) Return(ctx context.Context, stack, id, confirm string, by Pers
 // Unmark ends the mark of a move that Brine does not lead on a host, so that the
 // stack can start there: that of an ended move, or of one Brine has no record
 // of. A person has made sure that no other host runs the stack.
-func (s *Service) Unmark(ctx context.Context, stack, host, confirm string) error {
-	if confirm == "" || confirm != stack {
+func (s *Service) Unmark(ctx context.Context, stack store.StackID, name, host, confirm string) error {
+	if confirm == "" || confirm != name {
 		return ErrConfirm
 	}
 	s.mu.Lock()
@@ -599,14 +605,14 @@ func (s *Service) Unmark(ctx context.Context, stack, host, confirm string) error
 	if err != nil {
 		return err
 	}
-	state, err := s.HostState(ctx, stack, host)
+	state, err := s.HostState(ctx, stack, name, host)
 	if err != nil {
 		return err
 	}
 	if state == nil || !blocks(state) {
 		return ErrNoMark
 	}
-	if err := s.unmark(ctx, host, stack, state.GetMoveId()); err != nil {
+	if err := s.unmark(ctx, host, name, state.GetMoveId()); err != nil {
 		return err
 	}
 	// Its stack may be there again already, set by hand as the new host was lost.

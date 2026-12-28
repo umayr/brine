@@ -118,7 +118,7 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *stor
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
-		r.Stack = "alpha"
+		r.Stack, r.StackID = "alpha", "alpha"
 		testutil.OK(t, st.Save(r))
 	}
 	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hosttest.Requests(nil, st), false) }, dir

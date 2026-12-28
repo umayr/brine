@@ -33,7 +33,7 @@ func (alphaHost) Client(string) (agentapi.HostServiceClient, error) {
 
 func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, age time.Duration) stackDeploy {
 	sent := attentionNow.Add(-age)
-	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, Host: "h", Action: action, Actor: "admin",
+	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, StackID: store.StackID(stack), Host: "h", Action: action, Actor: "admin",
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(time.Second), State: hostdeploy.StateRecorded, Outcome: outcome}
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
@@ -87,19 +87,19 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	st := hostdeploy.NewStore(dir)
 	save := func(stack, host string, outcome hostdeploy.Outcome) {
 		rec := hosttest.Record(host, "up", outcome, "workspace", "", time.Hour, "")
-		rec.Stack = stack
+		rec.Stack, rec.StackID = stack, store.StackID(stack)
 		testutil.OK(t, st.Save(rec))
 	}
 	save("local", hostdeploy.LocalHost, "failed")
 	save("local", "h1", "failed") // from before the stack moved here
 	save("paired", "h1", "succeeded")
 	reviewed := hosttest.Record("h1", "up", "", "workspace", "", time.Minute, "")
-	reviewed.Stack, reviewed.State = "paired", hostdeploy.StateReviewed
+	reviewed.Stack, reviewed.StackID, reviewed.State = "paired", "paired", hostdeploy.StateReviewed
 	testutil.OK(t, st.Save(reviewed))
 	h := newHandler(t, Deps{})
 	h.fleet = h.hosts.newHostsAccess(alphaHost{}, nil)
 	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
-	stacks := []*store.Stack{{Name: "local"}, {Name: "paired", Host: "h1"}}
+	stacks := []*store.Stack{{ID: "local", Name: "local"}, {ID: "paired", Name: "paired", Host: "h1"}}
 
 	names := func(ds []stackDeploy) []string {
 		var out []string
@@ -131,7 +131,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 func TestInterruptedUpdateAttention(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{Name: "web"}},
+	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{ID: "web", Name: "web"}},
 		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}
 	items := interruptedAttention(in, nil)
 	if len(items) != 1 || items[0].Action != "Recover" {

@@ -126,7 +126,7 @@ func TestGroupRulesReachEachStack(t *testing.T) {
 	s, _, _, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	g := s.groups
-	member := []groups.Member{{Stack: "example", StackID: tr.StackID}}
+	member := []groups.Member{{Stack: "example", Identity: tr.StackID}}
 	rule := func(from string) *groups.Rule {
 		return &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: from, Until: "23:00", Zone: "UTC"}
 	}

@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestGitStatusConcurrentSuccessAndFailure(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
+	st, err := testutil.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,7 @@ func TestGitStatusConcurrentSuccessAndFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateFromGit("test", &store.GitSource{URL: "example"}, ""); err != nil {
+	if _, err := st.CreateFromGit("test", "test", &store.GitSource{URL: "example"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.UpdateGitStatus("test", "a", "", time.Now()); err != nil {

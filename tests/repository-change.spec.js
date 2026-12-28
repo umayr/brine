@@ -168,7 +168,9 @@ test('a refused push says why, and an unknown one is settled by asking', async (
   fs.rmSync(hook);
 
   // As Brine leaves it when it ends between the commit and the push.
-  const kept = path.join(dir, 'data/repositories/homelab/changes/web.json');
+  const stacks = path.join(dir, 'data/stacks');
+  const id = fs.readdirSync(stacks).find(folder => JSON.parse(fs.readFileSync(path.join(stacks, folder, 'meta.json'))).name === 'web');
+  const kept = path.join(dir, 'data/repositories/homelab/changes', `${id}.json`);
   const leave = as => fs.writeFileSync(kept, JSON.stringify({ ...JSON.parse(fs.readFileSync(kept)), sent: 'c'.repeat(40), ...as }));
   leave({ taken: true });
   await page.reload();

@@ -30,7 +30,7 @@ func (h *containerPages) hostService(host hosts.Host, c *engine.ContainerInfo) (
 	if c.Labels["dill.managed"] != "true" || stack == "" || c.Stack != stack || !dill.ValidService(service) {
 		return "", "", false
 	}
-	st, err := h.Stacks.Get(stack)
+	st, err := h.Stacks.Find(stack)
 	if err != nil || st == nil || st.Name != stack {
 		return "", "", false
 	}
@@ -51,7 +51,11 @@ func (h *containerPages) hostServiceOK(host hosts.Host, c *engine.ContainerInfo)
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final.
 func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
-	out, err := h.Deploys.RunServices(ctx, stack, auth.Identity(r), action, []string{service})
+	st, err := h.Stacks.Find(stack)
+	if err != nil {
+		return nil, "The stack cannot be read. Nothing was started."
+	}
+	out, err := h.Deploys.RunServices(ctx, st.ID, auth.Identity(r), action, []string{service})
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
 		msg := strings.TrimSuffix(strings.TrimSpace(n.Title+". "+n.Text), ".") + "."

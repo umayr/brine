@@ -130,7 +130,7 @@ func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
 	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		testutil.OK(t, st.SetHost(name, host))
+		testutil.OK(t, st.SetHost(store.StackID(name), host))
 	}
 }
 

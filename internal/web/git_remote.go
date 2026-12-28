@@ -21,13 +21,17 @@ func (h *editorPages) gitRemoteStack(w http.ResponseWriter, r *http.Request) (st
 		return nil, "", nil, false
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	id, ok := h.alertStackAt(w, name)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return nil, "", nil, false
 	}
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err == nil && stack.Git != nil {
-		repo, err = h.Stacks.RepoDir(name)
+		repo, err = h.Stacks.RepoDir(id)
 	}
 	if err != nil || stack.Git == nil {
 		unlock()
@@ -76,7 +80,7 @@ func (h *editorPages) stackGitRemoteApply(w http.ResponseWriter, r *http.Request
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	// The checkout is replaced, by this person.
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
@@ -86,7 +90,7 @@ func (h *editorPages) stackGitRemoteApply(w http.ResponseWriter, r *http.Request
 		if !stack.Git.AutoDeploy {
 			return nil
 		}
-		if err := h.Deploys.PauseAutoDeploy(stack.Name); err != nil {
+		if err := h.Deploys.PauseAutoDeploy(stack.ID); err != nil {
 			return errors.New("Git auto-deploy could not be turned off. Nothing was changed")
 		}
 		paused = true
@@ -103,7 +107,7 @@ func (h *editorPages) stackGitRemoteApply(w http.ResponseWriter, r *http.Request
 	if paused {
 		message += " Git auto-deploy is off."
 	}
-	if err := h.Stacks.UpdateGitStatus(stack.Name, commit, "", time.Now()); err != nil {
+	if err := h.Stacks.UpdateGitStatus(stack.ID, commit, "", time.Now()); err != nil {
 		h.renderAlert(w, "warning", message+" The sync status could not be saved.")
 		return
 	}

@@ -45,7 +45,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			git("init", "-q")
 			git("add", ".")
 			git("commit", "-q", "-m", "source")
-			if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+			if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			outside := filepath.Join(t.TempDir(), "outside")
@@ -160,7 +160,7 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, os.Remove(entry))

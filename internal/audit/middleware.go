@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Unmapped is the action recorded for a state-changing route that has no entry
@@ -84,10 +85,12 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			}
 			started := time.Now()
 			ctx, sink := auth.WithIdentitySink(r.Context())
-			note := &objectNote{}
+			note := &objectNote{stackIDOf: store.stackID}
 			ctx = context.WithValue(ctx, objectNoteKey{}, note)
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			target := resolve(routes, r, cp)
+			// Before the handler runs, as it may delete the stack.
+			target.stackID = store.stackID(target.stack)
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
@@ -177,6 +180,7 @@ func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.Respon
 	rctx := chi.NewRouteContext()
 	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
 		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
+		t.stackID = store.stackID(t.stack)
 	}
 	e := entryFor(r, sink, t, ww.Status(), started)
 	refused(&e)
@@ -222,6 +226,8 @@ type objectNote struct {
 	mu                    sync.Mutex
 	object                string
 	host, stack, revision string
+	stackID               store.StackID
+	stackIDOf             func(name string) store.StackID
 	options, volumes      []string
 	unrecorded, stopped   bool
 	repeated              bool
@@ -290,7 +296,7 @@ func (n *objectNote) fill(e *Entry) {
 		e.Host = n.host
 	}
 	if e.Stack == "" {
-		e.Stack = n.stack
+		e.Stack, e.StackID = n.stack, n.stackID
 	}
 	if e.Revision == "" {
 		e.Revision = n.revision
@@ -373,6 +379,16 @@ func NotePath(ctx context.Context, path string) {
 	n.mu.Unlock()
 }
 
+// NoteMade names the stack the request being audited made, which had no ID when
+// the request came.
+func NoteMade(ctx context.Context, name string, id store.StackID) {
+	if n, ok := ctx.Value(objectNoteKey{}).(*objectNote); ok {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.stack, n.stackID = noteText(name), id
+	}
+}
+
 // NoteTarget names the host, stack and source revision of the request being
 // audited, when its route does not: a stack's host, or the revision a deploy
 // sends. An empty argument leaves that field as it was. Only pass identifiers:
@@ -388,7 +404,7 @@ func NoteTarget(ctx context.Context, host, stack, revision string) {
 		n.host = noteText(host)
 	}
 	if stack != "" {
-		n.stack = noteText(stack)
+		n.stack, n.stackID = noteText(stack), n.stackIDOf(stack)
 	}
 	if revision != "" {
 		n.revision = noteText(revision)
@@ -400,6 +416,7 @@ type resolved struct {
 	object string
 	// host and stack are what the route names; options are the flags it asked for.
 	host, stack string
+	stackID     store.StackID
 	options     []string
 	// signed is a webhook delivery: authenticated by signature, not by an account.
 	signed bool
@@ -500,7 +517,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 
 func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, at time.Time) Entry {
 	method, user := sink.Get()
-	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Host: t.host, Stack: t.stack, Options: t.options, Status: status, RequestID: requestID(r)}
+	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Host: t.host, Stack: t.stack, StackID: t.stackID, Options: t.options, Status: status, RequestID: requestID(r)}
 	if status != 0 {
 		e.Result = resultOf(status)
 		// A redirect to the sign-in page answers an unauthenticated request; it is a refusal.

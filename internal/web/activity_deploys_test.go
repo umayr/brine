@@ -78,7 +78,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	t.Parallel()
 	local := hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
 	paired := hosttest.Record("h1", "down", "failed", "git", hosttest.RevID(2), 2*time.Hour, "")
-	paired.Stack = "other"
+	paired.Stack, paired.StackID = "other", "other"
 	paired.Reason = "boom: raw reason"
 	reviewed := hosttest.Record("h1", "up", "", "workspace", hosttest.RevID(3), time.Minute, "")
 	reviewed.State = hostdeploy.StateReviewed
@@ -190,7 +190,7 @@ func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
 func TestActivityKeepsTheDeploysOfARemovedStack(t *testing.T) {
 	t.Parallel()
 	gone := hosttest.Record("local", "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
-	gone.Stack = "gone"
+	gone.Stack, gone.StackID = "gone", "gone"
 	a, _ := deploysHarness(t, gone)
 	if snap, src := deploySource(t, a); src.State != "ok" || len(deployRecs(snap)) != 1 {
 		t.Fatalf("source %+v, records %+v", src, snap.Records)

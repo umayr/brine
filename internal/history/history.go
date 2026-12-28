@@ -239,14 +239,14 @@ func (h *History) locked(ctx context.Context, stack *store.Stack, how int, do fu
 	if err := h.Available(ctx); err != nil {
 		return err
 	}
-	if err := store.ValidateStackName(stack.Name); err != nil {
+	if err := store.ValidateStackID(stack.ID); err != nil {
 		return err
 	}
 	if stack.CreatedAt.IsZero() {
 		return fmt.Errorf("stack %q does not say when it was made, so its history cannot be told from another's", stack.Name)
 	}
 	// A stack made again under the name was made at another time.
-	folder := filepath.Join(h.dir, stack.Name+"-"+stack.CreatedAt.UTC().Format(stamp))
+	folder := filepath.Join(h.dir, string(stack.ID)+"-"+stack.CreatedAt.UTC().Format(stamp))
 	if how == unix.LOCK_EX {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err

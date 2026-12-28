@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // keptRecords is how many of a stack's newest resolved records are always kept.
@@ -24,12 +25,12 @@ const keptRecords = 20
 func (s *Service) retire(r *Record) {
 	ctx, cancel := context.WithTimeout(context.Background(), volumesTimeout)
 	defer cancel()
-	if err := s.prune(ctx, r.Stack); err != nil {
+	if err := s.prune(ctx, r.StackID); err != nil {
 		log.Printf("host deploy: stack %q: old records and project copies are kept: %v", r.Stack, err)
 		return
 	}
 	if r.Succeeded() {
-		if err := s.removeCopies(ctx, r.Stack, r.Host); err != nil {
+		if err := s.removeCopies(ctx, r.StackID, r.Host); err != nil {
 			log.Printf("host deploy: stack %q: old project copies are kept: %v", r.Stack, err)
 		}
 	}
@@ -37,7 +38,7 @@ func (s *Service) retire(r *Record) {
 
 // prune removes the records of a stack that are old and that nothing needs. A
 // record that cannot be read may refer to any other, so then none is removed.
-func (s *Service) prune(ctx context.Context, stack string) error {
+func (s *Service) prune(ctx context.Context, stack store.StackID) error {
 	all, err := s.Store.List(stack)
 	if err != nil {
 		return err
@@ -155,7 +156,8 @@ func says(records []*Record, noted Noted) string {
 // keepSaved keeps the records whose request saved data the host still has: they
 // are what vouches that the snapshot is this stack's, and what a restore runs.
 // A host that cannot be asked keeps every record that may have saved.
-func (s *Service) keepSaved(ctx context.Context, stack string, all []*Record, kept map[string]bool) {
+func (s *Service) keepSaved(ctx context.Context, stack store.StackID, all []*Record, kept map[string]bool) {
+	name, gone := s.nameOf(stack)
 	hosts := map[string][]*Record{}
 	for _, r := range all {
 		if !kept[r.RequestID] && mayHaveSaved(r) {
@@ -166,7 +168,10 @@ func (s *Service) keepSaved(ctx context.Context, stack string, all []*Record, ke
 		var list []*agentapi.DataSnapshot
 		c, err := s.Dir.Client(host)
 		if err == nil {
-			list, err = listSnapshots(ctx, c, stack)
+			err = gone
+		}
+		if err == nil {
+			list, err = listSnapshots(ctx, c, name)
 		}
 		if err != nil {
 			log.Printf("host deploy: stack %q: records that saved data are kept: the host was not read: %v", stack, err)
@@ -194,7 +199,7 @@ func mayHaveSaved(r *Record) bool {
 // removeCopies removes the stack's project copies on the host that no record
 // uses. The agent itself refuses the one its last deploy used and those of
 // running requests.
-func (s *Service) removeCopies(ctx context.Context, stack, host string) error {
+func (s *Service) removeCopies(ctx context.Context, stack store.StackID, host string) error {
 	records, err := s.Store.List(stack)
 	if err != nil {
 		return err
@@ -203,16 +208,20 @@ func (s *Service) removeCopies(ctx context.Context, stack, host string) error {
 	for _, r := range records {
 		used[r.SnapshotID] = true
 	}
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return err
+	}
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return err
 	}
-	list, err := c.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: stack})
+	list, err := c.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: name})
 	if err != nil {
 		return err
 	}
 	for _, x := range list.GetSnapshots() {
-		if x.GetStack() != stack || x.GetCurrent() || len(x.GetInUseBy()) > 0 || used[x.GetSnapshotId()] {
+		if x.GetStack() != name || x.GetCurrent() || len(x.GetInUseBy()) > 0 || used[x.GetSnapshotId()] {
 			continue
 		}
 		if _, err := c.RemoveSnapshot(ctx, &agentapi.RemoveSnapshotRequest{SnapshotId: x.GetSnapshotId()}); err != nil {
