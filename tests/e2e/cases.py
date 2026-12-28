@@ -752,9 +752,9 @@ def recipes(case):
              "the web service to answer")
 
 
-def keep(brine, names):
-    """has Brine keep everything that it knows a stack by, for every stack of names,
-    and gives the token limited to each"""
+def keep(brine, stacks):
+    """has Brine keep everything that it knows a stack by, for each of stacks,
+    and gives the token limited to each, by the stack's name"""
     def owner(path, body):
         """JSON as the signed-in owner's browser sends it: no token may make these"""
         brine.get("/")
@@ -762,21 +762,23 @@ def keep(brine, names):
             "Content-Type": "application/json", "Origin": brine.base, "X-CSRF-Token": brine._csrf}, brine._opener)
         ensure(status in (200, 201), f"POST {path}", (status, answer))
 
-    owner("/api/groups", {"name": "kept", "stacks": names})
-    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": names})
+    at = {s.name: s.at for s in stacks}
+    owner("/api/groups", {"name": "kept", "stacks": list(at.values())})
+    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": list(at.values())})
+
     def offered():
         """the stacks a webhook can name: one whose host is slow to answer is left out"""
         options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
-        return options if options.keys() >= set(names) else None
+        return options if options.keys() >= at.keys() else None
 
     options = wait_for(offered, 60, "every host to answer for its stacks")
     tokens = {}
-    for name in names:
+    for name in at:
         option = options[name]
         owner("/api/webhooks/triggers", {
             "name": name, "stack_id": option["stack_id"], "target_id": option["target_id"],
             "action": "plan", "enabled": True, "requests_per_minute": 6})
-        status, body, _ = brine.post(f"/web/stacks/{name}/update-rule", {
+        status, body, _ = brine.post(f"/web/stacks/{at[name]}/update-rule", {
             "steps": "minor", "wait": "3", "days": "mon", "from": "00:00", "until": "00:00", "zone": "UTC"})
         ensure(status == 200 and "minor" in page_text(body), "saved an update rule", (status, page_text(body)[:600]))
         status, body, _ = brine.post("/settings/alerts", {
@@ -784,7 +786,7 @@ def keep(brine, names):
             "kinds": "deploy_failed", "stacks": option["stack_id"]})
         ensure(status in (200, 303), "saved an alert destination", (status, page_text(body)[:600]))
         status, body, _ = brine.post("/settings/tokens", {
-            "password": brine.password, "name": name, "role": "limited", "right": "read", "stack": name, "days": "30"})
+            "password": brine.password, "name": name, "role": "limited", "right": "read", "stack": at[name], "days": "30"})
         made = re.search(r'class="set-secret"[\s\S]*?data-copy="([^"]+)"', body)
         ensure(status == 200 and made, "made a limited token", (status, page_text(body)[:600]))
         tokens[name] = secret(made.group(1))
@@ -856,7 +858,7 @@ def upgrade(case):
         stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
     if not host:
         case.say("pairing not covered: it needs a second engine")
-    tokens = keep(brine, [s.name for s, _, _ in stacks])
+    tokens = keep(brine, [s for s, _, _ in stacks])
 
     brine.replace(case.options.image)
     if host:
@@ -1011,16 +1013,29 @@ def runs(case):
         ensure(planned["state"] == "planned", "every stack is planned", planned)
         return execution
 
+    sent = [0, 0]  # how often each stack's step succeeded, over every time asked
+
     def go():
-        execution = wait_for(plan, 180, "the engine to answer the plan")
-        ask("POST", path + "/start", {"execution": execution}, 202)
-        done = wait_for(lambda: latest("running"), 600, "the run to end")
-        ensure(done["state"] == "done", "the run succeeds", done)
-        return [step["state"] for step in done["steps"]]
+        def ran():
+            execution = wait_for(plan, 180, "the engine to answer the plan")
+            ask("POST", path + "/start", {"execution": execution}, 202)
+            done = wait_for(lambda: latest("running"), 600, "the run to end")
+            for i, step in enumerate(done["steps"]):
+                sent[i] += step["state"] == "succeeded"
+            # As op does: a host that was not ready was sent nothing, so ask again.
+            if done["state"] == "stopped" and any(
+                    step["state"] == "refused" and step.get("reason", "").startswith("host_not_ready")
+                    for step in done["steps"]):
+                return None
+            ensure(done["state"] == "done", "the run succeeds", done)
+            return [step["state"] for step in done["steps"]]
+        return wait_for(ran, 300, "the host to be ready for the run")
 
     starts = one.starts(), two.starts()
     ensure(go() == ["succeeded", "succeeded"], "both restarted")
-    wait_for(lambda: (one.starts(), two.starts()) == (starts[0] + 1, starts[1] + 1), 60, "one more start each")
+    # A run that was asked again restarted again the stacks it had reached.
+    restarted = starts[0] + sent[0], starts[1] + sent[1]
+    wait_for(lambda: (one.starts(), two.starts()) == restarted, 60, "one more start for each restart")
     ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
                       "stacks": [one.at, two.at]}, 200)
     one.build(2, writes=False)
