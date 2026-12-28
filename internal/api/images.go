@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 type imageHandler struct {
@@ -27,7 +28,7 @@ func (h *imageHandler) list(w http.ResponseWriter, r *http.Request) {
 		h.paired.listImages(w, r, rm)
 		return
 	}
-	images, err := h.Agent.Engine().ListImages(r.Context())
+	images, err := h.readImages(r.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Image inventory unavailable; check the local container engine and retry")
 		return

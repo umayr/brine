@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
@@ -185,7 +186,10 @@ func (s *Server) close() error {
 func (s *Server) route() error {
 	cfg, authn := s.Config, s.Auth
 	timeouts := httpx.Timeouts{Default: cfg.RequestTimeout, Lifecycle: cfg.DeployTimeout + time.Minute}
+	// The pages and the API read hosts through one fleet, which keeps what it read.
+	reads := fleet.New(s.Hosts.Paired)
 	pages := web.Deps{
+		Fleet: reads,
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
 		RegistryLogins: s.registryLogins, Destinations: s.destinations, Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
@@ -225,6 +229,7 @@ func (s *Server) route() error {
 	answers, err := api.New(api.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Versions: s.versions, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
 		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Names: s.web, Agents: s.Hosts,
+		Fleet:             reads,
 		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
 		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack, Marked: s.deploys.MarkedOn,
 	})

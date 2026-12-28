@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 type containerHandler struct {
@@ -32,11 +33,13 @@ func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
 		h.paired.listContainers(w, r, rm)
 		return
 	}
-	containers, err := h.Agent.Engine().ListContainers(r.Context())
+	containers, err := h.readContainers(r.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container inventory unavailable; check the local container engine and retry")
 		return
 	}
+	// As a paired host's agent sends them with its containers.
+	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	writeJSON(w, http.StatusOK, shown(r, h.marked("", containers)))
 }
 

@@ -198,6 +198,9 @@ Owner only; the metrics key gets `403`.
 - `killed` says why a container that ended with exit code 137 was killed: `stop` or
   `out_of_memory`. It is absent when
   [that is not known](containers.md#stopped-crashed-or-killed).
+- The lists of containers, a stack's too, give `restart_count`, how often the
+  engine started one again. It is absent when that was not read, which is not
+  zero.
 - An unconfirmed change is `202` with `"status":"unknown"`. Check the host before
   retrying.
 - A pull with `?host=` accepts `registry`, `registry_user` and

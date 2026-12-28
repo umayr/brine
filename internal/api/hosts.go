@@ -31,6 +31,9 @@ type pairedHosts struct {
 	open    func(id string) engine.Engine
 	timeout time.Duration
 	marked  func(host string, list []engine.ContainerInfo) []engine.ContainerInfo
+	// containers and images list a host through the fleet (API.readContainers).
+	containers func(ctx context.Context, host string) ([]engine.ContainerInfo, error)
+	images     func(ctx context.Context, host string) ([]engine.ImageInfo, error)
 }
 
 // remote is a paired host a request names, with its engine.
@@ -174,8 +177,7 @@ func changeFailure(w http.ResponseWriter, rm *remote, managed bool, verb, what s
 }
 
 func (p *pairedHosts) listContainers(w http.ResponseWriter, r *http.Request, rm *remote) {
-	var list []engine.ContainerInfo
-	err := p.read(r.Context(), func(ctx context.Context) (err error) { list, err = rm.engine.ListContainers(ctx); return err })
+	list, err := p.containers(r.Context(), rm.host.ID)
 	if err != nil {
 		p.readFailure(w, rm, "the containers", err)
 		return
@@ -194,8 +196,7 @@ func (p *pairedHosts) inspectContainer(w http.ResponseWriter, r *http.Request, r
 }
 
 func (p *pairedHosts) listImages(w http.ResponseWriter, r *http.Request, rm *remote) {
-	var list []engine.ImageInfo
-	err := p.read(r.Context(), func(ctx context.Context) (err error) { list, err = rm.engine.ListImages(ctx); return err })
+	list, err := p.images(r.Context(), rm.host.ID)
 	if err != nil {
 		p.readFailure(w, rm, "the images", err)
 		return
