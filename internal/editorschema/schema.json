@@ -434,7 +434,7 @@
       }
     },
     "SecretGrant": {
-      "doc": "A secret given to a service, job or snapshot command as a file.",
+      "doc": "A secret given to a service, job or snapshot command as a file, and as a\nvariable if one is named.",
       "props": {
         "target": {
           "type": "SecretTarget",
@@ -454,6 +454,10 @@
           "type": "Int",
           "doc": "File mode: owner read-only (0o400, the default) or owner and group read (0o440).",
           "def": 256
+        },
+        "variable": {
+          "type": "EnvName?",
+          "doc": "Also set this environment variable to what the file holds, less one trailing\nnewline, for an app that reads no files. The value is not in the container's\nconfiguration: a helper reads the file as the container's user and then\nbecomes the app, so `docker exec` and health checks do not see it."
         }
       }
     },

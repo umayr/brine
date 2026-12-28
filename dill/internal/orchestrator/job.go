@@ -155,6 +155,14 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	mounts = append(mounts, secretBinds(s.Secrets)...)
+	helper, err := throughHelper(ctx, d, s.Image, s.Entrypoint, s.Command, s.Secrets)
+	if err != nil {
+		return "", err
+	}
+	if helper != nil {
+		s.Entrypoint, s.Command = helper.entrypoint, helper.command
+		mounts = append(mounts, secretBinds([]config.ResolvedSecret{helper.mount})...)
+	}
 	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
@@ -276,8 +284,6 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	}
 	spec := specgen.NewSpecGenerator(image, false)
 	spec.Name = s.Name
-	spec.Command = s.Command
-	spec.Entrypoint = s.Entrypoint
 	spec.User = s.User
 	spec.CapDrop = s.CapDrop
 	spec.Labels = s.Labels
@@ -310,6 +316,15 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	addSecretBinds(spec, s.Secrets)
+	spec.Command, spec.Entrypoint = s.Command, s.Entrypoint
+	helper, err := throughHelper(ctx, p, image, s.Entrypoint, s.Command, s.Secrets)
+	if err != nil {
+		return "", err
+	}
+	if helper != nil {
+		spec.Command, spec.Entrypoint = helper.command, helper.entrypoint
+		addSecretBinds(spec, []config.ResolvedSecret{helper.mount})
+	}
 	r, e := containers.CreateWithSpec(p.operationContext(ctx), spec, nil)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob

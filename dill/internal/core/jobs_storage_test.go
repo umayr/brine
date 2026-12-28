@@ -85,12 +85,17 @@ func TestJobRevisionCoversMountsAndGrantsOnly(t *testing.T) {
 	if again, _ := jobRevision(t, changed); again != base {
 		t.Fatal("revision follows the secret file")
 	}
+	// What a job without variables has recorded stays as it was.
+	if base != "19fc96532a926d5b7102644b759cee35ddfa8ff833fbd50879c691362c6bdc3d" {
+		t.Fatal("revision changed:", base)
+	}
 	for name, change := range map[string]func(*config.Job){
 		"mount": func(j *config.Job) { j.Mounts = j.Mounts[:1] },
 		"source": func(j *config.Job) {
 			j.Mounts[1] = json.RawMessage(`{"type":"bind","source":"/srv/other","target":"/data","readOnly":true}`)
 		},
-		"grant": func(j *config.Job) { j.Secrets[0].UID = 10 },
+		"grant":    func(j *config.Job) { j.Secrets[0].UID = 10 },
+		"variable": func(j *config.Job) { j.Secrets[0].Variable = "TOKEN" },
 	} {
 		cfg := storageConfig()
 		change(cfg.Jobs["migrate"])
