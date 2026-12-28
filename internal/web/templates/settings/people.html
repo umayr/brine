@@ -11,7 +11,7 @@
     {{if .SSO}}
     <p>They sign in with your provider on Brine's sign-in page. {{if .Groups}}Their role comes from the provider's groups.{{else}}They have no access until you give them a role here.{{end}}</p>
     {{else}}
-    <p>Others sign in through your own provider, such as Authelia, Authentik or Keycloak. <a class="set-link" href="https://github.com/umayr/brine/blob/main/docs/sign-in.md" rel="noreferrer noopener" target="_blank">The sign-in guide</a> has the steps for each.</p>
+    <p>Others sign in through your own provider, such as Authelia, Authentik or Keycloak. <a class="set-link" href="https://umayr.github.io/brine/access/provider/" rel="noreferrer noopener" target="_blank">The sign-in guide</a> has the steps for each.</p>
     {{$address := or .Address "https://brine.example.com"}}
     <ol{{if not .Address}} data-own-origin="{{$address}}"{{end}}>
       <li><p>Add Brine there as a client, with this redirect:</p>{{template "ui/copy" (dict "Text" (print $address "/login/oidc/callback") "What" "the redirect address")}}</li>

@@ -5,9 +5,12 @@ import { blockAt, read, tokenAt } from './scan.js';
 import { fileOf, model } from './state.js';
 import { plain } from './help-text.js';
 
-const REFERENCE = 'https://github.com/umayr/brine/blob/main/dill/docs/recipe.md';
-// Where the recipe reference tells of each class.
-const SECTION = { Recipe: 'stack', Service: 'service', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'snapshot', Port: 'mounts-ports-networking', Mount: 'mounts-ports-networking', NetworkAttachment: 'mounts-ports-networking', Device: 'limits-and-privileges' };
+const REFERENCE = 'https://umayr.github.io/brine/recipes/fields/';
+// The heading there of each class. scripts/site-check.mjs looks for them.
+const SECTION = {
+  Recipe: 'stack', Service: 'service', Dependency: 'dependency', HealthCheck: 'health-check', LifecycleHooks: 'hooks', Port: 'port', Mount: 'mount',
+  Logging: 'logging', Device: 'device', SecretGrant: 'secret-grant', NetworkAttachment: 'network-attachment', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'snapshot',
+};
 
 function about(state, token) {
   if (!token || token.t !== 'id') return null;

@@ -192,7 +192,7 @@ def snapshot(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone")
 
 
-# The commands of the example in docs/snapshots.md.
+# The commands of the example in the documentation, "Save data before updates".
 GUIDE_SAVE = ("cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && "
               "sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
 GUIDE_REMOVE = r'cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"'

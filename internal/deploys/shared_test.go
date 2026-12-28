@@ -21,7 +21,7 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// The example of docs/git.md.
+// Two stacks of one repository that import a file beside their folders.
 const (
 	sharedWeb = `import "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 

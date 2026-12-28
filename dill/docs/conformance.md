@@ -32,7 +32,7 @@ On macOS, `scripts/integration-colima-docker.sh`, `integration-lima-podman.sh` a
 `TestConformancePreflightFailuresMutateNothing` injects one fault into a pending change and requires the same engine inventory afterwards. It covers: evaluation and schema errors, dependency and label errors, foreign containers, volumes and networks, missing external resources, unmet job requirements, missing image health check or prepared image, unauthorized privilege, and Podman-unsupported properties. Unit tests with a fake engine (`TestConformanceUpFailureBeforeMutation` and others) cover the same ordering.
 
 - Job and image checks run after `pullPolicy = "always"` pulls, so pulled images can remain.
-- [Probes](lifecycle-failures.md#up-fails-before-it-disrupts) cover create-time failures, not start failures.
+- [Probes](https://umayr.github.io/brine/dill/failures/#before-anything-stops) cover create-time failures, not start failures.
 - Skips are logged with a reason and are not passes: Podman-only cases on Docker, `cpuset` on rootless Podman CI, and unsupported Podman properties.
 
 Not covered: operator policy, permission, size and mount-identity checks, and checks before each individual disruptive action.

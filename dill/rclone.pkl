@@ -1,5 +1,5 @@
 /// Snapshot and backup blocks that keep data with rclone, one folder for each.
-/// The guide is Brine's docs/offsite-backups.md.
+/// The guide is <https://umayr.github.io/brine/backups/offsite/>.
 module rclone
 
 extends "offsite.pkl"

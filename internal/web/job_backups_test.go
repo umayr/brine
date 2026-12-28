@@ -159,7 +159,7 @@ func TestStackBackupJobs(t *testing.T) {
 
 	recipe.Jobs(t)
 	body := get()
-	hasAll(t, "backups", body, "This stack has no backup job.", "docs/stack-backups.md#add-a-job")
+	hasAll(t, "backups", body, "This stack has no backup job.", "/backups/daily/#write-the-job")
 	lacks(t, body, "<select class=\"ui-select ui-mono\" id=\"backup-job\"", "Save schedule")
 
 	recipe.Jobs(t, "backup")
