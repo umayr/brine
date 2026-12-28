@@ -123,7 +123,9 @@ list shows the first published port.
 ## Images, networks and volumes
 
 **Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
-no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
+no container uses. The list shows a digest cut to 12 characters, and a
+[kept image](going-back.md#kept-images) as **old image, kept** (**kept image** when
+only saved data keeps it); the opened line has the whole name, and the filter finds it. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
