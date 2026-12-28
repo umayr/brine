@@ -2,8 +2,11 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -97,5 +100,76 @@ func TestAnUnclearNameActsOnNoStack(t *testing.T) {
 	}
 	if err := s.DeleteUnreadable(unnamed); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Two Brines cannot share a data folder, but a name must not be given twice where
+// a first process died between making the folder and answering.
+func TestACrashWhileMakingLeavesTheNameFreeOrTaken(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Left by a crash before the rename.
+	stage := filepath.Join(s.dataDir, ".stack-new-1")
+	git := filepath.Join(s.dataDir, "stacks", ".git-attempt-1", "stacks", string(newStackID()), "repo")
+	for _, dir := range []string{stage, git} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Create("web", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create("web", "x"); err == nil {
+		t.Fatal("the name was given twice")
+	}
+}
+
+// Of many asked for at once, one stack gets the name.
+func TestOneNameAskedForAtOnceIsGivenOnce(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made atomic.Int32
+	var wg sync.WaitGroup
+	for range 40 {
+		wg.Go(func() {
+			if _, err := s.Create("web", "x"); err == nil {
+				made.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if list, broken, err := s.ListAll(); made.Load() != 1 || len(list) != 1 || len(broken) != 0 || err != nil {
+		t.Fatal(made.Load(), list, broken, err)
+	}
+}
+
+func BenchmarkFind(b *testing.B) {
+	for _, n := range []int{50, 200} {
+		s, err := NewFSStore(b.TempDir())
+		if err != nil {
+			b.Fatal(err)
+		}
+		var id StackID
+		for i := range n {
+			st, err := s.Create(fmt.Sprintf("stack-%d", i), "x")
+			if err != nil {
+				b.Fatal(err)
+			}
+			id = st.ID
+		}
+		b.Run(fmt.Sprintf("Find of %d", n), func(b *testing.B) {
+			for b.Loop() {
+				_, _ = s.Find("stack-7")
+			}
+		})
+		b.Run(fmt.Sprintf("Get of %d", n), func(b *testing.B) {
+			for b.Loop() {
+				_, _ = s.Get(id)
+			}
+		})
 	}
 }

@@ -4,6 +4,8 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -12,12 +14,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -27,7 +31,7 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-const reviewID = store.StackID("_0123456789abcdef0123456789abcdef")
+const ownID = store.StackID("_0123456789abcdef0123456789abcdef")
 
 // crossNames gives the stacks of the rig each other's name, as renaming will:
 // the stack app is then named other, and the stack other app.
@@ -83,23 +87,23 @@ func secretsAfterRemake(t *testing.T, id store.StackID) string {
 	return f.log(t)
 }
 
-// docs/secrets.md: "or the name is reused and the next operation removes those
-// the new stack has no source for".
-func TestReviewANewStackDoesNotGetTheSecretFilesOfADeletedOne(t *testing.T) {
-	t.Run("as before the branch", func(t *testing.T) {
+// docs/secrets.md: a new stack of a deleted one's name removes the files left
+// under it.
+func TestANewStackDoesNotGetTheSecretFilesOfADeletedOne(t *testing.T) {
+	t.Run("the name as ID", func(t *testing.T) {
 		if calls := secretsAfterRemake(t, "example"); !strings.Contains(calls, "secrets remove db-password") {
 			t.Fatalf("calls:\n%s", calls)
 		}
 	})
-	t.Run("with an ID of its own", func(t *testing.T) {
-		if calls := secretsAfterRemake(t, reviewID); !strings.Contains(calls, "secrets remove db-password") {
+	t.Run("an ID of its own", func(t *testing.T) {
+		if calls := secretsAfterRemake(t, ownID); !strings.Contains(calls, "secrets remove db-password") {
 			t.Fatalf("the deleted stack's secret file is left for the new one; calls:\n%s", calls)
 		}
 	})
 }
 
-// Expected to pass: the binding is by ID, and the host's folder by name.
-func TestReviewSecretsOfCrossedStacksGoToTheirOwnFolder(t *testing.T) {
+// The binding is by ID, and the host's folder by name.
+func TestSecretsOfCrossedStacksGoToTheirOwnFolder(t *testing.T) {
 	f := secretsServer(t)
 	captureLog(t)
 	made := time.Now().UTC()
@@ -115,8 +119,8 @@ func TestReviewSecretsOfCrossedStacksGoToTheirOwnFolder(t *testing.T) {
 	}
 }
 
-// Expected to pass: the setting is the stack's that is named.
-func TestReviewASecondPersonIsNeededForTheNamedStackOnly(t *testing.T) {
+// The setting is the stack's that is named.
+func TestASecondPersonIsNeededForTheNamedStackOnly(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	rig.crossNames()
@@ -132,7 +136,7 @@ func TestReviewASecondPersonIsNeededForTheNamedStackOnly(t *testing.T) {
 
 // ---------------------------------------------------------------- drafts
 
-func TestReviewAcceptingADraftLeadsToItsOwnStack(t *testing.T) {
+func TestAcceptingADraftLeadsToItsOwnStack(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -153,7 +157,7 @@ func TestReviewAcceptingADraftLeadsToItsOwnStack(t *testing.T) {
 	}
 }
 
-func TestReviewDiscardingADraftIsAuditedUnderItsOwnStack(t *testing.T) {
+func TestDiscardingADraftIsAuditedUnderItsOwnStack(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -166,7 +170,7 @@ func TestReviewDiscardingADraftIsAuditedUnderItsOwnStack(t *testing.T) {
 }
 
 // The host is asked with the variables of the draft's stack.
-func TestReviewADraftIsPlannedAsItsOwnStack(t *testing.T) {
+func TestADraftIsPlannedAsItsOwnStack(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -188,7 +192,7 @@ func slicesOf(m map[string]string) (out []string) {
 	return out
 }
 
-func TestReviewAnAgentSeesAStacksOwnDrafts(t *testing.T) {
+func TestAnAgentSeesAStacksOwnDrafts(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})
@@ -204,7 +208,7 @@ func TestReviewAnAgentSeesAStacksOwnDrafts(t *testing.T) {
 // ---------------------------------------------------------------- reviews
 
 // A plan made before a rename has the old name in it, which another stack has now.
-func TestReviewAPlanIsNotAppliedToTheStackThatTookTheName(t *testing.T) {
+func TestAPlanIsNotAppliedToTheStackThatTookTheName(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images, rig.host.existing = "succeeded", &agentapi.PlanImages{}, nil
@@ -225,7 +229,7 @@ func TestReviewAPlanIsNotAppliedToTheStackThatTookTheName(t *testing.T) {
 
 // ---------------------------------------------------------------- tokens
 
-func TestReviewTheTokenPageNamesTheTokensStack(t *testing.T) {
+func TestTheTokenPageNamesTheTokensStack(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.limited("ci", auth.RightDeploy, "app")
@@ -243,8 +247,8 @@ func TestReviewTheTokenPageNamesTheTokensStack(t *testing.T) {
 	}
 }
 
-// Expected to pass: what the token reaches is by ID.
-func TestReviewALimitedTokenStaysWithItsStack(t *testing.T) {
+// What the token reaches is by ID.
+func TestALimitedTokenStaysWithItsStack(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
 	token := rig.limited("ci", auth.RightDeploy, "app")
@@ -266,19 +270,19 @@ func TestReviewALimitedTokenStaysWithItsStack(t *testing.T) {
 // ---------------------------------------------------------------- audit
 
 // The entry for making a stack is what tells its ID later.
-func TestReviewMakingAStackFromAnAppIsAuditedWithItsID(t *testing.T) {
+func TestMakingAStackFromAnAppIsAuditedWithItsID(t *testing.T) {
 	t.Parallel()
 	f := catalogServer(t)
-	f.st.SetNewID(func(string) store.StackID { return reviewID })
+	f.st.SetNewID(func(string) store.StackID { return ownID })
 	if code, body := f.api(`{"source":"brine","app":"uptime-kuma","name":"kuma","values":{"port":"3999"}}`, bearer); code != http.StatusCreated {
 		t.Fatal(code, body)
 	}
-	if e := lastEntry(t, f.s, "stack.create"); e.Stack != "kuma" || e.StackID != reviewID {
+	if e := lastEntry(t, f.s, "stack.create"); e.Stack != "kuma" || e.StackID != ownID {
 		t.Errorf("entry: stack %q, ID %q", e.Stack, e.StackID)
 	}
 }
 
-func TestReviewDeletingAnUnreadableStackIsAuditedWithItsID(t *testing.T) {
+func TestDeletingAnUnreadableStackIsAuditedWithItsID(t *testing.T) {
 	t.Parallel()
 	f := newClassFixture(t)
 	testutil.OK(t, os.MkdirAll(filepath.Join(f.s.Config.DataDir, "stacks", "half"), 0o700))
@@ -290,9 +294,9 @@ func TestReviewDeletingAnUnreadableStackIsAuditedWithItsID(t *testing.T) {
 
 // ---------------------------------------------------------------- variables
 
-func TestReviewADeletedStacksVariablesDoNotStayForGood(t *testing.T) {
+func TestADeletedStacksVariablesDoNotStayForGood(t *testing.T) {
 	const old = "synthetic-value-of-the-deleted-stack"
-	for name, id := range map[string]store.StackID{"as before the branch": "web", "with an ID of its own": reviewID} {
+	for name, id := range map[string]store.StackID{"the name as ID": "web", "an ID of its own": ownID} {
 		t.Run(name, func(t *testing.T) {
 			f := newClassFixture(t)
 			made := func() {
@@ -326,10 +330,10 @@ func TestReviewADeletedStacksVariablesDoNotStayForGood(t *testing.T) {
 // ---------------------------------------------------------------- the API
 
 // What an incoming request's answer says of the deploy it sent.
-func TestReviewAWebhookRequestShowsNoID(t *testing.T) {
+func TestAWebhookRequestShowsNoID(t *testing.T) {
 	t.Parallel()
 	f := secretsServer(t)
-	f.st.SetNewID(func(string) store.StackID { return reviewID })
+	f.st.SetNewID(func(string) store.StackID { return ownID })
 	st := testutil.Create(t, f.st, "web", "engine = \"docker\"\n")
 	f.runner.ResolveStack = func(string) (store.StackID, string, error) { return st.ID, st.Name, nil }
 	f.runner.CheckSource = func(string) error { return nil }
@@ -346,16 +350,16 @@ func TestReviewAWebhookRequestShowsNoID(t *testing.T) {
 		got = request(f.s, "GET", "/api/webhooks/requests", "", bearer).Body.String()
 		return strings.Contains(got, `"deploy":`)
 	})
-	if strings.Contains(got, string(reviewID)) {
+	if strings.Contains(got, string(ownID)) {
 		t.Errorf("the ID stands where the stack's name was: %s", got)
 	}
 }
 
 // TestNoAnswerShowsAStacksID with a run that was planned.
-func TestReviewARunsAnswerShowsNoID(t *testing.T) {
+func TestARunsAnswerShowsNoID(t *testing.T) {
 	t.Parallel()
 	f := newClassFixture(t)
-	f.s.Stacks.SetNewID(func(string) store.StackID { return reviewID })
+	f.s.Stacks.SetNewID(func(string) store.StackID { return ownID })
 	answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
 	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["web"]}`)
 	list, err := f.s.runs.List()
@@ -365,25 +369,25 @@ func TestReviewARunsAnswerShowsNoID(t *testing.T) {
 		v, err := f.s.runs.Get(t.Context(), list[0].ID)
 		return err == nil && len(v.Executions) > 0 && v.Executions[0].State != runs.Planning
 	})
-	if got := answered(t, f, http.MethodGet, "/api/runs/"+list[0].ID, asJSON, ""); strings.Contains(got, string(reviewID)) {
+	if got := answered(t, f, http.MethodGet, "/api/runs/"+list[0].ID, asJSON, ""); strings.Contains(got, string(ownID)) {
 		t.Errorf("the ID is in %s", got)
 	}
 }
 
 // A new stack whose meta.json is lost, as of a delete that was cut short: no
 // stack can be made until it is deleted.
-func TestReviewAHalfDeletedNewStackCanBeDeleted(t *testing.T) {
+func TestAHalfDeletedNewStackCanBeDeleted(t *testing.T) {
 	t.Parallel()
 	f := newClassFixture(t)
-	f.s.Stacks.SetNewID(func(string) store.StackID { return reviewID })
+	f.s.Stacks.SetNewID(func(string) store.StackID { return ownID })
 	answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
-	folder := filepath.Join(f.s.Config.DataDir, "stacks", string(reviewID))
+	folder := filepath.Join(f.s.Config.DataDir, "stacks", string(ownID))
 	testutil.OK(t, os.Remove(filepath.Join(folder, "meta.json")))
 	send := func(method, path, body string) (int, string) {
 		w := request(f.s, method, path, body, map[string]string{"Authorization": "Bearer " + f.ownerToken, "Content-Type": asJSON})
 		return w.Code, w.Body.String()
 	}
-	code, body := send(http.MethodDelete, "/api/stacks/"+string(reviewID), `{"confirm":"`+string(reviewID)+`"}`)
+	code, body := send(http.MethodDelete, "/api/stacks/"+string(ownID), `{"confirm":"`+string(ownID)+`"}`)
 	if code != http.StatusNoContent {
 		t.Errorf("delete: %d %s", code, body)
 	}
@@ -409,7 +413,7 @@ func TestFilesLeftUnderANameStopTheNextStackOfIt(t *testing.T) {
 		}
 	}
 	remake(request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true}`, bearer), http.StatusNoContent)
-	f.st.SetNewID(func(string) store.StackID { return reviewID })
+	f.st.SetNewID(func(string) store.StackID { return ownID })
 	remake(request(f.s, http.MethodPost, "/api/stacks", `{"name":"example","pkl_content":"engine = \"docker\"\n"}`, bearer), http.StatusCreated)
 	f.host.refuseRemove = true
 	f.log(t)
@@ -442,5 +446,115 @@ func TestDeletingAnUnreadableStackWithAnOpenRequestSaysWhatIsKept(t *testing.T) 
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 		})
+	}
+}
+
+// findsStacks has the runner of dispatcherServer know more than "example".
+func findsStacks(runner *dill.Runner, st *store.FSStore) {
+	byPath := func(path string) (*store.Stack, error) {
+		return st.Get(store.StackID(filepath.Base(filepath.Dir(path))))
+	}
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
+		stack, err := byPath(path)
+		if err != nil {
+			return "", "", err
+		}
+		return stack.ID, stack.Name, nil
+	}
+	runner.CheckSource = func(path string) error {
+		stack, err := byPath(path)
+		if err == nil {
+			_, err = st.ReadFile(stack.ID, filepath.Base(path))
+		}
+		return err
+	}
+}
+
+// The next operation of a stack made again under a name removes the files left
+// under it, also when its ID is another one.
+func TestAStackMadeAgainRemovesTheSecretFilesLeftUnderItsName(t *testing.T) {
+	for name, id := range map[string]store.StackID{"the name as ID": "example", "an ID of its own": ownID} {
+		t.Run(name, func(t *testing.T) {
+			f := secretsServer(t)
+			findsStacks(f.runner, f.st)
+			f.bind(t)
+			f.webhook(t, "deploy", "first")
+			if first := f.log(t); !strings.Contains(first, "secrets write db-password") {
+				t.Fatal("the first deploy wrote no file:", first)
+			}
+			testutil.OK(t, f.st.Delete("example"))
+			f.st.SetNewID(func(string) store.StackID { return id })
+			testutil.Create(t, f.st, "example", "engine = \"docker\"\n")
+			if code, body := operate(t, f.s, "up"); code != http.StatusOK {
+				t.Fatal(code, body)
+			}
+			if again := f.log(t); !strings.Contains(again, "secrets remove db-password") {
+				t.Errorf("the new stack's deploy left the old secret file: %q", again)
+			}
+		})
+	}
+}
+
+// Stacks made, changed, deployed, listed, deleted and made again at once
+// give no server error, no name twice and no stack with another's files.
+func TestStacksMadeAndDeletedWhileTheyDeploy(t *testing.T) {
+	s, st, runner, _ := dispatcherServer(t)
+	findsStacks(runner, st)
+	n := 0
+	st.SetNewID(func(string) store.StackID { n++; return store.StackID(fmt.Sprintf("_%032x", n)) })
+	server := httptest.NewServer(s.router)
+	defer server.Close()
+	do := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, server.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", bearer["Authorization"])
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	names := []string{"one", "two", "three"}
+	var mu sync.Mutex
+	codes := map[string]int{}
+	var wg sync.WaitGroup
+	for w := range 9 {
+		wg.Go(func() {
+			for i := range 10 {
+				name := names[(w+i)%len(names)]
+				source := `engine = \"docker\" // ` + name + `\n`
+				step := [][3]string{
+					{http.MethodPost, "/api/stacks", `{"name":"` + name + `","pkl_content":"` + source + `"}`},
+					{http.MethodPost, "/api/stacks/" + name + "/up", ""},
+					{http.MethodPut, "/api/stacks/" + name, `{"pkl_content":"` + source + `"}`},
+					{http.MethodGet, "/api/stacks", ""},
+					{http.MethodDelete, "/api/stacks/" + name, `{"keep_containers":true,"confirm":"` + name + `"}`},
+				}[(w*2+i)%5]
+				code, body := do(step[0], step[1], step[2])
+				verb := step[0] + " " + strings.Replace(step[1], name, "N", 1)
+				mu.Lock()
+				codes[fmt.Sprint(verb, " ", code)]++
+				mu.Unlock()
+				if code == 0 || code >= 500 {
+					t.Errorf("%s: %d %s", verb, code, body)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	t.Log(codes)
+	list, broken, err := st.ListAll()
+	if err != nil || len(broken) != 0 {
+		t.Fatal(broken, err)
+	}
+	seen := map[string]bool{}
+	for _, one := range list {
+		text, err := st.ReadPkl(one.ID)
+		if err != nil || seen[one.Name] || one.Name != "example" && !strings.Contains(text, "// "+one.Name) {
+			t.Errorf("%s (%s): %q %v", one.Name, one.ID, text, err)
+		}
+		seen[one.Name] = true
 	}
 }
