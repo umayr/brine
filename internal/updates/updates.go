@@ -70,6 +70,9 @@ var (
 	ErrState = errors.New("the saved update checks cannot be read")
 )
 
+// ReasonEarlier is why nothing is checked while an earlier version runs.
+const ReasonEarlier = "not checked while an earlier version runs"
+
 // Stack is a stack Brine has.
 type Stack struct {
 	ID      store.StackID
@@ -83,6 +86,9 @@ type Image struct {
 	Service, Reference string
 	// Never is pull policy never: an update would not pull it.
 	Never bool
+	// Earlier is that Never is Brine's doing: an earlier version runs, which
+	// going back deployed without pulling.
+	Earlier bool
 }
 
 // Deploy is a stack's last successful deploy. ID is empty for a stack that was
@@ -155,8 +161,10 @@ func (r Result) Asked() (oldest *time.Time) {
 }
 
 type state struct {
-	Off    bool                     `json:"off,omitempty"`
-	Stacks map[store.StackID]Result `json:"stacks,omitempty"`
+	Off bool `json:"off,omitempty"`
+	// AgentsKept turns "Upgrade agents by themselves" off.
+	AgentsKept bool                     `json:"agents_kept,omitempty"`
+	Stacks     map[store.StackID]Result `json:"stacks,omitempty"`
 	// Versions are by "host repository:tag", with no host for this machine.
 	Versions map[string]Version `json:"versions,omitempty"`
 	// WaitDays is the default wait of update rules, and Seen when digests were
@@ -250,6 +258,25 @@ func (c *Checker) SetEnabled(on bool) error {
 			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
 		}
 	}
+	return c.save()
+}
+
+// UpgradesAgents is whether Brine upgrades its hosts' agents by itself. It is
+// false while the settings cannot be read.
+func (c *Checker) UpgradesAgents() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err == nil && settingsfile.Or(c.file.UpgradeAgents, !c.st.AgentsKept)
+}
+
+// SetUpgradesAgents keeps the setting.
+func (c *Checker) SetUpgradesAgents(on bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.st.AgentsKept = !on
 	return c.save()
 }
 
@@ -426,6 +453,9 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		// An update pulls no pinned image anyway, so the policy says no more.
 		case image.Never && !pinned:
 			next.State, next.Reason = CannotTell, "the service is set to never pull"
+			if image.Earlier {
+				next.Reason = ReasonEarlier
+			}
 		case refused[key]:
 			next.State, next.Reason = CannotTell, reasons[loginRefused]
 		case !asked && now.Before(failed.until):

@@ -77,6 +77,8 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
+    // Create is beside the heading, and ready.
+    await expect(notes.getByRole('button', { name: 'Create' })).toBeFocused();
     // Shown at once: only what has to be acted on.
     const act = notes.locator('[data-compose-act]');
     await expect(act).toContainText('db · POSTGRES_PASSWORD (line 15)');

@@ -802,6 +802,9 @@
         consoleBox.disabled = $('[data-console-field]', dialog).hidden = !offered;
         if (!offered) consoleBox.checked = false;
       }
+      // With deploy access an agent always upgrades by itself.
+      const upgradeBox = form.elements.self_upgrade;
+      if (upgradeBox) upgradeBox.disabled = $('[data-upgrade-field]', dialog).hidden = form.elements.access.value === 'deploy';
       if (engineSwitch) {
         // Edit: another engine leaves the running agent in place, and crossing
         // between rootful and rootless also changes the agent's key.
@@ -924,6 +927,26 @@
   }
 
   // ------------------------------------------------------------ remove dialog
+
+  // The button is drawn again with the region, so it is caught at the page.
+  document.addEventListener('click', async event => {
+    const button = event.target.closest?.('[data-host-upgrade-run]');
+    if (!button) return;
+    const error = $('[data-host-upgrade-error]');
+    button.disabled = true; error.hidden = true;
+    let problem = "Couldn't start the upgrade. Refresh and look before trying again.";
+    try {
+      const response = await fetch(button.dataset.hostUpgradeRun, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: window.brineHeaders({ Accept: 'application/json' }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (response.ok && body.ok) { await refreshRegion(); return; }
+      problem = body.error || problem;
+    } catch (_) { /* what happened is not known: the words say to look */ }
+    BrineUI.tell(error, problem);
+    error.hidden = false; button.disabled = false;
+  });
 
   const revoke = $('[data-revoke-dialog]');
   if (revoke) {

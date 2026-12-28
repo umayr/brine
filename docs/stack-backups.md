@@ -67,6 +67,18 @@ Create the empty `.mounted` file on the NAS once. `db` is a [secret](secrets.md)
 never put passwords in variables. Do not make the job a `beforeUp` or `afterJobs`
 prerequisite: its ID changes each run, so a deploy would not count it as run.
 
+## Restore
+
+Brine does not restore a backup: you do, with the tool that made it. Find it
+where the job wrote it (the **Backup ID** names the run), restore it into an
+empty place and check it, then stop what writes the data, put it back and start
+it again.
+
+- A [restic or rclone](offsite-backups.md#restore-on-another-machine) block's
+  backup.
+- A dump of your own job: restore it as in [Check a backup](#check-a-backup),
+  then into the real database with the same tool.
+
 ## Check a backup
 
 Do this after setting up, and when the database or its version changes. Run it

@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"maps"
 	"net/http"
 	"os/exec"
 	"slices"
@@ -616,7 +617,8 @@ func TestHostApplyStartRefusals(t *testing.T) {
 	}
 }
 
-// A network owner and its consumers are for up.
+// Whatever gives a network owner a new network restarts what runs in the old
+// one, after it, and Docker's and Podman's own restart does not.
 func TestHostApplyStartNetworkOwner(t *testing.T) {
 	f := newApplyFixture(t)
 	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`network { service = "vpn" }`)})
@@ -628,9 +630,65 @@ func TestHostApplyStartNetworkOwner(t *testing.T) {
 			f.apply(down, p)
 		}
 	})
-	if _, err := f.h.Plan(f.ctx, f.removal(host.Restart, true)); reasonOf(t, err) != host.ReasonUnsupported {
-		t.Fatal(err)
+	vpn, web := f.stack+"_vpn", f.stack+"_web"
+	shares := func(after string) {
+		t.Helper()
+		links := runEngine(t, f.env, "exec", web, "ls", "/sys/class/net")
+		if a, b := runEngine(t, f.env, "exec", vpn, "readlink", "/proc/self/ns/net"), runEngine(t, f.env, "exec", web, "readlink", "/proc/self/ns/net"); a != b {
+			t.Fatalf("%s: web is in %s with %q, its owner in %s", after, b, links, a)
+		}
 	}
+	act := func(action host.Action, want map[string]host.Verb, services ...string) {
+		t.Helper()
+		r := f.removal(action, true)
+		r.Services = services
+		p := f.plan(r)
+		got := map[string]host.Verb{}
+		for _, c := range p.Changes {
+			got[c.Resource.Service] = c.Verb
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("%s %v: plan %v, want %v", action, services, got, want)
+		}
+		if res, err := f.apply(r, p); err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(action, services, err, failureDetail(err), res)
+		}
+	}
+
+	runEngine(t, f.env, "restart", "-t", "1", vpn)
+	if links := runEngine(t, f.env, "exec", web, "ls", "/sys/class/net"); links != "lo" {
+		t.Fatalf("web still has %q after the engine restarted its owner alone", links)
+	}
+	// What the keeper sends for it, which leaves the owner as it is.
+	r := f.removal(host.Restart, true)
+	r.Services, r.NoDeps = []string{"web"}, true
+	if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("restart web alone:", err, failureDetail(err), res)
+	}
+	shares("restart of web")
+
+	act(host.Restart, map[string]host.Verb{"vpn": host.VerbRestart, "web": host.VerbRestart}, "vpn")
+	shares("restart of vpn")
+	act(host.Restart, map[string]host.Verb{"vpn": host.VerbRestart, "web": host.VerbRestart})
+	shares("restart of the stack")
+
+	runEngine(t, f.env, "stop", "-t", "1", vpn)
+	r = f.removal(host.Start, true)
+	r.Services, r.NoDeps = []string{"web"}, true
+	if _, err := f.h.Plan(f.ctx, r); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("web without its owner:", err)
+	}
+	act(host.Start, map[string]host.Verb{"vpn": host.VerbStart, "web": host.VerbRestart}, "vpn")
+	shares("start of a stopped owner")
+
+	// One that does not run is left so.
+	runEngine(t, f.env, "stop", "-t", "1", web)
+	act(host.Restart, map[string]host.Verb{"vpn": host.VerbRestart}, "vpn")
+	if got := runEngine(t, f.env, "inspect", "--format", "{{.State.Status}}", web); got != "exited" {
+		t.Fatal("web is", got)
+	}
+	act(host.Start, map[string]host.Verb{"vpn": host.VerbNone, "web": host.VerbStart}, "web")
+	shares("start of web")
 }
 
 // jobRequest is a request for the job action.

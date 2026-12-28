@@ -159,17 +159,8 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err != nil {
 		return err
 	}
-	for n, s := range cfg.Services {
-		if s.NetworkOwner != "" && (selected[n] != nil || selected[s.NetworkOwner] != nil) {
-			return fmt.Errorf("use ordinary up to reconcile managed network owner %q and its consumers", s.NetworkOwner)
-		}
-	}
 	if *noDeps {
 		selected = withoutDependencies(selected)
-	}
-	g, err := dag.Build(selected)
-	if err != nil {
-		return err
 	}
 	stack := resolveStackNameWithOptions(cfg, opts)
 	engine, err := openEngine(ctx, cfg, opts)
@@ -185,6 +176,23 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
 		return err
 	}
+	selected = maps.Clone(selected)
+	sharers, err := core.WithSharers(ctx, engine, stack, cfg, selected, fs.Args(), restart, *noDeps)
+	if err != nil {
+		return err
+	}
+	g, err := dag.Build(selected)
+	if err != nil {
+		return err
+	}
+	// What is stopped before it is started again: what a restart names, and what
+	// shares the network of a service that gets a new one.
+	again := map[string]bool{}
+	for service := range selected {
+		if restart && (len(fs.Args()) == 0 || slices.Contains(fs.Args(), service)) || slices.Contains(sharers, service) {
+			again[service] = true
+		}
+	}
 	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, cfg.Files, len(fs.Args()) == 0)
 	if err != nil {
 		return config.ErrSecretUnavailable
@@ -194,7 +202,11 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	}
 	if opts.DryRun {
 		for service := range selected {
-			fmt.Fprintf(opts.output(), "would %s %s\n", name, service)
+			verb := name
+			if again[service] {
+				verb = "restart"
+			}
+			fmt.Fprintf(opts.output(), "would %s %s\n", verb, service)
 		}
 		return nil
 	}
@@ -208,16 +220,16 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := g.Preflight(ctx, run); err != nil {
 		return err
 	}
-	if err := checkStartStorage(ctx, engine, stack, cfg, selected, fs.Args(), restart); err != nil {
+	if err := checkStartStorage(ctx, engine, stack, cfg, selected, again); err != nil {
 		return err
 	}
 	var failures []error
-	if restart {
-		if len(fs.Args()) > 0 {
+	if len(again) > 0 {
+		if !restart || len(fs.Args()) > 0 {
 			// The dependency/stale-name census is a safety boundary, not the
-			// subset restart mutation set. Preserve explicitly requested names.
+			// subset restart mutation set.
 			requested := map[string]string{}
-			for _, service := range fs.Args() {
+			for service := range again {
 				container := cfg.Services[service].EffectiveContainerName(stack, service)
 				requested[container] = ids[container]
 			}
@@ -266,12 +278,12 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 }
 
 // checkStartStorage looks for the storage of what the command starts, before a
-// restart stops anything. What runs already, and is not restarted, is left out.
-func checkStartStorage(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, selected map[string]*config.Service, requested []string, restart bool) error {
+// restart stops anything. What runs already, and is not among again, is left out.
+func checkStartStorage(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, selected map[string]*config.Service, again map[string]bool) error {
 	starting := map[string]string{}
 	for name, service := range selected {
 		container := service.EffectiveContainerName(stack, name)
-		if !restart || len(requested) > 0 && !slices.Contains(requested, name) {
+		if !again[name] {
 			status, err := engine.ServiceStatus(ctx, container)
 			if err != nil {
 				return err

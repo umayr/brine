@@ -8,6 +8,7 @@
     <p id="console-warning" class="ui-note">This opens a shell inside the container. Commands can change its state. Closing the console does not stop commands already running.</p>
     <div data-console-terminal class="cd-console-term" aria-label="Container terminal"></div>
     <p data-console-status class="ui-dialog-text" role="status"></p>
+    <p class="ui-note" data-console-leave hidden>{{template "ui/kbd" "Shift"}}+{{template "ui/kbd" "Tab"}} leaves the console</p>
     <div class="ui-dialog-actions">
       <button type="button" class="ui-button ui-button-outline" data-console-close>Close console</button>
       <button type="button" class="ui-button ui-button-primary" data-console-start>Start console</button>

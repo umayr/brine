@@ -87,8 +87,9 @@ func TestAgentCommandsCarryTheNetworkRange(t *testing.T) {
 			t.Fatal(err)
 		}
 		upgrade := m.upgradeCommand(describing(docker, "docker:x", "edge-box"))
-		for _, command := range []string{join.Command, upgrade} {
-			if !strings.HasSuffix(command, " example/brine:v0.42.0 agent"+want) {
+		// Deploy access upgrades by itself; the agent described here says nothing of it.
+		for command, flags := range map[string]string{join.Command: " --self-upgrade" + want, upgrade: want} {
+			if !strings.HasSuffix(command, " example/brine:v0.42.0 agent"+flags) {
 				t.Errorf("%q: %s", set, command)
 			}
 		}
@@ -112,7 +113,7 @@ func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
 			t.Fatalf("the refusal does not say %q: %q", want, h.Refused)
 		}
 	}
-	if h.RefusedNote != "Agent v0.9.0, Brine v0.17.0" || !strings.HasSuffix(h.Upgrade, " agent") || h.PairedAt.IsZero() {
+	if h.RefusedNote != "Agent v0.9.0, Brine v0.17.0" || !strings.HasSuffix(h.Upgrade, " agent --self-upgrade") || h.PairedAt.IsZero() {
 		t.Fatalf("host %+v", h)
 	}
 	_, err := m.Client(h.ID)
