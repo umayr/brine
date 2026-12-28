@@ -14,6 +14,7 @@ let shown = null;
 let timer = 0;
 let described = null;
 let moved = false;
+let pressed = '';
 
 const targetOf = node => node?.closest?.('[data-tip]') || null;
 const touch = matchMedia('(hover: none)');
@@ -48,7 +49,8 @@ function show(target) {
 }
 
 document.addEventListener('pointerover', event => {
-  if (event.pointerType === 'touch') return;
+  // A button that comes back under a pointer that stayed where it pressed is not hovered anew.
+  if (event.pointerType === 'touch' || `${event.clientX},${event.clientY}` === pressed) return;
   const target = targetOf(event.target);
   if (target === shown && shown) return;
   hide();
@@ -63,7 +65,10 @@ document.addEventListener('focusout', hide);
 document.addEventListener('keydown', event => {
   if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) moved = event.key === 'Tab' || event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
 }, true);
-document.addEventListener('pointerdown', () => { moved = false; }, true);
+document.addEventListener('pointerdown', event => {
+  moved = false;
+  pressed = `${event.clientX},${event.clientY}`;
+}, true);
 document.addEventListener('click', event => {
   const symbol = event.target.closest?.(SYMBOLS);
   if (touch.matches && symbol && targetOf(symbol) === symbol) {
