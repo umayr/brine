@@ -270,7 +270,8 @@ class Running(unittest.TestCase):
                 run.previous_release(args, engine)
             return args.previous_image
 
-        self.assertEqual(previous("pull: manifest unknown"), f"{run.RELEASE_IMAGE}:v0.1.0")
+        for error in ("manifest unknown", f"{run.RELEASE_IMAGE}:v0.2.0: not found"):
+            self.assertEqual(previous("pull: " + error), f"{run.RELEASE_IMAGE}:v0.1.0")
         with self.assertRaises(harness.Failure):
             previous("pull: toomanyrequests")
 

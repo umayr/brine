@@ -75,8 +75,9 @@ def previous_release(args, engine):
         try:
             engine.pull(image)
         except Failure as e:
-            # A tag whose release failed its tests has no image.
-            if "manifest unknown" not in str(e):
+            # A tag whose release failed its tests has no image. Docker says it in
+            # one of two ways, by its image store.
+            if "manifest unknown" not in str(e) and f"{image}: not found" not in str(e):
                 raise
             continue
         args.previous_image = image
