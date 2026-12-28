@@ -3,6 +3,8 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_MANAGED_SECRETS_BASE_URL;
 test.skip(!base, 'Requires the managed secrets fixture');
 
+const setApiToken = '[data-set-secret="api-token"]';
+
 async function open(page) {
   await page.goto(`${base}/login`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
@@ -26,7 +28,7 @@ for (const theme of ['light', 'dark']) {
       await expect(panel.getByText('Managed by Brine · vault')).toBeVisible();
       await expect(panel.getByText('Not set', { exact: true })).toBeVisible();
       await expect(panel.getByText('missing', { exact: true })).toBeVisible();
-      const ways = await Promise.all(['Type a value for api-token', 'Bind api-token to a provider'].map((label) => panel.getByLabel(label).boundingBox()));
+      const ways = await Promise.all([panel.locator(setApiToken), panel.getByLabel('Bind api-token to a provider')].map((button) => button.boundingBox()));
       expect(ways[1].y).toBe(ways[0].y);
       await panel.screenshot({ path: info.outputPath(`secrets-closed-${theme}-${size}.png`) });
       await panel.getByText('Bind another name').click();
@@ -34,7 +36,7 @@ for (const theme of ['light', 'dark']) {
       await expect(panel.getByRole('button', { name: 'Save binding' })).toHaveCount(2);
       await expect(panel.getByRole('button', { name: 'Save binding' }).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      await panel.getByLabel('Type a value for api-token').click();
+      await panel.locator(setApiToken).click();
       await expect(panel.getByLabel('Value of api-token')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.screenshot({ path: info.outputPath(`secrets-${theme}-${size}.png`) });
@@ -65,7 +67,9 @@ test('a binding can be added and removed', async ({ page }) => {
 
 test('a value is typed, hidden, saved as typed and removed, by keyboard alone', async ({ page }, info) => {
   const panel = await open(page);
-  const open_ = panel.getByLabel('Type a value for api-token');
+  const open_ = panel.locator(setApiToken);
+  await expect(open_).toHaveText('Set');
+  await expect(open_).toHaveAccessibleName('Set api-token');
   await open_.focus();
   await page.keyboard.press('Enter');
   const field = panel.getByLabel('Value of api-token');
@@ -93,7 +97,12 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
   await expect(notice).toBeFocused();
   await expect(panel.getByText('Typed value', { exact: true })).toBeVisible();
   expect(await page.content()).not.toContain('first line');
+  await expect(open_).toHaveText('Change');
+  await expect(open_).toHaveAccessibleName('Change api-token');
+  await open_.press('Enter');
+  await expect(panel.getByText('the current value is not shown').filter({ visible: true })).toBeVisible();
   await panel.screenshot({ path: info.outputPath('secrets-typed.png') });
+  await open_.press('Enter');
 
   await panel.getByRole('button', { name: 'Remove typed value for api-token' }).focus();
   await page.keyboard.press('Enter');
@@ -104,10 +113,9 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
 
 test('a save that fails shows an empty field and no success', async ({ page }) => {
   const panel = await open(page);
-  await panel.getByLabel('Type a value for db-password').click();
+  await panel.locator('[data-set-secret="db-password"]').click();
   for (const [value, said] of [['refused', 'A file Brine did not write is at that path'], ['unknown', 'Not known whether db-password was written']]) {
-    const form = panel.locator('details').filter({ has: page.getByLabel('Value of db-password') });
-    if (!(await panel.getByLabel('Value of db-password').isVisible())) await form.locator('summary').click();
+    if (!(await panel.getByLabel('Value of db-password').isVisible())) await panel.locator('[data-set-secret="db-password"]').click();
     await panel.getByLabel('Value of db-password').fill(value);
     await panel.getByRole('button', { name: 'Save value' }).click();
     await expect(panel.getByText(said).first()).toBeVisible();
@@ -116,7 +124,7 @@ test('a save that fails shows an empty field and no success', async ({ page }) =
   }
   // A lost answer empties the field and says the outcome is unknown.
   await page.route('**/managed-secrets/typed', (route) => route.abort());
-  await panel.getByLabel(/db-password again/).click();
+  await panel.locator('[data-set-secret="db-password"]').click();
   await panel.getByLabel('Value of db-password').fill('lost');
   await panel.getByRole('button', { name: 'Save value' }).click();
   await expect(panel.getByText('Not known whether it was saved.')).toBeVisible();
@@ -126,6 +134,6 @@ test('a save that fails shows an empty field and no success', async ({ page }) =
 test('a page that is not secure says the value crosses the network unencrypted', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
   const panel = await open(page);
-  await panel.getByLabel('Type a value for api-token').click();
+  await panel.locator(setApiToken).click();
   await expect(panel.getByText('crosses the network unencrypted').first()).toBeVisible();
 });
