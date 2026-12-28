@@ -23,7 +23,8 @@ for (const [, id] of sections.matchAll(/'([a-z-]+)'/g)) links.add(`${SITE}recipe
 for (const link of links) {
   const [page, id] = link.slice(SITE.length).split('#');
   if (!page) continue;
-  const text = read(`src/content/docs/${page.replace(/\/$/, '')}.md`);
+  const file = `src/content/docs/${page.replace(/\/$/, '')}.md`;
+  const text = read(file) ?? read(`${file}x`);
   if (text === null) wrong.push(`No page ${link}`);
   else if (id && !text.split('\n').some((line) => /^#{2,3} /.test(line) && slug(line.replace(/^#+ /, '')) === id)) wrong.push(`No heading ${link}`);
 }
