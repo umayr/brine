@@ -62,7 +62,7 @@ over the default.
 | Setting | Default |
 | --- | --- |
 | `webhooks` (with alerts and starting apps again) | on |
-| `metricsHistory.enabled` | on |
+| `metricsHistory.enabled`, `keep` | on, `90.d` |
 | `backup.enabled`, `every`, `keep` | on, `24.h`, 7 |
 | `metrics` (the Prometheus page) | off |
 | `console` (on Brine's own host) | off |

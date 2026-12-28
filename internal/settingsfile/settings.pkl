@@ -210,7 +210,7 @@ class MetricsHistory {
   /// Record the figures of every host, as `--metrics-history-enabled` does.
   enabled: Boolean?
 
-  /// Keep history for this long.
+  /// Keep history for this long, 90 days without it.
   keep: Duration(isDays(this, 3650))?
 }
 

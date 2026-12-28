@@ -180,8 +180,11 @@ func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 			t.Errorf("%s: %d", name, w.Code)
 		}
 	}
-	if n, _ := store.Preview(t.Context(), hostB, now); n.Samples != 2 || store.Status().KeepDays != 0 {
+	if n, _ := store.Preview(t.Context(), hostB, now); n.Samples != 2 || store.Status().KeepDays != metricshistory.DefaultKeepDays {
 		t.Fatalf("a refused save changed the history: %d left, %+v", n.Samples, store.Status())
+	}
+	if page := do(router, http.MethodGet, "/settings/metrics-history", nil, session, ""); !strings.Contains(page.Body.String(), `value="90" aria-describedby`) {
+		t.Fatalf("the page does not show the default: %d %s", page.Code, page.Body.String())
 	}
 	kept := do(router, http.MethodPost, keep, url.Values{"days": {"30"}}, session, csrf)
 	if kept.Code != http.StatusOK || !strings.Contains(kept.Body.String(), "Deleted 2 samples older than 30 days") || !strings.Contains(kept.Body.String(), `value="30" aria-describedby`) {

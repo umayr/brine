@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
@@ -148,7 +149,11 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	}
 	h.presentSwitches(f)
 	if h.History != nil {
-		if n := h.History.Status().KeepDays; n > 0 {
+		switch n := h.History.Status().KeepDays; n {
+		case metricshistory.DefaultKeepDays:
+		case 0: // all: the most the file can say
+			f.MetricsHistory.Keep = days(metricshistory.MaxAgeDays)
+		default:
 			f.MetricsHistory.Keep = days(n)
 		}
 	}

@@ -77,7 +77,6 @@ test('the owner sets how many days are kept, by keyboard', async ({ browser }) =
     await page.getByRole('dialog').getByRole('button', { name: 'Save how long history is kept' }).press('Enter');
     await expect(section).toContainText('Saved.');
   };
-  await expect(days).toHaveValue('');
   await save('3650');
   await page.goto(new URL('/settings/metrics-history', base).href);
   await expect(days).toHaveValue('3650');

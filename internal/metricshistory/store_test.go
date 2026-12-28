@@ -120,17 +120,40 @@ func TestKeepDays(t *testing.T) {
 	t.Parallel()
 	s, path := openTest(t, 0)
 	now := time.Now()
-	s.Record("local", sample(now.AddDate(0, 0, -40), 0.5), sample(now.AddDate(0, 0, -20), 0.5), sample(now, 0.5))
+	s.Record("local", sample(now.AddDate(0, 0, -100), 0.5), sample(now.AddDate(0, 0, -40), 0.5), sample(now.AddDate(0, 0, -20), 0.5), sample(now, 0.5))
 	for _, days := range []int{-1, MaxAgeDays + 1} {
 		if err := s.Keep(t.Context(), days); err == nil {
 			t.Fatalf("kept %d days", days)
 		}
 	}
+	// Everything is kept when the owner says so, also after a restart.
+	if err := s.Keep(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.trim(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := rows(t, s); n != 3 {
-		t.Fatalf("%d samples are left with no days set", n)
+	if n, _ := rows(t, s); n != 4 || s.Status().KeepDays != 0 {
+		t.Fatalf("%d samples are left when all are kept, %+v", n, s.Status())
+	}
+	// A file that nobody set the days in keeps the default.
+	if _, err := s.db.Exec("PRAGMA user_version = 0"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.trim(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := rows(t, s); n != 3 || s.Status().KeepDays != DefaultKeepDays {
+		t.Fatalf("%d samples are left with no days set, %+v", n, s.Status())
 	}
 	if err := s.Keep(t.Context(), 30); err != nil {
 		t.Fatal(err)

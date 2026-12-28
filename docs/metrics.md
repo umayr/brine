@@ -122,9 +122,8 @@ is the reading of now. A gap reads **not recorded**, never zero.
 - **Nothing is deleted to make room.** On a full disk, at
   `--metrics-history-max-pages` or when a write fails, the pages say why nothing
   is recorded, and recording goes on by itself once there is room.
-- The owner can set there how many days are kept: older samples are deleted at
-  once and every hour. An older Brine does not know the setting and deletes
-  nothing.
+- Samples are kept for 90 days, and older ones are deleted every hour. The owner
+  can set other days there, or empty the field to keep everything.
 - The owner clears samples older than 7, 30, 90 or 180 days or 1 year, per host
   or all, after a preview. The file does not shrink. API:
   `GET /api/metrics-history/clear?host=&older_than_days=` to preview,

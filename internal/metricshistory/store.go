@@ -1,9 +1,9 @@
 // Package metricshistory records the CPU, memory and disk samples hosts report
 // into an SQLite file, so that a host page can chart them over time. Recording
-// is opt-in and fixed for a run. An owner can clear samples older than an age,
-// or set how many days are kept. Nothing else is deleted, also when there is no
-// room: while samples cannot be written, Status says why, and each new one is
-// tried.
+// is fixed for a run. Samples are kept for DefaultKeepDays, or as many days as
+// an owner sets, who can also clear those older than an age. Nothing else is
+// deleted, also when there is no room: while samples cannot be written, Status
+// says why, and each new one is tried.
 package metricshistory
 
 import (
@@ -23,6 +23,14 @@ import (
 
 // FileName is the history file's name in its folder.
 const FileName = "metrics-history.db"
+
+// DefaultKeepDays is how many days are kept until an owner sets it.
+const DefaultKeepDays = 90
+
+// keepAll is what the file says when an owner chose to keep everything, as 0
+// says that nobody chose. It is more days than there are, so an older Brine,
+// which takes it for a number of days, deletes nothing.
+const keepAll = 1_000_000
 
 const schema = `CREATE TABLE IF NOT EXISTS samples (
 	host TEXT NOT NULL,
@@ -119,7 +127,7 @@ type Store struct {
 	mu     sync.Mutex
 	reason string // why the last sample was not recorded, or ""
 	closed bool
-	keep   int // days, or 0
+	keep   int // days, or 0 for all
 }
 
 // Open opens or creates the history file at path. maxPages, when positive,
@@ -156,6 +164,12 @@ func Open(path string, maxPages int) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("the metrics history file cannot be read: %w", reason(err))
 	}
+	switch s.keep {
+	case 0:
+		s.keep = DefaultKeepDays
+	case keepAll:
+		s.keep = 0
+	}
 	return s, nil
 }
 
@@ -165,9 +179,13 @@ func (s *Store) Keep(ctx context.Context, days int) error {
 	if days < 0 || days > MaxAgeDays {
 		return BadScope(fmt.Sprintf("The days to keep must be 1 to %d, or empty.", MaxAgeDays))
 	}
+	saved := days
+	if days == 0 {
+		saved = keepAll
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", days)); err != nil {
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", saved)); err != nil {
 		return errors.New("the days to keep could not be saved: " + reason(err).Error())
 	}
 	s.keep = days
