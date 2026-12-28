@@ -253,6 +253,11 @@ def trigger(name, stack, action, at=None):
 trigger("Update the reader from CI", "rss", "update")
 trigger("Restart files every night", "files", "restart", "04:30")
 
+# The reader takes patches and minor versions by itself, at the weekend and three days after they were first seen.
+b.post("/web/stacks/nas/rss/update-rule", [("steps", "patch"), ("steps", "minor"), ("days", "sat"), ("days", "sun"),
+                                           ("from", "03:00"), ("until", "05:00"), ("zone", "Europe/Berlin"), ("wait", "3")], htmx=True)
+answer("POST", "/api/stacks/local/rss/updates")
+
 
 # ---- people, tokens, agents, approval
 
@@ -296,4 +301,4 @@ b.post("/settings/alerts", [("kind", "ntfy"), ("name", "phone"), ("address", "ht
 # A job leaves its last container behind, which Brine lists as another tool's.
 left = subprocess.run(["docker", "ps", "-aq", "--filter", "name=dill-job-"], capture_output=True, text=True, check=True).stdout.split()
 if left:
-    run("docker", "rm", *left)
+    run("docker", "rm", "-v", *left)
