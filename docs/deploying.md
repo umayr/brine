@@ -130,7 +130,8 @@ by one Dill did not make:
   the same folder outside the system's, at the same path in the container,
   whatever its image;
 - one of the same image that writes a named volume of the service's, or nothing
-  but the service's data;
+  but the service's data. Another service of the same Compose app, such as a
+  worker, is no second copy;
 - one of the same service name in the Compose project of one of these.
 
 Without **Take over**, Apply is refused while one of them runs, also from a

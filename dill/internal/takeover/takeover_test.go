@@ -483,6 +483,38 @@ func TestTheRestOfAnAppGoesWithIt(t *testing.T) {
 	}
 }
 
+// An app and its worker share an image and a volume on purpose. Bringing in only
+// the app is not held up by the worker left behind.
+func TestAnotherServiceOfTheAppIsNoCopy(t *testing.T) {
+	data := func(c orchestrator.HostContainer, more ...string) orchestrator.HostContainer {
+		c.Mounts = []config.VolumeMount{{Type: "volume", Source: "shop_data", Target: "/var/lib/db"}}
+		for _, name := range more {
+			c.Mounts = append(c.Mounts, config.VolumeMount{Type: "volume", Source: name, Target: "/" + name})
+		}
+		return c
+	}
+	old := data(compose("a", "old", "db", "example.test/db:1"))
+	old.Running = false
+	worker := compose("bb", "old", "worker", "example.test/db:1")
+	for name, test := range map[string]struct {
+		all  []orchestrator.HostContainer
+		held string
+	}{
+		"beside the service it is not":   {all: []orchestrator.HostContainer{old, data(worker)}},
+		"with data of its own":           {all: []orchestrator.HostContainer{data(worker, "queue")}},
+		"the service under another name": {all: []orchestrator.HostContainer{data(worker)}, held: "bb"},
+		"the service of another project": {all: []orchestrator.HostContainer{data(compose("c", "else", "db", "example.test/db:1"))}, held: "c"},
+	} {
+		var ids []string
+		for _, c := range find(t, &engine{containers: test.all}, nil) {
+			ids = append(ids, c.ID)
+		}
+		if got := strings.Join(ids, " "); got != test.held {
+			t.Errorf("%s: held %q, want %q", name, got, test.held)
+		}
+	}
+}
+
 func TestStopTimeHasToFit(t *testing.T) {
 	app := func(web, db time.Duration) []takeover.Container {
 		a, b := held("a", "web"), held("bb", "db")

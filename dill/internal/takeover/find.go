@@ -370,13 +370,23 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 	}
 	written := v.written(c)
 	image := func(name string) bool { return SameImage(c.Image, v.services[name].Image) }
+	// Services of one app may share an image and data on purpose, as an app and
+	// its worker do. One that Compose calls something else is no copy of a
+	// service its project has too, and else only if it has no data of its own.
+	project := c.Labels[projectLabel]
+	other := func(name string) bool { return project != "" && label != "" && label != name }
+	copied := func(name string) bool {
+		return image(name) && !(other(name) && slices.ContainsFunc(v.all, func(o orchestrator.HostContainer) bool {
+			return o.Labels[projectLabel] == project && o.Labels[serviceLabel] == name && !ofDill(o)
+		}))
+	}
 	for _, holds := range []func(string) bool{
 		func(name string) bool {
 			return (label == name || image(name)) && samePort(c, v.services[name], append(slices.Clone(v.published), c.Ports...))
 		},
 		func(name string) bool { return label == name && v.inPlace(c, name) },
-		func(name string) bool { return image(name) && v.named(written, name) },
-		func(name string) bool { return image(name) && v.only(written, name) },
+		func(name string) bool { return copied(name) && !other(name) && v.named(written, name) },
+		func(name string) bool { return copied(name) && v.only(written, name) },
 	} {
 		if at := slices.IndexFunc(created, holds); at >= 0 {
 			return created[at]
@@ -393,7 +403,8 @@ func (v *view) holds(c orchestrator.HostContainer) string {
 //   - one of a service's name, as Compose or a unit says it, that writes a volume
 //     or folder of the service's at the same path;
 //   - one of a service's image that writes a named volume of the service's, or
-//     nothing but the service's data;
+//     nothing but the service's data, unless Compose says it is another service
+//     of an app that has this one too;
 //   - one of a service's name in the Compose project of one of these.
 //
 // Those but the first run, or are started by the engine again. Apps share
