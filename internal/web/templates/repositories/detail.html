@@ -3,7 +3,7 @@
 {{define "back"}}{{template "ui/back" (dict "Href" "/repositories" "Label" "Repositories")}}{{end}}
 {{define "content"}}
 {{$repo := .Repository}}{{$hosts := .Hosts}}
-<div class="inv repo">
+<div class="inv repo ui-flow">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     {{if $repo.SyncError}}{{template "ui/mark" (dict "Kind" "unknown" "Label" "Not read")}}{{else}}{{template "ui/mark" (dict "Kind" "ok" "Label" "Read from its remote")}}{{end}}

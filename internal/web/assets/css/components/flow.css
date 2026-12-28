@@ -1,0 +1,5 @@
+/* A page of blocks one under the other, 16 apart; a titled section stands 32 from what is before it. Imported last of
+   the components, so that it takes the margins the blocks bring. */
+.ui-flow { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ui-flow > *, .ui-flow .ui-alert { margin-block: 0; }
+.ui-flow > :is(section:has(.ui-section-title), .ui-section-title):not(:first-child) { margin-top: var(--space-4); }

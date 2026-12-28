@@ -13,7 +13,7 @@
 .set-accent:has(input:checked) { border-color: var(--accent); background: var(--surface-raised); color: var(--text-default); }
 .set-accent:has(input:focus-visible) { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .set-swatch { --swatch: var(--text-dim); width: 0.875rem; height: 0.875rem; border-radius: 50%; background: var(--swatch); }
-.set-preview { margin-top: var(--space-6); max-width: var(--width-text); }
+.set-preview { max-width: var(--width-text); }
 .appearance-preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-3); }
 .appearance-statuses { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
 .appearance-table { margin-bottom: var(--space-4); }

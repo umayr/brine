@@ -3,7 +3,7 @@
 {{define "title"}}Runs — Brine{{end}}
 
 {{define "content"}}
-<div class="runs">
+<div class="runs ui-flow">
   <header class="ui-head">
     <h1 class="ui-head-title">Runs</h1>
     {{if and .CanOwn .Runs (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-outline" href="/runs?new">New run</a>{{end}}

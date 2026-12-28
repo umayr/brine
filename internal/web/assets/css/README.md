@@ -37,6 +37,8 @@ The parts for it. The comment at the top of each template says the rest.
 
 **The first line**: `<div class="ui-head">` with the `<h1 class="ui-head-title">`, a `ui-head-spacer` and the page's buttons. A list the navigation names has a hidden h1 and begins with its `ui-toolbar`. The frame gives both their place and their width; a page sets neither.
 
+**Blocks**: a page of blocks one under the other is a `ui-flow`: 16 px apart, and 32 above a section with a title. A page sets no margin of its own between them.
+
 **Opens in place**, `ui/opens`: words with the sign after them. The part is any element with that ID; it needs no script and stays open when live updates draw the page again. Do not write a new `details`. Of the buttons with the same `data-opens-one`, one is open at a time.
 
 ```html

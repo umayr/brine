@@ -9,7 +9,7 @@
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 {{$name := .Stack.Name}}{{$git := .Stack.Git}}{{$sent := .Change.Sent}}
-<div class="draft-page">
+<div class="draft-page ui-flow">
   {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" $name (printf "/stacks/%s" $name) "Change" ""))}}
   <div class="ui-head"><h1 class="ui-head-title">Pending change</h1></div>
   {{if .None}}<p class="ui-note">{{$name}} has no pending change.</p>

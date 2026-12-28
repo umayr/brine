@@ -4,7 +4,7 @@
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
-<div class="draft-page">
+<div class="draft-page ui-flow">
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Stack) "Newer recipe" ""))}}
 <div class="ui-head"><h1 class="ui-head-title">Newer recipe for {{.Stack}}</h1></div>
 {{with .AppName}}<div class="recipe-how">{{template "ui/opens" (dict "ID" "recipe-how" "Text" "What Accept does")}}<p id="recipe-how" hidden>It puts what the catalog changed in {{.}} since this stack took it onto the stack's own file, and saves that. It deploys nothing.</p></div>{{end}}

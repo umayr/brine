@@ -4,7 +4,7 @@
 {{define "back"}}{{template "ui/back" (dict "Href" "/runs" "Label" "Runs")}}{{end}}
 
 {{define "content"}}
-<div class="runs">
+<div class="runs ui-flow">
   {{template "ui/crumbs" (dict "Items" (crumbs "Runs" "/runs" .Run.Name ""))}}
   <header class="ui-head">
     <h1 class="ui-head-title"><bdi>{{.Run.Name}}</bdi></h1>
