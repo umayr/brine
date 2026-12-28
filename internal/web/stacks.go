@@ -84,7 +84,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if g := chosen.Group(); g != nil {
 		groupName = g.Name
 	}
-	h.render(w, "stack-inventory", struct {
+	h.renderPacked(w, r, "stack-inventory", struct {
 		Stacks stacksView
 		// HostName and GroupName name what the list is filtered to.
 		HostName, GroupName string
