@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -147,6 +148,55 @@ func withNonce(src []byte) string {
 	return strings.NewReplacer("<script>", `<script nonce="`+scriptNonce+`">`, `<script type="module">`, `<script type="module" nonce="`+scriptNonce+`">`).Replace(string(src))
 }
 
+// components are the shared ui/* templates that pages and partials draw with.
+type components struct {
+	files map[string]string // each file's source, by path
+	home  map[string]string // the file a template is defined in
+}
+
+var (
+	templateDefined = regexp.MustCompile(`{{-?\s*(?:define|block)\s+"([^"]+)"`)
+	templateDrawn   = regexp.MustCompile(`{{-?\s*(?:template|block)\s+"([^"]+)"`)
+)
+
+func readComponents(source fs.FS) (components, error) {
+	c := components{files: map[string]string{}, home: map[string]string{}}
+	paths, _ := fs.Glob(source, "templates/ui/*.html")
+	for _, p := range paths {
+		data, err := fs.ReadFile(source, p)
+		if err != nil {
+			return c, fmt.Errorf("read ui component %s: %w", p, err)
+		}
+		c.files[p] = withNonce(data)
+		for _, m := range templateDefined.FindAllStringSubmatch(c.files[p], -1) {
+			c.home[m[1]] = p
+		}
+	}
+	return c, nil
+}
+
+// addTo parses into t the components that sources draw, and those that these
+// draw in turn. All of them in every page would take ten times the memory.
+func (c components) addTo(t *template.Template, sources ...string) error {
+	added := map[string]bool{}
+	for len(sources) > 0 {
+		src := sources[0]
+		sources = sources[1:]
+		for _, m := range templateDrawn.FindAllStringSubmatch(src, -1) {
+			p := c.home[m[1]]
+			if p == "" || added[p] {
+				continue
+			}
+			added[p] = true
+			if _, err := t.New(p).Parse(c.files[p]); err != nil {
+				return fmt.Errorf("parse ui component %s: %w", p, err)
+			}
+			sources = append(sources, c.files[p])
+		}
+	}
+	return nil
+}
+
 // parseTemplatesFS parses templates from the supplied source filesystem.
 func parseTemplatesFS(source fs.FS) (templateSet, error) {
 	if source == nil {
@@ -172,23 +222,9 @@ func parseTemplatesFS(source fs.FS) (templateSet, error) {
 		partialSrcs[name] = string(data)
 	}
 
-	// Shared ui/* components are available to every page and partial.
-	uiGlob, _ := fs.Glob(source, "templates/ui/*.html")
-	uiSrcs := map[string]string{}
-	for _, p := range uiGlob {
-		data, err := fs.ReadFile(source, p)
-		if err != nil {
-			return nil, fmt.Errorf("read ui component %s: %w", p, err)
-		}
-		uiSrcs[p] = withNonce(data)
-	}
-	addUI := func(t *template.Template) error {
-		for p, src := range uiSrcs {
-			if _, err := t.New(p).Parse(src); err != nil {
-				return fmt.Errorf("parse ui component %s: %w", p, err)
-			}
-		}
-		return nil
+	ui, err := readComponents(source)
+	if err != nil {
+		return nil, err
 	}
 
 	// Parse partials as standalone templates
@@ -197,7 +233,7 @@ func parseTemplatesFS(source fs.FS) (templateSet, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse partial %s: %w", name, err)
 		}
-		if err := addUI(t); err != nil {
+		if err := ui.addTo(t, src); err != nil {
 			return nil, err
 		}
 		ts[name] = t
@@ -222,7 +258,7 @@ func parseTemplatesFS(source fs.FS) (templateSet, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse layout for %s: %w", p, err)
 		}
-		if err := addUI(t); err != nil {
+		if err := ui.addTo(t, string(layoutBytes), string(data)); err != nil {
 			return nil, err
 		}
 		if _, err := t.New(p).Parse(withNonce(data)); err != nil {

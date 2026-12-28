@@ -176,3 +176,9 @@ for (const theme of ['light', 'dark']) {
     }
   });
 }
+
+test('the three weights of the mono font load',async({page})=>{
+ await page.goto(url('/settings'));
+ const faces=await page.evaluate(()=>Promise.all([400,500,600].map(async weight=>(await document.fonts.load(`${weight} 12px "IBM Plex Mono"`)).map(face=>face.weight+' '+face.status))));
+ expect(faces).toEqual([['400 loaded'],['500 loaded'],['600 loaded']]);
+});

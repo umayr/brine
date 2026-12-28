@@ -77,13 +77,22 @@ func saysAny(err error, texts ...string) bool {
 	return slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(err.Error(), text) })
 }
 
-// createRanged makes a bridge network that names no IPv4 subnet. create is first
-// asked to leave the range to the engine. Only when the engine has none left is
-// it asked again, with a free one of block.
-func createRanged(ctx context.Context, e networkAPI, name string, block netip.Prefix, create func(*config.Subnet) error) error {
-	err := create(nil)
+// RangeError says why no range of the block gave a network. Nothing was made.
+type RangeError struct{ error }
+
+func (e RangeError) Unwrap() error { return e.error }
+
+// CreateInRange makes a network that nobody gave a subnet. create is first
+// asked, with the zero prefix, to leave the range to the engine. Only when the
+// engine has none left is it asked again, with a free one of block, which is
+// [DefaultNetworkRange] when not set. taken lists the subnets of the engine's
+// networks. picked is the range the network was made with, or zero when the
+// engine chose.
+func CreateInRange(block netip.Prefix, taken func() ([]netip.Prefix, error), create func(netip.Prefix) error) (picked netip.Prefix, err error) {
+	var none netip.Prefix
+	err = create(none)
 	if err == nil || !rangesExhausted(err) {
-		return err
+		return none, err
 	}
 	if !block.IsValid() {
 		block = netip.MustParsePrefix(DefaultNetworkRange)
@@ -92,34 +101,54 @@ func createRanged(ctx context.Context, e networkAPI, name string, block netip.Pr
 	var last error
 	for range networkRangeTries {
 		// Read each time: another deployment may have taken some since.
-		listed, listErr := e.networkSubnets(ctx)
+		listed, listErr := taken()
 		if listErr != nil {
-			return fmt.Errorf("%w; no range could be picked, as the networks could not be listed: %w", err, listErr)
+			return none, RangeError{fmt.Errorf("%w; no range could be picked, as the networks could not be listed: %w", err, listErr)}
 		}
-		taken := slices.Clone(refused)
-		for _, entry := range listed[false] { // "name subnet"
-			_, subnet, _ := strings.Cut(entry, " ")
-			if p, parseErr := netip.ParsePrefix(subnet); parseErr == nil {
-				taken = append(taken, p)
-			}
-		}
-		free, ok := freeRange(block, taken)
+		free, ok := freeRange(block, append(listed, refused...))
 		if !ok {
-			return fmt.Errorf("the engine has no address range left, and no /%d of %s is free: remove unused networks, or set another range with --network-range", networkRangeBits, block)
+			return none, RangeError{fmt.Errorf("the engine has no address range left, and no /%d of %s is free: remove unused networks, or set another range with --network-range", networkRangeBits, block)}
 		}
-		last = create(&config.Subnet{Subnet: free.String(), Gateway: free.Addr().Next().String()})
-		if last == nil {
-			if report, ok := ctx.Value(networkRangeReport{}).(func(string, string)); ok {
-				report(name, fmt.Sprintf("the engine had no address range of its own left, so Dill picked %s from %s", free, block))
-			}
-			return nil
+		if last = create(free); last == nil {
+			return free, nil
 		}
 		if !rangeTaken(last) {
-			return last
+			return none, last
 		}
 		refused = append(refused, free)
 	}
-	return fmt.Errorf("the engine refused %d ranges of %s as in use; deploy again, or set another range with --network-range: %w", networkRangeTries, block, last)
+	return none, RangeError{fmt.Errorf("the engine refused %d ranges of %s as in use; try again, or set another range with --network-range: %w", networkRangeTries, block, last)}
+}
+
+// createRanged makes a bridge network that names no IPv4 subnet, as
+// [CreateInRange] does.
+func createRanged(ctx context.Context, e networkAPI, name string, block netip.Prefix, create func(*config.Subnet) error) error {
+	picked, err := CreateInRange(block, func() ([]netip.Prefix, error) {
+		listed, err := e.networkSubnets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var taken []netip.Prefix
+		for _, entry := range listed[false] { // "name subnet"
+			_, subnet, _ := strings.Cut(entry, " ")
+			if p, err := netip.ParsePrefix(subnet); err == nil {
+				taken = append(taken, p)
+			}
+		}
+		return taken, nil
+	}, func(free netip.Prefix) error {
+		if !free.IsValid() {
+			return create(nil)
+		}
+		return create(&config.Subnet{Subnet: free.String(), Gateway: free.Addr().Next().String()})
+	})
+	if report, ok := ctx.Value(networkRangeReport{}).(func(string, string)); ok && picked.IsValid() {
+		if !block.IsValid() {
+			block = netip.MustParsePrefix(DefaultNetworkRange)
+		}
+		report(name, fmt.Sprintf("the engine had no address range of its own left, so Dill picked %s from %s", picked, block))
+	}
+	return err
 }
 
 // freeRange is the first range of block that overlaps none of taken.
