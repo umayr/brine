@@ -119,7 +119,7 @@ func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) 
 // makeBrought saves a recipe with all of the app's variables as a stack, or
 // nothing. problem beside a stack that was made is what is left to do by hand.
 func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
-	unlock, err := h.lockStack(r.Context(), name)
+	unlock, err := h.lockStack(r.Context(), store.TmpID(name))
 	if err != nil {
 		return false, "Another request holds this stack, or this one was cancelled."
 	}

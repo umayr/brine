@@ -153,7 +153,7 @@ func historyProblem(stack string, err error) string {
 func (h *versionPages) versionChanges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -277,7 +277,7 @@ func (h *versionPages) restoreStack(w http.ResponseWriter, r *http.Request) (*st
 }
 
 func (h *versionPages) restoreReview(w http.ResponseWriter, r *http.Request) {
-	unlock, admitted := h.readStack(w, r, chi.URLParam(r, "name"))
+	unlock, admitted := h.readStack(w, r, store.TmpID(chi.URLParam(r, "name")))
 	if !admitted {
 		return
 	}
@@ -322,7 +322,7 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -398,7 +398,7 @@ func (h *versionPages) clearVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

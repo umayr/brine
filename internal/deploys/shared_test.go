@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -75,14 +76,14 @@ func newRepoRig(t *testing.T, files map[string]string) *repoRig {
 	}
 	r := &repoRig{dill: dill.New()}
 	r.dill.InProcess = &host.ValidateOptions{PklPath: pkl}
-	r.dill.ResolveStack = func(recipe string) (string, error) {
+	r.dill.ResolveStack = func(recipe string) (store.StackID, string, error) {
 		stacks, err := r.stacks.List()
 		for _, st := range stacks {
 			if st.PklPath == recipe {
-				return st.Name, nil
+				return st.ID, st.Name, nil
 			}
 		}
-		return "", errors.Join(err, errors.New("no stack has this recipe"))
+		return "", "", errors.Join(err, errors.New("no stack has this recipe"))
 	}
 	r.commit = func(files map[string]string) {
 		t.Helper()
@@ -100,7 +101,7 @@ func newRepoRig(t *testing.T, files map[string]string) *repoRig {
 		d.Dill = r.dill
 		web, err := d.Stacks.RepoDir("web") // <data>/stacks/web/repo
 		testutil.OK(t, err)
-		r.repos = repos.New(filepath.Join(web, "../../.."), d.Stacks, d.Git, nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+		r.repos = repos.New(filepath.Join(web, "../../.."), d.Stacks, d.Git, nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 		d.Repos = r.repos
 	})
 	repo, err := r.repos.Connect(t.Context(), repos.Spec{URL: "file://" + origin})

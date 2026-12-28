@@ -421,7 +421,10 @@ func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 	t.Parallel()
 	rig := newHoldRig(t)
 	runner := rig.s.Agent.Dill()
-	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
+		name := filepath.Base(filepath.Dir(path))
+		return store.StackID(name), name, nil
+	}
 	// Each start of Pkl leaves a line.
 	runs, real := filepath.Join(t.TempDir(), "runs"), runner.InProcess.PklPath
 	counted := filepath.Join(t.TempDir(), "pkl")

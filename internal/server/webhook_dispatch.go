@@ -98,8 +98,8 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if e = admitsTarget(t, st); e != nil {
 		return e
 	}
-	name, e := runner.ResolveStack(st.PklPath)
-	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
+	id, _, e := runner.ResolveStack(st.PklPath)
+	if e != nil || id != st.ID || runner.CheckSource(st.PklPath) != nil {
 		return webhooks.ErrUnsupported
 	}
 	content, e := d.s.Stacks.ReadPkl(st.Name)
@@ -283,7 +283,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 // source lives in Brine either way.
 func (d *webhookDispatcher) gitSync(ctx context.Context, run *webhookRun) webhooks.TriggerResult {
 	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
-	unlock, err := d.s.deploys.Lock(admission, run.name)
+	unlock, err := d.s.deploys.Lock(admission, store.TmpID(run.name))
 	cancel()
 	if err != nil {
 		return run.refuse("stack_busy")

@@ -243,7 +243,7 @@ const maxRecipeForm = 3*maxReviewBytes + 30*typedSecretBody
 func (h *catalogPages) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *store.Stack, s stackRecipe, done func(), ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return nil, s, nil, false
 	}

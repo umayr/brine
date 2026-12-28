@@ -163,7 +163,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 	// commit the record names is the one sent: a person's pull or push waits.
 	lockCtx, cancelLock := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelLock()
-	lock, err := s.Lock(lockCtx, stack.Name)
+	lock, err := s.Lock(lockCtx, stack.ID)
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitBusy, err)
 	}

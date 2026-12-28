@@ -15,12 +15,12 @@ import (
 )
 
 // repository is dill.Runner.Repository.
-func (s *Service) repository(ctx context.Context, name string) (*dill.Repository, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) repository(ctx context.Context, id store.StackID) (*dill.Repository, error) {
+	stack, err := s.stacks.Get(store.TmpName(id))
 	if err != nil || stack.Git == nil || stack.Git.Folder == "" {
 		return nil, err
 	}
-	repo, err := s.stacks.RepoDir(name)
+	repo, err := s.stacks.RepoDir(store.TmpName(id))
 	if err != nil {
 		return nil, err
 	}

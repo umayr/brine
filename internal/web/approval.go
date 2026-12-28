@@ -185,7 +185,7 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 			return
 		}
 		name := chi.URLParam(r, "name")
-		unlock, admitted := h.admitStack(w, r, name)
+		unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 		if !admitted {
 			return
 		}

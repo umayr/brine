@@ -45,7 +45,7 @@ func versionOf(v history.Version) apiVersion {
 func (h *stackHandler) versioned(w http.ResponseWriter, r *http.Request) (*store.Stack, func(), bool) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return nil, nil, false
 	}

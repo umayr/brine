@@ -109,7 +109,7 @@ func (h *stackPages) stackDetail(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http.Request, variableError string) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -281,7 +281,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -324,7 +324,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 // stackContainers is the Overview's read of a stack's containers.
 func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -389,7 +389,7 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
 	defer cancel()
-	unlock, err := h.Agent.Dill().LockStackContext(ctx, name)
+	unlock, err := h.Agent.Dill().LockStackContext(ctx, store.TmpID(name))
 	if err != nil {
 		h.renderAlert(w, "error", "Git stack creation failed; check the stack name before retrying")
 		return
@@ -415,7 +415,7 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

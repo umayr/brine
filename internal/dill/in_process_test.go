@@ -110,7 +110,7 @@ func inProcessProject(t *testing.T, schema, text string) string {
 func inProcessRunner(t *testing.T, pkl string) *Runner {
 	t.Helper()
 	r := New()
-	r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
+	r.ResolveStack = func(string) (store.StackID, string, error) { return inProcessStack, inProcessStack, nil }
 	r.InProcess = &host.ValidateOptions{PklPath: pkl}
 	return r
 }
@@ -240,11 +240,11 @@ func TestInProcessValidation(t *testing.T) {
 			t.Fatalf("the recipe is not in the subfolder: %s", stack.PklPath)
 		}
 		r := inProcessRunner(t, pkl)
-		r.ResolveStack = func(path string) (string, error) {
+		r.ResolveStack = func(path string) (store.StackID, string, error) {
 			if path != stack.PklPath {
-				return "", errors.New("unknown stack")
+				return "", "", errors.New("unknown stack")
 			}
-			return stack.Name, nil
+			return stack.ID, stack.Name, nil
 		}
 		write := func(text string) {
 			t.Helper()

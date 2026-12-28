@@ -115,7 +115,7 @@ func writeStackLookupError(w http.ResponseWriter, name string, err error) {
 
 func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -155,7 +155,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and pkl_content are required")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, req.Name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(req.Name))
 	if !admitted {
 		return
 	}
@@ -183,7 +183,7 @@ type updateRequest struct {
 
 func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -261,7 +261,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -574,7 +574,7 @@ type deleteOptions struct {
 func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -626,7 +626,7 @@ func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) withStack(w http.ResponseWriter, r *http.Request, do func(*store.Stack)) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -657,7 +657,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Teardown requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -673,7 +673,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -689,7 +689,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
+	release, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -727,7 +727,7 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 // request was answered.
 func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (list []engine.ContainerInfo, rm *remote, ok bool) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return nil, nil, false
 	}
@@ -792,7 +792,7 @@ func (h *stackHandler) containerLogs(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -807,7 +807,7 @@ func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -845,7 +845,7 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -894,7 +894,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -914,7 +914,7 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -950,7 +950,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
 	defer cancel()
-	unlock, err := h.Agent.Dill().LockStackContext(ctx, req.Name)
+	unlock, err := h.Agent.Dill().LockStackContext(ctx, store.TmpID(req.Name))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "Git stack creation failed; check the stack name before retrying")
 		return
@@ -1034,7 +1034,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 // gitInfo returns the git source configuration and sync status.
 func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -1066,7 +1066,7 @@ func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 // gitPull fetches and merges from origin.
 func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -1105,7 +1105,7 @@ const maxGitPushOptionsBytes = 64 * 1024
 // stack's lock.
 func (h *stackHandler) gitPushStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repoDir string, unlock func(), ok bool) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return nil, "", nil, false
 	}
@@ -1240,7 +1240,7 @@ func writeActionStatus(w http.ResponseWriter, action string, err error) {
 // gitUpdateSource updates the git source configuration (branch, folder, auto_deploy, etc.).
 func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -1311,7 +1311,7 @@ func (h *stackHandler) setAutoRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

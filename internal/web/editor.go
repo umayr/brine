@@ -90,7 +90,7 @@ type stackEditorData struct {
 
 func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -297,7 +297,7 @@ func (h *editorPages) refuseStaleSave(w http.ResponseWriter, r *http.Request, na
 
 func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -349,7 +349,7 @@ func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
+	release, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -428,7 +428,7 @@ func (h *editorPages) renderValid(ctx context.Context, w http.ResponseWriter, st
 // carries: it is the check of those who may not send text to be evaluated.
 func (h *editorPages) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
+	release, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -514,7 +514,7 @@ func firstLine(report string) string {
 
 func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -557,7 +557,7 @@ func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {
 
 func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -595,7 +595,7 @@ func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 
 func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -623,7 +623,7 @@ func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -652,7 +652,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 // that is already kept.
 func (h *editorPages) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -716,7 +716,7 @@ func (h *editorPages) shippedFile(ctx context.Context, name, filename string) bo
 // stackFileDownload sends a kept file as the bytes it holds, never as a page.
 func (h *editorPages) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -742,7 +742,7 @@ func (h *editorPages) stackFileDownload(w http.ResponseWriter, r *http.Request) 
 
 func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -767,7 +767,7 @@ func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request)
 // stackGitPull pulls from origin and shows the result.
 func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}
@@ -811,7 +811,7 @@ func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
 // stackGitUpdateSource saves updated git source settings.
 func (h *editorPages) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

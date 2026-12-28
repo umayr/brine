@@ -82,7 +82,7 @@ func (h *repositoryPages) changedStack(name string) (*store.Stack, error) {
 // for the lock has been answered, and is errResponded.
 func (h *repositoryPages) editChange(w http.ResponseWriter, r *http.Request, in changeInput, edit changeEdit) error {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return errResponded
 	}
@@ -191,7 +191,7 @@ type changeData struct {
 func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
+	release, admitted := h.readStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

@@ -183,7 +183,10 @@ func main() {
 	}
 	runner := &dill.Runner{
 		Engine: "docker", Socket: filepath.Join(dir, "unused.sock"), Variables: variables,
-		ResolveStack: func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil },
+		ResolveStack: func(path string) (store.StackID, string, error) {
+			name := filepath.Base(filepath.Dir(path))
+			return store.TmpID(name), name, nil
+		},
 	}
 	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
 		log.Fatal(err)

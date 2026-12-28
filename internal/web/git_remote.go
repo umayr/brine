@@ -21,7 +21,7 @@ func (h *editorPages) gitRemoteStack(w http.ResponseWriter, r *http.Request) (st
 		return nil, "", nil, false
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return nil, "", nil, false
 	}

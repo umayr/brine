@@ -87,7 +87,7 @@ func (s *Service) keepPlanned(ctx context.Context, stack *store.Stack) {
 	defer cancel()
 	// Only for reading, as whoever plans may have the stack for its run already.
 	// One that is being saved goes on without: that save keeps what it leaves.
-	unlock, err := s.dill.ReadStackContext(wait, stack.Name)
+	unlock, err := s.dill.ReadStackContext(wait, stack.ID)
 	if err != nil {
 		return
 	}

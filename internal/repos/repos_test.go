@@ -69,7 +69,7 @@ func newRig(t *testing.T, files map[string]string) *rig {
 	if r.stacks, err = store.NewFSStore(r.data); err != nil {
 		t.Fatal(err)
 	}
-	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 	return r
 }
 
@@ -337,7 +337,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 		}
 	}
 	r.commit(map[string]string{"web/compose.pkl": recipe + "// changed\n"})
-	r.s.lock = func(ctx context.Context, name string) (func(), error) {
+	r.s.lock = func(ctx context.Context, name store.StackID) (func(), error) {
 		if name == "first" {
 			<-ctx.Done()
 			return nil, ctx.Err()

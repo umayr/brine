@@ -146,7 +146,7 @@ func New(d Deps) (*Service, error) {
 	if s.Requests, err = hostdeploy.New(r); err != nil {
 		return nil, err
 	}
-	s.dill.Held, s.dill.Repository = func(name string) error { return s.Requests.AgentSourceHeld(store.TmpID(name)) }, s.repository
+	s.dill.Held, s.dill.Repository = s.Requests.AgentSourceHeld, s.repository
 	s.git.Shared = s.sharedNames
 	if d.Checks != "" {
 		s.startChecks(d.Checks)
@@ -270,8 +270,8 @@ func (s *Service) Hold(ctx context.Context, stack store.StackID) (func(), error)
 }
 
 // Lock takes the stack's own lock, under which its source is read and changed.
-func (s *Service) Lock(ctx context.Context, name string) (func(), error) {
-	return s.dill.LockStackContext(ctx, name)
+func (s *Service) Lock(ctx context.Context, id store.StackID) (func(), error) {
+	return s.dill.LockStackContext(ctx, id)
 }
 
 // Deployable says why the host cannot deploy now, or nil.

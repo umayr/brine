@@ -161,7 +161,7 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("Convert again: what was given no longer converts.")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

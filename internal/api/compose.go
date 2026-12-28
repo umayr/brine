@@ -197,7 +197,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

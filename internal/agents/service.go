@@ -226,7 +226,7 @@ func (s *Service) locked(ctx context.Context, name string) (func(), error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, lockTime)
 	defer cancel()
-	unlock, err := s.Dill.LockStackContext(ctx, name)
+	unlock, err := s.Dill.LockStackContext(ctx, store.TmpID(name))
 	if err != nil {
 		return nil, &Problem{409, "the stack is busy; try again"}
 	}

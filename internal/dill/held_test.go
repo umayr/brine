@@ -64,7 +64,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := errors.New("held")
-	r.Held = func(stack string) error {
+	r.Held = func(stack store.StackID) error {
 		if stack != inProcessStack {
 			t.Errorf("asked of %q", stack)
 		}

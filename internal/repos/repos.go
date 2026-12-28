@@ -87,7 +87,7 @@ type Service struct {
 	versions *history.History
 	// lock takes a stack's operation lock. A caller that needs both takes it
 	// before the repository's.
-	lock     func(context.Context, string) (func(), error)
+	lock     func(context.Context, store.StackID) (func(), error)
 	requests Requests
 	// renameFault lets a test stop a change of place between any two steps.
 	renameFault func() error
@@ -96,7 +96,7 @@ type Service struct {
 	locks map[string]*sync.Mutex
 }
 
-func New(dataDir string, stacks *store.FSStore, git *gitpkg.Runner, versions *history.History, lock func(context.Context, string) (func(), error)) *Service {
+func New(dataDir string, stacks *store.FSStore, git *gitpkg.Runner, versions *history.History, lock func(context.Context, store.StackID) (func(), error)) *Service {
 	return &Service{root: filepath.Join(dataDir, "repositories"), stacks: stacks, git: git, versions: versions, lock: lock, locks: map[string]*sync.Mutex{}}
 }
 
@@ -445,7 +445,7 @@ func (s *Service) sync(ctx context.Context, id string, again bool) ([]store.Stac
 // sync.
 func (s *Service) pull(ctx context.Context, of *store.Stack, repo string) bool {
 	name := of.Name
-	unlock, err := s.lock(ctx, name)
+	unlock, err := s.lock(ctx, of.ID)
 	if err != nil {
 		return false
 	}

@@ -199,7 +199,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 			clear(s.Value)
 		}
 	}()
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return madeStack{}, nil, false
 	}

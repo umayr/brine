@@ -85,7 +85,7 @@ func (s *Service) TypeSecret(ctx context.Context, stack *store.Stack, secret str
 // RewriteSecrets writes the managed secret files of a stack on this machine
 // again through Brine's own agent, under the stack's lock, and starts nothing.
 func (s *Service) RewriteSecrets(ctx context.Context, name string) error {
-	unlock, err := s.Lock(ctx, name)
+	unlock, err := s.Lock(ctx, store.TmpID(name))
 	if err != nil {
 		return err
 	}

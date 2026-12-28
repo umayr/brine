@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -86,7 +87,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for _, name := range names {
-		unlock, err := runner.RunStackContext(wait, name)
+		unlock, err := runner.RunStackContext(wait, store.TmpID(name))
 		if wait.Err() != nil {
 			release()
 			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")

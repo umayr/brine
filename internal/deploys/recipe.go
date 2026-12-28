@@ -165,7 +165,7 @@ func (e *recipeEdit) source() hostdeploy.Source {
 func (e *recipeEdit) hold(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	unlock, err := e.s.Lock(ctx, e.stack.Name)
+	unlock, err := e.s.Lock(ctx, e.stack.ID)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (s *Service) putBackUpdate(ctx context.Context, name string, change webhook
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	err := func() error {
-		unlock, err := s.Lock(ctx, name)
+		unlock, err := s.Lock(ctx, store.TmpID(name))
 		if err != nil {
 			return err
 		}

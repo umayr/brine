@@ -120,7 +120,7 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*
 	if err := store.ValidateNewStackName(name); err != nil {
 		return nil, &FieldError{"name", err.Error()}
 	}
-	unlock, err := s.lock(ctx, name)
+	unlock, err := s.lock(ctx, store.TmpID(name))
 	if err != nil {
 		return nil, errors.New("the stack is busy; try again")
 	}
@@ -166,7 +166,7 @@ const (
 
 // Compare reads what a switch of the workspace stack name to folder would change.
 func (s *Service) Compare(ctx context.Context, id, name, folder string) (Comparison, error) {
-	unlock, err := s.lock(ctx, name)
+	unlock, err := s.lock(ctx, store.TmpID(name))
 	if err != nil {
 		return Comparison{}, errors.New("the stack is busy; try again")
 	}
@@ -267,7 +267,7 @@ func (s *Service) folderFiles(ctx context.Context, checkout, folder string) (map
 // still compares as token says. The workspace's files stay in the stack's
 // folder. Nothing is deployed, and auto-deploy is off.
 func (s *Service) Switch(ctx context.Context, id, name, folder, token string) error {
-	unlock, err := s.lock(ctx, name)
+	unlock, err := s.lock(ctx, store.TmpID(name))
 	if err != nil {
 		return errors.New("the stack is busy; try again")
 	}

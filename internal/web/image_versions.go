@@ -78,7 +78,7 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 // whose repository does not allow changes. A file that stacks share is named.
 func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitStack(w, r, store.TmpID(name))
 	if !admitted {
 		return
 	}

@@ -32,7 +32,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	unlock, ok := h.admitStack(w, r, store.TmpID(name))
 	if !ok {
 		return
 	}

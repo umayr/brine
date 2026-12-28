@@ -250,7 +250,7 @@ func (s *Service) holdAll(ctx context.Context, id string) (_ []*store.Stack, rel
 		return nil, nil, err
 	}
 	take := []func(context.Context, *store.Stack) (func(), error){
-		func(ctx context.Context, st *store.Stack) (func(), error) { return s.lock(ctx, st.Name) },
+		func(ctx context.Context, st *store.Stack) (func(), error) { return s.lock(ctx, st.ID) },
 	}
 	if s.requests != nil {
 		take = append(take, func(ctx context.Context, st *store.Stack) (func(), error) { return s.requests.Hold(ctx, st.ID) })

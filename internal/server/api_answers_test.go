@@ -98,11 +98,11 @@ func newAnswerRig(t *testing.T, out *strings.Builder) *answerRig {
 	runner := dill.New()
 	local, err := d.Stacks.Get("local")
 	testutil.OK(t, err)
-	runner.ResolveStack = func(path string) (string, error) {
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
 		if path != local.PklPath {
-			return "", dill.ErrStackUnresolved
+			return "", "", dill.ErrStackUnresolved
 		}
-		return "local", nil
+		return "local", "local", nil
 	}
 	d.Agent = agent.NewLocalAgent(hosttest.NewEngine("d1", container), runner)
 	d.Hosts = &deploys.Hosts{Local: host, Paired: answerDir{host}}

@@ -76,7 +76,7 @@ func secretsNameRefused(stack string) string {
 func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.readStack(w, r, name)
+	unlock, ok := h.readStack(w, r, store.TmpID(name))
 	if !ok {
 		return
 	}
@@ -217,7 +217,7 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	unlock, ok := h.admitStack(w, r, store.TmpID(name))
 	if !ok {
 		return
 	}
