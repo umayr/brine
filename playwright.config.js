@@ -96,7 +96,7 @@ module.exports = defineConfig(startTogether({
       fixture('--synthetic-deployed --scenario busy', 141),
       fixture('--synthetic-webhooks', 86),
       // Its own, so its schedules do not appear in the webhook checks.
-      fixture('--synthetic-webhooks', 98),
+      fixture('--synthetic-webhooks --synthetic-stack-jobs', 98),
       fixture('--auth', 83),
     ] : []),
   ], process.argv.slice(2), testPort(0)),

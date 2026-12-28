@@ -197,6 +197,7 @@ button.stack-row-newer:hover b { color: var(--accent); }
 }
 .stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-section-head :is(.ui-section-title, .ui-actions) { margin: 0; }
+.stack-section-head + .ui-alert { margin-top: var(--space-4); }
 
 /* Git source, under Compose: its title and actions, then the label and value rows of the stack's details. */
 .stack-git-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }

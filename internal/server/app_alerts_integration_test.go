@@ -96,7 +96,11 @@ func TestRealBrokenApp(t *testing.T) {
 		for _, d := range deliveries {
 			if !seen[d.Event.ID] {
 				seen[d.Event.ID] = true
-				out = append(out, d.Event.Type+" "+strings.Join(d.Event.Services, ","))
+				said := d.Event.Type + " " + strings.Join(d.Event.Services, ",")
+				if len(d.Event.ServiceWords) > 0 {
+					said += " " + strings.Join(d.Event.ServiceWords, ",")
+				}
+				out = append(out, said)
 			}
 		}
 		slices.Sort(out)
@@ -126,7 +130,7 @@ func TestRealBrokenApp(t *testing.T) {
 	got := watch(4 * time.Minute)
 	t.Log("broken:", got)
 	// One that restarts slower may be told of a sample later.
-	if len(got) == 0 || !strings.Contains(strings.Join(got, " "), "loop") || !strings.Contains(strings.Join(got, " "), "sick") || strings.Contains(strings.Join(got, " "), "stack.recovered") {
+	if len(got) == 0 || !strings.Contains(strings.Join(got, " "), "loop") || !strings.Contains(strings.Join(got, " "), "sick") || !strings.Contains(strings.Join(got, " "), "unhealthy") || strings.Contains(strings.Join(got, " "), "stack.recovered") {
 		t.Fatal("broken:", got)
 	}
 	if got := watch(10 * time.Minute); len(got) != 0 {

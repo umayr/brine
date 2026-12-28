@@ -47,6 +47,7 @@ func main() {
 	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
+	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, and a backup of a job that is gone")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
@@ -115,6 +116,14 @@ func main() {
 	if *syntheticVersions {
 		if _, err := st.Create(versionsStack, fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", versionsStack)); err != nil {
 			log.Fatal(err)
+		}
+	}
+	if *syntheticStackJobs {
+		for _, name := range []string{"notes", "ledger"} {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
 		}
 	}
 	if *syntheticDeployed {
@@ -196,7 +205,14 @@ func main() {
 			return found.ID, found.Name, nil
 		},
 	}
-	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
+	jobs := map[string][]string{}
+	if *withAuth {
+		jobs["homepage"] = []string{"migrate", "seed"}
+	}
+	if *syntheticStackJobs {
+		jobs = stackJobs
+	}
+	if runner.InProcess, err = fixtureValidateOptions(dir, jobs); err != nil {
 		log.Fatal(err)
 	}
 	if *syntheticWebhooks || *syntheticBackup != "" {
@@ -220,7 +236,8 @@ func main() {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			// A backup schedule changes only the fixture's own webhook store.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
-				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost))
+				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
+				*syntheticStackJobs && r.URL.Path == "/web/stacks/local/ledger/backups" && r.Method == http.MethodPost)
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
@@ -326,6 +343,11 @@ func main() {
 		}
 		defer pages.Webhooks.Close()
 		pages.Triggers = fixtureHookDispatcher{st}
+		if *syntheticStackJobs {
+			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 	if *syntheticBackup != "" {
 		if pages.Backup, err = newFixtureBackup(*syntheticBackup); err != nil {

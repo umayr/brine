@@ -32,9 +32,10 @@ const (
 // AppSample is what one read of a target's containers says of one stack.
 type AppSample struct {
 	Stack Resource
-	// Broken are the services with a broken container, Running those with a
-	// running one.
-	Broken, Running []string
+	// Broken are the services with a broken container, each with the word the
+	// pages say of it. Running are those with a running one.
+	Broken  map[string]string
+	Running []string
 	// Unknown says that something of the stack could not be judged.
 	Unknown bool
 	// Held says whether a request on the stack is open. It is asked only of a
@@ -110,7 +111,7 @@ func (s *apps) WatchApps(ctx context.Context, target Resource, samples []AppSamp
 			old = &appSight{}
 		}
 		var due []string
-		for _, service := range a.Broken {
+		for service := range a.Broken {
 			since, ok := old.since[service]
 			if !ok {
 				since = now
@@ -121,11 +122,14 @@ func (s *apps) WatchApps(ctx context.Context, target Resource, samples []AppSamp
 			}
 		}
 		slices.Sort(due)
-		due = slices.Compact(due)
 		if slices.ContainsFunc(due, func(service string) bool { return !slices.Contains(was.Services, service) }) {
 			all := append(slices.Clone(was.Services), due...)
 			slices.Sort(all)
-			if e = s.tellApp(ctx, "stack.broken", a.Stack, target, due, slices.Compact(all)); e != nil {
+			words := make([]string, len(due))
+			for i, service := range due {
+				words[i] = a.Broken[service]
+			}
+			if e = s.tellApp(ctx, "stack.broken", a.Stack, target, due, words, slices.Compact(all)); e != nil {
 				return e
 			}
 			continue
@@ -143,7 +147,7 @@ func (s *apps) WatchApps(ctx context.Context, target Resource, samples []AppSamp
 		if slices.ContainsFunc(was.Services, func(service string) bool { return !slices.Contains(a.Running, service) }) {
 			event = "" // stopped or removed, which is not fine
 		}
-		if e = s.tellApp(ctx, event, a.Stack, target, was.Services, nil); e != nil {
+		if e = s.tellApp(ctx, event, a.Stack, target, was.Services, nil, nil); e != nil {
 			return e
 		}
 		delete(sights, a.Stack.ID)
@@ -168,14 +172,15 @@ func (s *apps) brokenApps(ctx context.Context, targetID string) (map[string]brok
 	return out, e
 }
 
-// tellApp publishes what became of an app and remembers it in one step. keep
-// are the services that are told of now; none forgets the app. An empty event
-// says nothing and only forgets.
-func (s *apps) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
+// tellApp publishes what became of an app and remembers it in one step. words
+// are what is wrong with each of services, when that is what is told. keep are
+// the services that are told of now; none forgets the app. An empty event says
+// nothing and only forgets.
+func (s *apps) tellApp(ctx context.Context, event string, stack, target Resource, services, words, keep []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if event == "" {
 			s.outbox.alerts.recordAlerts(ctx, tx, []alertChange{{clears: []string{appSubject(stack.ID, target.ID)}}})
-		} else if e := s.publishApp(ctx, tx, event, stack, target, "", services); e != nil {
+		} else if e := s.publishApp(ctx, tx, event, stack, target, "", services, words); e != nil {
 			return e
 		}
 		if len(keep) == 0 {
@@ -189,9 +194,9 @@ func (s *apps) tellApp(ctx context.Context, event string, stack, target Resource
 	})
 }
 
-func (s *apps) publishApp(ctx context.Context, tx *sql.Tx, event string, stack, target Resource, reason string, services []string) error {
+func (s *apps) publishApp(ctx context.Context, tx *sql.Tx, event string, stack, target Resource, reason string, services, words []string) error {
 	return s.outbox.publishTx(ctx, tx, Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: event, OccurredAt: s.now(), Stack: stack, Target: target, Reason: reason,
-		Services: services[:min(len(services), maxEventServices)]}, "")
+		Services: services[:min(len(services), maxEventServices)], ServiceWords: words[:min(len(words), maxEventServices)]}, "")
 }
 
 func appSubject(stackID, targetID string) string {

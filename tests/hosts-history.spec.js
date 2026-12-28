@@ -81,6 +81,11 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   tip = await hoverAt(page, 0.9);
   await expect(tip).toContainText('%');
   await expect(tip).not.toContainText(/Not recorded|average/);
+  // The chart is drawn again with every sample; the reading under a resting mouse stays.
+  await card(page, 'cpu').locator('[data-chart] svg').evaluate(svg => { svg.dataset.before = ''; });
+  await expect(card(page, 'cpu').locator('[data-chart] svg[data-before]')).toHaveCount(0, { timeout: 15000 });
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('%');
   // Keyboard reading.
   await card(page, 'cpu').locator('[data-chart]').focus();
   await page.keyboard.press('ArrowLeft');

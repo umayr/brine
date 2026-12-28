@@ -1,0 +1,2 @@
+{{/* ui/jobs-unknown: a web.stackJobsData whose recipe could not be read, so its jobs are not known. */ -}}
+{{define "ui/jobs-unknown"}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-jobs-unknown" ""))}}<span>The jobs are unknown, because {{if not .Held}}the stack file could not be read: {{end}}{{.Problem}}</span>{{template "ui/alert-end"}}{{end}}

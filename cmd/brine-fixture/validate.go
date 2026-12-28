@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 
@@ -10,17 +11,16 @@ import (
 // fakePkl stands in for the pkl program, so that validation runs through Dill's
 // host package without evaluating anything or reaching a package server. It
 // reports an evaluator failure with Pkl's own error layout, with frames in two
-// files, for the homepage stack; and a plain failure for every other. With
-// withJobs the saved homepage recipe instead evaluates, with two jobs.
+// files, for the homepage stack; and a plain failure for every other. The saved
+// recipe of a stack given jobs instead evaluates, with those.
 const fakePkl = `#!/bin/sh
 for last; do :; done
 if [ "$1" = format ]; then cat; exit 0; fi
 case "$last" in
-*/homepage/compose.pkl)
-	if [ -f "$0.jobs" ]; then
-		echo '{"config":{"name":"homepage","engine":"docker","services":{"web":{"image":"busybox"}},"jobs":{"migrate":{"image":"busybox","command":["true"]},"seed":{"image":"busybox","command":["true"]}}}}'
-		exit 0
-	fi
+*/compose.pkl)
+	folder=${last%/compose.pkl}
+	saved="$0.jobs-${folder##*/}"
+	if [ -f "$saved" ]; then cat "$saved"; exit 0; fi
 esac
 case "$last" in
 */homepage/*)
@@ -41,13 +41,21 @@ echo "Cannot evaluate this synthetic stack" >&2
 exit 1
 `
 
-func fixtureValidateOptions(dir string, withJobs bool) (*host.ValidateOptions, error) {
+func fixtureValidateOptions(dir string, jobs map[string][]string) (*host.ValidateOptions, error) {
 	bin := filepath.Join(dir, "fixture-pkl")
 	if err := os.WriteFile(bin, []byte(fakePkl), 0o700); err != nil {
 		return nil, err
 	}
-	if withJobs {
-		if err := os.WriteFile(bin+".jobs", nil, 0o600); err != nil {
+	for stack, names := range jobs {
+		recipe := map[string]any{}
+		for _, name := range names {
+			recipe[name] = map[string]any{"image": "busybox", "command": []string{"true"}}
+		}
+		answer, err := json.Marshal(map[string]any{"config": map[string]any{"name": stack, "engine": "docker", "services": map[string]any{"web": map[string]any{"image": "busybox"}}, "jobs": recipe}})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(bin+".jobs-"+stack, answer, 0o600); err != nil {
 			return nil, err
 		}
 	}

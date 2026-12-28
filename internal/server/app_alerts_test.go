@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -47,7 +48,7 @@ func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 		return out[0]
 	}
 	got := sample()
-	if !reflect.DeepEqual(got.Broken, []string{"loop", "sick", "dead", "killed"}) || !reflect.DeepEqual(got.Running, []string{"web"}) || got.Unknown {
+	if !reflect.DeepEqual(got.Broken, map[string]string{"loop": "restarting", "sick": "unhealthy", "dead": "crashed", "killed": "killed"}) || !reflect.DeepEqual(got.Running, []string{"web"}) || got.Unknown {
 		t.Fatalf("%+v", got)
 	}
 	// A running container whose health cannot be read, or has not answered,
@@ -57,6 +58,40 @@ func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 		health[0] = h
 		if got := sample(); !got.Unknown || len(got.Running) != 0 {
 			t.Fatalf("%v: %+v", h, got)
+		}
+	}
+}
+
+// A service with containers that differ is said by the worst of their words, in
+// whichever order they are read.
+func TestAppSamplesSayTheWorstWordOfAService(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, Deps{})
+	stacks := map[string]*store.Stack{"media": {ID: "media", Name: "media"}}
+	unhealthy := "unhealthy"
+	of := map[string]engine.ContainerInfo{
+		"crashed":    {State: "exited", Status: "Exited (1) 1 minute ago"},
+		"killed":     {State: "exited", Status: "Exited (137) 1 minute ago"},
+		"restarting": {State: "restarting"},
+		"unhealthy":  {State: "running", HealthStatus: &unhealthy},
+		"no network": {State: "running", CutOff: engine.CutOffDue},
+		"running":    {State: "running"},
+	}
+	for _, test := range []struct{ worse, other string }{
+		{"crashed", "killed"}, {"killed", "restarting"}, {"restarting", "unhealthy"}, {"unhealthy", "no network"}, {"no network", "running"},
+	} {
+		for _, words := range [][]string{{test.worse, test.other}, {test.other, test.worse}} {
+			var containers []engine.ContainerInfo
+			for i, word := range words {
+				c := of[word]
+				c.Name, c.Labels = fmt.Sprintf("media-web-%d", i+1), map[string]string{"dill.service": "web"}
+				containers = append(containers, c)
+			}
+			health := []webhooks.Observation{{Availability: "not_configured"}, {Availability: "not_configured"}}
+			got := s.appSamples("local", stacks, map[string][]engine.ContainerInfo{"media": containers}, map[string][]webhooks.Observation{"media": health})
+			if want := map[string]string{"web": test.worse}; len(got) != 1 || !reflect.DeepEqual(got[0].Broken, want) {
+				t.Errorf("%v: %+v", words, got)
+			}
 		}
 	}
 }

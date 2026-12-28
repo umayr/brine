@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -19,10 +20,14 @@ import (
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
 type runSteps struct{ s *Server }
+
+// unknownJob is the reason of a backup whose recipe has no such job.
+const unknownJob = "unknown_job"
 
 var _ runs.Steps = runSteps{}
 
@@ -99,7 +104,22 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 	case t.TargetID != d.BackupTargetID(st):
 		return nil, HostStackAutomationReason
 	}
+	// The run would be refused when it is sent, as above. A recipe that cannot
+	// be read is left to that.
+	if jobs, err := r.s.Agent.Dill().Jobs(ctx, st.PklPath); err == nil && !slices.Contains(jobs, t.Job) {
+		return t, unknownJob
+	}
 	return t, ""
+}
+
+// noBackup is the step of a stack whose backup a run cannot use. t is the
+// schedule when its job is what is missing.
+func noBackup(step runs.Step, t *webhooks.Trigger, why string) runs.Step {
+	step = refusedStep(step, why)
+	if why == unknownJob {
+		step.Words = web.NoJob(t.Job)
+	}
+	return step
 }
 
 // stopped passes over the step of an update whose stack is not to be updated,
@@ -135,7 +155,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	if action == runs.Backup {
 		t, why := r.backup(ctx, st)
 		if why != "" {
-			return refusedStep(step, why)
+			return noBackup(step, t, why)
 		}
 		step.Job, step.Grant, step.Changes = t.Job, t.Version, []string{"run job " + t.Job}
 		return step
@@ -254,7 +274,7 @@ func requestStep(step runs.Step, q webhooks.IncomingRequest) runs.Step {
 func (r runSteps) backUp(ctx context.Context, st *store.Stack, step runs.Step, sent func(string)) runs.Step {
 	t, why := r.backup(ctx, st)
 	if why != "" {
-		return refusedStep(step, why)
+		return noBackup(step, t, why)
 	}
 	if t.Version != step.Grant || t.Job != step.Job {
 		return refusedStep(step, webhooks.ReasonTriggerChanged)
@@ -323,7 +343,7 @@ func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sen
 			why = HostStackAutomationReason
 		}
 		if why != "" {
-			return refusedStep(step, why)
+			return noBackup(step, backup, why)
 		}
 		t = *backup
 	}
