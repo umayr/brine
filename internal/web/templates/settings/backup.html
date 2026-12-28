@@ -41,14 +41,15 @@
   {{else if not .Rows}}
   {{template "ui/empty" (dict "Title" "No backups yet" "Icon" "archive")}}
   {{else}}
+  {{$results := false}}{{range .Rows}}{{if ne .Tone "ok"}}{{$results = true}}{{end}}{{end}}
   <table class="ui-table ui-table-cards" aria-label="Backup history, newest first">
-    <thead><tr><th>When</th><th>Result</th><th>Started</th><th>Snapshot</th></tr></thead>
+    <thead><tr><th>When</th>{{if $results}}<th>Result</th>{{end}}<th>By</th><th>Snapshot</th></tr></thead>
     <tbody>
     {{range .Rows}}
       <tr class="ui-row" data-row>
-        <td class="ui-cell-name">{{template "stack-time" .At}}</td>
-        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td>
-        <td class="ui-cell-muted" data-l="Started">{{.Trigger}}</td>
+        <td class="ui-cell-name">{{template "stack-time" .At}}{{if not $results}}<span class="sr-only"> {{.Label}}</span>{{end}}</td>
+        {{if $results}}<td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td>{{end}}
+        <td class="ui-cell-muted" data-l="By">{{.Trigger}}</td>
         <td class="ui-cell-muted set-who">{{with .Snapshot}}<code>{{.}}</code>{{end}}{{with .Reason}}<div class="ui-cell-sub">{{.}}</div>{{end}}</td>
       </tr>
     {{end}}
