@@ -38,6 +38,8 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	fs.BoolVar(&opts.rollback, "rollback", false, "keep replaced containers until everything is ready, and put them back if it is not; does not undo data changes")
 	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
+	addHostDefaultFlags(fs, &opts)
+	addMinFreeDiskFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -113,6 +115,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			held = locked
 			err = held.noteImages(ctx, stack, cfg, false)
 		}
+		if err == nil {
+			err = checkDisk(ctx, opts, engine)
+		}
 		if err != nil {
 			engine.Close()
 			return nil, err
@@ -126,6 +131,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if taken != "" && !opts.DryRun && !opts.Quiet {
 		fmt.Printf("Engine: %s (the recipe names none)\n", taken)
 	}
+	// The defaults go in before core.Deploy, which copies the services: what it
+	// plans and what it creates both have to carry them.
+	given, err := defaultsOfHost(ctx, opts, cfg, ordinaryOpen)
+	if err != nil {
+		return err
+	}
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
@@ -136,6 +147,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			if opts.DryRun {
 				p.Engine = taken
 				plan.Render(p, opts.output())
+				printGiven(opts.output(), given)
 			}
 		}},
 	})

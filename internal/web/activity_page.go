@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -53,6 +54,10 @@ type activitySnapshot struct {
 func (h *activityPages) readActivity(ctx context.Context, now time.Time) activitySnapshot {
 	pendingAfter := h.Deploys.PendingAfter()
 	hostName := h.hostNamer()
+	// The addresses of many records are named from one reading too.
+	at := func(host, name string) string {
+		return stackHref(hosts.StackAt(namer(hostName), storedHost(host), name))
+	}
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})
@@ -73,7 +78,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 		}
 		if !resolved {
-			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names not known", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names unknown", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
@@ -99,9 +104,9 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		rows := deployRecords(recs, hostName, func(rec *hostdeploy.Record) string {
 			// Where the stack is now, which a move changes.
 			if st, err := h.Stacks.Get(cmp.Or(rec.StackID, store.StackID(rec.Stack))); err == nil {
-				return stackHref(h.at(st))
+				return at(st.Host, st.Name)
 			}
-			return stackHref(h.atOf(rec.Host, rec.Stack))
+			return at(rec.Host, rec.Stack)
 		}, now, pendingAfter)
 		if len(unread) > 0 {
 			add(srcDeploys, "Some deploys", "unavailable", "Not every deploy record of "+andWords(unread)+" could be read.", rows)
@@ -121,6 +126,8 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
+	// Audit is whether to link the audit log, where changes to Brine itself are.
+	Audit             bool
 	Rows              []activityRecord
 	Filter            activityFilter
 	Chips             []activityChip
@@ -207,6 +214,7 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	_, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
 		pageData: h.head(r, "activity"),
+		Audit:    auth.IsOwner(r),
 		Rows:     matching[:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),

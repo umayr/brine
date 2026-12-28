@@ -39,7 +39,7 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
 test('Building blocks lists the snippets, and no ready-made stack', async ({ page }) => {
   await page.goto(new URL('/recipes', base).href);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Building blocks');
-  const blocks = page.getByRole('table', { name: 'Building blocks', exact: true });
+  const blocks = page.locator('#recipes-body');
   await expect(blocks).toBeVisible();
   await expect(blocks.locator('time[data-relative]').first()).toHaveAttribute('title', /UTC|\d/);
   await expect(page.getByRole('link', { name: /^Use / })).toHaveCount(0);

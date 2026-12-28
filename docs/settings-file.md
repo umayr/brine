@@ -12,6 +12,7 @@ amends "brine:settings"
 updates {
   check = true
   waitDays = 3
+  upgradeAgents = false
 }
 
 backup {
@@ -87,7 +88,8 @@ where there is none.
 
 ## What it can set
 
-`updates`, `reliability`, `git` (new repositories and Git stacks), `networks`,
+`updates`, `reliability`, `limits` ([apps without their own](reliability.md#limits-for-apps-without-their-own):
+`memoryPercent`, `processes`, `logSizeMiB`, `logFiles`, `freeDiskGiB`), `git` (new repositories and Git stacks), `networks`,
 `groups`, `alerts`, `destinations` (backups of stacks), `backup` (Brine's own),
 `agents`, `tokens`, `metricsHistory`, `metrics`, `webhooks`, `console` and
 `signIn`. Pkl's own `pkl eval` does not know `brine:settings`; `brine` does.

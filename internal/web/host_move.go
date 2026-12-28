@@ -140,7 +140,7 @@ func (h *movePages) movedStack(r *http.Request) *store.Stack {
 		return nil
 	}
 	// The address may say the host by its name or its ID.
-	was, known := hosts.ByAddressName(h.Paired, chi.URLParam(r, "host"))
+	was, known := hosts.ByAddressName(h, chi.URLParam(r, "host"))
 	stacks, err := h.Stacks.List()
 	if err != nil || !known {
 		return nil
@@ -334,7 +334,7 @@ func moveCopies(items []moves.Item, working bool) (out []moveCopy) {
 		words[host.MoveWriting], words[host.MoveWritten] = "not finished", "copied, not compared"
 	}
 	for _, i := range items {
-		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size not known", State: words[i.State]}
+		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size unknown", State: words[i.State]}
 		if i.Size != nil {
 			c.Size = formatBytes(int64(*i.Size))
 		}
@@ -555,7 +555,7 @@ func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem
 	item := attentionItem{Title: h.label(st), Href: stackHref(h.at(st)) + "/move", Action: "Open move", At: now}
 	switch m, err := h.moveOf(st); {
 	case err != nil:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move not known", sentence(err.Error())+"."
+		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move outcome unknown", sentence(err.Error())+"."
 	case m != nil && m.Waits():
 		item.Sev, item.Kind, item.Reason = attentionErr, "Move waits for you", sentence(m.Why.Error())+"."
 	case m != nil && m.Active():

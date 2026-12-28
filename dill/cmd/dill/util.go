@@ -21,9 +21,13 @@ import (
 )
 
 type commandOptions struct {
-	allowPrivileged   bool
-	rollback          bool     // up: put replaced containers back if it fails
-	skipSnapshots     []string // up: services replaced without their save
+	allowPrivileged bool
+	rollback        bool     // up: put replaced containers back if it fails
+	skipSnapshots   []string // up: services replaced without their save
+	// defaults are the limits for what sets none, and minFreeDisk what a
+	// command that pulls images leaves free.
+	defaults          config.HostDefaults
+	minFreeDisk       int64
 	secretDiagnostics *secretDiagnostics
 	secretFiles       *secretFileState
 	SecretsDir        string

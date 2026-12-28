@@ -36,6 +36,8 @@ type AlertName struct {
 	Gone                bool
 	// At is the stack's "host/name", which its page's address ends in.
 	At string
+	// Note is added to the words of a host that is gone.
+	Note string
 }
 
 // AlertNameFunc names a stack and target from their IDs. It is called outside
@@ -104,6 +106,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 			link = "/attention"
 		}
 		text = "cannot be reached for over 5 minutes. Check the host and its agent."
+		if name.Note != "" {
+			text += " " + name.Note
+		}
 		is(toneErr, "Unreachable")
 		if item.State == "back" {
 			text = "connected again."

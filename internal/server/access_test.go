@@ -176,15 +176,15 @@ func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
 		t.Fatal("the owner's read has no source: this test would prove nothing")
 	}
 	paths := []string{
-		"/api/stacks/local/web", "/api/stacks/local/web/", "/api/stacks/local/web//", "//api/stacks/web", "/api//stacks/web", "/api/stacks/local/./web", "/api/stacks/local/x/../web",
-		"/api/stacks/local/web/.", "/api/stacks/local/web%2F", "/api/stacks/local/web%2f", "/api/stacks%2Fweb", "/api%2Fstacks%2Flocal%2Fweb", "/api/stacks/%77eb", "/api/stacks/local/web%00",
+		"/api/stacks/local/web", "/api/stacks/local/web/", "/api/stacks/local/web//", "//api/stacks/local/web", "/api//stacks/local/web", "/api/stacks/local/./web", "/api/stacks/local/x/../web",
+		"/api/stacks/local/web/.", "/api/stacks/local/web%2F", "/api/stacks/local/web%2f", "/api/stacks%2Flocal%2Fweb", "/api%2Fstacks%2Flocal%2Fweb", "/api/stacks/local/%77eb", "/api/stacks/%6Cocal/web", "/api/stacks/LOCAL/web", "/api/stacks/synthetic/web", "/api/stacks/SYNTHETIC/web", "/api/stacks/local/web%00",
 		"/api/stacks/local/web;a=b", "/api/stacks/local/web/files/compose.pkl", "/api/stacks/local/web/files/compose.pkl/", "/api/stacks/local/web/files//compose.pkl",
 		"/api/stacks/local/web/files/compose%2Epkl", "/api/stacks/local/web/files/%63ompose.pkl", "/api/stacks/local/web/containers/../files/compose.pkl",
 		"/api/stacks/local/web/containers/..%2Ffiles%2Fcompose.pkl", "/api/stacks/local/web/containers%2F..%2Ffiles/compose.pkl",
-		"/static/../api/stacks/web", "/static/..%2Fapi/stacks/web", "/static/%2e%2e/api/stacks/web", "/login/../api/stacks/web", "/api/health/../stacks/web",
+		"/static/../api/stacks/local/web", "/static/..%2Fapi/stacks/local/web", "/static/%2e%2e/api/stacks/local/web", "/login/../api/stacks/local/web", "/api/health/../stacks/local/web",
 		"/web/stacks/local/web/download?file=compose.pkl", "/web/stacks/local/web/download/?file=compose.pkl", "/web/stacks/local/web/containers/../download?file=compose.pkl",
 		"/web/stacks/local/web/%64ownload?file=compose.pkl", "/stacks/local/web/edit", "/stacks/local/web/edit/", "/stacks/local/web/./edit", "/stacks/local/web/%65dit",
-		"/stacks/local/web?tab=compose", "/stacks/local/web/variables", "/variables", "/API/stacks/web", "/api/stacks/local/WEB", "/api/stacks/local/web?_method=GET",
+		"/stacks/local/web?tab=compose", "/stacks/local/web/variables", "/variables", "/API/stacks/local/web", "/api/stacks/local/WEB", "/api/stacks/local/web?_method=GET",
 		"/api/stacks/local/web/plan", "/api/stacks/local/web/validate", "/api/stacks/local/web/git", "/web/stacks/local/web/jobs", "/settings/audit/export",
 	}
 	for _, path := range paths {

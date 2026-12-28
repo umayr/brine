@@ -1,18 +1,17 @@
 {{/* ui/host-dialog: the dialog that creates a join command. Mode (add|edit); for edit also
-     Console (whether the agent offers consoles), Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill.
+     Console (whether the agent offers consoles), SelfUpgrade (whether a read-only one upgrades itself), Host (its ID), Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill.
      LoopbackOnly (bool): Brine listens on this computer only. The command is shown in the dialog once and removed when
      it closes: it is a secret. */ -}}
 {{define "ui/host-dialog"}}
 <dialog id="host-dialog" class="ui-dialog" aria-labelledby="host-dialog-title" data-host-dialog data-mode="{{.Mode}}">
   <div class="ui-dialog-panel hosts-dialog">
-    <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Edit host{{else}}Add a host{{end}}</h3>
+    <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Change access or engine{{else}}Add host{{end}}</h3>
     <div data-step="form">
       <form method="post" action="/hosts/join" autocomplete="off" data-host-form>
-        {{if eq .Mode "edit"}}<input type="hidden" name="replace" value="1">{{end}}
-        <div class="ui-field ui-dialog-field">
+        {{if eq .Mode "edit"}}<input type="hidden" name="host" value="{{.Host}}">{{else}}<div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-name"><span class="ui-label-text">Name</span></label>
-          <input id="host-name" name="name" type="text" class="ui-input" maxlength="64" required spellcheck="false" value="{{.Name}}" placeholder="media-server">
-        </div>
+          <input id="host-name" name="name" type="text" class="ui-input" maxlength="64" required spellcheck="false" placeholder="media-server">
+        </div>{{end}}
         <fieldset class="ui-field ui-dialog-field hosts-fieldset">
           <legend class="ui-label-text">Access</legend>
           <label class="ui-label hosts-choice"><input type="radio" class="ui-checkbox" name="access" value="read-only"{{if ne .Access "deploy"}} checked{{end}}><span class="ui-label-text">Read-only</span><span class="ui-label-hint">See containers, logs and metrics.</span></label>
@@ -21,6 +20,9 @@
         </fieldset>
         <div class="ui-field ui-dialog-field" data-console-field{{if ne .Access "deploy"}} hidden{{end}}>
           <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets you open a shell in this host's containers. Closing a console does not stop commands already started.</span></label>
+        </div>
+        <div class="ui-field ui-dialog-field" data-upgrade-field{{if eq .Access "deploy"}} hidden{{end}}>
+          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="self_upgrade" value="1"{{if .SelfUpgrade}} checked{{end}}><span class="ui-label-text">Upgrade by itself</span><span class="ui-label-hint">Lets Brine replace this agent after Brine is upgraded.</span></label>
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Engine</span></label>

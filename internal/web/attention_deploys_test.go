@@ -62,7 +62,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	items := buildAttention(in)
 	got := summarize(items)
 	slices.Sort(got)
-	want := []string{"err:declined:Stop failed, nothing changed", "err:failed:Deploy failed", "unknown:acked:Down outcome not known", "unknown:lost:Deploy outcome not known"}
+	want := []string{"err:declined:Stop failed, nothing changed", "err:failed:Deploy failed", "unknown:acked:Down outcome unknown", "unknown:lost:Deploy outcome unknown"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -109,16 +109,17 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"h1/paired@h1"}) {
+	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
 	enableDeploys(t, h, h.Deploys.Requests.Deps, true)
 	got, bad := h.home.readDeploys(stacks)
-	if bad || !reflect.DeepEqual(names(got), []string{"h1/paired@h1", "local/local@local"}) {
+	if bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1", "local/local@local"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
 	for _, d := range got {
-		if want := map[string]string{"local/local": "this host", "h1/paired": "alpha"}[d.Stack]; d.HostName != want {
+		_, name, _ := strings.Cut(d.Stack, "/")
+		if want := map[string]string{"local": "local", "paired": "alpha"}[name]; d.HostName != want {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}

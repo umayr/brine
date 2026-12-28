@@ -101,12 +101,12 @@ type Lookup interface {
 	Find(at string) (store.StackID, error)
 }
 
-// Stacks is a Lookup over the stacks, on the paired hosts of dir.
-func Stacks(stacks *store.FSStore, dir hosts.Directory) Lookup { return storeLookup{stacks, dir} }
+// Stacks is a Lookup over the stacks, on hosts called names.
+func Stacks(stacks *store.FSStore, names hosts.Names) Lookup { return storeLookup{stacks, names} }
 
 type storeLookup struct {
 	stacks *store.FSStore
-	dir    hosts.Directory
+	names  hosts.Names
 }
 
 func (l storeLookup) Stack(id store.StackID) (string, string, error) {
@@ -117,11 +117,11 @@ func (l storeLookup) Stack(id store.StackID) (string, string, error) {
 	case err != nil:
 		return "", "", err
 	}
-	return webhooks.StackID(st.ID, st.CreatedAt), hosts.StackAt(l.dir, st.Host, st.Name), nil
+	return webhooks.StackID(st.ID, st.CreatedAt), hosts.StackAt(l.names, st.Host, st.Name), nil
 }
 
 func (l storeLookup) Find(at string) (store.StackID, error) {
-	st, err := hosts.FindAt(l.stacks, l.dir, at)
+	st, err := hosts.FindAt(l.stacks, l.names, at)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
 		return "", nil

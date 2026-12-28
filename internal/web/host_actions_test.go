@@ -132,7 +132,7 @@ func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 	}
 	w := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Teardown on this host") || !strings.Contains(review, `name="confirm"`) {
+	if w.Code != 200 || !strings.Contains(review, "Teardown on synthetic") || !strings.Contains(review, `name="confirm"`) {
 		t.Fatalf("review: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)

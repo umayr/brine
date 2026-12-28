@@ -61,7 +61,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			// Deploy refuses before the host is asked anything.
 			w := r.post("/web/stacks/local/g/host/plan", nil)
 			body := w.Body.String()
-			if strings.Contains(body, "Apply to this host") || r.host.Applies != 0 {
+			if strings.Contains(body, "Apply to synthetic") || r.host.Applies != 0 {
 				t.Fatalf("up: %d %s", w.Code, body)
 			}
 			if len(r.host.PlanReqs) != 0 || r.host.Uploads != 0 {
@@ -129,7 +129,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 				t.Fatal(err)
 			}
 			testutil.Write(t, entry, "amends \"dill.pkl\"\n")
-			if w = r.post("/web/stacks/local/g/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to this host") {
+			if w = r.post("/web/stacks/local/g/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to synthetic") {
 				t.Fatalf("repaired: %d %s", w.Code, w.Body.String())
 			}
 		})
@@ -193,7 +193,7 @@ func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
 	testutil.OK(t, os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "shared.pkl")))
 	w := r.post("/web/stacks/local/web/host/plan", nil)
 	body := w.Body.String()
-	if strings.Contains(body, "Apply to this host") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.PlanReqs) != 0 || strings.Contains(body, "synthetic") {
+	if strings.Contains(body, "Apply to synthetic") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.PlanReqs) != 0 || strings.Contains(body, "synthetic") {
 		t.Fatalf("up: %d %s (host asked %d times)", w.Code, body, len(r.host.PlanReqs))
 	}
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionStop, hostdeploy.ActionDown} {

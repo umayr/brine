@@ -155,6 +155,8 @@ const view = createBrinePklEditor(ta, {
 });
 bindBlockMenu(slug => insertSnippet(slug));
 window._pklView = view;
+// The cursor is in the file, except where that brings up a keyboard over the page.
+if (!matchMedia('(max-width: 680px), (hover: none)').matches) view.focus();
 // What Validate found goes to the list under the editor, with Dill's own
 // output. Any edit clears it.
 window._pklDiagnostics = {

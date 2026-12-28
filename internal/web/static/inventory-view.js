@@ -30,10 +30,25 @@
     const more = footer?.querySelector('[data-inventory-more]');
     const search = controls.querySelector('[data-inventory-search]');
     const chips = Array.from(controls.querySelectorAll('[data-chip]'));
+    // What stands beside a chip while it is chosen. It names hosts, and leads to those
+    // with something under that chip.
+    const offer = controls.querySelector('[data-chip-action]');
+    function offerFor(rows) {
+      const links = offer.matches('a') ? [offer] : [...offer.querySelectorAll('a')];
+      const there = links.map(link => {
+        const host = link.dataset.chipHost;
+        return rows.some(row => has(row, offer.dataset.chipAction) && (!host || row.closest('[data-host-group]')?.dataset.hostGroup === host));
+      });
+      links.forEach((link, i) => { if (link !== offer) link.hidden = !there[i]; });
+      offer.hidden = chip !== offer.dataset.chipAction || !there.includes(true);
+    }
     const tree = view.dataset.inventoryView === 'containers';
     // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
-    let chip = 'all';
+    // A link can ask for one filter, such as ?show=nolimit.
+    const asked = new URLSearchParams(location.search).get('show');
+    let chip = chips.some(button => button.dataset.chip === asked) ? asked : 'all';
+    chips.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.chip === chip)));
     let expanded = false;
 
     const has = (row, name) => (row.dataset.tags || '').split(' ').includes(name);
@@ -42,6 +57,7 @@
     function render() {
       const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
       const finds = [search.closest('.ui-filter'), chips[0]?.parentElement].filter(Boolean);
+      if (offer) offerFor(rows);
       if (!rows.length && !grouped) {
         const loading = body.querySelector('.ui-lines-wait');
         const focus = document.activeElement;

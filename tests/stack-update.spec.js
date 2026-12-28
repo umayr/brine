@@ -37,7 +37,7 @@ for (const theme of ['dark', 'light']) {
       await expect(review).toContainText('1f0c9a7b44de');
       await expect(review).toContainText('9be2d1c03a5f');
       await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you discard this.');
-      await expect(review.getByRole('button', { name: 'Update on this host' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Update on local' })).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
   }

@@ -48,6 +48,7 @@
 @import "./components/diff.css" layer(components);
 @import "./components/form.css" layer(components);
 @import "./components/diag.css" layer(components);
+@import "./components/flow.css" layer(components);
 
 /* Page-level compositions (one file per page) are imported into `pages` here. */
 @import "./pages/stacks.css" layer(pages);

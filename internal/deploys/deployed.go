@@ -115,7 +115,7 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 			// although the request did not succeed: the earlier marker no longer
 			// describes it.
 			if a.Effects != "none" {
-				return done(Deployed{State: StateUnknown, At: at, Reason: "The last " + action + " did not succeed but changed the target (effects " + a.Effects + "). Inspect the target."})
+				return done(Deployed{State: StateUnknown, At: at, Reason: "The last " + action + " failed but changed the target (effects " + a.Effects + "). Inspect the target."})
 			}
 			if action == "deploy" && !flags.LastFailed {
 				flags.LastFailed, flags.LastFailedAt = true, at

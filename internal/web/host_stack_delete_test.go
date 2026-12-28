@@ -14,7 +14,7 @@ func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
-	detail := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
+	detail := r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String()
 	for _, want := range []string{
 		"Brine deletes it only if",
 		"Nothing on the host is changed.",
@@ -33,7 +33,7 @@ func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
 		t.Error("the inventory still refuses to delete a host stack")
 	}
 	// The list offers no delete; its row leads to the page that does.
-	if !strings.Contains(inventory, `href="`+r.onHost("/stacks/local/web")+`"`) || strings.Contains(inventory, "stack-inventory-delete-web") {
+	if !strings.Contains(inventory, `href="`+r.onHost("/stacks/synthetic/web")+`"`) || strings.Contains(inventory, "stack-inventory-delete-web") {
 		t.Errorf("inventory for a host stack: %s", inventory)
 	}
 	if delete := button(t, detail, "stack-delete-button"); strings.Contains(delete, " disabled") {

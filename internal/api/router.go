@@ -46,6 +46,8 @@ type Deps struct {
 	// Paired are the paired hosts, which the owner names with ?host=<id> on the
 	// container and image routes; nil where none can be paired.
 	Paired hosts.Directory
+	// Names is what each host is called in a stack's address.
+	Names hosts.Names
 	// Agents reaches each host's agent, to read a running app.
 	Agents dill.HostAgents
 	// Fetch brings a connected repository up to date, before a stack added from it

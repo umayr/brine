@@ -9,7 +9,7 @@ test('stack workspace separates source, runtime and variables without hiding act
  await page.locator('h1 .ui-opens').click();
  const fact=name=>page.locator('#stack-facts dt',{hasText:new RegExp('^'+name+'$')}).locator('..').locator('dd');
  await expect(fact('Source')).toContainText('Git');
- await expect(fact('Target')).toContainText('this host');
+ await expect(fact('Target')).toContainText('local');
  await tab('Overview').focus(); await page.keyboard.press('ArrowRight'); await expect(tab('Compose')).toBeFocused();
  await expect(page.locator('.pk-panel:visible')).toBeVisible(); await expect(page.locator('#stack-containers')).toBeHidden();
  await expect(page.locator('.pk-panel:visible .tok-keyword').first()).toHaveText('amends');

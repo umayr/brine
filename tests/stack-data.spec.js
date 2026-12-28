@@ -147,7 +147,7 @@ test('A file and a folder are downloaded, and one that is cut short fails', asyn
   expect((await download(/^config/)).suggestedFilename()).toBe('config.tar');
   expect(await (await download(/^live.log/)).failure()).not.toBeNull();
 
-  const all = await downloaded(files().getByRole('button', { name: 'Download all as .tar' }));
+  const all = await downloaded(files().getByRole('button', { name: 'Download .tar' }));
   expect(all.suggestedFilename()).toBe('homepage_data.tar');
   expect(await all.failure()).toBeNull();
 

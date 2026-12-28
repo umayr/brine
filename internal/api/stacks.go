@@ -65,7 +65,7 @@ func (h *API) stackReadMetadata(stack *store.Stack) *store.Stack {
 		return nil
 	}
 	metadata := *stack
-	metadata.Host = hosts.AddressName(h.Paired, stack.Host)
+	metadata.Host = hosts.AddressName(h.Names, stack.Host)
 	metadata.Git = stack.Git.Redacted()
 	metadata.EventHead = ""
 	metadata.SourceHistory = nil
@@ -118,7 +118,7 @@ func writeStackLookupError(w http.ResponseWriter, name string, err error) {
 
 // stackNamed is the stack that the address asked for names.
 func (h *stackHandler) stackNamed(r *http.Request) (*store.Stack, error) {
-	return hosts.FindStack(h.Stacks, h.Paired, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
+	return hosts.FindStack(h.Stacks, h.Names, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
 }
 
 // stackAt is the ID of the stack the address names. It answers the request when
@@ -809,7 +809,7 @@ func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (
 	name := chi.URLParam(r, "name")
 	var all []engine.ContainerInfo
 	// A name no stack has is still asked about: containers carry it on the host.
-	host, known := hosts.ByAddressName(h.Paired, chi.URLParam(r, "host"))
+	host, known := hosts.ByAddressName(h.Names, chi.URLParam(r, "host"))
 	if !known {
 		writeError(w, http.StatusNotFound, "stack not found")
 		return nil, nil, false
@@ -1049,7 +1049,7 @@ func (h *stackHandler) newStackHost(name string) (string, bool) {
 	if name == "" {
 		return "", true
 	}
-	id, ok := hosts.ByAddressName(h.Paired, name)
+	id, ok := hosts.ByAddressName(h.Names, name)
 	if ok && id != "" {
 		ok = h.Paired != nil
 		if ok {

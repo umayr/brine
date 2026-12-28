@@ -59,29 +59,29 @@ func TestHistoryTabListsVersionsAndRequests(t *testing.T) {
 	}
 	see("", notYet)
 	// Planning keeps the files it is about to read.
-	r.post("/web/stacks/local/web/host/plan", nil)
+	r.post("/web/stacks/synthetic/web/host/plan", nil)
 	see("v1 newest")
 	r.saves(t, "// two\n")
 	see("v2 newest v1")
-	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
+	id := requestID(t, r.post("/web/stacks/synthetic/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/synthetic/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
 	see("request v2 deployed newest v1")
 	r.saves(t, "// three\n")
 	body := see("v3 newest request v2 deployed v1")
-	for _, want := range []string{"Saved", "As Brine first kept it", "1 file changed", `/stacks/local/web/restore?version=2`, "Clear history", "Backups of Brine made before now"} {
+	for _, want := range []string{"Saved", "As Brine first kept it", "1 file changed", `/stacks/synthetic/web/restore?version=2`, "Clear history", "Backups of Brine made before now"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the tab lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "/stacks/local/web/restore?version=3") {
+	if strings.Contains(body, "/stacks/synthetic/web/restore?version=3") {
 		t.Error("Restore is offered for the files as they are")
 	}
 	_, err := r.store.Update("web", "// four\n")
 	testutil.OK(t, err)
-	r.post("/web/stacks/local/web/host/plan", nil)
+	r.post("/web/stacks/synthetic/web/host/plan", nil)
 	if body := see("v4 newest v3 request v2 deployed v1"); !strings.Contains(body, "Changed outside Brine") {
 		t.Error("the tab does not say that the files were changed outside Brine")
 	}

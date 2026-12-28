@@ -21,6 +21,8 @@ var (
 	ErrChecking = fmt.Errorf("%w: still being checked", ErrNotConnected)
 	// ErrNotFound means no such host is paired.
 	ErrNotFound = errors.New("host not found")
+	// ErrNoUpgrade means the host's agent cannot be asked to upgrade itself now.
+	ErrNoUpgrade = errors.New("the host's agent cannot upgrade itself now")
 )
 
 // Host is one paired host as Brine sees it. All times are from Brine's clock.
@@ -59,6 +61,16 @@ type Host struct {
 	// Upgrade is the command that gives a host refused for its version an agent
 	// of this Brine's, or empty.
 	Upgrade string
+	// Upgrading is the version that such a host's agent is being replaced with,
+	// by itself, or empty. CanUpgrade says that it can be asked to now.
+	Upgrading  string
+	CanUpgrade bool
+	// UpgradeFailed says why the last upgrade did not work, or is empty, and
+	// UpgradeRetry when Brine tries again by itself, or zero. UpgradeNote says
+	// why the agent cannot upgrade itself, or is empty.
+	UpgradeFailed string
+	UpgradeRetry  time.Time
+	UpgradeNote   string
 	// Checking is set while Brine cannot yet tell whether the host is on its
 	// own engine. The host is not used until it can.
 	Checking bool
@@ -98,13 +110,18 @@ type JoinRequest struct {
 	// BrineURL is the address the host will use to reach Brine, such as the
 	// one the owner's browser is using.
 	BrineURL string
+	// SelfUpgrade adds --self-upgrade to the command, which lets Brine replace
+	// the agent with one of its own release. A command with deploy access
+	// always has it.
+	SelfUpgrade bool
 	// Console adds --allow-console to the command, which lets Brine open a shell
 	// in this host's containers. It needs deploy access. Like Access, it is the
 	// host's own setting: changing it means running the command again.
 	Console bool
 	// Replace makes the command remove the host's existing brine-agent
-	// container first. Only editing a paired host sets it: a host that is paired
-	// with another Brine must never be taken over by adding it.
+	// container first. Only changing a paired host sets it: a host that is paired
+	// with another Brine must never be taken over by adding it. A host that is
+	// already paired then keeps the name it has, and Name is for one that is not.
 	Replace bool
 }
 
@@ -118,10 +135,16 @@ type Join struct {
 	CreatedAt time.Time
 }
 
-// Pairing adds and removes hosts. Callers must first check for an interactive
+// Pairing adds, renames and removes hosts. Callers must first check for an interactive
 // owner session.
 type Pairing interface {
 	CreateJoin(context.Context, JoinRequest) (Join, error)
+	// Rename changes what Brine calls the host. Nothing is sent to it. Whether
+	// another host has the name is the caller's to check.
+	Rename(ctx context.Context, id, name string) error
+	// UpgradeAgent asks a host's agent, refused for its version, to upgrade
+	// itself. It returns at once; Host says how it goes.
+	UpgradeAgent(id string) error
 	// Revoke removes the host's key and ends its connection. It does not touch
 	// the agent or any container on the host.
 	Revoke(ctx context.Context, id string) error

@@ -8,6 +8,8 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   const base = page.locator('#editor-form input[name=base]');
   const opened = await base.inputValue();
   expect(opened).toMatch(/^[0-9a-f]{64}$/);
+  // The page opens with the cursor in the file.
+  await expect(page.locator('.cm-content')).toBeFocused();
   await base.evaluate(el => { el.value = '0'.repeat(64); });
   // By keyboard: a click settles the cursor a moment later, maybe between keys.
   await page.locator('.cm-content').focus();

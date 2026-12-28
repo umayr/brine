@@ -18,7 +18,7 @@
     <div id="git-result" role="status" aria-live="polite"></div>
   </section>
   {{end}}
-  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change these settings.</p>
+  {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>
   {{else}}
   <section aria-labelledby="git-https">
     <h2 id="git-https" class="ui-section-title">Add an HTTPS token</h2>
@@ -33,7 +33,7 @@
       {{template "ui/row" (dict "For" "git-https-token" "Label" "Token" "Help" "Sent only to this host, and not shown again. It replaces the one saved for this host.")}}
       <input class="ui-input" id="git-https-token" aria-describedby="git-https-token-help" type="password" name="token" required maxlength="4096" autocomplete="new-password">
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Label" "Save token" "Answer" "git-https-result")}}
+      {{template "ui/save" (dict "Label" "Save token" "Tone" "outline" "Answer" "git-https-result")}}
     </form>
   </section>
   <section aria-labelledby="git-ssh">
@@ -51,7 +51,7 @@
       <button type="button" class="ui-button ui-button-outline" hx-post="/settings/git/fingerprint" hx-include="#git-ssh-hostkeys" hx-target="#git-fingerprint">Show fingerprint</button>
       <div id="git-fingerprint" aria-live="polite"></div>
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Label" "Save key" "Answer" "git-ssh-result")}}
+      {{template "ui/save" (dict "Label" "Save key" "Tone" "outline" "Answer" "git-ssh-result")}}
     </form>
   </section>
   <section aria-labelledby="git-defaults">

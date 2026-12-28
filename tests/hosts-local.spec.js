@@ -15,7 +15,8 @@ for (const theme of ['dark', 'light']) {
       await expect(page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Hosts', exact: true })).toHaveAttribute('aria-current', 'page');
       const row = page.locator('[data-host]').first();
       await expect(row.getByRole('img', { name: 'Connected' })).toBeVisible();
-      await expect(row.locator('.ui-here')).toBeVisible();
+      // One host needs no tag to tell it from others.
+      await expect(row.locator('.ui-here')).toHaveCount(0);
       await row.locator('.ui-opens-row').click();
       await expect(row).toContainText('Docker');
       await expect(row).toContainText('unused.sock');
@@ -23,7 +24,7 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#hosts-add-off')).toBeHidden();
       await page.getByRole('button', { name: 'Cannot add a host' }).click();
       await expect(page.locator('#hosts-add-off')).toContainText('sign-in');
-      await expect(page.getByRole('button', { name: 'Add a host', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Add host', exact: true })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: testInfo.outputPath(`hosts-${theme}-${label}.png`), fullPage: true });
     });

@@ -34,6 +34,7 @@ func (h *updatePages) routes(r router) {
 	r.Delete("/api/stacks/{host}/{name}/update-rule", h.updateRuleAPI)
 	r.Get("/settings/reliability", h.settingsReliability)
 	r.Post("/settings/reliability", h.reliabilitySave)
+	r.Post("/settings/limits", h.limitsSave)
 	r.Post("/web/stacks/{host}/{name}/reliability", h.saveStackReliability)
 }
 

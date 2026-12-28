@@ -62,8 +62,9 @@ confirms the command has stopped.
 
 ## Restore
 
-**History** lists stored snapshots: service, time, image, state and safety
-copies. **Restore data** opens a review; type the stack's name. It:
+**History** lists stored snapshots, a line each: service, whether it is a safety
+copy, state and time. A line opens to the image and the ID. **Restore data**
+opens a review; type the stack's name. It:
 
 1. deploys the whole stack from the files of the last successful deploy, with
    this service on the snapshot's image;
@@ -94,9 +95,9 @@ review:
 | Choice | Result |
 |---|---|
 | Retry the restore | The same snapshot again |
-| Restore the safety copy | The data from just before |
-| Use the data as it is | Runs on whatever is there, maybe half restored |
-| The old data was deleted, start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
+| Restore copy | The data from just before |
+| Keep data | Runs on whatever is there, maybe half restored |
+| Start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
 
 Acknowledge an unknown request first, after checking the host. A
 `dill-snapshot-` container may still be writing: stop it, then confirm. The host

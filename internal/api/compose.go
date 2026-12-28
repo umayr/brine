@@ -147,7 +147,7 @@ func composeEnvFiles(files []host.ComposeEnvFile) []composeEnvFile {
 func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, req composeRequest) (dill.Running, bool) {
 	if req.Host != "" {
 		// A paired host goes by the name a stack's address gives it, or its ID.
-		if id, ok := hosts.ByAddressName(h.Paired, req.Host); ok && id != "" {
+		if id, ok := hosts.ByAddressName(h.Names, req.Host); ok && id != "" {
 			req.Host = id
 		}
 		if req.Compose != "" || req.Folder != "" || len(req.EnvFiles) > 0 || req.Running {

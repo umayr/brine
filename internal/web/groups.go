@@ -88,7 +88,7 @@ func nameOf(at string) string { return at[strings.IndexByte(at, '/')+1:] }
 // members are the stacks named by "host/name" as a group holds them. One that is in old and
 // cannot be read stays as it is.
 func (h *groupPages) members(names []string, old []groups.Member) ([]groups.Member, error) {
-	lookup := groups.Stacks(h.Stacks, h.Paired)
+	lookup := groups.Stacks(h.Stacks, h)
 	out := []groups.Member{}
 	for _, name := range names[:min(len(names), groups.MaxStacks+1)] {
 		id, err := lookup.Find(name)
@@ -122,6 +122,8 @@ func (h *groupPages) saveGroup(ctx context.Context, g groups.Group) (groups.Grou
 	}
 	saved, err := h.Groups.Save(g)
 	if err == nil {
+		// A new group has no ID in the address, so the log is told it.
+		audit.NoteObject(ctx, saved.ID)
 		h.SyncGroupRules(ctx)
 	}
 	return saved, err
@@ -650,7 +652,7 @@ func (l listGroups) apply(v *stacksView) {
 func (h *groupPages) groupsInView(r *http.Request, scope hostScope) []stackGroup {
 	var out []stackGroup
 	if len(scope.Choices) == 0 {
-		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.machineIsHere()}}
+		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.marksHere()}}
 	}
 	for _, c := range scope.Choices {
 		if c.ID != "" && scope.Covers(c.ID) {

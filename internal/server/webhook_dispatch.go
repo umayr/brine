@@ -274,7 +274,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 	names := make(map[string]string, len(stacks))
 	for _, st := range stacks {
 		if id := webhookStackID(st); id != "" {
-			names[id] = hosts.StackAt(d.s.Hosts.Paired, st.Host, st.Name)
+			names[id] = hosts.StackAt(d.s.web, st.Host, st.Name)
 		}
 	}
 	return names, d.localTargetID(), nil

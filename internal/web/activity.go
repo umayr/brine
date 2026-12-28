@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -33,7 +34,7 @@ const (
 var activityOutcomes = []struct{ Key, Label, Tone string }{
 	{outSucceeded, "Succeeded", "ok"},
 	{outFailed, "Failed", "err"},
-	{outUnknown, "Not known", "unknown"},
+	{outUnknown, "Unknown", "unknown"},
 	{outPending, "In progress", "run"},
 	{outRefused, "Refused", "warn"},
 }
@@ -146,7 +147,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		}
 		rec := activityRecord{
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Stack action",
-			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: hostName(r.Host), Source: "Browser", Actor: r.Actor,
+			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: cmp.Or(r.HostName, hostName(r.Host)), Source: "Browser", Actor: r.Actor,
 		}
 		if r.ActionName() == hostdeploy.ActionJob {
 			rec.RecordKind = "Job run"
@@ -166,7 +167,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		}
 		stale := now.Sub(when) > pendingAfter
 		unknown := func(note string) {
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", note
+			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome unknown", note
 		}
 		switch {
 		case r.Fenced:
@@ -181,7 +182,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", OutcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeUnknown && r.Acknowledged:
 			unknown("Dill reported an unknown outcome and an operator acknowledged it. Acknowledging does not say what happened; inspect the target.")
-			rec.Label = "Outcome not known, acknowledged"
+			rec.Label = "Outcome unknown, acknowledged"
 		case r.Outcome == hostdeploy.OutcomeUnknown:
 			unknown("Dill reported an unknown outcome. Inspect the target before retrying.")
 		case r.Outcome == hostdeploy.OutcomeRunning || r.Outcome == "" && r.State == hostdeploy.StateSending:
@@ -217,7 +218,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		}
 		snapshotFields(r, func(label, value string) { addField(&rec.Fields, label, value) })
 		addField(&rec.Fields, "Request ID", r.RequestID)
-		addField(&rec.Fields, "Host", hostName(r.Host))
+		addField(&rec.Fields, "Host", cmp.Or(r.HostName, hostName(r.Host)))
 		addField(&rec.Fields, "Action", plainAction(r.ActionName()))
 		if job, retry := r.Job(); job != "" {
 			rec.Action = recordAction(r)
@@ -287,7 +288,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		target := "Unknown target"
 		switch {
 		case names.LocalTarget != "" && b.TargetID == names.LocalTarget:
-			target = "this host"
+			target = hostdeploy.LocalHost
 			if names.HostNames != nil {
 				target = names.HostNames(hostdeploy.LocalHost)
 			}
@@ -322,7 +323,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			case "failure":
 				rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "The request reported a failure. Effects may be partial."
 			default:
-				rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", "The request finished without a recognised outcome."
+				rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome unknown", "The request finished without a recognised outcome."
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
@@ -344,7 +345,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		case "cancelled":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Cancelled before it started (trigger changed or revoked)."
 		default:
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", "Outcome could not be proved. Inspect the target before retrying."
+			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome unknown", "Outcome could not be proved. Inspect the target before retrying."
 		}
 		addField(&rec.Fields, "Request ID", r.ID)
 		addField(&rec.Fields, "Operation ID", r.OperationID)

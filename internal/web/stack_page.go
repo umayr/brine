@@ -65,7 +65,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// A note of an unresolved request is what its own line says.
 	switch {
 	case d.HostPending && (d.LastAttempt == nil || !d.LastAttempt.Unresolved()):
-		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome not known", Why: d.HostNote, Links: history})
+		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome unknown", Why: d.HostNote, Links: history})
 	case d.HostNote != "" && !d.HostPending:
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy records not readable", Why: d.HostNote})
 	}
@@ -106,12 +106,16 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 		add(*a)
 	}
-	// Held source has its own alert above, and a version gone back to has too.
-	if d.Undeployed && !failed && held == nil && d.Earlier == nil {
+	// Held source has its own alert above. A version gone back to says on its own
+	// line that the files are newer, until more is saved.
+	if d.Undeployed && !failed && held == nil && (d.Earlier == nil || d.Earlier.Edited) {
 		add(stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Changes not deployed", Why: "The saved source differs from the last deploy.", Buttons: planButtons()})
 	}
 	if d.SourceUnknown {
 		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
+	}
+	if d.NewerRecipe {
+		add(stackAlert{Level: levelWaiting, ID: "stack-recipe", Text: "Newer recipe", Links: []alertAction{{Label: "Review", Href: page + "/recipe", Aria: "Review the newer recipe"}}})
 	}
 	// The Dashboard's line of newer images, from the same counts.
 	switch words := updateWords(h.updates.updateCounts(stack)); words {
@@ -187,11 +191,18 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.deploys.waitingOf(stack.ID)
+	d.NewerRecipe = h.newerRecipe(r, stack)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return slices.Concat(h.pageNews(d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
+}
+
+// newerRecipe is whether to tell of a newer recipe of the catalog's app: an
+// owner's to take. A stack from Git can only be refused it, so it is not told.
+func (h *stackPages) newerRecipe(r *http.Request, stack *store.Stack) bool {
+	return mayOf(r).CanOwn() && stack.Git == nil && h.catalog.recipeOf(stack).State == recipeNewer
 }
 
 // driftNews is that the last check found the stack changed outside Brine, for

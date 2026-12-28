@@ -57,16 +57,21 @@ func severityRank(sev string) int {
 	return 2
 }
 
+// peopleHref is where the items about people lead. None of them is a failure.
+const peopleHref = "/settings/people"
+
 // Level is the item's alert level: something wrong, not known, or only waiting.
 func (i attentionItem) Level() string {
 	switch {
+	case i.Href == peopleHref:
+		return "waiting"
 	case i.Sev == attentionErr:
 		return "wrong"
 	case i.Sev == attentionUnknown:
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
 		return "waiting"
 	}
 	return "wrong"
@@ -157,7 +162,7 @@ type attentionInput struct {
 	Now time.Time
 	// Paired are the paired hosts, which a stack's host is named by, and Labels
 	// what an item calls a stack that is named with its host.
-	Paired hosts.Directory
+	Names  hosts.Namer
 	Labels map[string]string
 
 	StacksUnavailable, ContainersUnavailable bool
@@ -227,6 +232,9 @@ type attentionInput struct {
 	// more without a role; for the owner only.
 	PeopleLow  bool
 	PeopleFree int
+	// Newcomers are those who signed in and wait for a role; for the owner
+	// only. It is no alert.
+	Newcomers []string
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
 	// toldJobs and ours are set by buildAttention: see containerPlace.
@@ -251,7 +259,7 @@ func stackOf(href string) string {
 
 // at is the "host/name" of a stack of host, "" for this machine.
 func (in attentionInput) at(host, name string) string {
-	return hosts.StackAt(in.Paired, storedHost(host), name)
+	return hosts.StackAt(in.Names, storedHost(host), name)
 }
 
 // title is what an item calls the stack at "host/name".
@@ -276,7 +284,15 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	if in.PeopleLow {
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: peopleHref, Action: "Open", At: in.Now})
+	}
+	if n := len(in.Newcomers); n > 0 {
+		// The title is never a person's name: the dashboard takes a title to be a stack's or a host's.
+		kind := in.Newcomers[0] + " waits for a role"
+		if n > 1 {
+			kind = fmt.Sprintf("%d people wait for a role", n)
+		}
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {
@@ -489,7 +505,7 @@ type containerProblem struct {
 // finds wrong or not known. One that was stopped is no problem.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	state, level, words := containerSays(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: words}
 	if level == "" {
 		return p, false
 	}
@@ -688,7 +704,7 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
 			}
 		}
-		items = append(items, attentionItem{Sev: attentionErr, Title: in.title(ref), Kind: "Update interrupted", Reason: reason,
+		items = append(items, attentionItem{Sev: attentionErr, Title: in.title(ref), Kind: capitalize(deploys.ClassWord("aside")), Reason: reason,
 			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(ref), Action: "Recover", At: at, AtLabel: "read"})
 	}
 	return items
@@ -850,7 +866,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	in.PendingAfter = h.Deploys.PendingAfter()
-	in.Paired, in.Labels = h.Paired, map[string]string{}
+	in.Names, in.Labels = namer(h.hostNamer()), map[string]string{}
 	for _, st := range inv.stacks {
 		in.Labels[h.at(st)] = h.label(st)
 	}
@@ -968,6 +984,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	}
 	if auth.IsOwner(r) {
 		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
+		in.Newcomers = h.newcomers()
 	}
 	if auth.IsAccount(r) {
 		st := h.Audit.Status()
@@ -1022,6 +1039,22 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap.Items = slices.DeleteFunc(snap.Items, func(i attentionItem) bool { return i.Other })
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	return snap
+}
+
+// newcomers are those who wait for an owner to give them a role. Where the
+// provider's groups give the roles, nobody does.
+func (h *Handler) newcomers() (out []string) {
+	if !h.Auth.OIDCEnabled() || h.Auth.ProviderGroups() {
+		return nil
+	}
+	// Unread, none is named; the People page says it cannot be read.
+	people, _ := h.Auth.People()
+	for _, p := range people {
+		if p.Role == 0 && !p.Disabled {
+			out = append(out, personName(p.Handle))
+		}
+	}
+	return out
 }
 
 type attentionPageData struct {

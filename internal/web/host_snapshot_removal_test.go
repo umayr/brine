@@ -206,7 +206,7 @@ func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
 	for _, target := range bothTargets {
 		for state, want := range map[string]struct{ label, note, attention string }{
 			"failed":  {"Deployed, expired snapshot not deleted", "Deleting the expired snapshot " + expiredID + " of web failed", "Expired snapshot of web not deleted"},
-			"unknown": {"Deployed, snapshot removal not known", "first stops what is left of the command", "Snapshot removal of web unknown"},
+			"unknown": {"Deployed, snapshot removal unknown", "first stops what is left of the command", "Snapshot removal of web unknown"},
 		} {
 			t.Run(target+"/"+state, func(t *testing.T) {
 				r := removalRig(t, target)

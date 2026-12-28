@@ -50,7 +50,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	w := r.post("/web/stacks/local/web/host/plan", nil)
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Apply to this host") || strings.Contains(review, "Not deployed by Brine") {
+	if w.Code != 200 || !strings.Contains(review, "Apply to synthetic") || strings.Contains(review, "Not deployed by Brine") {
 		t.Fatalf("plan: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)
@@ -85,7 +85,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
-	body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String()
 	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'"} {
 		if strings.Contains(body, unlisted) {
 			t.Errorf("page offers %s", unlisted)
@@ -102,7 +102,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 		}
 	}
 	list := r.do("GET", "/web/stacks", r.session, nil).Body.String()
-	if !strings.Contains(list, `id="stack-open-web" href="/stacks/local/web"`) || strings.Contains(list, "data-stack-action") || strings.Contains(list, "runAction(") {
+	if !strings.Contains(list, `id="stack-open-web" href="/stacks/synthetic/web"`) || strings.Contains(list, "data-stack-action") || strings.Contains(list, "runAction(") {
 		t.Errorf("stack list: %s", list)
 	}
 }

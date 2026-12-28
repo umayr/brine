@@ -9,14 +9,15 @@ if (dialog) {
   const status = dialog.querySelector('[data-console-status]');
   const target = dialog.querySelector('[data-console-terminal]');
   const csrf = document.querySelector('meta[name="csrf-token"]');
-  const warning = 'Commands may continue running after disconnect.';
+  // Shown while the shell has the keys, which takes Tab and Esc.
+  const leave = dialog.querySelector('[data-console-leave]');
   // A refusal whose text is the server's own, safe to show as it is.
   class Refused extends Error {}
   let session = null;
   let previousFocus = null;
   let path = '';
 
-  if (start && close && status && target) {
+  if (start && close && status && target && leave) {
     // A console that can be resized fills its box: columns and rows follow the
     // box's size, which follows the browser's, and the shell is told each new
     // size. Below the minimum the box scrolls sideways instead.
@@ -47,8 +48,7 @@ if (dialog) {
     }
 
     function stop(message) {
-      // A console that never started left no commands behind.
-      const ran = Boolean(session && session.ready);
+      leave.hidden = true;
       const old = session;
       session = null;
       if (old) {
@@ -68,7 +68,7 @@ if (dialog) {
       }
       target.replaceChildren();
       delete target.dataset.resizable;
-      if (message) status.textContent = ran ? `${message} ${warning}` : message;
+      if (message) status.textContent = message;
     }
 
     // Delegated: a stack's container list is redrawn under the page.
@@ -79,7 +79,7 @@ if (dialog) {
       dialog.querySelector('[data-console-name]').textContent = opener.dataset.consoleName;
       previousFocus = opener;
       start.disabled = false;
-      status.textContent = `Start a console only if you intend to run commands. ${warning}`;
+      status.textContent = '';
       dialog.showModal();
       start.focus();
     });
@@ -113,7 +113,16 @@ if (dialog) {
           linkHandler: { activate() {} },
         });
         current.terminal.open(target);
-        status.textContent = `Connecting. ${warning}`;
+        // Shift+Tab is the way out, at once and to Close, not to the shell.
+        current.terminal.attachCustomKeyEventHandler((event) => {
+          if (event.key !== 'Tab' || !event.shiftKey) return true;
+          if (event.type === 'keydown') {
+            event.preventDefault();
+            close.focus();
+          }
+          return false;
+        });
+        status.textContent = 'Connecting…';
         const response = await fetch(path, {
           method: 'POST',
           credentials: 'same-origin',
@@ -177,7 +186,8 @@ if (dialog) {
               current.observer.observe(target);
               sendSize();
             }
-            status.textContent = `Console connected. ${warning}`;
+            status.textContent = 'Console connected.';
+            leave.hidden = false;
             current.terminal.focus();
             return;
           }

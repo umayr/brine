@@ -6,8 +6,9 @@
   {{if .Services}}
   {{if .Measured}}<div class="stack-rows-head" aria-hidden="true"><span>CPU</span><span>Memory</span></div>{{end}}
   <ul class="stack-rows" aria-label="Containers">{{range .Services}}{{if eq (len .Rows) 1}}{{range .Rows}}{{template "stack-row" (dict "Row" . "Name" .Service "Stack" $.Name "Service" .Service)}}{{end}}{{else}}{{template "stack-row-group" (dict "Service" . "Stack" $.Name)}}{{end}}{{end}}</ul>
-  {{else if .NotDeployed}}<p class="stack-empty" id="stack-not-deployed">Not deployed</p>
-  {{else}}<p class="stack-empty">No containers</p>{{end}}
+  {{else if .NotDeployed}}<p class="ui-none" id="stack-not-deployed">Not deployed</p>
+  {{else}}<p class="ui-none">No containers</p>{{end}}
+  {{with .Unlimited}}<p class="ui-note" data-unlimited>No memory limit: {{range $i, $s := .}}{{if $i}}, {{end}}<bdi>{{$s}}</bdi>{{end}}.</p>{{end}}
   {{if .Jobs}}{{template "ui/opens" (dict "ID" "stack-jobs" "Text" "Finished jobs")}}
   <ul class="stack-rows" id="stack-jobs" aria-label="Finished jobs" hidden>{{range .Jobs}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Name)}}{{end}}</ul>{{end}}
 </div>{{end}}
@@ -33,7 +34,7 @@
 
 {{define "stack-row"}}{{$r := .Row}}{{$id := printf "container-%s" $r.Name}}{{$wrong := eq $r.Mark "wrong"}}<li class="stack-row ui-line{{if $wrong}} stack-row-wrong{{end}}" id="{{$id}}" data-row data-href="{{$r.Href}}" data-service="{{$r.Service}}"{{with .Service}} data-usage-service="{{.}}"{{end}}>
   {{template "ui/mark" (dict "Kind" $r.Mark "Label" (or $r.Doing (and (not $r.Words) "Running") ""))}}
-  <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-row-says"><b>{{.Name}}</b>{{with $r.Version}} <span class="stack-row-version">{{.}}</span>{{end}}{{with $r.To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">deploying: </span><b>{{.}}</b></span>{{else}}{{with $r.Update}}{{with .To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></span>{{end}}{{end}}{{end}}{{with $r.Words}} <span class="stack-row-words ui-word-{{$r.Mark}}" data-tip="{{$r.Status}}">{{.}}</span>{{end}}</span></button>{{if not .Grouped}}{{template "stack-row-address" (dict "Address" $r.Address "Name" .Name)}}{{end}}</span>
+  <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-row-says"><b>{{.Name}}</b>{{with $r.Version}} <span class="stack-row-version">{{.}}</span>{{end}}{{with $r.To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">deploying: </span><b>{{.}}</b></span>{{else}}{{with $r.Update}}{{if not .Offered}}{{with .To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></span>{{end}}{{end}}{{end}}{{end}}{{with $r.Words}} <span class="stack-row-words ui-word-{{$r.Mark}}" data-tip="{{$r.Status}}">{{.}}</span>{{end}}</span></button>{{if not $r.To}}{{with $r.Update}}{{with .Offered}}<button type="button" class="stack-row-newer" data-newer="{{.}}" data-tip="Change version" aria-label="Change version: {{$r.Name}} has {{.}}">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></button>{{end}}{{end}}{{end}}{{if not .Grouped}}{{template "stack-row-address" (dict "Address" $r.Address "Name" .Name)}}{{end}}</span>
   {{template "stack-row-figures"}}
   <span class="stack-row-acts"><a class="ui-button ui-button-ghost ui-button-xs" href="{{$r.LogsHref}}" aria-label="Logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>
     {{- if $r.Base}}{{if or (eq $r.State "running") (eq $r.State "restarting")}}{{template "stack-row-act" (dict "Row" $r "Do" "restart" "Label" "Restart" "Stands" $wrong)}}{{template "stack-row-act" (dict "Row" $r "Do" "stop" "Label" "Stop")}}
@@ -52,15 +53,14 @@
       {{with $r.Update}}{{template "stack-row-update" .}}{{end}}
       <div><dt>Container</dt><dd><a href="{{$r.Href}}">{{$r.Name}}</a></dd></div>
     </dl>
-    {{if $wrong}}<a class="ui-button ui-button-outline stack-row-phone" href="{{$r.LogsHref}}" aria-label="All logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>{{end}}
   </div>
 </li>{{end}}
 
-{{define "stack-row-act"}}<button type="button" class="ui-button {{if .Stands}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" aria-label="{{.Label}} {{.Row.Name}}" data-stack-action data-stack-container-action hx-post="{{.Row.Base}}/{{.Do}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>{{end}}
+{{define "stack-row-act"}}<button type="button" class="ui-button {{if .Stands}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" aria-label="{{.Label}} {{.Row.Name}}" data-stack-action data-stack-container-action{{if and (eq .Do "restart") .Row.Ask}} data-ask="Restart" hx-confirm="{{.Row.Ask}}"{{end}} hx-post="{{.Row.Base}}/{{.Do}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>{{end}}
 
 {{define "stack-row-update"}}{{$u := .}}
   {{- with .Versions}}{{range .Newer}}<div><dt>Newer</dt><dd><span class="stack-mono">{{.Tag}}</span>, {{.Step}}{{if $u.MayChange}} {{template "stack-change-version" (dict "Stack" $u.Stack "Ref" $u.Ref "Service" $u.Service.Service "Tag" .Tag "Text" "Change version" "Aria" (printf "Change %s to %s" $u.Service.Service .Tag))}}{{end}}</dd></div>{{end}}
   {{- if and .Newer .Source}}<div><dt>Releases</dt><dd><a href="{{.Source}}" target="_blank" rel="noopener noreferrer">Release notes</a></dd></div>{{end}}{{end}}
   {{- if not .Seen.IsZero}}<div><dt>New image</dt><dd>found {{template "ui/time" (stamp .Seen)}}</dd></div>{{end}}
   {{- with .Pinned}}<div><dt>Pinned</dt><dd>Update does not fetch it. Put this digest in the stack file: <code class="stack-mono">{{.}}</code> <button type="button" class="ui-button ui-button-link" data-copy="{{.}}" aria-label="Copy the new digest of {{$u.Service.Service}}"><span>Copy</span></button></dd></div>{{end}}
-  {{- with .Unclear}}<div><dt>Newer</dt><dd>cannot tell: {{.}}</dd></div>{{end}}{{end}}
+  {{- with .Unclear}}<div><dt>Newer</dt><dd>{{if not $u.Held}}cannot tell: {{end}}{{.}}</dd></div>{{end}}{{end}}

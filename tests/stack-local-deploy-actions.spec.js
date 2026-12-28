@@ -60,10 +60,10 @@ test('with local deploys on, Git push runs and lets the stack actions go', async
   });
   await page.goto(new URL(stackPath('repo'), base).href);
   await expect(page.locator('#deploy-button')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Commit and push', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Commit and push' });
+  await page.getByRole('button', { name: 'Push', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Push' });
   await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Synthetic commit');
-  await dialog.getByRole('button', { name: 'Commit and push', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Push', exact: true }).click();
   await expect(page.locator('#action-status')).toHaveText('complete');
   // Released afterwards: Delete and the agent's Plan can be used again.
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
@@ -115,8 +115,8 @@ for (const theme of ['light', 'dark']) {
 for (const [name, answer, words, why, signIn] of [
   ['Brine cannot be reached', route => route.abort(), 'Connection lost, checking', 'never sent again', null],
   ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Connection lost, checking', 'never sent again', null],
-  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Flocal%2Fobservability'],
-  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome not known', 'Request not found', null],
+  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Fobservability'],
+  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome unknown', 'Request not found', null],
 ]) {
   test(`when ${name} after an apply is sent, the page says so and never shows success`, async ({ page }) => {
     await page.route(`**${webStackPath('observability')}/host/apply`, route => route.fulfill(parts.sent));

@@ -469,7 +469,8 @@ def git(case):
     ensure(status in (200, 204), "turned auto-deploy on", (status, body))
 
     def sends(revision):
-        out = brine.exec("sh", "-c", f"cat /data/host-deploys/{s.name}/*.json")
+        # The folder is the stack's ID, which nothing outside Brine knows; the revision says whose a record is.
+        out = brine.exec("sh", "-c", "cat /data/host-deploys/*/*.json")
         decoder, found, at = json.JSONDecoder(), [], 0
         while at < len(out):
             if out[at].isspace():

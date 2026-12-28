@@ -26,7 +26,7 @@ async function settledRetry(inventory) {
 
 // Every stack is unavailable in the down fixture. Failure cases below
 // use the actual route/partial for errors and intercept successful recovery.
-const empty = '<p class="stack-empty">No containers</p>';
+const empty = '<p class="ui-none">No containers</p>';
 const populated = '<ul class="stack-rows"><li class="stack-row" data-row>recovered-web running</li></ul>';
 const containers = page => page.locator('#stack-containers').getByRole('list', { name: 'Containers', exact: true });
 
@@ -61,6 +61,17 @@ test('a crashed container says so, and its last log lines are read once it is op
   await page.locator('#stack-containers-refresh').click();
   await expect(row.locator('.stack-row-log')).toBeVisible();
   expect(reads).toHaveLength(1);
+});
+
+test('on a phone a broken row offers its logs, and restarting waits for the opened row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL(stackPath('sandbox'), process.env.BRINE_BIG_FIXTURE_BASE_URL).href);
+  const row = containers(page).locator('.stack-row-wrong');
+  await expect(row.getByRole('link', { name: /^Logs of / })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeHidden();
+  await row.locator('.ui-opens-row').click();
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeVisible();
+  await expect(row.getByRole('link', { name: /^Logs of / })).toBeVisible();
 });
 
 test('unavailable stack inventory has bounded keyboard retry and can recover to confirmed empty', async ({ page }) => {

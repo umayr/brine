@@ -35,3 +35,29 @@ func TestAnEntryHasTheStacksIDBesideItsName(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A request that makes several stacks names each in its own entry.
+func TestEachStackOfSeveralHasItsOwnName(t *testing.T) {
+	log := Open(t.TempDir(), 1<<20)
+	log.SetStacks(nil, func(host, name string) store.StackID { return store.StackID(host + "_" + name) })
+	r := chi.NewRouter()
+	r.Post("/api/stacks", func(_ http.ResponseWriter, req *http.Request) {
+		for _, name := range []string{"first", "second"} {
+			NoteMade(req.Context(), "h1", name, store.StackID("h1_"+name))
+			NoteEach(req.Context(), "h1", name, true)
+		}
+	})
+	Middleware(log, r)(r).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/stacks", nil))
+	page, err := log.Read("", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range page.Entries {
+		if e.Host != "h1" || e.Stack != e.Object || e.StackID != store.StackID("h1_"+e.Object) {
+			t.Errorf("%s: stack %q %q on %q", e.Object, e.Stack, e.StackID, e.Host)
+		}
+	}
+	if len(page.Entries) != 2 {
+		t.Errorf("%d entries", len(page.Entries))
+	}
+}

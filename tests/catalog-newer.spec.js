@@ -102,11 +102,12 @@ for (const [theme, width] of variants) {
       await page.getByRole('tab', { name: 'Overview' }).press('Enter');
       await page.locator('h1 .ui-opens').press('Enter');
     };
-    await details();
+    // It waits on the page like other things, not behind the name.
+    await page.getByRole('tab', { name: 'Overview' }).press('Enter');
     const line = page.locator('#stack-recipe');
     await expect(line).toContainText('Newer recipe');
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot('details');
+    await shot('line');
     await line.getByRole('link', { name: 'Review' }).press('Enter');
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Newer recipe for ${name}`);
@@ -118,7 +119,7 @@ for (const [theme, width] of variants) {
     await keep.focus();
     await page.keyboard.press('ArrowDown'); // the catalog's
     await expect(page.getByRole('radio', { name: "Take the catalog's" })).toBeChecked();
-    await page.getByRole('button', { name: 'Show the difference' }).press('Enter');
+    await page.getByRole('button', { name: 'Compare' }).press('Enter');
 
     await expect(page.locator('.ui-diff-src')).toContainText('+     image = "notes:2"');
     await expect(page.getByLabel('Title')).toHaveValue('My notes');

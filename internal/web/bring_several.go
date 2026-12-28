@@ -157,7 +157,7 @@ func (h *bringPages) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 		} else {
 			left = append(left, app.Project)
 		}
-		audit.NoteEach(r.Context(), app.Name, made)
+		audit.NoteEach(r.Context(), bringTarget(on), app.Name, made)
 		out.Made = append(out.Made, one)
 	}
 	if len(left) > 0 {

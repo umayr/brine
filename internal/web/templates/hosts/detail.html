@@ -9,28 +9,30 @@
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <div id="host-head">
     <header class="ui-head">
-      <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "host-facts")}}<span><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here"}}{{end}}</span></button></h1>
+      <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "host-facts")}}<span><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here" $h.Title}}{{end}}</span></button></h1>
       {{if and $h.Connected $h.EngineKnown}}<span class="ui-lines-version">{{$h.Engine}}</span>{{end}}
       <span class="ui-head-spacer"></span>
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
       {{if $change}}
-      {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
       <button type="button" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-host-revoke-open data-palette-action="Remove host">{{icon "x"}}<span>Remove host</span></button>
       {{end}}
     </header>
     <div class="hosts-facts" id="host-facts" hidden>
       <dl class="ui-lines-facts">{{template "host-facts" $h}}</dl>
-      {{if and .PairingOff (not $h.Local)}}<p class="ui-note">{{.PairingOff}}</p>{{end}}
     </div>
-    {{if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
-    {{- if $h.Upgrade}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
+    {{if and $h.Why (not $h.Words)}}<p class="ui-note">{{$h.Why}}</p>
+    {{else if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
+    {{- template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>
     {{- if and $h.LastSeen.ISO (not $h.Connected)}} <small>last seen {{template "ui/time" $h.LastSeen}}</small>{{end}}
-    {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/resources/disk?host={{$h.ID}}">Disk usage</a>{{end}}
-    {{- if $h.Upgrade}}{{template "ui/alert-more"}}{{else}}{{template "ui/alert-more" "host-why"}}{{end}}{{template "host-why" $h}}
-    {{- with $h.Upgrade}}<div class="hosts-command-wrap" data-host-upgrade>
-      <p>Run this on the host. It replaces the agent and keeps its pairing and access. An agent you started another way, such as with Compose, needs only the new image.</p>
-      <pre class="hosts-command" tabindex="0" aria-label="Command that upgrades the agent">{{.}}</pre><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.}}"><span>Copy</span><span class="sr-only"> the command</span></button>
-    </div>{{end}}{{template "ui/alert-end"}}{{end}}
+    {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/resources/disk?host={{$h.ID}}">Disk usage</a>
+    {{- else if and $h.InSettings (or $h.CanUpgrade $h.Upgrade)}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="#host-agent">Agent</a>{{end}}
+    {{- if not $h.Wrong}}{{template "ui/alert-more" "host-why"}}{{template "host-why" $h}}{{else}}{{template "ui/alert-more"}}
+    <p{{if $h.UpgradeFailed}} data-host-upgrade-failed{{end}}>{{$h.Wrong}}</p>
+    <div id="host-why" hidden>{{template "host-why" $h}}</div>
+    {{- with $h.Todo}}<p{{if $h.UpgradeNote}} data-host-upgrade-note{{end}}>{{.}}</p>{{end}}
+    {{- if not $h.InSettings}}{{template "host-command" $h}}{{end}}
+    {{- end}}{{template "ui/alert-end"}}{{end}}
+    {{with $h.Shared}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "status" "Attr" (attr "data-host-namesake" ""))}}{{end}}
     <p class="hosts-live" data-live-note hidden></p>
   </div>
 
@@ -58,10 +60,44 @@
   </div>
   {{end}}
   <div class="hosts-busy" id="host-busy" data-host-busy></div>
+  {{if and .CSRF .CanOwn}}
+  <section class="hosts-settings" aria-labelledby="host-settings-heading">
+    <h2 id="host-settings-heading" class="ui-section-title">Settings</h2>
+    <form method="post" action="/hosts/{{$h.ID}}/name" aria-label="Name" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and past deploys keep the old name.")}}
+        <input class="ui-input" id="host-rename" name="name" value="{{$h.Title}}" maxlength="64" required spellcheck="false" aria-describedby="host-rename-help">
+        {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
+      {{template "ui/row-end"}}
+    </form>
+    {{if $h.Local}}
+    {{template "ui/switch" (dict "S" .ConsoleSwitch "Label" "Console" "Weakens" "on" "Help" "Lets an owner open a shell in the containers on this host, over HTTPS or on a loopback address.")}}
+    {{else}}
+    <div id="host-reported">
+      {{template "ui/row" (dict "For" "host-access-now" "Group" true "Label" "Access" "Help" "The host holds its access, console and engine. Change gives a command to run there.")}}
+        <span>{{if eq $h.Access "deploy"}}Deploy{{else if $h.Access}}Read-only{{else}}Unknown{{end}}{{if and $h.Access $h.LastKnown}}, as last reported{{end}}</span>
+        {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline" id="host-change" data-host-open data-palette-action="Change host access" aria-label="Change access, console or engine" aria-describedby="host-access-now-label">Change</button>{{end}}
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "host-console-now" "Group" true "Label" "Console")}}
+        <span>{{if not $h.Access}}Unknown{{else if $h.EditConsole}}Allowed{{else}}Not allowed{{end}}{{if and $h.Access $h.LastKnown}}, as last reported{{end}}</span>
+      {{template "ui/row-end"}}
+      {{template "host-limits" .Limits}}
+      {{template "ui/row" (dict "For" "host-agent-now" "Group" true "Label" "Agent" "Attr" (attr "id" "host-agent") "Help" "Brine and its agents run the same version. An upgrade replaces the agent and keeps its pairing and access. An agent started another way, such as with Compose, needs only the new image.")}}
+        <span data-host-version>{{if $h.Agent}}{{$h.Agent}}{{if $h.LastKnown}}, as last reported{{end}}{{else}}Unknown{{end}}</span>
+        {{if $h.CanUpgrade}}<button type="button" class="ui-button ui-button-outline" data-host-upgrade-run="/hosts/{{$h.ID}}/upgrade" aria-describedby="host-agent-now-label">{{if $h.UpgradeFailed}}Retry{{else}}Upgrade{{end}}</button>
+        <div data-host-upgrade-error role="alert" hidden></div>{{end}}
+        {{template "host-command" $h}}
+      {{template "ui/row-end"}}
+    </div>
+    {{with .PairingOff}}<p class="ui-note">{{.}}</p>{{end}}
+    {{end}}
+    {{if $h.Local}}{{template "host-limits" .Limits}}{{end}}
+  </section>
+  {{end}}
 </div>
 
 {{if and .CSRF .CanOwn (not $h.Local)}}
-{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole)}}
+{{template "ui/host-dialog" (dict "Mode" "edit" "Host" $h.ID "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole "SelfUpgrade" $h.EditSelfUpgrade)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-revoke-title" class="ui-dialog-title">Remove {{$h.Name}}</h3>
@@ -94,3 +130,13 @@
   <div class="hosts-values" id="chart-{{.Key}}" hidden>{{with .Hint}}<p>{{.}}</p>{{end}}<div data-values></div></div>
 </div>
 {{end}}
+
+{{/* The limits are one set for all hosts, so they are changed on their own page. */ -}}
+{{define "host-limits"}}{{with .}}{{template "ui/row" (dict "For" "host-limits-now" "Group" true "Label" "Limits" "Help" "For containers whose recipe sets none, the same on every host. A deploy is refused when less disk is free.")}}
+<span data-host-limits>{{if eq . "unknown"}}Unknown{{else}}{{.}}{{end}}</span>
+<a class="ui-button ui-button-outline" href="/settings/reliability#limits-title" aria-label="Change limits">Change</a>
+{{- template "ui/row-end"}}{{end}}{{end}}
+
+{{define "host-command"}}{{if .Upgrade}}{{if .CanUpgrade}}{{template "ui/opens" (dict "ID" "host-command" "Text" "Command")}}{{end}}<div class="hosts-command-wrap" data-host-upgrade{{if .CanUpgrade}} id="host-command" hidden{{end}}>
+  <pre class="hosts-command" tabindex="0" aria-label="Command that upgrades the agent">{{.Upgrade}}</pre><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.Upgrade}}"><span>Copy</span><span class="sr-only"> the command</span></button>
+</div>{{end}}{{end}}

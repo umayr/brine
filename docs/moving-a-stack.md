@@ -12,7 +12,7 @@ data**, in an owner's browser session. Both hosts need deploy access.
 1. Choose the host and press **Review**. Brine lists what would be copied, with
    sizes, what stays behind, roughly how long the app is down, and everything that
    stands against the move. This changes nothing.
-2. Type the stack's name and press **Take down and move**. Brine asks both hosts
+2. Type the stack's name and press **Move**. Brine asks both hosts
    again, takes the app down, locks the stack on both, copies each volume and
    data folder, compares every copy, and changes the target.
 3. **Plan** and apply on the new host. The app does not start there by itself.
@@ -47,7 +47,7 @@ after Brine restarts.
 
 **The old data stays.** Brine never deletes it; the page shows what to delete by
 hand, and the old host does not start the stack meanwhile
-([how](hosts.md#a-stack-that-moves-with-its-data)). **Return to the old copy**
+([how](hosts.md#a-stack-that-moves-with-its-data)). **Move back**
 takes the app down on the new host and sets the target back. The old host has the
 data as it was at the move: **what was written since is lost to it**, and stays on
 the new host.
@@ -341,7 +341,7 @@ into a volume of a new name on B, such as `STACK_data` (write that name after
 
 - Turn Git auto-deploy and the update rule back on.
 - Make new triggers and schedules: those for A are refused.
-- Save the backup schedule again and press **Back up now**.
+- Save the backup schedule again and press **Backup**.
 - Point DNS, your proxy or your router at B.
 
 Saved snapshots, **Go back** to earlier deploys and A's

@@ -22,7 +22,8 @@
       {{else}}<button type="button" data-bar class="ui-button {{if and (eq .Verb "start") $stopped}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-host-action{{if eq .Verb "start"}} data-start-button{{end}} hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
-        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}{{if and (eq .Verb "restart") $.Ask}}
+        data-ask="Restart" hx-confirm="{{$.Ask}}"{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
@@ -35,7 +36,7 @@
       {{if .CanRun}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
-        hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
+        hx-post="/web/containers/{{.Container.ID}}/restart?view=state"{{with .Ask}} data-ask="Restart" hx-confirm="{{.}}"{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "rotate-cw"}}<span>Restart</span></button>
@@ -86,7 +87,7 @@
     <dl class="cd-pairs">{{range .Container.Mounts}}<div><dt>{{.Destination}}</dt><dd>{{or .Volume .Type}}{{if not .Writable}}, read-only{{end}}</dd></div>{{end}}</dl>{{end}}
     {{if .Container.Labels}}<h2 class="ui-section-title">Labels</h2>
     <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>{{end}}
-    {{if and .Remote (not .ConsoleAvailable)}}<p class="ui-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
+    {{if and .Remote (not .ConsoleAvailable)}}<div class="ui-note" id="console-remote-note">{{template "ui/opens" (dict "ID" "console-why" "Text" "No console")}}<p id="console-why" hidden>It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p></div>{{end}}
   </div>
 
   {{if .MetricsAvailable}}

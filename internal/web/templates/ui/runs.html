@@ -67,7 +67,7 @@
   <input class="ui-input set-short" type="time" id="run-at" name="at" value="{{.At}}" aria-describedby="run-at-help">
   {{template "ui/row-end"}}
   {{template "ui/row" (dict "For" "run-zone" "Label" "Time zone")}}
-  <input class="ui-input" id="run-zone" name="zone" value="{{.Zone}}" spellcheck="false">
+  <input class="ui-input" id="run-zone" name="zone" value="{{or .Zone "UTC"}}"{{if not .Zone}} data-own-zone{{end}} spellcheck="false">
   {{template "ui/row-end"}}
   <div class="ui-save"><button type="submit" class="ui-button ui-button-primary">Save run</button>{{if not .Version}}<a class="ui-button ui-button-ghost" href="/runs">Cancel</a>{{end}}</div>
 </form>

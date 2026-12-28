@@ -28,6 +28,7 @@ type reliabilitySettingsData struct {
 	MaxMinutes, MaxTries int
 	// Without are the hosts whose agent has no deploy access.
 	Without []string
+	Limits  *limitsData
 }
 
 func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,7 @@ func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request
 			d.Without = append(d.Without, host.Name)
 		}
 	}
+	d.Limits = h.limitsOf()
 	h.render(w, "settings/reliability.html", d)
 }
 
@@ -176,7 +178,7 @@ func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) s
 	v.All, err = h.hooks().Reliability(ctx)
 	v.Own, ownErr = h.hooks().StackReliability(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err != nil || ownErr != nil {
-		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Not known", levelUnknown
+		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Unknown", levelUnknown
 		return v
 	}
 	if h.readOnlyHost(ctx, st) {

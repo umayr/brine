@@ -162,7 +162,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	row := stackRow{Stack: stack, At: h.at(stack), AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, containers, on.known)}
 	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
-	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
+	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.marksHere()
 
 	if !on.known {
 		containers, stale, row.ReadAt = h.Deploys.Marked(stack, on.stale[stack.Name]), true, on.staleAt
@@ -312,11 +312,6 @@ func containerSays(c engine.ContainerInfo) (state, level, words string) {
 // downWords are what is said of a container that does not run as it should.
 var downWords = []string{"crashed", "killed", "restarting"}
 
-// saidOfOne is what is wrong with one container, after its name.
-var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
-}
-
 func saidRank(s saying) int {
 	switch {
 	case s.words == "crashed", s.words == "killed":
@@ -337,7 +332,8 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
 		state, level, words := containerSays(c)
-		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
+		class, _ := deploys.ContainerClass(c)
+		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
 		} else if level != "" {
@@ -352,7 +348,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
 	if _, aside := bad["set aside"]; aside {
 		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, "update interrupted"})
+		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
 	}
 	for _, level := range []string{levelWrong, levelUnknown} {
 		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
@@ -364,7 +360,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 		switch {
 		case n == 0:
 		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + saidOfOne[of[0].words]})
+			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
 		case down:
 			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
 		case len(of) == 1:

@@ -28,7 +28,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	page := func() string { return r.do("GET", "/stacks/local/web", r.session, nil).Body.String() }
+	page := func() string { return r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String() }
 	api := func(method, path string, headers map[string]string, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -39,7 +39,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		r.router.ServeHTTP(w, req)
 		return w
 	}
-	at, off := r.onHost("/web/stacks/local/web/update-rule"), "<span data-update-rule>By hand</span>"
+	at, off := r.onHost("/web/stacks/synthetic/web/update-rule"), "<span data-update-rule>By hand</span>"
 	form := url.Values{"steps": {"same", "minor"}, "days": {"mon", "sat"}, "from": {"23:00"}, "until": {"02:00"}, "zone": {"Europe/London"}}
 	asJSON := `{"steps":["patch"],"days":["sun"],"from":"01:00","until":"02:00","zone":"UTC"}`
 
@@ -61,15 +61,15 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 			}
 		}
 		for _, method := range []string{"PUT", "DELETE"} {
-			if w := api(method, "/api/stacks/local/web/update-rule", headers, asJSON); w.Code < 300 {
+			if w := api(method, "/api/stacks/synthetic/web/update-rule", headers, asJSON); w.Code < 300 {
 				t.Errorf("%s %s: %d", who, method, w.Code)
 			}
 		}
 	}
-	if w := api("GET", "/api/stacks/local/web/update-rule", nil, ""); w.Code < 300 {
+	if w := api("GET", "/api/stacks/synthetic/web/update-rule", nil, ""); w.Code < 300 {
 		t.Errorf("signed out read: %d", w.Code)
 	}
-	for _, w := range []*httptest.ResponseRecorder{r.post("/web/stacks/local/other/update-rule", form), api("PUT", "/api/stacks/local/other/update-rule", r.session, asJSON), api("GET", "/api/stacks/local/other/update-rule", hostsBearer(), "")} {
+	for _, w := range []*httptest.ResponseRecorder{r.post("/web/stacks/synthetic/other/update-rule", form), api("PUT", "/api/stacks/synthetic/other/update-rule", r.session, asJSON), api("GET", "/api/stacks/synthetic/other/update-rule", hostsBearer(), "")} {
 		if w.Code != http.StatusNotFound {
 			t.Errorf("another stack: %d", w.Code)
 		}
@@ -94,14 +94,14 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 	if body := page(); !strings.Contains(body, words) {
 		t.Fatalf("page: %s", body)
 	}
-	if w := api("PUT", r.onHost("/api/stacks/local/web/update-rule"), r.session, asJSON); w.Code != 200 {
+	if w := api("PUT", r.onHost("/api/stacks/synthetic/web/update-rule"), r.session, asJSON); w.Code != 200 {
 		t.Fatalf("API save: %d %s", w.Code, w.Body.String())
 	}
 	var got struct {
 		Rule     *updateRuleForm
 		Refusals []ruleRefusal
 	}
-	w := api("GET", r.onHost("/api/stacks/local/web/update-rule"), hostsBearer(), "")
+	w := api("GET", r.onHost("/api/stacks/synthetic/web/update-rule"), hostsBearer(), "")
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Rule == nil || got.Rule.Text() != "patch; Sun 01:00 to 02:00 (UTC)" || got.Refusals == nil {
 		t.Fatalf("API: %v %s", err, w.Body.String())
 	}

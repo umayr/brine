@@ -218,7 +218,7 @@ func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	}
 	var by []string
 	for _, who := range d.Change.By {
-		by = append(by, personName(who))
+		by = append(by, h.nameOf(who))
 	}
 	d.By, d.None = strings.Join(by, ", "), errors.Is(err, repos.ErrNoChange)
 	if err != nil {
@@ -383,7 +383,7 @@ func (h *repositoryPages) changeAlert(st *store.Stack) *stackAlert {
 	case c.Taken:
 		a.Text, a.Why = "Pushed, not fetched yet", "Plans and deploys use the repository's files until the change is fetched."
 	case c.Sent != "":
-		a.Level, a.Text, a.Why = levelUnknown, "Push outcome not known", "Whether the pushed change arrived is not known. "+a.Why
+		a.Level, a.Text, a.Why = levelUnknown, "Push outcome unknown", "Whether the pushed change arrived is not known. "+a.Why
 	case c.Lost:
 		a.Level, a.Text = levelWrong, "Push did not arrive"
 	}

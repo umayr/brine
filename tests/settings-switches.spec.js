@@ -9,7 +9,8 @@ const { testPort, testURL } = require('./helpers/ports.cjs');
 const base = testURL(292);
 const password = 'fixture-only-not-a-secret';
 test.use({ actionTimeout: 8000, navigationTimeout: 15000 });
-const pages = { webhooks: 'webhooks', 'metrics-history': 'metrics-history', backup: 'backup', metrics: 'general', console: 'general' };
+// The console of Brine's own host is on that host's page.
+const pages = { webhooks: '/settings/webhooks', 'metrics-history': '/settings/metrics-history', backup: '/settings/backup', metrics: '/settings/general', console: '/hosts/local' };
 // The change of each that asks for the password.
 const asks = { webhooks: false, backup: false, metrics: true, console: true };
 
@@ -41,7 +42,7 @@ const secret = (page, name) => page.locator(`#switch-${name}-password`);
 
 // turn sets a switch with the keyboard alone.
 async function turn(page, name, on) {
-  await page.goto(`${base}/settings/${pages[name]}`);
+  await page.goto(base + pages[name]);
   await expect(box(page, name)).toBeChecked({ checked: !on });
   if (name in asks) await expect(secret(page, name)).toBeHidden();
   await box(page, name).focus();
@@ -57,7 +58,7 @@ async function turn(page, name, on) {
   }
   await page.locator('form.set-switch').filter({ has: box(page, name) }).locator('button[type="submit"]').focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL(`**/settings/${pages[name]}?saved=${name}`);
+  await page.waitForURL(`**${pages[name]}?saved=${name}`);
   await expect(box(page, name)).toBeChecked({ checked: on });
   await expect(page.locator('main')).toContainText('Saved.');
 }
@@ -86,7 +87,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await turn(page, 'webhooks', false);
   await expect(page.locator('#hooks-view')).toHaveCount(0);
   await page.goto(`${base}/settings/alerts`);
-  await page.getByRole('link', { name: 'Switch on in Webhooks' }).press('Enter');
+  await page.getByRole('link', { name: 'Switch on' }).press('Enter');
   await page.waitForURL('**/settings/webhooks');
   await turn(page, 'webhooks', true);
   await expect(page.locator('#hooks-view')).toBeVisible();
@@ -99,7 +100,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await turn(page, 'metrics-history', true);
   await expect(page.locator('#metrics-history-stopped')).toHaveCount(0);
 
-  const now = page.getByRole('button', { name: 'Back up now', exact: true });
+  const now = page.getByRole('button', { name: 'Backup', exact: true });
   await page.goto(`${base}/settings/backup`);
   await expect(page.locator('main')).toContainText("On the same disk as Brine's data.");
   await expect(page.locator('.ui-rows')).toContainText('Every day');
@@ -142,7 +143,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await start();
   await signIn(page);
   for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
-    await page.goto(`${base}/settings/${pages[name]}`);
+    await page.goto(base + pages[name]);
     await expect(box(page, name)).toBeChecked({ checked: on });
   }
   expect(await status('/metrics')).toBe(200);
@@ -151,10 +152,10 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await page.setViewportSize({ width: 390, height: 800 });
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const name of ['general', 'webhooks', 'metrics-history', 'backup', 'alerts', 'reliability']) {
-      await page.goto(`${base}/settings/${name}`);
+    for (const name of ['general', 'webhooks', 'metrics-history', 'backup', 'alerts', 'reliability', 'hosts/local']) {
+      await page.goto(`${base}/${name.includes('/') ? '' : 'settings/'}${name}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}, ${scheme}`).toBeLessThanOrEqual(0);
-      if (process.env.BRINE_SWITCH_SHOTS) await page.screenshot({ path: path.join(process.env.BRINE_SWITCH_SHOTS, `${name}-${scheme}.png`), fullPage: true });
+      if (process.env.BRINE_SWITCH_SHOTS) await page.screenshot({ path: path.join(process.env.BRINE_SWITCH_SHOTS, `${name.replace('/', '-')}-${scheme}.png`), fullPage: true });
     }
   }
 });

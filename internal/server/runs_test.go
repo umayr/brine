@@ -156,7 +156,7 @@ func TestRunOnAReadOnlyHost(t *testing.T) {
 	}
 }
 
-// A backup step is "Back up now" by hand, and a scheduled one is queued with the
+// A backup step is "Backup" by hand, and a scheduled one is queued with the
 // stack's own backup schedule. A scheduled restart goes through the same queue.
 func TestRunStepsThroughTheQueue(t *testing.T) {
 	t.Parallel()

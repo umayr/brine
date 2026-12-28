@@ -76,8 +76,9 @@ var (
 // Service is what every way in calls.
 type Service struct {
 	Stacks *store.FSStore
-	// Paired are the paired hosts, which a stack's host is named by.
+	// Paired are the paired hosts, and Names what each host is called.
 	Paired hosts.Directory
+	Names  hosts.Names
 	Drafts *drafts.Store
 	// Versions keeps the versions of the stacks' files, or is nil.
 	Versions *history.History
@@ -179,7 +180,7 @@ func (s *Service) ListStacks(p auth.Proposer) ([]StackRef, error) {
 }
 
 func (s *Service) refOf(st *store.Stack) StackRef {
-	ref := StackRef{Host: hosts.AddressName(s.Paired, st.Host), Name: st.Name}
+	ref := StackRef{Host: hosts.AddressName(s.Names, st.Host), Name: st.Name}
 	if st.Git != nil {
 		ref.Source = "git"
 		return ref
@@ -192,9 +193,9 @@ func (s *Service) refOf(st *store.Stack) StackRef {
 // name.
 func (s *Service) stack(ctx context.Context, p auth.Proposer, hostName, name string) (*store.Stack, error) {
 	s.noteStack(ctx, hostName, name)
-	st, err := hosts.FindStack(s.Stacks, s.Paired, hostName, name)
+	st, err := hosts.FindStack(s.Stacks, s.Names, hostName, name)
 	listed := false
-	if host, ok := hosts.ByAddressName(s.Paired, hostName); ok && err != nil {
+	if host, ok := hosts.ByAddressName(s.Names, hostName); ok && err != nil {
 		id := s.Stacks.FolderOf(host, name)
 		listed = slices.ContainsFunc(p.Stacks, func(b auth.BoundStack) bool { return b.Ref() == id })
 	}
@@ -219,7 +220,7 @@ func covered(p auth.Proposer, st *store.Stack, err error, listed bool) (*store.S
 // noteStack names the stack a call is about in the audit log. What cannot be a
 // stack's name is something else that was sent, and stays out.
 func (s *Service) noteStack(ctx context.Context, hostName, name string) {
-	if host, ok := hosts.ByAddressName(s.Paired, hostName); ok && store.ValidateStackName(name) == nil {
+	if host, ok := hosts.ByAddressName(s.Names, hostName); ok && store.ValidateStackName(name) == nil {
 		audit.NoteTarget(ctx, host, name, "")
 	}
 }
@@ -464,7 +465,7 @@ func (s *Service) nameNow(id store.StackID, name, host string) (string, string) 
 }
 
 func (s *Service) draftRef(p auth.Proposer, d drafts.Draft) DraftRef {
-	return DraftRef{ID: d.ID, Host: hosts.AddressName(s.Paired, d.Host), Stack: d.Stack, New: d.New, Note: d.Note, Author: d.Author, Own: d.AuthorID == p.TokenID, Saved: d.Saved, Expires: d.Expires}
+	return DraftRef{ID: d.ID, Host: hosts.AddressName(s.Names, d.Host), Stack: d.Stack, New: d.New, Note: d.Note, Author: d.Author, Own: d.AuthorID == p.TokenID, Saved: d.Saved, Expires: d.Expires}
 }
 
 // Identity tells a stack from another one of its name.
@@ -548,7 +549,7 @@ func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (propo
 		if err := store.ValidateNewStackName(in.Stack); err != nil {
 			return out, &Problem{400, err.Error()}
 		}
-		host, ok := hosts.ByAddressName(s.Paired, in.Host)
+		host, ok := hosts.ByAddressName(s.Names, in.Host)
 		if _, paired := pairedHost(s.Paired, host); !ok || host != "" && !paired {
 			return out, &Problem{400, "host: there is no such host"}
 		}
@@ -654,7 +655,7 @@ func (s *Service) SaveDraft(ctx context.Context, p auth.Proposer, id string, in 
 				if st, err := s.Stacks.Get(old.StackID); !old.New && err == nil {
 					host = st.Host
 				}
-				in.Host = hosts.AddressName(s.Paired, host)
+				in.Host = hosts.AddressName(s.Names, host)
 			}
 		}
 		if in.Stack != old.Stack || in.New != old.New {

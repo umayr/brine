@@ -126,6 +126,8 @@ test('what is typed waits as a pending change', async () => {
 test('the change is reviewed and pushed by keyboard', async () => {
   await page.locator('#stack-change').getByRole('link', { name: 'Review' }).press('Enter');
   await page.waitForURL(`**${stackPath('web')}/change`);
+  await expect(page.getByRole('heading', { name: 'Change to web' })).toBeVisible();
+  await expect(page.locator('.ui-statusline')).toContainText('Typed by admin ');
   await expect(page.getByLabel('Difference in web/compose.pkl')).toContainText('+ // mine');
   await expect(page.getByRole('heading', { name: 'web/extra.pkl new file' })).toBeVisible();
   const message = page.getByLabel('Message');
@@ -134,7 +136,7 @@ test('the change is reviewed and pushed by keyboard', async () => {
   await fits('review');
   await message.fill('Add mine');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Push' })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.waitForURL(base + stackPath('web'));
   await expect(page.locator('#stack-change')).toHaveCount(0);
@@ -150,18 +152,18 @@ test('a conflict is shown and changes nothing', async () => {
   const head = git(bare, 'rev-parse', 'main');
   await page.goto(base + `${stackPath('web')}/change`);
   await expect(page.locator('#change-conflict')).toContainText('The repository changed the same files');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Push' })).toHaveCount(0);
   await expect(page.getByLabel('Difference in web/ports.pkl')).toContainText('- http = 8080');
   await fits('conflict');
   expect(git(bare, 'rev-parse', 'main')).toBe(head);
   await page.getByRole('button', { name: 'Keep mine' }).press('Enter');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Push' })).toBeVisible();
 });
 
 test('a refused push says why, and an unknown one is settled by asking', async () => {
   const hook = path.join(bare, 'hooks/pre-receive');
   fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-  await page.getByRole('button', { name: 'Commit and push' }).click();
+  await page.getByRole('button', { name: 'Push' }).click();
   await expect(page.locator('#change-result')).toContainText('The remote refused the push');
   await fits('refused');
   fs.rmSync(hook);
@@ -177,11 +179,11 @@ test('a refused push says why, and an unknown one is settled by asking', async (
   leave({ taken: false });
   await page.reload();
   await expect(page.locator('#change-unknown')).toContainText('Whether the push arrived is not known');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Push' })).toHaveCount(0);
   await fits('unknown');
   await page.getByRole('button', { name: 'Check now' }).press('Enter');
   await expect(page.getByText('The last push did not arrive')).toBeVisible();
-  await page.getByRole('button', { name: 'Commit and push' }).click();
+  await page.getByRole('button', { name: 'Push' }).click();
   await page.waitForURL(base + stackPath('web'));
   expect(git(bare, 'show', 'main:web/ports.pkl')).toBe('http = 80\nhttps = 443');
 });

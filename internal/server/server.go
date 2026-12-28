@@ -90,6 +90,7 @@ type Server struct {
 	moves          *moves.Service
 	destinations   *destinations.Store
 	agents         *agents.Server // what agents may do; see propose.go
+	limits         *hostdeploy.LimitStore
 	switches       *switches.Switches
 
 	// Each of these is nil where Brine was started without it. Whether it is on
@@ -143,7 +144,7 @@ func New(d Deps) (_ *Server, err error) {
 	if err := s.openDeploys(); err != nil {
 		return nil, err
 	}
-	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, s.Hosts.Paired))
+	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, hostNames{s}))
 	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
 	// A name stays with a stack on both hosts of its move while it runs.
@@ -161,11 +162,11 @@ func New(d Deps) (_ *Server, err error) {
 	}
 	s.openMetricsHistory()
 	s.openBackups()
-	if err := s.applySettingsFile(); err != nil {
+	if err := s.route(); err != nil {
 		return nil, err
 	}
 	s.switches.OnChange(s.switched)
-	return s, s.route()
+	return s, nil
 }
 
 // close closes what New opened, once nothing works with it any more.
@@ -211,6 +212,10 @@ func (s *Server) route() error {
 	if s.web, err = web.New(pages); err != nil {
 		return err
 	}
+	// Not before web: the file names stacks by their hosts' names, which it says.
+	if err := s.applySettingsFile(); err != nil {
+		return err
+	}
 	if !cfg.Dev {
 		// Now, so that no request waits for it.
 		if err := web.ParseTemplates(); err != nil {
@@ -219,7 +224,7 @@ func (s *Server) route() error {
 	}
 	answers, err := api.New(api.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Versions: s.versions, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
-		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,
+		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Names: s.web, Agents: s.Hosts,
 		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
 		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack, Marked: s.deploys.MarkedOn,
 	})
@@ -245,7 +250,7 @@ func (s *Server) route() error {
 	authn.SetRoutes(r)
 	// An address says a stack's host and name; audit and sign-in go by the ID.
 	hostOf := func(hostName string) string {
-		if host, ok := hosts.ByAddressName(s.Hosts.Paired, hostName); ok {
+		if host, ok := hosts.ByAddressName(hostNames{s}, hostName); ok {
 			return cmp.Or(host, audit.LocalHost)
 		}
 		return hostName
@@ -258,7 +263,7 @@ func (s *Server) route() error {
 	}
 	s.audit.SetStacks(hostOf, folderOf)
 	authn.SetStacks(func(hostName, name string) (store.StackID, time.Time, error) {
-		stack, err := hosts.FindStack(s.Stacks, s.Hosts.Paired, hostName, name)
+		stack, err := hosts.FindStack(s.Stacks, hostNames{s}, hostName, name)
 		if err != nil {
 			return folderOf(hostOf(hostName), name), time.Time{}, err
 		}
@@ -332,6 +337,7 @@ func (s *Server) work() {
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
 		s.workers.start("the reading of paired hosts", func(ctx context.Context) { watcher.Run(ctx, hostWatchInterval) })
 	}
+	s.workUpgrades()
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
 	// Scrapes never ask this machine's engine; this does, for them.
@@ -428,4 +434,13 @@ func shutdownHTTP(srv *http.Server, grace time.Duration) error {
 		return errors.Join(err, srv.Close())
 	}
 	return nil
+}
+
+// hostNames is what web calls each host, for what is opened before web is.
+type hostNames struct{ s *Server }
+
+func (n hostNames) HostName(id string) string { return n.s.web.HostName(id) }
+
+func (n hostNames) HostNamed(ctx context.Context, name string) (string, bool) {
+	return n.s.web.HostNamed(ctx, name)
 }

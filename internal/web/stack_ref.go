@@ -12,12 +12,17 @@ import (
 
 // at is a stack's "host/name", as its addresses end in it.
 func (h *Handler) at(st *store.Stack) string {
-	return hosts.StackAt(h.Paired, st.Host, st.Name)
+	return hosts.StackAt(h, st.Host, st.Name)
 }
+
+// namer is a hostNamer as hosts asks for one.
+type namer func(id string) string
+
+func (n namer) HostName(id string) string { return n(id) }
 
 // atOf is at for a host and a name, where host may be "local".
 func (h *Handler) atOf(host, name string) string {
-	return hosts.StackAt(h.Paired, storedHost(host), name)
+	return hosts.StackAt(h, storedHost(host), name)
 }
 
 // refOf is the "host/name" the stack id has now, or, where it cannot be read,
@@ -31,12 +36,12 @@ func (h *Handler) refOf(id store.StackID, host, name string) string {
 
 // stackNamed is the stack that the address asked for names.
 func (h *Handler) stackNamed(r *http.Request) (*store.Stack, error) {
-	return hosts.FindStack(h.Stacks, h.Paired, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
+	return hosts.FindStack(h.Stacks, h, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
 }
 
 // findAt is the stack that a form or a list names by its "host/name".
 func (h *Handler) findAt(at string) (*store.Stack, error) {
-	return hosts.FindAt(h.Stacks, h.Paired, at)
+	return hosts.FindAt(h.Stacks, h, at)
 }
 
 // addressed is the "host/name" of the address asked for.
@@ -96,5 +101,5 @@ func (h *Handler) label(st *store.Stack) string {
 
 // addressName is what a stack's address calls host, which may be "local".
 func (h *Handler) addressName(host string) string {
-	return hosts.AddressName(h.Paired, storedHost(host))
+	return hosts.AddressName(h, storedHost(host))
 }

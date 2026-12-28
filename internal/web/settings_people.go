@@ -11,7 +11,10 @@ type peopleSettingsData struct {
 	pageData
 	BrowserSession bool
 	Owner          string // the local owner's name
-	People         []personRow
+	// Address is --public-url; without it the steps show an example, which
+	// the page replaces with its own origin. No header is read for it.
+	Address string
+	People  []personRow
 	// Unreadable says people.json cannot be used, so who is listed is unknown.
 	Unreadable bool
 	// Groups says the provider's groups give the roles.
@@ -24,6 +27,8 @@ type peopleSettingsData struct {
 }
 
 type personRow struct {
+	// Short is the handle as it is said elsewhere, without "sso:".
+	Short              string
 	Handle, Name, Role string
 	Subject, Email     string
 	Verified           bool
@@ -35,6 +40,7 @@ func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status
 	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
+		data.Address = h.Auth.PublicURL()
 		data.Owner, data.Groups = h.Auth.OwnerName(), h.Auth.ProviderGroups()
 		var people []auth.Person
 		if h.Auth.OIDCEnabled() {
@@ -44,7 +50,7 @@ func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status
 		}
 		for _, p := range people {
 			row := personRow{
-				Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
+				Handle: p.Handle, Short: personName(p.Handle), Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
 				SeenISO: p.Seen.UTC().Format("2006-01-02T15:04:05Z07:00"), Seen: p.Seen.UTC().Format("2006-01-02 15:04:05 UTC"),
 			}
 			if row.Handle == data.Confirm && row.Subject == r.PostFormValue("subject") {

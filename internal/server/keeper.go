@@ -55,6 +55,10 @@ type keptSample struct {
 	// storage, by whether it runs.
 	down, up  []string
 	unhealthy []string
+	// lost and stale are the services that have lost the network they share
+	// with one that runs: down because it did not when they were started, or
+	// running since before it was started again.
+	lost, stale []string
 	// ready says that every container of the app runs and none is unhealthy or
 	// still starting up.
 	ready bool
@@ -76,8 +80,9 @@ type keeperWork interface {
 	May(ctx context.Context, st *store.Stack) (deployed time.Time, err error)
 	// Before is the identities of the stacks a group puts before this one.
 	Before(stackID string) ([]string, error)
-	// Request sends an ordinary start or restart and waits for it.
-	Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string) error
+	// Request sends an ordinary start or restart and waits for it. alone
+	// leaves what the services depend on as it is.
+	Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string, alone bool) error
 }
 
 // keptApp is what a keeper has seen of one stack on one target.
@@ -94,13 +99,17 @@ type keptApp struct {
 	turn    time.Time // since when only its turn in a group holds it back
 	started time.Time // when Brine last sent a start of it, until it is ready
 
+	cut   []string // the services that were lost or stale at the last sample
+	yield bool     // the last sample was spent on them, so this one is not
+
 	ill  map[string]time.Time // unhealthy services, and since when
 	well time.Time            // since when nothing is
 }
 
 // keeper starts apps whose storage was late after a reboot, once it is there,
-// and restarts apps that stay unhealthy. It goes by the samples behind the
-// alerts of broken apps and reads no container itself.
+// brings back what lost the network it shares, and restarts apps that stay
+// unhealthy. It goes by the samples behind the alerts of broken apps and reads
+// no container itself.
 type keeper struct {
 	work keeperWork
 	now  func() time.Time
@@ -183,6 +192,11 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 			a.look = time.Time{}
 		}
 		a.keptSample = s
+		// Seen twice before anything is done: what restarts or replaces the
+		// one whose network they share may still be at them.
+		cut := slices.Concat(s.lost, s.stale)
+		again := len(cut) > 0 && slices.Equal(cut, a.cut)
+		a.cut = cut
 		if s.ready {
 			a.started = time.Time{}
 		}
@@ -193,9 +207,9 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 		if a.busy {
 			continue
 		}
-		if len(s.down)+len(s.up)+len(s.unhealthy)+len(a.ill) > 0 && s.held() {
+		if len(s.down)+len(s.up)+len(s.unhealthy)+len(a.ill)+len(cut) > 0 && s.held() {
 			// A deploy, a person or a move is at it: every time starts again.
-			a.ill, a.well = map[string]time.Time{}, time.Time{}
+			a.ill, a.well, a.cut = map[string]time.Time{}, time.Time{}, nil
 			continue
 		}
 		wasIll := len(a.ill) > 0
@@ -203,7 +217,13 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 		if !wasIll && len(a.ill) > 0 {
 			a.look = time.Time{} // it is not restarted if its storage is gone
 		}
+		// What stays cut off, as with the switch off, does not hold up the rest.
+		yield := a.yield
+		a.yield = false
 		switch {
+		case again && !yield:
+			a.yield = true
+			k.start(a, func() { k.reconnect(a) })
 		case len(s.down)+len(s.up) > 0 && !now.Before(a.look) && !k.looking[targetID]:
 			k.looking[targetID] = true
 			k.start(a, func() { k.storage(a, func() { k.mu.Lock(); delete(k.looking, targetID); k.mu.Unlock() }) })
@@ -229,7 +249,7 @@ func (a *keptApp) health(now time.Time) {
 	}
 	a.ill = ill
 	switch {
-	case len(ill) > 0 || a.unknown:
+	case len(ill) > 0 || a.unknown || len(a.cut) > 0:
 		a.well = time.Time{}
 	case a.well.IsZero():
 		a.well = now
@@ -250,7 +270,7 @@ func (k *keeper) start(a *keptApp, do func()) {
 }
 
 // request sends a start or restart, unless as many run as may.
-func (k *keeper) request(s keptSample, action hostdeploy.Action, services []string) (sent bool, err error) {
+func (k *keeper) request(s keptSample, action hostdeploy.Action, services []string, alone bool) (sent bool, err error) {
 	k.mu.Lock()
 	if k.requests >= keepRequests || s.held() {
 		k.mu.Unlock()
@@ -259,7 +279,7 @@ func (k *keeper) request(s keptSample, action hostdeploy.Action, services []stri
 	k.requests++
 	k.mu.Unlock()
 	defer func() { k.mu.Lock(); k.requests--; k.mu.Unlock() }()
-	return true, k.work.Request(k.ctx, s.stack, action, services)
+	return true, k.work.Request(k.ctx, s.stack, action, services, alone)
 }
 
 // storage looks at the app's storage. It starts what waited for it, and tells
@@ -377,7 +397,7 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 				a.started = k.now()
 			}
 			k.mu.Unlock()
-			sent, err := k.request(s, hostdeploy.ActionStart, waits)
+			sent, err := k.request(s, hostdeploy.ActionStart, waits, false)
 			if !sent {
 				if first {
 					k.mu.Lock()
@@ -444,6 +464,70 @@ func (k *keeper) inTurn(a *keptApp) bool {
 	return true
 }
 
+// reconnect starts what could not start before the one whose network it shares
+// ran, and restarts what that one has left without a network. It is what
+// starts apps when storage is back, with the same switch, tries and pauses.
+func (k *keeper) reconnect(a *keptApp) {
+	k.mu.Lock()
+	s := a.keptSample
+	k.mu.Unlock()
+	settings, err := k.work.Settings(k.ctx, s.res.ID)
+	if err != nil {
+		k.logf(s, err)
+		return
+	}
+	if !settings.StartHeld {
+		return
+	}
+	kept, err := k.work.Kept(k.ctx, s.res.ID, s.target.ID)
+	if err != nil {
+		k.logf(s, err)
+		return
+	}
+	deployed, err := k.work.May(k.ctx, s.stack)
+	if err != nil {
+		return // a person's Stop, an unknown outcome or a hold; it is asked again
+	}
+	if deployed.After(kept.Joined) {
+		kept.Joins = 0
+	}
+	now := k.now()
+	if kept.Joins >= keepStarts || kept.Joins > 0 && now.Sub(kept.Joined) < pauseAfter(startPauses, kept.Joins) || !k.inTurn(a) {
+		return
+	}
+	// Counted first, as a restart is.
+	before := kept
+	kept.Joins, kept.Joined = kept.Joins+1, now
+	if !k.keep(s, kept, "", "", nil) {
+		return
+	}
+	k.mu.Lock()
+	first := a.started.IsZero()
+	if first {
+		a.started = now
+	}
+	k.mu.Unlock()
+	// A restart also starts what is down.
+	action := hostdeploy.ActionStart
+	if len(s.stale) > 0 {
+		action = hostdeploy.ActionRestart
+	}
+	sent, err := k.request(s, action, slices.Concat(s.lost, s.stale), true)
+	k.mu.Lock()
+	a.turn = time.Time{}
+	if !sent && first {
+		a.started = time.Time{}
+	}
+	k.mu.Unlock()
+	if !sent {
+		k.keep(s, before, "", "", nil)
+		return
+	}
+	if err != nil {
+		k.logf(s, err)
+	}
+}
+
 // restart restarts the services that are unhealthy for long enough, forgets the
 // tries of an app that is well, and tells when they are used up.
 func (k *keeper) restart(a *keptApp) {
@@ -478,8 +562,8 @@ func (k *keeper) restart(a *keptApp) {
 		return
 	}
 	if calm {
-		if kept.Restarts > 0 || kept.Spent != "" {
-			kept.Restarts, kept.Spent = 0, ""
+		if kept.Restarts > 0 || kept.Spent != "" || kept.Joins > 0 {
+			kept.Restarts, kept.Spent, kept.Joins, kept.Joined = 0, "", 0, time.Time{}
 			k.keep(s, kept, "", "", nil)
 		}
 		k.mu.Lock()
@@ -510,7 +594,7 @@ func (k *keeper) restart(a *keptApp) {
 	if !k.keep(s, kept, "", "", nil) {
 		return
 	}
-	sent, err := k.request(s, hostdeploy.ActionRestart, due)
+	sent, err := k.request(s, hostdeploy.ActionRestart, due, false)
 	if !sent {
 		k.keep(s, before, "", "", nil) // with its time: nothing was tried
 		return

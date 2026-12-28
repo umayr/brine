@@ -306,7 +306,7 @@ func TestTypedSecretIsOfOneTarget(t *testing.T) {
 		t.Fatalf("%+v\n%s", result, calls)
 	}
 	panel := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", map[string]string{"Cookie": f.cookie}).Body.String()
-	if !strings.Contains(panel, "Typed for another host. Set it again for this host.") {
+	if !strings.Contains(panel, "Typed for another host. Set it again for ") {
 		t.Fatal(panel)
 	}
 }

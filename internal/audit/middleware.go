@@ -142,7 +142,12 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				}
 				for _, o := range note.each {
 					one := e
-					one.Object = o.name
+					one.Object, one.Host = o.name, o.host
+					// Each is its own stack, not the one noted last.
+					one.Stack, one.StackID = "", ""
+					if o.made {
+						one.Stack, one.StackID = o.name, store.stackID(o.host, o.name)
+					}
 					if !o.made && e.Result == ResultAccepted {
 						one.Result = ResultInvalid
 					}
@@ -239,20 +244,21 @@ type objectNote struct {
 }
 
 type madeObject struct {
+	host string
 	name string
 	made bool
 }
 
-// NoteEach adds an object of a request that acts on several, and whether it was
-// done. The request is then recorded once for each of them. Outside an audited
+// NoteEach adds a stack of a request that acts on several, on the host it is
+// for, "" being this machine, and whether it was done. The request is then recorded once for each of them. Outside an audited
 // request it does nothing.
-func NoteEach(ctx context.Context, object string, made bool) {
+func NoteEach(ctx context.Context, host, object string, made bool) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
 	if !ok {
 		return
 	}
 	n.mu.Lock()
-	n.each = append(n.each, madeObject{noteText(object), made})
+	n.each = append(n.each, madeObject{noteText(cmp.Or(host, LocalHost)), noteText(object), made})
 	n.mu.Unlock()
 }
 

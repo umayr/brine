@@ -5,9 +5,7 @@
 
 /* shared small helpers */
 .stack-flow { display: grid; gap: var(--space-3); min-width: 0; }
-.stack-pad { padding: var(--space-4) var(--space-4); }
-.stack-rule { border-top: var(--border-width) solid var(--line-default); }
-.stack-part + .stack-part { margin-top: var(--space-6); }
+[data-stack-backups] > * + .stack-part, .stack-part + .stack-part { margin-top: var(--space-8); }
 .stack-part .ui-opens { font-size: var(--font-size-sm); color: var(--text-muted); }
 .stack-part .ui-alert .ui-opens { font-size: inherit; color: inherit; }
 .stack-note { display: grid; gap: var(--space-1); max-width: var(--width-text); padding-bottom: var(--space-2); }
@@ -19,7 +17,6 @@
 .stack-host-detail td { border-top: 0; padding-top: 0; }
 .stack-strong { font-weight: var(--font-weight-semibold); }
 .stack-contents { display: contents; }
-.stack-empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-dim); }
 
 /* list */
 .ui-mini-table td { white-space: normal; }
@@ -98,12 +95,10 @@
 #panel-Overview, .stack-main { gap: 0; }
 /* Notices come from three places and stand as one list, clear of the containers. */
 #stack-news { margin: 0; }
-#stack-news:has(> *), .stack-main > div > .ui-alert:last-child, #stack-container-action-result { margin-bottom: var(--space-1); }
 .stack-main:has(> :not(#stack-containers, #stack-usage) > .ui-alert, > .ui-alert:not([hidden])) > #stack-containers { margin-top: var(--space-4); }
 .stack-rows { margin: 0; padding: 0; list-style: none; }
 .stack-row, .stack-rows-head { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) 4.5rem 5.5rem 12.25rem; align-items: center; column-gap: var(--space-3); }
 .stack-row { --row-height: 2.75rem; margin-bottom: 2px; border-radius: var(--radius-control); }
-.stack-rows > .stack-row, .stack-rows-head { padding-right: var(--space-2); }
 .stack-row .stack-row { padding-right: 0; }
 .stack-rows-head { height: 1.75rem; color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-rows-head > :first-child { grid-column: 3; }
@@ -124,6 +119,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-newer { display: inline-flex; align-items: center; gap: var(--space-1); }
 .stack-row-newer svg { width: 0.75rem; height: 0.75rem; color: var(--text-dim); }
 .stack-row-newer b { color: var(--text-default); font-weight: var(--font-weight-medium); }
+button.stack-row-newer { min-height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
+button.stack-row-newer:hover b { color: var(--accent); }
 .stack-row-words { font-size: var(--font-size-base); }
 .stack-figure-hot { color: var(--status-warn); }
 .stack-figure-stale { color: var(--status-unknown); text-decoration: underline dotted; }
@@ -133,13 +130,12 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-acts .ui-button-xs:not([data-open-logs]) { opacity: 0; }
 .stack-row-acts .ui-button-xs:hover { --btn-fg: var(--text-default); }
 .stack-row:is(:hover, :focus-within, .stack-row-wrong, :has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts .ui-button-xs:not([data-open-logs]) { opacity: 1; }
-.stack-row-more { grid-column: 2 / -1; min-width: 0; padding: 2px var(--space-2) var(--space-4) 0; }
+.stack-row-more { grid-column: 2 / -1; min-width: 0; padding: 0 0 var(--space-4); }
 .stack-row-more > p { max-width: 72ch; margin: 0 0 var(--space-3); }
 .stack-row-log { margin-bottom: var(--space-3); background: var(--surface-bg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .stack-row-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; }
 .stack-row-facts dd { margin: 0; overflow-wrap: anywhere; }
 .stack-row-facts form { display: inline; }
-.stack-row-phone { display: none; }
 /* Where the containers or their host cannot be read, that is why there are no figures. */
 .stack-main:has(> #stack-host-news > .ui-alert) > #stack-usage, #stack-containers:not(:has([data-inventory])) ~ #stack-usage { display: none; }
 /* One that is wrong lies on its tint, and its first button stands out. */
@@ -147,13 +143,12 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-row-wrong .ui-button-outline { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
 /* The containers of one service stand under it; its line has their figures. */
 .stack-row > .stack-rows { padding: 0; }
-.stack-none, #stack-containers .stack-empty { margin: 0; padding: var(--space-3) 0; color: var(--text-muted); text-align: start; }
 .stack-drift-changes { margin: 0; padding-left: var(--space-4); }
 @media (hover: none) { .stack-row-acts .ui-button-xs:not([data-open-logs]) { opacity: 1; } }
 @media (max-width: 680px) {
   .stack-rows-head { display: none; }
   /* The name, its figures or its one button; the words under the name, and the actions under what is opened. */
-  a.stack-row-app { min-height: 2.75rem; }
+  a.stack-row-app, button.stack-row-newer { min-height: 2.75rem; }
   .stack-row { --row-height: 3.5rem; grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
   .stack-row-fig { color: var(--text-muted); font-size: var(--font-size-sm); }
   .stack-row-words { flex-basis: 100%; font-size: var(--font-size-sm); }
@@ -161,13 +156,14 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
   .stack-row:has(> .stack-row-name > [aria-expanded="true"]) > .stack-row-acts { grid-column: 2 / -1; grid-row: 3; display: flex; justify-content: flex-start; gap: var(--space-2); padding-bottom: var(--space-4); }
   .stack-row-acts .ui-button { --btn-min-h: 2.75rem; --btn-pad-x: var(--space-3); --btn-font-size: var(--font-size-sm); }
   .stack-row-acts .ui-button-xs { --btn-line: var(--line-strong); --btn-fg: var(--text-default); }
-  .stack-row.stack-row-wrong > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
-  .stack-row-wrong > .stack-row-acts .ui-button-xs, .stack-row-wrong > .stack-row-fig { display: none; }
+  /* A broken one shows its Logs, where the cause is; what changes it waits for the opened row. */
+  .stack-row.stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts { grid-column: 3 / -1; grid-row: 1; display: flex; padding: 0; }
+  .stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts .ui-button:not([data-open-logs]) { display: none; }
+  .stack-row-wrong > .stack-row-acts [data-open-logs] { --btn-bg: var(--surface-bg); }
+  .stack-row-wrong > .stack-row-fig { display: none; }
   .stack-row-wrong { margin-right: calc(-1 * var(--space-2)); padding-right: var(--space-2); }
-  .stack-row-more { padding-right: 0; }
   .stack-row-facts { display: grid; gap: var(--space-2); }
   .stack-row-facts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
-  .stack-row-phone { display: inline-flex; margin-top: var(--space-3); min-height: 2.75rem; }
 }
 
 /* the dialogs of its settings */
@@ -201,12 +197,8 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .stack-section-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-section-head :is(.ui-section-title, .ui-actions) { margin: 0; }
 
-/* panels (git source, project transfer, variables, history) */
-.stack-panel { padding: 0; overflow: hidden; }
-.stack-flow.stack-panel { padding: var(--space-4) var(--space-4); }
-.stack-panel > .stack-flow { padding: 0 var(--space-4) var(--space-4); }
-.stack-panel > .stack-panel-title { padding: var(--space-3) var(--space-4); }
-.stack-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-default); }
+/* Git source, under Compose: its title and actions, then the label and value rows of the stack's details. */
+.stack-git-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
 .stack-panel-lead { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-panel-title { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .stack-panel-toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -217,9 +209,11 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 .git-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* The last auto-deploy: a compact badge, then commit, reason and time, wrapping. */
 .git-auto-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
-.stack-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-4); }
-.stack-facts > div { min-width: 0; overflow-wrap: anywhere; }
-.stack-facts .ui-field-caption { margin-bottom: var(--space-1); }
+.stack-fact-grid.git-source-grid { padding-left: 0; }
+.git-source-grid > div { min-width: 0; }
+.git-source-grid > .git-source-url { grid-column: span 2; }
+.git-submodules > li { border-top: 0; padding: 0; }
+#git-result:not(:empty), .stack-git .stack-settings { margin-top: var(--space-3); }
 .stack-settings > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); cursor: pointer; list-style: none; }
 .stack-settings > summary::-webkit-details-marker { display: none; }
 .stack-settings > summary:hover { color: var(--text-default); }
@@ -239,8 +233,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 details.stack-help > summary { cursor: pointer; }
 details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (max-width: 680px) {
-  .stack-facts, .stack-form { grid-template-columns: minmax(0, 1fr); }
-  .stack-pad, .stack-panel-head, .stack-facts { padding-inline: var(--space-4); }
+  .stack-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* compose */
@@ -272,9 +265,16 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
 /* saved data: what a review saves and restores, and the stack's snapshots */
-.stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
-.stack-snapshot-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
-.stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
+.stack-snapshot-steps ul { display: grid; gap: var(--space-3); }
+.ui-lines.snapshot-lines { --lines-figs: [when] auto; }
+.snapshot-lines .ui-lines-num { overflow: visible; }
+/* A narrow screen has no room beside Restore data: when it was saved stands under the words. */
+@media (max-width: 680px) {
+  .ui-lines.snapshot-lines { --lines-figs: ; }
+  .snapshot-lines .ui-lines-row > .ui-opens-row { min-height: 0; padding-block-start: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-num { grid-column: says; grid-row: 2; justify-self: start; padding-block-end: var(--space-2); }
+  .snapshot-lines .ui-lines-row > .ui-lines-acts { grid-column: acts; grid-row: 1 / span 2; padding-bottom: 0; }
+}
 #stack-snapshots { min-block-size: 1px; }
 #stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }
 
@@ -288,7 +288,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 /* The main reason of a failure, cut to two lines on a narrow screen, until what says it in full is open. */
 .stack-record-brief { display: -webkit-box; overflow: hidden; color: var(--text-default); font-size: var(--font-size-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 .ui-opens[aria-expanded="true"] .stack-record-brief { display: none; }
-.stack-record-more:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); max-width: 60rem; padding: var(--space-3) var(--space-2) var(--space-6) calc(0.875rem + var(--space-2) + var(--stack-record-in, 0px)); }
+.stack-record-more:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); max-width: 60rem; padding: 0 0 var(--space-4) calc(0.875rem + var(--space-2) + var(--stack-record-in, 0px)); }
 .stack-record-more > * { margin: 0; max-width: 100%; }
 .stack-record-more > p { max-width: 72ch; }
 .stack-record-more > :is(.ui-diff, [data-host-outputs], [data-host-lines]:not([hidden])), .stack-record-more .ui-log { width: 100%; }
@@ -308,7 +308,6 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 /* three or four choices do not fit beside the explanation */
 [data-data-unknown] > * { flex-basis: 100%; }
 @media (max-width: 680px) {
-  .stack-record-more:not([hidden]) { padding-right: 0; }
   .stack-record-row { min-height: 3.5rem; }
   .stack-record-says small { flex-basis: 100%; }
   .stack-record-to { display: none; }

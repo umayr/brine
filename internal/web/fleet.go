@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -168,6 +169,35 @@ const attentionReread = time.Minute
 // asked for is empty.
 type hostSummary struct {
 	ID, Containers, Images, Networks, Volumes string
+	// Unlimited says how many running containers have no memory limit.
+	Unlimited string
+}
+
+// unlimitedSummary is that, or "" when every running container has one. One
+// whose limit is not known is counted as such, never as limited.
+func unlimitedSummary(list []engine.ContainerInfo) string {
+	var running, none, unknown int
+	for _, c := range list {
+		if c.State != "running" {
+			continue
+		}
+		running++
+		switch {
+		case c.MemoryLimit == nil:
+			unknown++
+		case c.Unlimited():
+			none++
+		}
+	}
+	switch {
+	case unknown == 0 && none == 0:
+		return ""
+	case unknown == 0:
+		return fmt.Sprintf("%d of %s no memory limit", none, plural(running, "container has", "containers have"))
+	case none == 0:
+		return fmt.Sprintf("Memory limit not known of %d of %s", unknown, plural(running, "container", "containers"))
+	}
+	return fmt.Sprintf("%d of %d containers have no memory limit, %d not known", none, running, unknown)
 }
 
 func plural(n int, one, many string) string {
@@ -225,6 +255,7 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
 		s.Containers = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers))
+		s.Unlimited = unlimitedSummary(snap.Containers)
 	}
 	if snap.HasImages {
 		s.Images = strconv.Itoa(snap.Images)

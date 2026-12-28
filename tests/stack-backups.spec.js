@@ -33,6 +33,10 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     // Before a backup there is nothing to warn of.
     await expect(panel).toContainText('No backup scheduled');
+    // How to get data back opens in place, with the guide.
+    await panel.getByRole('button', { name: 'Restoring' }).press('Enter');
+    await expect(panel.getByRole('link', { name: 'Restore guide' })).toHaveAttribute('href', /stack-backups\.md#restore$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await expect(panel.locator('.ui-alert')).toHaveCount(0);
     await expect(panel.locator('[data-backup-now]')).toHaveCount(0);
     await fits();

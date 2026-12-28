@@ -161,6 +161,8 @@ type Directory interface {
 type Deps struct {
 	Dir   Directory
 	Store *Store
+	// Limits are the hosts' limits for apps without their own. Nil gives none.
+	Limits *LimitStore
 	// Known answers when the stack Brine has now was made, and errors for one it no
 	// longer has. Plan and Apply ask it under the stack's lock, so a delete that
 	// holds the lock (Hold) cannot be followed by a request for the stack it
@@ -188,6 +190,9 @@ type Deps struct {
 	Moved func(stack store.StackID, host string) string
 
 	// The rest is nil where a Brine has none of it.
+
+	// HostName is what a host is called now, which its records keep.
+	HostName func(host string) string
 
 	Secrets *secretfiles.Manager
 	// Journal hears each request Apply sends.

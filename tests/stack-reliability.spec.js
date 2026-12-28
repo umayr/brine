@@ -70,7 +70,7 @@ test('the settings for all stacks are set by keyboard', async ({ page }, info) =
 
 test('an app that waits for its storage says so, and has its own setting', async ({ page }, info) => {
   await open(page, '/stacks');
-  await expect(page.locator('#stack-row-photos')).toContainText('waits for its storage');
+  await expect(page.locator('#stack-row-photos')).toContainText('waiting for storage');
   await looks(page, 'list', info, async () => {});
   await page.goto(`${base}${stackPath('photos')}`);
   const line = page.locator('#stack-reliability');

@@ -127,6 +127,18 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 	}
 }
 
+// Activity links the audit log for the owner, who alone may read it.
+func TestActivityLinksTheAuditLogForTheOwner(t *testing.T) {
+	t.Parallel()
+	f := withStack(t)
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {
+		page := f.send(f.as(f.session(t, "sso:"+role.String(), role), false, http.MethodGet, "/activity"))
+		if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "Changes to Brine") != (role == auth.RoleOwner) {
+			t.Errorf("%s: %d", role, page.Code)
+		}
+	}
+}
+
 // An emergency stop goes past Dill, so it is the owner's, though stopping a
 // container is a deployer's. The refusal is in the audit log without the token.
 func TestEmergencyStopIsTheOwners(t *testing.T) {

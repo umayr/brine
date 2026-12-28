@@ -166,7 +166,7 @@ var stepStates = map[runs.State][2]string{
 
 var executionStates = map[runs.State][2]string{
 	runs.Planning: {"run", "Planning"}, runs.Planned: {"neutral", "Planned, not started"}, runs.Blocked: {"err", "Cannot be started"},
-	runs.Running: {"run", "Running"}, runs.Done: {"ok", "Done"}, runs.Stopped: {"err", "Stopped"},
+	runs.Running: {"run", "Running"}, runs.Done: {"ok", "Succeeded"}, runs.Stopped: {"err", "Stopped"},
 	runs.Interrupted: {"warn", "Interrupted: Brine stopped"}, runs.Skipped: {"warn", "Skipped"},
 }
 
@@ -194,7 +194,7 @@ var runReasons = map[string]string{
 	"state_unknown":          "Whether it is stopped cannot be read, so nothing was sent.",
 	"not_recorded":           "The run could not be saved, so nothing more was sent.",
 	"rolled_back":            "The update failed and the previous containers are back.",
-	"execution_failed":       "It did not succeed. See the stack's History.",
+	"execution_failed":       "Failed. See the stack's History.",
 	"trigger_target_changed": "The stack moved to another target. Save the run again.",
 	"schedule_busy":          "An earlier run or request has no confirmed end.",
 }
@@ -352,7 +352,7 @@ type runPanelData struct {
 
 func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
 	run = h.named(run)
-	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r), Zone: "UTC"}
+	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r)}
 	if run.ID != "" {
 		f.Action += "/" + run.ID
 	}

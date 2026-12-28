@@ -111,7 +111,7 @@ for (const theme of ['dark', 'light']) {
           await page.getByRole('tab', { name: 'Overview', exact: true }).click();
           await banner.getByRole('button', { name: `Recover ${kept} containers` }).click();
           const review = page.locator('[data-host-review]');
-          await expect(review.getByRole('button', { name: `Recover ${kept} on this host` })).toBeVisible();
+          await expect(review.getByRole('button', { name: `Recover ${kept} on local` })).toBeVisible();
           await expect(review).toContainText('grafana/grafana:11.3');
           await expect(review).toContainText('grafana/grafana:11.4');
           await expect(review).toContainText(verb);

@@ -50,6 +50,7 @@ var funcMap = template.FuncMap{
 	"isPlanPort":       func(field string) bool { return strings.HasPrefix(field, "port.") },
 	"rawJSON":          rawJSON,
 	"stamp":            timeStamp,
+	"dated":            dated,
 	"shortID":          shortID,
 	"shortImage":       shortImage,
 	"personName":       personName,

@@ -1,7 +1,7 @@
 # Scheduled stack backups
 
 A stack can name one of its **manual jobs** as its backup. Brine runs it daily
-and on **Back up now** and records how it ended. This is not
+and on **Backup** and records how it ended. This is not
 [Brine's own backup](control-plane-recovery.md) or
 [snapshots](snapshots.md). Needs [webhooks](webhooks.md) on.
 
@@ -12,9 +12,9 @@ tests nothing and does not know where the data is.
 ## Set up
 
 1. Add the job (below) and bind its secrets.
-2. On the stack's **Backups** tab name the job, a daily time, an IANA time zone,
-   and the age after which the last backup needs attention (36 hours by default).
-3. Click **Back up now** once. Brine cannot check the job name before it runs.
+2. On the stack's **Backups** tab name the job, a daily time, an IANA time zone
+   (a new schedule starts with your browser's), and the age after which the last backup needs attention (36 hours by default).
+3. Click **Backup** once. Brine cannot check the job name before it runs.
 
 Owner only, in a signed-in browser. The schedule has no credential and does not
 expire. It is bound to the stack's target: after moving the stack, save it again.
@@ -66,6 +66,18 @@ jobs {
 Create the empty `.mounted` file on the NAS once. `db` is a [secret](secrets.md);
 never put passwords in variables. Do not make the job a `beforeUp` or `afterJobs`
 prerequisite: its ID changes each run, so a deploy would not count it as run.
+
+## Restore
+
+Brine does not restore a backup: you do, with the tool that made it. Find it
+where the job wrote it (the **Backup ID** names the run), restore it into an
+empty place and check it, then stop what writes the data, put it back and start
+it again.
+
+- A [restic or rclone](offsite-backups.md#restore-on-another-machine) block's
+  backup.
+- A dump of your own job: restore it as in [Check a backup](#check-a-backup),
+  then into the real database with the same tool.
 
 ## Check a backup
 

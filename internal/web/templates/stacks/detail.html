@@ -57,8 +57,8 @@
     <div id="compose-diagnostic" class="stack-diagnostic" role="status" aria-live="polite"></div>
 
     {{if .Stack.Git}}
-    <div class="ui-panel stack-panel">
-      <div class="stack-panel-head git-source-header">
+    <div class="stack-git">
+      <div class="stack-git-head">
         <div class="stack-panel-lead">
           {{icon "git-branch"}}
           <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
@@ -81,66 +81,64 @@
             {{icon "download"}}
             Pull latest
           </button>
-          <span id="git-commit-slot" class="stack-contents">{{if .GitCanCommit}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-review-push>{{icon "upload"}}Commit and push</button>{{end}}</span>
+          <span id="git-commit-slot" class="stack-contents">{{if .GitCanCommit}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-review-push>{{icon "upload"}}Push</button>{{end}}</span>
         </div></div>
       </div>
       <div id="git-source-panel">
-        <div class="stack-facts git-source-grid">
-          {{with .Stack.Git.Repository}}<div><div class="ui-field-caption">Repository</div><div class="stack-mono">{{if $.CanOwn}}<a href="/repositories/{{.}}">{{.}}</a>{{else}}{{.}}{{end}}</div></div>{{end}}
-          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.DisplayURL}}</div></div>
-          <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
-          {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
-          {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
-          {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}}{{with .Since}} <span data-git-auto-since>{{.}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
-          <div id="git-state-values" class="stack-contents">
-            <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
-            {{if .GitModules.Err}}<div><div class="ui-field-caption">Submodules</div><div class="stack-mono">Unavailable</div></div>{{else if .GitModules.List}}<div id="git-submodules-at"><div class="ui-field-caption">Submodules</div>{{template "ui/submodules" .GitModules.List}}</div>{{end}}
-            <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
-            {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-end"}}{{end}}
-          {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
-          {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono"><span class="relative-time"><time data-relative datetime="{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></div></div>{{end}}
-          </div>
+        <div id="git-state-values">
+          <dl class="stack-fact-grid git-source-grid">
+            {{with .Stack.Git.Repository}}<div><dt>Repository</dt><dd class="stack-mono">{{if $.CanOwn}}<a href="/repositories/{{.}}">{{.}}</a>{{else}}{{.}}{{end}}</dd></div>{{end}}
+            <div class="git-source-url"><dt>URL</dt><dd class="stack-mono">{{.Stack.Git.DisplayURL}}</dd></div>
+            <div><dt>Branch</dt><dd class="stack-mono">{{.Stack.Git.Branch}}</dd></div>
+            {{if .Stack.Git.Folder}}<div><dt>Folder</dt><dd class="stack-mono">{{.Stack.Git.Folder}}</dd></div>{{end}}
+            {{if .Stack.Git.AutoDeploy}}<div><dt>{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</dt><dd class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</dd></div>{{end}}
+            {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><dt>Last auto-deploy</dt><dd class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}}{{with .Since}} <span data-git-auto-since>{{.}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</dd></div>{{end}}
+            <div><dt>Current revision</dt><dd class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</dd></div>
+            {{if .GitModules.Err}}<div><dt>Submodules</dt><dd>Unavailable</dd></div>{{else if .GitModules.List}}<div id="git-submodules-at"><dt>Submodules</dt><dd>{{template "ui/submodules" .GitModules.List}}</dd></div>{{end}}
+            <div><dt>Working tree</dt><dd><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</dd></div>
+            {{if .Stack.Git.LastCommit}}<div><dt>Last synced commit</dt><dd class="stack-mono">{{.Stack.Git.LastCommit}}</dd></div>{{end}}
+            {{with .Stack.Git.LastSyncAt}}<div><dt>Last synced</dt><dd>{{template "ui/time" (stamp .)}}</dd></div>{{end}}
+          </dl>
+          {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-end"}}{{end}}
         </div>
-        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Ref" $ref "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/alert-open" (dict "Level" "wrong")}}<span>{{.Stack.Git.Redacted.SyncError}}</span>{{template "ui/alert-end"}}</div>{{end}}</div>
-        <div id="git-result" class="stack-pad" role="status" aria-live="polite" tabindex="-1"></div>
+        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}{{template "ui/git-remote-offer" (dict "Stack" $name "Ref" $ref "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}{{else if .Stack.Git.SyncError}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>{{.Stack.Git.Redacted.SyncError}}</span>{{template "ui/alert-end"}}{{end}}</div>
+        <div id="git-result" role="status" aria-live="polite" tabindex="-1"></div>
 
         {{if .CanOwn}}
-        <div class="stack-pad stack-rule">
-          <details class="stack-settings">
-            <summary>{{icon "settings"}}Git settings {{icon "chevron-down"}}</summary>
-            <form
-              hx-put="/web/stacks/{{$ref}}/git"
-              hx-target="#git-settings-result"
-              hx-swap="innerHTML"
-              hx-sync="this:drop"
-              hx-disabled-elt="#git-settings-save"
-              data-tell="git-settings-result" data-tell-busy="Saving Git settings…" data-tell-lost="Git settings save could not be confirmed. Check the saved settings in another tab before retrying."
-              class="stack-form"
-            >
-              {{if not .Stack.Git.Repository}}<div class="ui-field">
-                <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
-                <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Branch}}" />
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="git-folder"><span class="ui-label-text">Folder</span></label>
-                <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Folder}}" placeholder="optional" />
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="git-poll-interval"><span class="ui-label-text">Poll interval</span></label>
-                <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
-              </div>{{end}}
-              <div class="stack-form-wide stack-flow">
-                {{if not .Stack.Git.Repository}}<label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
-                <label class="stack-check"><input type="checkbox" name="git_submodules" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.Submodules}}checked{{end}} /><span class="ui-label-text">Fetch submodules, from the next pull on</span></label>{{end}}
-                <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-next git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
-                <div id="git-auto-deploy-next">{{with .GitAutoNext}}<p class="ui-action-note">{{icon "info"}}<span>Turning it on deploys the branch's newest commit{{if and $.Stack.Approval $.Stack.Approval.Required}}, once a second person approves{{end}}. At the last pull that was <span class="ui-mono">{{.}}</span>.</span></p>{{end}}</div>
-                <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}{{.LocalName}}{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the stack file has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
-              </div>
-              <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
-              <div id="git-settings-result" class="stack-form-wide" role="status"></div>
-            </form>
-          </details>
-        </div>
+        <details class="stack-settings">
+          <summary>{{icon "settings"}}Git settings {{icon "chevron-down"}}</summary>
+          <form
+            hx-put="/web/stacks/{{$ref}}/git"
+            hx-target="#git-settings-result"
+            hx-swap="innerHTML"
+            hx-sync="this:drop"
+            hx-disabled-elt="#git-settings-save"
+            data-tell="git-settings-result" data-tell-busy="Saving Git settings…" data-tell-lost="Git settings save could not be confirmed. Check the saved settings in another tab before retrying."
+            class="stack-form"
+          >
+            {{if not .Stack.Git.Repository}}<div class="ui-field">
+              <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
+              <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Branch}}" />
+            </div>
+            <div class="ui-field">
+              <label class="ui-label" for="git-folder"><span class="ui-label-text">Folder</span></label>
+              <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Folder}}" placeholder="optional" />
+            </div>
+            <div class="ui-field">
+              <label class="ui-label" for="git-poll-interval"><span class="ui-label-text">Poll interval</span></label>
+              <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
+            </div>{{end}}
+            <div class="stack-form-wide stack-flow">
+              {{if not .Stack.Git.Repository}}<label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
+              <label class="stack-check"><input type="checkbox" name="git_submodules" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.Submodules}}checked{{end}} /><span class="ui-label-text">Fetch submodules, from the next pull on</span></label>{{end}}
+              <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-next git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
+              <div id="git-auto-deploy-next">{{with .GitAutoNext}}<p class="ui-action-note">{{icon "info"}}<span>Turning it on deploys the branch's newest commit{{if and $.Stack.Approval $.Stack.Approval.Required}}, once a second person approves{{end}}. At the last pull that was <span class="ui-mono">{{.}}</span>.</span></p>{{end}}</div>
+              <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}{{.LocalName}}{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the stack file has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
+            </div>
+            <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
+            <div id="git-settings-result" class="stack-form-wide" role="status"></div>
+          </form>
+        </details>
         {{end}}
       </div>
     </div>
@@ -152,7 +150,7 @@
     <div class="stack-logs-pick" id="stack-logs">
       <label><span>Show</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
     </div>
-    <p class="stack-empty" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers{{else}}Containers not readable{{end}}</p>
+    <p class="ui-none" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers{{else}}Containers not readable{{end}}</p>
     {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true "Stack" $ref)}}
   </section>
 
@@ -175,7 +173,7 @@
   {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
-    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Versions, deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
+    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>History: signed-in owner only</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
     <div id="stack-host-history" hx-get="/web/stacks/{{$ref}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading history…</div>
@@ -198,7 +196,7 @@
 {{if .Stack.Git}}<!-- Push modal -->
 <dialog id="push-modal" class="ui-dialog" aria-labelledby="push-modal-title">
   <div class="ui-dialog-panel">
-    <h3 id="push-modal-title" class="ui-dialog-title">Commit and push</h3>
+    <h3 id="push-modal-title" class="ui-dialog-title">Push</h3>
     <p class="stack-help">Pushes to <span class="ui-mono">{{.Stack.Git.Branch}}</span>. Files listed are committed first; other untracked and ignored files are left out.</p>
     <div class="ui-field" id="push-message-field">
       <label class="ui-label" for="push-message"><span class="ui-label-text">Commit message</span></label>
@@ -207,7 +205,7 @@
     <pre id="push-files" class="ui-raw" role="status" tabindex="-1" style="max-height: 14rem; overflow: auto"></pre>
     <div class="ui-dialog-actions">
       <button class="ui-button ui-button-ghost" data-dialog-close>Cancel</button>
-      <button id="push-confirm" class="ui-button ui-button-primary" disabled>Commit and push</button>
+      <button id="push-confirm" class="ui-button ui-button-primary" disabled>Push</button>
     </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>

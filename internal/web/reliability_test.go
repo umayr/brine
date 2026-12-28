@@ -148,7 +148,7 @@ func TestStackPageSaysWhatWaits(t *testing.T) {
 		d.Waits = func(*store.Stack) ([]string, time.Time) { return waits, since }
 	})
 	page := func() string { return r.do("GET", "/stacks/local/web", r.session, nil).Body.String() }
-	hasAll(t, "waiting", page(), "waits for its storage", "Waiting for storage: web")
+	hasAll(t, "waiting", page(), "waiting for storage", "Waiting for storage: web")
 	waits = nil
-	hasNone(t, "only stopped", page(), "waits for its storage", "Waiting for storage")
+	hasNone(t, "only stopped", page(), "waiting for storage", "Waiting for storage")
 }

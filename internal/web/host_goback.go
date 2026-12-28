@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -14,6 +16,39 @@ import (
 // Going back to an earlier version is hostdeploy's: a reviewed deploy of the
 // files and images of an earlier successful deploy. Here it is offered, warned
 // about and reported.
+
+// earlierStamp is how earlierWhat writes a time: pages show it as they show
+// other times (dated), and the API gives it as it is.
+const earlierStamp = "2006-01-02 15:04 UTC"
+
+var earlierDated = regexp.MustCompile(`version deployed (\d{4}-\d\d-\d\d \d\d:\d\d UTC)`)
+
+// datedPart is some words, and the time that follows them, if any.
+type datedPart struct {
+	Text any
+	At   time.Time
+}
+
+// dated cuts what a page says at the time of an earlier version.
+func dated(said any) []datedPart {
+	words, _ := said.(string)
+	var out []datedPart
+	for {
+		m := earlierDated.FindStringSubmatchIndex(words)
+		if m == nil {
+			break
+		}
+		at, err := time.Parse(earlierStamp, words[m[2]:m[3]])
+		if err != nil {
+			break
+		}
+		out, words = append(out, datedPart{Text: words[:m[2]], At: at}), words[m[3]:]
+	}
+	if len(out) == 0 {
+		return []datedPart{{Text: said}}
+	}
+	return append(out, datedPart{Text: words})
+}
 
 // earlierWhat names the version a deploy went back to: its revision, or when
 // the deploy that first ran it was made. It is empty for any other request.
@@ -24,7 +59,7 @@ func earlierWhat(rec *hostdeploy.Record) string {
 	case rec.Revision != "":
 		return "revision " + rec.Revision
 	case rec.GoBackFrom != nil:
-		return "the version of " + rec.GoBackFrom.UTC().Format("2006-01-02 15:04 UTC")
+		return "the version deployed " + rec.GoBackFrom.UTC().Format(earlierStamp)
 	}
 	return "an earlier version"
 }
@@ -103,6 +138,12 @@ type earlierVersion struct {
 	// Source is where the stack's files come from, and Differs how they compare
 	// with what runs: "differs", "same", or "unknown" when they cannot be read.
 	Source, Differs string
+	// Restore is the kept version of a workspace stack that has the running
+	// files, or 0 when they differ in no known way or no version has them.
+	Restore int
+	// Edited is whether the source also differs from the newest deploy that was
+	// not a going back, so that it has changes nothing ever ran.
+	Edited bool
 }
 
 func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
@@ -110,7 +151,8 @@ func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, 
 	if err != nil {
 		return nil
 	}
-	rec := hostdeploy.RunningNow(records)
+	running := hostdeploy.RunningNow(records)
+	rec := running
 	// A restore runs an earlier deploy's files, and one that had itself gone
 	// back still is an earlier version.
 	for rec != nil && rec.GoBack == "" && rec.Base != "" {
@@ -128,7 +170,33 @@ func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, 
 		v.Source = "Git"
 	}
 	v.Differs, _ = h.Deploys.SourceSince(ctx, stack, rec)
+	if v.Differs != "differs" {
+		return v
+	}
+	if newest := newestForward(records, host, rec); newest != nil {
+		since, _ := h.Deploys.SourceSince(ctx, stack, newest)
+		v.Edited = since == "differs"
+	}
+	if stack.Git == nil && running.FilesDigest != "" {
+		// Without the history there is no Restore to offer, and History says why.
+		versions, _ := h.Versions.List(ctx, stack, 0, -1)
+		if i := slices.IndexFunc(versions, func(kept history.Version) bool { return kept.Digest == running.FilesDigest }); i >= 0 {
+			v.Restore = versions[i].Number
+		}
+	}
 	return v
+}
+
+// newestForward is the newest successful deploy on host before back that
+// deployed the source, not an earlier version.
+func newestForward(records []*hostdeploy.Record, host string, back *hostdeploy.Record) (newest *hostdeploy.Record) {
+	for _, r := range records {
+		if r.Host == host && r.Succeeded() && hostdeploy.IsDeploy(r.ActionName()) && r.GoBack == "" && r.Base == "" &&
+			r.Sent().Before(back.Sent()) && (newest == nil || r.Sent().After(newest.Sent())) {
+			newest = r
+		}
+	}
+	return newest
 }
 
 const autoDeployPaused = "Auto-deploy is paused. Turn it on again in the stack's Git settings."

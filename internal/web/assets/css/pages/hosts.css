@@ -5,6 +5,16 @@
 .hosts-state { display: inline-block; }
 .hosts-state::first-letter { text-transform: uppercase; }
 .hosts-facts { padding-bottom: var(--space-4); }
+.hosts-settings { margin-top: var(--space-8); }
+.hosts-settings > * + *, #host-reported > * + * { margin-top: var(--space-4); }
+/* Wide enough that a value and its button share a line; Rename sits beside its field. */
+.hosts-settings .ui-field-row { padding-block: 0; max-width: 44rem; }
+.hosts-settings .ui-field-row-control > .ui-input { flex: 1 1 9rem; width: auto; max-width: 17rem; }
+.hosts-settings .ui-field-row-control > .ui-save { display: contents; }
+.hosts-settings .ui-save-answer { flex-basis: 100%; }
+.hosts-settings .set-switch { margin-bottom: 0; }
+.hosts-settings [data-host-limits] { text-wrap: balance; }
+.hosts-settings .hosts-command-wrap { flex: 1 1 100%; min-width: 0; }
 .hosts-facts > .ui-note { margin: var(--space-3) 0 0; }
 .hosts [data-host-revoke-open] { margin-inline-start: var(--space-6); }
 .hosts-summary { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin-bottom: var(--space-6); }
@@ -49,3 +59,5 @@
 .hosts-command-wrap > * { margin: 0; max-width: 100%; }
 .hosts-command { margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--surface-bg); border-radius: var(--radius-control); font: var(--font-size-sm) var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .hosts-hint { font-size: var(--font-size-sm); }
+/* Where it wraps under the name, its icon lines up with the page. */
+@media (max-width: 40rem) { .hosts [data-host-revoke-open] { margin-inline-start: calc(-1 * var(--space-3)); } }

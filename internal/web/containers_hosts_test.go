@@ -105,7 +105,7 @@ func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
 	}
 	// The detail page of this host's containers has no host in it.
 	detail := rig.get("/containers/" + hosttest.ContainerID("local-web")).Body.String()
-	if strings.Contains(detail, "host-action-notice") || strings.Contains(detail, "No console here") {
+	if strings.Contains(detail, "host-action-notice") || strings.Contains(detail, "console-remote-note") {
 		t.Errorf("this host's detail page changed")
 	}
 }
@@ -201,7 +201,7 @@ func TestGroupPartialStates(t *testing.T) {
 	slow, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, eng2)
 	start := time.Now()
 	w := rig.get("/web/host-groups/" + slow)
-	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "Nothing came back in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `data-tip="Not known"`) {
+	if !strings.Contains(w.Body.String(), `data-host-state="timeout"`) || !strings.Contains(w.Body.String(), "Nothing came back in") || !strings.Contains(w.Body.String(), "Retry") || !strings.Contains(w.Body.String(), `data-tip="Unknown"`) {
 		t.Errorf("timeout: %s", w.Body)
 	}
 	if time.Since(start) > time.Second {
@@ -400,7 +400,7 @@ func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
 	web := hosttest.ContainerID("web")
 	w := rig.post(action(id, web, "stop"), nil)
-	want := "ro's agent is read-only. To allow changes, open Hosts → ro → Edit and run the new command with deploy access."
+	want := "ro's agent is read-only. To allow changes, open Hosts → ro → Change and run the new command with deploy access."
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), want) {
 		t.Fatalf("read-only: %d %s", w.Code, w.Body)
 	}
@@ -633,7 +633,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 	w := rig.get("/hosts/" + id + "/containers/" + web)
 	body := html.UnescapeString(strings.ReplaceAll(w.Body.String(), `\/`, "/"))
 	for _, want := range []string{
-		"No console here. It needs", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
+		`id="console-remote-note"`, `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
 		`hx-post="/web/hosts/` + id + `/containers/` + web + `/stop?view=state"`, `hx-post="/web/hosts/` + id + `/containers/` + web + `/restart?view=state"`,
 		`data-log-url="/web/hosts/` + id + `/containers/` + web + `/logs"`, "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
 	} {
@@ -665,7 +665,7 @@ func TestRemoteDetailOfAReadOnlyHost(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e", running("web")))
 	body := html.UnescapeString(rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web")).Body.String())
-	if strings.Contains(body, "hx-post=\"/web/hosts") || strings.Count(body, `aria-disabled="true"`) != 3 || !strings.Contains(body, "ro's agent is read-only. To allow changes, open Hosts → ro → Edit and run the new command with deploy access.") {
+	if strings.Contains(body, "hx-post=\"/web/hosts") || strings.Count(body, `aria-disabled="true"`) != 3 || !strings.Contains(body, "ro's agent is read-only. To allow changes, open Hosts → ro → Change and run the new command with deploy access.") {
 		t.Errorf("read-only detail: %s", body)
 	}
 }
@@ -742,7 +742,7 @@ func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.
 
 func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"open Hosts → nas → Edit", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
+	for _, text := range []string{"open Hosts → nas → Change", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
 		w := httptest.NewRecorder()
 		setNotice(w, hostNotice{Title: text, Text: text, Tone: "warn"})
 		raw := w.Header().Get("HX-Trigger")

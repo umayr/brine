@@ -121,7 +121,8 @@ Any other is **external**: Brine never writes, replaces or removes it.
 
 An owner can type the value of a granted secret (1 to 65536 bytes, several lines
 allowed): **Set**, or **Change** once there is one. **Save value** writes it at once to the stack's host with the grant's owner and
-mode. Nothing is deployed or restarted; **Plan** shows which services are
+mode. **Enter** saves too; **Shift+Enter** makes a new line, and a pasted value
+keeps its lines. Nothing is deployed or restarted; **Plan** shows which services are
 recreated. No provider is needed.
 
 - Brine records that it was typed, by whom, when and for which host. It never

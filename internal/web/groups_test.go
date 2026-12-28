@@ -14,7 +14,7 @@ func TestGroupSaysWhichStackLacksItsRule(t *testing.T) {
 	t.Parallel()
 	r, svc := waitRig(t)
 	ctx, h := context.Background(), r.handler
-	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks, h.Paired))
+	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks, h))
 	d := &backupFixtureDispatcher{refuse: true}
 	h.Webhooks, h.Triggers = svc, d
 	st, err := h.Stacks.Get("web")

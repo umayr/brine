@@ -44,7 +44,7 @@ const hostRecords = (() => {
     line.querySelector('.ui-mark').className = 'ui-mark ui-mark-unknown';
     line.querySelector('.stack-record-clock')?.remove();
     record.dataset.level = 'unknown';
-    record.dataset.words = partOf(record, 'outcome').textContent = ended ? 'Signed out' : status >= 400 && status < 500 ? 'Outcome not known' : 'Connection lost, checking';
+    record.dataset.words = partOf(record, 'outcome').textContent = ended ? 'Signed out' : status >= 400 && status < 500 ? 'Outcome unknown' : 'Connection lost, checking';
     const why = partOf(record, 'why') || document.createElement('p');
     why.dataset.hostWhy = '';
     why.textContent = ended ? 'The deploy goes on without you. Sign in to see how it ended.'

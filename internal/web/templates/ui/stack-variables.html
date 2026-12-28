@@ -28,7 +28,7 @@
         <div class="variables-actions"><span class="ui-cell-muted">Shared</span></div>
       </div>
       {{end}}
-    {{else}}{{if not .Variables.Offered}}<p class="stack-none">No variables</p>{{end}}{{end}}
+    {{else}}{{if not .Variables.Offered}}<p class="ui-none">No variables</p>{{end}}{{end}}
     {{range .Variables.Offered}}
       <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row" data-offered="{{.Name}}">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
@@ -49,6 +49,6 @@
 {{if .ManagedSecrets}}
 <section class="stack-part" aria-labelledby="stack-secrets-title">
   <div class="stack-section-head"><h2 id="stack-secrets-title" class="ui-section-title">Secrets</h2><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Providers</a></div>
-  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$ref}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="stack-none" role="status">Loading secrets…</p></div>
+  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$ref}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="ui-none" role="status">Loading secrets…</p></div>
 </section>
 {{end}}{{end}}

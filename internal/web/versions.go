@@ -93,6 +93,14 @@ type versionList struct {
 	Clearable bool
 }
 
+// nameOf is personName with the local owner called by their username.
+func (h *Handler) nameOf(who string) string {
+	if who == auth.LocalOwner {
+		return h.Auth.OwnerName()
+	}
+	return personName(who)
+}
+
 // versionsOf lists the versions of a workspace stack. running is the request that
 // last may have changed what runs, and known whether that could be told.
 func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *hostdeploy.Record, known bool) (out versionList) {
@@ -104,11 +112,8 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 	out.Clearable = len(versions) > 1
 	for i, v := range versions {
 		who := v.By
-		if who == auth.LocalOwner {
-			who = h.Auth.OwnerName()
-		}
 		if who != "" {
-			who = personName(who)
+			who = h.nameOf(who)
 		}
 		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Who: who, Newest: i == 0, First: i == len(versions)-1})
 	}

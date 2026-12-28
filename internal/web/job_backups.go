@@ -113,7 +113,7 @@ var backupReasons = map[string]string{
 	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
 	"unknown_job":                 "The stack has no job of this name.",
 	"take_over_needs_review":      "The stack was not deployed by Brine. Deploy it from its page first.",
-	"execution_failed":            "The job did not succeed. See History.",
+	"execution_failed":            "The job failed. See History.",
 	"execution_unconfirmed":       "No final answer was received. It is not sent again.",
 	"restart_requires_inspection": "Brine restarted while it ran. It is not sent again.",
 	"operator_inspected":          "Marked as inspected. The outcome stays unknown.",
@@ -236,7 +236,7 @@ func (h *backupPages) fact(ctx context.Context, stack *store.Stack) *backupFact 
 	}
 	b, err := h.readStackBackup(ctx, stack)
 	if err != nil {
-		return &backupFact{Level: levelUnknown, Text: "Not known"}
+		return &backupFact{Level: levelUnknown, Text: "Unknown"}
 	}
 	if b == nil {
 		return nil
@@ -339,7 +339,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 }
 
 func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
-	p := backupPanel{may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	p := backupPanel{may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
 		p.Destination = h.stackDestination(stack)
 	}

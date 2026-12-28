@@ -269,7 +269,7 @@ func (h *Handler) formHost(name string) (string, error) {
 		return "", nil
 	}
 	if h.Deploys.PairedOn() {
-		if id, ok := hosts.ByAddressName(h.fleet.dir, name); ok {
+		if id, ok := hosts.ByAddressName(h, name); ok {
 			if _, paired := h.fleet.dir.Get(id); paired {
 				return id, nil
 			}

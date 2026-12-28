@@ -80,7 +80,7 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	r.host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-web", Image: webImage, State: "running", Status: "Up 1 hour", Stack: "web"}}
 	r.post("/web/stacks/local/web/updates", nil)
 	rows := r.do("GET", "/web/stacks/local/web/containers", r.session, nil).Body.String()
-	for _, want := range []string{`<span class="sr-only">newer: </span><b>9.9</b>`, "Change version", `aria-label="Change web to 9.9"`, `href="https://github.com/acme/app/releases"`} {
+	for _, want := range []string{`<span class="sr-only">newer: </span><b>9.9</b>`, `data-newer="9.9"`, "Change version", `aria-label="Change web to 9.9"`, `href="https://github.com/acme/app/releases"`} {
 		if !strings.Contains(rows, want) {
 			t.Fatalf("missing %q: %s", want, rows)
 		}

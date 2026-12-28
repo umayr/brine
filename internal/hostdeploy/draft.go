@@ -30,8 +30,13 @@ func (s *Service) PlanDraft(ctx context.Context, in DraftInput) (*agentapi.Deplo
 	if err != nil {
 		return nil, err
 	}
+	// The draft shows what a deploy would, the host's defaults included.
+	probe := &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP}
+	if err := s.limit(probe, in.Host); err != nil {
+		return nil, err
+	}
 	answer, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*agentapi.PlanDraftResponse, error) {
-		return sendDraft(ctx, client, in)
+		return sendDraft(ctx, client, in, probe.GetDefaults())
 	})
 	switch {
 	case agentapi.ReasonOf(err) == agentapi.ReasonBusy:
@@ -54,7 +59,7 @@ func (s *Service) PlanDraft(ctx context.Context, in DraftInput) (*agentapi.Deplo
 	return plan, nil
 }
 
-func sendDraft(ctx context.Context, c agentapi.HostServiceClient, in DraftInput) (*agentapi.PlanDraftResponse, error) {
+func sendDraft(ctx context.Context, c agentapi.HostServiceClient, in DraftInput, defaults *agentapi.HostDefaults) (*agentapi.PlanDraftResponse, error) {
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}
@@ -66,7 +71,7 @@ func sendDraft(ctx context.Context, c agentapi.HostServiceClient, in DraftInput)
 	}
 	// A send that fails means the agent has answered; CloseAndRecv has why.
 	send := func(m *agentapi.PlanDraftRequest) bool { return stream.Send(m) == nil }
-	if !send(&agentapi.PlanDraftRequest{Part: &agentapi.PlanDraftRequest_Begin{Begin: &agentapi.PlanDraftBegin{Stack: in.Stack, Entrypoint: in.Entrypoint, Variables: in.Variables}}}) {
+	if !send(&agentapi.PlanDraftRequest{Part: &agentapi.PlanDraftRequest_Begin{Begin: &agentapi.PlanDraftBegin{Stack: in.Stack, Entrypoint: in.Entrypoint, Variables: in.Variables, Defaults: defaults}}}) {
 		return stream.CloseAndRecv()
 	}
 	h := sha256.New()

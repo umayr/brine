@@ -29,7 +29,7 @@ func TestAttentionShowsAProblemNoPageHasRead(t *testing.T) {
 	watch.Pass(t.Context())
 	watch.Wait()
 	body := rig.get("/attention").Body.String()
-	for _, want := range []string{"sick", `href="/hosts/` + id + `/containers/`, "is unhealthy"} {
+	for _, want := range []string{"sick", `href="/hosts/` + id + `/containers/`, "unhealthy"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}

@@ -131,8 +131,8 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		want, never string
 		age         time.Duration
 	}{
-		{hostdeploy.OutcomeUnknown, "Deploy outcome not known", `data-level="wrong"`, time.Minute},
-		{hostdeploy.OutcomeRunning, `data-level="running"`, "not known", time.Minute},
+		{hostdeploy.OutcomeUnknown, "Deploy outcome unknown", `data-level="wrong"`, time.Minute},
+		{hostdeploy.OutcomeRunning, `data-level="running"`, "outcome unknown", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")

@@ -168,7 +168,7 @@ func itemOf(row stackRow) stackItem {
 	if row.Level != levelOK {
 		list := make([]pip, len(row.Pips))
 		for n, p := range row.Pips {
-			list[n] = pip{State: p.State, Name: p.Name}
+			list[n] = pip{State: p.State, Says: p.Label}
 		}
 		i.Pips = pips(list)
 	}
@@ -349,7 +349,7 @@ func headlineText(in headlineInput) string {
 	case in.NotRead != "":
 		parts = append(parts, in.NotRead+" not read")
 	case stale > 0 && in.Needs == 0:
-		parts = append(parts, fmt.Sprintf("%d not known", stale))
+		parts = append(parts, fmt.Sprintf("%d unknown", stale))
 	}
 	switch {
 	case len(parts) > 0 && strings.HasPrefix(parts[0], "reading "):

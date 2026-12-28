@@ -341,12 +341,12 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
-	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
-	r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
+	id := requestID(t, r.post("/web/stacks/synthetic/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/synthetic/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
 	testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil))
 	body := r.drift(t, "?fresh=1")
 	_, ahead, _ := strings.Cut(body, `id="stack-variables-ahead"`)
-	if !strings.Contains(body, "<dd>No: variables changed, and the earlier values are not kept") || !strings.Contains(ahead, r.onHost("/web/stacks/local/web/host/plan")) || strings.Contains(body, "synthetic-value") {
+	if !strings.Contains(body, "<dd>No: variables changed, and the earlier values are not kept") || !strings.Contains(ahead, r.onHost("/web/stacks/synthetic/web/host/plan")) || strings.Contains(body, "synthetic-value") {
 		t.Fatalf("after adding a variable: %s", body)
 	}
 }

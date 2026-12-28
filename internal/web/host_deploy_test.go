@@ -103,13 +103,13 @@ func (r *deployRig) onHost(path string) string {
 	return localStackPath.ReplaceAllStringFunc(path, func(at string) string {
 		name := at[strings.LastIndexByte(at, '/')+1:]
 		if st, err := r.store.Get(store.StackID(name)); err == nil && st.Host != "" {
-			return "/stacks/" + st.Host + "/" + name
+			return "/stacks/" + r.handler.addressName(st.Host) + "/" + name
 		}
 		return at
 	})
 }
 
-var localStackPath = regexp.MustCompile(`/stacks/local/[^/?]+`)
+var localStackPath = regexp.MustCompile(`/stacks/(local|synthetic)/[^/?]+`)
 
 func (r *deployRig) post(path string, form url.Values) *httptest.ResponseRecorder {
 	return r.do("POST", path, r.session, form)

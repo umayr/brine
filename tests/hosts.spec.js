@@ -111,8 +111,8 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.waitForLoadState('load');
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.locator('#palette')).toBeVisible();
-  await page.locator('#palette-input').fill('add a host');
-  await expect(page.locator('#palette').getByRole('option', { name: /Add a host/ })).toBeVisible();
+  await page.locator('#palette-input').fill('add host');
+  await expect(page.locator('#palette').getByRole('option', { name: /Add host/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('#host-dialog')).toBeVisible();
   await context.close();
@@ -146,7 +146,10 @@ test('detail page: facts, four live charts, tooltip and keyboard reading', async
   await expect(page.locator('h1')).toHaveText('node-b');
   await page.getByRole('heading', { level: 1 }).getByRole('button').click();
   const facts = page.locator('#host-facts');
-  for (const fact of ['deploy', 'Docker 27.3.1', 'Ubuntu 24.04', '16 CPUs', '64 GiB', '0.25.0']) await expect(facts).toContainText(fact);
+  await expect(page.locator('#host-reported')).toContainText('Deploy');
+  for (const fact of ['Docker 27.3.1', 'Ubuntu 24.04', '16 CPUs', '64 GiB']) await expect(facts).toContainText(fact);
+  await expect(page.locator('#host-agent')).toContainText('0.25.0');
+  await expect(page.locator('[data-host-limits]')).toContainText('Free disk');
   await expect(page.getByRole('button', { name: '24 h' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '7 d' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'History off' })).toBeVisible();
@@ -206,7 +209,7 @@ test('an agent of another version is refused wherever the host is met, with the 
   await page.goto(new URL('/hosts/' + await hostId(page, 'attic'), base).href);
   await expect(page.locator('[data-host-state="refused"]')).toHaveClass(/ui-alert-wrong/);
   await expect(page.getByRole('alert').first()).toContainText('Its agent runs Brine v0.43.0 and this Brine is v0.44.0');
-  const upgrade = page.locator('[data-host-upgrade]');
+  const upgrade = page.locator('#host-agent [data-host-upgrade]');
   await expect(upgrade.locator('pre')).toContainText('brine-agent');
   await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
   await expect(upgrade.getByRole('button', { name: 'Copy the command' })).toHaveAttribute('data-copy', await upgrade.locator('pre').textContent());
@@ -284,7 +287,7 @@ test.describe('add a host', () => {
     await expect(dialog.locator('[data-deploy-warning]')).toContainText('close to root on that host');
     await expect(dialog.getByLabel('Engine', { exact: true })).toHaveValue('docker');
     // The fixture is served from 127.0.0.1, which another host cannot reach.
-    await expect(dialog.locator('input[name=replace]')).toHaveCount(0);
+    await expect(dialog.locator('input[name=host]')).toHaveCount(0);
     await expect(dialog.locator('#host-brine-url')).toHaveValue(new URL(base).origin);
     await expect(dialog.locator('[data-url-warning]')).toBeVisible();
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
@@ -311,7 +314,25 @@ test.describe('add a host', () => {
     await dialog.locator('[name=name]').fill('console-box');
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
     await dialog.getByRole('button', { name: 'Create command' }).click();
-    await expect(dialog.locator('[data-command]')).toContainText('agent --allow-console');
+    await expect(dialog.locator('[data-command]')).toContainText('agent --self-upgrade --allow-console');
+    await context.close();
+  });
+
+  test('lets a read-only agent upgrade by itself only when ticked', async ({ browser }) => {
+    const { page, context } = await open(browser, '/hosts');
+    await page.locator('[data-host-open]').click();
+    const dialog = page.locator('#host-dialog');
+    const box = dialog.locator('[name=self_upgrade]');
+    await dialog.locator('[name=access][value=deploy]').check();
+    await expect(box).toBeHidden();
+    await dialog.locator('[name=access][value=read-only]').check();
+    await expect(box).not.toBeChecked();
+    await box.focus();
+    await page.keyboard.press('Space');
+    await dialog.locator('[name=name]').fill('upgrading-box');
+    await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+    await dialog.getByRole('button', { name: 'Create command' }).click();
+    await expect(dialog.locator('[data-command]')).toContainText('agent --self-upgrade');
     await context.close();
   });
 
@@ -362,14 +383,16 @@ test.describe('add a host', () => {
     await context.close();
   });
 
-  test('edit says what the command does on the host', async ({ browser }) => {
+  test('change says what the command does on the host', async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts');
-    await page.goto(new URL('/hosts/' + await hostId(page, 'node-b'), base).href);
-    await page.getByRole('button', { name: 'Edit' }).click();
+    const id = await hostId(page, 'node-b');
+    await page.goto(new URL('/hosts/' + id, base).href);
+    await page.locator('#host-change').click();
     const dialog = page.locator('#host-dialog');
     await expect(dialog.locator('[data-step="result"]')).toContainText('It replaces the agent that runs there; the host keeps its identity.');
-    await expect(dialog.locator('input[name=replace]')).toHaveValue('1');
-    await expect(dialog.getByLabel('Name')).toHaveValue('node-b');
+    // The dialog names the host by its ID, and has no name to change.
+    await expect(dialog.locator('input[name=host]')).toHaveValue(id);
+    await expect(dialog.locator('input[name=name]')).toHaveCount(0);
     await expect(dialog.getByRole('radio', { name: 'Deploy' })).toBeChecked();
     await context.close();
   });
@@ -377,10 +400,11 @@ test.describe('add a host', () => {
 
 // The dialog says added or updated only for what changed after the command was created.
 // The join response is invented; the polled pages are the real ones, changed on request.
-async function stubJoin(page) {
+async function stubJoin(page, name) {
+  // A new host's command answers with the name that was asked for.
   await page.route('**/hosts/join', route => route.fulfill({
     status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' },
-    body: JSON.stringify({ command: 'BRINE_JOIN=synthetic-not-a-command', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600000).toISOString(), name: 'x' }),
+    body: JSON.stringify({ command: 'BRINE_JOIN=synthetic-not-a-command', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600000).toISOString(), name: name || new URLSearchParams(route.request().postData()).get('name') }),
   }));
 }
 async function changePolled(page, pattern, change) {
@@ -484,20 +508,19 @@ test.describe('the dialog reports what it has seen', () => {
     const { page, context } = await open(browser, '/hosts');
     const id = await hostId(page, 'node-b');
     await page.goto(new URL('/hosts/' + id, base).href);
-    await stubJoin(page);
-    const edit = async (name, access) => {
-      await page.getByRole('button', { name: 'Edit' }).click();
+    await stubJoin(page, 'node-b');
+    const edit = async access => {
+      await page.locator('#host-change').click();
       const dialog = page.locator('#host-dialog');
-      await dialog.getByLabel('Name').fill(name);
       await dialog.getByRole('radio', { name: access === 'deploy' ? 'Deploy' : 'Read-only' }).check();
       await dialog.locator('#host-brine-url').fill('https://brine.example.test');
       await dialog.getByRole('button', { name: 'Create command' }).click();
       await expect(waiting(page)).toContainText('Waiting for the host');
       return dialog;
     };
-    // The old agent is still connected, under the same name and access.
+    // The old agent is still connected, with the same access.
     const rejoined = await changePolled(page, '**/hosts/' + id, joinedNow);
-    const dialog = await edit('node-b', 'deploy');
+    const dialog = await edit('deploy');
     await page.waitForTimeout(7500);
     await expect(waiting(page)).toContainText('Waiting for the host');
     await expect(waiting(page)).not.toContainText('updated');
@@ -506,14 +529,13 @@ test.describe('the dialog reports what it has seen', () => {
     await dialog.getByRole('button', { name: 'Done' }).click();
     await page.unroute('**/hosts/' + id);
 
-    // A new name and access, shown by a connected host.
-    const changed = await changePolled(page, '**/hosts/' + id, html =>
-      joinedNow(html).replace('data-host-name="node-b"', 'data-host-name="node-b2"').replace('data-access="deploy"', 'data-access="read-only"'));
-    await edit('node-b2', 'read-only');
+    // A new access, shown by a connected host.
+    const changed = await changePolled(page, '**/hosts/' + id, html => joinedNow(html).replace('data-access="deploy"', 'data-access="read-only"'));
+    await edit('read-only');
     await page.waitForTimeout(4000);
     await expect(waiting(page)).not.toContainText('updated');
     changed();
-    await expect(waiting(page)).toHaveText('node-b2 updated', { timeout: 10000 });
+    await expect(waiting(page)).toHaveText('node-b updated', { timeout: 10000 });
     await context.close();
   });
 
@@ -522,11 +544,10 @@ test.describe('the dialog reports what it has seen', () => {
     const { page, context } = await open(browser, '/hosts');
     const id = await hostId(page, 'node-c');
     await page.goto(new URL('/hosts/' + id, base).href);
-    await stubJoin(page);
-    const changed = await changePolled(page, '**/hosts/' + id, html => joinedNow(html).replace('data-host-name="node-c"', 'data-host-name="node-c2"'));
-    await page.getByRole('button', { name: 'Edit' }).click();
+    await stubJoin(page, 'node-c');
+    const changed = await changePolled(page, '**/hosts/' + id, joinedNow);
+    await page.locator('#host-change').click();
     const dialog = page.locator('#host-dialog');
-    await dialog.getByLabel('Name').fill('node-c2');
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
     await dialog.getByRole('button', { name: 'Create command' }).click();
     changed();
@@ -563,7 +584,7 @@ test('removing a host needs the typed name and says what it does not cancel', as
 for (const theme of ['dark', 'light']) {
   test(`phone layout keeps actions and values visible in ${theme}`, async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts', { theme, width: 390 });
-    await expect(page.getByRole('button', { name: 'Add a host' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add host' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
     for (const key of ['cpu', 'mem', 'disk']) await expect(row(page, 'node-b').locator(`[data-fig="${key}"] .ui-meter-value`)).toHaveText(/^\d+%$/);
     await noOverflow(page);
@@ -576,3 +597,26 @@ for (const theme of ['dark', 'light']) {
     await context.close();
   });
 }
+
+test('a host is renamed by keyboard, and a taken name is refused', async ({ browser }) => {
+  const { page, context } = await open(browser, '/hosts');
+  const id = await hostId(page, 'node-b');
+  await page.goto(new URL('/hosts/' + id, base).href);
+  const name = page.locator('#host-rename');
+  await name.fill('node-c');
+  await name.press('Enter');
+  await expect(page.locator('.hosts-settings .ui-save-answer')).toContainText('Another host is called node-c. Choose another name. Nothing was changed.');
+  await name.fill('renamed-box');
+  await name.press('Enter');
+  await page.waitForURL('**/hosts/' + id + '?saved=name');
+  await expect(page.locator('h1')).toHaveText('renamed-box');
+  await expect(page.locator('.hosts-settings .ui-save-answer')).toContainText('Renamed.');
+  // The other tests know it by its first name.
+  await page.locator('#host-rename').fill('node-b');
+  await page.locator('#host-rename').press('Enter');
+  await expect(page.locator('h1')).toHaveText('node-b');
+  // Narrow, nothing is cut off at the side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.locator('.ui-app-main').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await context.close();
+});

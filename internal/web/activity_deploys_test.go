@@ -82,6 +82,9 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	paired.Reason = "boom: raw reason"
 	reviewed := hosttest.Record("h1", "up", "", "workspace", hosttest.RevID(3), time.Minute, "")
 	reviewed.State = hostdeploy.StateReviewed
+	// What a record says its host was called stays, whatever it is called now.
+	paired.HostName = "box-before"
+	local.HostName = ""
 	a, _ := deploysHarness(t, local, paired, reviewed)
 	snap, src := deploySource(t, a)
 	if src.State != "ok" {
@@ -92,10 +95,10 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		t.Fatalf("got %d records, want 2 (reviewed is skipped): %+v", len(got), got)
 	}
 	l, p := got[local.RequestID], got[paired.RequestID]
-	if l.Target != "this host" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") {
+	if l.Target != "local" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") {
 		t.Errorf("local %+v", l)
 	}
-	if p.Target != "box-one" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
+	if p.Target != "box-before" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
 		t.Errorf("paired %+v", p)
 	}
 	has := func(r activityRecord, label, value string) bool {
@@ -112,10 +115,10 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	if p.Links[0].Href != "/stacks/local/other?tab=history" {
 		t.Errorf("history link %q", p.Links[0].Href)
 	}
-	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "this host") {
+	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-before") || !strings.Contains(strings.Join(got, ","), "local") {
 		t.Errorf("targets %v", got)
 	}
-	if got := (activityFilter{Target: "box-one"}).apply(snap.Records); len(got) != 1 || got[0].ID != p.ID {
+	if got := (activityFilter{Target: "box-before"}).apply(snap.Records); len(got) != 1 || got[0].ID != p.ID {
 		t.Errorf("target filter %+v", got)
 	}
 }
@@ -138,14 +141,14 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 		{"failed", mk("failed", time.Hour, nil), outFailed, "Failed"},
 		{"cancelled", mk("cancelled", time.Hour, nil), outFailed, "Cancelled"},
 		{"declined", mk("declined", time.Hour, nil), outFailed, "Declined"},
-		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Outcome not known"},
-		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Outcome not known, acknowledged"},
+		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Outcome unknown"},
+		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Outcome unknown, acknowledged"},
 		{"fenced", mk("failed", time.Hour, func(r *hostdeploy.Record) { r.Fenced = true }), outRefused, "Fenced"},
 		{"running", mk("running", time.Minute, nil), outPending, "In progress"},
-		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Outcome not known"},
+		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Outcome unknown"},
 		{"sending", mk("", time.Minute, nil), outPending, "In progress"},
-		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Outcome not known"},
-		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Outcome not known"},
+		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Outcome unknown"},
+		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Outcome unknown"},
 	}
 	now := time.Now().UTC()
 	for _, c := range cases {
@@ -221,7 +224,7 @@ func TestActivityDeployOpensToItsRecord(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome not known, acknowledged", `id="record-` + r.ID + `"`, "/stacks/local/demo?tab=history"} {
+	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome unknown, acknowledged", `id="record-` + r.ID + `"`, "/stacks/local/demo?tab=history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the record lacks %q", want)
 		}
