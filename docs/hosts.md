@@ -211,9 +211,11 @@ again.
 and engine data disk. A host that is silent, refused or whose disk is 90 % full says so
 beside its name. The line opens with the reason, the engine, access, agent version and
 stacks. A full disk is known from live figures or the
-[metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: Brine's own
-by the one its engine reports (**this host** until it has), a paired host by the one
-you gave it. Two hosts that already share a name both say so and the later one is
+[metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: a paired
+host by the one you gave it, Brine's own by the machine name its engine reports,
+made to fit (`local` until it has). That name is saved the first time and stays
+when the machine is renamed. In addresses `local` always means Brine's own host.
+Where there are several hosts, it is marked **here**. Two hosts that already share a name both say so and the later one is
 shown with a number; give one another name. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
 the last 15 minutes, which follow your Live updates setting and begin with what

@@ -88,32 +88,39 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	if !h.Deploys.LocalOn() {
 		return hosts.Host{}, false
 	}
+	host := h.describedLocal(ctx)
+	// The name is read each time, so that a new one shows at once.
+	host.Name = h.ownName.first(machineNameOf(host.Description.GetHost().GetHostname()))
+	return host, true
+}
+
+// describedLocal is what Brine's own agent last said of its host.
+func (h *Handler) describedLocal(ctx context.Context) hosts.Host {
 	h.localCache.mu.Lock()
 	defer h.localCache.mu.Unlock()
 	if !h.localCache.at.IsZero() && time.Since(h.localCache.at) < localDescribeFor {
-		return h.localCache.host, true
+		return h.localCache.host
 	}
 	// A failed description is kept as long as a good one, so an agent that is
 	// down does not make every refresh wait for the timeout under the lock.
-	host := hosts.Host{ID: hostdeploy.LocalHost, Name: thisHost}
+	host := hosts.Host{ID: hostdeploy.LocalHost}
 	h.localCache.host, h.localCache.at = host, time.Now()
 	client, err := h.Deploys.Client(hostdeploy.LocalHost)
 	if err != nil {
-		return host, true
+		return host
 	}
 	// Kept for others too, so a reader that leaves does not make it a failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	d, err := client.Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil {
-		return host, true
+		return host
 	}
 	now := time.Now()
 	host.Connected, host.ConnectedAt, host.LastSeen = true, now, now
 	host.Description, host.DescribedAt = d, now
-	host.Name = machineNameOf(d.GetHost().GetHostname())
 	h.localCache.host, h.localCache.at = host, now
-	return host, true
+	return host
 }
 
 type withLocalHost struct {

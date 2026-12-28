@@ -24,8 +24,8 @@ func TestMachineNameIsNeverAWrongOne(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"nas": "nas", " nas.local ": "nas.local",
-		"": thisHost, "   ": thisHost, "0a1b2c3d4e5f": thisHost, strings.Repeat("ab", 32): thisHost,
-		"two words": thisHost, "bad\nname": thisHost, strings.Repeat("a", 254): thisHost,
+		"": "", "   ": "", "0a1b2c3d4e5f": "", strings.Repeat("ab", 32): "",
+		"two words": "", "bad\nname": "", strings.Repeat("a", 254): "",
 	} {
 		if got := machineNameOf(in); got != want {
 			t.Errorf("machineNameOf(%q) = %q, want %q", in, got, want)
@@ -37,7 +37,7 @@ func TestMachineNameWhileTheEngineDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
 	rig.local.Down = true
-	if got := rig.handler.machineName(context.Background()); got != thisHost {
+	if got := rig.handler.machineName(context.Background()); got != "local" {
 		t.Errorf("a silent engine gave the name %q", got)
 	}
 }

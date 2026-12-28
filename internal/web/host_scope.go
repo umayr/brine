@@ -35,7 +35,7 @@ func (h *Handler) scopeOf(r *http.Request) (s hostScope, known bool) {
 		return s, want == "" || want == localGroupID
 	}
 	names := h.hostNames(r.Context())
-	s.Choices = []scopeChoice{{Name: "All hosts"}, {ID: localGroupID, Name: names[localGroupID], Here: h.machineIsHere()}}
+	s.Choices = []scopeChoice{{Name: "All hosts"}, {ID: localGroupID, Name: names[localGroupID], Here: h.marksHere()}}
 	for _, host := range h.fleet.dir.List() {
 		s.Choices = append(s.Choices, scopeChoice{ID: host.ID, Name: names[host.ID]})
 	}

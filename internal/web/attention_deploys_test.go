@@ -118,7 +118,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
 	for _, d := range got {
-		if want := map[string]string{"local": "this host", "paired": "alpha"}[d.Stack]; d.HostName != want {
+		if want := map[string]string{"local": "local", "paired": "alpha"}[d.Stack]; d.HostName != want {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}

@@ -92,7 +92,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		t.Fatalf("got %d records, want 2 (reviewed is skipped): %+v", len(got), got)
 	}
 	l, p := got[local.RequestID], got[paired.RequestID]
-	if l.Target != "this host" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") {
+	if l.Target != "local" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") {
 		t.Errorf("local %+v", l)
 	}
 	if p.Target != "box-one" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
@@ -112,7 +112,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	if p.Links[0].Href != "/stacks/other?tab=history" {
 		t.Errorf("history link %q", p.Links[0].Href)
 	}
-	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "this host") {
+	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "local") {
 		t.Errorf("targets %v", got)
 	}
 	if got := (activityFilter{Target: "box-one"}).apply(snap.Records); len(got) != 1 || got[0].ID != p.ID {

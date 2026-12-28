@@ -2,13 +2,82 @@ package web
 
 import (
 	"context"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/ownerfile"
 )
+
+// ownName is the name of Brine's own host once there is one: what its engine
+// called the machine when that was first known, or what an owner gave it since.
+// Until then it is "local".
+type ownName struct {
+	// path is the file that keeps it.
+	path string
+
+	mu     sync.Mutex
+	name   string
+	loaded bool
+	// unreadable is set when there is a file that cannot be used: it is not
+	// written over but by an owner.
+	unreadable bool
+}
+
+type savedOwnName struct {
+	Name string `json:"name"`
+}
+
+// load reads the file once. o.mu is held.
+func (o *ownName) load() {
+	if o.loaded {
+		return
+	}
+	o.loaded = true
+	var doc savedOwnName
+	found, err := ownerfile.ReadDocument(o.path, &doc)
+	switch {
+	case !found:
+	case err != nil || !hosts.ValidName(doc.Name):
+		o.unreadable = true
+		log.Printf("hosts: the name of Brine's own host in %s cannot be read", o.path)
+	default:
+		o.name = doc.Name
+	}
+}
+
+// saved is the saved name, or "".
+func (o *ownName) saved() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.load()
+	return o.name
+}
+
+// first is the saved name. Without one, the machine's reported name is made to
+// fit and saved, so that it never changes by itself afterwards.
+func (o *ownName) first(reported string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.load()
+	if o.name != "" {
+		return o.name
+	}
+	name := hosts.FitName(reported)
+	if name == "" || o.unreadable {
+		return hostdeploy.LocalHost
+	}
+	if err := ownerfile.WriteDocument(o.path, savedOwnName{name}); err != nil {
+		log.Printf("hosts: could not save the name of Brine's own host: %v", err)
+		return name
+	}
+	o.name = name
+	return name
+}
 
 // savedName is the name a paired host was given, made to fit in an address.
 func savedName(host hosts.Host) string {
@@ -54,6 +123,20 @@ func (h *Handler) hostNames(ctx context.Context) map[string]string {
 	names := pairedNames(local, h.pairedHosts())
 	names[hostdeploy.LocalHost] = local
 	return names
+}
+
+// HostNamed is the ID of the host that addresses call name, compared without
+// case. "local" is always Brine's own.
+func (h *Handler) HostNamed(ctx context.Context, name string) (string, bool) {
+	if strings.EqualFold(name, hostdeploy.LocalHost) {
+		return hostdeploy.LocalHost, true
+	}
+	for id, taken := range h.hostNames(ctx) {
+		if strings.EqualFold(name, taken) {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // nameRefusal is why a host cannot be given name, or "". except is the ID of

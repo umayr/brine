@@ -160,7 +160,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, containers, on.known)}
 	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
-	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
+	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.marksHere()
 
 	if !on.known {
 		containers, stale, row.ReadAt = h.Deploys.Marked(stack, on.stale[stack.Name]), true, on.staleAt

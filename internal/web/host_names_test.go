@@ -4,12 +4,15 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestHostsWithOneNameStayApart(t *testing.T) {
@@ -48,7 +51,7 @@ func TestPairingRefusesATakenName(t *testing.T) {
 			t.Errorf("%q: %d %s", name, code, body)
 		}
 	}
-	if code, body := join(own); own != thisHost && code != http.StatusBadRequest {
+	if code, body := join(own); own != "local" && code != http.StatusBadRequest {
 		t.Errorf("Brine's own host's name %q: %d %s", own, code, body)
 	}
 	if fake.req.Name != "" {
@@ -97,4 +100,45 @@ func (d listedDirectory) Get(id string) (hosts.Host, bool) {
 
 func (d listedDirectory) Client(string) (agentapi.HostServiceClient, error) {
 	return nil, hosts.ErrNotConnected
+}
+
+// Brine's own host is "local" until its engine says what the machine is called;
+// that is saved and stays, whatever the engine says later.
+func TestOwnHostNameIsSavedOnce(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "host-name.json")
+	name := &ownName{path: path}
+	if got := name.first(""); got != "local" || name.saved() != "" {
+		t.Fatalf("with no name reported: %q, saved %q", got, name.saved())
+	}
+	if got := name.first("Mac mini (2)"); got != "Mac-mini-2" {
+		t.Fatalf("a name that does not fit an address: %q", got)
+	}
+	again := &ownName{path: path}
+	if got := again.first("renamed-machine"); got != "Mac-mini-2" {
+		t.Errorf("after a restart and a new machine name: %q", got)
+	}
+
+	// A file that cannot be read is not written over.
+	testutil.Write(t, path, "{damaged")
+	damaged := &ownName{path: path}
+	if got := damaged.first("other"); got != "local" {
+		t.Errorf("with a damaged file: %q", got)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{damaged" {
+		t.Errorf("the damaged file was changed: %q %v", data, err)
+	}
+}
+
+func TestHostsAreFoundByTheirNames(t *testing.T) {
+	t.Parallel()
+	rig := newHostsRig(t, true)
+	rig.handler.ownName.first("nas")
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(listedDirectory{{ID: "h1", Name: "Media"}}, &fakePairing{})
+	for name, want := range map[string]string{"local": "local", "LOCAL": "local", "Nas": "local", "media": "h1", "other": ""} {
+		id, ok := rig.handler.HostNamed(context.Background(), name)
+		if id != want || ok != (want != "") {
+			t.Errorf("%q names %q %v, want %q", name, id, ok, want)
+		}
+	}
 }

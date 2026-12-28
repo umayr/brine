@@ -638,7 +638,7 @@ func (l listGroups) apply(v *stacksView) {
 func (h *groupPages) groupsInView(r *http.Request, scope hostScope) []stackGroup {
 	var out []stackGroup
 	if len(scope.Choices) == 0 {
-		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.machineIsHere()}}
+		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.marksHere()}}
 	}
 	for _, c := range scope.Choices {
 		if c.ID != "" && scope.Covers(c.ID) {

@@ -103,6 +103,7 @@ type Handler struct {
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
+	ownName ownName
 
 	home         *homePages
 	activity     *activityPages
@@ -149,6 +150,7 @@ func New(d Deps) (*Handler, error) {
 		d.File = &settingsfile.File{}
 	}
 	h := &Handler{Deps: d, devFS: os.DirFS("internal/web")}
+	h.ownName.path = filepath.Join(d.DataDir, "host-name.json")
 	h.home, h.activity, h.stacks, h.editor = &homePages{h}, &activityPages{h}, &stackPages{Handler: h}, &editorPages{Handler: h}
 	h.deploys, h.moves, h.updates, h.backups = &deployPages{h}, &movePages{h}, &updatePages{h}, &backupPages{Handler: h}
 	h.secrets, h.groups, h.runs, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &runPages{h}, &repositoryPages{h}

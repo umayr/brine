@@ -38,7 +38,7 @@ type registrySettingsData struct {
 func (h *settingsPages) registryHosts(ctx context.Context) []registryHost {
 	var out []registryHost
 	for id, name := range h.hostNames(ctx) {
-		out = append(out, registryHost{id, name, id == hostdeploy.LocalHost && h.machineIsHere()})
+		out = append(out, registryHost{id, name, id == hostdeploy.LocalHost && h.marksHere()})
 	}
 	slices.SortFunc(out, func(a, b registryHost) int {
 		if (a.ID == hostdeploy.LocalHost) != (b.ID == hostdeploy.LocalHost) {
@@ -65,7 +65,7 @@ func (h *settingsPages) settingsRegistries(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		for _, id := range login.Hosts {
-			row.Only = append(row.Only, registryHost{id, h.hostName(id), id == hostdeploy.LocalHost && h.machineIsHere()})
+			row.Only = append(row.Only, registryHost{id, h.hostName(id), id == hostdeploy.LocalHost && h.marksHere()})
 		}
 		d.Logins = append(d.Logins, row)
 	}

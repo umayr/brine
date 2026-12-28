@@ -369,7 +369,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 			v.Location = location
 		}
 	}
-	v.Title, v.Here = v.Name, h.machineIsHere()
+	v.Title, v.Here = v.Name, h.marksHere()
 	return v
 }
 
@@ -435,7 +435,7 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
 	if view.Local {
-		view.Title, view.Here = view.Name, h.machineIsHere()
+		view.Title, view.Here = view.Name, h.marksHere()
 	}
 	view.Shared = h.namesakes(r.Context())[id]
 	view.tellDisk(h.diskOf(r.Context(), id))

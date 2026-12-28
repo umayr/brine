@@ -156,7 +156,7 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
 	for _, want := range []string{
 		`<b>container.stop</b> <bdi>h1/abc</bdi> <span class="ui-word ui-word-waiting">emergency</span>`,
-		`<dt>Host</dt><dd><bdi>h1</bdi>`, `<dt>Host</dt><dd><bdi>this host</bdi>`,
+		`<dt>Host</dt><dd><bdi>h1</bdi>`, `<dt>Host</dt><dd><bdi>local</bdi>`,
 		`<dt>Stack</dt><dd><bdi>web</bdi>`, `<dt>Revision</dt><dd class="ui-mono">` + revision,
 	} {
 		if !strings.Contains(body, want) {
