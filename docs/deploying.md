@@ -384,8 +384,8 @@ that runs: on the stack list and stack page, in
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.
 - A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
-  Update will not fetch it, so edit the digest in the recipe to the one shown in
-  the container's row.
+  Update will not fetch it, and Brine says **newer image, held by the recipe**:
+  edit the digest in the recipe to the one shown in the container's row.
 - **Cannot tell**, with the reason: a digest without a tag or a locally built
   image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
   have, too) or does not answer. **Not

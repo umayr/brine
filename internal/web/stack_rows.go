@@ -88,6 +88,9 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// EditHref is where an owner changes a recipe that holds a newer image,
+	// or "" where Brine does not edit it.
+	EditHref string
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -203,7 +206,10 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 		said = append(said, saying{levelWaiting, "image update waiting"})
 	}
 	if row.PinOutdated > 0 {
-		said = append(said, saying{levelWaiting, "pin outdated"})
+		said = append(said, saying{levelWaiting, wordsPinned})
+		if !h.readOnly(stack) {
+			row.EditHref = stackHref(stack.Name) + "/edit"
+		}
 	}
 	// Only a stack that needs a second person has plans that wait, and asking
 	// reads its setting and records again.
@@ -404,6 +410,10 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
+
+// wordsPinned is what a row says of pin_outdated: an update does not fetch the
+// newer image, so the recipe has to change.
+const wordsPinned = "newer image, held by the recipe"
 
 // verdict is the worst level said and its words.
 func verdict(said []saying) (level, words string) {
