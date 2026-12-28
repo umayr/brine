@@ -21,8 +21,8 @@ type Directory interface {
 
 // Run holds one metrics stream for each host the directory lists, recording
 // every sample, until ctx ends or the store is closed. Once an hour it deletes
-// what is older than the days to keep, which reads the whole file. It looks at the directory
-// again every rescan: a new host gets a stream, and a host that is gone (revoked
+// what is older than the days to keep. It looks at the directory again every
+// rescan: a new host gets a stream, and a host that is gone (revoked
 // or disconnected) has its stream cancelled. Run returns only after every
 // stream it opened has ended.
 func (s *Store) Run(ctx context.Context, dir Directory, interval, rescan time.Duration) {
