@@ -85,6 +85,10 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 		return nil, &Error{Reason: ReasonStateUnavailable, Detail: err.Error()}
 	}
 	out.found = append(out.found, rec.Previous()...)
+	var gone []dag.Previous
+	if out.found, gone, err = dag.SplitGone(ctx, engine, out.found); err != nil {
+		return fail(err)
+	}
 	// Putting a container back starts it, and there is no recipe to say which
 	// services save their data.
 	if request.Recover != RecoverCurrent {
@@ -134,13 +138,15 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	if request.Recover == RecoverCurrent {
 		previous, current = VerbRemove, VerbKeep
 	}
+	for _, p := range gone {
+		changes = append(changes, Change{Resource: Resource{Kind: Container, Name: p.Name, Service: p.Service}, Verb: VerbKeep,
+			Detail: "removed since the take-over began: there is nothing to put back"})
+		items = append(items, reviewed{p.Name, p.Service, p.ID, "gone"})
+	}
 	for _, p := range out.found {
 		if p.Taken != nil {
 			// By its ID: the take-over may have ended before it was renamed.
 			live, err := engine.InspectConfig(ctx, p.ID)
-			if errors.Is(err, orchestrator.ErrNotFound) {
-				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the container " + p.Name + " that was being taken over is gone"}
-			}
 			if err != nil {
 				return fail(err)
 			}
@@ -151,7 +157,12 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 			if id == "" && request.Recover == RecoverCurrent {
 				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "service " + p.Service + " has no current container to keep: recover the previous ones"}
 			}
-			add(orchestrator.TakenName(p.Name), p.Service, previous, live)
+			// A taken over one is never removed.
+			verb := previous
+			if request.Recover == RecoverCurrent {
+				verb = VerbKeep
+			}
+			add(orchestrator.TakenName(p.Name), p.Service, verb, live)
 			continue // what was made for it is listed with all that was made
 		}
 		if p.Made {

@@ -68,3 +68,39 @@ func TestTakeOverStartsNothingBesideANewContainer(t *testing.T) {
 		t.Fatal(e.state())
 	}
 }
+
+// brokenEngine cannot start one container, as with a bind source that is gone.
+type brokenEngine struct {
+	stuckEngine
+	broken string
+}
+
+func (e brokenEngine) StartExisting(ctx context.Context, ref string) error {
+	if ref == e.broken {
+		return errors.New("bind source path does not exist")
+	}
+	return e.stuckEngine.StartExisting(ctx, ref)
+}
+
+// One old container that does not start keeps no other one down.
+func TestTakeOverStartsEachOldContainerThatCan(t *testing.T) {
+	t.Parallel()
+	e := newRenameEngine()
+	e.boxes = []*box{
+		{"old-db", orchestrator.TakenName("shop-db-1"), "db", "exited"},
+		{"old-web", orchestrator.TakenName("shop-web-1"), "web", "exited"},
+		{"new-db-1", "stack_db", "db", "running"},
+	}
+	previous := []Previous{
+		{Service: "db", Name: "shop-db-1", ID: "old-db", Running: true, Taken: &Taken{ID: "old-db", Name: "shop-db-1", Service: "db", New: "stack_db", Running: true}},
+		{Service: "web", Name: "shop-web-1", ID: "old-web", Running: true, Taken: &Taken{ID: "old-web", Name: "shop-web-1", Service: "web", New: "stack_web", Running: true}},
+		{Service: "db", Name: "stack_db", Made: true},
+	}
+	err := RecoverUpdate(context.Background(), brokenEngine{stuckEngine{renameEngine: e}, "old-db"}, "stack", previous, false)
+	if err == nil || !strings.Contains(err.Error(), "shop-db-1") {
+		t.Fatal(err)
+	}
+	if got := e.state(); got != "shop-db-1=old:exited shop-web-1=old:running" {
+		t.Fatal(got)
+	}
+}

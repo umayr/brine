@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -420,8 +421,8 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 	if err != nil && id == "" && answered(err) {
 		// A failed create can leave a container: say what is under the name.
 		seen, lookErr = a.look(inner, it.nameOr(service))
-		if a.ev.takes(service) {
-			// It goes before the old one starts again.
+		if a.ev != nil && slices.ContainsFunc(a.ev.made, func(m core.Made) bool { return m.Service == service }) {
+			// It goes before the old ones start again.
 			lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 			left, _ = orchestrator.OwnedID(lookCtx, inner, it.nameOr(service), a.stack, service)
 			cancel()

@@ -77,8 +77,14 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	if err != nil {
 		return err
 	}
-	found = append(found, record.Previous()...)
-	if len(found) == 0 {
+	found, gone, err := core.SplitGone(ctx, engine, append(found, record.Previous()...))
+	if err != nil {
+		return err
+	}
+	for _, p := range gone {
+		fmt.Fprintf(opts.output(), "%s: %s was removed since the take-over began: there is nothing to put back\n", p.Service, p.Name)
+	}
+	if len(found)+len(gone) == 0 {
 		fmt.Fprintf(opts.output(), "nothing to recover in stack %s\n", st.Name)
 		return nil
 	}

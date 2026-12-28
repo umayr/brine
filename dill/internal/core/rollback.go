@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	logger "github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -29,6 +30,11 @@ type Taken = dag.Taken
 
 // Made is a container a take-over creates.
 type Made = dag.Made
+
+// SplitGone is [dag.SplitGone].
+func SplitGone(ctx context.Context, engine orchestrator.Engine, found []Previous) (left, gone []Previous, err error) {
+	return dag.SplitGone(ctx, engine, found)
+}
 
 // ErrRollbackUnsupported means a deployment asked for a rollback that putting
 // containers back could not give. Nothing was changed.

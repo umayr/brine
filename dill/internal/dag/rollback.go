@@ -125,10 +125,13 @@ func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all 
 		return nil, missing, fmt.Errorf("no old container was started, as a new one is still there: %w", err)
 	}
 	var errs []error
+	// Set where one that was not taken over did not go back.
+	var replacedFailed bool
 	ordered := slices.Clone(all)
 	slices.SortStableFunc(ordered, func(a, b replaced) int { return cmp.Compare(rank(a), rank(b)) })
 	for _, r := range ordered {
-		if r.taken != nil && len(errs) > 0 && len(made) > 0 {
+		// Each taken over one that can start does: they are the old app.
+		if r.taken != nil && replacedFailed {
 			missing = append(missing, r.service)
 			errs = append(errs, fmt.Errorf("service %q: %s is not started, as not everything else went back", r.service, r.name))
 			continue
@@ -136,6 +139,7 @@ func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all 
 		if err := r.putBack(ctx, engine, stack); err != nil {
 			missing = append(missing, r.service)
 			errs = append(errs, fmt.Errorf("service %q: %w", r.service, err))
+			replacedFailed = replacedFailed || r.taken == nil
 		} else {
 			back = append(back, r.service)
 		}
@@ -274,6 +278,25 @@ func FindPrevious(ctx context.Context, engine orchestrator.Engine, stack string)
 		out = append(out, Previous{Service: service, Name: original, Running: running, ID: live.ID})
 	}
 	return out, nil
+}
+
+// SplitGone takes out of found the taken over containers that someone removed:
+// there is nothing to put back or keep, and they block nothing.
+func SplitGone(ctx context.Context, engine orchestrator.Engine, found []Previous) (left, gone []Previous, _ error) {
+	for _, p := range found {
+		if p.Taken != nil {
+			_, err := engine.InspectConfig(ctx, p.ID)
+			if errors.Is(err, orchestrator.ErrNotFound) {
+				gone = append(gone, p)
+				continue
+			}
+			if err != nil {
+				return nil, nil, fmt.Errorf("inspect %s: %w", p.Name, err)
+			}
+		}
+		left = append(left, p)
+	}
+	return left, gone, nil
 }
 
 // RecoverUpdate settles an interrupted update. With current, the containers now under
