@@ -470,11 +470,19 @@
   }
   const facts = (pairs) =>
     `<dl class="ui-lines-facts">${pairs.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+  // Why a delivery is not delivered. One that waits for another attempt says so
+  // in words; its code is with its attempts.
+  function deliveryWhy(d) {
+    const code = d.http_status ? "HTTP " + d.http_status : d.error_category || "";
+    const unreached = d.error_category === "network_unavailable";
+    if (d.status !== "pending" || !(unreached || d.http_status)) return code;
+    return `${unreached ? "Address not reached" : code}; will try again`;
+  }
   function deliveryTable(rows) {
     return `<table class="ui-table ui-table-cards" aria-label="Deliveries, newest first"><thead><tr><th scope="col">Event</th><th scope="col">To</th><th scope="col">Outcome</th><th scope="col">Delivery</th><th scope="col">Time</th></tr></thead><tbody>${rows
       .map((d) => {
         const id = `hooks-delivery-${esc(d.id)}`;
-        return `<tr class="ui-row"><td class="ui-cell-name">${opens(id, `<span>${esc(eventName(d.event.type))}</span>`, `data-hook="delivery" data-id="${esc(d.id)}"`)}<div class="ui-cell-sub">${esc(d.event.stack.name || d.event.stack.id || "")}</div></td><td data-l="To" class="ui-cell-muted">${esc(data.endpoints.find((e) => e.id === d.endpoint_id)?.name || "removed endpoint")}</td><td ${d.event.outcome ? 'data-l="Outcome"' : ""}>${d.event.outcome ? badge(d.event.outcome) : ""}</td><td data-l="Delivery">${badge(d.status)}${d.status === "delivered" ? "" : `<div class="ui-cell-sub">${d.http_status ? "HTTP " + d.http_status : esc(d.error_category || "")}</div>`}</td><td class="ui-cell-muted">${stamp(d.updated_at)}</td></tr><tr id="${id}" hidden><td colspan="5">${deliveryDetail(d)}</td></tr>`;
+        return `<tr class="ui-row"><td class="ui-cell-name">${opens(id, `<span>${esc(eventName(d.event.type))}</span>`, `data-hook="delivery" data-id="${esc(d.id)}"`)}<div class="ui-cell-sub">${esc(d.event.stack.name || d.event.stack.id || "")}</div></td><td data-l="To" class="ui-cell-muted">${esc(data.endpoints.find((e) => e.id === d.endpoint_id)?.name || "removed endpoint")}</td><td ${d.event.outcome ? 'data-l="Outcome"' : ""}>${d.event.outcome ? badge(d.event.outcome) : ""}</td><td data-l="Delivery">${badge(d.status)}${d.status === "delivered" ? "" : `<div class="ui-cell-sub">${esc(deliveryWhy(d))}</div>`}</td><td class="ui-cell-muted">${stamp(d.updated_at)}</td></tr><tr id="${id}" hidden><td colspan="5">${deliveryDetail(d)}</td></tr>`;
       })
       .join("")}</tbody></table>`;
   }
