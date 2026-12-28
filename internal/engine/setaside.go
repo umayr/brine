@@ -21,12 +21,16 @@ func SetAside(c ContainerInfo) bool {
 	return false
 }
 
-// SetAsideUses reports whether a set-aside container was made from the image,
-// named by its ID, whole or shortened, or by a reference.
+// takenOverSuffix is the ending Dill gives a container it did not make and keeps
+// after a take-over, to go back to by hand.
+const takenOverSuffix = ".dill-taken-over"
+
+// SetAsideUses reports whether a set-aside or taken over container was made from
+// the image, named by its ID, whole or shortened, or by a reference.
 func SetAsideUses(containers []ContainerInfo, image string) bool {
 	id := strings.TrimPrefix(image, "sha256:")
 	for _, c := range containers {
-		if !SetAside(c) {
+		if !SetAside(c) && !strings.HasSuffix(c.Name, takenOverSuffix) {
 			continue
 		}
 		used := strings.TrimPrefix(c.ImageID, "sha256:")

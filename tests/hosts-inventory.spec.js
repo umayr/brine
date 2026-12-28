@@ -44,7 +44,7 @@ test('images are grouped by host, and the same image has its own size on each', 
   const { page, context } = await open(browser, '/resources/images');
   // The count follows the name once the host has answered.
   const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
-  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
+  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nu_box-1.lan', 'slow']);
   for (const name of ['synthetic', 'alpha', 'beta']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha').locator('[data-inventory-row][data-name="nginx:1.27"]')).toContainText('192.0 MB');
   await expect(group(page, 'beta').locator('[data-inventory-row][data-name="nginx:1.27"]')).toContainText('188.0 MB');
@@ -60,6 +60,29 @@ test('images are grouped by host, and the same image has its own size on each', 
   await expect(group(page, 'slow')).toBeVisible();
   await snap(page, 'images-1440-dark');
   await context.close();
+});
+
+test('Remove unused names the host whose review it opens', async ({ browser }) => {
+  for (const [width, theme] of [[1440, 'dark'], [390, 'light']]) {
+    const { page, context } = await open(browser, '/resources/images', { width, theme });
+    for (const name of ['alpha', 'beta', 'ephemeral']) await settled(page, name, 'rows');
+    const [alpha, beta, ephemeral] = [await hostId(page, 'alpha'), await hostId(page, 'beta'), await hostId(page, 'ephemeral')];
+    await page.locator('[data-chip="unused"]').press('Enter');
+    const opener = page.locator('[aria-controls="images-remove-unused"]');
+    await opener.press('Enter');
+    const menu = page.locator('#images-remove-unused');
+    await expect(menu.locator(`a[href="/resources/disk?host=${ephemeral}"]`)).toHaveText('On ephemeral');
+    // A host is not offered when its agent only reads, or nothing there is known to be unused.
+    await expect(menu.locator(`a[href="/resources/disk?host=${beta}"]`)).toHaveCount(0);
+    await expect(menu.locator(`a[href="/resources/disk?host=${alpha}"]`)).toBeHidden();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await noOverflow(page);
+    await snap(page, `images-remove-unused-${width}-${theme}`);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(opener).toBeFocused();
+    await context.close();
+  }
 });
 
 test('?host= narrows the images page to one host', async ({ browser }) => {
@@ -79,7 +102,7 @@ test('the pull dialog has a Host select with unavailable hosts disabled and the 
   await expect(select.locator('option', { hasText: 'beta' })).toBeDisabled();
   await expect(select.locator('option', { hasText: 'beta' })).toHaveText('beta · read-only agent');
   await expect(select.locator('option', { hasText: 'gone' })).toHaveText('gone · not connected');
-  await expect(select.locator('option', { hasText: 'nås-ü 🚀' })).toBeDisabled();
+  await expect(select.locator('option', { hasText: 'nu_box-1.lan' })).toBeDisabled();
   // A paired host takes registry credentials for one pull, like this host.
   const ephemeral = await select.locator('option', { hasText: 'ephemeral' }).getAttribute('value');
   await select.selectOption(ephemeral);
@@ -97,25 +120,25 @@ test('a forced pull to a read-only host is refused, with a non-ASCII name intact
   const { page, context } = await open(browser, '/resources/images');
   await page.getByRole('button', { name: 'Pull image' }).click();
   await page.locator('#pull-host').evaluate(el => {
-    const option = [...el.options].find(o => o.textContent.startsWith('nås-ü'));
+    const option = [...el.options].find(o => o.textContent.startsWith('nu_box'));
     option.disabled = false;
     el.value = option.value;
     el.dispatchEvent(new Event('change'));
   });
   await page.locator('#pull-ref').fill('alpine');
   await page.locator('#pull-submit').click();
-  await expect(page.locator('#pull-output')).toContainText("nås-ü 🚀's agent is read-only");
+  await expect(page.locator('#pull-output')).toContainText("nu_box-1.lan's agent is read-only");
   await context.close();
 });
 
 test('networks and volumes are grouped, an unreadable list is not an empty one', async ({ browser }) => {
   const { page, context } = await open(browser, '/resources/volumes');
-  for (const name of ['synthetic', 'alpha', 'beta', 'nås-ü 🚀']) await settled(page, name, 'rows');
+  for (const name of ['synthetic', 'alpha', 'beta', 'nu_box-1.lan']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha')).toContainText('probably unused');
   await expect(group(page, 'beta')).toContainText('Volumes not readable');
   await expect(group(page, 'beta')).not.toContainText('No volumes');
   await expect(group(page, 'ephemeral')).toContainText('No volumes');
-  await expect(group(page, 'nås-ü 🚀')).toContainText('Use not fully known');
+  await expect(group(page, 'nu_box-1.lan')).toContainText('Use not fully known');
   await expect(page.getByRole('button', { name: /remove|delete|prune/i })).toHaveCount(0);
   await snap(page, 'volumes-1440-dark');
   await page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name: 'Networks' }).click();

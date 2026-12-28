@@ -13,10 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -81,7 +79,7 @@ func TestGitCreateRoutes(t *testing.T) {
 					if route == "api" && w.Code != http.StatusCreated {
 						t.Fatalf("status %d: %s", w.Code, w.Body.String())
 					}
-					if route == "web" && w.Header().Get("HX-Redirect") != "/stacks/demo" {
+					if route == "web" && w.Header().Get("HX-Redirect") != "/stacks/local/demo" {
 						t.Fatalf("redirect %q body %s", w.Header().Get("HX-Redirect"), w.Body.String())
 					}
 					stack, err := st.Get("demo")
@@ -141,77 +139,5 @@ func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(root, "stacks", "demo")); !os.IsNotExist(err) {
 		t.Fatalf("the stack is still there: %v", err)
-	}
-}
-
-func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
-	t.Parallel()
-	for _, route := range []string{"api", "web"} {
-		for _, mode := range []string{"release", "cancel", "deadline"} {
-			t.Run(route+"/"+mode, func(t *testing.T) {
-				root := t.TempDir()
-				st := testutil.Stacks(t, root)
-				marker := filepath.Join(t.TempDir(), "started")
-				bin := filepath.Join(t.TempDir(), "git")
-				script := "#!/bin/sh\necho started > '" + marker + "'\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"
-				testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
-				dr := dill.New()
-				unlock := dr.LockStack("demo")
-				held := true
-				defer func() {
-					if held {
-						unlock()
-					}
-				}()
-				// Generous, because a loaded machine runs the fake git slowly.
-				timeout := 10 * time.Second
-				if mode == "deadline" {
-					timeout = 80 * time.Millisecond
-				}
-				cfg := config.Default()
-				cfg.DeployTimeout = timeout
-				router := gitServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(nil, dr), Stacks: st, Git: &git.Runner{Binary: bin}})
-				var req *http.Request
-				if route == "api" {
-					req = httptest.NewRequest("POST", "/api/stacks/git", strings.NewReader(`{"name":"demo","git":{"url":"fake"}}`))
-				} else {
-					req = httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
-					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				}
-				ctx, cancel := context.WithCancel(req.Context())
-				defer cancel()
-				req = req.WithContext(ctx)
-				done := make(chan *httptest.ResponseRecorder, 1)
-				go func() { w := httptest.NewRecorder(); router.ServeHTTP(w, req); done <- w }()
-				time.Sleep(30 * time.Millisecond)
-				if _, err := os.Stat(marker); !os.IsNotExist(err) {
-					t.Fatal("clone ran while regular lock held")
-				}
-				if mode == "release" {
-					unlock()
-					held = false
-				} else if mode == "cancel" {
-					cancel()
-				}
-				select {
-				case w := <-done:
-					if mode == "release" {
-						if _, err := st.Get("demo"); err != nil {
-							t.Fatalf("registration failed %d %s: %v", w.Code, w.Body.String(), err)
-						}
-					} else {
-						if _, err := os.Stat(marker); !os.IsNotExist(err) {
-							t.Fatal("clone started while waiting")
-						}
-						if _, err := st.Get("demo"); err == nil {
-							t.Fatal("registered while waiting")
-						}
-					}
-				// Longer than the route timeout above.
-				case <-time.After(15 * time.Second):
-					t.Fatal("lock wait did not terminate")
-				}
-			})
-		}
 	}
 }

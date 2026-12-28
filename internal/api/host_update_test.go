@@ -29,6 +29,7 @@ func TestUpdateIsTwoSteps(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), Deploys: host.service, DeployTimeout: time.Second})}
 	call := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "h1")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()

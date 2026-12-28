@@ -33,12 +33,12 @@ func (alphaHost) Client(string) (agentapi.HostServiceClient, error) {
 
 func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, age time.Duration) stackDeploy {
 	sent := attentionNow.Add(-age)
-	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, Host: "h", Action: action, Actor: "admin",
+	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, StackID: store.StackID(stack), Host: "h", Action: action, Actor: "admin",
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(time.Second), State: hostdeploy.StateRecorded, Outcome: outcome}
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
 	}
-	return stackDeploy{Stack: stack, HostName: host, Record: rec}
+	return stackDeploy{Stack: "local/" + stack, HostName: host, Record: rec}
 }
 
 // Deploy records through a paired host or Brine's own agent are in the queue
@@ -62,12 +62,12 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	items := buildAttention(in)
 	got := summarize(items)
 	slices.Sort(got)
-	want := []string{"err:declined:Stop failed, nothing changed", "err:failed:Deploy failed", "unknown:acked:Down outcome not known", "unknown:lost:Deploy outcome not known"}
+	want := []string{"err:declined:Stop failed, nothing changed", "err:failed:Deploy failed", "unknown:acked:Down outcome unknown", "unknown:lost:Deploy outcome unknown"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	for _, item := range items {
-		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/failed?tab=history" || item.Meta != "") {
+		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/local/failed?tab=history" || item.Meta != "") {
 			t.Errorf("failed item: %+v", item)
 		}
 		if item.Title == "acked" && !strings.Contains(item.Reason, "acknowledged") {
@@ -87,19 +87,19 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	st := hostdeploy.NewStore(dir)
 	save := func(stack, host string, outcome hostdeploy.Outcome) {
 		rec := hosttest.Record(host, "up", outcome, "workspace", "", time.Hour, "")
-		rec.Stack = stack
+		rec.Stack, rec.StackID = stack, store.StackID(stack)
 		testutil.OK(t, st.Save(rec))
 	}
 	save("local", hostdeploy.LocalHost, "failed")
 	save("local", "h1", "failed") // from before the stack moved here
 	save("paired", "h1", "succeeded")
 	reviewed := hosttest.Record("h1", "up", "", "workspace", "", time.Minute, "")
-	reviewed.Stack, reviewed.State = "paired", hostdeploy.StateReviewed
+	reviewed.Stack, reviewed.StackID, reviewed.State = "paired", "paired", hostdeploy.StateReviewed
 	testutil.OK(t, st.Save(reviewed))
 	h := newHandler(t, Deps{})
 	h.fleet = h.hosts.newHostsAccess(alphaHost{}, nil)
 	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
-	stacks := []*store.Stack{{Name: "local"}, {Name: "paired", Host: "h1"}}
+	stacks := []*store.Stack{{ID: "local", Name: "local"}, {ID: "paired", Name: "paired", Host: "h1"}}
 
 	names := func(ds []stackDeploy) []string {
 		var out []string
@@ -109,16 +109,17 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"paired@h1"}) {
+	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
 	enableDeploys(t, h, h.Deploys.Requests.Deps, true)
 	got, bad := h.home.readDeploys(stacks)
-	if bad || !reflect.DeepEqual(names(got), []string{"local@local", "paired@h1"}) {
+	if bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1", "local/local@local"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
 	for _, d := range got {
-		if want := map[string]string{"local": "this host", "paired": "alpha"}[d.Stack]; d.HostName != want {
+		_, name, _ := strings.Cut(d.Stack, "/")
+		if want := map[string]string{"local": "local", "paired": "alpha"}[name]; d.HostName != want {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}
@@ -131,14 +132,14 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 func TestInterruptedUpdateAttention(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{Name: "web"}},
+	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{ID: "web", Name: "web"}},
 		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}
 	items := interruptedAttention(in, nil)
 	if len(items) != 1 || items[0].Action != "Recover" {
 		t.Fatalf("%+v", items)
 	}
 	sent := now.Add(-time.Second)
-	running := map[string]stackDeploy{"web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
+	running := map[string]stackDeploy{"local/web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
 	if items := interruptedAttention(in, running); len(items) != 0 {
 		t.Fatalf("a running update is not interrupted: %+v", items)
 	}

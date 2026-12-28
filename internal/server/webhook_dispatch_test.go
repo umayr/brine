@@ -39,12 +39,12 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	runner := dill.New()
 	runner.Engine = engine
 	runner.Socket = filepath.Join(t.TempDir(), "not-an-engine.sock")
-	runner.ResolveStack = func(path string) (string, error) {
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
 		current, e := st.Get("example")
 		if e != nil || current.PklPath != path {
-			return "", webhooks.ErrUnsupported
+			return "", "", webhooks.ErrUnsupported
 		}
-		return current.Name, nil
+		return current.ID, current.Name, nil
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
 	host := &syntheticHost{outcome: "succeeded"}

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A stack's move over synthetic hosts, by keyboard alone. "notes" moves from
 // attic to barn, the first copy of "wiki" from cabin to dock arrives changed, and
@@ -48,7 +49,7 @@ async function review(page, host) {
 
 test('a stack moves with its data, and returns', async ({ page }, info) => {
   test.setTimeout(120000);
-  await open(page, '/stacks/notes');
+  await open(page, stackPath('notes', 'attic'));
   await press(page.getByRole('tab', { name: 'Overview' }));
   await press(page.locator('h1 .ui-opens'));
   await press(page.getByRole('button', { name: 'Change target' }));
@@ -74,27 +75,27 @@ test('a stack moves with its data, and returns', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('copying.png'), fullPage: true });
   await page.goto(`${base}/stacks`);
   await expect(page.locator('main')).toContainText('moving to barn');
-  await page.goto(`${base}/stacks/notes`);
+  await page.goto(`${base}${stackPath('notes', 'attic')}`);
   await expect(page.locator('main')).toContainText('Moving to barn');
   await press(page.locator('#stack-move a'));
 
   // The panel follows the move without a reload.
   await expect(page.locator('.move-status')).toContainText('Moved', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on barn');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
   await expect(page.locator('.move-command')).toHaveText('docker volume rm notes_db');
   await looks(page, info, 'moved');
 
-  await press(page.locator('summary', { hasText: 'Return to the old copy' }));
+  await press(page.locator('summary', { hasText: 'Move back' }));
   await expect(page.locator('details[open]')).toContainText('Everything written on barn');
   await page.getByLabel('Type notes to continue').first().fill('notes');
   await page.getByLabel('Type notes to continue').first().press('Enter');
   await expect(page.locator('.move-status')).toContainText('Back on the old copy', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on attic');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
 });
 
 test('a copy that differs waits for a person, who cancels', async ({ page }, info) => {
   test.setTimeout(120000);
-  await open(page, '/stacks/wiki/move');
+  await open(page, `${stackPath('wiki', 'cabin')}/move`);
   await review(page, 'dock');
   await page.getByLabel('Type wiki to continue').fill('wiki');
   await page.getByLabel('Type wiki to continue').press('Enter');
@@ -106,17 +107,17 @@ test('a copy that differs waits for a person, who cancels', async ({ page }, inf
   await page.goto(`${base}/attention`);
   await expect(page.getByText('Move waits for you')).toBeVisible();
 
-  await page.goto(`${base}/stacks/wiki/move`);
+  await page.goto(`${base}${stackPath('wiki', 'cabin')}/move`);
   await press(page.locator('#move-cancel'));
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('stays on cabin');
   await press(dialog.getByRole('button', { name: 'Cancel the move' }));
   await expect(page.locator('.move-status')).toContainText('Cancelled', { timeout: 30000 });
-  await expect(page.locator('#move-plan')).toHaveText('Open the stack to plan on cabin');
+  await expect(page.locator('#move-plan')).toHaveText('Open stack');
 });
 
 test('everything that stands against a move is said at once', async ({ page }, info) => {
-  await open(page, '/stacks/ledger/move');
+  await open(page, `${stackPath('ledger', 'dock')}/move`);
   await review(page, 'cabin');
   const against = page.locator('#move-against');
   await expect(against).toContainText('shared_books');

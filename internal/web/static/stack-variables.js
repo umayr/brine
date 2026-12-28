@@ -14,6 +14,14 @@
       form.elements.namedItem('folder').value = folder || '/';
     }
   });
+  // Enter saves a typed value, so that it does not end a password with a line
+  // break; Shift+Enter makes one. A pasted value keeps its lines.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !event.target.matches('[data-typed-secret] textarea')) return;
+    event.preventDefault();
+    // The button is off while a save runs, so a held key sends one.
+    if (!event.repeat) event.target.form.querySelector('button').click();
+  });
   // A typed secret whose save has no panel for an answer: the field is emptied,
   // and only what the server itself said is taken for certain.
   for (const type of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) {

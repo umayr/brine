@@ -52,7 +52,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 		return []alertButton{{Kind: "plan", Label: "Plan"}}
 	}
-	page := "/stacks/" + url.PathEscape(stack.Name)
+	page := stackHref(h.at(stack))
 	history := []alertAction{{Label: "History", Href: page + "?tab=history"}}
 	if stack.Host != "" && h.fleet != nil && d.Silent == "" {
 		if host, paired := h.fleet.dir.Get(stack.Host); paired && accessOf(host).ReadOnly {
@@ -65,7 +65,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// A note of an unresolved request is what its own line says.
 	switch {
 	case d.HostPending && (d.LastAttempt == nil || !d.LastAttempt.Unresolved()):
-		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome not known", Why: d.HostNote, Links: history})
+		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy outcome unknown", Why: d.HostNote, Links: history})
 	case d.HostNote != "" && !d.HostPending:
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy records not readable", Why: d.HostNote})
 	}
@@ -75,7 +75,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// failed is a deploy that did not end well, which its own line says
 	// (ui/host-record): that the source is not deployed follows from it.
 	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.atWork(d.LastAttempt)
-	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
+	held := h.Deploys.Requests.AgentSourceHeld(stack.ID)
 	if held != nil {
 		const until = " Nothing deploys it on its own until a person has applied its plan and that succeeded: "
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source", Why: "Nobody has applied it yet.", Buttons: planButtons()}
@@ -106,12 +106,34 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 		add(*a)
 	}
-	// Held source has its own alert above, and a version gone back to has too.
-	if d.Undeployed && !failed && held == nil && d.Earlier == nil {
+	// Held source has its own alert above. A version gone back to says on its own
+	// line that the files are newer, until more is saved.
+	if d.Undeployed && !failed && held == nil && (d.Earlier == nil || d.Earlier.Edited) {
 		add(stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Changes not deployed", Why: "The saved source differs from the last deploy.", Buttons: planButtons()})
 	}
 	if d.SourceUnknown {
 		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
+	}
+	if d.NewerRecipe {
+		add(stackAlert{Level: levelWaiting, ID: "stack-recipe", Text: "Newer recipe", Links: []alertAction{{Label: "Review", Href: page + "/recipe", Aria: "Review the newer recipe"}}})
+	}
+	// The Dashboard's line of newer images, from the same counts.
+	switch words := updateWords(h.updates.updateCounts(stack)); words {
+	case wordsUpdate:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		if d.HostCanUpdate && planButtons() != nil {
+			a.Buttons = []alertButton{{Kind: "update", Label: "Review"}}
+		}
+		add(a)
+	case wordsPinned:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		switch {
+		case d.CanOwn() && !h.readOnly(stack):
+			a.Links = []alertAction{{Label: "Edit", Href: page + "/edit", Aria: "Edit the recipe"}}
+		case d.CanRun():
+			a.Links = []alertAction{{Label: "Compose", Href: page + "?tab=compose"}}
+		}
+		add(a)
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		// A pass that sent a deploy has that deploy's alert.
@@ -159,21 +181,28 @@ func actionWord(action string) string {
 // pageRow is the stack's row as its page draws it.
 func (h *stackPages) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
 	id := cmp.Or(stack.Host, hostdeploy.LocalHost)
-	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r))
+	return h.stackRowOf(r, stack, on, id, h.hostName(id))
 }
 
 // newsOfRecords is the page's news for a read of the containers alone, so that
 // the head's mark does not forget what the records say.
 func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackAlert {
-	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
+	d := &stackDetailData{Stack: stack, Ref: h.at(stack), HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
 	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
-	d.Waiting = h.deploys.waitingOf(stack.Name)
+	d.Waiting = h.deploys.waitingOf(stack.ID)
+	d.NewerRecipe = h.newerRecipe(r, stack)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return slices.Concat(h.pageNews(d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
+}
+
+// newerRecipe is whether to tell of a newer recipe of the catalog's app: an
+// owner's to take. A stack from Git can only be refused it, so it is not told.
+func (h *stackPages) newerRecipe(r *http.Request, stack *store.Stack) bool {
+	return mayOf(r).CanOwn() && stack.Git == nil && h.catalog.recipeOf(stack).State == recipeNewer
 }
 
 // driftNews is that the last check found the stack changed outside Brine, for
@@ -191,7 +220,7 @@ func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
 	if !hosted {
 		return nil
 	}
-	return h.lastHostAttempt(stack.Name, host)
+	return h.lastHostAttempt(stack.ID, host)
 }
 
 // sent is whether a request of the stack has ever been sent. Records that
@@ -256,7 +285,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 	// A stack with nothing deployed has nothing to overview: it opens where its
 	// source is read before the first Plan, unless something is to be done or said
 	// first, such as that it is being moved.
-	todo := len(d.News) > 0 || len(d.Drafts) > 0 || len(d.NeededSecrets) > 0 || d.ComposeProject != "" || d.QuadletStop != "" || len(d.ComposeVariables) > 0 || d.BroughtProject != ""
+	todo := len(d.News) > 0 || len(d.Drafts) > 0 || r.URL.Query().Has("secret") || d.ComposeProject != "" || d.QuadletStop != "" || len(d.ComposeVariables) > 0 || d.BroughtProject != ""
 	if d.CanRun() && !todo && d.Overview.Head.Known && d.Overview.Head.Total == 0 && !d.Sent && row.Deployed == nil {
 		d.DefaultTab = "Compose"
 	}

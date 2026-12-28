@@ -9,8 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
@@ -23,20 +21,21 @@ type updatePages struct{ *Handler }
 
 func (h *updatePages) routes(r router) {
 	// A check asks a registry for each service, one after the other.
-	r.long.Post("/web/stacks/{name}/updates", h.stackUpdates)
-	r.long.Post("/api/stacks/{name}/updates", h.StackUpdates)
-	r.short.Get("/api/stacks/{name}/updates", h.StackUpdates)
-	r.short.Post("/web/stacks/{name}/version", h.stackVersion)
+	r.long.Post("/web/stacks/{host}/{name}/updates", h.stackUpdates)
+	r.long.Post("/api/stacks/{host}/{name}/updates", h.StackUpdates)
+	r.short.Get("/api/stacks/{host}/{name}/updates", h.StackUpdates)
+	r.short.Post("/web/stacks/{host}/{name}/version", h.stackVersion)
 	r.short.Get("/settings/updates", h.settingsUpdates)
 	r.short.Post("/settings/updates", h.saveUpdates)
-	r.Post("/web/stacks/{name}/update-rule", h.stackUpdateRule)
-	r.Post("/web/stacks/{name}/update-rule/off", h.stackUpdateRuleOff)
-	r.Get("/api/stacks/{name}/update-rule", h.updateRuleAPI)
-	r.Put("/api/stacks/{name}/update-rule", h.updateRuleAPI)
-	r.Delete("/api/stacks/{name}/update-rule", h.updateRuleAPI)
+	r.Post("/web/stacks/{host}/{name}/update-rule", h.stackUpdateRule)
+	r.Post("/web/stacks/{host}/{name}/update-rule/off", h.stackUpdateRuleOff)
+	r.Get("/api/stacks/{host}/{name}/update-rule", h.updateRuleAPI)
+	r.Put("/api/stacks/{host}/{name}/update-rule", h.updateRuleAPI)
+	r.Delete("/api/stacks/{host}/{name}/update-rule", h.updateRuleAPI)
 	r.Get("/settings/reliability", h.settingsReliability)
 	r.Post("/settings/reliability", h.reliabilitySave)
-	r.Post("/web/stacks/{name}/reliability", h.saveStackReliability)
+	r.Post("/settings/limits", h.limitsSave)
+	r.Post("/web/stacks/{host}/{name}/reliability", h.saveStackReliability)
 }
 
 // Whether a newer image exists. The checker (internal/updates) asks each
@@ -47,6 +46,7 @@ func (h *updatePages) routes(r router) {
 
 // updateView is what the stack page says.
 type updateView struct {
+	Ref   string `json:"-"`
 	Stack string `json:"-"`
 	// MayCheck is whether to offer checking again, which a viewer may not.
 	MayCheck bool `json:"-"`
@@ -74,7 +74,7 @@ func (h *updatePages) updateViewOf(st *store.Stack) *updateView {
 	if c == nil {
 		return nil
 	}
-	v := &updateView{Stack: st.Name, Enabled: c.Enabled(), Services: []updates.Service{}}
+	v := &updateView{Stack: st.Name, Ref: h.at(st), Enabled: c.Enabled(), Services: []updates.Service{}}
 	if err := c.Err(); err != nil {
 		v.Note = sentence(err.Error()) + "."
 		return v
@@ -162,7 +162,7 @@ func (h *updatePages) updateRequest(w http.ResponseWriter, r *http.Request) (*st
 		http.Error(w, "Sign in to see or check for updates", http.StatusForbidden)
 		return nil, false
 	}
-	st, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	st, err := h.stackNamed(r)
 	if errors.Is(err, store.ErrStackNotFound) {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return nil, false
@@ -186,7 +186,7 @@ func (h *updatePages) checkNow(r *http.Request, st *store.Stack) error {
 	return err
 }
 
-// StackUpdates answers GET /api/stacks/{name}/updates, and POST .../check.
+// StackUpdates answers GET /api/stacks/{host}/{name}/updates, and POST .../check.
 func (h *updatePages) StackUpdates(w http.ResponseWriter, r *http.Request) {
 	st, ok := h.updateRequest(w, r)
 	if !ok {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,8 +66,8 @@ func changeError(err error) (int, string) {
 }
 
 // changedStack is a stack that was added from a repository.
-func (h *repositoryPages) changedStack(name string) (*store.Stack, error) {
-	st, err := h.Stacks.Get(name)
+func (h *repositoryPages) changedStack(r *http.Request) (*store.Stack, error) {
+	st, err := h.stackNamed(r)
 	if err != nil {
 		return nil, store.ErrStackNotFound
 	}
@@ -81,16 +80,23 @@ func (h *repositoryPages) changedStack(name string) (*store.Stack, error) {
 // editChange runs edit under the stack's lock. A request that gave up waiting
 // for the lock has been answered, and is errResponded.
 func (h *repositoryPages) editChange(w http.ResponseWriter, r *http.Request, in changeInput, edit changeEdit) error {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	found, err := h.changedStack(r)
+	if err != nil {
+		return err
+	}
+	unlock, admitted := h.admitStack(w, r, found.ID)
 	if !admitted {
 		return errResponded
 	}
 	release := sync.OnceFunc(unlock)
 	defer release()
-	st, err := h.changedStack(name)
+	// Read again now that it is held, by ID: the address may name another by now.
+	st, err := h.Stacks.Get(found.ID)
 	if err != nil {
-		return err
+		return store.ErrStackNotFound
+	}
+	if st.Git == nil || st.Git.Repository == "" {
+		return errNotOfRepository
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
@@ -111,7 +117,7 @@ func (h *repositoryPages) writeChange(ctx context.Context, r *http.Request, st *
 		return errNoContent
 	}
 	if base := strings.Trim(r.Header.Get("If-Match"), `"`); base != "" {
-		now, err := h.editor.editorReadFile(st.Name, file)
+		now, err := h.editor.editorReadFile(st.ID, file)
 		if err != nil || store.ContentHash([]byte(now)) != base {
 			return errStaleFile
 		}
@@ -160,7 +166,7 @@ func (h *repositoryPages) changeAct(to string, edit changeEdit) http.HandlerFunc
 		switch {
 		case errors.Is(err, errResponded):
 		case err == nil:
-			w.Header().Set("HX-Redirect", "/stacks/"+url.PathEscape(chi.URLParam(r, "name"))+to)
+			w.Header().Set("HX-Redirect", stackHref(addressed(r))+to)
 		case errors.Is(err, gitpkg.ErrPushUnknown), errors.Is(err, errChangeTaken):
 			w.Header().Set("HX-Refresh", "true") // the page says it, and offers a check
 		case errors.As(err, &refused):
@@ -175,6 +181,7 @@ func (h *repositoryPages) changeAct(to string, edit changeEdit) http.HandlerFunc
 
 type changeData struct {
 	pageData
+	Ref        string // the stack's "host/name"
 	Stack      *store.Stack
 	Change     repos.Change
 	By         string
@@ -190,12 +197,15 @@ type changeData struct {
 
 func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	release, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return
 	}
-	st, err := h.changedStack(name)
+	st, err := h.changedStack(r)
 	// The change and the repository are kept apart from the stack.
 	release()
 	if err != nil {
@@ -204,7 +214,7 @@ func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	d := &changeData{pageData: h.head(r, "stacks").under("/stacks/" + url.PathEscape(name)),
+	d := &changeData{Ref: addressed(r), pageData: h.head(r, "stacks").under(stackHref(addressed(r))),
 		Stack: st, Message: repos.DefaultMessage(st.Name), AutoDeploy: st.Git.AutoDeploy}
 	review, err := h.reviewChange(ctx, st, &d.Change)
 	if err == nil {
@@ -212,12 +222,13 @@ func (h *repositoryPages) changePage(w http.ResponseWriter, r *http.Request) {
 	}
 	var by []string
 	for _, who := range d.Change.By {
-		by = append(by, personName(who))
+		by = append(by, h.nameOf(who))
 	}
 	d.By, d.None = strings.Join(by, ", "), errors.Is(err, repos.ErrNoChange)
 	if err != nil {
 		_, d.Error = changeError(err)
 	}
+	d.pageData = d.pageData.showing(d.Ref, st.ID)
 	h.render(w, "stacks/change.html", d)
 }
 
@@ -377,7 +388,7 @@ func (h *repositoryPages) changeAlert(st *store.Stack) *stackAlert {
 	case c.Taken:
 		a.Text, a.Why = "Pushed, not fetched yet", "Plans and deploys use the repository's files until the change is fetched."
 	case c.Sent != "":
-		a.Level, a.Text, a.Why = levelUnknown, "Push outcome not known", "Whether the pushed change arrived is not known. "+a.Why
+		a.Level, a.Text, a.Why = levelUnknown, "Push outcome unknown", "Whether the pushed change arrived is not known. "+a.Why
 	case c.Lost:
 		a.Level, a.Text = levelWrong, "Push did not arrive"
 	}
@@ -416,8 +427,8 @@ func pendingList(files []string, c repos.Change) []string {
 // pendingEdit makes an edit in the editor part of the stack's change, where that
 // is where its edits go, and answers with a way to to. done is false where the
 // edit is the source's, as a workspace stack's is.
-func (h *repositoryPages) pendingEdit(w http.ResponseWriter, r *http.Request, name, to string, edit func(st *store.Stack, by string) error) (done bool) {
-	st, err := h.Stacks.Get(name)
+func (h *repositoryPages) pendingEdit(w http.ResponseWriter, r *http.Request, to string, edit func(st *store.Stack, by string) error) (done bool) {
+	st, err := h.stackNamed(r)
 	if err != nil || !h.Repos.AllowsChanges(st) {
 		return false
 	}

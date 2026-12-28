@@ -57,16 +57,21 @@ func severityRank(sev string) int {
 	return 2
 }
 
+// peopleHref is where the items about people lead. None of them is a failure.
+const peopleHref = "/settings/people"
+
 // Level is the item's alert level: something wrong, not known, or only waiting.
 func (i attentionItem) Level() string {
 	switch {
+	case i.Href == peopleHref:
+		return "waiting"
 	case i.Sev == attentionErr:
 		return "wrong"
 	case i.Sev == attentionUnknown:
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
 		return "waiting"
 	}
 	return "wrong"
@@ -109,6 +114,7 @@ func highestLevel(items []attentionItem) string {
 }
 
 // stackDeploy is one deploy record of the host that deploys Stack.
+// An item's stack is its "host/name", as its address ends.
 type stackDeploy struct {
 	Stack, HostName string
 	Record          *hostdeploy.Record
@@ -154,6 +160,10 @@ type hookOutcome struct {
 // unavailability so one unreadable source never hides, or fakes, another.
 type attentionInput struct {
 	Now time.Time
+	// Paired are the paired hosts, which a stack's host is named by, and Labels
+	// what an item calls a stack that is named with its host.
+	Names  hosts.Namer
+	Labels map[string]string
 
 	StacksUnavailable, ContainersUnavailable bool
 	// Changed is the stacks changed outside Brine, and AutoFailed an auto-deploy
@@ -222,13 +232,41 @@ type attentionInput struct {
 	// more without a role; for the owner only.
 	PeopleLow  bool
 	PeopleFree int
+	// Newcomers are those who signed in and wait for a role; for the owner
+	// only. It is no alert.
+	Newcomers []string
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
 	// toldJobs and ours are set by buildAttention: see containerPlace.
 	toldJobs, ours map[string]bool
 }
 
-func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
+func stackHref(at string) string { return "/stacks/" + at }
+
+// stackOf is the "host/name" of the stack a link leads into, or "".
+func stackOf(href string) string {
+	rest, ok := strings.CutPrefix(href, "/stacks/")
+	if !ok {
+		return ""
+	}
+	rest, _, _ = strings.Cut(rest, "?")
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[0] + "/" + parts[1]
+}
+
+// at is the "host/name" of a stack of host, "" for this machine.
+func (in attentionInput) at(host, name string) string {
+	return hosts.StackAt(in.Names, storedHost(host), name)
+}
+
+// title is what an item calls the stack at "host/name".
+func (in attentionInput) title(at string) string {
+	_, name, _ := strings.Cut(at, "/")
+	return cmp.Or(in.Labels[at], name)
+}
 
 // buildAttention turns the observed signals into the severity-ordered queue.
 func buildAttention(in attentionInput) []attentionItem {
@@ -246,11 +284,20 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	if in.PeopleLow {
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: peopleHref, Action: "Open", At: in.Now})
+	}
+	if n := len(in.Newcomers); n > 0 {
+		// The title is never a person's name: the dashboard takes a title to be a stack's or a host's.
+		kind := in.Newcomers[0] + " waits for a role"
+		if n > 1 {
+			kind = fmt.Sprintf("%d people wait for a role", n)
+		}
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {
-		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks/" + s.Name, Action: "Open", At: in.Now})
+		at := in.at(s.Host, s.Name)
+		add(attentionItem{Sev: attentionUnknown, Title: in.title(at), Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: stackHref(at), Action: "Open", At: in.Now})
 	}
 
 	latestDeploy := map[string]stackDeploy{}
@@ -278,6 +325,7 @@ func buildAttention(in attentionInput) []attentionItem {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
+			item.Title = in.title(d.Stack)
 			item.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
 			add(item)
 			in.toldJobs[key] = true
@@ -293,19 +341,20 @@ func buildAttention(in attentionInput) []attentionItem {
 	if !in.StacksUnavailable {
 		in.ours = map[string]bool{}
 		for _, s := range in.Stacks {
-			in.ours[s.Name] = true
+			in.ours[in.at(s.Host, s.Name)] = true
 		}
 		for _, s := range in.Unreadable {
-			in.ours[s.Name] = true
+			in.ours[in.at(s.Host, s.Name)] = true
 		}
 	}
 
 	if !in.ContainersUnavailable {
 		known := map[string]bool{}
 		for _, s := range in.Stacks {
-			known[s.Name] = true
+			known[in.at(s.Host, s.Name)] = true
 		}
 		items = append(items, containerAttention(in.Containers, known, containerPlace{
+			Prefix: in.at("", ""), Title: in.title,
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
 			Told: in.toldJobs, Ours: in.ours, Named: in.LocalName,
 		})...)
@@ -327,29 +376,31 @@ func buildAttention(in attentionInput) []attentionItem {
 		if s.Git == nil || s.Git.SyncError == "" {
 			continue
 		}
-		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
+		at := in.at(s.Host, s.Name)
+		item := attentionItem{Sev: attentionWarn, Title: in.title(at), Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(at), Action: "Open"}
 		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
 			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
 		}
 		add(item)
 	}
 
-	for _, name := range in.Changed {
-		add(attentionItem{Sev: attentionErr, Title: name, Kind: "changed outside Brine", Reason: "The last check found containers that differ from what Brine deployed.", Href: stackHref(name), Action: "Plan"})
+	for _, at := range in.Changed {
+		add(attentionItem{Sev: attentionErr, Title: in.title(at), Kind: "changed outside Brine", Reason: "The last check found containers that differ from what Brine deployed.", Href: stackHref(at), Action: "Plan"})
 	}
 	for _, s := range in.Stacks {
-		if status, ok := in.AutoFailed[s.Name]; ok {
+		at := in.at(s.Host, s.Name)
+		if status, ok := in.AutoFailed[at]; ok {
 			sev := attentionErr
 			if status.State == "unknown" {
 				sev = attentionUnknown
 			}
-			add(attentionItem{Sev: sev, Title: s.Name, Kind: "auto-deploy " + status.State, Reason: status.Why(), Href: stackHref(s.Name), Action: "Plan", At: status.At})
+			add(attentionItem{Sev: sev, Title: in.title(at), Kind: "auto-deploy " + status.State, Reason: status.Why(), Href: stackHref(at), Action: "Plan", At: status.At})
 		}
 	}
 
 	items = append(items, in.Moves...)
 	for _, w := range in.Waiting {
-		item := attentionItem{Sev: attentionWarn, Title: w.Stack, Kind: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
+		item := attentionItem{Sev: attentionWarn, Title: in.title(w.Stack), Kind: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
 			Href: stackHref(w.Stack) + "?review=waiting", Action: "Review", At: w.At, AtLabel: "planned"}
 		if w.Expired {
 			item.Kind, item.Reason = "Approval expired", "The automatic deploy was not approved in 7 days, so this commit is not deployed. Plan again."
@@ -416,8 +467,8 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	items = append(items, in.Drafts...)
-	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
-	items = append(items, stuckRemovalAttention(in.Deploys)...)
+	items = append(items, unknownDataAttention(in.Deploys, in.Noted, in.title)...)
+	items = append(items, stuckRemovalAttention(in.Deploys, in.title)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, triggerAttention(in)...)
 	items = append(items, backupAttention(in)...)
@@ -454,7 +505,7 @@ type containerProblem struct {
 // finds wrong or not known. One that was stopped is no problem.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	state, level, words := containerSays(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: words}
 	if level == "" {
 		return p, false
 	}
@@ -492,6 +543,10 @@ type containerPlace struct {
 	// Named is this host's name, set when more than one host is shown.
 	Named string
 	Href  func(engine.ContainerInfo) string
+	// Prefix is what stands before a stack's name in its "host/name" on this
+	// host, and Title what an item calls the stack.
+	Prefix string
+	Title  func(at string) string
 	// Told is each stack and job, joined by a NUL, that a request's own item
 	// already names.
 	Told map[string]bool
@@ -528,6 +583,10 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		item.Meta = strings.Join(parts, " ")
 		items = append(items, item)
 	}
+	title := place.Title
+	if title == nil {
+		title = attentionInput{}.title
+	}
 	for _, c := range containers {
 		// interruptedAttention reports these: they are neither strays nor
 		// stopped services.
@@ -535,22 +594,24 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			continue
 		}
 		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
-			if p, ok := problemOf(c); ok && !place.Told[stack+"\x00"+job] && !place.past(c, stack, p) {
+			at := place.Prefix + stack
+			if p, ok := problemOf(c); ok && !place.Told[at+"\x00"+job] && !place.past(c, at, p) {
 				kind := "Job " + strings.ToLower(p.Kind)
 				if p.Sev == attentionErr {
 					kind = "Job failed"
 				}
-				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Open", Other: place.other(stack)}, "Job "+job)
+				add(attentionItem{Sev: p.Sev, Title: title(at), Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Open", Other: place.other(at)}, "Job "+job)
 			}
 			continue
 		}
-		managedKnown := c.Stack != "" && known[c.Stack]
+		at := place.Prefix + c.Stack
+		managedKnown := c.Stack != "" && known[at]
 		if managedKnown {
-			sp := byStack[c.Stack]
+			sp := byStack[at]
 			if sp == nil {
 				sp = &stackProblems{}
-				byStack[c.Stack] = sp
-				stackOrder = append(stackOrder, c.Stack)
+				byStack[at] = sp
+				stackOrder = append(stackOrder, at)
 			}
 			sp.containers = append(sp.containers, c)
 			if c.State == "running" {
@@ -558,11 +619,11 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			}
 		}
 		p, ok := problemOf(c)
-		if !ok || place.past(c, c.Stack, p) {
+		if !ok || place.past(c, at, p) {
 			continue
 		}
 		if managedKnown {
-			byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
+			byStack[at].problems = append(byStack[at].problems, p)
 			continue
 		}
 		var of []string
@@ -570,10 +631,11 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			of = []string{"in " + c.Stack}
 		}
 		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Words, Reason: p.Status, Since: p.Since,
-			Href: place.Href(c), Action: "Open", Other: place.other(c.Stack)}, of...)
+			Href: place.Href(c), Action: "Open", Other: place.other(at)}, of...)
 	}
-	for _, name := range stackOrder {
-		sp := byStack[name]
+	for _, at := range stackOrder {
+		sp := byStack[at]
+		_, name, _ := strings.Cut(at, "/")
 		if len(sp.problems) == 0 {
 			continue
 		}
@@ -598,8 +660,8 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				break
 			}
 		}
-		add(attentionItem{Sev: sp.problems[0].Sev, Title: name, Kind: kind, Reason: reason, Since: ended,
-			Href: stackHref(name), Action: "Open"})
+		add(attentionItem{Sev: sp.problems[0].Sev, Title: title(at), Kind: kind, Reason: reason, Since: ended,
+			Href: stackHref(at), Action: "Open"})
 	}
 	return items
 }
@@ -633,7 +695,8 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 			continue
 		}
 		reason := "Containers it replaced are still set aside. Recover the previous or the current containers."
-		if d, ok := latest[s.Name]; ok {
+		ref := in.at(s.Host, s.Name)
+		if d, ok := latest[ref]; ok {
 			switch r := d.Record; {
 			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.Record.Sent()) <= in.PendingAfter:
 				continue
@@ -641,8 +704,8 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
 			}
 		}
-		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: "Update interrupted", Reason: reason,
-			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(s.Name), Action: "Recover", At: at, AtLabel: "read"})
+		items = append(items, attentionItem{Sev: attentionErr, Title: in.title(ref), Kind: capitalize(deploys.ClassWord("aside")), Reason: reason,
+			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(ref), Action: "Recover", At: at, AtLabel: "read"})
 	}
 	return items
 }
@@ -657,7 +720,7 @@ type stackNoted struct {
 // unknownDataAttention is an item for each service a restore left with unknown
 // data, by the records or by what the host said: the service is down until
 // someone chooses a way on.
-func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attentionItem {
+func unknownDataAttention(deploys []stackDeploy, noted []stackNoted, title func(at string) string) []attentionItem {
 	records := map[string][]*hostdeploy.Record{}
 	hostNames := map[string]string{}
 	for _, d := range deploys {
@@ -682,7 +745,7 @@ func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attention
 			if u.MayBeWriting {
 				cause += " The restore command may still be writing."
 			}
-			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
+			items = append(items, attentionItem{Sev: attentionErr, Title: title(stack), Kind: "Data unknown: " + u.Service + " is down",
 				Reason: cause + " Open the stack to choose a way on.",
 				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: at, AtLabel: "restore"})
 		}
@@ -693,7 +756,7 @@ func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attention
 // stuckRemovalAttention is an item for each expired snapshot whose removal
 // failed or has no known end. The deploy it ran with is not failed by it, so
 // nothing else would say so.
-func stuckRemovalAttention(deploys []stackDeploy) []attentionItem {
+func stuckRemovalAttention(deploys []stackDeploy, title func(at string) string) []attentionItem {
 	records := map[string][]*hostdeploy.Record{}
 	hostNames := map[string]string{}
 	for _, d := range deploys {
@@ -703,7 +766,7 @@ func stuckRemovalAttention(deploys []stackDeploy) []attentionItem {
 	var items []attentionItem
 	for _, stack := range slices.Sorted(maps.Keys(records)) {
 		for _, x := range hostdeploy.StuckRemovals(records[stack], records[stack][0].Host) {
-			item := attentionItem{Sev: attentionWarn, Title: stack, Kind: "Expired snapshot of " + x.Service + " not deleted",
+			item := attentionItem{Sev: attentionWarn, Title: title(stack), Kind: "Expired snapshot of " + x.Service + " not deleted",
 				Reason: "Deleting snapshot " + x.ID + " failed, and it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
 				Meta:   hostNames[stack], Href: stackHref(stack) + "?tab=history", Action: "Open", At: x.At, AtLabel: "deploy"}
 			if x.State == "remove_unknown" {
@@ -803,6 +866,10 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	in.PendingAfter = h.Deploys.PendingAfter()
+	in.Names, in.Labels = namer(h.hostNamer()), map[string]string{}
+	for _, st := range inv.stacks {
+		in.Labels[h.at(st)] = h.label(st)
+	}
 	in.Drafts = h.accounts.draftAttention(r, in.Now)
 	snap.Stacks, in.Unreadable = inv.stacks, inv.unreadable
 	in.StacksUnavailable = inv.err != nil
@@ -849,7 +916,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	in.AutoFailed = map[string]autoStatus{}
 	for _, s := range in.Stacks {
 		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "refused" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
-			in.AutoFailed[s.Name] = *st
+			in.AutoFailed[h.at(s)] = *st
 		}
 	}
 	if h.fleetOn(r) {
@@ -917,6 +984,7 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	}
 	if auth.IsOwner(r) {
 		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
+		in.Newcomers = h.newcomers()
 	}
 	if auth.IsAccount(r) {
 		st := h.Audit.Status()
@@ -971,6 +1039,22 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap.Items = slices.DeleteFunc(snap.Items, func(i attentionItem) bool { return i.Other })
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	return snap
+}
+
+// newcomers are those who wait for an owner to give them a role. Where the
+// provider's groups give the roles, nobody does.
+func (h *Handler) newcomers() (out []string) {
+	if !h.Auth.OIDCEnabled() || h.Auth.ProviderGroups() {
+		return nil
+	}
+	// Unread, none is named; the People page says it cannot be read.
+	people, _ := h.Auth.People()
+	for _, p := range people {
+		if p.Role == 0 && !p.Disabled {
+			out = append(out, personName(p.Handle))
+		}
+	}
+	return out
 }
 
 type attentionPageData struct {
@@ -1067,7 +1151,7 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 	}
 	for _, b := range in.StackBackups {
 		if sev, kind, why, at, ok := stackBackupConcern(b, in.Now); ok {
-			items = append(items, attentionItem{Sev: sev, Title: b.Stack, Kind: kind, Reason: why, Meta: "Job " + b.Schedule.Job, Href: stackHref(b.Stack) + "?tab=backups", Action: "Open", At: at})
+			items = append(items, attentionItem{Sev: sev, Title: in.title(b.Stack), Kind: kind, Reason: why, Meta: "Job " + b.Schedule.Job, Href: stackHref(b.Stack) + "?tab=backups", Action: "Open", At: at})
 		}
 	}
 	return items
@@ -1083,14 +1167,14 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
+		recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}
 		name := hostName(host)
 		for _, rec := range recs {
 			if rec.Host == host && rec.State != hostdeploy.StateReviewed {
-				out = append(out, stackDeploy{Stack: st.Name, HostName: name, Record: rec})
+				out = append(out, stackDeploy{Stack: h.at(st), HostName: name, Record: rec})
 			}
 		}
 	}
@@ -1107,12 +1191,12 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 		if !hosted {
 			continue
 		}
-		noted, err := h.Deploys.Requests.Store.Noted(st.Name)
+		noted, err := h.Deploys.Requests.Store.Noted(st.ID)
 		if err != nil {
 			return nil, true
 		}
 		if len(noted.Items) > 0 {
-			out = append(out, stackNoted{Stack: st.Name, HostName: hostName(host), Host: host, Born: st.CreatedAt, Noted: noted})
+			out = append(out, stackNoted{Stack: h.at(st), HostName: hostName(host), Host: host, Born: st.CreatedAt, Noted: noted})
 		}
 	}
 	return out, false

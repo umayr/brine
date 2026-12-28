@@ -19,6 +19,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -43,8 +44,10 @@ type newStackData struct {
 	Bring      []bringHost
 	BringCount int
 	// Way is the way the address asks for: "git", or "".
-	Way                string
-	DefaultPkl         string
+	Way        string
+	DefaultPkl string
+	// Hosts are the paired ones a new stack can be on beside this machine.
+	Hosts              []catalogHostChoice
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
 	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
@@ -102,6 +105,7 @@ func (h *stackPages) newStack(r *http.Request, head pageData) (*newStackData, *h
 		SnippetCompletions: h.editor.snippetCompletions(),
 		LocalDeploys:       h.Deploys.LocalOn(),
 		Defaults:           h.gitDefaults(),
+		Hosts:              h.catalogHostChoices(false),
 	}
 	shelves, unreadable := h.catalog.catalogShelves()
 	apps, unread := listedApps(shelves)
@@ -160,7 +164,7 @@ func (h *stackPages) running(r *http.Request, live *liveRead) []bringHost {
 		for _, of := range on.by {
 			list = append(list, of...)
 		}
-		for _, g := range containerTree(id, host.Name, h.containers.marked(id, stacks, list), stacks, false).Others {
+		for _, g := range containerTree(id, host.Name, h.addressName(id), h.containers.marked(id, stacks, list), stacks, false).Others {
 			if g.Bring != "" && slices.ContainsFunc(g.Members, func(c ctrMember) bool { return c.State == "running" }) {
 				host.Projects = append(host.Projects, g.Name)
 			}
@@ -258,11 +262,28 @@ func midSentence(label string) string {
 	return string(unicode.ToLower(first)) + label[size:]
 }
 
-// freeName is a stack name nothing has yet: the app's own, else with a number.
-func (h *Handler) freeName(id string) string {
+// formHost is the host a new stack is to be on, from the name its address has
+// or its ID: "" for this machine.
+func (h *Handler) formHost(name string) (string, error) {
+	if name == "" || name == hosts.LocalName {
+		return "", nil
+	}
+	if h.Deploys.PairedOn() {
+		if id, ok := hosts.ByAddressName(h, name); ok {
+			if _, paired := h.fleet.dir.Get(id); paired {
+				return id, nil
+			}
+		}
+	}
+	return "", errors.New("is not a paired host")
+}
+
+// freeName is a name no stack of host has yet: the app's own, else with a
+// number.
+func (h *Handler) freeName(host, id string) string {
 	name := id
 	for n := 2; n < 100; n++ {
-		if _, err := h.Stacks.Get(name); errors.Is(err, store.ErrStackNotFound) {
+		if err := h.Stacks.NameFree(host, name, ""); err == nil {
 			break
 		}
 		name = fmt.Sprintf("%s-%d", id, n)
@@ -334,8 +355,8 @@ func gitProblem(name string, err error) entryProblem {
 
 // madeLocation is the page of a stack just made. It says what is left to do;
 // with nothing left, a form that asked for a plan gets one.
-func madeLocation(r *http.Request, name string, left url.Values) string {
-	location := "/stacks/" + url.PathEscape(name)
+func madeLocation(r *http.Request, at string, left url.Values) string {
+	location := stackHref(at)
 	switch {
 	case len(left) > 0:
 		return location + "?" + left.Encode()

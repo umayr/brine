@@ -86,7 +86,7 @@ func newOwnCatalog(t *testing.T) *ownCatalog {
 func (c *ownCatalog) make(name string) {
 	c.t.Helper()
 	_, body, header := c.post("/web/catalog/"+c.id+"/notes", url.Values{"_csrf": {c.csrf}, "stack": {name}, "input_port": {"3000"}})
-	if header.Get("HX-Redirect") != "/stacks/"+name {
+	if header.Get("HX-Redirect") != "/stacks/local/"+name {
 		c.t.Fatal(body)
 	}
 }
@@ -100,7 +100,7 @@ type recipeAnswer struct {
 
 func (c *ownCatalog) recipe(name string) (out recipeAnswer) {
 	c.t.Helper()
-	w := request(c.s, http.MethodGet, "/api/stacks/"+name+"/recipe", "", bearer)
+	w := request(c.s, http.MethodGet, "/api/stacks/local/"+name+"/recipe", "", bearer)
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
 		c.t.Fatal(w.Code, w.Body)
 	}
@@ -109,7 +109,7 @@ func (c *ownCatalog) recipe(name string) (out recipeAnswer) {
 
 func (c *ownCatalog) file(name string) string {
 	c.t.Helper()
-	text, err := c.st.ReadFile(name, "compose.pkl")
+	text, err := c.st.ReadFile(store.StackID(name), "compose.pkl")
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func (c *ownCatalog) file(name string) string {
 
 func (c *ownCatalog) edit(name, old, next string) {
 	c.t.Helper()
-	if err := c.st.WriteFile(name, "compose.pkl", strings.Replace(c.file(name), old, next, 1)); err != nil {
+	if err := c.st.WriteFile(store.StackID(name), "compose.pkl", strings.Replace(c.file(name), old, next, 1)); err != nil {
 		c.t.Fatal(err)
 	}
 }
@@ -145,8 +145,8 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	c := newOwnCatalog(t)
 	c.make("notes")
 	offered := func() bool {
-		_, page, _ := c.get("/stacks/notes")
-		return strings.Contains(page, `href="/stacks/notes/recipe"`)
+		_, page, _ := c.get("/stacks/local/notes")
+		return strings.Contains(page, `href="/stacks/local/notes/recipe"`)
 	}
 	if got := c.recipe("notes"); got.State != "current" || offered() {
 		t.Fatal(got)
@@ -160,7 +160,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	code, page, _ := c.get("/stacks/notes/recipe")
+	code, page, _ := c.get("/stacks/local/notes/recipe")
 	if code != http.StatusOK || !strings.Contains(page, "not from Brine") || !strings.Contains(page, `name="input_title"`) ||
 		!strings.Contains(page, `value="My notes"`) || strings.Contains(page, `name="input_port"`) {
 		t.Fatal(code, page)
@@ -171,14 +171,14 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	edited := c.form(page)
 	edited.Set("file", edited.Get("file")+"# by hand\r\n")
 	edited.Set("input_title", "Mine")
-	code, again, _ := c.post("/stacks/notes/recipe/accept", edited)
+	code, again, _ := c.post("/stacks/local/notes/recipe/accept", edited)
 	if code != http.StatusConflict || !strings.Contains(again, "This is the difference with your edits") || strings.Contains(c.file("notes"), "notes:2") {
 		t.Fatal(code, again)
 	}
 
 	// A refused value changes nothing.
 	form.Set("input_title", "")
-	if code, body, _ := c.post("/stacks/notes/recipe/accept", form); code != http.StatusConflict || !strings.Contains(body, "Title: is required") || strings.Contains(c.file("notes"), "notes:2") {
+	if code, body, _ := c.post("/stacks/local/notes/recipe/accept", form); code != http.StatusConflict || !strings.Contains(body, "Title: is required") || strings.Contains(c.file("notes"), "notes:2") {
 		t.Fatal(code, body)
 	}
 
@@ -186,8 +186,8 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	edited = c.form(again)
 	edited.Set("input_title", "Mine")
 	edited.Set("input_password", typedMarker)
-	code, body, header := c.post("/stacks/notes/recipe/accept", edited)
-	if code != http.StatusSeeOther || header.Get("Location") != "/stacks/notes" {
+	code, body, header := c.post("/stacks/local/notes/recipe/accept", edited)
+	if code != http.StatusSeeOther || header.Get("Location") != "/stacks/local/notes" {
 		t.Fatal(code, header, body)
 	}
 	want := "import \"dill:helpers\" as dill\nname = \"notes\"\nport = dill.required(\"PORT\") // mine\n\nimage = \"notes:2\"\n\nrestart = \"always\"\n\ntitle = dill.required(\"TITLE\")\n# by hand\n"
@@ -222,26 +222,26 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	if len(got.Conflicts) != 1 || got.Conflicts[0].Catalog != "image = \"notes:3\"\n" || got.Difference != nil || len(got.NewInputs) != 0 {
 		t.Fatalf("%+v", got)
 	}
-	_, page, _ = c.get("/stacks/notes/recipe")
+	_, page, _ = c.get("/stacks/local/notes/recipe")
 	if !strings.Contains(page, "overlap in one place") || strings.Contains(page, ">Accept<") || strings.Contains(page, "&lt;&lt;&lt;") {
 		t.Fatal(page)
 	}
 	choose := c.form(page)
 	choose.Set("choice_0", "theirs")
-	_, page, _ = c.post("/stacks/notes/recipe", choose)
+	_, page, _ = c.post("/stacks/local/notes/recipe", choose)
 	if form = c.form(page); !strings.Contains(form.Get("file"), `image = "notes:3"`) || !strings.Contains(form.Get("file"), "// mine") {
 		t.Fatal(page)
 	}
 	// A stack changed since the page was drawn is reviewed again.
 	c.edit("notes", "# by hand", "# later")
-	if code, body, _ := c.post("/stacks/notes/recipe/accept", form); code != http.StatusConflict || !strings.Contains(body, "changed since you looked") {
+	if code, body, _ := c.post("/stacks/local/notes/recipe/accept", form); code != http.StatusConflict || !strings.Contains(body, "changed since you looked") {
 		t.Fatal(code, body)
 	}
 
 	// Skipped is not offered until the recipe changes again.
-	_, page, _ = c.get("/stacks/notes/recipe")
+	_, page, _ = c.get("/stacks/local/notes/recipe")
 	skip := c.form(page)
-	if code, body, _ := c.post("/stacks/notes/recipe/skip", skip); code != http.StatusSeeOther {
+	if code, body, _ := c.post("/stacks/local/notes/recipe/skip", skip); code != http.StatusSeeOther {
 		t.Fatal(code, body)
 	}
 	if got := c.recipe("notes"); got.State != "skipped" || offered() {
@@ -281,7 +281,7 @@ func TestCatalogNewerRecipeRefused(t *testing.T) {
 	}
 	for name, why := range map[string]string{"agent": "An agent wrote", "gone": "is gone", "example": "not made from a catalog app"} {
 		got := c.recipe(name)
-		_, page, _ := c.get("/stacks/" + name + "/recipe")
+		_, page, _ := c.get("/stacks/local/" + name + "/recipe")
 		if !strings.Contains(got.Refused+page, why) || strings.Contains(page, ">Accept<") {
 			t.Errorf("%s: %+v %s", name, got, page)
 		}
@@ -304,15 +304,15 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.OK(t, c.st.SwitchToGit("notes", &store.GitSource{URL: "https://example.invalid/apps.git", Branch: "main"}, "compose.pkl"))
-	_, page, _ := c.get("/stacks/notes")
-	_, review, _ := c.get("/stacks/notes/recipe")
+	_, page, _ := c.get("/stacks/local/notes")
+	_, review, _ := c.get("/stacks/local/notes/recipe")
 	if strings.Contains(page, "newer recipe for this app") || !strings.Contains(review, "from Git now") || strings.Contains(review, ">Accept<") {
 		t.Fatal(page, review)
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Fatal(err)
 	}
-	if w := request(c.s, http.MethodDelete, "/api/stacks/notes", `{"keep_containers":true}`, bearer); w.Code >= 300 {
+	if w := request(c.s, http.MethodDelete, "/api/stacks/local/notes", `{"keep_containers":true}`, bearer); w.Code >= 300 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if _, err := os.Stat(kept); !os.IsNotExist(err) {
@@ -325,12 +325,12 @@ func TestCatalogNewerRecipeDenials(t *testing.T) {
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
-	_, page, _ := c.get("/stacks/notes/recipe")
+	_, page, _ := c.get("/stacks/local/notes/recipe")
 	form := c.form(page).Encode()
 	// The same server, as other people and a token reach it.
 	other := &classFixture{s: c.s, authn: c.s.Auth}
-	pages := []string{"/stacks/notes/recipe", "/api/stacks/notes/recipe"}
-	posts := []string{"/stacks/notes/recipe", "/stacks/notes/recipe/accept", "/stacks/notes/recipe/skip"}
+	pages := []string{"/stacks/local/notes/recipe", "/api/stacks/local/notes/recipe"}
+	posts := []string{"/stacks/local/notes/recipe", "/stacks/local/notes/recipe/accept", "/stacks/local/notes/recipe/skip"}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
 		p := other.session(t, "sso:"+role.String(), role)
 		for _, path := range pages {
@@ -343,7 +343,7 @@ func TestCatalogNewerRecipeDenials(t *testing.T) {
 				t.Error(role, path, w.Code)
 			}
 		}
-		if w := other.send(other.as(p, true, http.MethodGet, "/stacks/notes")); strings.Contains(w.Body.String(), "newer recipe") {
+		if w := other.send(other.as(p, true, http.MethodGet, "/stacks/local/notes")); strings.Contains(w.Body.String(), "newer recipe") {
 			t.Error(role, "is told of the recipe")
 		}
 	}
@@ -356,16 +356,16 @@ func TestCatalogNewerRecipeDenials(t *testing.T) {
 			t.Error("no CSRF token", path, w.Code)
 		}
 		// Accepting and skipping stay in a browser session.
-		if path != "/stacks/notes/recipe" {
+		if path != "/stacks/local/notes/recipe" {
 			if w := request(c.s, http.MethodPost, path, form, bearer); w.Code != http.StatusForbidden {
 				t.Error("a token", path, w.Code)
 			}
 		}
 	}
-	if w := request(c.s, http.MethodGet, "/api/stacks/notes/recipe", "", nil); w.Code != http.StatusUnauthorized {
+	if w := request(c.s, http.MethodGet, "/api/stacks/local/notes/recipe", "", nil); w.Code != http.StatusUnauthorized {
 		t.Error("signed out:", w.Code)
 	}
-	for _, path := range []string{"/stacks/nope/recipe", "/api/stacks/nope/recipe"} {
+	for _, path := range []string{"/stacks/local/nope/recipe", "/api/stacks/local/nope/recipe"} {
 		if code, _, _ := c.get(path); code != http.StatusNotFound {
 			t.Error(path, code)
 		}
@@ -374,7 +374,7 @@ func TestCatalogNewerRecipeDenials(t *testing.T) {
 	c.make("second")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:3", 1))
 	stale, _ := url.ParseQuery(form)
-	if code, _, _ := c.post("/stacks/second/recipe/accept", stale); code != http.StatusConflict || strings.Contains(c.file("second"), "notes:3") {
+	if code, _, _ := c.post("/stacks/local/second/recipe/accept", stale); code != http.StatusConflict || strings.Contains(c.file("second"), "notes:3") {
 		t.Error("another stack's form:", code)
 	}
 }

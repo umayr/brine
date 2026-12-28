@@ -38,6 +38,7 @@ func TestTakeOverVolumesPerRoute(t *testing.T) {
 		return host, func(handler func(*stackHandler) http.HandlerFunc, fields ...string) *httptest.ResponseRecorder {
 			body := strings.Trim(strings.Join(fields, ","), ",")
 			route := chi.NewRouteContext()
+			route.URLParams.Add("host", "h1")
 			route.URLParams.Add("name", "demo")
 			r := httptest.NewRequest("POST", "/", strings.NewReader("{"+body+"}")).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 			w := httptest.NewRecorder()

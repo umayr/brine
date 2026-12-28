@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 	"github.com/umayr/brine/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 const redactedValue = "[redacted]"
@@ -139,6 +140,12 @@ type evaluated struct {
 	// unchecked are the secrets of a draft that have no usable file.
 	unchecked []string
 	arriving  []string // the volumes a move brings before this is deployed
+	// held are the containers that could be taken over, and taken those the
+	// request does.
+	held  []takeover.Container
+	taken []core.Taken
+	made  []core.Made // the containers that take-over creates
+	given config.GivenDefaults
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -208,6 +215,9 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
 		root: evaluator.Root, bindRoot: recipe.BindRoot}
 	if err := h.pin(ev); err != nil {
+		return nil, err
+	}
+	if err := h.giveDefaults(ctx, ev); err != nil {
 		return nil, err
 	}
 	if err := checkSkips(cfg, request); err != nil {
@@ -285,13 +295,17 @@ func (h *Host) opener(ev *evaluated, engine *orchestrator.Engine, engineID *stri
 }
 
 // dryRun plans an evaluated request and changes nothing.
-func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
+func (h *Host) dryRun(ctx context.Context, ev *evaluated) (_ *preparedUp, err error) {
 	request, cfg, stack, values := ev.request, ev.cfg, ev.stack, ev.values
-	err := h.secretFiles(ctx, ev)
+	defer func() { err = ev.withHeld(err) }()
+	err = h.secretFiles(ctx, ev)
 	if err != nil {
 		return nil, err
 	}
 	if err := h.checkKept(stack); err != nil {
+		return nil, err
+	}
+	if err := h.findHeld(ctx, ev); err != nil {
 		return nil, err
 	}
 	if ev.ship, err = h.shipping(ev); err != nil {
@@ -353,14 +367,15 @@ func asked(r Request) core.Selection {
 
 func (ev *evaluated) replacement() core.Replacement {
 	r := ev.request
-	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: r.Rollback}
+	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: ev.rollback(), TakeOver: ev.taken, Made: ev.made}
 }
 
 // review is the plan of what was found, with its digest.
 func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found observed) (Plan, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	found.ship = ev.ship.changes()
-	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
+	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images, Held: ev.heldList()}
+	markDefaults(result.Changes, ev.given)
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
 	result.DataUnknown = dataUnknown(found.left)
 	result.Removals = planRemovals(cfg, request, result.Snapshots, found, time.Now())
@@ -389,7 +404,8 @@ func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found
 		// Nil for a stack that saves nothing, whose digest is as it was.
 		Snapshots []SnapshotStep      `json:",omitempty"`
 		Removals  map[string][]string `json:",omitempty"`
-	}{request, stack, engineID, marshal(cfg), cfg.Files.Mounts, cfg.Files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals)})
+		TakeOver  []core.Taken        `json:",omitempty"`
+	}{request, stack, engineID, marshal(cfg), cfg.Files.Mounts, cfg.Files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals), ev.taken})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
 	}
@@ -412,7 +428,7 @@ const RollbackChangesFile = "this update cannot be rolled back: it changes the b
 // is missing or more than is kept, or the service that reads it cannot be
 // replaced and put back. Everything else is kept, see [Host.keepFiles].
 func (ev *evaluated) checkRollback() error {
-	if !ev.request.Rollback || ev.ship == nil {
+	if !ev.rollback() || ev.ship == nil {
 		return nil
 	}
 	refuse := func(rel, why string) error {
@@ -443,6 +459,9 @@ func (ev *evaluated) checkRollback() error {
 // checkShip refuses ShipBinds on an action other than Up.
 func checkShip(r Request) error {
 	if err := checkPins(r); err != nil {
+		return err
+	}
+	if err := checkHostLimits(r); err != nil {
 		return err
 	}
 	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
@@ -526,6 +545,7 @@ type observed struct {
 	// service a container is created for.
 	images  []PlanImage
 	created map[string]string
+	disk    *Check // the engine's data disk, when it is not fine
 	// What a snapshot block needs: the image a service without a container was
 	// last run with, which of them run, and who else writes what they mount.
 	lastImages map[string]string
@@ -543,8 +563,12 @@ type observed struct {
 	published []orchestrator.PublishedPort
 	sight     visibility
 	// composed is what running Compose containers have mounted.
-	composed []orchestrator.ComposeMount
-	users    runUsers
+	writers []takeover.Writer
+	users   runUsers
+	// taken are the containers the request takes over, and takenHost those of
+	// them in the host's network.
+	taken     []core.Taken
+	takenHost map[string]bool
 	// staysDown says that the engine does not start unless-stopped at boot.
 	staysDown bool
 }
@@ -572,6 +596,14 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	cfg, stack, request, values := ev.cfg, ev.stack, ev.request, ev.values
 	var out observed
 	var err error
+	engine = ev.planning(engine)
+	out.taken = ev.taken
+	out.takenHost = map[string]bool{}
+	for _, c := range ev.held {
+		if c.HostNetwork {
+			out.takenHost[c.Name] = true
+		}
+	}
 	if err := checkPinned(ctx, engine, ev, p); err != nil {
 		return out, err
 	}
@@ -601,14 +633,36 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return out, err
 	}
-	if out.composed, err = engine.ListComposeMounts(ctx); err != nil {
-		return out, err
-	}
 	// Only a note depends on it, so an engine that does not say stops no plan.
 	boots, err := engine.StartsUnlessStopped(ctx)
 	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
+	// Recorded images are going back, which a full disk never stops.
+	if request.MinFreeDisk > 0 && request.Images == nil && request.Restore == nil {
+		facts, err := engine.HostFacts(ctx)
+		if err != nil {
+			return out, err
+		}
+		out.disk = CheckDisk(facts.DataRoot, request.MinFreeDisk)
+	}
+	// The data check is of what this starts, and reading for it asks volume
+	// drivers, which a plan that starts nothing does not.
+	var started []string
+	for _, c := range changes(ev.cfg, ev.stack, p, out) {
+		if c.Resource.Kind == Container && startsContainer(c.Verb) {
+			started = append(started, c.Resource.Service)
+		}
+	}
+	if len(started) > 0 {
+		if out.writers, err = takeover.Writers(ctx, engine, takeover.Scope{Stack: ev.stack, Config: ev.cfg, Services: started, NoDeps: true}); err != nil {
+			return out, err
+		}
+		// What is stopped for this up writes nothing beside it.
+		out.writers = slices.DeleteFunc(out.writers, func(w takeover.Writer) bool {
+			return slices.ContainsFunc(out.taken, func(t core.Taken) bool { return t.ID == w.ID })
+		})
+	}
 	return out, nil
 }
 
@@ -895,6 +949,10 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 	out = append(out, found.makes...)
 	out = append(out, found.ship...)
 	out = append(out, found.pulls...)
+	for _, t := range found.taken {
+		out = append(out, Change{Resource: Resource{Kind: Container, Name: t.Name, Service: t.Service}, Verb: VerbTakeOver,
+			Detail: "stopped and kept as " + orchestrator.TakenName(t.Name)})
+	}
 	for i, change := range p.Changes {
 		item := Change{Resource: Resource{Kind: Container, Name: live[i].Name, Service: change.Service}, Verb: VerbNone}
 		switch change.Kind {

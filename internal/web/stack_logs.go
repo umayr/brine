@@ -32,8 +32,8 @@ type logPages struct {
 func (h *logPages) routes(r router) {
 	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
 	r.Get("/web/hosts/{host}/containers/{id}/logs", h.hostContainerLogs)
-	r.Get("/web/stacks/{name}/logs", h.stackLogs)
-	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
+	r.Get("/web/stacks/{host}/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{host}/{name}/logs/save", h.stackLogsSave)
 }
 
 // maxSavedLog bounds a saved file.
@@ -43,8 +43,9 @@ const saveTimeout = 10 * time.Minute
 
 // stackLogSource is where a stack's logs are read: the host it runs on ("" for
 // this one), its engine, and its containers now, running ones first.
-func (h *logPages) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
-	stack, err := h.Stacks.Get(name)
+func (h *logPages) stackLogSource(w http.ResponseWriter, r *http.Request) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
+	name := chi.URLParam(r, "name")
+	stack, err := h.stackNamed(r)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound):
 		http.Error(w, "Stack not found", http.StatusNotFound)
@@ -98,7 +99,7 @@ func (h *logPages) stackLogs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
 	}
-	host, eng, all, ok := h.stackLogSource(w, chi.URLParam(r, "name"))
+	host, eng, all, ok := h.stackLogSource(w, r)
 	if !ok {
 		return
 	}
@@ -132,7 +133,7 @@ func (h *logPages) stackLogs(w http.ResponseWriter, r *http.Request) {
 func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	host, eng, find, ok := h.stackLogSource(w, name)
+	host, eng, find, ok := h.stackLogSource(w, r)
 	if !ok {
 		return
 	}

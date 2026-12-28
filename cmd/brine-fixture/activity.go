@@ -35,7 +35,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		n++
 		sent := now.Add(-ago)
 		rec := &hostdeploy.Record{
-			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, Host: hostdeploy.LocalHost, Actor: actor,
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+n), Stack: stack, StackID: idOf(stack), Host: hostdeploy.LocalHost, Actor: actor,
 			Action: action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: "workspace",
 			State: hostdeploy.StateRecorded, Outcome: outcome, Reason: reason,
 		}
@@ -80,7 +80,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		}
 	}
 	if mode == "unreadable" {
-		if err := os.WriteFile(filepath.Join(dir, "host-deploys", "edge-docs", hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "host-deploys", string(idOf("edge-docs")), hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			return err
 		}
 	}
@@ -94,7 +94,7 @@ type scriptedHooks struct {
 
 func (scriptedHooks) Validate(context.Context, webhooks.Trigger) error { return nil }
 func (h scriptedHooks) Execute(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) webhooks.TriggerResult {
-	switch h.stacks[t.StackID] + "/" + t.Action {
+	switch strings.TrimPrefix(h.stacks[t.StackID], "local/") + "/" + t.Action {
 	case "media/deploy":
 		return webhooks.TriggerResult{Status: "completed", Outcome: "success", OperationID: r.ID}
 	case "homepage/restart":
@@ -125,7 +125,7 @@ func activityWebhooks(d *web.Deps, dir string) (func(), error) {
 	}
 	names := map[string]string{}
 	for _, n := range append([]string{"observability", "media", "homepage"}, activityStacks...) {
-		names["hook_"+n] = n
+		names["hook_"+n] = "local/" + n
 	}
 	disp := scriptedHooks{stacks: names}
 	d.Webhooks, d.Triggers = svc, disp

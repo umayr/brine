@@ -59,8 +59,8 @@ func TestAnAgentLearnsOfNoSavedLogin(t *testing.T) {
 			body         any
 		}{
 			{"GET", "/api/agent/stacks", nil},
-			{"GET", "/api/agent/stacks/app", nil},
-			{"GET", "/api/agent/stacks/app/logs?container=app-web", nil},
+			{"GET", "/api/agent/stacks/local/app", nil},
+			{"GET", "/api/agent/stacks/local/app/logs?container=app-web", nil},
 			{"POST", "/api/agent/check", draft},
 			{"GET", "/api/agent/drafts", nil},
 			{"GET", "/api/agent/drafts/" + id, nil},
@@ -146,7 +146,7 @@ func TestAHeldStackPullsNothingWithALogin(t *testing.T) {
 	rig.apply(rig.plan())
 	update := func() (body string, asked int) {
 		before := rig.host.syntheticHost.sent()
-		w := rig.send(rig.post(rig.owner, "/web/stacks/app/host/plan", url.Values{"action": {"update"}}))
+		w := rig.send(rig.post(rig.owner, "/web/stacks/local/app/host/plan", url.Values{"action": {"update"}}))
 		return w.Body.String(), rig.host.syntheticHost.sent() - before
 	}
 	if body, asked := update(); asked == 0 {
@@ -160,7 +160,7 @@ func TestAHeldStackPullsNothingWithALogin(t *testing.T) {
 	}
 	// The host here has no PullImage: a pull would panic.
 	before := rig.host.syntheticHost.sent()
-	w := rig.send(rig.post(rig.owner, "/web/stacks/app/host/update-pull", url.Values{}))
+	w := rig.send(rig.post(rig.owner, "/web/stacks/local/app/host/update-pull", url.Values{}))
 	if w.Code >= http.StatusInternalServerError || rig.host.syntheticHost.sent() != before || !strings.Contains(w.Body.String(), "press Plan") {
 		t.Errorf("the page's pull: %d %s", w.Code, w.Body)
 	}

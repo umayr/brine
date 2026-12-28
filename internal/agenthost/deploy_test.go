@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,26 +26,28 @@ import (
 // fakeDeployer stands in for Dill's host package. Apply starts, then waits for
 // release or for its context to end.
 type fakeDeployer struct {
-	held         map[string]host.ImageUse
-	holdErr      error
-	keptErr      error
-	holds        int
-	mu           sync.Mutex
-	info         host.Info
-	infoErr      error
-	planErr      error
-	changes      []host.Change // what Plan answers
-	requests     []host.Request
-	results      map[string]host.Result
-	started      chan string
-	release      chan host.Result
-	cancelled    atomic.Bool
-	refuse       error // Apply refuses with this before it records anything
-	statusErr    error // Status fails with this
-	slow         bool  // Status waits for its context to end
-	ignoreCancel bool  // Apply keeps going when its context ends
-	saved        []host.SnapshotRecord
-	output       map[string][]host.FailedOutput // of a request, by its ID
+	kept          []host.KeptContainer
+	removeKeptErr error
+	held          map[string]host.ImageUse
+	holdErr       error
+	keptErr       error
+	holds         int
+	mu            sync.Mutex
+	info          host.Info
+	infoErr       error
+	planErr       error
+	changes       []host.Change // what Plan answers
+	requests      []host.Request
+	results       map[string]host.Result
+	started       chan string
+	release       chan host.Result
+	cancelled     atomic.Bool
+	refuse        error // Apply refuses with this before it records anything
+	statusErr     error // Status fails with this
+	slow          bool  // Status waits for its context to end
+	ignoreCancel  bool  // Apply keeps going when its context ends
+	saved         []host.SnapshotRecord
+	output        map[string][]host.FailedOutput // of a request, by its ID
 }
 
 func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord, error) {
@@ -63,6 +66,20 @@ func (f *fakeDeployer) HoldImages(context.Context) (map[string]host.ImageUse, fu
 		return nil, nil, f.holdErr
 	}
 	return f.held, func() {}, nil
+}
+
+func (f *fakeDeployer) KeptContainers(context.Context, string) ([]host.KeptContainer, error) {
+	return f.kept, nil
+}
+
+func (f *fakeDeployer) RemoveKept(_ context.Context, _ string, ids []string) ([]string, error) {
+	var removed []string
+	for _, k := range f.kept {
+		if slices.Contains(ids, k.ID) {
+			removed = append(removed, k.Name)
+		}
+	}
+	return removed, f.removeKeptErr
 }
 
 func (f *fakeDeployer) HoldApplies() (func(), error) {

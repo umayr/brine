@@ -16,21 +16,21 @@ func TestSignedOutLeadsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := a.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("reached the handler") }))
-	const page = "http://brine.test/stacks/web?tab=variables"
-	const back = "/login?next=%2Fstacks%2Fweb%3Ftab%3Dvariables&signedout=1"
+	const page = "http://brine.test/stacks/local/web?tab=variables"
+	const back = "/login?next=%2Fstacks%2Flocal%2Fweb%3Ftab%3Dvariables&signedout=1"
 	for _, c := range []struct {
 		name, method, path string
 		headers            map[string]string
 		status             int
 		where, marker      string
 	}{
-		{"navigation", "GET", "/stacks/web?tab=variables", nil, 302, back, ""},
-		{"htmx", "POST", "/web/stacks/web/host/plan", map[string]string{"HX-Request": "true", "HX-Current-URL": page}, 401, back, ""},
-		{"form", "POST", "/stacks/web/variables", map[string]string{"Referer": page, "Accept": "text/html", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Mode": "navigate"}, 303, back, ""},
+		{"navigation", "GET", "/stacks/local/web?tab=variables", nil, 302, back, ""},
+		{"htmx", "POST", "/web/stacks/local/web/host/plan", map[string]string{"HX-Request": "true", "HX-Current-URL": page}, 401, back, ""},
+		{"form", "POST", "/stacks/local/web/variables", map[string]string{"Referer": page, "Accept": "text/html", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Mode": "navigate"}, 303, back, ""},
 		{"form elsewhere's referrer stays a path", "POST", "/variables", map[string]string{"Referer": "https://evil.test//x", "Accept": "text/html", "Content-Type": "application/x-www-form-urlencoded"}, 303, "/login?signedout=1", ""},
 		{"script's JSON", "GET", "/api/webhooks/", nil, 401, "", "1"},
 		{"script's page read", "GET", "/web/attention/count", map[string]string{"Sec-Fetch-Mode": "cors", "Accept": "text/html"}, 401, "", "1"},
-		{"script's form", "POST", "/web/stacks/web/host/apply", map[string]string{"Sec-Fetch-Mode": "cors", "Content-Type": "application/x-www-form-urlencoded"}, 401, "", "1"},
+		{"script's form", "POST", "/web/stacks/local/web/host/apply", map[string]string{"Sec-Fetch-Mode": "cors", "Content-Type": "application/x-www-form-urlencoded"}, 401, "", "1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := httptest.NewRequest(c.method, c.path, nil)
@@ -50,7 +50,7 @@ func TestSignedOutLeadsBack(t *testing.T) {
 	// after a wrong password.
 	w := httptest.NewRecorder()
 	a.HandleLogin(w, httptest.NewRequest("GET", back, nil))
-	if body := w.Body.String(); !strings.Contains(body, "was not saved") || !strings.Contains(body, `value="/stacks/web?tab=variables"`) {
+	if body := w.Body.String(); !strings.Contains(body, "was not saved") || !strings.Contains(body, `value="/stacks/local/web?tab=variables"`) {
 		t.Fatal(body)
 	}
 	form := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=wrong&next=%2Fsettings"))

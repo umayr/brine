@@ -46,7 +46,7 @@ func TestStackContainerInventoryDistinguishesEmptyFromUnavailable(t *testing.T) 
 			ag := agent.NewLocalAgent(stackInventoryEngine{containers: tc.containers, err: tc.err}, nil)
 			mount(t, router, Deps{Agent: ag})
 			w := httptest.NewRecorder()
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/demo/containers", nil))
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/local/demo/containers", nil))
 			if w.Code != tc.status {
 				t.Fatalf("inventory status = %d, want %d", w.Code, tc.status)
 			}

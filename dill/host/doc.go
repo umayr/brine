@@ -481,6 +481,31 @@
 // what is left. A service the update created anew has no previous container
 // and is left as it is. [Request.Timeout] bounds the whole.
 //
+// # Taking over running containers
+//
+// Containers Dill did not make can hold a stack's services: by a service's
+// container name, or as a running container of the same service in the same
+// Compose project. Without [Request.TakeOver], Plan and Apply of an Up refuse,
+// and [Plan.Held] or [Error.Held] lists them, with why one cannot be taken
+// over. With it, naming all of them by ID, the plan creates the services in
+// their place and has a [VerbTakeOver] change for each.
+//
+// Apply looks at them again under the stack's lock, pulls and checks as for any
+// Up, and only then switches their restart policy off, renames them
+// NAME.dill-taken-over and stops them, in the reverse of the order they started
+// in. It always rolls back: if a new container is not ready, or ends or is
+// restarted within a few seconds, the new ones are removed and the old ones get
+// back their names and restart policy, and those that ran are started. Nothing
+// removes a volume, network or image.
+//
+// What is being taken over is written into the state folder before the first
+// change. A process that was killed leaves the stack refused with
+// [ReasonUpdateInterrupted] until a [Recover] settles it: [RecoverPrevious]
+// puts the old containers back, [RecoverCurrent] keeps the new ones. The old
+// ones of a take-over that succeeded stay, stopped: [Host.KeptContainers] lists
+// them and [Host.RemoveKept] removes them. [Options.Own] keeps the program from
+// taking over the container it runs in.
+//
 // # Relative bind mounts
 //
 // A relative bind source resolves against the entrypoint's directory, as the
@@ -676,10 +701,12 @@
 // [Start] and [Restart] start, or stop and start, containers that exist; they
 // create none, and a service without a container is refused: use up. They need
 // a recipe, and act on the services named and what they depend on, or on only
-// those named with [Request.NoDeps]. As the dill command does, they refuse a
-// network owner and its consumers, and a container that carries a broker's
-// secrets or needs privileges. A restart stops the containers it is about by
-// their reviewed IDs, dependents first, and then starts all of them,
+// those named with [Request.NoDeps]. A service that is restarted, or started
+// while it does not run, takes with it what runs in its network: the plan
+// restarts those after it. With NoDeps the service whose network is shared has
+// to run. As the dill command does, they refuse a container that carries a
+// broker's secrets or needs privileges. A restart stops the containers it is
+// about by their reviewed IDs, dependents first, and then starts all of them,
 // dependencies first, waiting for health for [Request.Timeout]. If a stop
 // fails, nothing is started. A health check a dependency needs but a container
 // lacks is refused before anything is stopped. Unlike up, an unhealthy start

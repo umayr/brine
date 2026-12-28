@@ -100,7 +100,7 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 	g.limit(mayOf(r))
 	if kind == kindContainers {
 		stacks := h.brineStacks()
-		g.Tree = containerTree(g.ID, g.Name, h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
+		g.Tree = containerTree(g.ID, g.Name, h.addressName(g.ID), h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
 	h.renderPacked(w, r, "container-group", g)
@@ -165,6 +165,7 @@ func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Requ
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.marked(host.ID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: remoteMetrics(host, h.fleet.engines.Engine(host.ID)),
+		Ask:              askToRestart(ctx, h.fleet.engines.Engine(host.ID), *c),
 		ConsoleAvailable: h.console.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
 			HostID: host.ID, HostName: host.Name, Why: why,
@@ -347,12 +348,12 @@ func (h *containerPages) hostChanged(w http.ResponseWriter, r *http.Request, hos
 	h.renderChanged(w, r, host.ID, c)
 }
 
-// detailActions are start, stop and restart. A container Dill manages has its
+// detailActions are restart, stop and start, the order of a stack's. A container Dill manages has its
 // stop turned into the emergency one; its start and restart are off unless they
 // go through the agent for its service.
 func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction {
 	managed := engine.DillAssociated(&c)
-	actions := []rowAction{{Label: "Start", Verb: "start"}, {Label: "Stop", Verb: "stop"}, {Label: "Restart", Verb: "restart"}}
+	actions := []rowAction{{Label: "Restart", Verb: "restart"}, {Label: "Stop", Verb: "stop"}, {Label: "Start", Verb: "start"}}
 	if managed {
 		actions[1] = rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true}
 		if !service {
@@ -362,7 +363,7 @@ func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction
 	}
 	// The agent refuses both for itself.
 	if c.Self {
-		for _, i := range []int{1, 2} {
+		for _, i := range []int{0, 1} {
 			actions[i].Off, actions[i].Why = true, textSelf
 		}
 	}

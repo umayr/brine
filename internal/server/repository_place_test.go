@@ -50,7 +50,7 @@ func TestRepositoryPlaceInTheBrowser(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	f.api(http.MethodGet, "/api/repositories/homelab", "", 200, other)
-	f.web(http.MethodGet, "/stacks/db", nil, "no longer has this stack")
+	f.web(http.MethodGet, "/stacks/local/db", nil, "no longer has this stack")
 	f.web(http.MethodGet, "/repositories/homelab", nil, "new")
 	f.says(auditFile(t, f.s), "repository.place.set")
 
@@ -95,9 +95,9 @@ func TestRepositoryPlaceByAPI(t *testing.T) {
 	f.api(http.MethodGet, "/api/repositories/homelab", "", 200, f.origin)
 
 	f.api(http.MethodPost, change, "{"+place+`,"token":"`+got.Token+`"}`, 200, other, `"poll_interval":"9m"`, `"submodules":false`)
-	f.api(http.MethodGet, "/api/stacks/web/files/compose.pkl", "", 200, "// elsewhere")
+	f.api(http.MethodGet, "/api/stacks/local/web/files/compose.pkl", "", 200, "// elsewhere")
 	// It cannot be planned from files that are no longer there.
-	if w := f.send(withToken(f.ownerToken, http.MethodGet, "/api/stacks/db/plan")); w.Code/100 == 2 {
+	if w := f.send(withToken(f.ownerToken, http.MethodGet, "/api/stacks/local/db/plan")); w.Code/100 == 2 {
 		t.Error("a stack without a recipe was planned:", w.Body)
 	}
 	if log := auditFile(t, f.s); strings.Contains(log, "synthetic-secret") || !strings.Contains(log, "repository.place.review") {

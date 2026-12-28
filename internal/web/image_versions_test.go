@@ -69,7 +69,7 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 const oldImage = `image = "` + webImage + `"`
 
 func askVersion(r *deployRig, header map[string]string, stack, tag string) (int, string, string) {
-	w := r.do("POST", "/web/stacks/"+stack+"/version", header, url.Values{"service": {"web"}, "tag": {tag}})
+	w := r.do("POST", "/web/stacks/local/"+stack+"/version", header, url.Values{"service": {"web"}, "tag": {tag}})
 	return w.Code, w.Header().Get("HX-Redirect"), w.Body.String()
 }
 
@@ -78,20 +78,20 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	recipe := "amends \"x\"\n// kept\nservices {\n  [\"web\"] {\n    " + oldImage + "\n  }\n}\n"
 	r, read := versionRig(t, func(string) string { return recipe })
 	r.host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-web", Image: webImage, State: "running", Status: "Up 1 hour", Stack: "web"}}
-	r.post("/web/stacks/web/updates", nil)
-	rows := r.do("GET", "/web/stacks/web/containers", r.session, nil).Body.String()
-	for _, want := range []string{`<span class="sr-only">newer: </span><b>9.9</b>`, "Change version", `aria-label="Change web to 9.9"`, `href="https://github.com/acme/app/releases"`} {
+	r.post("/web/stacks/local/web/updates", nil)
+	rows := r.do("GET", "/web/stacks/local/web/containers", r.session, nil).Body.String()
+	for _, want := range []string{`<span class="sr-only">newer: </span><b>9.9</b>`, `data-newer="9.9"`, "Change version", `aria-label="Change web to 9.9"`, `href="https://github.com/acme/app/releases"`} {
 		if !strings.Contains(rows, want) {
 			t.Fatalf("missing %q: %s", want, rows)
 		}
 	}
-	if api := r.do("GET", "/api/stacks/web/updates", hostsBearer(), nil).Body.String(); !strings.Contains(api, `"tag":"9.9"`) || !strings.Contains(api, `"release_notes":"https://github.com/acme/app/releases"`) {
+	if api := r.do("GET", "/api/stacks/local/web/updates", hostsBearer(), nil).Body.String(); !strings.Contains(api, `"tag":"9.9"`) || !strings.Contains(api, `"release_notes":"https://github.com/acme/app/releases"`) {
 		t.Fatal(api)
 	}
 	applies := r.host.Applies
 	code, location, body := askVersion(r, r.session, "web", "9.9")
 	want := strings.Replace(recipe, webImage, "registry.example.com/team/web:9.9", 1)
-	if code != 200 || !strings.HasPrefix(location, "/stacks/web") || read() != want {
+	if code != 200 || !strings.HasPrefix(location, r.onHost("/stacks/local/web")) || read() != want {
 		t.Fatalf("%d %q %s\n%s", code, location, body, read())
 	}
 	if r.host.Applies != applies {
@@ -111,7 +111,7 @@ func TestChangeVersionSaysWhereWhenItWillNotWrite(t *testing.T) {
 	t.Parallel()
 	built := "amends \"x\"\nlocal tag = \"1\"\nimage = \"registry.example.com/team/web:\\(tag)\"\n"
 	r, read := versionRig(t, func(string) string { return built })
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	if location != "" || read() != built || !strings.Contains(body, "compose.pkl:3") || !strings.Contains(body, "registry.example.com/team/web:9.9") {
 		t.Fatal(location, body)
@@ -146,7 +146,7 @@ func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
 	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	checkout := followGit(t, r, recipe, map[string]any{"url": "example", "branch": "main", "folder": "apps"})
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	after, err := os.ReadFile(checkout)
@@ -161,7 +161,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	checkout := followGit(t, r, recipe, map[string]any{"url": "example", "branch": "main", "folder": "apps", "repository": "homelab", "read_only": true})
 	repo := filepath.Dir(filepath.Dir(checkout))
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "c"}} {
@@ -177,7 +177,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 	testutil.OK(t, errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)))
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	after, err := os.ReadFile(checkout)
-	if location != "/stacks/web/change" || err != nil || string(after) != recipe || read() != recipe {
+	if location != r.onHost("/stacks/local/web/change") || err != nil || string(after) != recipe || read() != recipe {
 		t.Fatal(location, body, err)
 	}
 	st, err := r.store.Get("web")
@@ -194,7 +194,7 @@ func TestChangeVersionRefusals(t *testing.T) {
 	t.Parallel()
 	recipe := "amends \"x\"\n" + oldImage + "\n"
 	r, read := versionRig(t, func(string) string { return recipe })
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	cookie := r.session["Cookie"]
 	for name, header := range map[string]map[string]string{"nobody": nil, "no csrf": {"Cookie": cookie}, "wrong csrf": {"Cookie": cookie, "X-CSRF-Token": "nope"}} {
 		if code, location, _ := askVersion(r, header, "web", "9.9"); code == 200 || location != "" {

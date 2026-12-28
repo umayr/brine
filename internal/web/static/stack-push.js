@@ -1,6 +1,6 @@
-// Commit and push of a Git stack. The dialog lists what would be committed; the push is bound to that list by its token.
+// Push of a Git stack. The dialog lists what would be committed; the push is bound to that list by its token.
 (() => {
-  const name = document.querySelector('.stack-page').dataset.stackName;
+  const { stackName: name, stackRef: at } = document.querySelector('.stack-page').dataset;
   const byId = id => document.getElementById(id);
   let pushToken = '';
   let pushReviews = 0;
@@ -19,7 +19,7 @@
     const review = ++pushReviews;
     pushToken = '';
     confirm.disabled = true;
-    confirm.textContent = 'Commit and push';
+    confirm.textContent = 'Push';
     const message = byId('push-message-field');
     message.hidden = false;
     files.textContent = 'Comparing with the remote…';
@@ -29,7 +29,7 @@
     let pushOnly = false;
     let arrived = false;
     try {
-      const res = await fetch(`/api/stacks/${name}/git/push`, {headers: brineHeaders({}), cache: 'no-store'});
+      const res = await fetch(`/api/stacks/${at}/git/push`, {headers: brineHeaders({}), cache: 'no-store'});
       const answer = res.redirected ? null : await res.json();
       if (res.ok && answer) {
         const lines = (answer.files || []).map(file => `${file.status.padEnd(8)}${file.path}`);
@@ -116,7 +116,7 @@
     status.hidden = false;
 
     try {
-      const res = await fetch(`/api/stacks/${name}/git/push`, {
+      const res = await fetch(`/api/stacks/${at}/git/push`, {
         method: 'POST',
         body: body,
         headers: brineHeaders({'Content-Type': 'application/json'}),

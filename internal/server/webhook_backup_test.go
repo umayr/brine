@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -45,7 +46,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	}
 
 	// The data of a stack that is being moved is left alone.
-	s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	s.deploys.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 	if got := execute("moving"); got.Status != "rejected" || got.Reason != "stack_moving" || host.applies != 1 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}

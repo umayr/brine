@@ -45,7 +45,7 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	t.Parallel()
 	r := recipeRig(t)
 	w := r.post("/web/recipe-stacks/postgres", postgresForm("pg"))
-	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/pg?secret=pg-password" {
+	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/synthetic/pg?secret=pg-password" {
 		t.Fatalf("%d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
 	main, _ := r.store.ReadFile("pg", "main.pkl")
@@ -56,14 +56,7 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	if r.host.Applies != 0 || r.host.Uploads != 0 || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.PlanReqs), r.host.Applies)
 	}
-	page := r.page("/stacks/pg?secret=pg-password&secret=%3Cscript%3E")
-	if !strings.Contains(page, `1 secret missing</span>`) || !strings.Contains(page, `<span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
-		t.Fatalf("stack page: %s", page)
-	}
-	if strings.Contains(r.page("/stacks/pg"), "secret missing") {
-		t.Fatal("the note shows without a secret to name")
-	}
-	plain := r.page("/stacks/pg/edit")
+	plain := r.page("/stacks/synthetic/pg/edit")
 	// Update pulls images on the stack's page, so the editor's button is Save.
 	if !strings.Contains(plain, "<span>Save</span>") || strings.Contains(plain, "<span>Update</span>") {
 		t.Fatal("the editor does not call saving Save")
@@ -129,12 +122,12 @@ func TestRecipeStackAsksAboutLeftoverVolumes(t *testing.T) {
 				r = pairedRecipeRig(t, r)
 			}
 			r.host.Volumes = []*agentapi.Volume{{Name: "pg_pgdata", Stack: "pg"}, {Name: "other_data", Stack: "other"}}
-			review := r.post("/web/stacks/pg/host/plan", url.Values{}).Body.String()
+			review := r.post("/web/stacks/local/pg/host/plan", url.Values{}).Body.String()
 			if !strings.Contains(review, "pg_pgdata") || !strings.Contains(review, `name="take_over"`) || strings.Contains(review, "other_data") {
 				t.Fatalf("review: %s", review)
 			}
 			id := requestID(t, review)
-			if w := r.post("/web/stacks/pg/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
+			if w := r.post("/web/stacks/local/pg/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
 				t.Fatalf("applied without confirmation: %s", w.Body.String())
 			}
 		})

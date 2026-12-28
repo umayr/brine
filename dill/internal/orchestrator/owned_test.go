@@ -51,6 +51,10 @@ func TestOwnedKeepReason(t *testing.T) {
 		{name: "may hold snapshots", kind: "volume", v: volume("app_old"), snapshots: true, want: "stored snapshots"},
 		{name: "mounted with snapshots", kind: "volume", v: volume("app_data"), snapshots: true},
 		{name: "in use", kind: "volume", v: volume("app_data", func(v *Stored) { v.Users = []StoredUser{{"c9", "stopped_one"}} }), want: "in use by stopped_one"},
+		// Teardown with data: a take-over's stopped container still has it, and is named.
+		{name: "kept by a take-over", kind: "volume", v: volume("app_data", func(v *Stored) {
+			v.Users = []StoredUser{{"gone", "app_web"}, {"old", TakenName("app-web-1")}}
+		}), want: "in use by app-web-1.dill-taken-over"},
 		{name: "used only by what leaves", kind: "volume", v: volume("app_data", func(v *Stored) { v.Users = []StoredUser{{"gone", "app_web"}} })},
 	} {
 		scope := OwnedScope{Stack: "app", Leaving: map[string]bool{"gone": true}, Snapshots: tc.snapshots}

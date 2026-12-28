@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -21,8 +22,8 @@ func deployedRig(t *testing.T) *deployRig {
 	t.Helper()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
 		t.Fatalf("deploy: %d %s", w.Code, w.Body.String())
 	}
 	r.host.PlanReqs = nil
@@ -31,7 +32,7 @@ func deployedRig(t *testing.T) *deployRig {
 
 func (r *deployRig) drift(t *testing.T, query string) string {
 	t.Helper()
-	w := r.do("GET", "/web/stacks/web/drift"+query, r.session, nil)
+	w := r.do("GET", "/web/stacks/local/web/drift"+query, r.session, nil)
 	if w.Code != 200 {
 		t.Fatalf("drift: %d %s", w.Code, w.Body.String())
 	}
@@ -89,7 +90,7 @@ func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 // notDeployed is which pages say that the stack's saved source is not deployed.
 func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 	t.Helper()
-	st, err := r.store.Get(stack)
+	st, err := r.store.Get(store.StackID(stack))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 		out = "said"
 	}
 	for _, at := range []struct{ path, says string }{
-		{"/web/dashboard", "not deployed"}, {"/web/stacks", "not deployed"}, {"/stacks/" + stack, `id="stack-ahead"`},
+		{"/web/dashboard", "not deployed"}, {"/web/stacks", "not deployed"}, {"/stacks/local/" + stack, `id="stack-ahead"`},
 	} {
 		if got := strings.Contains(r.page(at.path), at.says); got != (out != "") {
 			t.Errorf("%s says %q: %v, want %v", at.path, at.says, got, out != "")
@@ -127,7 +128,7 @@ func TestASavedChangeIsNotDeployed(t *testing.T) {
 
 	// An agent's change has its own notice on the stack page, and only that.
 	testutil.OK(t, r.store.MarkAgentSource("web", ""))
-	if page := r.page("/stacks/web"); !strings.Contains(page, `id="stack-agent-source"`) || strings.Contains(page, `id="stack-ahead"`) {
+	if page := r.page("/stacks/local/web"); !strings.Contains(page, `id="stack-agent-source"`) || strings.Contains(page, `id="stack-ahead"`) {
 		t.Error("an agent's change shows other than its one notice")
 	}
 
@@ -219,7 +220,7 @@ func TestDriftNeedsADeploy(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
-	body := r.do("GET", "/web/stacks/web/drift", r.session, nil).Body.String()
+	body := r.do("GET", "/web/stacks/local/web/drift", r.session, nil).Body.String()
 	if !strings.Contains(body, `data-drift=""`) || len(r.host.PlanReqs) != 0 || strings.Contains(body, "ui-alert") || strings.Contains(body, "Compared") {
 		t.Fatalf("never deployed: %s", body)
 	}
@@ -230,14 +231,14 @@ func TestDriftNeedsADeploy(t *testing.T) {
 func TestDriftIsTheOwnersOnly(t *testing.T) {
 	t.Parallel()
 	r := deployedRig(t)
-	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if !strings.Contains(page, `id="stack-drift"`) || !strings.Contains(page, `hx-trigger="load, stack-drift"`) || !strings.Contains(page, "/static/stack-drift.js") {
 		t.Fatal("the stack page has no drift line")
 	}
-	if page := r.do("GET", "/stacks/web", hostsBearer(), nil).Body.String(); strings.Contains(page, `id="stack-drift"`) {
+	if page := r.do("GET", "/stacks/local/web", hostsBearer(), nil).Body.String(); strings.Contains(page, `id="stack-drift"`) {
 		t.Error("a token's page has a drift line")
 	}
-	if w := r.do("GET", "/web/stacks/web/drift", nil, nil); w.Code == 200 {
+	if w := r.do("GET", "/web/stacks/local/web/drift", nil, nil); w.Code == 200 {
 		t.Errorf("anonymous drift: %d", w.Code)
 	}
 	if len(r.host.PlanReqs) != 0 {
@@ -251,8 +252,8 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 	t.Parallel()
 	r := deployedRig(t)
 	r.host.Outcome = "unknown"
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
 		t.Fatalf("deploy: %d %s", w.Code, w.Body.String())
 	}
 	r.host.PlanReqs = nil
@@ -267,8 +268,8 @@ func TestDriftWhileADeployRuns(t *testing.T) {
 	t.Parallel()
 	r := deployedRig(t)
 	r.host.Outcome = "running"
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}})
 	r.host.PlanReqs = nil
 	body := r.drift(t, "?fresh=1")
 	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "<dd>No: a deploy is running") || len(r.host.PlanReqs) != 0 {
@@ -285,8 +286,8 @@ func TestDriftAfterABrineStop(t *testing.T) {
 	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="matches"`) {
 		t.Fatalf("before: %s", body)
 	}
-	id := requestID(t, r.post("/web/stacks/web/host/plan", url.Values{"action": {"stop"}}).Body.String())
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"stop"}}).Body.String())
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
 		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
 	}
 	r.host.PlanReqs = nil
@@ -306,7 +307,7 @@ func TestDriftCheckCutOffIsNotKept(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.host.OnPlan = cancel
 	r.host.PlanErr = context.Canceled
-	req := httptest.NewRequest("GET", "/web/stacks/web/drift", nil).WithContext(ctx)
+	req := httptest.NewRequest("GET", r.onHost("/web/stacks/local/web/drift"), nil).WithContext(ctx)
 	for k, v := range r.session {
 		req.Header.Set(k, v)
 	}
@@ -340,12 +341,12 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
+	id := requestID(t, r.post("/web/stacks/synthetic/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/synthetic/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
 	testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil))
 	body := r.drift(t, "?fresh=1")
 	_, ahead, _ := strings.Cut(body, `id="stack-variables-ahead"`)
-	if !strings.Contains(body, "<dd>No: variables changed, and the earlier values are not kept") || !strings.Contains(ahead, "/web/stacks/web/host/plan") || strings.Contains(body, "synthetic-value") {
+	if !strings.Contains(body, "<dd>No: variables changed, and the earlier values are not kept") || !strings.Contains(ahead, r.onHost("/web/stacks/synthetic/web/host/plan")) || strings.Contains(body, "synthetic-value") {
 		t.Fatalf("after adding a variable: %s", body)
 	}
 }

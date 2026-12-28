@@ -1,8 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
+const { stackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 // The fixture's "observability" stack: grafana and prometheus, two lines each.
-const address = query => new URL('/stacks/observability?tab=logs' + query, base).href;
+const address = query => new URL(`${stackPath('observability')}?tab=logs` + query, base).href;
 const lines = page => page.locator('#log-container .log-line:visible');
 const names = page => page.locator('#log-container .log-line:visible .log-name').allTextContents();
 

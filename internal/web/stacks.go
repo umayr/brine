@@ -12,10 +12,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
@@ -36,10 +38,10 @@ func (h *stackPages) routes(r router) {
 	r.short.Post("/web/stacks", h.stackCreate)
 	// Creating from Git has its own deadline.
 	r.Post("/web/stacks/git", h.stackGitCreate)
-	r.short.Get("/stacks/{name}", h.stackDetail)
-	r.short.Get("/web/stacks/{name}/containers", h.stackContainers)
-	r.short.Get("/web/stacks/{name}/usage", h.stackUsage)
-	r.short.Post("/web/stacks/{name}/auto-rollback", h.stackAutoRollback)
+	r.short.Get("/stacks/{host}/{name}", h.stackDetail)
+	r.short.Get("/web/stacks/{host}/{name}/containers", h.stackContainers)
+	r.short.Get("/web/stacks/{host}/{name}/usage", h.stackUsage)
+	r.short.Post("/web/stacks/{host}/{name}/auto-rollback", h.stackAutoRollback)
 }
 
 func (h *stackPages) stackList(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +74,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	live := h.readLive(wait, ages)
 	r = withLive(r, live)
 	rows, _ := h.stackRows(r, stacks, live.hosts)
-	view := buildStacks(rows, unreadable, h.groups.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))
+	view := buildStacks(rows, unreadable, h.atOf, h.groups.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))
 	chosen := h.groups.listGroupsOf(r)
 	chosen.apply(&view)
 	groupName := ""
@@ -89,13 +91,30 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 // unreadableStackPage is the page of a stack whose data cannot be read: what is
 // wrong, and Delete where the store can remove its folder.
 func (h *stackPages) unreadableStackPage(w http.ResponseWriter, r *http.Request, name string) {
+	// By host and name: another host may have a damaged stack of this name too.
+	var id store.StackID
+	if host, ok := hosts.ByAddressName(h, chi.URLParam(r, "host")); ok {
+		id = h.Stacks.FolderOf(host, name)
+	}
 	broken, err := h.Stacks.Unreadable()
 	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
-		return s.Name == name && s.Removable
+		return s.ID == id && s.Removable
 	})
 	h.render(w, "stacks/unreadable.html", &unreadableStackData{
-		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Removable: removable,
+		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Ref: addressed(r), Removable: removable,
 	})
+}
+
+// noStackPage answers for a stack that could not be looked up.
+func (h *stackPages) noStackPage(w http.ResponseWriter, r *http.Request, name string, err error) {
+	switch {
+	case errors.Is(err, store.ErrStackNotFound) || store.ValidateStackName(name) != nil:
+		http.Error(w, "Stack not found", http.StatusNotFound)
+	case errors.Is(err, store.ErrStackUnreadable):
+		h.unreadableStackPage(w, r, name)
+	default:
+		http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
+	}
 }
 
 func (h *stackPages) stackDetail(w http.ResponseWriter, r *http.Request) {
@@ -104,24 +123,25 @@ func (h *stackPages) stackDetail(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http.Request, variableError string) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	found, err := h.stackNamed(r)
+	if err != nil {
+		h.noStackPage(w, r, name, err)
+		return
+	}
+	id := found.ID
+	unlock, admitted := h.readStack(w, r, id)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	// Read again now that it is held.
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
-		if errors.Is(err, store.ErrStackNotFound) {
-			http.Error(w, "Stack not found", http.StatusNotFound)
-		} else if errors.Is(err, store.ErrStackUnreadable) {
-			h.unreadableStackPage(w, r, name)
-		} else {
-			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
-		}
+		h.noStackPage(w, r, name, err)
 		return
 	}
 
-	files, err := h.Stacks.Files(name)
+	files, err := h.Stacks.Files(id)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
@@ -136,7 +156,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	}
 	fileContents := make(map[string]string, len(files))
 	for _, f := range files {
-		content, err := h.Stacks.ReadFile(name, f)
+		content, err := h.Stacks.ReadFile(id, f)
 		if err != nil {
 			http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 			return
@@ -148,7 +168,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	var gitCanCommit bool
 	var gitModules submodulesView
 	if stack.Git != nil {
-		repoDir, err := h.Stacks.RepoDir(name)
+		repoDir, err := h.Stacks.RepoDir(id)
 		if err == nil {
 			revision, err = h.Git.ShortRef(r.Context(), repoDir)
 			gitModules.List, gitModules.Err = h.Git.Submodules(repoDir, stack.Git.Folder)
@@ -176,6 +196,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	// The source is read. The rest waits for hosts.
 	unlock()
 	detail := &stackDetailData{
+		Ref:             h.at(stack),
 		Owner:           auth.IsAccount(r),
 		GitRevision:     revision,
 		GitModules:      gitModules,
@@ -192,12 +213,10 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
 	}
 	if role.CanOwn() {
-		detail.Variables = h.secrets.stackVariables(r.Context(), name, variableError)
+		detail.Variables = h.secrets.stackVariables(r.Context(), id, variableError)
 		detail.ManagedSecrets = true
-		// A stack from Git can only be refused it, so it is not told.
-		detail.NewerRecipe = stack.Git == nil && h.catalog.recipeOf(stack).State == recipeNewer
+		detail.NewerRecipe = h.newerRecipe(r, stack)
 	}
-	detail.NeededSecrets = neededSecrets(r)
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
 	detail.QuadletStop = quadletStop(r)
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
@@ -214,8 +233,8 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
-	detail.Waiting = h.deploys.waitingOf(name)
-	detail.Drafts = h.accounts.waitingDrafts(r, name)
+	detail.Waiting = h.deploys.waitingOf(id)
+	detail.Drafts = h.accounts.waitingDrafts(r, id)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
 	detail.OnePerson = !h.Auth.OIDCEnabled()
 	// Drift is a plan on the stack's host, which needs a signed-in account.
@@ -228,6 +247,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
 	h.fillStackPage(r, detail, on, failure)
+	detail.pageData = detail.pageData.showing(detail.Ref, id)
 	h.render(w, "stacks/detail.html", detail)
 }
 
@@ -278,19 +298,23 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
 	entrypointContent = pkl.WithStackName(entrypointContent, name)
 
-	if _, err := h.Stacks.Create(name, entrypointContent); err != nil {
+	host, err := h.formHost(r.FormValue("host"))
+	if err != nil {
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "host", Why: err.Error()})
+		return
+	}
+	made, err := h.Stacks.CreateFiles(host, name, "compose.pkl", map[string]string{"compose.pkl": entrypointContent})
+	if err != nil {
 		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
+	audit.NoteMade(r.Context(), made.Host, name, made.ID)
+	// Held until it has all its files.
+	defer h.Agent.Dill().LockStack(made.ID)()
 
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -300,10 +324,10 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		if filenames[i] == "" {
 			continue
 		}
-		if err := h.Stacks.WriteFile(name, filenames[i], filecontents[i]); err != nil {
+		if err := h.Stacks.WriteFile(made.ID, filenames[i], filecontents[i]); err != nil {
 			// The stack was made just now, under the lock: take all of it back.
 			state := "Stack not created"
-			if h.Stacks.Delete(name) != nil {
+			if h.Stacks.Delete(made.ID) != nil {
 				state = "Stack created"
 			}
 			h.renderAlert(w, "error", fmt.Sprintf("%s: failed to write %s: %s", state, filenames[i], err.Error()))
@@ -311,27 +335,35 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.created(r, name)
+	h.created(r, made.ID)
 	left := composeNotice(r.PostForm)
-	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
-	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
+	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), made.ID))
+	w.Header().Set("HX-Redirect", madeLocation(r, h.at(made), left))
 	w.WriteHeader(http.StatusOK)
 }
 
 // stackContainers is the Overview's read of a stack's containers.
 func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
+	// Answer a part even on failure, so that a later read can recover. Never
+	// expose subprocess output or workspace paths.
+	unreadable := func() {
+		h.render(w, "stack-containers", stackOverview{Name: name, Ref: addressed(r), Failure: &stackAlert{Level: levelUnknown, Text: "Containers not readable",
+			Why: "Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable."}})
+	}
+	found, err := h.stackNamed(r)
+	if err != nil {
+		unreadable()
+		return
+	}
+	unlock, admitted := h.readStack(w, r, found.ID)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	// Answer a part even on failure, so that a later read can recover. Never
-	// expose subprocess output or workspace paths.
-	stack, err := h.Stacks.Get(name)
-	if err != nil || stack == nil {
-		h.render(w, "stack-containers", stackOverview{Name: name, Failure: &stackAlert{Level: levelUnknown, Text: "Containers not readable",
-			Why: "Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable."}})
+	stack, err := h.Stacks.Get(found.ID)
+	if err != nil {
+		unreadable()
 		return
 	}
 	unlock()
@@ -384,23 +416,24 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		Submodules:   r.FormValue("git_submodules") == "on",
 	}
 
-	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
-	defer cancel()
-	unlock, err := h.Agent.Dill().LockStackContext(ctx, name)
+	host, err := h.formHost(r.FormValue("host"))
 	if err != nil {
-		h.renderAlert(w, "error", "Git stack creation failed; check the stack name before retrying")
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "host", Why: err.Error()})
 		return
 	}
-	defer unlock()
-	if _, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, name, src, entrypoint); err != nil {
+	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
+	defer cancel()
+	made, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, host, name, src, entrypoint)
+	if err != nil {
 		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
 	}
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	audit.NoteMade(r.Context(), made.Host, name, made.ID)
+	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
-	w.Header().Set("HX-Redirect", madeLocation(r, name, h.catalog.lackedSecrets(r.Context(), name)))
+	w.Header().Set("HX-Redirect", madeLocation(r, h.at(made), h.catalog.lackedSecrets(r.Context(), made.ID)))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -411,8 +444,11 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
 		return
 	}
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	id, ok := h.alertStackAt(w, r)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return
 	}
@@ -422,7 +458,7 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Invalid form data. Nothing was saved.")
 		return
 	}
-	if err := h.Stacks.SetAutoRollback(name, r.PostFormValue("auto_rollback") == "on"); err != nil {
+	if err := h.Stacks.SetAutoRollback(id, r.PostFormValue("auto_rollback") == "on"); err != nil {
 		h.renderAlert(w, "error", "The setting could not be saved")
 		return
 	}
@@ -432,7 +468,7 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 
 type unreadableStackData struct {
 	pageData
-	Name      string
+	Name, Ref string
 	Removable bool
 }
 
@@ -451,6 +487,7 @@ type submodulesView struct {
 }
 
 type stackDetailData struct {
+	Ref string // the stack's "host/name"
 	// Owner is set for the signed-in owner, who alone is given deploy history.
 	Owner bool
 	// NewerRecipe is set for an owner when the catalog's app has a newer recipe
@@ -461,8 +498,6 @@ type stackDetailData struct {
 	pageData
 	Variables      stackVariablesData
 	ManagedSecrets bool
-	// NeededSecrets names the secrets a stack just made still lacks.
-	NeededSecrets []string
 	// ComposeProject and ComposeVariables are set for a stack just made from
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string

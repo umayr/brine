@@ -25,11 +25,11 @@ var (
 // SetTarget has a stack without containers deploy to another host from now on:
 // a paired one by its ID, or Brine's own machine as "".
 func (s *Service) SetTarget(ctx context.Context, stack *store.Stack, to string) error {
-	return s.Requests.SetTarget(ctx, stack.Name, func() error {
+	return s.Requests.SetTarget(ctx, stack.ID, func() error {
 		if err := s.noContainers(ctx, stack); err != nil {
 			return err
 		}
-		return s.stacks.SetHost(stack.Name, to)
+		return s.stacks.SetHost(stack.ID, to)
 	})
 }
 
@@ -81,19 +81,23 @@ func (s *Service) LeaveLostHost(ctx context.Context, stack *store.Stack, to, con
 		return false, ErrConfirmName
 	}
 	change := func() error {
+		// Refused before auto-deploy is touched.
+		if err := s.stacks.NameFree(to, stack.Name, stack.ID); err != nil {
+			return err
+		}
 		if stack.Git != nil && stack.Git.AutoDeploy {
-			if err := s.PauseAutoDeploy(stack.Name); err != nil {
+			if err := s.PauseAutoDeploy(stack.ID); err != nil {
 				return err
 			}
 			paused = true
 		}
-		return s.stacks.SetHost(stack.Name, to)
+		return s.stacks.SetHost(stack.ID, to)
 	}
 	if paired {
 		// It may come back and answer.
-		err = s.Requests.SetTarget(ctx, stack.Name, change)
+		err = s.Requests.SetTarget(ctx, stack.ID, change)
 	} else {
-		err = s.Requests.LeaveHost(ctx, stack.Name, stack.Host, change)
+		err = s.Requests.LeaveHost(ctx, stack.ID, stack.Host, change)
 	}
 	return paused, err
 }

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestWorkspaceStackKeepsANestedConfig(t *testing.T) {
@@ -33,7 +35,7 @@ func TestWorkspaceStackKeepsANestedConfig(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(folder, "conf", "sites")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("a made folder: %v %v", info, err)
 	}
-	for _, list := range []func(string) ([]string, error){st.Files, st.SourceFiles} {
+	for _, list := range []func(store.StackID) ([]string, error){st.Files, st.SourceFiles} {
 		files, err := list("web")
 		if err != nil || !slices.Contains(files, "conf/nginx.conf") || !slices.Contains(files, "conf/sites/default.conf") {
 			t.Fatalf("listed: %v %v", files, err)

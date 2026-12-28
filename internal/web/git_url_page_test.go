@@ -14,10 +14,10 @@ func TestStackPageNamesTheSSHUser(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	repo := testutil.Repo(t, r.store, "g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "git@example.invalid:org/repo.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "", "g", &store.GitSource{URL: "git@example.invalid:org/repo.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); strings.Count(page, "git@example.invalid:org/repo.git") != 1 {
+	if page := r.do("GET", "/stacks/local/g", r.session, nil).Body.String(); strings.Count(page, "git@example.invalid:org/repo.git") != 1 {
 		t.Fatalf("the page does not name the repository as it is cloned: %s", page)
 	}
 }
@@ -31,10 +31,10 @@ func TestReadOnlyGitStackIsNotEdited(t *testing.T) {
 	r.handler.Recipes = recipes
 	repo := testutil.Repo(t, r.store, "g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
-	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/repo.git", Branch: "main", ReadOnly: true}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "", "g", &store.GitSource{URL: "https://example.invalid/repo.git", Branch: "main", ReadOnly: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	w := r.do("GET", "/stacks/g/edit", r.session, nil)
+	w := r.do("GET", "/stacks/local/g/edit", r.session, nil)
 	page := w.Body.String()
 	if w.Code != 200 || !strings.Contains(page, `id="pkl-readonly"`) {
 		t.Fatalf("not shown: %d %s", w.Code, page)

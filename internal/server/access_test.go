@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -67,7 +68,7 @@ func withRealPkl(t *testing.T) *classFixture {
 	testutil.OK(t, variables.Set("", "OTHER_STACKS_DB_PASSWORD", globalSentinel, false))
 	runner := dill.New()
 	runner.Variables = variables
-	runner.ResolveStack = func(string) (string, error) { return "web", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "web", "web", nil }
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
 	cfg := config.Default()
 	cfg.DataDir = dataDir
@@ -117,7 +118,7 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 		`x = read("https://` + ln.Addr().String() + `/internal-admin").text` + "\n",
 		"",
 	}
-	for _, path := range []string{"/web/stacks/web/validate", "/web/stacks/web/validate?pkl_content=x", "/web/stacks/web/validate?live=1"} {
+	for _, path := range []string{"/web/stacks/local/web/validate", "/web/stacks/local/web/validate?pkl_content=x", "/web/stacks/local/web/validate?live=1"} {
 		for _, draft := range drafts {
 			for _, live := range []string{"", "1"} {
 				w := f.send(f.submit(deployer, path, url.Values{"live": {live}, "pkl_content": {draft}, "active_file": {"compose.pkl"}}))
@@ -131,11 +132,11 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 		t.Errorf("a deployer's draft made Brine open %d connection(s)", n)
 	}
 	// The saved recipe is what validate is for.
-	if w := f.send(f.submit(deployer, "/web/stacks/web/validate/saved", url.Values{"live": {"1"}, "pkl_content": {drafts[0]}})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-problem") {
+	if w := f.send(f.submit(deployer, "/web/stacks/local/web/validate/saved", url.Values{"live": {"1"}, "pkl_content": {drafts[0]}})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-problem") {
 		t.Errorf("a deployer's saved entrypoint: %d %.300s", w.Code, w.Body.String())
 	}
 	// An owner's draft is still evaluated.
-	if w := f.send(f.submit(f.owner, "/web/stacks/web/validate", url.Values{"pkl_content": {drafts[0]}})); !strings.Contains(w.Body.String(), "data-problem") {
+	if w := f.send(f.submit(f.owner, "/web/stacks/local/web/validate", url.Values{"pkl_content": {drafts[0]}})); !strings.Contains(w.Body.String(), "data-problem") {
 		t.Errorf("an owner's draft: %d %.300s", w.Code, w.Body.String())
 	}
 }
@@ -148,14 +149,14 @@ func TestViewerSeesNoLabelValues(t *testing.T) {
 	viewer, token := f.session(t, "sso:viewer", auth.RoleViewer), f.token(t, "viewer-token", auth.RoleViewer)
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	const name = "traefik.http.middlewares.auth.basicauth.users"
-	for _, path := range []string{"/api/containers", "/api/containers/c1", "/api/stacks/web/containers", "/containers/c1", "/web/stacks/web/containers", "/web/containers"} {
+	for _, path := range []string{"/api/containers", "/api/containers/c1", "/api/stacks/local/web/containers", "/containers/c1", "/web/stacks/local/web/containers", "/web/containers"} {
 		for who, r := range map[string]*http.Request{"session": f.as(viewer, false, http.MethodGet, path), "token": withToken(token, http.MethodGet, path)} {
 			if w := f.send(r); strings.Contains(w.Body.String(), labelSentinel) {
 				t.Errorf("viewer %s GET %s carries a label's value", who, path)
 			}
 		}
 	}
-	for _, path := range []string{"/api/containers", "/api/containers/c1", "/api/stacks/web/containers", "/containers/c1"} {
+	for _, path := range []string{"/api/containers", "/api/containers/c1", "/api/stacks/local/web/containers", "/containers/c1"} {
 		if w := f.send(f.as(viewer, false, http.MethodGet, path)); !strings.Contains(w.Body.String(), name) {
 			t.Errorf("viewer GET %s: %d lacks the label's name", path, w.Code)
 		}
@@ -170,21 +171,21 @@ func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
 	t.Parallel()
 	f := withRealPkl(t)
 	viewer, token := f.session(t, "sso:viewer", auth.RoleViewer), f.token(t, "viewer-token", auth.RoleViewer)
-	owner := f.send(f.as(f.owner, false, http.MethodGet, "/api/stacks/web")).Body.String()
+	owner := f.send(f.as(f.owner, false, http.MethodGet, "/api/stacks/local/web")).Body.String()
 	if !strings.Contains(owner, sourceSentinel) {
 		t.Fatal("the owner's read has no source: this test would prove nothing")
 	}
 	paths := []string{
-		"/api/stacks/web", "/api/stacks/web/", "/api/stacks/web//", "//api/stacks/web", "/api//stacks/web", "/api/stacks/./web", "/api/stacks/x/../web",
-		"/api/stacks/web/.", "/api/stacks/web%2F", "/api/stacks/web%2f", "/api/stacks%2Fweb", "/api%2Fstacks%2Fweb", "/api/stacks/%77eb", "/api/stacks/web%00",
-		"/api/stacks/web;a=b", "/api/stacks/web/files/compose.pkl", "/api/stacks/web/files/compose.pkl/", "/api/stacks/web/files//compose.pkl",
-		"/api/stacks/web/files/compose%2Epkl", "/api/stacks/web/files/%63ompose.pkl", "/api/stacks/web/containers/../files/compose.pkl",
-		"/api/stacks/web/containers/..%2Ffiles%2Fcompose.pkl", "/api/stacks/web/containers%2F..%2Ffiles/compose.pkl",
-		"/static/../api/stacks/web", "/static/..%2Fapi/stacks/web", "/static/%2e%2e/api/stacks/web", "/login/../api/stacks/web", "/api/health/../stacks/web",
-		"/web/stacks/web/download?file=compose.pkl", "/web/stacks/web/download/?file=compose.pkl", "/web/stacks/web/containers/../download?file=compose.pkl",
-		"/web/stacks/web/%64ownload?file=compose.pkl", "/stacks/web/edit", "/stacks/web/edit/", "/stacks/web/./edit", "/stacks/web/%65dit",
-		"/stacks/web?tab=compose", "/stacks/web/variables", "/variables", "/API/stacks/web", "/api/stacks/WEB", "/api/stacks/web?_method=GET",
-		"/api/stacks/web/plan", "/api/stacks/web/validate", "/api/stacks/web/git", "/web/stacks/web/jobs", "/settings/audit/export",
+		"/api/stacks/local/web", "/api/stacks/local/web/", "/api/stacks/local/web//", "//api/stacks/local/web", "/api//stacks/local/web", "/api/stacks/local/./web", "/api/stacks/local/x/../web",
+		"/api/stacks/local/web/.", "/api/stacks/local/web%2F", "/api/stacks/local/web%2f", "/api/stacks%2Flocal%2Fweb", "/api%2Fstacks%2Flocal%2Fweb", "/api/stacks/local/%77eb", "/api/stacks/%6Cocal/web", "/api/stacks/LOCAL/web", "/api/stacks/synthetic/web", "/api/stacks/SYNTHETIC/web", "/api/stacks/local/web%00",
+		"/api/stacks/local/web;a=b", "/api/stacks/local/web/files/compose.pkl", "/api/stacks/local/web/files/compose.pkl/", "/api/stacks/local/web/files//compose.pkl",
+		"/api/stacks/local/web/files/compose%2Epkl", "/api/stacks/local/web/files/%63ompose.pkl", "/api/stacks/local/web/containers/../files/compose.pkl",
+		"/api/stacks/local/web/containers/..%2Ffiles%2Fcompose.pkl", "/api/stacks/local/web/containers%2F..%2Ffiles/compose.pkl",
+		"/static/../api/stacks/local/web", "/static/..%2Fapi/stacks/local/web", "/static/%2e%2e/api/stacks/local/web", "/login/../api/stacks/local/web", "/api/health/../stacks/local/web",
+		"/web/stacks/local/web/download?file=compose.pkl", "/web/stacks/local/web/download/?file=compose.pkl", "/web/stacks/local/web/containers/../download?file=compose.pkl",
+		"/web/stacks/local/web/%64ownload?file=compose.pkl", "/stacks/local/web/edit", "/stacks/local/web/edit/", "/stacks/local/web/./edit", "/stacks/local/web/%65dit",
+		"/stacks/local/web?tab=compose", "/stacks/local/web/variables", "/variables", "/API/stacks/local/web", "/api/stacks/local/WEB", "/api/stacks/local/web?_method=GET",
+		"/api/stacks/local/web/plan", "/api/stacks/local/web/validate", "/api/stacks/local/web/git", "/web/stacks/local/web/jobs", "/settings/audit/export",
 	}
 	for _, path := range paths {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND", "get"} {
@@ -200,17 +201,17 @@ func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
 	// A deployer's change routes do not become an owner's by spelling either.
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	for _, tc := range []struct{ method, path string }{
-		{http.MethodPut, "/api/stacks/web"}, {http.MethodPut, "/api/stacks/web/"}, {http.MethodPut, "/api/stacks/web/files/compose.pkl"},
-		{http.MethodPut, "/api/stacks/web/start/../files/compose.pkl"}, {http.MethodPost, "/api/stacks/web/start/../entrypoint"},
-		{http.MethodPut, "/web/stacks/web"}, {http.MethodPut, "/web/stacks/web/validate/../files/compose.pkl"}, {http.MethodPost, "/web/stacks/web/validate/../fmt"},
-		{http.MethodPost, "/stacks/web/variables"}, {http.MethodPost, "/variables"}, {http.MethodDelete, "/api/stacks/web"}, {http.MethodPost, "/api/stacks/web/teardown"},
-		{http.MethodPost, "/settings/general"}, {http.MethodPost, "/settings/people/role"}, {http.MethodPatch, "/api/stacks/web/git"},
+		{http.MethodPut, "/api/stacks/local/web"}, {http.MethodPut, "/api/stacks/local/web/"}, {http.MethodPut, "/api/stacks/local/web/files/compose.pkl"},
+		{http.MethodPut, "/api/stacks/local/web/start/../files/compose.pkl"}, {http.MethodPost, "/api/stacks/local/web/start/../entrypoint"},
+		{http.MethodPut, "/web/stacks/local/web"}, {http.MethodPut, "/web/stacks/local/web/validate/../files/compose.pkl"}, {http.MethodPost, "/web/stacks/local/web/validate/../fmt"},
+		{http.MethodPost, "/stacks/local/web/variables"}, {http.MethodPost, "/variables"}, {http.MethodDelete, "/api/stacks/local/web"}, {http.MethodPost, "/api/stacks/local/web/teardown"},
+		{http.MethodPost, "/settings/general"}, {http.MethodPost, "/settings/people/role"}, {http.MethodPatch, "/api/stacks/local/web/git"},
 	} {
 		if w := f.send(f.as(deployer, true, tc.method, tc.path)); w.Code != http.StatusForbidden {
 			t.Errorf("deployer %s %s: %d, want 403", tc.method, tc.path, w.Code)
 		}
 	}
-	if got := f.send(f.as(f.owner, false, http.MethodGet, "/api/stacks/web")).Body.String(); !strings.Contains(got, sourceSentinel) {
+	if got := f.send(f.as(f.owner, false, http.MethodGet, "/api/stacks/local/web")).Body.String(); !strings.Contains(got, sourceSentinel) {
 		t.Error("the source was changed by a refused request")
 	}
 }
@@ -220,7 +221,7 @@ func TestPrivatePagesAreNotCached(t *testing.T) {
 	t.Parallel()
 	f := withRealPkl(t)
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
-	for _, path := range []string{"/", "/stacks", "/stacks/web", "/containers/c1", "/settings", "/settings/tokens", "/web/palette", "/api/stacks", "/api/containers", "/activity", "/attention"} {
+	for _, path := range []string{"/", "/stacks", "/stacks/local/web", "/containers/c1", "/settings", "/settings/tokens", "/web/palette", "/api/stacks", "/api/containers", "/activity", "/attention"} {
 		w := f.send(f.as(viewer, false, http.MethodGet, path))
 		if cc := w.Header().Get("Cache-Control"); w.Code == http.StatusOK && !strings.Contains(cc, "no-store") {
 			t.Errorf("session GET %s: %d Cache-Control %q", path, w.Code, cc)
@@ -288,7 +289,7 @@ func TestRefusalsOfAnAccountAreRecordedThroughAStrangersFlood(t *testing.T) {
 	for range 25 {
 		f.send(withToken(auth.TokenPrefix+"wrong", http.MethodGet, "/api/stacks"))
 	}
-	if w := f.send(withToken(deployer, http.MethodPost, "/api/stacks/web/teardown")); w.Code != http.StatusForbidden {
+	if w := f.send(withToken(deployer, http.MethodPost, "/api/stacks/local/web/teardown")); w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
 	}
 	if !strings.Contains(auditFile(t, f.s), `"actor":"token:ci"`) {

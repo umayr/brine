@@ -31,14 +31,14 @@ func rollbackRig(t *testing.T, target string) *deployRig {
 }
 
 func (r *deployRig) plan(form url.Values) string {
-	return r.post("/web/stacks/web/host/plan", form).Body.String()
+	return r.post("/web/stacks/local/web/host/plan", form).Body.String()
 }
 
 // apply applies the review and returns its record.
 func (r *deployRig) apply(t *testing.T, review string) *hostdeploy.Record {
 	t.Helper()
 	id := requestID(t, review)
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 {
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	rec, err := r.svc.Store.Load("web", id)
@@ -49,7 +49,7 @@ func (r *deployRig) apply(t *testing.T, review string) *hostdeploy.Record {
 }
 
 func (r *deployRig) history() string {
-	return r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
+	return r.do("GET", "/web/stacks/local/web/host/history", r.session, nil).Body.String()
 }
 
 func (r *deployRig) lastPlanned() *agentapi.DeployRequest {
@@ -206,7 +206,7 @@ func TestRecoverNeedsAChoiceAndACSRFToken(t *testing.T) {
 		}
 	}
 	noToken := map[string]string{"Cookie": r.session["Cookie"]}
-	w := r.do("POST", "/web/stacks/web/host/plan", noToken, url.Values{"action": {"recover"}, "recover": {"previous"}})
+	w := r.do("POST", "/web/stacks/local/web/host/plan", noToken, url.Values{"action": {"recover"}, "recover": {"previous"}})
 	if w.Code != 403 || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("without a CSRF token: %d", w.Code)
 	}
@@ -224,7 +224,7 @@ func TestContainersChangedSinceTheReview(t *testing.T) {
 			}
 			review := r.plan(url.Values{"action": {"recover"}, "recover": {"previous"}})
 			r.host.ApplyRefusal = &agentapi.Refusal{Reason: "review_changed"}
-			w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
+			w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
 			body := w.Body.String() + r.history()
 			if strings.Contains(body, `data-level="done"`) || strings.Contains(body, "outcome=succeeded") || !strings.Contains(body, "review_changed") {
 				t.Fatalf("%d %s", w.Code, body)
@@ -239,7 +239,7 @@ func TestStackPageOffersRecoveryOfSetAsideContainers(t *testing.T) {
 	t.Parallel()
 	r := rollbackRig(t, "paired")
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app.dill-previous", Image: "web:1", State: "exited", Stack: "web", Labels: map[string]string{"dill.stack": "web"}}}
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	for _, want := range []string{`id="update-interrupted"`, "web-app.dill-previous", "Recover previous containers", "Recover current containers"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page lacks %q", want)
@@ -253,7 +253,7 @@ func TestUpdateRollbackChoice(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
-			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
+			_, review, _ := pullAnswer(r.post("/web/stacks/local/web/host/update-pull", url.Values{}))
 			if !strings.Contains(review, "Roll back if it fails") || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", review)
 			}
@@ -275,7 +275,7 @@ func TestUpdateRefusedRollback(t *testing.T) {
 	t.Parallel()
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.RollbackRefusal = "the project shares a network"
-	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+	out := r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()
 	if !strings.Contains(out, "shares a network") || !strings.Contains(out, "Review without rollback") || strings.Contains(out, "data-host-apply-button") || reviewed(t, r) != 0 {
 		t.Fatalf("%s", out)
 	}

@@ -24,9 +24,12 @@
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Brine uses an agent only if both run the same release, so a change here
-//     needs no care for older agents. Describe is the exception: it is how Brine
-//     learns which release an agent is, so DescribeResponse keeps the numbers of
-//     agent_version, access, features and engine. Stored records hold
+//     needs no care for older agents. Two calls are the exception. Describe is
+//     how Brine learns which release an agent is, so DescribeResponse keeps the
+//     numbers of agent_version, access, features, engine and self_upgrade.
+//     Upgrade is how Brine gives an agent of an older release its own, so it,
+//     its messages, SelfUpgrade and UpgradeCode stay the same from release to
+//     release: add to them, never change them. Stored records hold
 //     DeployRequest, DeployPlan and DeployResult: never take a field from those.
 
 package agentapi
@@ -45,6 +48,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	HostService_Describe_FullMethodName             = "/brine.agent.v1.HostService/Describe"
+	HostService_Upgrade_FullMethodName              = "/brine.agent.v1.HostService/Upgrade"
 	HostService_ListContainers_FullMethodName       = "/brine.agent.v1.HostService/ListContainers"
 	HostService_InspectContainer_FullMethodName     = "/brine.agent.v1.HostService/InspectContainer"
 	HostService_StreamContainerLogs_FullMethodName  = "/brine.agent.v1.HostService/StreamContainerLogs"
@@ -76,6 +80,8 @@ const (
 	HostService_ListSnapshots_FullMethodName        = "/brine.agent.v1.HostService/ListSnapshots"
 	HostService_RemoveSnapshot_FullMethodName       = "/brine.agent.v1.HostService/RemoveSnapshot"
 	HostService_ListDataSnapshots_FullMethodName    = "/brine.agent.v1.HostService/ListDataSnapshots"
+	HostService_KeptContainers_FullMethodName       = "/brine.agent.v1.HostService/KeptContainers"
+	HostService_RemoveKeptContainers_FullMethodName = "/brine.agent.v1.HostService/RemoveKeptContainers"
 	HostService_SecretRequirements_FullMethodName   = "/brine.agent.v1.HostService/SecretRequirements"
 	HostService_SecretStatus_FullMethodName         = "/brine.agent.v1.HostService/SecretStatus"
 	HostService_WriteSecret_FullMethodName          = "/brine.agent.v1.HostService/WriteSecret"
@@ -102,6 +108,12 @@ type HostServiceClient interface {
 	// Describe reports what the agent is and what it allows. Brine calls it once
 	// after each connection, before anything else.
 	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
+	// Upgrade replaces the agent with one of a later release, from the repository
+	// its own image came from. An agent takes it only if its host allows that
+	// (brine agent --self-upgrade). With Describe it is all a Brine may ask of an
+	// agent of another release, so it never changes. The agent answers STARTED
+	// once a helper is doing it; how it ended is in the next Describe.
+	Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error)
 	ListContainers(ctx context.Context, in *ListContainersRequest, opts ...grpc.CallOption) (*ListContainersResponse, error)
 	InspectContainer(ctx context.Context, in *InspectContainerRequest, opts ...grpc.CallOption) (*InspectContainerResponse, error)
 	StreamContainerLogs(ctx context.Context, in *StreamContainerLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamContainerLogsResponse], error)
@@ -181,6 +193,11 @@ type HostServiceClient interface {
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
 	// it. It changes nothing.
 	ListDataSnapshots(ctx context.Context, in *ListDataSnapshotsRequest, opts ...grpc.CallOption) (*ListDataSnapshotsResponse, error)
+	// KeptContainers lists what a take-over of the stack left stopped.
+	KeptContainers(ctx context.Context, in *KeptContainersRequest, opts ...grpc.CallOption) (*KeptContainersResponse, error)
+	// RemoveKeptContainers removes those of them that are named and do not run:
+	// the containers only, never volumes, networks or images.
+	RemoveKeptContainers(ctx context.Context, in *RemoveKeptContainersRequest, opts ...grpc.CallOption) (*RemoveKeptContainersResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
 	SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error)
@@ -251,6 +268,16 @@ func (c *hostServiceClient) Describe(ctx context.Context, in *DescribeRequest, o
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DescribeResponse)
 	err := c.cc.Invoke(ctx, HostService_Describe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpgradeResponse)
+	err := c.cc.Invoke(ctx, HostService_Upgrade_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -612,6 +639,26 @@ func (c *hostServiceClient) ListDataSnapshots(ctx context.Context, in *ListDataS
 	return out, nil
 }
 
+func (c *hostServiceClient) KeptContainers(ctx context.Context, in *KeptContainersRequest, opts ...grpc.CallOption) (*KeptContainersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(KeptContainersResponse)
+	err := c.cc.Invoke(ctx, HostService_KeptContainers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveKeptContainers(ctx context.Context, in *RemoveKeptContainersRequest, opts ...grpc.CallOption) (*RemoveKeptContainersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveKeptContainersResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveKeptContainers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SecretRequirementsResponse)
@@ -828,6 +875,12 @@ type HostServiceServer interface {
 	// Describe reports what the agent is and what it allows. Brine calls it once
 	// after each connection, before anything else.
 	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
+	// Upgrade replaces the agent with one of a later release, from the repository
+	// its own image came from. An agent takes it only if its host allows that
+	// (brine agent --self-upgrade). With Describe it is all a Brine may ask of an
+	// agent of another release, so it never changes. The agent answers STARTED
+	// once a helper is doing it; how it ended is in the next Describe.
+	Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error)
 	ListContainers(context.Context, *ListContainersRequest) (*ListContainersResponse, error)
 	InspectContainer(context.Context, *InspectContainerRequest) (*InspectContainerResponse, error)
 	StreamContainerLogs(*StreamContainerLogsRequest, grpc.ServerStreamingServer[StreamContainerLogsResponse]) error
@@ -907,6 +960,11 @@ type HostServiceServer interface {
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
 	// it. It changes nothing.
 	ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error)
+	// KeptContainers lists what a take-over of the stack left stopped.
+	KeptContainers(context.Context, *KeptContainersRequest) (*KeptContainersResponse, error)
+	// RemoveKeptContainers removes those of them that are named and do not run:
+	// the containers only, never volumes, networks or images.
+	RemoveKeptContainers(context.Context, *RemoveKeptContainersRequest) (*RemoveKeptContainersResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
 	SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error)
@@ -975,6 +1033,9 @@ type UnimplementedHostServiceServer struct{}
 
 func (UnimplementedHostServiceServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Describe not implemented")
+}
+func (UnimplementedHostServiceServer) Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Upgrade not implemented")
 }
 func (UnimplementedHostServiceServer) ListContainers(context.Context, *ListContainersRequest) (*ListContainersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListContainers not implemented")
@@ -1069,6 +1130,12 @@ func (UnimplementedHostServiceServer) RemoveSnapshot(context.Context, *RemoveSna
 func (UnimplementedHostServiceServer) ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDataSnapshots not implemented")
 }
+func (UnimplementedHostServiceServer) KeptContainers(context.Context, *KeptContainersRequest) (*KeptContainersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method KeptContainers not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveKeptContainers(context.Context, *RemoveKeptContainersRequest) (*RemoveKeptContainersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveKeptContainers not implemented")
+}
 func (UnimplementedHostServiceServer) SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SecretRequirements not implemented")
 }
@@ -1155,6 +1222,24 @@ func _HostService_Describe_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).Describe(ctx, req.(*DescribeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Upgrade_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpgradeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Upgrade(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Upgrade_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Upgrade(ctx, req.(*UpgradeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1656,6 +1741,42 @@ func _HostService_ListDataSnapshots_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_KeptContainers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(KeptContainersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).KeptContainers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_KeptContainers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).KeptContainers(ctx, req.(*KeptContainersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveKeptContainers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveKeptContainersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveKeptContainers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveKeptContainers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveKeptContainers(ctx, req.(*RemoveKeptContainersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_SecretRequirements_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SecretRequirementsRequest)
 	if err := dec(in); err != nil {
@@ -1935,6 +2056,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_Describe_Handler,
 		},
 		{
+			MethodName: "Upgrade",
+			Handler:    _HostService_Upgrade_Handler,
+		},
+		{
 			MethodName: "ListContainers",
 			Handler:    _HostService_ListContainers_Handler,
 		},
@@ -2029,6 +2154,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDataSnapshots",
 			Handler:    _HostService_ListDataSnapshots_Handler,
+		},
+		{
+			MethodName: "KeptContainers",
+			Handler:    _HostService_KeptContainers_Handler,
+		},
+		{
+			MethodName: "RemoveKeptContainers",
+			Handler:    _HostService_RemoveKeptContainers_Handler,
 		},
 		{
 			MethodName: "SecretRequirements",

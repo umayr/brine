@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
@@ -89,6 +90,7 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		return nil, errors.New("the update checks cannot be read")
 	}
 	f.Updates.Check, f.Updates.WaitDays = changed(checks.Enabled(), true), changed(checks.DefaultWait(), 0)
+	f.Updates.UpgradeAgents = changed(checks.UpgradesAgents(), true)
 
 	saved, err := h.Git.Settings.Read()
 	if err != nil {
@@ -117,7 +119,7 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	for _, g := range all {
 		stacks := []string{}
 		for _, m := range g.Stacks {
-			stacks = append(stacks, m.Stack)
+			stacks = append(stacks, m.Value())
 		}
 		// One of the file also names stacks that are not there yet.
 		if g.FromFile {
@@ -152,6 +154,9 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 			f.MetricsHistory.Keep = days(n)
 		}
 	}
+	if err := h.presentLimits(f); err != nil {
+		return nil, err
+	}
 	if h.hooks() == nil {
 		return f, nil
 	}
@@ -170,6 +175,22 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		f.Reliability.UnhealthyFor = minutes(kept.Minutes)
 	}
 	return f, h.exportAlerts(ctx, f)
+}
+
+// presentLimits puts in f the limits that differ from the defaults.
+func (h *settingsPages) presentLimits(f *settingsfile.File) error {
+	store := h.Deploys.Requests.Limits
+	if store == nil {
+		return nil
+	}
+	now, err := store.For("")
+	if err != nil {
+		return errors.New("the limits cannot be read")
+	}
+	f.Limits.MemoryPercent, f.Limits.Processes = changed(now.MemoryPercent, 0), changed(now.Processes, 0)
+	f.Limits.LogSizeMiB, f.Limits.LogFiles = changed(now.LogSizeMiB, 0), changed(now.LogFiles, 0)
+	f.Limits.FreeDiskGiB = changed(now.FreeDiskGiB, hostdeploy.DefaultFreeDiskGiB)
+	return nil
 }
 
 // presentSwitches puts in f the switches that differ from the defaults.

@@ -51,7 +51,7 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 		{File: "compose.pkl", Line: 1, Message: "Refusing to load module `file:///var/lib/brine-agent/projects/9f00/shared.pkl` because it is not within the root directory (`--root-dir`)."},
 		{File: "compose.pkl", Line: 3, Message: "referenced from here"},
 	}}}
-	n := h.deploys.stackMessage(&store.Stack{Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
+	n := h.deploys.stackMessage(&store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
 	want := `The recipe reads a file outside its stack's folder, /data/stacks/web, in: import "../shared.pkl". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository.`
 	if n.Text != want || n.Code != "evaluation_failed" {
 		t.Fatalf("%q: text %q", n.Code, n.Text)
@@ -61,7 +61,7 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 	}
 	// Any other refusal is shown as the host gave it.
 	other := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed", Detail: "Type mismatch"}}
-	if n := h.deploys.stackMessage(&store.Stack{Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, other); n.Detail != "Type mismatch" {
+	if n := h.deploys.stackMessage(&store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, other); n.Detail != "Type mismatch" {
 		t.Fatalf("%+v", n)
 	}
 }
@@ -150,6 +150,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrDeleteDataRequest":     hostdeploy.ErrDeleteDataRequest,
 		"ErrEngineChanged":         hostdeploy.ErrEngineChanged,
 		"ErrFileSettings":          hostdeploy.ErrFileSettings,
+		"ErrLimitSettings":         hostdeploy.ErrLimitSettings,
 		"ErrFileTooLarge":          hostdeploy.ErrFileTooLarge,
 		"ErrFilesChanged":          hostdeploy.ErrFilesChanged,
 		"ErrForeignSnapshot":       hostdeploy.ErrForeignSnapshot,
@@ -182,6 +183,8 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrRecreateRequest":       hostdeploy.ErrRecreateRequest,
 		"ErrRemovalRequest":        hostdeploy.ErrRemovalRequest,
 		"ErrRemoveServicesRequest": hostdeploy.ErrRemoveServicesRequest,
+		"ErrReplaceByPerson":       hostdeploy.ErrReplaceByPerson,
+		"ErrReplaceRequest":        hostdeploy.ErrReplaceRequest,
 		"ErrRestoreBase":           hostdeploy.ErrRestoreBase,
 		"ErrRestoredSource":        hostdeploy.ErrRestoredSource,
 		"ErrReviewGone":            hostdeploy.ErrReviewGone,

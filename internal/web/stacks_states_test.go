@@ -22,7 +22,7 @@ func TestStackInventoryStates(t *testing.T) {
 	}{
 		{"empty", nil, []string{"No stacks yet", "New stack"}},
 		{"error", nil, []string{"Stacks not readable", "/&lt;offline&gt;/", "Retry", "data-refresh"}},
-		{"populated", []*store.Stack{{Name: "example"}}, []string{"example", `data-total="1"`, `href="/stacks/example"`, `data-level="unknown"`, "ui-mark-unknown", ">not read<"}},
+		{"populated", []*store.Stack{{ID: "example", Name: "example"}}, []string{"example", `data-total="1"`, `href="/stacks/local/example"`, `data-level="unknown"`, "ui-mark-unknown", ">not read<"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := testutil.Stacks(t, filepath.Join(t.TempDir(), "<offline>"), tc.stacks...)
@@ -46,7 +46,7 @@ func TestStackInventoryStates(t *testing.T) {
 
 func TestStackInventoryControlIDsAreUnique(t *testing.T) {
 	t.Parallel()
-	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "foo"}, &store.Stack{Name: "edit-foo"}, &store.Stack{Name: "new"}, &store.Stack{Name: "a_b-9"})})
+	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{ID: "foo", Name: "foo"}, &store.Stack{ID: "edit-foo", Name: "edit-foo"}, &store.Stack{ID: "new", Name: "new"}, &store.Stack{ID: "a_b-9", Name: "a_b-9"})})
 	w := httptest.NewRecorder()
 	h.stacks.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
 	ids := regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(w.Body.String(), -1)

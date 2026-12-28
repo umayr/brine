@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The one fixture that lets a stack be created from a recipe.
 const base = process.env.BRINE_RECIPES_BASE_URL;
@@ -21,13 +22,14 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
 
     await create();
     // Its secret is still to be set, so nothing is planned.
-    await expect(page).toHaveURL(new URL(`/stacks/${name}?secret=pg-password`, base).href);
-    const missing = page.getByRole('status').filter({ hasText: '1 secret missing' });
+    await expect(page).toHaveURL(new URL(`${stackPath(name)}?secret=pg-password`, base).href);
+    const missing = page.locator('#stack-secrets-needed');
     await missing.getByRole('button', { name: '1 secret missing' }).press('Enter');
     await expect(missing).toContainText('pg-password');
     expect(await fits()).toBe(true);
     await page.getByRole('tab', { name: 'Compose' }).click();
     await expect(page.getByRole('button', { name: 'inputs.pkl' })).toBeVisible();
+    await expect(missing).toBeVisible();
     expect(await fits()).toBe(true);
 
     await create();
@@ -38,7 +40,7 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
 test('Building blocks lists the snippets, and no ready-made stack', async ({ page }) => {
   await page.goto(new URL('/recipes', base).href);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Building blocks');
-  const blocks = page.getByRole('table', { name: 'Building blocks', exact: true });
+  const blocks = page.locator('#recipes-body');
   await expect(blocks).toBeVisible();
   await expect(blocks.locator('time[data-relative]').first()).toHaveAttribute('title', /UTC|\d/);
   await expect(page.getByRole('link', { name: /^Use / })).toHaveCount(0);

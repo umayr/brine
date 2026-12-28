@@ -20,7 +20,7 @@ networks {
 
 groups {
   ["home"] {
-    "alpha"
+    "local/alpha"
   }
 }
 `;
@@ -105,7 +105,7 @@ test('what the file sets is marked and refused, and the export starts Brine', as
   const exported = path.join(dir, 'exported.pkl');
   await download.saveAs(exported);
   const text = fs.readFileSync(exported, 'utf8');
-  for (const line of ['check = false', 'waitDays = 5', 'range = "10.200.0.0/16"', '["home"] {', '"alpha"', '["mine"] {}']) {
+  for (const line of ['check = false', 'waitDays = 5', 'range = "10.200.0.0/16"', '["home"] {', '"local/alpha"','["mine"] {}']) {
     expect(text).toContain(line);
   }
   expect(text).not.toContain(password);

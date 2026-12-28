@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Unmapped is the action recorded for a state-changing route that has no entry
@@ -84,10 +86,12 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			}
 			started := time.Now()
 			ctx, sink := auth.WithIdentitySink(r.Context())
-			note := &objectNote{}
+			note := &objectNote{stackIDOf: store.stackID}
 			ctx = context.WithValue(ctx, objectNoteKey{}, note)
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			target := resolve(routes, r, cp)
+			// Before the handler runs, as it may delete the stack.
+			store.place(&target)
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
@@ -138,7 +142,14 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				}
 				for _, o := range note.each {
 					one := e
-					one.Object = o.name
+					one.Object, one.Host = o.name, o.host
+					// Each is its own stack, not the one noted last.
+					if !o.container {
+						one.Stack, one.StackID = "", ""
+						if o.made {
+							one.Stack, one.StackID = o.name, store.stackID(o.host, o.name)
+						}
+					}
 					if !o.made && e.Result == ResultAccepted {
 						one.Result = ResultInvalid
 					}
@@ -177,6 +188,10 @@ func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.Respon
 	rctx := chi.NewRouteContext()
 	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
 		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
+		if strings.Contains(t.object, stackAddress) {
+			t.hostName = rctx.URLParam("host")
+		}
+		store.place(&t)
 	}
 	e := entryFor(r, sink, t, ww.Status(), started)
 	refused(&e)
@@ -222,6 +237,8 @@ type objectNote struct {
 	mu                    sync.Mutex
 	object                string
 	host, stack, revision string
+	stackID               store.StackID
+	stackIDOf             func(host, name string) store.StackID
 	options, volumes      []string
 	unrecorded, stopped   bool
 	repeated              bool
@@ -229,20 +246,34 @@ type objectNote struct {
 }
 
 type madeObject struct {
+	host string
 	name string
 	made bool
+	// container is set for one of the request's stack.
+	container bool
 }
 
-// NoteEach adds an object of a request that acts on several, and whether it was
-// done. The request is then recorded once for each of them. Outside an audited
-// request it does nothing.
-func NoteEach(ctx context.Context, object string, made bool) {
+// NoteEach adds a stack of a request that acts on several, on the host it is
+// for, "" being this machine, and whether it was done. The request is then
+// recorded once for each of them. Outside an audited request it does nothing.
+func NoteEach(ctx context.Context, host, stack string, made bool) {
+	noteEach(ctx, madeObject{host: host, name: stack, made: made})
+}
+
+// NoteContainer is NoteEach for a container that a request about one stack acts
+// on: its entry names that stack.
+func NoteContainer(ctx context.Context, host, name string) {
+	noteEach(ctx, madeObject{host: host, name: name, made: true, container: true})
+}
+
+func noteEach(ctx context.Context, o madeObject) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
 	if !ok {
 		return
 	}
+	o.host, o.name = noteText(cmp.Or(o.host, LocalHost)), noteText(o.name)
 	n.mu.Lock()
-	n.each = append(n.each, madeObject{noteText(object), made})
+	n.each = append(n.each, o)
 	n.mu.Unlock()
 }
 
@@ -290,7 +321,7 @@ func (n *objectNote) fill(e *Entry) {
 		e.Host = n.host
 	}
 	if e.Stack == "" {
-		e.Stack = n.stack
+		e.Stack, e.StackID = n.stack, n.stackID
 	}
 	if e.Revision == "" {
 		e.Revision = n.revision
@@ -373,9 +404,24 @@ func NotePath(ctx context.Context, path string) {
 	n.mu.Unlock()
 }
 
+// stackAddress is how a route names a stack.
+const stackAddress = "stacks/{host}/{name}"
+
+// NoteMade names the stack the request being audited made, which had no ID when
+// the request came.
+func NoteMade(ctx context.Context, host, name string, id store.StackID) {
+	if n, ok := ctx.Value(objectNoteKey{}).(*objectNote); ok {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.host = noteText(cmp.Or(host, LocalHost))
+		n.stack, n.stackID = noteText(name), id
+	}
+}
+
 // NoteTarget names the host, stack and source revision of the request being
 // audited, when its route does not: a stack's host, or the revision a deploy
-// sends. An empty argument leaves that field as it was. Only pass identifiers:
+// sends. An empty argument leaves that field as it was, but a stack's host is ""
+// on this machine. Only pass identifiers:
 // never a secret. Outside an audited request it does nothing.
 func NoteTarget(ctx context.Context, host, stack, revision string) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
@@ -388,7 +434,8 @@ func NoteTarget(ctx context.Context, host, stack, revision string) {
 		n.host = noteText(host)
 	}
 	if stack != "" {
-		n.stack = noteText(stack)
+		n.host = noteText(cmp.Or(host, LocalHost))
+		n.stack, n.stackID = noteText(stack), n.stackIDOf(host, stack)
 	}
 	if revision != "" {
 		n.revision = noteText(revision)
@@ -396,10 +443,13 @@ func NoteTarget(ctx context.Context, host, stack, revision string) {
 }
 
 type resolved struct {
-	rule   Rule
-	object string
+	// hostName is what a stack's address calls its host.
+	hostName string
+	rule     Rule
+	object   string
 	// host and stack are what the route names; options are the flags it asked for.
 	host, stack string
+	stackID     store.StackID
 	options     []string
 	// signed is a webhook delivery: authenticated by signature, not by an account.
 	signed bool
@@ -463,6 +513,9 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	}
 	key := r.Method + " " + pattern
 	out := resolved{rule: rule, stack: rctx.URLParam("name")}
+	if strings.Contains(pattern, stackAddress) {
+		out.hostName = rctx.URLParam("host")
+	}
 	var parts []string
 	// Only the host's ID and the named flags are read from the query, never
 	// anything else in it.
@@ -482,6 +535,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 		}
 	}
 	switch {
+	case out.hostName != "": // Store.place reads the name back.
 	case rctx.URLParam("host") != "":
 		out.host = rctx.URLParam("host")
 	case strings.HasPrefix(pattern, "/hosts/{id}"):
@@ -500,7 +554,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 
 func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, at time.Time) Entry {
 	method, user := sink.Get()
-	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Host: t.host, Stack: t.stack, Options: t.options, Status: status, RequestID: requestID(r)}
+	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Host: t.host, Stack: t.stack, StackID: t.stackID, Options: t.options, Status: status, RequestID: requestID(r)}
 	if status != 0 {
 		e.Result = resultOf(status)
 		// A redirect to the sign-in page answers an unauthenticated request; it is a refusal.

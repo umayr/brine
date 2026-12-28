@@ -103,8 +103,8 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) (out, varia
 }
 
 // refsOf is deploys.ImageRefs of a stack, read again only when its records changed.
-func (h *Handler) refsOf(stack string) map[[2]string]string {
-	st, err := h.Stacks.Get(stack)
+func (h *Handler) refsOf(host, name string) map[[2]string]string {
+	st, err := h.Stacks.Find(storedHost(host), name)
 	if err != nil {
 		return nil
 	}

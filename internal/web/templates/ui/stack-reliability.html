@@ -11,7 +11,7 @@
 
 {{define "stack-reliability-form"}}<div id="stack-reliability-form"{{if .Saved}} data-saved{{end}}>
   {{if .Error}}{{template "ui/alert" (dict "Level" "wrong" "Role" "alert" "Text" .Error)}}{{end}}
-  <form hx-post="/web/stacks/{{.Stack}}/reliability" hx-target="#stack-reliability-form" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <form hx-post="/web/stacks/{{.Ref}}/reliability" hx-target="#stack-reliability-form" hx-swap="outerHTML" hx-disabled-elt="find button">
     {{template "stack-reliability-choice" (dict "ID" "reliability-start" "Name" "start_held" "Label" "Start when storage is back" "On" (.Choice .Own.StartHeld) "All" (.OnOff .All.StartHeld))}}
     {{template "stack-reliability-choice" (dict "ID" "reliability-restart" "Name" "restart" "Label" "Restart when unhealthy" "On" (.Choice .Own.Restart) "All" (.OnOff .All.Restart))}}
     {{template "ui/row" (dict "For" "reliability-minutes" "Label" "Unhealthy minutes" "Help" "Before the first restart.")}}<input class="ui-input" id="reliability-minutes" type="number" name="minutes" min="1" max="1440" aria-describedby="reliability-minutes-help" value="{{with .Own.Minutes}}{{.}}{{end}}" placeholder="{{.All.Minutes}}">{{template "ui/row-end"}}

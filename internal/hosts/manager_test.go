@@ -123,9 +123,15 @@ func join(t *testing.T, m *Manager, brineURL, name string, access agentapi.Acces
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := joinArg.FindStringSubmatch(j.Command)
-	if found == nil || strings.Count(j.Command, found[1]) != 1 {
-		t.Fatalf("no join code at the start of %q", j.Command)
+	return codeOf(t, j.Command)
+}
+
+// codeOf is the join code of a join command.
+func codeOf(t *testing.T, command string) string {
+	t.Helper()
+	found := joinArg.FindStringSubmatch(command)
+	if found == nil || strings.Count(command, found[1]) != 1 {
+		t.Fatalf("no join code at the start of %q", command)
 	}
 	return found[1]
 }
@@ -375,19 +381,59 @@ func TestSecondCommandUpdatesTheHost(t *testing.T) {
 	ts := httptest.NewServer(m)
 	defer ts.Close()
 	agentDir := t.TempDir()
-	first := join(t, m, ts.URL, "old name", readOnly)
+	first := join(t, m, ts.URL, "old-name", readOnly)
 	_, _, stop := startAgent(t, agentDir, first)
-	testutil.Eventually(t, "the host is described", described(m, "old name"))
+	testutil.Eventually(t, "the host is described", described(m, "old-name"))
 	id := m.List()[0].ID
 	stop()
 
-	startAgent(t, agentDir, join(t, m, ts.URL, "new name", deploy))
+	startAgent(t, agentDir, join(t, m, ts.URL, "new-name", deploy))
 	testutil.Eventually(t, "the host has its new access", func() bool {
 		h, _ := m.Get(id)
-		return h.Name == "new name" && h.Description.GetAccess() == deploy
+		return h.Name == "new-name" && h.Description.GetAccess() == deploy
 	})
 	if len(m.List()) != 1 {
 		t.Errorf("hosts: %+v", m.List())
+	}
+}
+
+// A new name is Brine's alone: the agent keeps its connection, and the command
+// that changes the host's access, made before, does not bring the old one back.
+func TestRenameKeepsThePairing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	m := openManager(t, dir)
+	ts := httptest.NewServer(m)
+	defer ts.Close()
+	agentDir := t.TempDir()
+	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
+	id := m.List()[0].ID
+
+	change, err := m.CreateJoin(t.Context(), JoinRequest{Name: "nas", Access: deploy, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: ts.URL, Replace: true})
+	testutil.OK(t, err)
+	testutil.OK(t, m.Rename(t.Context(), id, "attic"))
+	if h, _ := m.Get(id); h.Name != "attic" || !h.Connected {
+		t.Errorf("after renaming: %+v", h)
+	}
+	if err := m.Rename(t.Context(), id, "a b"); err == nil {
+		t.Error("a name that does not fit an address was taken")
+	}
+	if err := m.Rename(t.Context(), "0000000000000000", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("renaming an unknown host: %v", err)
+	}
+	stop()
+	// The agent there is stopped by hand here, so only the join part is run.
+	startAgent(t, agentDir, codeOf(t, change.Command[strings.Index(change.Command, "BRINE_JOIN="):]))
+	testutil.Eventually(t, "the host has its new access", func() bool {
+		h, _ := m.Get(id)
+		return h.Description.GetAccess() == deploy
+	})
+	if h, _ := m.Get(id); h.Name != "attic" || len(m.List()) != 1 {
+		t.Errorf("after the change command: %+v", m.List())
+	}
+	if reopened := openManager(t, dir); reopened.List()[0].Name != "attic" {
+		t.Errorf("saved as %q", reopened.List()[0].Name)
 	}
 }
 
@@ -689,10 +735,10 @@ func TestDamagedFilesAreKept(t *testing.T) {
 func TestJoinCommands(t *testing.T) {
 	t.Parallel()
 	for engine, want := range map[agentapi.EngineKind]string{
-		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
-		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
+		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --self-upgrade",
+		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart always --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman --self-upgrade",
 	} {
-		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, "IMAGE", "CODE", false); err != nil || got != want {
+		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, false, "IMAGE", "CODE", false); err != nil || got != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)
 		}
 		// Editing a host first stops its running agent, letting deploys finish, then
@@ -701,7 +747,7 @@ func TestJoinCommands(t *testing.T) {
 			agentapi.EngineKind_ENGINE_KIND_DOCKER: "docker stop -t 200 brine-agent && docker rm brine-agent && ",
 			agentapi.EngineKind_ENGINE_KIND_PODMAN: "podman stop -t 200 --ignore brine-agent && podman rm -f --ignore brine-agent && ",
 		}[engine]
-		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
+		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
 			t.Errorf("%s replace: %v\n got %s\nwant %s", engine, err, got, remove+want)
 		}
 	}
@@ -709,15 +755,15 @@ func TestJoinCommands(t *testing.T) {
 
 func TestJoinCommandCanAllowConsoles(t *testing.T) {
 	t.Parallel()
-	got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, false, true, "IMAGE", "CODE", false)
-	if err != nil || !strings.HasSuffix(got, " --entrypoint brine IMAGE agent --allow-console") {
+	got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, false, true, false, "IMAGE", "CODE", false)
+	if err != nil || !strings.HasSuffix(got, " --entrypoint brine IMAGE agent --self-upgrade --allow-console") {
 		t.Errorf("%v %s", err, got)
 	}
-	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_READ_ONLY, false, true, "IMAGE", "CODE", false); err == nil {
+	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_READ_ONLY, false, true, false, "IMAGE", "CODE", false); err == nil {
 		t.Error("a console was allowed on a read-only host")
 	}
 	for _, rootless := range []bool{false, true} {
-		got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, rootless, true, "IMAGE", "CODE", false)
+		got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, rootless, true, false, "IMAGE", "CODE", false)
 		if err != nil || !strings.HasSuffix(got, " --allow-console") {
 			t.Errorf("Podman (rootless %v): %v %s", rootless, err, got)
 		}
@@ -727,15 +773,15 @@ func TestJoinCommandCanAllowConsoles(t *testing.T) {
 // This command was run as an ordinary user on rootless Podman 5.8.
 func TestRootlessPodmanJoinCommand(t *testing.T) {
 	t.Parallel()
-	const want = `mkdir -p "$HOME/brine-agent" && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v "/run/user/$(id -u)/podman:/run/user/$(id -u)/podman" -v "$HOME/brine-agent:$HOME/brine-agent" --entrypoint brine IMAGE agent --engine podman --engine-socket "/run/user/$(id -u)/podman/podman.sock" --state-dir "$HOME/brine-agent"`
-	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", false); err != nil || got != want {
+	const want = `mkdir -p "$HOME/brine-agent" && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart always --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v "/run/user/$(id -u)/podman:/run/user/$(id -u)/podman" -v "$HOME/brine-agent:$HOME/brine-agent" --entrypoint brine IMAGE agent --engine podman --engine-socket "/run/user/$(id -u)/podman/podman.sock" --state-dir "$HOME/brine-agent" --self-upgrade`
+	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, false, "IMAGE", "CODE", false); err != nil || got != want {
 		t.Errorf("%v\n got %s\nwant %s", err, got, want)
 	}
 	const remove = "podman stop -t 200 --ignore brine-agent && podman rm -f --ignore brine-agent && "
-	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
+	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
 		t.Errorf("replace: %v\n got %s\nwant %s", err, got, remove+want)
 	}
-	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", false); err == nil {
+	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, true, false, false, "IMAGE", "CODE", false); err == nil {
 		t.Error("rootless Docker was accepted")
 	}
 }

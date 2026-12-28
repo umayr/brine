@@ -39,7 +39,7 @@ type metricPages struct {
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {
 	mu    sync.Mutex // one scrape at a time
-	cache map[string]cachedSummary
+	cache map[store.StackID]cachedSummary
 
 	lookMu sync.Mutex
 	look   localLook
@@ -115,31 +115,31 @@ type cachedSummary struct {
 
 // summarize is the stack's summary, read again only when its records changed.
 func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, error) {
-	stamp, err := h.Deploys.Requests.Store.Stamp(st.Name)
+	stamp, err := h.Deploys.Requests.Store.Stamp(st.ID)
 	if errors.Is(err, fs.ErrNotExist) {
-		delete(h.data.cache, st.Name)
+		delete(h.data.cache, st.ID)
 		return stackSummary{}, nil
 	}
 	if err != nil {
 		return stackSummary{}, err
 	}
-	if c, ok := h.data.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
+	if c, ok := h.data.cache[st.ID]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
-	recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
+	recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
 	if err != nil {
 		return stackSummary{}, err
 	}
-	noted, err := h.Deploys.Requests.Store.Noted(st.Name)
+	noted, err := h.Deploys.Requests.Store.Noted(st.ID)
 	if err != nil {
 		return stackSummary{}, err
 	}
 	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.Deploys.PendingAfter())
-	delete(h.data.cache, st.Name)
+	delete(h.data.cache, st.ID)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
 	if time.Since(stamp) > 2*time.Second {
-		h.data.cache[st.Name] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
+		h.data.cache[st.ID] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
 	}
 	return s, nil
 }
@@ -316,23 +316,6 @@ func (e exposition) bytes() []byte {
 	return out.Bytes()
 }
 
-// hostLabels names each paired host. Names need not be unique, and two series
-// with the same labels would fail the whole scrape, so a repeated name (or the
-// name of Brine's own machine) gets a number, in the order they were paired.
-func hostLabels(paired []hosts.Host) map[string]string {
-	paired = slices.Clone(paired)
-	slices.SortStableFunc(paired, func(a, b hosts.Host) int { return a.PairedAt.Compare(b.PairedAt) })
-	out, taken := map[string]string{}, map[string]bool{localHostLabel: true}
-	for _, host := range paired {
-		label := host.Name
-		for n := 2; taken[label]; n++ {
-			label = host.Name + "#" + strconv.Itoa(n)
-		}
-		out[host.ID], taken[label] = label, true
-	}
-	return out
-}
-
 // ServeMetrics answers a scrape. It is 404 while metrics are off; who may ask
 // is decided by the authentication middleware.
 func (h *Handler) ServeMetrics(w http.ResponseWriter, r *http.Request, version string) {
@@ -350,7 +333,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	h.data.mu.Lock()
 	defer h.data.mu.Unlock()
 	if h.data.cache == nil {
-		h.data.cache = map[string]cachedSummary{}
+		h.data.cache = map[store.StackID]cachedSummary{}
 	}
 	e := exposition{}
 	e.add("brine_build_info", 1, "version", version)
@@ -369,7 +352,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	}
 	if h.fleet != nil {
 		paired := h.fleet.dir.List()
-		names := hostLabels(paired)
+		names := pairedNames(h.machineName(context.Background()), paired)
 		for _, host := range paired {
 			label := names[host.ID]
 			labels[host.ID] = label
@@ -396,7 +379,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 		return e.bytes()
 	}
 	backups := h.backups.backupMetrics()
-	present := map[string]bool{}
+	present := map[store.StackID]bool{}
 	for _, st := range stacks {
 		hostID := st.Host
 		if hostID == "" {
@@ -406,14 +389,14 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 		if !known {
 			continue // its host is no longer paired
 		}
-		present[st.Name] = true
+		present[st.ID] = true
 		h.stackMetrics(e, st, hostID, label, containers, now)
 		h.updateMetrics(e, st, "host", label, "stack", st.Name)
 		backups(e, st, "host", label, "stack", st.Name)
 	}
-	for name := range h.data.cache {
-		if !present[name] {
-			delete(h.data.cache, name)
+	for id := range h.data.cache {
+		if !present[id] {
+			delete(h.data.cache, id)
 		}
 	}
 	return e.bytes()
@@ -445,7 +428,7 @@ func (h *metricPages) stackMetrics(e exposition, st *store.Stack, hostID, host s
 	e.add("brine_stack_data_unknown_services", int64(s.dataUnknown), labels...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsFailed), with("result", "failed")...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsUnknown), with("result", "unknown")...)
-	if v, ok := h.Deploys.LastDrift(st.Name, s.driftKey); ok {
+	if v, ok := h.Deploys.LastDrift(st.ID, s.driftKey); ok {
 		e.add("brine_stack_drift_info", 1, with("state", v.Running)...)
 		e.add("brine_stack_drift_check_timestamp_seconds", v.At.Unix(), labels...)
 	}

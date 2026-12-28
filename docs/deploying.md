@@ -71,11 +71,11 @@ app that reads another path, or runs as another user, needs `target`, `uid` or
 
 ### A stack that runs
 
-For a running stack, then back up, remove the old containers in Compose or
-Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
-remove or adopt them. Plan fails while a Compose container of the same service
-still writes to a volume or folder of the stack. If the app then starts empty,
-the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
+For a running stack, then back up, and either [**Take over**](#take-over) or
+remove the old containers in Compose or Portainer **keeping the volumes**, and
+Plan and Apply. Plan is refused while an old container still holds a service. If
+the app then starts empty, the Compose folder was wrong: the data is still where
+it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
 
 **Quadlet files** go in the same box: choose or drop the `.container`, `.volume`,
@@ -111,15 +111,74 @@ services on New stack.
 Creating the stack changes nothing on the host. Then:
 
 1. Back up the volumes and folders.
-2. Stop the app where it runs now: in Portainer, or with
-   `docker compose -p NAME stop`. Never `down -v`.
-3. Plan and Apply.
+2. **Plan**. It names the old containers and offers [**Take over**](#take-over).
+3. Tick it, read the plan and **Apply**.
 4. Check the app and its data.
 
-To go back, **Stop** the stack, then start the old app in Portainer or with
-`docker compose -p NAME start`. Once you are sure, remove the old containers and
-**keep the volumes**: a container with restart `always` starts again after a
-reboot.
+### Take over
+
+**Take over** stops the old containers and starts the stack's in their place. If
+those are not healthy, or one without a health check ends or restarts within a
+few seconds, the old ones come back.
+
+It is offered for a service that has no container of the stack yet and is held
+by one Dill did not make:
+
+- one with the service's container name;
+- one of the same service name or image that publishes the same port;
+- one of the same Compose or systemd service name that writes the same volume, or
+  the same folder outside the system's, at the same path in the container,
+  whatever its image;
+- one of the same image that writes a named volume of the service's, or nothing
+  but the service's data. Another service of the same Compose app, such as a
+  worker, is no second copy;
+- one of the same service name in the Compose project of one of these.
+
+Without **Take over**, Apply is refused while one of them runs, also from a
+token, a webhook or auto-deploy. A stopped one with restart policy `always`
+counts as running, since the engine starts it again: take it over, remove it or
+change its policy (`docker update --restart no NAME`). The review shows each
+container's service, image and data.
+
+Apps share folders on purpose, so other writers of a service's data refuse
+nothing. The plan's checks name them as unknown: any other writer of a named
+volume of the service, one of another image that writes only the service's
+data, and one of the same image that shares some folders. Folders are compared
+after following the symlinks Dill can see, and a volume that is a host folder
+counts as that folder.
+
+- Images are pulled, and secrets and storage checked, before anything stops.
+- The old containers stop one after another, are renamed
+  `NAME.dill-taken-over` and have their restart policy switched off. Volumes and
+  folders are used as they are; nothing is copied or removed.
+- All of them go or none: one left running could write the same data.
+- The old data has to be where it was: each volume or folder a container writes
+  needs the same mount, at the same path, in its service.
+- Each container gets its own stop time. All of them together have to fit in the
+  deployment's timeout; one with no limit is refused.
+- Not taken over: a container a systemd unit or Quadlet runs, one started with
+  `--rm`, one with a restart policy on Podman before 5.1, which cannot change it,
+  Brine's own, one that shares its network with a container that stays, and a
+  service with a `beforeUp` or `afterUp` job.
+- If the old ones come back, every container the take-over made is removed first,
+  also of services the recipe adds. While one cannot be removed, no old one is
+  started. Each old one that can start does, and the others are named.
+
+Afterwards Overview says how many old containers are kept. **Remove** (owner)
+removes those containers, never volumes, networks or images. Deleting the stack
+names them and leaves them. To go back by hand,
+press **Down** on the stack, which keeps the volumes, then for each old
+container:
+
+```sh
+docker rename NAME.dill-taken-over NAME
+docker update --restart unless-stopped NAME   # or the policy it had
+docker start NAME
+```
+
+A take-over that was cut off, for example by a power cut, blocks the stack until
+you [recover](going-back.md#recover) it. An old container that was removed since
+is left out.
 
 ### Several apps at once
 
@@ -221,9 +280,8 @@ remove one.
   lost, checking**, then what Dill's record says.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
   started again; no other is touched. The request may keep running.
-- **Outcome not known** means Dill cannot tell what happened. The stack is
-  blocked until you check the host, open the line and choose **Unblock this
-  stack**. The outcome stays unknown, and nothing is retried.
+- **Outcome unknown** means Dill cannot tell what happened. The stack is
+  blocked until you check the host, open the line and choose **Unblock**. The outcome stays unknown, and nothing is retried.
 - A request the host has no record of can be refused for ever with **Mark as not
   received**, in the same place.
 - The steps say what was checked, pulled, saved, replaced, started, waited for
@@ -256,7 +314,7 @@ already uses an address.
 
 An owner turns this on for a stack, under its name, with **Change** beside
 **Approval**. Whoever applies a plan must then not be whoever made it, owners
-included: the review says **Approve and deploy**.
+included: the review says **Approve**.
 
 - It covers deploy, update, go back, recover, jobs, down, teardown, restore and
   accept data. A stack that has it on cannot be deleted.
@@ -368,8 +426,10 @@ images stay on the host** if you cancel. A successful update is a deploy.
 
 Brine says when the registry has another image under a service's tag than the one
 that runs: on the stack list and stack page, in
-`GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
-**Update**. Nothing is pulled or deployed by the check.
+`GET /api/stacks/{host}/{name}/updates` and on [/metrics](metrics.md). Act on it with
+**Update**. Nothing is pulled or deployed by the check. The Dashboard and the
+stack's page say **image update waiting**; **Review** on the stack's page plans
+the update.
 
 - Deployed stacks are checked every six hours or so, again after a deploy, and
   with **Check now**. **Settings → Updates** turns the background checks off. A
@@ -384,8 +444,8 @@ that runs: on the stack list and stack page, in
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.
 - A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
-  Update will not fetch it, so edit the digest in the recipe to the one shown in
-  the container's row.
+  Update will not fetch it, and Brine says **newer image, held by the recipe**:
+  edit the digest in the recipe to the one shown in the container's row.
 - **Cannot tell**, with the reason: a digest without a tag or a locally built
   image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
   have, too) or does not answer. **Not

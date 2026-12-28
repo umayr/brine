@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
@@ -14,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -33,7 +33,7 @@ func goBackRig(t *testing.T, target string) (r *deployRig, first, second *hostde
 }
 
 func (r *deployRig) historyPage() string {
-	return r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
+	return r.do("GET", "/web/stacks/local/web/host/history", r.session, nil).Body.String()
 }
 
 func goBackForm(rec *hostdeploy.Record) url.Values {
@@ -74,12 +74,49 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 			if rec.GoBack != first.RequestID || r.host.Applied.GetRequest().GetImages()["web"] != "sha256:old" || r.host.Uploads != uploads || recordAction(rec) != "deploy of "+earlierWhat(rec) {
 				t.Fatalf("record: %+v", rec)
 			}
-			if page := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "stack-earlier-version") {
+			if page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String(); !strings.Contains(page, "stack-earlier-version") {
 				t.Fatalf("page: %s", page)
 			}
 			// The newer version can be gone back to in turn.
 			if history := r.historyPage(); !strings.Contains(history, `"goback":"`+second.RequestID+`"`) {
 				t.Fatalf("history: %s", history)
+			}
+		})
+	}
+}
+
+// After going back from changed files, the stack's line says that they are newer
+// and offers to restore the ones that run. Only a later save is not deployed.
+func TestGoBackSaysTheFilesAreNewer(t *testing.T) {
+	t.Parallel()
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := rollbackRig(t, target)
+			r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+			ran := func(image string) *hostdeploy.Record {
+				r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: image}}
+				return r.apply(t, r.plan(nil))
+			}
+			write := func(line string) {
+				testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// "+line+"\n"))
+			}
+			page := func() string { return r.do("GET", "/stacks/local/web", r.session, nil).Body.String() }
+			write("one")
+			first := ran("sha256:old")
+			write("two")
+			ran("sha256:new")
+			r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
+			r.host.Resources[0].ImageId = "sha256:old"
+			r.apply(t, r.plan(goBackForm(first)))
+
+			st, err := r.store.Get("web")
+			testutil.OK(t, err)
+			if out := page(); !strings.Contains(out, "the files are newer") || !strings.Contains(out, `href="/stacks/`+r.handler.at(st)+`/restore?version=`) || strings.Contains(out, "Changes not deployed") {
+				t.Fatalf("page: %s", out)
+			}
+			write("three")
+			if out := page(); !strings.Contains(out, "the files are newer") || !strings.Contains(out, "Changes not deployed") {
+				t.Fatalf("page after a save: %s", out)
 			}
 		})
 	}
@@ -134,7 +171,7 @@ func TestGoBackRefusals(t *testing.T) {
 
 	r, first, _ := goBackRig(t, "local")
 	plans := len(r.host.PlanReqs)
-	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, goBackForm(first)); w.Code != 403 || len(r.host.PlanReqs) != plans {
+	if w := r.do("POST", "/web/stacks/local/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, goBackForm(first)); w.Code != 403 || len(r.host.PlanReqs) != plans {
 		t.Fatalf("without a CSRF token: %d", w.Code)
 	}
 }
@@ -143,12 +180,12 @@ func TestGoBackRefusals(t *testing.T) {
 func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
-	r.svc.Known = func(name string) (time.Time, error) {
+	r.svc.Known = func(name store.StackID) (*store.Stack, error) {
 		stack, err := r.store.Get(name)
 		if err != nil {
-			return time.Time{}, err
+			return nil, err
 		}
-		return stack.CreatedAt, nil
+		return stack, nil
 	}
 	testutil.OK(t, r.store.Delete("web"))
 	testutil.Create(t, r.store, "web", "amends \"x\"\n")
@@ -195,11 +232,11 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				t.Helper()
 				form.Set("request", requestID(t, body))
 				form.Set("take_over", "on")
-				if w := r.post("/web/stacks/g/host/apply", form); w.Code != 200 {
+				if w := r.post("/web/stacks/local/g/host/apply", form); w.Code != 200 {
 					t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 				}
 			}
-			apply(r.post("/web/stacks/g/host/plan", nil).Body.String(), url.Values{})
+			apply(r.post("/web/stacks/local/g/host/plan", nil).Body.String(), url.Values{})
 			records, err := r.svc.Store.List("g")
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
@@ -218,7 +255,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 			r.host.OnApply = func() { sentWhileOn = on() }
 			applies := r.host.Applies
 			if by == "page" {
-				review := r.post("/web/stacks/g/host/plan", goBackForm(first)).Body.String()
+				review := r.post("/web/stacks/local/g/host/plan", goBackForm(first)).Body.String()
 				if !strings.Contains(review, `name="pause_auto_deploy"`) || !on() {
 					t.Fatalf("review: %s", review)
 				}
@@ -239,7 +276,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 	r, first, _ := goBackRig(t, "paired")
 	applies := r.host.Applies
 	review := r.plan(goBackForm(first))
-	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "pause_auto_deploy": {"on"}})
+	w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}, "pause_auto_deploy": {"on"}})
 	if w.Code != 409 || r.host.Applies != applies || !strings.Contains(w.Body.String(), "could not be paused") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
@@ -270,7 +307,7 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
 	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
-	named := r.handler.namedImages([]engine.ContainerInfo{
+	named := r.handler.namedImages(first.Host, []engine.ContainerInfo{
 		{Stack: "web", Image: "sha256:old", Labels: map[string]string{"dill.service": "web"}},
 		{Stack: "web", Image: "sha256:unrecorded", Labels: map[string]string{"dill.service": "web"}},
 	})

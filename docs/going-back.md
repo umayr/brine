@@ -48,13 +48,14 @@ automatic deploy** setting: press the stack's name, then **Change** beside
 - A rolled-back deploy is a failure (`rolled_back`); Git auto-deploy does not
   send that commit again.
 
-API: `PUT /api/stacks/{name}/auto-rollback` with `{"auto_rollback":true}`.
-`GET /api/stacks/{name}` shows `auto_rollback` when on.
+API: `PUT /api/stacks/{host}/{name}/auto-rollback` with `{"auto_rollback":true}`.
+`GET /api/stacks/{host}/{name}` shows `auto_rollback` when on.
 
 ## Recover
 
-A killed update can leave containers set aside as `*.dill-previous`, and the
-stack is refused as `update_interrupted`. Choose **Recover previous containers**
+A killed update can leave containers set aside as `*.dill-previous`, or a killed
+[take-over](deploying.md#take-over) as `*.dill-taken-over`, and the stack is
+refused as `update_interrupted`. Choose **Recover previous containers**
 or **Recover current containers**; there is no default. Acknowledge an unknown
 request first.
 
@@ -68,7 +69,7 @@ request first.
   request just before; otherwise it is unknown.
 - Brine never removes set-aside containers or their images itself.
 
-API: `POST /api/stacks/{name}/recover` with `{"choice":"previous"}` or
+API: `POST /api/stacks/{host}/{name}/recover` with `{"choice":"previous"}` or
 `"current"`, with the role of a deploy.
 
 ## Go back to this version
@@ -83,13 +84,16 @@ the commit, the images that differ from what runs, or the time.
 - Variables and secrets are the **current** ones; the review names variables that
   changed. Hook jobs run again.
 - The workspace or Git files do not change; the stack page shows which version
-  runs. Git auto-deploy would deploy the new version again on its next commit,
+  runs, and that the files are newer. **Restore** beside it, for a workspace
+  stack's owner, [restores the files](source-history.md#restore) that run. A
+  later save shows **Changes not deployed**. Git auto-deploy would deploy the new version again on its next commit,
   so the review offers to pause it. Turned on again, it [deploys the branch's
   newest commit](git.md#auto-deploy).
 - Offered only when Brine has the image IDs, the host still has the files, the
   engine is the same and the agent can run recorded images. Otherwise the history
   says what is missing.
 - A matching data snapshot is offered, unticked.
+- While it runs, newer images are **not checked**, as nothing was pulled.
 - The containers then run an image by its ID. Brine shows the tag it was
   deployed as, and the review shows the tag beside the ID.
 
@@ -103,6 +107,6 @@ whatever `--keep-images` says. **Resources → Images** marks them and offers no
 [Disk usage](containers.md#disk-usage) never removes them. **Do not prune a Dill host**
 ([known limits](known-limits.md)).
 
-API: `POST /api/stacks/{name}/goback` with `{"request":"<request_id>"}`, with the
+API: `POST /api/stacks/{host}/{name}/goback` with `{"request":"<request_id>"}`, with the
 role of a deploy. It plans and applies, rolls back on failure where it can, and
 pauses Git auto-deploy unless `"pause_auto_deploy": false`.

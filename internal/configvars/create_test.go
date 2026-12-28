@@ -7,18 +7,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestCreateStackIsAllOrNothing(t *testing.T) {
 	s, stacks := fixture(t)
 	files := map[string]string{"compose.pkl": ""}
 	create := func(name string, values map[string]string) error {
-		_, err := s.CreateStack(context.Background(), name, "compose.pkl", files, values, nil)
+		_, err := s.CreateStack(context.Background(), "", name, "compose.pkl", files, values, nil)
 		return err
 	}
 	gone := func(name, why string) {
 		t.Helper()
-		if _, err := stacks.Get(name); err == nil {
+		if _, err := stacks.Get(store.StackID(name)); err == nil {
 			t.Fatalf("%s: the stack is there", why)
 		}
 		raw, _ := os.ReadFile(s.dir + "/variables.json")
@@ -32,7 +34,7 @@ func TestCreateStackIsAllOrNothing(t *testing.T) {
 	gone("bad", "a bad name")
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.CreateStack(cancelled, "cancelled", "compose.pkl", files, map[string]string{"A": "1"}, nil); err == nil {
+	if _, err := s.CreateStack(cancelled, "", "cancelled", "compose.pkl", files, map[string]string{"A": "1"}, nil); err == nil {
 		t.Fatal("cancelled create succeeded")
 	}
 	gone("cancelled", "cancelled")

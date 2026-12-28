@@ -1,7 +1,10 @@
 package auth
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/auth/rounds"
 )
 
 func newTestAuth(t *testing.T, cfg Config) *Authenticator {
@@ -413,12 +418,68 @@ func TestLoginUsesSharedThemeAndEscapesInput(t *testing.T) {
 			t.Errorf("login missing %q", want)
 		}
 	}
-	// Neither the owner's username nor anything typed is filled in.
-	if strings.Contains(body, "alert(1)") || strings.Contains(body, `value="wrong"`) {
-		t.Error("login must not show the owner's username or reflect the password")
+	// The name typed is kept, escaped; the password is not.
+	if !strings.Contains(body, `value="&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"`) || strings.Contains(body, "<script>alert") || strings.Contains(body, `value="wrong"`) {
+		t.Error("login must keep the typed name escaped and not reflect the password")
 	}
 	if strings.Index(body, "/static/theme.css") > strings.Index(body, "/static/vendor/brine.css") {
 		t.Error("login theme variables must load before component styles")
+	}
+}
+
+// A wrong password keeps the name in its field, and nowhere else. The answer for a
+// name that exists is that of one that does not.
+func TestWrongPasswordKeepsTheNameAndTellsNothingAboutIt(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	a := newTestAuth(t, Config{})
+	answer := func(user string) string {
+		ctx, sink := WithIdentitySink(context.Background())
+		form := url.Values{"user": {user}, "password": {"wrong"}}
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		a.HandleLogin(rec, req)
+		if method, name := sink.Get(); method != "" || name != "" {
+			t.Errorf("a failed sign-in was recorded as %q %q", method, name)
+		}
+		body := rec.Body.String()
+		field := `value="` + user + `" autofocus`
+		if strings.Contains(body, field) || !strings.Contains(body, `value="`+user+`"`) || strings.Count(body, user) != 1 {
+			t.Errorf("the name %q must stand in its field only, with the focus in Password: %s", user, body)
+		}
+		return fmt.Sprint(rec.Code, rec.Header(), strings.ReplaceAll(body, user, "NAME"))
+	}
+	if known, unknown := answer("admin"), answer("nobody-such"); known != unknown {
+		t.Errorf("the answers differ:\n%s\n%s", known, unknown)
+	}
+	if strings.Contains(logged.String(), "nobody-such") {
+		t.Errorf("the name was logged: %s", logged.String())
+	}
+}
+
+// Not parallel: it raises the rounds, so that hashing is what takes the time.
+func TestWrongPasswordTakesAsLongForANameThatDoesNotExist(t *testing.T) {
+	password, old := rounds.Password, rounds.OldPassword
+	rounds.Password, rounds.OldPassword = 60_000, 40_000
+	t.Cleanup(func() { rounds.Password, rounds.OldPassword = password, old })
+	a := newTestAuth(t, Config{})
+	fastest := map[string]time.Duration{}
+	for range maxAttempts / 2 {
+		for _, user := range []string{"admin", "nobody-such"} {
+			start := time.Now()
+			if res := doLogin(t, a, user, "wrong", ""); res.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status = %d", res.StatusCode)
+			}
+			if took := time.Since(start); fastest[user] == 0 || took < fastest[user] {
+				fastest[user] = took
+			}
+		}
+	}
+	// A name that skipped the hashing would take hardly any time.
+	if known, unknown := fastest["admin"], fastest["nobody-such"]; unknown < known/2 || unknown > known*2 {
+		t.Errorf("a wrong password took %v for the name that exists and %v for another", known, unknown)
 	}
 }
 

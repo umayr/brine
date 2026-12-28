@@ -1,10 +1,11 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // What a page's policy stops, the browser only says in its console. This opens
 // each kind of page and expects it to say nothing.
 const base = process.env.BRINE_ROLLBACK_BASE_URL;
-const pages = ['/', '/attention', '/activity', '/stacks', '/stacks/library', '/stacks/library?tab=compose', '/stacks/library?tab=logs',
-  '/stacks/library?tab=history', '/stacks/library/edit', '/stacks/library/variables', '/stacks/new', '/containers', '/resources/images', '/resources/disk',
+const pages = ['/', '/attention', '/activity', '/stacks', stackPath('library'), `${stackPath('library')}?tab=compose`, `${stackPath('library')}?tab=logs`,
+  `${stackPath('library')}?tab=history`, `${stackPath('library')}/edit`, `${stackPath('library')}/variables`, '/stacks/new', '/containers', '/resources/images', '/resources/disk',
   '/resources/networks', '/resources/volumes', '/recipes', '/recipes/new', '/hosts', '/variables', '/settings', '/settings/general',
   '/settings/git', '/settings/registries', '/settings/updates', '/settings/backup', '/settings/webhooks', '/settings/agents', '/settings/live-updates'];
 
@@ -26,7 +27,7 @@ test('no page asks for what its policy stops', async ({ page }) => {
     if (!policy?.includes("script-src 'self' 'nonce-")) stopped.push(`${path}: answered ${answer.status()} with the policy ${policy}`);
     await page.waitForTimeout(300);
   }
-  await page.goto(`${base}/stacks/library/edit`);
+  await page.goto(`${base}${stackPath('library')}/edit`);
   await page.locator('.cm-content').first().click();
   await page.keyboard.type('// typed');
   await expect(page.locator('.cm-content').first()).toContainText('// typed');

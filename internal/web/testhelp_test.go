@@ -28,7 +28,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 	}
 	var err error
 	if d.Stacks == nil {
-		d.Stacks, err = store.NewFSStore(t.TempDir())
+		d.Stacks, err = testutil.NewFSStore(t.TempDir())
 		fail(err)
 	}
 	if d.Recipes == nil {
@@ -55,9 +55,10 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		d.Audit = p.Audit
 	}
 	d.Secrets, d.RegistryLogins, d.Destinations, d.Repos, d.Catalogs = p.Secrets, p.RegistryLogins, p.Destinations, p.Repos, p.Catalogs
-	d.Agents, d.Groups, d.Runs, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, p.Versions, func(string) {}
+	d.Agents, d.Groups, d.Runs, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, p.Versions, func(store.StackID) {}
 	h, err := New(d)
 	fail(err)
+	p.Names.Names = h
 	return h
 }
 

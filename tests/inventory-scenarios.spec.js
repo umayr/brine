@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { startScenarios } = require('./helpers/scenario-fixture.cjs');
 const { testPort } = require('./helpers/ports.cjs');
+const { stackPath } = require('./helpers/stack.cjs');
 const fixtureBase = process.env.BRINE_FIXTURE_BASE_URL;
 
 // Scenario fixtures (cmd/brine-fixture --scenario) on the ports assigned to this page group.
@@ -42,7 +43,7 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   const levels = await apart.locator('.ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
   expect(levels).toEqual(['err', 'err', 'warn', 'warn', 'unknown', 'unknown']);
   const other = name => page.locator(others).filter({ has: page.locator('.ui-alert-text b', { hasText: name }) });
-  await expect(other('mystery')).toContainText('state not known');
+  await expect(other('mystery')).toContainText('unknown');
   await expect(other('mystery')).toHaveClass(/ui-alert-unknown/);
   await expect(other('edge')).toContainText('Engine did not report a state');
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Dashboard');
@@ -60,7 +61,7 @@ test('attention rows open from the keyboard and by click, with one named action 
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('j');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/stacks\/media$/);
+  await expect(page).toHaveURL(/\/stacks\/local\/media$/);
   await page.goBack();
   // The words open the reason; the rest of the line opens the page.
   const scratch = page.locator(others).filter({ hasText: 'scratch' });
@@ -69,7 +70,7 @@ test('attention rows open from the keyboard and by click, with one named action 
   await scratch.click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Open: observability 2 failing' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Open: observability 2 failing' })).toHaveAttribute('href', stackPath('observability'));
   await expect(page.getByRole('link', { name: 'Open: old-cron crashed' })).toBeVisible();
 });
 
@@ -234,12 +235,14 @@ test('containers: groups with a problem come first and open, each state is said 
   await page.goto(fixtures.urls.busy + '/containers');
   await expect(chip(page, 'All').locator('.ui-chip-count')).toHaveText('13');
   // A group holding something wrong or unknown is open; every other one starts closed.
-  const groups = await page.locator('#containers-body [data-ctr-list] > li').evaluateAll(els => els.map(el => ({
+  const groups = await page.locator('#containers-body [data-ctr-list] > li:has([data-ctr-open])').evaluateAll(els => els.map(el => ({
     open: el.querySelector('[data-ctr-open]').getAttribute('aria-expanded') === 'true',
     bad: !!el.querySelector('ul .ui-mark-wrong, ul .ui-mark-unknown'),
   })));
   expect(groups.some(g => g.bad)).toBe(true);
   for (const group of groups) if (group.bad) expect(group.open).toBe(true);
+  // What is of no stack or project stands in the list itself, under Other tools, without a group to open.
+  await expect(page.locator('#containers-body [data-ctr-list] > li[data-inventory-row][data-name="worker"]')).toBeVisible();
   await openGroups(page);
   const expected = {
     prometheus: ['killed', 'Exited (137) 18 minutes ago'],
@@ -250,8 +253,8 @@ test('containers: groups with a problem come first and open, each state is said 
     jellyfin: ['stopped', 'Exited (137) 2 hours ago'],
     'adhoc-job': ['stopped', 'Exited (0) 4 hours ago'],
     grafana: ['Running', 'Up 3 days'],
-    mystery: ['not known', 'Exited'],
-    edge: ['not known', 'Engine did not report a state'],
+    mystery: ['unknown', 'Exited'],
+    edge: ['unknown', 'Engine did not report a state'],
   };
   for (const [name, [label, status]] of Object.entries(expected)) {
     const row = rowFor(page, name);
@@ -391,7 +394,7 @@ test('container detail: crumbs, state, visible actions and the facts behind the 
   await expect(page.locator('#container-status')).toHaveText('Exited (137) 18 minutes ago');
   const actions = page.getByRole('group', { name: 'Container actions' });
   for (const name of ['Start', 'Emergency stop', 'Restart']) await expect(actions.getByRole('button', { name, exact: true })).toBeVisible();
-  await expect(page.locator('main').getByRole('link', { name: 'observability', exact: true })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.locator('main').getByRole('link', { name: 'observability', exact: true })).toHaveAttribute('href', stackPath('observability'));
   const toggle = page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'prometheus' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('#container-details')).toBeHidden();

@@ -30,12 +30,12 @@ func TestUndeployedAlert(t *testing.T) {
 		alert, _, _ := strings.Cut(rest, `id="stack-host-news"`)
 		return alert
 	}
-	stack := &store.Stack{Name: "demo"}
-	if got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true}); !strings.Contains(got, "Changes not deployed") || !strings.Contains(got, `hx-post="/web/stacks/demo/host/plan"`) {
+	stack := &store.Stack{ID: "demo", Name: "demo"}
+	if got := ahead(&stackDetailData{Ref: "local/demo", Stack: stack, HostDeploy: true, Undeployed: true}); !strings.Contains(got, "Changes not deployed") || !strings.Contains(got, `hx-post="/web/stacks/local/demo/host/plan"`) {
 		t.Errorf("ahead alert offers no Plan: %s", got)
 	}
 	// With Plan disabled the ahead text is not a dead link.
-	got := ahead(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true, EngineAlignment: engineAlignment{Blocked: true}})
+	got := ahead(&stackDetailData{Ref: "local/demo", Stack: stack, HostDeploy: true, Undeployed: true, EngineAlignment: engineAlignment{Blocked: true}})
 	if strings.Contains(got, "data-host-plan-button") || !strings.Contains(got, "Changes not deployed") {
 		t.Errorf("ahead text must not offer a disabled Plan: %s", got)
 	}

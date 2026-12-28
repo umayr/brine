@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -37,12 +38,13 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/engine.sock"
-	runner.ResolveStack = func(string) (string, error) { return "test", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "test", "test", nil }
 	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(values url.Values, format bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "test")
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()

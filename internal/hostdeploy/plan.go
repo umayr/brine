@@ -21,12 +21,16 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // PlanInput is what a review is made from: what every request has, then what
 // only some actions take. Plan refuses an option its action does not take.
 type PlanInput struct {
-	Stack      string
+	// Stack is the stack planned; name is what the host knows it by, filled in
+	// from the stack.
+	Stack      store.StackID
+	name       string
 	Host       string
 	Actor      string
 	Entrypoint string
@@ -47,6 +51,8 @@ type PlanInput struct {
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
 	Services []string
+	// NoDeps leaves what those services depend on as it is, running or not.
+	NoDeps bool
 	// Job names the job the job action runs. RetryJob lets Dill start it again
 	// when its last attempt has no known exit: a person's explicit choice, never
 	// set by Brine itself.
@@ -96,6 +102,9 @@ type DeployOptions struct {
 	// Recreate recreates every container, changed or not. Only a person's
 	// review sets it.
 	Recreate bool
+	// Replace are containers Dill did not make that this deploy takes over, by
+	// ID, as a review listed them. Only a person's review sets it.
+	Replace []string
 	// SkipSnapshots replaces these services without saving them: a person's
 	// choice on a review.
 	SkipSnapshots []string
@@ -144,13 +153,13 @@ const MaxJobName = 256
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.Stack, Services: in.Services, Pull: pullPolicy(in.Action, in.Pulled)}
+	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.name, Services: in.Services, NoDeps: in.NoDeps, Pull: pullPolicy(in.Action, in.Pulled)}
 	waits := false // for health; Dill refuses a timeout on the other actions
 	switch in.Action {
 	case ActionUp, ActionUpdate:
 		waits = true
 		req.Rollback, req.RemoveSnapshots = in.Rollback == Must, in.RemoveSnapshots == Must
-		req.Prune, req.ForceRecreate = in.RemoveServices, in.Recreate
+		req.Prune, req.ForceRecreate, req.TakeOver = in.RemoveServices, in.Recreate, in.Replace
 		req.SkipSnapshots, req.Restore, req.AcceptData = in.SkipSnapshots, in.Restore, in.AcceptData
 	case ActionStart:
 		waits = true
@@ -199,6 +208,10 @@ func (in *PlanInput) check(ctx context.Context) error {
 		return ErrRemoveServicesRequest
 	case in.Recreate && (!up || data):
 		return ErrRecreateRequest
+	case len(in.Replace) > 0 && (in.Action != ActionUp || data || in.RemoveServices):
+		return ErrReplaceRequest
+	case len(in.Replace) > 0 && !personHere(ctx):
+		return ErrReplaceByPerson
 	case in.DeleteData && in.Action != ActionTeardown:
 		return ErrDeleteDataRequest
 	case (in.Action == ActionTeardown || data || len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || len(in.TakeOverVolumes) > 0) && !auth.OwnerAct(ctx):
@@ -220,7 +233,9 @@ func (in *PlanInput) canRemove() bool { return IsDeploy(in.Action) && !in.data()
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
 func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
-	audit.NoteTarget(ctx, in.Host, in.Stack, "")
+	// A stack that is gone is refused under its lock.
+	in.name, _ = s.nameOf(in.Stack)
+	audit.NoteTarget(ctx, in.Host, in.name, "")
 	action, err := normalAction(in.Action)
 	if err != nil {
 		return nil, err
@@ -343,7 +358,7 @@ func (p *planning) judge(ctx context.Context) (err error) {
 		// A local stack is Brine's own: the dill program stops and takes it down
 		// without asking who deployed it, and the review still lists exactly the
 		// containers it acts on.
-		p.found.containers = stackOnHost(ctx, p.client, in.Stack)
+		p.found.containers = stackOnHost(ctx, p.client, in.name)
 	default:
 		deployed, derr := p.Store.Deployed(in.Stack, in.Host, p.born)
 		p.foreign, err = !deployed, derr
@@ -355,13 +370,16 @@ func (p *planning) judge(ctx context.Context) (err error) {
 func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 	in, engine := p.in, p.desc.GetEngine()
 	rec = &Record{
-		RequestID: NewRequestID(), Stack: in.Stack, Host: in.Host, EngineID: engine.GetId(),
+		RequestID: NewRequestID(), Stack: in.name, StackID: in.Stack, Host: in.Host, EngineID: engine.GetId(),
 		ReadAt: p.readAt, Actor: in.Actor, PlannedBy: AutomaticPlanner, Action: in.Action, Fallback: p.fallback, State: StateReviewed,
 		StackOnHost: p.found.containers, TakeOver: p.found.needsTakeOver(), TakeOverResources: p.found.resources, TakeOverContainers: p.found.others && p.found.needsTakeOver(),
 		TakeOverVolumes: p.found.volumes, OtherVolumes: p.found.other, VolumesUnknown: p.found.volumesUnknown, NotDeployedByBrine: p.foreign,
 		RootlessPodman: engine.GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN && engine.GetRootless(),
 		Unrecorded:     p.chosen.unrecorded,
 		NoRollback:     in.noRollback,
+	}
+	if p.HostName != nil {
+		rec.HostName = p.HostName(in.Host)
 	}
 	if planner, byToken, person := auth.Who(ctx); person {
 		rec.PlannedBy, rec.ByToken = planner, byToken
@@ -443,7 +461,7 @@ func (p *planning) recordEarlier(rec *Record) {
 // plan, and not by a backup's. Another person's stays until it expires or someone
 // who was shown whose it is discards it.
 func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
-	old, err := p.Store.List(rec.Stack)
+	old, err := p.Store.List(rec.StackID)
 	if err != nil {
 		return nil, err
 	}
@@ -517,6 +535,9 @@ func (p *planning) askEarlier(ctx context.Context, id string) (err error) {
 	}
 	p.in.Entrypoint = old.GetRecipe().GetEntrypoint()
 	p.req = request(&p.in, p.earlier.SnapshotID)
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	maps.Copy(images, p.chosen.images)
 	p.req.Images, p.req.JobImages = images, jobs
 	p.plan, err = p.planProject(ctx, p.req)
@@ -529,6 +550,9 @@ func (p *planning) askProject(ctx context.Context) (err error) {
 		return err
 	}
 	p.req = request(&p.in, p.upload.GetSnapshotId())
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	if len(p.in.Restore) > 0 { // no earlier deploy gives the images
 		if p.req.Images, p.req.JobImages, err = p.currentImages(ctx); err != nil {
 			return err
@@ -549,6 +573,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		switch se := (*SourceError)(nil); {
 		case err == nil:
 			req := request(&p.in, upload.GetSnapshotId())
+			if err = p.limit(req, p.in.Host); err != nil {
+				return err
+			}
 			plan, err := p.planAsk(ctx, p.client, p.withVariables(req))
 			if err == nil {
 				p.upload, p.req, p.plan, p.fallback = upload, req, plan, ""
@@ -569,6 +596,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		}
 	}
 	p.req = request(&p.in, "")
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	p.plan, err = p.planAsk(ctx, p.client, p.req)
 	return err
 }
@@ -636,7 +666,7 @@ func (p *planning) withVariables(req *agentapi.DeployRequest) *agentapi.DeployRe
 
 // earlierDeploy reads the deploy to go back to and asks the host whether it
 // still can.
-func (s *Service) earlierDeploy(ctx context.Context, stack, host, id string) (r *Record, services, jobs map[string]string, err error) {
+func (s *Service) earlierDeploy(ctx context.Context, stack store.StackID, host, id string) (r *Record, services, jobs map[string]string, err error) {
 	r, err = s.Store.Load(stack, id)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil, nil, &GoBackError{"Brine no longer has that deploy"}

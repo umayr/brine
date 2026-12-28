@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { testPort, testURL } = require('./helpers/ports.cjs');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A real Brine without an engine, over a bare repository made here. One page,
 // signed in once, goes through the life of a change.
@@ -79,7 +80,7 @@ async function type(text) {
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(text);
   await page.keyboard.press('ControlOrMeta+s');
-  await page.waitForURL(base + '/stacks/web');
+  await page.waitForURL(base + stackPath('web'));
 }
 
 test('the setting is off until the owner turns it on, by keyboard', async () => {
@@ -89,7 +90,7 @@ test('the setting is off until the owner turns it on, by keyboard', async () => 
   await page.getByRole('checkbox', { name: 'web', exact: true }).check();
   await page.getByRole('button', { name: 'Add ticked' }).click();
   await expect(page.getByRole('link', { name: 'web', exact: true })).toBeVisible();
-  await page.goto(base + '/stacks/web/edit');
+  await page.goto(base + `${stackPath('web')}/edit`);
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 
   await page.goto(base + '/repositories/homelab');
@@ -105,14 +106,14 @@ test('the setting is off until the owner turns it on, by keyboard', async () => 
 });
 
 test('what is typed waits as a pending change', async () => {
-  await page.goto(base + '/stacks/web/edit');
+  await page.goto(base + `${stackPath('web')}/edit`);
   await expect(page.getByRole('button', { name: 'Set as entrypoint' })).toHaveCount(0);
   await type('\n// mine\n');
   const news = page.locator('#stack-change');
   await expect(news).toContainText('Change not pushed');
   await expect(page.locator('#stack-source')).not.toContainText('// mine');
   await fits('stack');
-  await page.goto(base + '/stacks/web/edit');
+  await page.goto(base + `${stackPath('web')}/edit`);
   await expect(page.locator('.cm-content')).toContainText('// mine');
   await page.getByRole('button', { name: 'Add file' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('extra.pkl');
@@ -124,7 +125,9 @@ test('what is typed waits as a pending change', async () => {
 
 test('the change is reviewed and pushed by keyboard', async () => {
   await page.locator('#stack-change').getByRole('link', { name: 'Review' }).press('Enter');
-  await page.waitForURL('**/stacks/web/change');
+  await page.waitForURL(`**${stackPath('web')}/change`);
+  await expect(page.getByRole('heading', { name: 'Change to web' })).toBeVisible();
+  await expect(page.locator('.ui-statusline')).toContainText('Typed by admin ');
   await expect(page.getByLabel('Difference in web/compose.pkl')).toContainText('+ // mine');
   await expect(page.getByRole('heading', { name: 'web/extra.pkl new file' })).toBeVisible();
   const message = page.getByLabel('Message');
@@ -133,9 +136,9 @@ test('the change is reviewed and pushed by keyboard', async () => {
   await fits('review');
   await message.fill('Add mine');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Push' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await page.waitForURL(base + '/stacks/web');
+  await page.waitForURL(base + stackPath('web'));
   await expect(page.locator('#stack-change')).toHaveCount(0);
   await expect(page.locator('#stack-source')).toContainText('// mine');
   expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Add mine');
@@ -143,30 +146,32 @@ test('the change is reviewed and pushed by keyboard', async () => {
 });
 
 test('a conflict is shown and changes nothing', async () => {
-  await page.goto(base + '/stacks/web/edit?file=ports.pkl');
+  await page.goto(base + `${stackPath('web')}/edit?file=ports.pkl`);
   await type('https = 443\n');
   others({ 'web/ports.pkl': 'http = 8080\n' });
   const head = git(bare, 'rev-parse', 'main');
-  await page.goto(base + '/stacks/web/change');
+  await page.goto(base + `${stackPath('web')}/change`);
   await expect(page.locator('#change-conflict')).toContainText('The repository changed the same files');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Push' })).toHaveCount(0);
   await expect(page.getByLabel('Difference in web/ports.pkl')).toContainText('- http = 8080');
   await fits('conflict');
   expect(git(bare, 'rev-parse', 'main')).toBe(head);
   await page.getByRole('button', { name: 'Keep mine' }).press('Enter');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Push' })).toBeVisible();
 });
 
 test('a refused push says why, and an unknown one is settled by asking', async () => {
   const hook = path.join(bare, 'hooks/pre-receive');
   fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-  await page.getByRole('button', { name: 'Commit and push' }).click();
+  await page.getByRole('button', { name: 'Push' }).click();
   await expect(page.locator('#change-result')).toContainText('The remote refused the push');
   await fits('refused');
   fs.rmSync(hook);
 
   // As Brine leaves it when it ends between the commit and the push.
-  const kept = path.join(dir, 'data/repositories/homelab/changes/web.json');
+  const stacks = path.join(dir, 'data/stacks');
+  const id = fs.readdirSync(stacks).find(folder => JSON.parse(fs.readFileSync(path.join(stacks, folder, 'meta.json'))).name === 'web');
+  const kept = path.join(dir, 'data/repositories/homelab/changes', `${id}.json`);
   const leave = as => fs.writeFileSync(kept, JSON.stringify({ ...JSON.parse(fs.readFileSync(kept)), sent: 'c'.repeat(40), ...as }));
   leave({ taken: true });
   await page.reload();
@@ -174,21 +179,21 @@ test('a refused push says why, and an unknown one is settled by asking', async (
   leave({ taken: false });
   await page.reload();
   await expect(page.locator('#change-unknown')).toContainText('Whether the push arrived is not known');
-  await expect(page.getByRole('button', { name: 'Commit and push' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Push' })).toHaveCount(0);
   await fits('unknown');
   await page.getByRole('button', { name: 'Check now' }).press('Enter');
   await expect(page.getByText('The last push did not arrive')).toBeVisible();
-  await page.getByRole('button', { name: 'Commit and push' }).click();
-  await page.waitForURL(base + '/stacks/web');
+  await page.getByRole('button', { name: 'Push' }).click();
+  await page.waitForURL(base + stackPath('web'));
   expect(git(bare, 'show', 'main:web/ports.pkl')).toBe('http = 80\nhttps = 443');
 });
 
 test('a change is discarded', async () => {
-  await page.goto(base + '/stacks/web/edit');
+  await page.goto(base + `${stackPath('web')}/edit`);
   await type('// not wanted\n');
-  await page.goto(base + '/stacks/web/change');
+  await page.goto(base + `${stackPath('web')}/change`);
   await page.getByRole('button', { name: 'Discard' }).press('Enter');
   await page.locator('#confirm-modal').getByRole('button', { name: 'Discard change' }).press('Enter');
-  await page.waitForURL(base + '/stacks/web');
+  await page.waitForURL(base + stackPath('web'));
   await expect(page.locator('#stack-change')).toHaveCount(0);
 });

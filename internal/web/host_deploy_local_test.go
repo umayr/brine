@@ -48,13 +48,13 @@ func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	t.Parallel()
 	r, dir := newLocalDeployRig(t)
-	w := r.post("/web/stacks/web/host/plan", nil)
+	w := r.post("/web/stacks/local/web/host/plan", nil)
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Apply to this host") || strings.Contains(review, "Not deployed by Brine") {
+	if w.Code != 200 || !strings.Contains(review, "Apply to synthetic") || strings.Contains(review, "Not deployed by Brine") {
 		t.Fatalf("plan: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)
-	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
+	w = r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}})
 	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || r.host.Applies != 1 {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
@@ -68,14 +68,14 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 		}
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
-	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) {
+	if w = r.do("GET", "/web/stacks/local/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
-	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-host-record="`+id+`"`) {
+	if w = r.do("GET", "/web/stacks/local/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-host-record="`+id+`"`) {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
 	}
 	// Moving between targets needs paired hosts.
-	if w = r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 404 {
+	if w = r.post("/web/stacks/local/web/host", url.Values{"host": {"h1"}}); w.Code != 404 {
 		t.Fatalf("set target without hosts: %d", w.Code)
 	}
 }
@@ -85,7 +85,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String()
 	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'"} {
 		if strings.Contains(body, unlisted) {
 			t.Errorf("page offers %s", unlisted)
@@ -102,7 +102,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 		}
 	}
 	list := r.do("GET", "/web/stacks", r.session, nil).Body.String()
-	if !strings.Contains(list, `id="stack-open-web" href="/stacks/web"`) || strings.Contains(list, "data-stack-action") || strings.Contains(list, "runAction(") {
+	if !strings.Contains(list, `id="stack-open-web" href="/stacks/synthetic/web"`) || strings.Contains(list, "data-stack-action") || strings.Contains(list, "runAction(") {
 		t.Errorf("stack list: %s", list)
 	}
 }
@@ -113,7 +113,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	disabled := func(id string) bool {
 		i := strings.Index(body, `id="`+id+`"`)
 		if i < 0 {
@@ -126,12 +126,12 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 		!strings.Contains(body, `id="local-deploys-off-reason"`) || !strings.Contains(body, "Brine&#39;s own agent is not running") {
 		t.Fatalf("page: %s", body)
 	}
-	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.PlanReqs) != 0 {
+	if w := r.post("/web/stacks/local/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
 	}
 	r.handler.fleet = nil
 	r.remake(t)
-	if w := r.post("/web/stacks/web/host/plan", nil); w.Code != 404 {
+	if w := r.post("/web/stacks/local/web/host/plan", nil); w.Code != 404 {
 		t.Fatalf("plan with hosts and local deploys off: %d", w.Code)
 	}
 }
@@ -146,7 +146,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	r.host.Verb = "recreate"
 	r.host.Existing = []*agentapi.Container{{Stack: "web"}}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
-	w := r.post("/web/stacks/web/host/plan", nil)
+	w := r.post("/web/stacks/local/web/host/plan", nil)
 	if body := w.Body.String(); strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not deployed by Brine") {
 		t.Fatalf("plan: %s", body)
 	}
@@ -174,31 +174,31 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	// Both are later than the stack was made; earlier ones would be another
 	// stack's.
 	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
-	rec.Stack = "web"
+	rec.Stack, rec.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(rec))
-	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	const failed = "<b data-host-outcome>Deploy failed</b>"
 	if line := deployLine(t, page); !strings.Contains(line, failed) || !strings.Contains(line, "No reason was given.") || !strings.Contains(line, `data-host-record="`+rec.RequestID) {
 		t.Fatalf("the agent's failed deploy has no line: %s", line)
 	}
 	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
-	older.Stack = "web"
+	older.Stack, older.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(older))
-	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(deployLine(t, page), failed) {
+	if page = r.do("GET", "/stacks/local/web", r.session, nil).Body.String(); !strings.Contains(deployLine(t, page), failed) {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
-	newer.Stack = "web"
+	newer.Stack, newer.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(newer))
-	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page = r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if line := deployLine(t, page); !strings.Contains(line, "<b data-host-outcome>Restart failed</b>") || strings.Contains(page, failed) {
 		t.Fatalf("the newer failed request is not the one line: %s", line)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
-	later.Stack = "web"
+	later.Stack, later.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(later))
-	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page = r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if strings.Contains(page, "<span>Restart failed</span>") || strings.Contains(page, "<span>Deploy failed</span>") {
 		t.Fatalf("a failure from before a success is still in an alert: %s", page)
 	}
@@ -214,7 +214,7 @@ func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.OK(t, os.Remove(stack.PklPath))
-	w := r.post("/web/stacks/web/host/plan", nil)
+	w := r.post("/web/stacks/local/web/host/plan", nil)
 	body := w.Body.String()
 	if !strings.Contains(body, "The source cannot be read") || !strings.Contains(body, "its entrypoint "+stack.EffectiveEntrypoint()+" is not among the stack&#39;s files. Nothing was sent.") {
 		t.Fatalf("plan: %d %s", w.Code, body)
@@ -263,7 +263,7 @@ func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
 	r.handler.LocalData = "/srv/brine/local-agent/stacks"
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if !strings.Contains(body, `The folder /srv/brine/local-agent/stacks/web, with its bound files and the data its containers wrote, stays on Brine's own host.`) {
 		i := strings.Index(body, "Delete stack")
 		t.Fatalf("no mention of the data folder in: %s", body[max(0, i-40):min(len(body), i+500)])

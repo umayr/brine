@@ -881,11 +881,19 @@ func (bareEngine) PlanVolume(_ context.Context, _, _ string, d config.VolumeDecl
 }
 
 func (bareEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (bareEngine) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
+	return nil, nil
+}
 func (bareEngine) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }
-func (bareEngine) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
-	return nil, nil
+
+// busyEngine also runs a container that writes the app's volume.
+type busyEngine struct{ bareEngine }
+
+func (busyEngine) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
+	return []orchestrator.HostContainer{{ID: "old", Name: "old-web-1", Image: "busybox", Running: true,
+		Mounts: []config.VolumeMount{{Type: "volume", Source: "app_data", Target: "/data"}}}}, nil
 }
 
 // The new host takes only what the recipe names, as the recipe says it.
@@ -995,6 +1003,19 @@ services { ["web"] { image = "busybox"; restart = "no"; mounts {
 				t.Fatalf("%+v", got)
 			}
 		})
+	}
+
+	// A second copy that already runs there would refuse the up, which is too
+	// late once the old one is stopped.
+	busy := newMoveHost(t, "new")
+	busy.pkl = old.pkl
+	busy.engines = func(context.Context) (orchestrator.Engine, error) { return busyEngine{bareEngine{busy.engine}}, nil }
+	held, err := busy.CheckMoveTarget(t.Context(), "app", Recipe{Root: root, Entrypoint: "compose.pkl", BindRoot: busy.bind}, survey)
+	if err != nil {
+		t.Fatal(reasonText(err))
+	}
+	if !slices.ContainsFunc(held.Reasons, func(r MoveReason) bool { return !r.Warning && r.Resource.Name == "old-web-1" }) {
+		t.Fatalf("%+v", held.Reasons)
 	}
 
 	// A full path in the old host's folder for the stack is outside of the new

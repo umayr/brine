@@ -54,7 +54,7 @@ func TestBackupDestinations(t *testing.T) {
 	r.handler.Secrets = manager
 
 	nas := destinationValues("nas", "restic", "rest:http://nas:8000/app", "inf", "AWS_SECRET_ACCESS_KEY")
-	const pick = "/web/stacks/web/backups/destination"
+	const pick = "/web/stacks/synthetic/web/backups/destination"
 	for path, form := range map[string]url.Values{
 		"/settings/backup/destinations": nas, "/settings/backup/destinations/delete": {"name": {"nas"}}, pick: {"destination": {"nas"}},
 	} {
@@ -84,7 +84,7 @@ func TestBackupDestinations(t *testing.T) {
 		t.Fatal("the file is not the owner's alone", err)
 	}
 
-	if w := r.post("/web/stacks/nope/backups/destination", url.Values{"destination": {"nas"}}); w.Code != 404 {
+	if w := r.post("/web/stacks/synthetic/nope/backups/destination", url.Values{"destination": {"nas"}}); w.Code != 404 {
 		t.Fatalf("wrong stack: %d", w.Code)
 	}
 	if w := r.post(pick, url.Values{"destination": {"nas"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Variables and secrets set for nas") {
@@ -107,7 +107,7 @@ func TestBackupDestinations(t *testing.T) {
 	if b := bound(); len(b) != 2 || b["backup-password"].Key != "RESTIC_PASSWORD" || b["backup-aws-secret-access-key"].Folder != "/approved" {
 		t.Fatal(b)
 	}
-	if body := r.do("GET", "/settings/backup", r.session, nil).Body.String(); !strings.Contains(body, `Used by <a href="/stacks/web#backups">web</a>`) {
+	if body := r.do("GET", "/settings/backup", r.session, nil).Body.String(); !strings.Contains(body, `Used by <a href="/stacks/synthetic/web#backups">web</a>`) {
 		t.Fatal("the stack is not named: ", body)
 	}
 
@@ -118,7 +118,7 @@ func TestBackupDestinations(t *testing.T) {
 	if _, local, _ = variables.Snapshot("web"); !maps.Equal(local, want) {
 		t.Fatal("the stack changed", local)
 	}
-	if body := r.do("GET", "/web/stacks/web/backups", r.session, nil).Body.String(); !strings.Contains(body, "data-destination-differs") {
+	if body := r.do("GET", "/web/stacks/synthetic/web/backups", r.session, nil).Body.String(); !strings.Contains(body, "data-destination-differs") {
 		t.Fatal("no notice: ", body)
 	}
 	// Choosing it again takes the change: its values are typed on the stack now,

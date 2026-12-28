@@ -15,7 +15,7 @@ import (
 // makes neither: they are saved while the stack is still being staged, so a
 // failure or a crash before it is published leaves no stack. authority is as for
 // SetContext. An error never holds a value.
-func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files, values map[string]string, authority func(context.Context) (context.Context, func(), error)) (*store.Stack, error) {
+func (s *Store) CreateStack(ctx context.Context, host, name, entrypoint string, files, values map[string]string, authority func(context.Context) (context.Context, func(), error)) (*store.Stack, error) {
 	for key, value := range values {
 		if err := validate(key, value); err != nil {
 			return nil, fmt.Errorf("variable %s: %w", key, err)
@@ -50,11 +50,14 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 	if err != nil {
 		return nil, err
 	}
-	previous, had := d.Stacks[name]
-	saved := ""
-	stack, err := s.stacks.CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
+	var made store.StackID
+	var previous stackValues
+	had, saved := false, ""
+	stack, err := s.stacks.CreateFilesPrepared(host, name, entrypoint, files, func(staged *store.Stack) error {
 		id := stackIdentity(staged)
-		d.Stacks[name] = stackValues{CreatedAt: id, Values: maps.Clone(values)}
+		made = staged.ID
+		previous, had = d.Stacks[made]
+		d.Stacks[made] = stackValues{CreatedAt: id, Values: maps.Clone(values)}
 		if err := s.save(ctx, d); err != nil {
 			return fmt.Errorf("save variables: %w", err)
 		}
@@ -73,10 +76,10 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 	if err != nil && saved != "" {
 		// Take the values back, unless the stack was published after all. Left
 		// behind they belong to no stack and are never read.
-		if id, gone := s.identity(name); gone != nil || id != saved {
-			delete(d.Stacks, name)
+		if id, gone := s.identity(made); gone != nil || id != saved {
+			delete(d.Stacks, made)
 			if had {
-				d.Stacks[name] = previous
+				d.Stacks[made] = previous
 			}
 			_ = s.save(context.WithoutCancel(ctx), d)
 		}

@@ -6,6 +6,7 @@ package web
 // changing the destination later changes no stack.
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"net/http"
@@ -47,7 +48,7 @@ type destinationView struct {
 	destinations.Destination
 	Secrets []destinationSecret
 	// Stacks chose it.
-	Stacks []string
+	Stacks []stackLink
 	// Form is what a form for it starts from.
 	Form destinationForm
 }
@@ -83,28 +84,28 @@ type destinationsData struct {
 }
 
 // stackVariablesOf is the stack's own variables, not the shared ones.
-func (h *backupPages) stackVariablesOf(stack string) (map[string]string, error) {
+func (h *backupPages) stackVariablesOf(stack store.StackID) (map[string]string, error) {
 	_, local, err := h.Agent.Dill().Variables.Snapshot(stack)
 	return local, err
 }
 
 // destinationUses says which stacks chose each destination, and whether that
 // could not be read of some.
-func (h *backupPages) destinationUses() (map[string][]string, bool) {
+func (h *backupPages) destinationUses() (map[string][]stackLink, bool) {
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
 	unknown := err != nil || brokenErr != nil || len(broken) > 0
-	uses := map[string][]string{}
+	uses := map[string][]stackLink{}
 	for _, st := range stacks {
-		vars, err := h.stackVariablesOf(st.Name)
+		vars, err := h.stackVariablesOf(st.ID)
 		if err != nil {
 			unknown = true
 		} else if name := vars[destinations.VarName]; name != "" {
-			uses[name] = append(uses[name], st.Name)
+			uses[name] = append(uses[name], h.link(st))
 		}
 	}
 	for _, names := range uses {
-		slices.Sort(names)
+		slices.SortFunc(names, func(a, b stackLink) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.At, b.At)) })
 	}
 	return uses, unknown
 }
@@ -210,6 +211,7 @@ func (h *backupPages) destinationDelete(w http.ResponseWriter, r *http.Request) 
 
 type stackDestination struct {
 	Stack   string
+	Ref     string
 	Options []destinationView
 	// Chosen is what the stack's variables name, and Differs how the stack is
 	// no longer what choosing it would make it.
@@ -218,10 +220,10 @@ type stackDestination struct {
 	Unavailable     string
 }
 
-func (h *backupPages) stackDestination(stack string) *stackDestination {
-	d := &stackDestination{Stack: stack}
+func (h *backupPages) stackDestination(stack *store.Stack) *stackDestination {
+	d := &stackDestination{Stack: stack.Name, Ref: h.at(stack)}
 	list, err := h.Destinations.List()
-	vars, varsErr := h.stackVariablesOf(stack)
+	vars, varsErr := h.stackVariablesOf(stack.ID)
 	if err != nil || varsErr != nil {
 		d.Unavailable = "The destinations or the stack's variables cannot be read, so nothing is known about what is chosen."
 		return d
@@ -241,14 +243,14 @@ func (h *backupPages) stackDestination(stack string) *stackDestination {
 	switch {
 	case i < 0:
 		d.Differs = "The destination " + d.Chosen + " is no longer in Settings. The stack keeps what it was given."
-	case !maps.Equal(d.Values, list[i].Values()) || !h.boundAs(stack, list[i]):
+	case !maps.Equal(d.Values, list[i].Values()) || !h.boundAs(stack.ID, list[i]):
 		d.Differs = "The stack no longer matches the destination " + d.Chosen + ": one of them changed. Choose it again to take the destination's settings."
 	}
 	return d
 }
 
 // boundAs reports whether the stack's bindings are those the destination has.
-func (h *backupPages) boundAs(stack string, d destinations.Destination) bool {
+func (h *backupPages) boundAs(stack store.StackID, d destinations.Destination) bool {
 	var bound map[string]secretfiles.Binding
 	snapshot, err := h.Secrets.Store.Load(stack)
 	if err != nil {
@@ -289,7 +291,7 @@ func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) 
 	}
 	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-	refuse := func(code int, why string) { h.renderBackups(w, r, stack, code, "", why) }
+	refuse := func(code int, why string) { h.renderBackups(w, r, stack, h.jobsOnce(r, stack), code, "", why) }
 	if r.ParseForm() != nil {
 		refuse(http.StatusBadRequest, "The request could not be read. Nothing was changed.")
 		return
@@ -303,7 +305,7 @@ func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) 
 		}
 		chosen = d
 	}
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
@@ -316,13 +318,13 @@ func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) 
 	if chosen != nil {
 		notice = "Variables and secrets set for " + chosen.Name + ". Press Plan to see what they change."
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, notice, "")
+	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, notice, "")
 }
 
 func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chosen *destinations.Destination) (int, string) {
 	const unread = "The stack's variables or secret bindings cannot be read. Nothing was changed."
 	name := stack.Name
-	vars, err := h.stackVariablesOf(name)
+	vars, err := h.stackVariablesOf(stack.ID)
 	if err != nil {
 		return http.StatusServiceUnavailable, unread
 	}
@@ -355,7 +357,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 	}
 	var snapshot secretfiles.Snapshot
 	if len(wanted) > 0 {
-		if snapshot, err = h.Secrets.Store.Load(name); err != nil {
+		if snapshot, err = h.Secrets.Store.Load(stack.ID); err != nil {
 			return http.StatusServiceUnavailable, unread
 		}
 		for secret, b := range wanted {
@@ -370,7 +372,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 		values = chosen.Values()
 	}
 	for _, variable := range destinations.Variables {
-		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, variable, values[variable], chosen == nil, nil); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), stack.ID, variable, values[variable], chosen == nil, nil); err != nil {
 			return http.StatusServiceUnavailable, partly + " " + sentence(err.Error()) + "."
 		}
 	}
@@ -381,7 +383,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 		if binding == nil && (!bound || have.Typed()) {
 			continue
 		}
-		if err := h.Secrets.Store.Set(name, secret, revision, h.Auth.User(r), binding); err != nil {
+		if err := h.Secrets.Store.Set(stack.ID, secret, revision, h.Auth.User(r), binding); err != nil {
 			return http.StatusConflict, partly
 		}
 		revision++
@@ -391,7 +393,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 
 // reviewDestination is what a plan's review says of the stack's destination, or
 // nil when it has none.
-func (h *backupPages) reviewDestination(stack string) *stackDestination {
+func (h *backupPages) reviewDestination(stack *store.Stack) *stackDestination {
 	d := h.stackDestination(stack)
 	if d == nil || d.Chosen == "" {
 		return nil

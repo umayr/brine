@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
-const resource = '/stacks/observability';
+const resource = stackPath('observability');
 
 const notDeleted = 'The containers were not removed (stack_busy). Nothing was sent and the stack was not deleted.';
 // A host stack's refusal is the same fixed shape, with its own words.

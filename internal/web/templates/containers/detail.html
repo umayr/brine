@@ -9,18 +9,21 @@
   <header class="ui-head">
     {{$k := containerClass .Container}}<span id="container-mark">{{template "ui/mark" (dict "Kind" $k.Mark "Label" $k.Label)}}</span>
     <h1 class="ui-head-title">{{template "ui/opens" (dict "ID" "container-details" "Text" .Container.Name)}}</h1>
-    {{if .Container.Stack}}<span class="cd-stack">{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
+    {{if .Container.Stack}}<span class="cd-stack">in {{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/local/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span id="container-status" class="ui-lines-version">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
     <span class="ui-head-spacer"></span>
+{{/* Start is the filled button only where the container is stopped. */}}
+{{$stopped := or (eq .Container.State "exited") (eq .Container.State "stopped") (eq .Container.State "created") (eq .Container.State "dead")}}
 {{if .Remote}}
     <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
       {{$base := .Remote.Base}}{{range .Remote.Actions}}
       {{if .Off}}<button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
-      {{else}}<button type="button" data-bar class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
-        data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
+      {{else}}<button type="button" data-bar class="ui-button {{if and (eq .Verb "start") $stopped}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
+        data-host-action{{if eq .Verb "start"}} data-start-button{{end}} hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
-        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}{{if and (eq .Verb "restart") $.Ask}}
+        data-ask="Restart" hx-confirm="{{$.Ask}}"{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
@@ -31,13 +34,12 @@
 {{else}}
     <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
       {{if .CanRun}}
-      <button type="button" data-bar class="ui-button {{if eq .Container.State "running"}}ui-button-outline{{else}}ui-button-primary{{end}} ui-button-sm"
-        data-detail-action data-detail-start hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
-        hx-post="/web/containers/{{.Container.ID}}/start?view=state"
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
+        data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
+        hx-post="/web/containers/{{.Container.ID}}/restart?view=state"{{with .Ask}} data-ask="Restart" hx-confirm="{{.}}"{{end}}
         hx-target="#container-state"
-        hx-swap="innerHTML"{{if eq .Container.State "running"}}
-        aria-disabled="true" aria-describedby="detail-start-why" title="It is already running"{{end}}
-      >{{icon "play"}}<span>Start</span></button><span id="detail-start-why" class="sr-only">It is already running</span>
+        hx-swap="innerHTML"
+      >{{icon "rotate-cw"}}<span>Restart</span></button>
       {{if or .CanOwn (not .Container.Stack)}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
@@ -47,12 +49,13 @@
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
       {{end}}
-      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
-        data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
-        hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
+      <button type="button" data-bar class="ui-button {{if $stopped}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
+        data-detail-action data-detail-start data-start-button hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
+        hx-post="/web/containers/{{.Container.ID}}/start?view=state"
         hx-target="#container-state"
-        hx-swap="innerHTML"
-      >{{icon "rotate-cw"}}<span>Restart</span></button>
+        hx-swap="innerHTML"{{if eq .Container.State "running"}}
+        aria-disabled="true" aria-describedby="detail-start-why" title="It is already running"{{end}}
+      >{{icon "play"}}<span>Start</span></button><span id="detail-start-why" class="sr-only">It is already running</span>
       {{end}}
       {{if and .ConsoleAvailable .CSRF}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
@@ -73,6 +76,7 @@
       <div><dt>State</dt><dd>{{.Container.State}}</dd></div>
       {{with restartCount .Container.RestartCount}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
       {{with .Container.Ports}}<div><dt>Ports</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
+      {{with containerAddress .Container.Labels}}{{if .URL}}<div><dt>Address</dt><dd><a href="{{.URL}}" target="_blank" rel="noopener noreferrer" data-container-address>{{.Text}}</a></dd></div>{{end}}{{end}}
       <div><dt>ID</dt><dd class="ui-mono">{{.Container.ID}}</dd></div>
     </dl>
     {{if eq .Container.Networks nil}}<p class="ui-word ui-word-unknown">Networks not read</p>
@@ -83,7 +87,7 @@
     <dl class="cd-pairs">{{range .Container.Mounts}}<div><dt>{{.Destination}}</dt><dd>{{or .Volume .Type}}{{if not .Writable}}, read-only{{end}}</dd></div>{{end}}</dl>{{end}}
     {{if .Container.Labels}}<h2 class="ui-section-title">Labels</h2>
     <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>{{end}}
-    {{if and .Remote (not .ConsoleAvailable)}}<p class="ui-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
+    {{if and .Remote (not .ConsoleAvailable)}}<div class="ui-note" id="console-remote-note">{{template "ui/opens" (dict "ID" "console-why" "Text" "No console")}}<p id="console-why" hidden>It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p></div>{{end}}
   </div>
 
   {{if .MetricsAvailable}}
@@ -115,12 +119,15 @@ document.body.addEventListener('htmx:beforeRequest', event => {
   if (elt.matches('[data-detail-start]') && elt.getAttribute('aria-disabled') === 'true') event.preventDefault();
 });
 document.body.addEventListener('htmx:afterSettle', () => {
-  const start = document.querySelector('[data-detail-start]');
   const state = document.getElementById('container-run-state');
-  if (!start || !state) return;
+  if (!state) return;
+  const fill = document.querySelector('[data-start-button]');
+  const stopped = ['exited', 'stopped', 'created', 'dead'].includes(state.dataset.state);
+  fill?.classList.toggle('ui-button-primary', stopped);
+  fill?.classList.toggle('ui-button-outline', !stopped);
+  const start = document.querySelector('[data-detail-start]');
+  if (!start) return;
   const running = state.dataset.state === 'running';
-  start.classList.toggle('ui-button-primary', !running);
-  start.classList.toggle('ui-button-outline', running);
   if (running) {
     start.setAttribute('aria-disabled', 'true');
     start.setAttribute('aria-describedby', 'detail-start-why');

@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
 )
 
@@ -15,6 +16,7 @@ import (
 
 type placeStack struct {
 	repos.StackMove
+	Ref   string       // the stack's "host/name"
 	Files []sourceDiff // that differ
 }
 
@@ -30,7 +32,7 @@ func (h *repositoryPages) reviewPlace(r *http.Request, c repos.PlaceChange) (pla
 	}
 	view := placeView{PlaceReview: review}
 	for _, m := range review.Stacks {
-		st := placeStack{StackMove: m}
+		st := placeStack{StackMove: m, Ref: h.refOf(m.ID, hostdeploy.LocalHost, m.Stack)}
 		if !m.Gone && m.Incoming != nil {
 			for _, d := range diffSource(m.Current, m.Incoming, true) {
 				if d.Change != "Unchanged" {

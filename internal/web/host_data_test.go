@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -58,15 +59,15 @@ func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
 			}
 			id, applies := requestID(t, review), r.host.Applies
 			for _, ticked := range [][]string{nil, {safetyID}} {
-				w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": ticked})
+				w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": ticked})
 				if w.Code == 200 || r.host.Applies != applies {
 					t.Fatalf("ticked %v: %d %s", ticked, w.Code, w.Body.String())
 				}
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "unrecorded": {savedID}}); w.Code == 200 || r.host.Applies != applies {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "unrecorded": {savedID}}); w.Code == 200 || r.host.Applies != applies {
 				t.Fatalf("without the name: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": {savedID}}); w.Code != 200 || r.host.Applies != applies+1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": {savedID}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 		})
@@ -96,7 +97,7 @@ func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
 	t.Parallel()
 	r := dataRig(t, "paired")
 	born := time.Now()
-	r.svc.Known = func(string) (time.Time, error) { return born, nil }
+	r.svc.Known = func(id store.StackID) (*store.Stack, error) { return hosttest.Stack(id, born), nil }
 	dbImage := "sha256:" + strings.Repeat("d", 64)
 	db := hosttest.PlannedImage("db:1", "db")
 	db.Id = dbImage
@@ -152,7 +153,7 @@ func TestSnapshotOrigin(t *testing.T) {
 }
 
 func (r *deployRig) savedPage() string {
-	return r.do("GET", "/web/stacks/web/host/snapshots", r.session, nil).Body.String()
+	return r.do("GET", "/web/stacks/local/web/host/snapshots", r.session, nil).Body.String()
 }
 
 func restorePlan() url.Values {
@@ -248,15 +249,15 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 			}
 			id, applies := requestID(t, review), r.host.Applies
 			for _, typed := range []string{"", "Web"} {
-				w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {typed}})
+				w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {typed}})
 				if w.Code == 200 || r.host.Applies != applies {
 					t.Fatalf("confirm %q: %d %s", typed, w.Code, w.Body.String())
 				}
 			}
-			if w := r.do("POST", "/web/stacks/web/host/apply", map[string]string{"Cookie": r.session["Cookie"]}, url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 403 || r.host.Applies != applies {
+			if w := r.do("POST", "/web/stacks/local/web/host/apply", map[string]string{"Cookie": r.session["Cookie"]}, url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 403 || r.host.Applies != applies {
 				t.Fatalf("without a CSRF token: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			if got := r.host.Applied.GetRequest().GetRestore()["web"]; got != savedID {
@@ -299,7 +300,7 @@ func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
 			r.host.SavedErr = errors.New("the agent did not answer")
 		}
 		r.plan(url.Values{"action": {"up"}})
-		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+		page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 		if !strings.Contains(page, `data-data-unknown="web"`) || strings.Contains(page, "data-unknown-safety-unread") == readable {
 			t.Fatalf("readable %v: %s", readable, page)
 		}
@@ -321,7 +322,7 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 	id := requestID(t, review)
 	// What the host answers when asked again afterwards.
 	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
+	r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
 	rec, err := r.svc.Store.Load("web", id)
 	if err != nil {
 		t.Fatal(err)
@@ -336,14 +337,14 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 		t.Fatalf("unknown: %+v; record %s %s %v %v %s", unknown, rec.State, rec.Outcome, rec.Host, rec.Restores(), rec.Result)
 	}
 	// The unanswered request blocks every way on until it is acknowledged.
-	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if !strings.Contains(page, `data-data-unknown="web"`) || strings.Contains(page, "data-unknown-accept") {
 		t.Fatalf("page: %s", page)
 	}
-	if w := r.post("/web/stacks/web/host/acknowledge", url.Values{"request": {rec.RequestID}}); w.Code != 200 {
+	if w := r.post("/web/stacks/local/web/host/acknowledge", url.Values{"request": {rec.RequestID}}); w.Code != 200 {
 		t.Fatalf("acknowledge: %d %s", w.Code, w.Body.String())
 	}
-	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page = r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	for _, want := range []string{"data-unknown-retry", "data-unknown-safety", "data-unknown-accept"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q: %s", want, page)
@@ -360,7 +361,7 @@ func TestUpdateReviewKeepsTheSkip(t *testing.T) {
 	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
-	out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
+	out := r.post("/web/stacks/local/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
 	pulls := len(r.host.Pulled)
 	r.plan(url.Values{"action": {"update"}, "request": {requestID(t, out)}, "skip": {"web"}})
 	if !slices.Equal(r.lastPlanned().GetSkipSnapshots(), []string{"web"}) || len(r.host.Pulled) != pulls {
@@ -376,7 +377,7 @@ func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 	review := r.plan(nil)
 	r.host.Outcome = hostdeploy.OutcomeUnknown
 	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"}, Verb: "save", State: "unknown"}}
-	out := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}}).Body.String()
+	out := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}}).Body.String()
 	history := r.historyPage()
 	for _, want := range []string{"web stays stopped", "Confirm that the command is no longer running"} {
 		if !strings.Contains(history, want) {
@@ -394,14 +395,14 @@ func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 	id := requestID(t, r.plan(restorePlan()))
 	r.host.Outcome, r.host.Resources = hostdeploy.OutcomeUnknown, nil
 	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
+	r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
 	history := r.historyPage()
 	for _, want := range []string{"The restore of web may still be writing", "Confirm that the command is no longer running"} {
 		if !strings.Contains(history, want) {
 			t.Fatalf("history lacks %q: %s", want, history)
 		}
 	}
-	for _, path := range []string{"/stacks/web", "/attention"} {
+	for _, path := range []string{"/stacks/local/web", "/attention"} {
 		if page := r.do("GET", path, r.session, nil).Body.String(); !strings.Contains(page, "may still be writing") {
 			t.Fatalf("%s: %s", path, page)
 		}
@@ -415,7 +416,7 @@ func TestSkipKeepsTheAcceptedData(t *testing.T) {
 	r := dataRig(t, "paired")
 	r.host.Outcome = hostdeploy.OutcomeFailed
 	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web"}}
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.plan(restorePlan()))}, "confirm": {"web"}})
+	r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, r.plan(restorePlan()))}, "confirm": {"web"}})
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "db", Action: "save"}}
 	out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}})
 	if !strings.Contains(out, `&#34;accept&#34;:&#34;web&#34;`) || !strings.Contains(out, `&#34;skip&#34;:&#34;&#34;`) || !strings.Contains(out, `data-snapshot-skip="db"`) {

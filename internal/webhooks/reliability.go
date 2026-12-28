@@ -126,6 +126,10 @@ type KeptApp struct {
 	Starts   int       `json:"starts,omitempty"`
 	Restarts int       `json:"restarts,omitempty"`
 	At       time.Time `json:"at,omitzero"`
+	// Joins are the tries to give services back the network they share, Joined
+	// at the last of them.
+	Joins  int       `json:"joins,omitempty"`
+	Joined time.Time `json:"joined,omitzero"`
 	// Storage and Spent are the reasons that were told and are not over.
 	Storage string `json:"storage,omitempty"`
 	Spent   string `json:"spent,omitempty"`
@@ -141,7 +145,7 @@ func (s *apps) KeptApp(ctx context.Context, stackID, targetID string) (KeptApp, 
 func (s *apps) KeepApp(ctx context.Context, stack, target Resource, k KeptApp, told, reason string, services []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if told != "" {
-			if e := s.publishApp(ctx, tx, told, stack, target, reason, services); e != nil {
+			if e := s.publishApp(ctx, tx, told, stack, target, reason, services, nil); e != nil {
 				return e
 			}
 		}

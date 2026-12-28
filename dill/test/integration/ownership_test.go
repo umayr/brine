@@ -86,7 +86,9 @@ func TestDillForeignContainerOwnership(t *testing.T) {
 				for _, command := range [][]string{{"plan"}, {"diff"}, {"up"}, {"up", "--force-recreate"}, {"up", "--dry-run"}} {
 					cmd := exec.Command(bin, append([]string{"-f", cfg}, command...)...)
 					out, err := cmd.CombinedOutput()
-					if err == nil || !strings.Contains(string(out), "container ownership conflict") {
+					refused := strings.Contains(string(out), "container ownership conflict") ||
+						kind == "unmanaged" && strings.Contains(string(out), "containers Dill did not make hold services")
+					if err == nil || !refused {
 						t.Fatalf("%v: expected failed ownership check, got %v: %s", command, err, out)
 					}
 					gotID := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", name)

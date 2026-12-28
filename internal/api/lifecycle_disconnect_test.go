@@ -31,14 +31,14 @@ func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
 	}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Minute, Deploys: host.service})}
 	router := chi.NewRouter()
-	router.Post("/stacks/{name}/up", func(w http.ResponseWriter, r *http.Request) {
+	router.Post("/stacks/{host}/{name}/up", func(w http.ResponseWriter, r *http.Request) {
 		h.lifecycle(w, r, "up")
 	})
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/stacks/demo/up", nil)
+	req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/stacks/local/demo/up", nil)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

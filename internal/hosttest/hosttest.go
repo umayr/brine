@@ -55,10 +55,19 @@ type Service struct {
 	Self string
 	// AllowConsole is the operator's permission to open consoles on this host.
 	AllowConsole bool
+	// Upgrades answers Upgrade, which without it is refused as not allowed.
+	Upgrades func() agentapi.UpgradeCode
 
 	access func() agentapi.Access
 	// Networks has the agent make and remove networks on its engine.
 	Networks bool
+}
+
+func (s *Service) Upgrade(context.Context, *agentapi.UpgradeRequest) (*agentapi.UpgradeResponse, error) {
+	if s.Upgrades == nil {
+		return &agentapi.UpgradeResponse{Code: agentapi.UpgradeCode_UPGRADE_CODE_OFF}, nil
+	}
+	return &agentapi.UpgradeResponse{Code: s.Upgrades()}, nil
 }
 
 func (s *Service) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
@@ -66,6 +75,7 @@ func (s *Service) Describe(context.Context, *agentapi.DescribeRequest) (*agentap
 	if s.Description != nil {
 		d.AgentVersion, d.DillVersion = s.Description.AgentVersion, s.Description.DillVersion
 		d.Features, d.Host, d.Engine = s.Description.Features, s.Description.Host, s.Description.Engine
+		d.SelfUpgrade = s.Description.SelfUpgrade
 	}
 	if s.access != nil {
 		d.Access = s.access()
@@ -221,6 +231,10 @@ func (l *Lab) Close() {
 type idleDeployer struct{ agenthost.Deployer }
 
 func (idleDeployer) HoldApplies() (func(), error) { return func() {}, nil }
+func (idleDeployer) KeptContainers(context.Context, string) ([]host.KeptContainer, error) {
+	return nil, nil
+}
+func (idleDeployer) RemoveKept(context.Context, string, []string) ([]string, error) { return nil, nil }
 
 func (idleDeployer) Info(context.Context) (host.Info, error) {
 	return host.Info{}, errors.New("this host does not deploy")

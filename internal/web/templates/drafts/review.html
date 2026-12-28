@@ -1,16 +1,16 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{if .Review}}Draft for {{.Stack}}{{else}}Draft{{end}} — Brine{{end}}
-{{define "back"}}{{if and .Review (not .New)}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack) "Label" .Stack)}}{{else}}{{template "ui/back" (dict "Href" "/attention" "Label" "Attention")}}{{end}}{{end}}
+{{define "back"}}{{if and .Review (not .New)}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Ref) "Label" .Stack)}}{{else}}{{template "ui/back" (dict "Href" "/attention" "Label" "Attention")}}{{end}}{{end}}
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
-<div class="draft-page">
+<div class="draft-page ui-flow">
   {{if .Damaged}}
   <div class="ui-head"><h1 class="ui-head-title">Draft</h1></div>
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>This draft cannot be read. It changed nothing, and can only be discarded.</span>{{template "ui/alert-end"}}
   {{else}}
-  <nav class="ui-crumbs" aria-label="Breadcrumb">{{if .New}}<a href="/attention">Attention</a>{{else}}<a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{end}}<span aria-hidden="true">/</span><span aria-current="page">Draft</span></nav>
+  <nav class="ui-crumbs" aria-label="Breadcrumb">{{if .New}}<a href="/attention">Attention</a>{{else}}<a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Ref}}">{{.Stack}}</a>{{end}}<span aria-hidden="true">/</span><span aria-current="page">Draft</span></nav>
   <div class="ui-head"><h1 class="ui-head-title">{{if .New}}Draft of a new stack: {{.Stack}}{{else}}Draft for {{.Stack}}{{end}}</h1></div>
   <div class="ui-statusline"><span>Saved by {{personName .Author}} {{template "stack-time" .Saved}}</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span>ends {{template "stack-time" .Expires}}</span></div>
   {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
@@ -26,7 +26,7 @@
     {{if and .Review (not .Blocked)}}<span class="ui-cell-sub" id="draft-accept-check" role="status">Accept waits for the check below.</span>{{end}}
   </div>
   {{if .Review}}
-  {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Accept saves these files as the stack's, as if you typed them, and deploys nothing. Until a person has applied a plan of them, no schedule, trigger or token deploys them either.</p>{{end}}
+  {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Saves the files. Nothing is deployed until you apply a plan.</p>{{end}}
   {{if or .Warnings .NotGiven .OwnFiles}}<section id="draft-warnings" aria-labelledby="draft-first">
     <h2 id="draft-first" class="ui-section-title">Look at this first</h2>
     {{with .Warnings}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "note" "Attr" (attr "id" "draft-marks"))}}<b>Lines that can do something else later than they do now</b>{{template "ui/alert-more"}}<ul>{{range .}}<li>{{.What}}: <code class="stack-break">{{.File}}{{if .Line}}:{{.Line}}{{end}}</code>{{with .Text}} <code class="stack-break">{{.}}</code>{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}

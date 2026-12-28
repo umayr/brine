@@ -19,8 +19,8 @@ import (
 func deployOnce(t *testing.T, r *deployRig) *updates.Checker {
 	t.Helper()
 	checker := r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
-	review := r.post("/web/stacks/web/host/plan", nil).Body.String()
-	if w := r.post("/web/stacks/web/host/apply", map[string][]string{"request": {requestID(t, review)}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
+	review := r.post("/web/stacks/local/web/host/plan", nil).Body.String()
+	if w := r.post("/web/stacks/local/web/host/apply", map[string][]string{"request": {requestID(t, review)}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
 		t.Fatalf("apply: %d %s", w.Code, w.Body)
 	}
 	return checker
@@ -31,7 +31,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.Unchanged())
-			page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+			page := func() string { return r.do("GET", "/stacks/local/web", r.session, nil).Body.String() }
 			r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 			if strings.Contains(page(), `id="stack-updates"`) {
 				t.Fatal("a stack never deployed has nothing to say")
@@ -42,7 +42,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 				t.Fatalf("no reason: %s", out)
 			}
 
-			out := r.post("/web/stacks/web/updates", nil).Body.String()
+			out := r.post("/web/stacks/local/web/updates", nil).Body.String()
 			for _, want := range []string{"Newer: web", "Not known: db (the registry needs a login", "checked "} {
 				if !strings.Contains(out, want) {
 					t.Fatalf("missing %q: %s", want, out)
@@ -58,11 +58,11 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 				Known    bool
 				Services []map[string]any
 			}
-			w := r.do("GET", "/api/stacks/web/updates", hostsBearer(), nil)
+			w := r.do("GET", "/api/stacks/local/web/updates", hostsBearer(), nil)
 			if json.Unmarshal(w.Body.Bytes(), &answer) != nil || !answer.Known || len(answer.Services) != 2 || strings.Contains(w.Body.String(), "sha256:run") {
 				t.Fatalf("api: %d %s", w.Code, w.Body)
 			}
-			if w := r.do("POST", "/api/stacks/web/updates", hostsBearer(), nil); w.Code != 200 || len(r.host.Checked) != 4 {
+			if w := r.do("POST", "/api/stacks/local/web/updates", hostsBearer(), nil); w.Code != 200 || len(r.host.Checked) != 4 {
 				t.Fatalf("api check: %d %s", w.Code, w.Body)
 			}
 			metrics := string(r.handler.metrics.collectMetrics("v1", time.Now()))
@@ -73,13 +73,38 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 	}
 }
 
+// The page has the Dashboard's line: Review plans the update, and a pinned
+// image, which an update does not fetch, leads to the recipe.
+func TestTheStackPageSaysThatAnUpdateWaits(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[agentapi.UpdateState][]string{
+		agentapi.UpdateState_UPDATE_STATE_AVAILABLE:    {"Image update waiting", `hx-vals='{"action":"update"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">Review</button>`},
+		agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED: {"Newer image, held by the recipe", `href="/stacks/synthetic/web/edit" aria-label="Edit the recipe">Edit</a>`},
+	} {
+		r, _ := updateRig(t, "paired", hosttest.Unchanged())
+		deployOnce(t, r)
+		page := func() string { return r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String() }
+		if strings.Contains(page(), `id="stack-update"`) {
+			t.Fatal("nothing was found yet")
+		}
+		r.host.UpdateState = state
+		r.post("/web/stacks/synthetic/web/updates", nil)
+		out := page()
+		for _, s := range want {
+			if !strings.Contains(out, r.onHost(s)) {
+				t.Errorf("%v: missing %q", state, s)
+			}
+		}
+	}
+}
+
 // A stack that is down was not compared with anything.
 func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	deployOnce(t, r)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
-	out := r.post("/web/stacks/web/updates", nil).Body.String()
+	out := r.post("/web/stacks/local/web/updates", nil).Body.String()
 	if !strings.Contains(out, "Nothing running to check") || strings.Contains(out, "Nothing newer") {
 		t.Fatal(out)
 	}
@@ -91,20 +116,20 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	checker := deployOnce(t, r)
 	cookie := map[string]string{"Cookie": r.session["Cookie"]}
 	wrong := map[string]string{"Cookie": r.session["Cookie"], "X-CSRF-Token": "nope"}
-	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/updates"} {
+	for _, path := range []string{"/web/stacks/local/web/updates", "/api/stacks/local/web/updates", "/settings/updates"} {
 		for name, header := range map[string]map[string]string{"nobody": nil, "no csrf": cookie, "wrong csrf": wrong} {
 			if w := r.do("POST", path, header, nil); w.Code == 200 || w.Code == 204 {
 				t.Fatalf("%s %s: %d", name, path, w.Code)
 			}
 		}
 	}
-	if w := r.do("GET", "/api/stacks/web/updates", nil, nil); w.Code == 200 {
+	if w := r.do("GET", "/api/stacks/local/web/updates", nil, nil); w.Code == 200 {
 		t.Fatal(w.Code)
 	}
 	if w := r.do("POST", "/settings/updates", hostsBearer(), map[string][]string{"days": {"0"}}); w.Code != 403 {
 		t.Fatal("the token changes the setting", w.Code)
 	}
-	if w := r.post("/web/stacks/nosuch/updates", nil); w.Code != 404 {
+	if w := r.post("/web/stacks/local/nosuch/updates", nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
 	if len(r.host.Checked) != 0 || !checker.Enabled() {
@@ -136,10 +161,10 @@ func TestAnUpdateIsAnEventOncePerDigest(t *testing.T) {
 	}
 	r.handler.Webhooks, r.handler.Triggers = svc, nil
 	deployOnce(t, r)
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	// Forgetting what was told of must still not repeat the event.
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	sent, err := svc.Deliveries(context.Background(), endpoint.ID)
 	if err != nil || len(sent) != 1 || sent[0].Event.Stack.Name != "web" {
 		t.Fatalf("%v %+v", err, sent)

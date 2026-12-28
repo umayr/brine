@@ -35,7 +35,7 @@ func syncedStack(t *testing.T, s *Server) webhooks.Trigger {
 	repo := testutil.Repo(t, s.Stacks, "example")
 	testutil.OK(t, os.MkdirAll(filepath.Dir(repo), 0o700))
 	git("clone", "-q", origin, repo)
-	stack, err := s.Stacks.CreateFromGit("example", &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl")
+	stack, err := s.Stacks.CreateFromGit("example", "", "example", &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl")
 	testutil.OK(t, err)
 	testutil.Write(t, recipe, "config { engine = \"docker\" }\n// next\n")
 	git("-C", origin, "commit", "-qam", "next")

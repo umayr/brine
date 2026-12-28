@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Git diagnostics are trusted-operator data, not a redacted secret channel.
@@ -21,7 +22,7 @@ func TestDiagnosticSentinelGitFailurePersisted(t *testing.T) {
 	t.Setenv("BRINE_SYNTHETIC_GIT_DIAGNOSTIC", marker)
 	dir := t.TempDir()
 	root := filepath.Join(dir, "state")
-	st, err := store.NewFSStore(root)
+	st, err := testutil.NewFSStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestDiagnosticSentinelGitFailurePersisted(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = st.CreateFromGit("demo", &store.GitSource{URL: "synthetic-never-fetched"}, ""); err != nil {
+	if _, err = st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic-never-fetched"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "git")
@@ -99,7 +100,7 @@ exit 9
 	if _, _, err = PullAndRecord(context.Background(), runner, st, "demo", repo, &store.GitSource{}); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.NewFSStore(root)
+	reopened, err := testutil.NewFSStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}

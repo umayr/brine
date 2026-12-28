@@ -16,6 +16,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	fs := flag.NewFlagSet("down", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	addActionFlags(fs, &opts)
+	addHostDefaultFlags(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -57,6 +58,9 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	defer release()
+	if _, err := giveHostDefaults(ctx, opts, engine, st.Config); err != nil {
+		return err
+	}
 
 	// Named services leave the rest of the stack, and the jobs' records.
 	removal, err := core.ReviewRemoval(ctx, engine, core.RemovalRequest{Action: core.RemovalDown, Stack: sn, Config: st.Config, Services: args})
@@ -113,6 +117,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	tfs := flag.NewFlagSet("teardown", flag.ContinueOnError)
 	addConfigFlags(tfs, &opts)
 	addActionFlags(tfs, &opts)
+	addHostDefaultFlags(tfs, &opts)
 	force := tfs.Bool("force", false, "remove the recipe's image tags even if other tags name the image; a container that uses an image keeps it")
 	deleteVolumes := tfs.Bool("delete-volumes", false, "also delete the stack's volumes and their data, which cannot be undone")
 	if err := tfs.Parse(args); err != nil {
@@ -138,6 +143,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 	defer held.release()
+	if _, err := giveHostDefaults(ctx, opts, engine, cfg); err != nil {
+		return err
+	}
 
 	asked := core.RemovalRequest{Action: core.RemovalTeardown, Stack: sn, Config: cfg, DeleteVolumes: *deleteVolumes, ForceImages: *force}
 	if *deleteVolumes {

@@ -20,9 +20,12 @@ syntax = "proto3";
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Brine uses an agent only if both run the same release, so a change here
-//     needs no care for older agents. Describe is the exception: it is how Brine
-//     learns which release an agent is, so DescribeResponse keeps the numbers of
-//     agent_version, access, features and engine. Stored records hold
+//     needs no care for older agents. Two calls are the exception. Describe is
+//     how Brine learns which release an agent is, so DescribeResponse keeps the
+//     numbers of agent_version, access, features, engine and self_upgrade.
+//     Upgrade is how Brine gives an agent of an older release its own, so it,
+//     its messages, SelfUpgrade and UpgradeCode stay the same from release to
+//     release: add to them, never change them. Stored records hold
 //     DeployRequest, DeployPlan and DeployResult: never take a field from those.
 package brine.agent.v1;
 
@@ -35,6 +38,12 @@ service HostService {
   // Describe reports what the agent is and what it allows. Brine calls it once
   // after each connection, before anything else.
   rpc Describe(DescribeRequest) returns (DescribeResponse);
+  // Upgrade replaces the agent with one of a later release, from the repository
+  // its own image came from. An agent takes it only if its host allows that
+  // (brine agent --self-upgrade). With Describe it is all a Brine may ask of an
+  // agent of another release, so it never changes. The agent answers STARTED
+  // once a helper is doing it; how it ended is in the next Describe.
+  rpc Upgrade(UpgradeRequest) returns (UpgradeResponse);
 
   rpc ListContainers(ListContainersRequest) returns (ListContainersResponse);
   rpc InspectContainer(InspectContainerRequest) returns (InspectContainerResponse);
@@ -128,6 +137,12 @@ service HostService {
   // ListDataSnapshots lists what was saved of a stack's data, as Dill records
   // it. It changes nothing.
   rpc ListDataSnapshots(ListDataSnapshotsRequest) returns (ListDataSnapshotsResponse);
+
+  // KeptContainers lists what a take-over of the stack left stopped.
+  rpc KeptContainers(KeptContainersRequest) returns (KeptContainersResponse);
+  // RemoveKeptContainers removes those of them that are named and do not run:
+  // the containers only, never volumes, networks or images.
+  rpc RemoveKeptContainers(RemoveKeptContainersRequest) returns (RemoveKeptContainersResponse);
 
   // Secret files, for stacks that declare them. All need deploy, because they
   // evaluate recipes and reveal what is stored on the host.
@@ -248,6 +263,46 @@ message DescribeResponse {
   // while the engine does not answer and is retried. Brine calls Describe again
   // on each connection; FEATURE_DEPLOY appears together with this.
   DeployInfo deploy = 7;
+  // self_upgrade is unset from an agent that does not know Upgrade.
+  SelfUpgrade self_upgrade = 8;
+}
+
+// SelfUpgrade is what an agent says of Upgrade. Stable from release to release.
+message SelfUpgrade {
+  // refusal says why Upgrade is refused; unspecified means it is taken.
+  UpgradeCode refusal = 1;
+  // failed_version and failure are of the last upgrade, if it did not work.
+  string failed_version = 2;
+  UpgradeCode failure = 3;
+}
+
+message UpgradeRequest {
+  // version is a release tag, such as v1.2.3, later than the agent's own.
+  string version = 1;
+}
+
+message UpgradeResponse {
+  UpgradeCode code = 1;
+}
+
+// UpgradeCode is how an Upgrade stands. Stable from release to release.
+enum UpgradeCode {
+  UPGRADE_CODE_UNSPECIFIED = 0;
+  UPGRADE_CODE_STARTED = 1;
+  // BUSY is something being deployed, copied or moved: ask again later.
+  UPGRADE_CODE_BUSY = 2;
+  // OFF is an agent its host does not let upgrade itself.
+  UPGRADE_CODE_OFF = 3;
+  UPGRADE_CODE_NO_CONTAINER = 4;
+  // MANAGED is a container that Compose, systemd or another manager owns.
+  UPGRADE_CODE_MANAGED = 5;
+  // UNSUPPORTED is a folder that is not on a mount, or an image that names no
+  // repository.
+  UPGRADE_CODE_UNSUPPORTED = 6;
+  UPGRADE_CODE_PULL_FAILED = 7;
+  UPGRADE_CODE_ENGINE_FAILED = 8;
+  // NEVER_CONNECTED is a new agent that Brine did not accept in time.
+  UPGRADE_CODE_NEVER_CONNECTED = 9;
 }
 
 // DeployInfo is what Dill says of deploying to this engine.
@@ -324,6 +379,14 @@ message Container {
   // killed says why a container that ended with exit code 137 was killed: "stop"
   // when someone stopped it, "out_of_memory", or empty when that is not known.
   string killed = 17;
+  // memory_limit is in bytes, 0 for none. Unset means unknown.
+  optional int64 memory_limit = 20;
+  // network_of is the ID of the container whose network this one shares, empty
+  // for one with a network of its own.
+  string network_of = 21;
+  // cut_off says that it has lost that network: "owner_down" while the other
+  // does not run, "due" once a start or restart would reach it, or empty.
+  string cut_off = 22;
 }
 
 message InspectContainerRequest {
@@ -442,6 +505,9 @@ message PullImageRequest {
   // platform, such as "linux/arm64", is the one to pull. Empty is the engine's
   // own.
   string platform = 3;
+  // min_free_disk refuses the pull when the engine's data disk has fewer bytes
+  // free. Zero checks nothing.
+  int64 min_free_disk = 4;
 }
 
 message RegistryCredentials {
@@ -1027,6 +1093,21 @@ message DeployRequest {
   // delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
   // volumes its plan lists to remove.
   bool delete_volumes = 23;
+  // defaults are host.Request.Defaults: the host's limits for services and jobs
+  // whose recipe sets none. Unset is none.
+  HostDefaults defaults = 24;
+  // min_free_disk is host.Request.MinFreeDisk, in bytes.
+  int64 min_free_disk = 25;
+  // take_over is host.Request.TakeOver: the IDs of containers Dill did not make
+  // that an up replaces, as a plan's held lists them.
+  repeated string take_over = 26;
+}
+
+message HostDefaults {
+  int32 memory_percent = 1;
+  int32 pids_limit = 2;
+  int64 log_max_size = 3;
+  int32 log_max_file = 4;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -1093,6 +1174,63 @@ message Refusal {
   repeated UnknownData data_unknown = 7;
   // move_id is the move behind "stack_moving".
   string move_id = 8;
+  // held is host.Error.Held.
+  repeated HeldContainer held = 9;
+}
+
+// HeldContainer is host.Held: a container Dill did not make that holds a
+// service of the stack.
+message HeldContainer {
+  string id = 1;
+  string name = 2;
+  string service = 3;
+  // project is the Compose project it is of, or empty.
+  string project = 4;
+  bool running = 5;
+  // refused says why it cannot be taken over, or is empty.
+  string refused = 6;
+  string image = 7;
+  // data are the volumes and folders it writes, each as "volume x at /y".
+  repeated string data = 8;
+}
+
+message KeptContainersRequest {
+  string stack = 1;
+}
+
+message KeptContainers {
+  repeated KeptContainer items = 1;
+}
+
+// KeptContainer is host.KeptContainer: one a take-over left stopped.
+message KeptContainer {
+  string id = 1;
+  // name is the one it had, and kept_as the one it has now.
+  string name = 2;
+  string service = 3;
+  string kept_as = 4;
+  bool running = 5;
+  // restart is the restart policy it had.
+  string restart = 6;
+}
+
+message KeptContainersResponse {
+  oneof answer {
+    KeptContainers kept = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message RemoveKeptContainersRequest {
+  string stack = 1;
+  repeated string ids = 2;
+}
+
+message RemoveKeptContainersResponse {
+  // removed are the names the removed containers had.
+  repeated string removed = 1;
+  // refusal says why not all were.
+  Refusal refusal = 2;
 }
 
 message Diagnostic {
@@ -1123,6 +1261,8 @@ message PlanDraftBegin {
   // entrypoint and variables are as in DeployRecipe.
   string entrypoint = 2;
   map<string, string> variables = 3 [debug_redact = true];
+  // defaults are as in DeployRequest.
+  HostDefaults defaults = 4;
 }
 
 message PlanDraftResponse {
@@ -1159,6 +1299,8 @@ message DeployPlan {
   // imports and imports_unknown are host.Plan's.
   repeated string imports = 13;
   bool imports_unknown = 14;
+  // held is host.Plan.Held.
+  repeated HeldContainer held = 15;
 }
 
 message PlanCommands {
@@ -1254,6 +1396,8 @@ message PlannedChange {
   PlannedContainer container = 7;
   // detail says why a teardown keeps a network or volume.
   string detail = 8;
+  // defaults are what of the host's defaults the container runs with.
+  repeated PlannedField defaults = 9;
 }
 
 // PlannedContainer is host.ContainerInfo: it tells containers of the same
@@ -1274,6 +1418,8 @@ message PlannedField {
   string after = 3;
   // redacted means before and after are placeholders, not the values.
   bool redacted = 4;
+  // host_default marks a value that is the host's default.
+  bool host_default = 5;
 }
 
 message PlannedHook {

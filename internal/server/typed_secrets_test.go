@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	typedPath = "/stacks/example/managed-secrets/typed"
+	typedPath = "/stacks/local/example/managed-secrets/typed"
 	// typedMarker is a value an owner types; no part of Brine may keep it.
 	typedMarker = "TYPED-marker-value-91ce"
 )
@@ -297,7 +297,7 @@ func TestTypedSecretIsOfOneTarget(t *testing.T) {
 	t.Parallel()
 	f := typedServer(t)
 	f.log(t)
-	if err := f.s.secrets.Type(context.Background(), "example", secretfiles.RemoteTarget("elsewhere"), "db-password", 0, "admin",
+	if err := f.s.secrets.Type(context.Background(), "example", "example", secretfiles.RemoteTarget("elsewhere"), "db-password", 0, "admin",
 		[]secretfiles.Requirement{{Name: "db-password", UID: 7, GID: 8, Mode: "0440"}}, stubWriter{}, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
@@ -305,8 +305,8 @@ func TestTypedSecretIsOfOneTarget(t *testing.T) {
 	if calls := f.log(t); result.Status == "completed" || strings.Contains(calls, "apply") || strings.Contains(calls, "secrets write") {
 		t.Fatalf("%+v\n%s", result, calls)
 	}
-	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": f.cookie}).Body.String()
-	if !strings.Contains(panel, "Typed for another host. Set it again for this host.") {
+	panel := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", map[string]string{"Cookie": f.cookie}).Body.String()
+	if !strings.Contains(panel, "Typed for another host. Set it again for ") {
 		t.Fatal(panel)
 	}
 }
@@ -331,7 +331,7 @@ func TestTypedSecretAndBindingHaveOneOwner(t *testing.T) {
 	}
 	old := func(action string) (int, string) {
 		form := url.Values{"_csrf": {f.csrf}, "revision": {f.revision(t)}, "action": {action}, "name": {"db-password"}, "connection": {"vault"}, "vaultPath": {"app/db"}, "property": {"password"}}
-		code, body, _ := f.post("/stacks/example/managed-secrets", form)
+		code, body, _ := f.post("/stacks/local/example/managed-secrets", form)
 		return code, body
 	}
 	for _, action := range []string{"save", "delete"} {
@@ -360,7 +360,7 @@ func TestDeleteRemovesTypedSecretFilesOnlyWhenAsked(t *testing.T) {
 	f := typedServer(t)
 	f.save(t, "typed")
 	f.log(t)
-	if w := request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true,"remove_secret_files":true}`, bearer); w.Code != http.StatusNoContent {
+	if w := request(f.s, http.MethodDelete, "/api/stacks/local/example", `{"remove_containers":true,"remove_secret_files":true}`, bearer); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	if calls := f.log(t); !strings.Contains(calls, "secrets remove db-password") {
@@ -377,14 +377,14 @@ func TestTypedSecretValueIsNowhere(t *testing.T) {
 		_, body := operate(t, f.s, verb)
 		seen.WriteString(body)
 	}
-	for _, path := range []string{"/stacks/example", "/web/stacks/example/managed-secrets", "/activity", "/settings/audit", "/settings/audit/export"} {
+	for _, path := range []string{"/stacks/local/example", "/web/stacks/local/example/managed-secrets", "/activity", "/settings/audit", "/settings/audit/export"} {
 		w := request(f.s, http.MethodGet, path, "", map[string]string{"Cookie": f.cookie})
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 		seen.WriteString(w.Body.String())
 	}
-	for _, path := range []string{"/api/stacks", "/api/stacks/example", "/api/stacks/example/files"} {
+	for _, path := range []string{"/api/stacks", "/api/stacks/local/example", "/api/stacks/local/example/files"} {
 		seen.WriteString(request(f.s, http.MethodGet, path, "", bearer).Body.String())
 	}
 	for where, text := range map[string]string{"answers": seen.String(), "logs": logs.String(), "audit": auditFile(t, f.s), "data folder": dataDirText(t, f.s.Config.DataDir)} {
@@ -416,7 +416,7 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 				f.save(t, "second")
 			}
 			f.log(t)
-			_, body, _ := f.post("/web/stacks/example/host/apply", url.Values{"_csrf": {f.csrf}, "request": {rec.RequestID}})
+			_, body, _ := f.post("/web/stacks/local/example/host/apply", url.Values{"_csrf": {f.csrf}, "request": {rec.RequestID}})
 			applied := strings.Contains(f.log(t), "apply up")
 			if applied == typed {
 				t.Fatalf("applied %v: %s", applied, body)
@@ -466,7 +466,7 @@ services { ["web"] { image = "busybox"; secrets { ["db-password"] { target = "/r
 	if calls := f.log(t); calls != "secrets write db-password" {
 		t.Errorf("at startup:\n%s", calls)
 	}
-	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": f.cookie})
+	panel := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", map[string]string{"Cookie": f.cookie})
 	if panel.Code != http.StatusOK || !strings.Contains(panel.Body.String(), "db-password") {
 		t.Errorf("the panel: %d %s", panel.Code, panel.Body)
 	}

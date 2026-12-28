@@ -7,31 +7,32 @@ import (
 	"context"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // PlanStep plans a deploy, update or restart of a stack as its page would, and
 // saves it to be applied by ApplyStep. An update pulls the images first. It
 // rolls back where the host can, deletes no snapshot and removes no service.
 // What would need a person's word on the stack's page is refused.
-func (s *Service) PlanStep(ctx context.Context, name, by string, action hostdeploy.Action) (UpdateReview, error) {
-	out, err := s.planStep(ctx, name, by, action)
+func (s *Service) PlanStep(ctx context.Context, id store.StackID, by string, action hostdeploy.Action) (UpdateReview, error) {
+	out, err := s.planStep(ctx, id, by, action)
 	if err == nil && out.Record.Fallback != "" {
-		s.Discard(name, out.Record.RequestID)
+		s.Discard(id, out.Record.RequestID)
 		err = &hostdeploy.FallbackError{Fallback: out.Record.Fallback}
 	}
 	return out, err
 }
 
-func (s *Service) planStep(ctx context.Context, name, by string, action hostdeploy.Action) (UpdateReview, error) {
+func (s *Service) planStep(ctx context.Context, id store.StackID, by string, action hostdeploy.Action) (UpdateReview, error) {
 	if action == hostdeploy.ActionUpdate {
-		u, err := s.Discover(ctx, name, by, nil)
+		u, err := s.Discover(ctx, id, by, nil)
 		if err != nil {
 			return UpdateReview{}, err
 		}
 		u.In.Rollback = hostdeploy.IfSupported
 		return s.reviewUpdate(ctx, u, nil)
 	}
-	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: action})
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action})
 	if err != nil {
 		return UpdateReview{}, err
 	}
@@ -47,8 +48,8 @@ func (s *Service) planStep(ctx context.Context, name, by string, action hostdepl
 
 // ApplyStep sends what PlanStep saved, unless the stack's files or secret
 // bindings changed since, and waits for the answer.
-func (s *Service) ApplyStep(ctx context.Context, name, by string, action hostdeploy.Action, requestID string) (hostdeploy.AutomateResult, error) {
-	rec, err := s.Requests.Store.Load(name, requestID)
+func (s *Service) ApplyStep(ctx context.Context, id store.StackID, by string, action hostdeploy.Action, requestID string) (hostdeploy.AutomateResult, error) {
+	rec, err := s.Requests.Store.Load(id, requestID)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -57,8 +58,8 @@ func (s *Service) ApplyStep(ctx context.Context, name, by string, action hostdep
 
 // SendPlanned is ApplyStep for the plan of a deploy or update, and returns once
 // it is sent.
-func (s *Service) SendPlanned(ctx context.Context, name, by, requestID string) (hostdeploy.AutomateResult, error) {
-	rec, err := s.Requests.Store.Load(name, requestID)
+func (s *Service) SendPlanned(ctx context.Context, id store.StackID, by, requestID string) (hostdeploy.AutomateResult, error) {
+	rec, err := s.Requests.Store.Load(id, requestID)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -70,7 +71,7 @@ func (s *Service) SendPlanned(ctx context.Context, name, by, requestID string) (
 }
 
 func (s *Service) applyPlanned(ctx context.Context, rec *hostdeploy.Record, by string, action hostdeploy.Action, sentOnly bool) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, rec.Stack, hostdeploy.PlanInput{Actor: by, Action: action})
+	in, _, err := s.input(ctx, rec.StackID, hostdeploy.PlanInput{Actor: by, Action: action})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

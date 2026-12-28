@@ -48,11 +48,11 @@ func (w MoveWork) Down(ctx context.Context, m moves.Move, host string, planned f
 	return err
 }
 
-func (w MoveWork) Record(stack, request string) (*hostdeploy.Record, error) {
+func (w MoveWork) Record(stack store.StackID, request string) (*hostdeploy.Record, error) {
 	return w.Deploys.Requests.Store.Load(stack, request)
 }
 
-func (w MoveWork) Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error) {
+func (w MoveWork) Settled(ctx context.Context, stack store.StackID, request string) (*hostdeploy.Record, error) {
 	rec, err := w.Deploys.Requests.Await(ctx, stack, request)
 	if err == nil && rec == nil {
 		return nil, hostdeploy.ErrNotFound
@@ -60,7 +60,7 @@ func (w MoveWork) Settled(ctx context.Context, stack, request string) (*hostdepl
 	return rec, err
 }
 
-func (w MoveWork) Hold(ctx context.Context, stack string) (func(), error) {
+func (w MoveWork) Hold(ctx context.Context, stack store.StackID) (func(), error) {
 	// A return can begin while the move still holds the stack.
 	return w.Deploys.Hold(hostdeploy.ForMove(ctx), stack)
 }
@@ -68,7 +68,7 @@ func (w MoveWork) Hold(ctx context.Context, stack string) (func(), error) {
 // stack is the stack of m, and not a later one of its name.
 func (w MoveWork) stack(m moves.Move) (*store.Stack, error) {
 	st, err := w.Deploys.stacks.Get(m.Stack)
-	if errors.Is(err, store.ErrStackNotFound) || err == nil && webhooks.StackID(st.Name, st.CreatedAt) != m.StackID {
+	if errors.Is(err, store.ErrStackNotFound) || err == nil && webhooks.StackID(st.ID, st.CreatedAt) != m.Identity {
 		return nil, hostdeploy.ErrStackGone
 	}
 	return st, err
@@ -80,7 +80,7 @@ func (w MoveWork) input(ctx context.Context, m moves.Move, host string, action h
 	if _, err := w.stack(m); err != nil {
 		return hostdeploy.PlanInput{}, err
 	}
-	in, _, err := w.Deploys.input(ctx, m.Stack, hostdeploy.PlanInput{Actor: m.By.Name, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: m.Stack}})
+	in, _, err := w.Deploys.input(ctx, m.Stack, hostdeploy.PlanInput{Actor: m.By.Name, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: m.Name}})
 	in.Host = host
 	return in, err
 }
@@ -103,13 +103,18 @@ func (w MoveWork) Against(ctx context.Context, m moves.Move) (out []moves.Reason
 		add("same_host", "the stack is on that host already", "choose another one")
 		return out, false
 	}
+	if err := s.stacks.NameFree(storedMoveHost(m.To.ID), st.Name, st.ID); errors.As(err, new(*store.ExistsError)) {
+		add("name_taken", m.To.Name+" already has a stack named "+st.Name, "delete that one, or choose another host")
+	} else if err != nil {
+		add("names_unknown", "which stacks "+m.To.Name+" has cannot be read", "")
+	}
 	if st.Approval != nil && st.Approval.Required {
 		add("approval_needed", "the stack needs a second person, whom a move does not ask", "turn that off in Details for the move, or move the stack by hand")
 	}
-	if blocking, err := s.Requests.Store.UnresolvedSince(st.Name, st.CreatedAt); err != nil || blocking != nil {
+	if blocking, err := s.Requests.Store.UnresolvedSince(st.ID, st.CreatedAt); err != nil || blocking != nil {
 		add("request_unresolved", "a request of the stack has no final answer", "settle it in the stack's History")
 	}
-	held := s.Requests.AgentSourceHeld(st.Name)
+	held := s.Requests.AgentSourceHeld(st.ID)
 	if code, words := hostdeploy.HeldReason(held); code != "" {
 		add(code, words, "")
 	} else if held != nil {
@@ -122,7 +127,7 @@ func (w MoveWork) Against(ctx context.Context, m moves.Move) (out []moves.Reason
 			out, asked = append(out, *why), false
 		}
 	}
-	if never, err := s.Requests.NeverDeployed(st.Name, m.From.ID); err != nil || never {
+	if never, err := s.Requests.NeverDeployed(st.ID, m.From.ID); err != nil || never {
 		add("not_deployed_by_brine", "Brine has not deployed the stack on "+m.From.Name+", so it does not take it down there by itself", "deploy it there first, or, if it has no data, change its target")
 	}
 	if own, err := w.runsItself(ctx, st.Name, m.From.ID); err != nil {
@@ -157,8 +162,21 @@ func (w MoveWork) runsItself(ctx context.Context, stack, host string) (bool, err
 	return slices.ContainsFunc(list.GetContainers(), func(c *agentapi.Container) bool { return c.GetStack() == stack && c.GetSelf() }), err
 }
 
+// Claim keeps stacks of m's name off the host while take runs.
+func (w MoveWork) Claim(m moves.Move, host string, take func() error) error {
+	return w.Deploys.stacks.Claim(storedMoveHost(host), m.Name, m.Stack, take)
+}
+
+// storedMoveHost is a move's host as a stack names it: "" for this machine.
+func storedMoveHost(host string) string {
+	if host == hostdeploy.LocalHost {
+		return ""
+	}
+	return host
+}
+
 // Target is the deploy ID of the stack's host.
-func (w MoveWork) Target(stack string) (string, error) {
+func (w MoveWork) Target(stack store.StackID) (string, error) {
 	st, err := w.Deploys.stacks.Get(stack)
 	if err != nil {
 		return "", err
@@ -173,9 +191,7 @@ func (w MoveWork) Target(stack string) (string, error) {
 // SetTarget turns Git auto-deploy off first, so that a person applies the first
 // plan on the new target.
 func (w MoveWork) SetTarget(ctx context.Context, m moves.Move, host string) error {
-	if host == hostdeploy.LocalHost {
-		host = ""
-	}
+	host = storedMoveHost(host)
 	s := w.Deploys
 	return s.Requests.SetTarget(hostdeploy.ForMove(ctx), m.Stack, func() error {
 		st, err := w.stack(m)

@@ -210,7 +210,9 @@ func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc
 	return upStream{sum: sha256.New()}, nil
 }
 func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	h.mu.Lock()
 	h.plans++
+	h.mu.Unlock()
 	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
 	}
@@ -461,7 +463,7 @@ func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	id := hostdeploy.NewRequestID()
-	testutil.OK(t, hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
+	testutil.OK(t, hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", StackID: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
 	if got := run(d, tr, "after-restart"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 0 {
 		t.Fatalf("left by a restart: %+v applies=%d", got, host.applies)
 	}

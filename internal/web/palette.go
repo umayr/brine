@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -26,6 +28,7 @@ type palettePage struct {
 type paletteStack struct {
 	Name string `json:"name"`
 	Href string `json:"href"`
+	Also string `json:"also,omitempty"` // its services and addresses
 }
 
 type paletteContainer struct {
@@ -96,8 +99,8 @@ func (h *homePages) paletteActions(r *http.Request) []string {
 	return actions
 }
 
-// palette serves the command palette's data: names only. It reads stack names from
-// the store and container names from the engine listing and from what Brine read
+// palette serves the command palette's data: names and apps' addresses. It reads stack names from
+// the store and containers from the engine listing and from what Brine read
 // last of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
 func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
@@ -117,13 +120,17 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	add := func(host, href string, rows []engine.ContainerInfo) {
+	observed := map[string][]engine.ContainerInfo{}
+	add := func(on, host, href string, rows []engine.ContainerInfo) {
+		for stack, list := range byStack(rows) {
+			observed[on+"/"+stack] = append(observed[on+"/"+stack], list...)
+		}
 		for _, c := range rows[:min(len(rows), paletteLimit-len(out.Containers))] {
 			out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: host, Href: href + url.PathEscape(c.ID)})
 		}
 	}
 	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-		add("", "/containers/", rows)
+		add("", "", "/containers/", rows)
 	} else {
 		out.Unavailable = append(out.Unavailable, "containers")
 	}
@@ -132,7 +139,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
 			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
-				add(names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
 			}
@@ -144,7 +151,14 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
 		for _, s := range stacks[:min(len(stacks), paletteLimit)] {
-			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, Href: "/stacks/" + url.PathEscape(s.Name)})
+			containers := deploys.ServiceContainers(s.Name, observed[s.Host+"/"+s.Name])
+			words := serviceNames(s.Name, containers)
+			address := addressOf(s.Name, containers)
+			words = append(words, cmp.Or(address.Text, address.Port))
+			for _, app := range address.Apps {
+				words = append(words, app.Text)
+			}
+			out.Stacks = append(out.Stacks, paletteStack{Name: h.label(s), Href: stackHref(h.at(s)), Also: strings.TrimSpace(strings.Join(words, " "))})
 		}
 	}
 

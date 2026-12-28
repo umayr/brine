@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const parts = require('./host-parts');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const { record, sent, line } = parts;
 
@@ -8,7 +9,7 @@ test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks'
 
 // Every stack on this machine is planned, reviewed and applied through Brine's
 // own agent. The server's answers are scripted here; the page script is real.
-const planRoute = '**/web/stacks/observability/host/plan';
+const planRoute = `**${webStackPath('observability')}/host/plan`;
 const review = parts.review('observability');
 
 test('a new plan request shows progress instead of an earlier plan', async ({ page }) => {
@@ -19,7 +20,7 @@ test('a new plan request shows progress instead of an earlier plan', async ({ pa
     await held;
     await route.fulfill({ body: '<div>Current plan</div>', contentType: 'text/html' });
   });
-  await page.goto(new URL('/stacks/observability', baseURL).href);
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
   const plan = page.locator('#host-plan-button');
   await plan.click();
   await expect(page.locator('#plan-result')).toContainText('Prior plan');
@@ -41,7 +42,7 @@ test('a second Plan request while one is pending is dropped, never racing the fi
     await held;
     return route.fulfill({ body: '<div>Only plan</div>', contentType: 'text/html' });
   });
-  await page.goto(new URL('/stacks/observability', baseURL).href);
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
   const plan = page.locator('#host-plan-button');
   await plan.click(); await begun;
   await plan.evaluate(el => el.click());
@@ -54,20 +55,20 @@ test('a second Plan request while one is pending is dropped, never racing the fi
 for (const [outcome, level, words] of [
   ['success', 'done', 'Deployed'],
   ['failure', 'wrong', 'Deploy failed, rolled back'],
-  ['an unknown outcome', 'unknown', 'Deploy outcome not known'],
+  ['an unknown outcome', 'unknown', 'Deploy outcome unknown'],
   ['a cancelled run', 'wrong', 'Deploy cancelled'],
 ]) {
   test(`apply is sent once and the host's record decides: ${outcome}`, async ({ page }) => {
     let applies = 0, release;
     const held = new Promise(resolve => { release = resolve; });
     await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-    await page.route('**/web/stacks/observability/host/apply', async route => {
+    await page.route(`**${webStackPath('observability')}/host/apply`, async route => {
       applies++;
       await held;
       return route.fulfill(sent);
     });
-    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record(level, words) }));
-    await page.goto(new URL('/stacks/observability', baseURL).href);
+    await page.route(`**${webStackPath('observability')}/host/status**`, route => route.fulfill({ contentType: 'text/html', body: record(level, words) }));
+    await page.goto(new URL(stackPath('observability'), baseURL).href);
     await page.locator('#host-plan-button').click();
     const apply = page.locator('[data-host-apply-button]');
     await expect(apply).toBeVisible();
@@ -88,11 +89,11 @@ for (const [outcome, level, words] of [
 async function refused(page, headers) {
   let applies = 0;
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-  await page.route('**/web/stacks/observability/host/apply', route => {
+  await page.route(`**${webStackPath('observability')}/host/apply`, route => {
     applies++;
     return route.fulfill({ status: 409, headers: { 'Content-Type': 'text/plain', ...headers }, body: 'The host says no. Nothing was sent.' });
   });
-  await page.goto(new URL('/stacks/observability', baseURL).href);
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
   const why = page.locator('[data-host-refusal]');
@@ -124,9 +125,9 @@ test('a plan that is out of date can only be made again', async ({ page }) => {
 test('a lost apply connection reads the host record and is never sent again', async ({ page }) => {
   let applies = 0, away = true;
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-  await page.route('**/web/stacks/observability/host/apply', route => { applies++; return route.abort(); });
-  await page.route('**/web/stacks/observability/host/status**', route => away ? route.abort() : route.fulfill({ contentType: 'text/html', body: record('unknown', 'Deploy outcome not known') }));
-  await page.goto(new URL('/stacks/observability', baseURL).href);
+  await page.route(`**${webStackPath('observability')}/host/apply`, route => { applies++; return route.abort(); });
+  await page.route(`**${webStackPath('observability')}/host/status**`, route => away ? route.abort() : route.fulfill({ contentType: 'text/html', body: record('unknown', 'Deploy outcome unknown') }));
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
   await expect(line(page).locator('[data-host-outcome]')).toHaveText('Connection lost, checking');
@@ -134,7 +135,7 @@ test('a lost apply connection reads the host record and is never sent again', as
   await line(page).getByRole('button').click();
   await expect(line(page)).toContainText('never sent again');
   away = false;
-  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
+  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deploy outcome unknown');
   await expect(page.locator('[data-host-apply]')).toHaveCount(0);
   expect(applies).toBe(1);
 });
@@ -143,9 +144,9 @@ for (const width of [1440, 390]) {
   test(`at ${width} px an applied plan gives way to its line, by keyboard alone`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.route(planRoute, route => route.fulfill({ body: review.replace('<form', '<div style="height: 2000px">container web-app</div><form'), contentType: 'text/html' }));
-    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(sent));
-    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
-    await page.goto(new URL('/stacks/observability', baseURL).href);
+    await page.route(`**${webStackPath('observability')}/host/apply`, route => route.fulfill(sent));
+    await page.route(`**${webStackPath('observability')}/host/status**`, route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
+    await page.goto(new URL(stackPath('observability'), baseURL).href);
     await page.locator('#host-plan-button').click();
     await page.locator('[data-host-apply-button]').press('Enter');
     await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deployed');
@@ -161,7 +162,7 @@ for (const width of [1440, 390]) {
   test(`at ${width} px closing a plan brings one back to where it was asked for`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-    await page.goto(new URL('/stacks/observability?tab=compose', baseURL).href);
+    await page.goto(new URL(`${stackPath('observability')}?tab=compose`, baseURL).href);
     const plan = page.locator('#host-plan-button');
     await plan.focus();
     await page.keyboard.press('Enter');
@@ -181,9 +182,9 @@ for (const width of [1440, 390]) {
 
 test('after an apply the stack header is read again', async ({ page }) => {
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(sent));
-  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
-  const url = new URL('/stacks/observability', baseURL).href;
+  await page.route(`**${webStackPath('observability')}/host/apply`, route => route.fulfill(sent));
+  await page.route(`**${webStackPath('observability')}/host/status**`, route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
+  const url = new URL(stackPath('observability'), baseURL).href;
   await page.goto(url);
   await page.route(url, async route => {
     const response = await route.fetch();

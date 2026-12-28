@@ -60,7 +60,8 @@ A scheduled run follows [the rules of a schedule](webhooks.md#schedules) for
 each stack: what such a schedule may not do, the run may not either, and it
 needs webhooks enabled. A stack that moved to another target since the run was
 saved is refused. A **back up** step needs the stack's
-[backup schedule](stack-backups.md) to be on; the run is an extra backup.
+[backup schedule](stack-backups.md) to be on; the run is an extra backup. By hand
+or on a schedule, a stack whose file no longer has that job is refused.
 
 A time up to an hour late still starts. Past that, or while the run is still
 working, it is recorded as **Skipped** and sends `schedule.skipped` for each
@@ -91,7 +92,7 @@ the run is working.
 | Route | Does |
 |---|---|
 | `GET /api/runs`, `/{id}` | List or read, with their executions |
-| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"deploy\|update\|restart\|stop\|start\|backup","stacks":["…"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
+| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"deploy\|update\|restart\|stop\|start\|backup","stacks":["host/name"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
 | `DELETE /api/runs/{id}?version=N` | Delete |
 | `POST /api/runs/{id}/plan` | `202` with `{"execution":"…"}`; read the run until it is `planned` |
 | `POST /api/runs/{id}/start` | `{"execution":"…"}` |

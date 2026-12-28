@@ -24,7 +24,7 @@ func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 	host.resources = []*agentapi.ResourceResult{{Verb: "run", State: "failed", Reason: "job_failed", Detail: "job seed exited with 3", Resource: seed}}
 	host.steps = []*agentapi.DeployStep{hosttest.FailedStep("job", "job", "seed", 3)}
 	host.failed = []*agentapi.FailedOutput{{Resource: seed, Lines: []string{"starting", "no such table"}}}
-	r := httptest.NewRequest("POST", "/api/stacks/example/job", nil)
+	r := httptest.NewRequest("POST", "/api/stacks/h1/example/job", nil)
 	out := hostStacks{s}.RunJob(r, "example", "owner", "seed", false)
 	want := []string{
 		"job seed failed: job seed exited with 3",

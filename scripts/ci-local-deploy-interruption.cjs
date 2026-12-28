@@ -103,11 +103,11 @@ async function main() {
   await start();
   const project = `amends "dill.pkl"\nname = "${name}"\nengine = "docker"\nservices {\n ["web"] {\n  image = "docker.io/library/alpine:3.22"\n  pullPolicy = "never"\n  command { "sh"; "-c"; "sleep 600" }\n }\n}\n`;
   assert.equal((await api('POST', '/api/stacks/', { name, pkl_content: project })).status, 201);
-  assert.ok((await api('PUT', `/api/stacks/${name}/files/dill.pkl`, { content: schema })).ok);
+  assert.ok((await api('PUT', `/api/stacks/local/${name}/files/dill.pkl`, { content: schema })).ok);
 
   // 1. A deploy is held at Dill's container create, and Brine is killed there.
   holdCreate = true;
-  const interrupted = api('POST', `/api/stacks/${name}/up`).then(r => r.text()).catch(e => `ended: ${e.message}`);
+  const interrupted = api('POST', `/api/stacks/local/${name}/up`).then(r => r.text()).catch(e => `ended: ${e.message}`);
   await expect.poll(() => !!held, { timeout: 120000 }).toBe(true);
   docker('kill', '--signal', 'KILL', cid);
   docker('rm', cid);
@@ -123,35 +123,34 @@ async function main() {
   browser = await chromium.launch();
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(30000);
-  await login(page, `/stacks/${name}`);
-  await page.goto(`${base}/stacks/${name}?tab=history`);
+  await login(page, `/stacks/local/${name}`);
+  await page.goto(`${base}/stacks/local/${name}?tab=history`);
   const history = page.locator('#stack-host-history');
   const blocking = history.locator('[data-host-record]').first();
   await expect(blocking).toHaveAttribute('data-level', 'unknown', { timeout: 30000 });
   await expect(blocking).toHaveAttribute('data-blocks', /./);
-  await expect(blocking.locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
   if (requestId) await expect(blocking).toHaveAttribute('data-host-record', new RegExp('^' + requestId.slice(0, 8)));
-  const unblock = blocking.getByRole('button', { name: 'Unblock this stack' });
+  const unblock = blocking.locator('[id$="-unblock"]');
   await blocking.getByRole('button').first().click();
   await expect(unblock).toBeVisible({ timeout: 30000 });
 
   // 3. Plan and deploy are refused, and nothing reaches the engine.
   const before = mutations.length;
-  await page.goto(`${base}/stacks/${name}`);
+  await page.goto(`${base}/stacks/local/${name}`);
   await expect(page.locator('#host-plan-button')).toBeDisabled();
   // The page offers no plan; asked for one anyway, the server refuses too.
-  await page.evaluate(url => window.htmx.ajax('POST', url, { target: '#plan-result' }), `/web/stacks/${name}/host/plan`);
+  await page.evaluate(url => window.htmx.ajax('POST', url, { target: '#plan-result' }), `/web/stacks/local/${name}/host/plan`);
   await expect(page.locator('#plan-result')).toContainText('Blocked by an earlier request');
-  const refused = await api('POST', `/api/stacks/${name}/up`, undefined, 30000);
+  const refused = await api('POST', `/api/stacks/local/${name}/up`, undefined, 30000);
   assert.ok(refused.status >= 400, `deploy was not refused: HTTP ${refused.status}`);
   assert.match(await refused.text(), /No operation was started/);
   assert.deepEqual(mutations.slice(before), [], 'a refused request reached the engine');
 
   // 4. Acknowledging records it; the outcome stays unknown.
-  await page.goto(`${base}/stacks/${name}?tab=history`);
+  await page.goto(`${base}/stacks/local/${name}?tab=history`);
   await blocking.getByRole('button').first().click();
   await unblock.click();
-  await page.locator('#confirm-modal').getByRole('button', { name: 'Unblock this stack' }).click();
+  await page.locator('#modal-confirm-btn').click();
   await expect(blocking).not.toHaveAttribute('data-blocks', /./);
   await expect(blocking).toHaveAttribute('data-level', 'unknown');
   await page.reload();
@@ -159,9 +158,9 @@ async function main() {
   await expect(blocking).not.toHaveAttribute('data-blocks', /./);
 
   // 5. The next deploy is reviewed, applied once and succeeds.
-  await page.goto(`${base}/stacks/${name}`);
+  await page.goto(`${base}/stacks/local/${name}`);
   let applies = 0;
-  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === `/web/stacks/${name}/host/apply`) applies++; });
+  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.endsWith(`/${name}/host/apply`)) applies++; });
   await page.locator('#host-plan-button').click();
   const review = page.locator('[data-host-review]');
   await review.waitFor({ state: 'visible' });

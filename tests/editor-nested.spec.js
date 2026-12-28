@@ -1,7 +1,8 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 test('a module in a folder is edited, and Validate and Format say why they are off', async ({ page }) => {
-  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+  await page.goto(new URL(`${stackPath('observability')}/edit`, process.env.BRINE_FIXTURE_BASE_URL).href);
   const file = 'modules/settings & local.pkl';
   const moduleLink = page.getByRole('link', { name: file });
   await moduleLink.focus();

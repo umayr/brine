@@ -75,6 +75,7 @@
     line.className = note ? 'log-line log-note' : 'log-line';
     if (at) {
       line.dataset.at = at;
+      line.dataset.day = dayText(at);
       const time = span('log-time', timeText(at));
       time.title = at;
       line.append(time);
@@ -90,7 +91,22 @@
     return line;
   }
   const off = line => hidden.has(line.dataset.service);
-  const refilter = () => BrineUI.filterLogLines(box, filter.value, off);
+  // Days are the browser's own, or UTC's where the times beside them are.
+  const written = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+  const localDays = new Intl.DateTimeFormat(undefined, written);
+  const utcDays = new Intl.DateTimeFormat(undefined, { ...written, timeZone: 'UTC' });
+  const dayText = at => (timesSelect.value === 'utc' ? utcDays : localDays).format(new Date(at));
+  // The first line shown of each day says its date, and so does the first line of all unless it is from today. CSS
+  // draws it from the attribute, so it is no part of what is copied, saved or searched.
+  function days() {
+    let last = dayText(Date.now());
+    for (const line of box.children) {
+      if (line.hidden || !line.dataset.day) continue;
+      line.toggleAttribute('data-new-day', line.dataset.day !== last);
+      last = line.dataset.day;
+    }
+  }
+  const refilter = () => { BrineUI.filterLogLines(box, filter.value, off); days(); };
 
   function append(rows) {
     if (!rows.length) return;
@@ -110,6 +126,7 @@
       oldest.remove();
       retention.hidden = false;
     }
+    days();
     if (followToggle.checked && pinned) box.scrollTop = box.scrollHeight;
   }
   function received(data) {
@@ -172,6 +189,9 @@
     asked = single() ? [] : [...hidden];
     for (const name of asked) next.searchParams.append('hide', name);
     if (again) for (const [name, at] of marks) next.searchParams.append('after', `${at.at}~${at.lines}~${name}`);
+    // An event stream takes no header: see layout.html.
+    const shown = document.querySelector('meta[name="brine-stack"]')?.content;
+    if (shown) next.searchParams.set('_stack', shown);
     return next.pathname + next.search;
   }
   // again goes on after a stream that was lost.
@@ -261,6 +281,7 @@
   timesSelect.addEventListener('change', () => {
     prefs.write({ times: timesSelect.value });
     for (const time of box.querySelectorAll('.log-time')) time.textContent = timeText(time.title);
+    for (const line of box.querySelectorAll('[data-at]')) line.dataset.day = dayText(line.dataset.at);
     zone();
     refilter();
   });
@@ -340,7 +361,7 @@
     button.disabled = true;
     note.textContent = 'Saving…';
     try {
-      const response = await fetch(`/web/stacks/${encodeURIComponent(stack)}/logs/save`, {
+      const response = await fetch(`/web/stacks/${stack}/logs/save`, {
         method: 'POST', body, headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
       });
       if (!response.ok || response.redirected) {
@@ -358,7 +379,7 @@
       const file = await response.blob();
       const last = (await file.slice(-600).text()).trimEnd().split('\n').pop();
       if (!last.startsWith('# ')) throw new Error('cut off');
-      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack}-logs.log`;
+      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack.split('/').pop()}-logs.log`;
       download(file, name);
       note.textContent = last.startsWith('# NOT WHOLE') ? last.slice(2) : 'Saved. ' + last.slice(2);
     } catch (_) {

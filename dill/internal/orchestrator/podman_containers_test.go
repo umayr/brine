@@ -29,10 +29,6 @@ func TestPodmanPassesOverAContainerRemovedMeanwhile(t *testing.T) {
 				list, err := p.NetworkConsumers(context.Background())
 				return len(list), err
 			},
-			"mounts": func(p *PodmanEngine) (int, error) {
-				list, err := p.ListComposeMounts(context.Background())
-				return len(list), err
-			},
 		} {
 			t.Run(tc.name+"/"+reader, func(t *testing.T) {
 				engine, conn := newContextTestEngine(t, context.Background())

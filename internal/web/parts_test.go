@@ -72,21 +72,21 @@ func TestMarkPartial(t *testing.T) {
 
 func TestPipsPartial(t *testing.T) {
 	t.Parallel()
-	if got := strings.TrimSpace(renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}}))); got != "" {
+	if got := strings.TrimSpace(renderPart(t, "ui/pips", pips([]pip{{State: "run", Says: "web"}}))); got != "" {
 		t.Errorf("one container has no pips: %s", got)
 	}
-	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}, {State: "run", Name: "db"}})),
+	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Says: "web"}, {State: "run", Says: "db"}})),
 		[]string{`class="ui-pips"`, "2 containers, both running", `data-tip=`}, nil)
 	var many []pip
 	for range 11 {
-		many = append(many, pip{State: "run", Name: "w"})
+		many = append(many, pip{State: "run", Says: "w"})
 	}
 	// What does not run is never cut off behind what does.
 	broken := []pip{}
 	for range 10 {
-		broken = append(broken, pip{State: "run", Name: "w"})
+		broken = append(broken, pip{State: "run", Says: "w"})
 	}
-	broken = append(broken, pip{State: "stop", Name: "s"}, pip{State: "warn", Name: "u"}, pip{State: "err", Name: "c"}, pip{State: "ok", Name: "?"})
+	broken = append(broken, pip{State: "stop", Says: "s"}, pip{State: "warn", Says: "u unhealthy"}, pip{State: "err", Says: "c crashed"}, pip{State: "ok", Says: "?"})
 	var shown []string
 	for _, p := range pips(broken).Shown[:5] {
 		shown = append(shown, p.State)
@@ -97,7 +97,7 @@ func TestPipsPartial(t *testing.T) {
 	view := pips(many)
 	assertPart(t, renderPart(t, "ui/pips", view), []string{"11 containers, all running", "+3"}, nil)
 	// A state nobody knows is never counted as running.
-	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}, {State: "ok", Name: "db"}})), []string{"2 containers: 1 running, 1 last reported", "ui-pip-stale"}, []string{"both running", "all running", "ui-pip-ok"})
+	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Says: "web"}, {State: "ok", Says: "db"}})), []string{"2 containers: 1 running, 1 last reported", "ui-pip-stale"}, []string{"both running", "all running", "ui-pip-ok"})
 }
 
 func TestMeterPartial(t *testing.T) {
@@ -119,18 +119,18 @@ func TestAlertPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := renderPart(t, "ui/alert", map[string]any{
-		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/x", "On": "on attic", "Text": "Degraded", "Why": `exit "1"`,
+		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/local/x", "On": "on attic", "Text": "Degraded", "Why": `exit "1"`,
 		"At": time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), "AtLabel": "read",
-		"Actions": []alertAction{{Label: "Open", Href: "/stacks/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
+		"Actions": []alertAction{{Label: "Open", Href: "/stacks/local/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
 		"Attr":    attrs,
 	})
 	assertPart(t, out, []string{
-		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/x">&lt;b&gt;x</a>`,
+		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/local/x">&lt;b&gt;x</a>`,
 		"<i>on attic</i>", "<span>Degraded</span>", "<small>read ", `datetime="2026-12-01T10:00:00Z"`,
 		`class="ui-opens" aria-expanded="false" aria-controls="why-b-x-on-attic-degraded"`, `<div class="ui-alert-more" id="why-b-x-on-attic-degraded" hidden><p>exit &#34;1&#34;</p>`, `data-attention="err"`,
 		"ui-button-outline", "ui-button-ghost", `aria-label="Open: x"`,
 	}, []string{"<b>x"})
-	if level := renderPart(t, "ui/alert", map[string]any{"Level": "unknown", "Text": "Not read"}); !strings.Contains(level, "ui-mark-unknown") || !strings.Contains(level, `aria-label="Not known"`) || strings.Contains(level, "ui-alert-actions") || strings.Contains(level, "ui-opens") {
+	if level := renderPart(t, "ui/alert", map[string]any{"Level": "unknown", "Text": "Not read"}); !strings.Contains(level, "ui-mark-unknown") || !strings.Contains(level, `aria-label="Unknown"`) || strings.Contains(level, "ui-alert-actions") || strings.Contains(level, "ui-opens") {
 		t.Errorf("unknown alert: %s", level)
 	}
 	assertPart(t, renderPart(t, "ui/okline", "Saved"), []string{"ui-alert-done", "ui-mark-done", `aria-label="Done"`, `role="status"`, "Saved"}, nil)

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The fixture saves and queues a backup; nothing runs it.
 const root = process.env.BRINE_STACK_BACKUPS_BASE_URL;
@@ -19,24 +20,87 @@ test.beforeAll(async ({ browser }) => {
 });
 test.beforeEach(async ({ context }) => { if (state) await context.addCookies(state.cookies); });
 
+// The job is one the stack's file has. The fixture's stacks have several, one
+// and none, and one has a backup of a job that is gone.
+for (const theme of ['dark', 'light']) {
+  for (const width of [1280, 390]) {
+    test(`the form offers the stack's own jobs: ${theme} ${width}`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: 900 });
+      const panel = page.locator('[data-stack-backups]');
+      const job = panel.locator('#backup-job');
+      const open = async stack => {
+        await page.goto(root + `${stackPath(stack)}?tab=backups`);
+        await expect(panel.locator('[data-backup-restoring]')).toBeVisible();
+      };
+      const shot = async name => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.screenshot({ path: testInfo.outputPath(`jobs-${name}-${theme}-${width}.png`), fullPage: true });
+      };
+
+      await open('observability');
+      await expect(job).toHaveValue('backup');
+      await expect(job.locator('option')).toHaveText(['backup']);
+      await shot('one');
+
+      await open('homepage');
+      await expect(job.locator('option')).toHaveText(['Choose a job', 'backup', 'migrate']);
+      await expect(job).toHaveValue('');
+      await shot('several');
+
+      await open('notes');
+      await expect(panel.locator('[data-backup-no-job]')).toContainText('This stack has no backup job.');
+      await expect(panel.locator('[data-backup-no-job] a')).toHaveAttribute('href', /stack-backups\.md#add-a-job$/);
+      await expect(job).toHaveCount(0);
+      await shot('none');
+
+      await open('ledger');
+      await expect(panel.locator('[data-backup-job-gone]')).toContainText('The stack has no job "dump".');
+      await expect(panel.locator('[data-backup-now]')).toBeDisabled();
+      await expect(panel.locator('[data-backup-schedule]')).toContainText('dump');
+      await expect(job).toHaveValue('');
+      await shot('gone');
+    });
+  }
+}
+
+// Last for the stack with the gone job, which it repairs.
+test('a job that is gone is replaced by one the stack has, by keyboard', async ({ page }) => {
+  await page.goto(root + `${stackPath('ledger')}?tab=backups`);
+  const panel = page.locator('[data-stack-backups]');
+  const save = panel.getByRole('button', { name: 'Save schedule' });
+  // Nothing is saved until a job is chosen.
+  await save.press('Enter');
+  await expect(panel.locator('#backup-job:invalid')).toBeFocused();
+  await panel.locator('#backup-job').selectOption('export');
+  await save.press('Enter');
+  await expect(panel.getByText('Schedule saved.')).toBeVisible();
+  await expect(panel.locator('[data-backup-job-gone]')).toHaveCount(0);
+  await expect(panel.locator('[data-backup-now]')).toBeEnabled();
+});
+
 for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 900 }], ['light', 'mobile', { width: 390, height: 850 }]]) {
   test(`a stack's backup is scheduled, asked for and removed: ${theme} ${label}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize(size);
-    await page.goto(root + '/stacks/homepage');
+    await page.goto(root + stackPath('homepage'));
     const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
     await page.locator('[data-more-tab="Backups"]:visible, [role="tab"]#tab-Backups:visible').first().click();
     const panel = page.locator('[data-stack-backups]');
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     // Before a backup there is nothing to warn of.
     await expect(panel).toContainText('No backup scheduled');
+    // How to get data back opens in place, with the guide.
+    await panel.getByRole('button', { name: 'Restoring' }).press('Enter');
+    await expect(panel.getByRole('link', { name: 'Restore guide' })).toHaveAttribute('href', /stack-backups\.md#restore$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await expect(panel.locator('.ui-alert')).toHaveCount(0);
     await expect(panel.locator('[data-backup-now]')).toHaveCount(0);
     await fits();
 
-    await panel.getByLabel('Job').fill('backup');
+    await panel.locator('#backup-job').selectOption('backup');
     await panel.getByLabel('Time zone').fill('Nowhere/Town');
     await panel.getByRole('button', { name: 'Save schedule' }).click();
     await expect(panel.getByRole('alert')).toContainText('Nothing was saved.');
@@ -61,7 +125,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(row).toContainText('Daily');
     await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
     await row.getByRole('link', { name: 'Backups' }).click();
-    await expect(page).toHaveURL(root + '/stacks/homepage?tab=backups');
+    await expect(page).toHaveURL(root + `${stackPath('homepage')}?tab=backups`);
 
     await panel.getByRole('button', { name: 'Remove' }).click();
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
@@ -73,9 +137,9 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
 
 // The answer replaces the panel, button and all.
 test('saving the schedule and backing up keep the keyboard where it was', async ({ page }) => {
-  await page.goto(root + '/stacks/homepage?tab=backups');
+  await page.goto(root + `${stackPath('homepage')}?tab=backups`);
   const panel = page.locator('[data-stack-backups]');
-  await panel.getByLabel('Job').fill('backup');
+  await panel.locator('#backup-job').selectOption('backup');
   await panel.getByLabel('Daily at').fill('03:00');
   const save = panel.getByRole('button', { name: 'Save schedule' });
   await save.press('Enter');
@@ -112,7 +176,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await fits();
     await page.screenshot({ path: testInfo.outputPath(`destinations-${theme}-${label}.png`), fullPage: true });
 
-    await page.goto(root + '/stacks/homepage?tab=backups');
+    await page.goto(root + `${stackPath('homepage')}?tab=backups`);
     const panel = page.locator('[data-backup-destination]');
     await panel.getByText(`What ${name} sets`).press('Enter');
     await expect(panel.locator(`[data-destination-sets="${name}"]`)).toContainText('BACKUP_ADDRESS = rest:http://nas:8000/app');
@@ -129,7 +193,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove destination' }).click();
     await expect(saved).toHaveCount(0);
 
-    await page.goto(root + '/stacks/homepage?tab=backups');
+    await page.goto(root + `${stackPath('homepage')}?tab=backups`);
     await expect(panel.locator('[data-destination-differs]')).toContainText('no longer in Settings');
     await panel.getByLabel('Destination').selectOption('');
     await panel.getByRole('button', { name: 'Choose' }).click();

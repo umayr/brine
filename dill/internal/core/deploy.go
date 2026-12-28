@@ -74,6 +74,13 @@ type Replacement struct {
 	// shared network namespace, or jobs. See [RolledBackError] and
 	// [RollbackError].
 	Rollback bool
+	// TakeOver are containers Dill did not make whose services this deployment
+	// creates in their place, in the order they started. They are stopped and
+	// renamed once everything is checked, kept when it succeeds and put back
+	// when it does not. It implies Rollback.
+	TakeOver []Taken
+	// Made are the containers that creates, as recorded before it began.
+	Made []Made
 }
 
 // SavedData is what a deployment does with the data of services that declare a
@@ -138,6 +145,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if ctx == nil || cfg == nil {
 		return errors.New("context and config are required")
 	}
+	o.Rollback = o.Rollback || len(o.TakeOver) > 0
 	d := &deployment{DeployOptions: o, cfg: cfg}
 	if err := d.validate(); err != nil {
 		return err
@@ -334,7 +342,7 @@ func (d *deployment) authorize(ctx context.Context) error {
 		d.engine = d.Wrap(d.opened)
 	}
 	d.run = dag.Options{Engine: d.engine, Stack: d.Stack, Timeout: d.Timeout, Start: start, Progress: d.Progress, PullSink: d.PullSink,
-		RecoverPanics: d.RecoverPanics, Rollback: d.Rollback, Undo: d.Undo}
+		RecoverPanics: d.RecoverPanics, Rollback: d.Rollback, Undo: d.Undo, TakeOver: d.TakeOver, Made: d.Made}
 	return nil
 }
 
@@ -352,7 +360,15 @@ func (d *deployment) reading(ctx context.Context, f func(context.Context) error)
 
 func (d *deployment) compute(ctx context.Context) error {
 	return d.reading(ctx, func(ctx context.Context) (err error) {
-		d.computed, err = plan.Compute(ctx, d.own, d.engine, d.Stack)
+		engine := d.engine
+		if len(d.TakeOver) > 0 {
+			ids := map[string]bool{}
+			for _, t := range d.TakeOver {
+				ids[t.ID] = true
+			}
+			engine = orchestrator.Hiding{Engine: d.engine, IDs: ids}
+		}
+		d.computed, err = plan.Compute(ctx, d.own, engine, d.Stack)
 		return err
 	})
 }
@@ -422,6 +438,7 @@ func (d *deployment) requested() (*plan.Plan, error) {
 	if err := plan.PropagateReplacements(&out, d.cfg.Services, chosen); err != nil {
 		return nil, err
 	}
+	restartSharers(&out, d.cfg.Services)
 	all := out.Changes
 	out.Changes = []plan.Change{} // never nil: a reviewer's digest covers how it is written
 	for _, ch := range all {

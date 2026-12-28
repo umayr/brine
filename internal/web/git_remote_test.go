@@ -38,11 +38,11 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	head := func() string { return git(repo, "rev-parse", "HEAD") }
 	before := head()
 
-	const pull, review, apply = "/web/stacks/g/git/pull", "/web/stacks/g/git/remote", "/web/stacks/g/git/remote/apply"
+	const pull, review, apply = "/web/stacks/local/g/git/pull", "/web/stacks/local/g/git/remote", "/web/stacks/local/g/git/remote/apply"
 	if body := r.post(pull, url.Values{}).Body.String(); !strings.Contains(body, "data-git-remote-offer") || !strings.Contains(body, "rewritten") {
 		t.Fatalf("pull: %s", body)
 	}
-	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(page, "data-git-remote-offer") {
+	if page := r.do("GET", "/stacks/local/g", r.session, nil).Body.String(); !strings.Contains(page, "data-git-remote-offer") {
 		t.Fatal("the stack's page does not offer the remote's version")
 	}
 	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.Applies != 0 {

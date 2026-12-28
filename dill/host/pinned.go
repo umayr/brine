@@ -40,6 +40,8 @@ func imageIDForm(kind EngineKind, raw string) (string, bool) {
 func checkPins(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
+	case len(r.TakeOver) > 0 && (r.Action != Up || r.Draft || r.Prune || len(r.Restore)+len(r.AcceptData) > 0):
+		return refuse("TakeOver applies to a plain up, without Prune, Restore or AcceptData")
 	case r.Draft && (r.Action != Up || r.Rollback || r.RemoveSnapshots || len(r.Images)+len(r.JobImages)+len(r.Restore)+len(r.AcceptData)+len(r.SkipSnapshots) > 0):
 		return refuse("Draft applies to a plain up only")
 	case (len(r.SkipSnapshots) > 0 || r.RemoveSnapshots) && r.Action != Up:

@@ -15,7 +15,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -25,27 +24,11 @@ func TestMachineNameIsNeverAWrongOne(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"nas": "nas", " nas.local ": "nas.local",
-		"": thisHost, "   ": thisHost, "0a1b2c3d4e5f": thisHost, strings.Repeat("ab", 32): thisHost,
-		"two words": thisHost, "bad\nname": thisHost, strings.Repeat("a", 254): thisHost,
+		"": "", "   ": "", "0a1b2c3d4e5f": "", strings.Repeat("ab", 32): "",
+		"two words": "", "bad\nname": "", strings.Repeat("a", 254): "",
 	} {
 		if got := machineNameOf(in); got != want {
 			t.Errorf("machineNameOf(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestHostsWithOneNameStayApart(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	got := pairedNames("nas", []hosts.Host{
-		{ID: "c", Name: "Edge", PairedAt: now.Add(2 * time.Hour)},
-		{ID: "a", Name: "NAS", PairedAt: now},
-		{ID: "b", Name: "edge", PairedAt: now.Add(time.Hour)},
-		{ID: "d", PairedAt: now},
-	})
-	for id, want := range map[string]string{"a": "NAS #2", "b": "edge", "c": "Edge #2", "d": "d"} {
-		if got[id] != want {
-			t.Errorf("%s is called %q, want %q", id, got[id], want)
 		}
 	}
 }
@@ -54,7 +37,7 @@ func TestMachineNameWhileTheEngineDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
 	rig.local.Down = true
-	if got := rig.handler.machineName(context.Background()); got != thisHost {
+	if got := rig.handler.machineName(context.Background()); got != "local" {
 		t.Errorf("a silent engine gave the name %q", got)
 	}
 }
@@ -88,7 +71,7 @@ func TestStackAddressAndVersion(t *testing.T) {
 		{Image: "db:16", Labels: map[string]string{addressLabel: "javascript:alert(1)"}},
 		{Image: "web:2.1@sha256:abc", Ports: []string{"0.0.0.0:9000->9000/tcp", "0.0.0.0:8201->80/tcp", "0.0.0.0:53->53/udp"}},
 	}
-	if a := addressOf(containers); a.URL != "" || a.Port != ":8201" {
+	if a := addressOf("demo", containers); a.URL != "" || a.Port != "" {
 		t.Errorf("address of an unusable label: %+v", a)
 	}
 	if main, _ := mainContainer(containers); imageTag(main.Image) != "2.1" {
@@ -130,7 +113,7 @@ func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
 	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		testutil.OK(t, st.SetHost(name, host))
+		testutil.OK(t, st.SetHost(store.StackID(name), host))
 	}
 }
 
@@ -237,7 +220,7 @@ func TestHostFilter(t *testing.T) {
 func unsigned(handler http.HandlerFunc, target string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	router := chi.NewRouter()
-	router.Get("/web/stacks/{name}/usage", handler)
+	router.Get("/web/stacks/{host}/{name}/usage", handler)
 	router.NotFound(handler)
 	router.Get("/web/stacks", handler)
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
@@ -301,31 +284,31 @@ func TestStackUsageRoute(t *testing.T) {
 	addStack(t, st, "far", id)
 	addStack(t, st, "bare", "")
 
-	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
+	if w := rig.do("GET", "/web/stacks/local/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
+	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/"+id+"/far/usage"); w.Code != http.StatusUnauthorized {
 		t.Errorf("no account on a paired host's stack: %d", w.Code)
 	}
-	if w := rig.get("/web/stacks/nope/usage"); w.Code != http.StatusNotFound {
+	if w := rig.get("/web/stacks/local/nope/usage"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown stack: %d", w.Code)
 	}
-	w := rig.get("/web/stacks/app/usage")
+	w := rig.get("/web/stacks/local/app/usage")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "1.5%") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("local: %d %s", w.Code, w.Body)
 	}
 	// Podman's readings are shown as Docker's are.
 	rig.handler.Engine = "podman"
-	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
+	if w := rig.get("/web/stacks/local/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
 		t.Errorf("Podman: %s", w.Body)
 	}
 	// An engine that reports no readings is not why a stack with no containers
 	// shows none.
 	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
-	if w := rig.get("/web/stacks/bare/usage"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "data-usage-") {
+	if w := rig.get("/web/stacks/local/bare/usage"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "data-usage-") {
 		t.Errorf("no containers: %s", w.Body)
 	}
-	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
+	if w := rig.get("/web/stacks/local/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no readings: %s", w.Body)
 	}
 	agentHandle.Stop()
@@ -336,7 +319,7 @@ func TestStackUsageRoute(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "disconnected") || strings.Contains(w.Body.String(), "%<") {
+	if w := rig.get("/web/stacks/" + id + "/far/usage"); !strings.Contains(w.Body.String(), "disconnected") || strings.Contains(w.Body.String(), "%<") {
 		t.Errorf("silent host: %d %s", w.Code, w.Body)
 	}
 }
@@ -406,8 +389,8 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 func TestStackRowLastDeploy(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != http.StatusOK {
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != http.StatusOK {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	row := stackRowOf(t, r.do("GET", "/web/stacks", r.session, nil).Body.String(), "web")
@@ -426,7 +409,7 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"), stackContainer("other", "db", "running", "Up"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
 	addStack(t, st, "far", id)
-	body := rig.get("/web/stacks/far/usage").Body.String()
+	body := rig.get("/web/stacks/" + id + "/far/usage").Body.String()
 	for _, want := range []string{`data-usage-for="web"`, `<span class="sr-only">CPU </span>`, ">1.5%<", `<span class="sr-only">Memory </span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("paired usage lacks %q: %s", want, body)
@@ -511,7 +494,7 @@ func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 		{"Exited (0) 2 hours ago", "", levelOff, "stopped"},
 		{"Exited (143) 2 hours ago", "", levelOff, "stopped"},
 		{"Exited (137) 2 hours ago", engine.KilledByStop, levelOff, "stopped"},
-		{"Exited (137) 2 hours ago", "", levelWrong, "db was killed"},
+		{"Exited (137) 2 hours ago", "", levelWrong, "db killed"},
 		{"Exited (137) 2 hours ago", engine.KilledByMemory, levelWrong, "db crashed"},
 		{"Exited (1) 2 hours ago", engine.KilledByStop, levelWrong, "db crashed"},
 	} {

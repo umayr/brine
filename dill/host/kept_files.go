@@ -403,7 +403,7 @@ func (a *applyRun) restoreFiles(context.Context) error {
 func (a *applyRun) settleFiles(ctx context.Context, err error) error {
 	var started, unsure bool
 	a.with(func() { started, unsure = a.started, a.unknown || a.saveErr != nil })
-	if !started || !a.req.Request.Rollback {
+	if !started || !a.ev.rollback() {
 		return err
 	}
 	rec, rerr := a.h.readKept(a.stack)

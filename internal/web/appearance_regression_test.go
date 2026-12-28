@@ -105,7 +105,7 @@ func TestDashboardAvailability(t *testing.T) {
 		},
 		{
 			name: "a stopped stack is shown as stopped, not as an alert", populated: true,
-			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/example-stack"`, "0 of 1 container runs."},
+			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/local/example-stack"`, "0 of 1 container runs."},
 			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{
@@ -128,7 +128,7 @@ func TestDashboardAvailability(t *testing.T) {
 			st := testutil.Stacks(t, "")
 			eng := dashboardEngine{containerErr: tc.containerErr}
 			if tc.populated {
-				st = testutil.Stacks(t, "", &store.Stack{Name: "example-stack"})
+				st = testutil.Stacks(t, "", &store.Stack{ID: "example-stack", Name: "example-stack"})
 				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}
 			}
 			if tc.stacksFail {

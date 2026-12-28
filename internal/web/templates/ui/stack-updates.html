@@ -6,6 +6,6 @@
   {{- else if .Known}}{{if or .Available .Newer .Pinned}}Newer: {{range $i, $s := .Found}}{{if $i}}, {{end}}{{$s}}{{end}}{{else if .Current}}Nothing newer{{else}}Nothing running to check{{end}}{{if .Unclear}}. Not known: {{range $i, $s := .Unclear}}{{if $i}}, {{end}}{{$s.Service}} ({{$s.Reason}}){{end}}{{end}}
   {{- else if .Enabled}}Not checked since the last deploy{{else}}Checks are off{{end}}</span>
   {{with .Checked}}<span class="stack-help">checked {{template "ui/time" (stamp .)}}</span>{{end}}
-  {{if .MayCheck}}<button type="button" id="stack-updates-check" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/updates" hx-target="#stack-updates" hx-swap="outerHTML" hx-disabled-elt="this">Check now</button>{{end}}
+  {{if .MayCheck}}<button type="button" id="stack-updates-check" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Ref}}/updates" hx-target="#stack-updates" hx-swap="outerHTML" hx-disabled-elt="this">Check now</button>{{end}}
 </div>
 {{end}}

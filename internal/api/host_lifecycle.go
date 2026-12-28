@@ -133,16 +133,20 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
 	if name == "" || in.Confirm != name {
 		writeError(w, http.StatusConflict, "A restore requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, id)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -150,8 +154,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	writeHostRun(w, "restore", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.Restore(ctx, stack.Name, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause, in.TakeOverVolumes...)
+	writeHostRun(w, "restore", h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Restore(ctx, stack.ID, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause, in.TakeOverVolumes...)
 	}))
 }
 
@@ -159,7 +163,11 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	stack, err := h.Stacks.Get(name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -174,7 +182,7 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 		unavailable("host_not_deployable")
 		return
 	}
-	items, images, err := h.Deploys.SavedData(r.Context(), stack.Name)
+	items, images, err := h.Deploys.SavedData(r.Context(), stack.ID)
 	if err != nil {
 		unavailable(h.Deploys.ReasonInFull(err))
 		return
@@ -197,12 +205,16 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitRun(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitRun(w, r, id)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -212,8 +224,8 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	}
 	var last *hostdeploy.Record
 	var refusal error
-	run := h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		out, err := h.Deploys.Job(ctx, stack.Name, by, in.Job, in.RetryJob, in.TakeOverVolumes...)
+	run := h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		out, err := h.Deploys.Job(ctx, stack.ID, by, in.Job, in.RetryJob, in.TakeOverVolumes...)
 		last, refusal = out.Record, err
 		return out, err
 	})
@@ -234,8 +246,8 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
-	writeHostRun(w, action, h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.Run(ctx, stack.Name, by, hostdeploy.Action(action), confirm, nil)
+	writeHostRun(w, action, h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Run(ctx, stack.ID, by, hostdeploy.Action(action), confirm, nil)
 	}))
 }
 
@@ -348,9 +360,9 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	out, err := h.Deploys.Plan(ctx, stack.Name, apiActor(r), hostdeploy.ActionUp)
+	out, err := h.Deploys.Plan(ctx, stack.ID, apiActor(r), hostdeploy.ActionUp)
 	if err != nil {
-		h.refuseFor(w, "plan", stack.Name, noOperation, err)
+		h.refuseFor(w, "plan", stack.ID, noOperation, err)
 		return
 	}
 	var plan *agentapi.DeployPlan
@@ -388,16 +400,20 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
 	if name == "" || in.Confirm != name {
 		writeError(w, http.StatusConflict, "Accepting data requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitRun(w, r, name)
+	unlock, admitted := h.admitRun(w, r, id)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -405,7 +421,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	writeHostRun(w, "accept data", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.Accept(ctx, stack.Name, by, in.Services, in.Confirm, in.MayBeWriting, in.StartFresh, in.TakeOverVolumes...)
+	writeHostRun(w, "accept data", h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Accept(ctx, stack.ID, by, in.Services, in.Confirm, in.MayBeWriting, in.StartFresh, in.TakeOverVolumes...)
 	}))
 }

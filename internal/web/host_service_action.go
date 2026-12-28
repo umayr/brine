@@ -30,7 +30,7 @@ func (h *containerPages) hostService(host hosts.Host, c *engine.ContainerInfo) (
 	if c.Labels["dill.managed"] != "true" || stack == "" || c.Stack != stack || !dill.ValidService(service) {
 		return "", "", false
 	}
-	st, err := h.Stacks.Get(stack)
+	st, err := h.Stacks.Find(host.ID, stack)
 	if err != nil || st == nil || st.Name != stack {
 		return "", "", false
 	}
@@ -50,8 +50,12 @@ func (h *containerPages) hostServiceOK(host hosts.Host, c *engine.ContainerInfo)
 // as the stack's own actions do. What a person would have to review first is
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final.
-func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
-	out, err := h.Deploys.RunServices(ctx, stack, auth.Identity(r), action, []string{service})
+func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
+	st, err := h.Stacks.Find(storedHost(host), stack)
+	if err != nil {
+		return nil, "The stack cannot be read. Nothing was started."
+	}
+	out, err := h.Deploys.RunServices(ctx, st.ID, auth.Identity(r), action, []string{service})
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
 		msg := strings.TrimSuffix(strings.TrimSpace(n.Title+". "+n.Text), ".") + "."
@@ -72,7 +76,7 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, stack,
 func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, stack, service, hostdeploy.Action(verb))
+	rec, refusal := h.serviceRun(ctx, r, host.ID, stack, service, hostdeploy.Action(verb))
 	switch {
 	case refusal != "":
 		refuse(w, http.StatusConflict, "Not sent", refusal)

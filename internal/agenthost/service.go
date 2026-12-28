@@ -79,6 +79,12 @@ type Service struct {
 	// OwnDataFolder is that of Brine's own agent: what it deploys from is in
 	// Brine's data folder, so it refuses when the engine does not see it there.
 	OwnDataFolder bool
+	// Upgrades replaces the agent's own container. Brine's own agent has none:
+	// it is upgraded with Brine.
+	Upgrades Upgrades
+	// Answered, if set, is called when Brine was told of this agent and its
+	// engine, which is what an upgrade takes a new agent for.
+	Answered func()
 	// Logf, if set, is told of what the agent decides that an operator should know.
 	Logf func(format string, args ...any)
 	// memoryTotal is the engine's last answer for its host's memory.
@@ -131,6 +137,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		Access:       s.Access(),
 		Host:         &agentapi.HostInfo{},
 	}
+	if s.Upgrades != nil {
+		out.SelfUpgrade = s.Upgrades.Describe(ctx)
+	}
 	if _, ok := s.consoleOffered(); ok && out.Access == agentapi.Access_ACCESS_DEPLOY {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE)
 	}
@@ -161,6 +170,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
 	}
 	s.describeDeploy(ctx, out)
+	if s.Answered != nil && out.GetEngine().GetId() != "" {
+		s.Answered()
+	}
 	return out, nil
 }
 

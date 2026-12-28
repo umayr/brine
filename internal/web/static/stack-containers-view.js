@@ -78,6 +78,16 @@
     }
   }
 
+  // A row's newer version opens the row on its "Change version", which writes nothing until pressed.
+  inventory.addEventListener('click', event => {
+    const newer = event.target.closest('[data-newer]');
+    if (!newer) return;
+    const row = newer.closest('[data-row]');
+    const opener = row.querySelector(':scope > .stack-row-name > .ui-opens-row');
+    if (opener.getAttribute('aria-expanded') !== 'true') opener.click();
+    row.querySelector(`:scope > .stack-row-more input[name=tag][value="${CSS.escape(newer.dataset.newer)}"] ~ button`)?.focus();
+  });
+
   function syncPage() {
     const template = inventory.querySelector('template[data-inventory-head]');
     if (!template) return;

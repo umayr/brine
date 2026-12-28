@@ -44,7 +44,7 @@ func TestSettingsFile(t *testing.T) {
 		Reliability:  settingsfile.Reliability{Tries: &tries},
 		Git:          settingsfile.Git{PollInterval: &every},
 		Networks:     settingsfile.Networks{Range: &network},
-		Groups:       map[string][]string{"home": {"example", "not-there"}},
+		Groups:       map[string][]string{"home": {"local/example", "local/not-there"}},
 		Alerts:       map[string]settingsfile.Alert{"phone": {Kind: "ntfy", Address: "https://ntfy.example.com/filed", TokenFile: secret}},
 		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app", Keep: 7, ReadBackEvery: 30 * 24 * 3600}},
 		Agents:       settingsfile.Agents{Enabled: &no},
@@ -74,7 +74,7 @@ func TestSettingsFile(t *testing.T) {
 		t.Fatalf("alerts: %+v %v", alerts, err)
 	}
 	group, err := s.groups.Get(saved.ID)
-	if err != nil || !group.FromFile || group.Note != "kept" || len(group.Stacks) != 1 || !slices.Equal(group.Missing, []string{"not-there"}) {
+	if err != nil || !group.FromFile || group.Note != "kept" || len(group.Stacks) != 1 || !slices.Equal(group.Missing, []string{"local/not-there"}) {
 		t.Fatalf("group: %+v %v", group, err)
 	}
 
@@ -172,6 +172,10 @@ func TestSettingsFile(t *testing.T) {
 	read, err := settingsfile.Load(ctx, pkl, path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, export.Body)
+	}
+	// A group's stacks are written as the file reads them: host and name.
+	if !slices.Contains(read.Groups["home"], "local/example") {
+		t.Errorf("the export names the group's stacks as %q", read.Groups["home"])
 	}
 	s = remake(t, s, func(d *Deps) { d.Settings = read })
 	if s.deploys.Updates().DefaultWait() != 5 || s.deploys.Updates().Enabled() {

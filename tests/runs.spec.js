@@ -12,8 +12,8 @@ const shots = process.env.BRINE_SHOTS_DIR;
 async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); } }
 const noSideScroll = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
-async function open(browser, theme, width) {
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
+async function open(browser, theme, width, options) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, ...options });
   await context.addInitScript((t) => localStorage.setItem('theme', t), theme);
   const page = await context.newPage();
   await page.goto(new URL('/login', base).href);
@@ -23,6 +23,13 @@ async function open(browser, theme, width) {
   await page.goto(new URL('/runs', base).href);
   return { page, context };
 }
+
+test('a new schedule starts with the browser\'s time zone', async ({ browser }) => {
+  const { page, context } = await open(browser, 'light', 1440, { timezoneId: 'Europe/Paris' });
+  await page.getByRole('link', { name: 'New run' }).click();
+  await expect(page.locator('#run-zone')).toHaveValue('Europe/Paris');
+  await context.close();
+});
 
 for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
   test(`a run is saved, planned and run by keyboard (${theme}, ${width}px)`, async ({ browser }) => {
@@ -34,8 +41,8 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.getByLabel('Action').selectOption('restart');
     // Ticked in this order, then one is moved by its arrow.
     const pick = page.getByRole('group', { name: 'Stacks, in order' });
-    for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: stack, exact: true }).press('Space');
-    const up = pick.getByRole('button', { name: 'Move shop up', exact: true });
+    for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: new RegExp(`^${stack} on `) }).press('Space');
+    const up = pick.getByRole('button', { name: /^Move shop on \S+ up$/ });
     await up.press('Enter');
     await expect(up).toBeFocused();
     await expect(up).toHaveAttribute('aria-disabled', 'true');

@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -76,7 +77,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	must(err)
 	must(os.WriteFile(filepath.Join(cfg.DataDir, "credentials.json"), document, 0600))
 
-	st, err := store.NewFSStore(cfg.DataDir)
+	st, err := testutil.NewFSStore(cfg.DataDir)
 	must(err)
 	_, err = st.Create("alpha", `// `+backupSentinel)
 	must(err)
@@ -87,7 +88,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	// A request that was sent and has no final answer must survive the backup.
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
-	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
+	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", StackID: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
 	must(webhooks.Provision(cfg.WebhooksDir()))
 

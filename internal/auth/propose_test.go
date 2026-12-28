@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"github.com/umayr/brine/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,8 +16,8 @@ import (
 )
 
 var proposalRoutes = []string{
-	"GET /", "GET /stacks/{name}", "GET /api/stacks", "GET /api/stacks/{name}", "GET /api/stacks/{name}/files/{filename}",
-	"POST /api/stacks/{name}/up", "GET /api/containers/{id}/logs", "POST /settings/tokens", "GET /settings/tokens", "POST /settings/agents",
+	"GET /", "GET /stacks/{host}/{name}", "GET /api/stacks", "GET /api/stacks/{host}/{name}", "GET /api/stacks/{host}/{name}/files/{filename}",
+	"POST /api/stacks/{host}/{name}/up", "GET /api/containers/{id}/logs", "POST /settings/tokens", "GET /settings/tokens", "POST /settings/agents",
 	"GET /metrics", "POST /logout", "POST /drafts/{id}/accept",
 }
 
@@ -29,6 +30,14 @@ func newProposalRig(t *testing.T) (*peopleRig, func(Proposal) string) {
 		routes.MethodFunc(method, pattern, func(http.ResponseWriter, *http.Request) {})
 	}
 	rig.a.SetRoutes(routes)
+	// Each name is a stack of this machine with the name as its ID, and one of
+	// another host is another stack.
+	rig.a.SetStacks(func(host, name string) (store.StackID, time.Time, error) {
+		if host != "local" {
+			name += "-on-" + host
+		}
+		return store.StackID(name), time.Time{}, nil
+	})
 	return rig, func(p Proposal) (secret string) {
 		t.Helper()
 		var err error
@@ -53,7 +62,7 @@ func keys(m map[string]bool) []string {
 
 func (rig *peopleRig) ask(route, stack, token string) (code int, admitted bool, who Proposer, proposes bool) {
 	method, pattern, _ := strings.Cut(route, " ")
-	r := httptest.NewRequest(method, strings.NewReplacer("{name}", stack, "{id}", "abc", "{filename}", "compose.pkl").Replace(pattern), nil)
+	r := httptest.NewRequest(method, strings.NewReplacer("{host}", "local", "{name}", stack, "{id}", "abc", "{filename}", "compose.pkl").Replace(pattern), nil)
 	r.Header.Set("Accept", "application/json")
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -75,7 +84,7 @@ func TestAProposeTokenReachesItsRoutesOnlyAndNobodyElseDoes(t *testing.T) {
 	t.Parallel()
 	rig, create := newProposalRig(t)
 	made := time.Now().UTC().Add(-time.Hour)
-	secret := create(Proposal{Stacks: []BoundStack{{"web", made}}, Logs: true})
+	secret := create(Proposal{Stacks: []BoundStack{{Name: "web", Made: made}}, Logs: true})
 	for _, route := range proposalRoutes {
 		if code, admitted, _, _ := rig.ask(route, "web", secret); admitted || code != http.StatusForbidden {
 			t.Errorf("%s: %d, admitted %v", route, code, admitted)
@@ -95,6 +104,9 @@ func TestAProposeTokenReachesItsRoutesOnlyAndNobodyElseDoes(t *testing.T) {
 			t.Errorf("%s: %d %+v", route, code, who)
 		}
 		if strings.Contains(route, "{name}") {
+			if code, admitted, _, _ := rig.ask(strings.Replace(route, "{host}", "edge", 1), "web", secret); admitted || code != http.StatusForbidden {
+				t.Errorf("%s on another host: %d, admitted %v", route, code, admitted)
+			}
 			if code, admitted, _, _ := rig.ask(route, "db", secret); admitted || code != http.StatusForbidden {
 				t.Errorf("%s of another stack: %d, admitted %v", route, code, admitted)
 			}
@@ -132,11 +144,11 @@ func TestCreateProposeTokenRefusals(t *testing.T) {
 	}
 	many := make([]BoundStack, maxBoundStacks+1)
 	for i := range many {
-		many[i] = BoundStack{"s" + strings.Repeat("x", i), made}
+		many[i] = BoundStack{Name: "s" + strings.Repeat("x", i), Made: made}
 	}
 	for name, p := range map[string]Proposal{
-		"nothing": {}, "only logs": {Logs: true}, "no date": {Stacks: []BoundStack{{Name: "web"}}}, "bad name": {Stacks: []BoundStack{{"../web", made}}},
-		"twice": {Stacks: []BoundStack{{"web", made}, {"web", made}}}, "many": {Stacks: many},
+		"nothing": {}, "only logs": {Logs: true}, "no date": {Stacks: []BoundStack{{Name: "web"}}}, "bad name": {Stacks: []BoundStack{{Name: "../web", Made: made}}},
+		"twice": {Stacks: []BoundStack{{Name: "web", Made: made}, {Name: "web", Made: made}}}, "many": {Stacks: many},
 	} {
 		if err := try(rig.password, p); !errors.Is(err, ErrProposal) {
 			t.Errorf("%s: %v", name, err)
@@ -219,7 +231,7 @@ func TestAProposeTokenHasNoStanding(t *testing.T) {
 			t.Errorf("a token that proposes may do what needs %d", role)
 		}
 	}
-	may := standing(deployer, "/stacks/web", RoleDeployer)
+	may := standing(deployer, "/stacks/local/web", RoleDeployer)
 	if !may() {
 		t.Error("a deployer's token may not deploy")
 	}

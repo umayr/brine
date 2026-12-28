@@ -72,6 +72,10 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		return agentapi.NewError(agentapi.ReasonBusy, "too many pulls are running")
 	}
 	defer release()
+	full, unchecked := s.leaveFree(stream.Context(), request.GetMinFreeDisk())
+	if full != "" {
+		return refusePull(stream, full)
+	}
 	// No image is removed while one is pulled, and a review made before this
 	// pull no longer holds.
 	s.imageUse.RLock()
@@ -123,6 +127,11 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 	defer progress.Close()
 	if err := stream.SendHeader(nil); err != nil {
 		return err
+	}
+	if unchecked != nil {
+		if err := stream.Send(&agentapi.PullImageResponse{Progress: unchecked}); err != nil {
+			return err
+		}
 	}
 	decoder := json.NewDecoder(progress)
 	for {
@@ -214,7 +223,7 @@ func (s *Service) RemoveImage(ctx context.Context, request *agentapi.RemoveImage
 			return nil, engineError(err)
 		}
 		if engine.SetAsideUses(containers, request.GetId()) {
-			return nil, agentapi.NewError(agentapi.ReasonBusy, "a container an update set aside uses this image; recover the stack first")
+			return nil, agentapi.NewError(agentapi.ReasonBusy, "a container kept by an update or a take-over uses this image; recover the stack or remove the kept containers first")
 		}
 	}
 	if err := s.Engine.RemoveImage(ctx, request.GetId(), request.GetForce()); err != nil {
@@ -239,4 +248,24 @@ func (s *Service) checkImageUnused(ctx context.Context, id string) error {
 		}
 	}
 	return nil
+}
+
+// leaveFree looks at the engine's disk before a pull onto it. full is the record
+// that refuses one with fewer than minFree bytes free, and unknown the one that
+// says the free space could not be read, which stops nothing.
+func (s *Service) leaveFree(ctx context.Context, minFree int64) (full string, unknown []byte) {
+	if minFree <= 0 {
+		return "", nil
+	}
+	root := ""
+	if details, err := s.hostDetails(ctx); err == nil {
+		root = details.DataRoot
+	}
+	switch check := host.CheckDisk(root, minFree); {
+	case check == nil:
+		return "", nil
+	case check.Status == host.CheckFail:
+		return pullErrorRecord(agentapi.PullDiskFullText + check.Detail + " " + check.Remedy), nil
+	}
+	return "", []byte(`{"status":"` + agentapi.PullDiskUnknownStatus + `"}` + "\n")
 }

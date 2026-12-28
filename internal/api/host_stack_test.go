@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -29,12 +30,13 @@ func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	repo, _ := st.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
-	if _, err := st.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("g", "", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.SetHost("g", "h1"))
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "h1")
 	route.URLParams.Add("name", "g")
 	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"auto_deploy":true}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
@@ -60,6 +62,7 @@ func TestAPIRollbackAndRecover(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "h1")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
@@ -122,6 +125,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(action string, header map[string]string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "h1")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		for k, v := range header {
@@ -180,6 +184,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	host := newDeployRig(t, st)
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "h1")
 	route.URLParams.Add("name", "demo")
 	do := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -197,7 +202,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	}
 	// A refusal carries the words the page shows beside its code.
 	host.Refusal = &agentapi.Refusal{Reason: "synthetic"}
-	h.Words = func(string, error) string { return "Secret files the host cannot use: db-password (missing)." }
+	h.Words = func(store.StackID, error) string { return "Secret files the host cannot use: db-password (missing)." }
 	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
@@ -219,20 +224,25 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	testutil.Create(t, rig.stacks, "plain", "x")
 	rig.local.Add(engine.ContainerInfo{Name: "local-plain", Stack: "plain", State: "running"})
 	// A local stack still answers from this machine.
-	if got := names(t, rig.do("GET", "/api/stacks/plain/containers", "", true)); strings.Join(got, ",") != "local-plain" {
+	if got := names(t, rig.do("GET", "/api/stacks/local/plain/containers", "", true)); strings.Join(got, ",") != "local-plain" {
 		t.Fatalf("local stack: %v", got)
 	}
 	testutil.OK(t, rig.stacks.SetHost("demo", id))
-	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
+	if got := names(t, rig.do("GET", "/api/stacks/"+id+"/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
 		t.Fatalf("host stack: %v", got)
 	}
-	if w := rig.do("GET", "/api/stacks/demo/containers", "", true); !strings.Contains(w.Body.String(), `"service":"web"`) {
+	if w := rig.do("GET", "/api/stacks/"+id+"/demo/containers", "", true); !strings.Contains(w.Body.String(), `"service":"web"`) {
 		t.Errorf("no service: %s", w.Body)
 	}
 	// Logs are of the stack's own containers, where it runs.
 	for path, want := range map[string]int{"demo/containers/remote-web": 200, "plain/containers/local-plain": 200,
 		"demo/containers/remote-other": 404, "demo/containers/local-demo": 404, "plain/containers/local-web": 404, "plain/containers/remote-web": 404} {
-		w := rig.do("GET", "/api/stacks/"+path+"/logs", "", true)
+		// demo is on the paired host and plain on this machine.
+		host := "local"
+		if strings.HasPrefix(path, "demo/") {
+			host = id
+		}
+		w := rig.do("GET", "/api/stacks/"+host+"/"+path+"/logs", "", true)
 		_, name, _ := strings.Cut(path, "containers/")
 		if w.Code != want || (want == 200) != strings.Contains(w.Body.String(), "line 3 from "+name) {
 			t.Errorf("logs of %s: %d %s", path, w.Code, w.Body)
@@ -244,10 +254,11 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 // this machine's containers for what may be a host stack.
 func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 	t.Parallel()
-	st := testutil.Stacks(t, "", &store.Stack{Name: "demo"})
+	st := testutil.Stacks(t, "", &store.Stack{ID: "demo", Name: "demo"})
 	testutil.Unreadable(t, st, "demo", "meta.json")
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), DeployTimeout: time.Second})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
@@ -266,6 +277,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	host := newDeployRig(t, st)
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "demo")
 	request := func(method string) *http.Request {
 		return httptest.NewRequest(method, "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -319,7 +331,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 
 func mustGet(t *testing.T, st *store.FSStore, name string) *store.Stack {
 	t.Helper()
-	s, err := st.Get(name)
+	s, err := st.Get(store.StackID(name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,6 +342,7 @@ func mustGet(t *testing.T, st *store.FSStore, name string) *store.Stack {
 func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseRecorder {
 	t.Helper()
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", cmp.Or(mustGet(t, h.Stacks, "demo").Host, "local"))
 	route.URLParams.Add("name", "demo")
 	body, _ := json.Marshal(map[string]string{"confirm": confirm})
 	r := httptest.NewRequest("POST", "/", bytes.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -352,6 +365,7 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 	}
 	del := func(h *stackHandler, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("DELETE", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
@@ -443,6 +457,7 @@ func TestHostStackJobRoute(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
@@ -479,6 +494,7 @@ func TestAPIGoBack(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "g")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
@@ -529,6 +545,7 @@ func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	for extra, sent := range map[string]bool{``: false, `,"restore_unrecorded":false`: false, `,"restore_unrecorded":true`: true} {
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		body := `{"service":"db","snapshot":"s1","confirm":"demo"` + extra + `}`
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -555,6 +572,7 @@ func TestAcceptDataRoute(t *testing.T) {
 		host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}
 		h = stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		if body == "" {

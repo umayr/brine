@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 var (
@@ -92,10 +94,30 @@ type IncomingRequest struct {
 	Change *UpdateChange `json:"change,omitempty"`
 }
 
-// DeployRef names a deploy record.
+// DeployRef names a deploy record: by its stack's name when it was sent, which
+// people are shown, and by the stack's ID, which finds it.
 type DeployRef struct {
-	Stack string `json:"stack"`
-	ID    string `json:"id"`
+	Stack   string        `json:"stack"`
+	StackID store.StackID `json:"stack_id,omitempty"`
+	ID      string        `json:"id"`
+}
+
+// Ref is the stack's ID. One noted before stacks had IDs has only the name,
+// which is the ID then.
+func (r DeployRef) Ref() store.StackID { return cmp.Or(r.StackID, store.StackID(r.Stack)) }
+
+// Shown are requests as an answer has them: without the stacks' IDs, which are
+// Brine's own.
+func Shown(requests ...IncomingRequest) []IncomingRequest {
+	out := slices.Clone(requests)
+	for i := range out {
+		if out[i].Deploy != nil {
+			ref := *out[i].Deploy
+			ref.StackID = ""
+			out[i].Deploy = &ref
+		}
+	}
+	return out
 }
 
 // Settler is a dispatcher that can settle a sent deploy from its record,
@@ -339,12 +361,13 @@ func firstRecord[T any](ctx context.Context, q querier, query string, args ...an
 	return v, nil
 }
 
-// StackID names a stack in a trigger: a stack of the same name made later has
-// another one. It is empty for a stack without a name or a creation time.
-func StackID(name string, created time.Time) string {
-	if name == "" || created.IsZero() {
+// StackID names a stack in a trigger and in events: a stack made later has
+// another one, and renaming changes nothing. It is empty for a stack without an
+// ID or a creation time.
+func StackID(id store.StackID, created time.Time) string {
+	if id == "" || created.IsZero() {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(name + "\x00" + created.UTC().Format(time.RFC3339Nano)))
+	sum := sha256.Sum256([]byte(string(id) + "\x00" + created.UTC().Format(time.RFC3339Nano)))
 	return "stack_" + hex.EncodeToString(sum[:])
 }

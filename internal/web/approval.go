@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -67,7 +65,7 @@ func plannerName(rec *hostdeploy.Record) string {
 
 // approvalOf is nil where rec needs no second person.
 func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
-	stack, err := h.Stacks.Get(rec.Stack)
+	stack, err := h.Stacks.Get(rec.StackID)
 	if err != nil || stack.Approval == nil || !rec.NeedsSecondPerson() {
 		return nil
 	}
@@ -78,7 +76,7 @@ func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *a
 	}
 	v := &approvalView{PlannedBy: plannerName(rec), By: rec.PlannedBy, Planned: rec.CreatedAt}
 	// Unread, none is named; the stack page says its records cannot be read.
-	others, _ := h.Deploys.Requests.WaitingPlans(rec.Stack)
+	others, _ := h.Deploys.Requests.WaitingPlans(rec.StackID)
 	for _, o := range others {
 		if o.RequestID != rec.RequestID && !o.Expired(time.Now()) {
 			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: plannerName(o), Planned: o.CreatedAt})
@@ -108,7 +106,7 @@ type waitingView struct {
 	Expired bool
 }
 
-func (h *deployPages) waitingOf(stack string) *waitingView {
+func (h *deployPages) waitingOf(stack store.StackID) *waitingView {
 	rec, err := h.Deploys.Requests.Waiting(stack)
 	if err != nil || rec == nil {
 		return nil
@@ -131,14 +129,14 @@ func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []
 		if s.Approval == nil || !s.Approval.Required {
 			continue
 		}
-		rec, err := h.Deploys.Requests.Waiting(s.Name)
+		rec, err := h.Deploys.Requests.Waiting(s.ID)
 		if err != nil {
 			continue // the records' own item says they cannot be read
 		}
 		if rec == nil || (rec.Expired(now) && rec.PlannedBy != hostdeploy.AutomaticPlanner) {
 			continue
 		}
-		out = append(out, waitingPlan{Stack: s.Name, PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
+		out = append(out, waitingPlan{Stack: h.at(s), PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
 	}
 	return out
 }
@@ -150,7 +148,7 @@ func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.Deploys.Requests.WaitingPlans(stack.Name)
+	all, err := h.Deploys.Requests.WaitingPlans(stack.ID)
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
@@ -184,8 +182,11 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 			http.Error(w, "Only an owner, signed in with a browser session, can change this.", http.StatusForbidden)
 			return
 		}
-		name := chi.URLParam(r, "name")
-		unlock, admitted := h.admitStack(w, r, name)
+		id, ok := h.stackAt(w, r)
+		if !ok {
+			return
+		}
+		unlock, admitted := h.admitStack(w, r, id)
 		if !admitted {
 			return
 		}
@@ -201,7 +202,7 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 				return
 			}
 		}
-		if err := h.Stacks.SetApproval(name, required, auth.Identity(r)); err != nil {
+		if err := h.Stacks.SetApproval(id, required, auth.Identity(r)); err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, store.ErrStackNotFound) {
 				status = http.StatusNotFound

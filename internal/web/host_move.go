@@ -15,8 +15,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
@@ -27,18 +30,18 @@ import (
 type movePages struct{ *Handler }
 
 func (h *movePages) routes(r router) {
-	r.Get("/stacks/{name}/move", h.movePage)
-	r.Get("/web/stacks/{name}/move", h.movePanel)
-	r.Post("/web/stacks/{name}/move/review", h.moveAction(h.moveReview))
-	r.Post("/web/stacks/{name}/move/start", h.moveAction(h.moveStart))
-	r.Post("/web/stacks/{name}/move/cancel", h.moveAction(h.moveCancel))
-	r.Post("/web/stacks/{name}/move/continue", h.moveAction(h.moveContinue))
-	r.Post("/web/stacks/{name}/move/return", h.moveAction(h.moveReturn))
-	r.Post("/web/stacks/{name}/move/unmark", h.moveAction(h.moveUnmark))
-	r.Get("/api/stacks/{name}/move", h.moveAPI)
+	r.Get("/stacks/{host}/{name}/move", h.movePage)
+	r.Get("/web/stacks/{host}/{name}/move", h.movePanel)
+	r.Post("/web/stacks/{host}/{name}/move/review", h.moveAction(h.moveReview))
+	r.Post("/web/stacks/{host}/{name}/move/start", h.moveAction(h.moveStart))
+	r.Post("/web/stacks/{host}/{name}/move/cancel", h.moveAction(h.moveCancel))
+	r.Post("/web/stacks/{host}/{name}/move/continue", h.moveAction(h.moveContinue))
+	r.Post("/web/stacks/{host}/{name}/move/return", h.moveAction(h.moveReturn))
+	r.Post("/web/stacks/{host}/{name}/move/unmark", h.moveAction(h.moveUnmark))
+	r.Get("/api/stacks/{host}/{name}/move", h.moveAPI)
 }
 
-func stackID(st *store.Stack) string { return webhooks.StackID(st.Name, st.CreatedAt) }
+func stackID(st *store.Stack) string { return webhooks.StackID(st.ID, st.CreatedAt) }
 
 // ---------------------------------------------------------------- the pages
 
@@ -88,6 +91,7 @@ type moveView struct {
 }
 
 type movePanelData struct {
+	Ref                   string
 	Stack, CSRF, FromName string
 	Move                  *moveView
 	Review                *moveReviewView
@@ -106,34 +110,79 @@ type movePageData struct {
 	Error string
 }
 
-// moveAccess admits a signed-in account to a stack's move, and to change it only
-// an owner's browser session, which passed the CSRF check.
-func (h *movePages) moveAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
-	stack, ok := h.hostAccess(w, r, write)
+// moveAccess admits only an owner's browser session, which passed the CSRF check,
+// to change a stack's move.
+func (h *movePages) moveAccess(w http.ResponseWriter, r *http.Request) (*store.Stack, bool) {
+	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return nil, false
 	}
-	if write && !mayOf(r).CanOwn() {
+	if !mayOf(r).CanOwn() {
 		http.Error(w, "Only an owner can move a stack", http.StatusForbidden)
 		return nil, false
 	}
 	return stack, true
 }
 
+// moveRead admits a signed-in account to read a stack's move, and also finds a stack that a move took off
+// the host this address names: the page reads itself again while the move that
+// changes its address runs. to is then the page's new address. The stack is looked
+// up once, since the move may change its host between two looks.
+func (h *movePages) moveRead(w http.ResponseWriter, r *http.Request) (stack *store.Stack, to string, ok bool) {
+	if !h.hostAdmits(w, r, false) {
+		return nil, "", false
+	}
+	stack, err := h.stackNamed(r)
+	if errors.Is(err, store.ErrStackNotFound) {
+		if moved := h.movedStack(r); moved != nil {
+			return moved, stackHref(h.at(moved)) + "/move", true
+		}
+	}
+	return stack, "", stackFound(w, err)
+}
+
+// movedStack is the stack that a move took off the host this address names, or nil.
+func (h *movePages) movedStack(r *http.Request) *store.Stack {
+	// The address may say the host by its name or its ID.
+	was, known := hosts.ByAddressName(h, chi.URLParam(r, "host"))
+	stacks, err := h.Stacks.List()
+	if err != nil || !known {
+		return nil
+	}
+	was = cmp.Or(was, hostdeploy.LocalHost)
+	for _, st := range stacks {
+		if st.Name != chi.URLParam(r, "name") {
+			continue
+		}
+		if m, err := h.Moves.Get(st.ID, stackID(st)); err == nil && (m.From.ID == was || m.To.ID == was) {
+			return st
+		}
+	}
+	return nil
+}
+
 func (h *movePages) movePage(w http.ResponseWriter, r *http.Request) {
-	if stack, ok := h.moveAccess(w, r, false); ok {
+	stack, to, ok := h.moveRead(w, r)
+	switch {
+	case to != "":
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	case ok:
 		h.renderMove(w, r, stack, nil)
 	}
 }
 
 func (h *movePages) movePanel(w http.ResponseWriter, r *http.Request) {
-	if stack, ok := h.moveAccess(w, r, false); ok {
+	stack, to, ok := h.moveRead(w, r)
+	switch {
+	case to != "":
+		w.Header().Set("HX-Redirect", to)
+	case ok:
 		h.render(w, "stack-move", h.movePanelOf(r, stack))
 	}
 }
 
 func (h *movePages) renderMove(w http.ResponseWriter, r *http.Request, stack *store.Stack, err error) {
-	d := &movePageData{pageData: h.head(r, "stacks").under(stackPath(stack.Name)), Panel: h.movePanelOf(r, stack)}
+	d := &movePageData{pageData: h.head(r, "stacks").under(stackHref(h.at(stack))).showing(h.at(stack), stack.ID), Panel: h.movePanelOf(r, stack)}
 	if err != nil {
 		d.Error = h.moveProblem(err)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -142,13 +191,11 @@ func (h *movePages) renderMove(w http.ResponseWriter, r *http.Request, stack *st
 	h.render(w, "stacks/move.html", d)
 }
 
-func stackPath(name string) string { return "/stacks/" + url.PathEscape(name) }
-
 // moveAction serves a form of the page: it goes back to the page, which says why
 // when nothing was done.
 func (h *movePages) moveAction(do func(*http.Request, *store.Stack) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		stack, ok := h.moveAccess(w, r, true)
+		stack, ok := h.moveAccess(w, r)
 		if !ok {
 			return
 		}
@@ -161,7 +208,7 @@ func (h *movePages) moveAction(do func(*http.Request, *store.Stack) error) http.
 			h.renderMove(w, r, stack, err)
 			return
 		}
-		http.Redirect(w, r, stackPath(stack.Name)+"/move", http.StatusSeeOther)
+		http.Redirect(w, r, stackHref(h.at(stack))+"/move", http.StatusSeeOther)
 	}
 }
 
@@ -179,6 +226,9 @@ func moveStatus(err error) int {
 
 // moveProblem is why a form did nothing.
 func (h *movePages) moveProblem(err error) string {
+	if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
+		return "That host already has a stack named " + exists.Name + "."
+	}
 	for _, known := range []error{moves.ErrNotFound, moves.ErrActive, moves.ErrTooLate, moves.ErrNotReview, moves.ErrRefused, moves.ErrConfirm,
 		moves.ErrNotWaiting, moves.ErrNoReturn, moves.ErrLeft, moves.ErrNoMark, errMoveHost} {
 		if errors.Is(err, known) {
@@ -205,7 +255,7 @@ func (h *movePages) moveReview(r *http.Request, stack *store.Stack) error {
 			return errMoveHost
 		}
 	}
-	return h.Moves.StartReview(moves.Move{Stack: stack.Name, StackID: stackID(stack), From: moves.Host{ID: from, Name: h.hostName(from)}, To: moves.Host{ID: to, Name: h.hostName(to)}, By: mover(r)})
+	return h.Moves.StartReview(moves.Move{Stack: stack.ID, Name: stack.Name, Identity: stackID(stack), From: moves.Host{ID: from, Name: h.hostName(from)}, To: moves.Host{ID: to, Name: h.hostName(to)}, By: mover(r)})
 }
 
 func mover(r *http.Request) moves.Person {
@@ -214,32 +264,32 @@ func mover(r *http.Request) moves.Person {
 }
 
 func (h *movePages) moveStart(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Start(r.Context(), moves.StartInput{Stack: stack.Name, Review: r.PostFormValue("review"), Confirm: r.PostFormValue("confirm"), By: mover(r)})
+	return h.Moves.Start(r.Context(), moves.StartInput{Stack: stack.ID, Review: r.PostFormValue("review"), Confirm: r.PostFormValue("confirm"), By: mover(r)})
 }
 
 func (h *movePages) moveCancel(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Cancel(stack.Name, r.PostFormValue("move"), r.PostFormValue("confirm"), r.PostFormValue("unasked") != "")
+	return h.Moves.Cancel(stack.ID, r.PostFormValue("move"), r.PostFormValue("confirm"), r.PostFormValue("unasked") != "")
 }
 
 func (h *movePages) moveContinue(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Continue(stack.Name, r.PostFormValue("move"))
+	return h.Moves.Continue(stack.ID, r.PostFormValue("move"))
 }
 
 func (h *movePages) moveReturn(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Return(r.Context(), stack.Name, r.PostFormValue("move"), r.PostFormValue("confirm"), mover(r))
+	return h.Moves.Return(r.Context(), stack.ID, r.PostFormValue("move"), r.PostFormValue("confirm"), mover(r))
 }
 
 func (h *movePages) moveUnmark(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Unmark(r.Context(), stack.Name, r.PostFormValue("host"), r.PostFormValue("confirm"))
+	return h.Moves.Unmark(r.Context(), stack.ID, stack.Name, r.PostFormValue("host"), r.PostFormValue("confirm"))
 }
 
 // ---------------------------------------------------------------- views
 
 func (h *movePages) movePanelOf(r *http.Request, stack *store.Stack) movePanelData {
-	d := movePanelData{Stack: stack.Name, CSRF: h.csrf(r), GitAuto: h.Deploys.AutoDeploys(stack), may: mayOf(r)}
+	d := movePanelData{Stack: stack.Name, Ref: h.at(stack), CSRF: h.csrf(r), GitAuto: h.Deploys.AutoDeploys(stack), may: mayOf(r)}
 	from, _ := h.Deploys.Host(stack)
 	d.FromName = h.hostName(from)
-	v, err := h.Moves.Get(stack.Name, stackID(stack))
+	v, err := h.Moves.Get(stack.ID, stackID(stack))
 	switch {
 	case err == nil:
 		d.Move = h.moveView(r.Context(), stack, v)
@@ -254,7 +304,7 @@ func (h *movePages) movePanelOf(r *http.Request, stack *store.Stack) movePanelDa
 	if d.Move == nil || !d.Move.CanReturn {
 		d.Choices = h.moveChoices(from)
 	}
-	if review, ok := h.Moves.ReviewOf(stack.Name, stackID(stack)); ok {
+	if review, ok := h.Moves.ReviewOf(stack.ID, stackID(stack)); ok {
 		d.Review = h.moveReviewView(r.Context(), stack, review)
 		d.Polls = !d.Review.Ready
 		if len(d.Choices) == 0 {
@@ -288,7 +338,7 @@ func moveCopies(items []moves.Item, working bool) (out []moveCopy) {
 		words[host.MoveWriting], words[host.MoveWritten] = "not finished", "copied, not compared"
 	}
 	for _, i := range items {
-		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size not known", State: words[i.State]}
+		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size unknown", State: words[i.State]}
 		if i.Size != nil {
 			c.Size = formatBytes(int64(*i.Size))
 		}
@@ -358,9 +408,9 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 		}
 		switch {
 		case t.Action == webhooks.ActionBackup:
-			out = append(out, moveLink{"The backup schedule", stackPath(stack.Name) + "?tab=backups"})
+			out = append(out, moveLink{"The backup schedule", stackHref(h.at(stack)) + "?tab=backups"})
 		case t.Action == webhooks.ActionAutoUpdate:
-			out = append(out, moveLink{"The update rule", stackPath(stack.Name)})
+			out = append(out, moveLink{"The update rule", stackHref(h.at(stack))})
 		case t.Schedule != nil:
 			out = append(out, moveLink{"The schedule " + t.Name, "/settings/webhooks"})
 		default:
@@ -369,7 +419,7 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 	}
 	all, _ := h.Runs.List() // the runs page says that they cannot be read
 	for _, run := range all {
-		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.StackID == id && (m.TargetID != now) == left }) {
+		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.Identity == id && (m.TargetID != now) == left }) {
 			out = append(out, moveLink{"The run " + run.Name, "/runs/" + url.PathEscape(run.ID)})
 		}
 	}
@@ -490,7 +540,7 @@ func moveProgress(m moves.View) string {
 
 // moveAlert is what the stack's page says while the stack is being moved.
 func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
-	a := &stackAlert{ID: "stack-move", Links: []alertAction{{Label: "Open move", Href: stackPath(stack.Name) + "/move"}}}
+	a := &stackAlert{ID: "stack-move", Links: []alertAction{{Label: "Open move", Href: stackHref(h.at(stack)) + "/move"}}}
 	switch m, err := h.moveOf(stack); {
 	case err != nil:
 		a.Level, a.Text, a.Why = levelUnknown, "Move not readable", sentence(err.Error())
@@ -506,10 +556,10 @@ func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
 
 // moveAttention is the item of a stack that is being moved.
 func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem, bool) {
-	item := attentionItem{Title: st.Name, Href: stackPath(st.Name) + "/move", Action: "Open move", At: now}
+	item := attentionItem{Title: h.label(st), Href: stackHref(h.at(st)) + "/move", Action: "Open move", At: now}
 	switch m, err := h.moveOf(st); {
 	case err != nil:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move not known", sentence(err.Error())+"."
+		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move outcome unknown", sentence(err.Error())+"."
 	case m != nil && m.Waits():
 		item.Sev, item.Kind, item.Reason = attentionErr, "Move waits for you", sentence(m.Why.Error())+"."
 	case m != nil && m.Active():
@@ -523,7 +573,7 @@ func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem
 // moveOf is the stack's last move, or nil. A record that cannot be read is an
 // error, since its stack is held.
 func (h *movePages) moveOf(st *store.Stack) (*moves.View, error) {
-	v, err := h.Moves.Get(st.Name, stackID(st))
+	v, err := h.Moves.Get(st.ID, stackID(st))
 	if errors.Is(err, moves.ErrNotFound) {
 		return nil, nil
 	}
@@ -558,11 +608,13 @@ type moveAPIAnswer struct {
 // moveAPI is the state of a stack's last move. Only a browser session starts or
 // changes one.
 func (h *movePages) moveAPI(w http.ResponseWriter, r *http.Request) {
-	stack, ok := h.moveAccess(w, r, false)
+	// A program that asks how a move goes keeps asking at the address it
+	// started with, which the move itself changes.
+	stack, _, ok := h.moveRead(w, r)
 	if !ok {
 		return
 	}
-	m, err := h.Moves.Get(stack.Name, stackID(stack))
+	m, err := h.Moves.Get(stack.ID, stackID(stack))
 	if err != nil {
 		hooksReply(w, moveStatus(err), map[string]string{"error": err.Error()})
 		return

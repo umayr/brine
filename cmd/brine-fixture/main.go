@@ -47,10 +47,11 @@ func main() {
 	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
+	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, and a backup of a job that is gone")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
-	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many or compose (default: the standard four containers)")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many, apps, ports or compose (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deploy records and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
@@ -95,6 +96,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	stacks = st
 	rs, err := store.NewFSRecipeStore(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -114,6 +116,14 @@ func main() {
 	if *syntheticVersions {
 		if _, err := st.Create(versionsStack, fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", versionsStack)); err != nil {
 			log.Fatal(err)
+		}
+	}
+	if *syntheticStackJobs {
+		for _, name := range []string{"notes", "ledger"} {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
 		}
 	}
 	if *syntheticDeployed {
@@ -143,7 +153,7 @@ func main() {
 		bigContainers = syntheticBigStack()
 	}
 	// Existing local nested module for editor browsing checks.
-	moduleDir := filepath.Join(dir, "stacks", "observability", "modules")
+	moduleDir := filepath.Join(dir, "stacks", string(idOf("observability")), "modules")
 	if err := os.Mkdir(moduleDir, 0700); err != nil {
 		log.Fatal(err)
 	}
@@ -155,7 +165,7 @@ func main() {
 	for i := range binary {
 		binary[i] = byte(i)
 	}
-	if err := st.WriteFileBytes("observability", "certs/server.p12", binary); err != nil {
+	if err := st.WriteFileBytes(idOf("observability"), "certs/server.p12", binary); err != nil {
 		log.Fatal(err)
 	}
 	if err := backdate(dir); err != nil {
@@ -177,15 +187,32 @@ func main() {
 		{"", "APP_DOMAIN", "example.test"}, {"", "TIMEZONE", "UTC"},
 		{"homepage", "APP_DOMAIN", "homepage.example.test"},
 	} {
-		if err := variables.Set(item.stack, item.name, item.value, false); err != nil {
+		var id store.StackID // empty for a global variable
+		if item.stack != "" {
+			id = idOf(item.stack)
+		}
+		if err := variables.Set(id, item.name, item.value, false); err != nil {
 			log.Fatal(err)
 		}
 	}
 	runner := &dill.Runner{
 		Engine: "docker", Socket: filepath.Join(dir, "unused.sock"), Variables: variables,
-		ResolveStack: func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil },
+		ResolveStack: func(path string) (store.StackID, string, error) {
+			found, err := st.Get(store.StackID(filepath.Base(filepath.Dir(path))))
+			if err != nil {
+				return "", "", err
+			}
+			return found.ID, found.Name, nil
+		},
 	}
-	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
+	jobs := map[string][]string{}
+	if *withAuth {
+		jobs["homepage"] = []string{"migrate", "seed"}
+	}
+	if *syntheticStackJobs {
+		jobs = stackJobs
+	}
+	if runner.InProcess, err = fixtureValidateOptions(dir, jobs); err != nil {
 		log.Fatal(err)
 	}
 	if *syntheticWebhooks || *syntheticBackup != "" {
@@ -209,39 +236,41 @@ func main() {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			// A backup schedule changes only the fixture's own webhook store.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
-				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
+				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
+				*syntheticStackJobs && r.URL.Path == "/web/stacks/local/ledger/backups" && r.Method == http.MethodPost)
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
-			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
+			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
+				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
 			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
-			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
+			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/validate" || r.URL.Path == "/web/stacks/local/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
 			// update's pull reaches the synthetic agent, which fetches nothing.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// The rollback fixture's apply answers a fixed result and runs nothing.
-			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
+			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/host/apply" || r.URL.Path == "/web/stacks/local/library/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || strings.HasPrefix(r.URL.Path, "/web/compose/running") || strings.HasPrefix(r.URL.Path, "/web/compose/several") || r.URL.Path == "/settings/general/brought-in" || r.URL.Path == "/web/stacks")
 			// A catalog added from the test's own repository, a stack of it edited,
 			// and its newer recipe reviewed.
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
-				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
+				strings.HasPrefix(r.URL.Path, "/stacks/local/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/library/updates" || r.URL.Path == "/web/stacks/local/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/local/"+photosStack+"/reliability")
 			// The files and their versions are the fixture's own.
-			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/" + versionsStack, "POST /web/stacks/" + versionsStack + "/host/apply", "POST /stacks/" + versionsStack + "/restore", "POST /web/stacks/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
+			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/local/" + versionsStack, "POST /web/stacks/local/" + versionsStack + "/host/apply", "POST /stacks/local/" + versionsStack + "/restore", "POST /web/stacks/local/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
-			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
+			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
 			// Saving logs reads them.
 			logsOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/logs/save")
 			// Its files are in memory, and the setting is the fixture's own.
-			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/data"))
+			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
 			// Networks are only kept in the fixture's memory.
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
@@ -271,14 +300,22 @@ func main() {
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
 		manager.Providers = fixtureProviders{}
-		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
+		if err := manager.Store.Set(idOf("homepage"), "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
 	}
 	// Every stack on this machine deploys through the synthetic agent, as it does
 	// through Brine's own.
 	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout, Versions: history.Open(context.Background(), dir, st, gr)}
-	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+	// The stacks the fixture starts with have their secrets, so that their pages
+	// say nothing of them; the managed secrets fixture and a stack a test makes
+	// still lack one.
+	var serving time.Time
+	lacks := func(name string) bool {
+		stack, err := st.Find("", name)
+		return *syntheticManaged || err == nil && stack.CreatedAt.After(serving)
+	}
+	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins, lacks)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -289,7 +326,7 @@ func main() {
 			log.Fatal(err)
 		}
 		for _, stack := range stacks {
-			if err := st.Delete(stack.Name); err != nil {
+			if err := st.Delete(stack.ID); err != nil {
 				log.Fatal(err)
 			}
 		}
@@ -298,7 +335,7 @@ func main() {
 	pages := web.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
 		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves, Versions: p.Versions,
-		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
+		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
 	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
 		if pages.Webhooks, err = fixtureWebhooks(dir); err != nil {
@@ -306,6 +343,11 @@ func main() {
 		}
 		defer pages.Webhooks.Close()
 		pages.Triggers = fixtureHookDispatcher{st}
+		if *syntheticStackJobs {
+			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 	if *syntheticBackup != "" {
 		if pages.Backup, err = newFixtureBackup(*syntheticBackup); err != nil {
@@ -344,6 +386,7 @@ func main() {
 		}
 	}
 	handler, err := web.New(pages)
+	p.Names.Names = handler
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -369,6 +412,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() { <-ctx.Done(); _ = server.Close() }()
+	serving = time.Now()
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Print(err)
 	}
@@ -403,8 +447,19 @@ func backdate(dir string) error {
 
 // createGitStack adds a stack from Git without its remote: only the checkout's
 // folder is there.
+// stacks is where the seeds below look up a stack they name.
+var stacks *store.FSStore
+
+// idOf is the ID of the stack of that name, or the name for one that is gone.
+func idOf(name string) store.StackID {
+	if st, err := stacks.Find("", name); err == nil {
+		return st.ID
+	}
+	return store.StackID(name)
+}
+
 func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (repo string, err error) {
-	if repo, err = st.RepoDir(name); err != nil {
+	if repo, err = st.RepoDir(store.StackID(name)); err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(repo, 0o700); err != nil {
@@ -413,7 +468,7 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
 		return "", err
 	}
-	_, err = st.CreateFromGit(name, src, "compose.pkl")
+	_, err = st.CreateFromGit(store.StackID(name), "", name, src, "compose.pkl")
 	return repo, err
 }
 
@@ -477,6 +532,10 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status}
 	}
 	switch scenario {
+	case "apps":
+		return appContainers()
+	case "ports":
+		return portContainers()
 	case "compose":
 		return append(append([]engine.ContainerInfo(nil), containers...), composeContainers()...)
 	case "clear":

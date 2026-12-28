@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Making and removing shared networks. The host checks what it can see of each
@@ -26,6 +27,8 @@ import (
 type networkList struct {
 	may
 	Host, HostName string
+	// Prefix is the host in its stacks' addresses.
+	Prefix string
 	// Off says why none can be removed here.
 	Off string
 	// AttachmentsComplete and NamedKnown say that the containers and the stacks
@@ -80,7 +83,7 @@ func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInvento
 }
 
 func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
-	list := &networkList{may: mayOf(r), Host: id, HostName: name, AttachmentsComplete: inv.AttachmentsComplete, Volumes: inv.Volumes}
+	list := &networkList{may: mayOf(r), Host: id, Prefix: h.addressName(id), HostName: name, AttachmentsComplete: inv.AttachmentsComplete, Volumes: inv.Volumes}
 	if inv.Networks != nil {
 		list.Rows = make([]networkRow, len(inv.Networks))
 		for i, n := range inv.Networks {
@@ -93,7 +96,7 @@ func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engin
 func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, inv engine.ResourceInventory) *networkList {
 	list := h.newNetworkList(r, on.ID, name, inv)
 	list.Off = networksOff(on)
-	var named map[string][]string
+	var named map[string][]store.StackID
 	engineID := on.Description.GetEngine().GetId()
 	if engineID != "" {
 		stacks, err := h.stacksOn(on.ID)
@@ -107,7 +110,7 @@ func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, i
 	}
 	for i := range list.Rows {
 		row := &list.Rows[i]
-		row.External = named[row.Name]
+		row.External = h.stackNames(named[row.Name])
 		row.Removable = list.Off == "" && list.CanOwn() && list.AttachmentsComplete && list.NamedKnown &&
 			row.Fixed == "" && len(row.Containers) == 0 && len(row.External) == 0
 	}
@@ -115,15 +118,15 @@ func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, i
 }
 
 // stacksOn are the stacks whose target is the host, each with when it was made.
-func (h *objectPages) stacksOn(id string) (map[string]time.Time, error) {
+func (h *objectPages) stacksOn(id string) (map[store.StackID]time.Time, error) {
 	stacks, err := h.Stacks.List()
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]time.Time{}
+	out := map[store.StackID]time.Time{}
 	for _, stack := range stacks {
 		if target, ok := h.Deploys.Host(stack); ok && target == id {
-			out[stack.Name] = stack.CreatedAt
+			out[stack.ID] = stack.CreatedAt
 		}
 	}
 	return out, nil
@@ -240,9 +243,16 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, "unknown", "Nothing was created: the stacks could not be read.")
 		return
 	}
-	if _, taken := stacks[request.Name]; taken {
-		h.networkNotice(w, "wrong", "Nothing was created: "+request.Name+" is a stack, whose own network has that name.")
+	named, err := h.Stacks.Find(storedHost(id), request.Name)
+	if err != nil && !errors.Is(err, store.ErrStackNotFound) {
+		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
 		return
+	}
+	if err == nil {
+		if _, taken := stacks[named.ID]; taken {
+			h.networkNotice(w, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
+			return
+		}
 	}
 	change, err := h.Deploys.Requests.CreateNetwork(r.Context(), id, request)
 	if h.networkAnswer(w, r, change, err, "created") {
@@ -313,4 +323,18 @@ func (h *objectPages) settingsNetworkRange(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.render(w, "network-saved", nil)
+}
+
+// stackNames are the stacks' names, sorted.
+func (h *objectPages) stackNames(ids []store.StackID) []string {
+	var names []string
+	for _, id := range ids {
+		name := "a stack that cannot be read"
+		if st, err := h.Stacks.Get(id); err == nil {
+			name = st.Name
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }

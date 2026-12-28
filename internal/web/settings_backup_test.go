@@ -96,7 +96,7 @@ func TestBackupPageUnconfigured(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, bad := range []string{"Back up now", "Succeeded", "No backups yet"} {
+	for _, bad := range []string{`data-palette-action="Backup"`, "Succeeded", "No backups yet"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("unconfigured page shows %q", bad)
 		}
@@ -115,7 +115,7 @@ func TestBackupPageStates(t *testing.T) {
 	t.Run("success lists newest first with schedule and retention", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: settings, records: []backup.Record{older, good}})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "3 snapshots", "/srv/backups", "destination is not writable", "Back up now"} {
+		for _, want := range []string{"Succeeded", ">Schedule<", "brine-snap-new", "Every day", "3 snapshots", "/srv/backups", "destination is not writable", "Backup"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("missing %q", want)
 			}
@@ -123,7 +123,7 @@ func TestBackupPageStates(t *testing.T) {
 		if strings.Index(body, "brine-snap-new") > strings.Index(body, "destination is not writable") {
 			t.Error("history is not newest first")
 		}
-		if strings.Contains(body, `type="submit" data-palette-action="Back up now" disabled`) {
+		if strings.Contains(body, `type="submit" data-palette-action="Backup" disabled`) {
 			t.Error("button disabled for a browser session")
 		}
 	})

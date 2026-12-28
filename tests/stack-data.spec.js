@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Settings → Files and a stack's Files tab, over the fixture's synthetic volume.
 const root = process.env.BRINE_FILES_BASE_URL;
@@ -10,11 +11,11 @@ test.describe.configure({ mode: 'serial' });
 let page;
 test.beforeAll(async ({ browser }) => {
   page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
-  await page.goto(`${root}/login?next=%2Fstacks%2Fhomepage`);
+  await page.goto(`${root}/login?next=%2Fstacks%2Flocal%2Fhomepage`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL('**/stacks/homepage');
+  await page.waitForURL(`**${stackPath('homepage')}`);
 });
 test.afterAll(() => page.context().close());
 
@@ -72,7 +73,7 @@ test('Files are off until an owner opens them for a host, with the password', as
 });
 
 test('A folder is opened, shown and left by keyboard alone', async () => {
-  await page.goto(`${root}/stacks/homepage`);
+  await page.goto(`${root}${stackPath('homepage')}`);
   await page.getByRole('tab', { name: 'Variables' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
@@ -115,7 +116,7 @@ test('A folder is opened, shown and left by keyboard alone', async () => {
 
 test('A long path breaks into its folders on a phone', async () => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(`${root}/stacks/homepage`);
+  await page.goto(`${root}${stackPath('homepage')}`);
   await page.locator('.stack-more-tabs > summary').click();
   await page.locator('[data-more-tab="Files"]').click();
   await folder('homepage_data').click();
@@ -129,7 +130,7 @@ test('A long path breaks into its folders on a phone', async () => {
 });
 
 test('A file and a folder are downloaded, and one that is cut short fails', async () => {
-  await page.goto(`${root}/stacks/homepage?tab=files`);
+  await page.goto(`${root}${stackPath('homepage')}?tab=files`);
   await folder('homepage_data').click();
   const agree = async button => {
     await button.click();
@@ -146,7 +147,7 @@ test('A file and a folder are downloaded, and one that is cut short fails', asyn
   expect((await download(/^config/)).suggestedFilename()).toBe('config.tar');
   expect(await (await download(/^live.log/)).failure()).not.toBeNull();
 
-  const all = await downloaded(files().getByRole('button', { name: 'Download all as .tar' }));
+  const all = await downloaded(files().getByRole('button', { name: 'Download .tar' }));
   expect(all.suggestedFilename()).toBe('homepage_data.tar');
   expect(await all.failure()).toBeNull();
 

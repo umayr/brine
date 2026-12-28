@@ -14,6 +14,7 @@ import (
 )
 
 type hostUpdateData struct {
+	Ref             string
 	Stack, HostName string
 	Images          []string
 	// Registries are those of the images that can take credentials here, and
@@ -77,7 +78,7 @@ func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request,
 // by the person, or the review at once when there is nothing to pull first.
 func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
 	var notes []string
-	u, err := h.Deploys.Discover(r.Context(), stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(r.Context(), stack.ID, auth.Identity(r), &notes)
 	if err != nil {
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
@@ -97,7 +98,7 @@ func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, sta
 		h.renderUpdateReview(w, r, stack, rec, u.Pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(u.In.Host), Kept: u.Pulls.NotPulled, Rollback: rollback, Remove: r.PostFormValue("remove"), Prune: r.PostFormValue("prune")}
+	d := hostUpdateData{Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(u.In.Host), Kept: u.Pulls.NotPulled, Rollback: rollback, Remove: r.PostFormValue("remove"), Prune: r.PostFormValue("prune")}
 	for _, pull := range u.Pulls.Images {
 		d.Images = append(d.Images, pull.Name())
 	}
@@ -180,7 +181,7 @@ func (h *deployPages) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	var notes []string
 	var rec *hostdeploy.Record
-	u, err := h.Deploys.Discover(ctx, stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(ctx, stack.ID, auth.Identity(r), &notes)
 	if err == nil {
 		updateChoices(r, u)
 		rec, err = h.Deploys.PlanUpdate(ctx, u, logins, progress)

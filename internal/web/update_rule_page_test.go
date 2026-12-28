@@ -28,7 +28,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+	page := func() string { return r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String() }
 	api := func(method, path string, headers map[string]string, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -39,7 +39,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		r.router.ServeHTTP(w, req)
 		return w
 	}
-	const at, off = "/web/stacks/web/update-rule", "<span data-update-rule>By hand</span>"
+	at, off := r.onHost("/web/stacks/synthetic/web/update-rule"), "<span data-update-rule>By hand</span>"
 	form := url.Values{"steps": {"same", "minor"}, "days": {"mon", "sat"}, "from": {"23:00"}, "until": {"02:00"}, "zone": {"Europe/London"}}
 	asJSON := `{"steps":["patch"],"days":["sun"],"from":"01:00","until":"02:00","zone":"UTC"}`
 
@@ -61,15 +61,15 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 			}
 		}
 		for _, method := range []string{"PUT", "DELETE"} {
-			if w := api(method, "/api/stacks/web/update-rule", headers, asJSON); w.Code < 300 {
+			if w := api(method, "/api/stacks/synthetic/web/update-rule", headers, asJSON); w.Code < 300 {
 				t.Errorf("%s %s: %d", who, method, w.Code)
 			}
 		}
 	}
-	if w := api("GET", "/api/stacks/web/update-rule", nil, ""); w.Code < 300 {
+	if w := api("GET", "/api/stacks/synthetic/web/update-rule", nil, ""); w.Code < 300 {
 		t.Errorf("signed out read: %d", w.Code)
 	}
-	for _, w := range []*httptest.ResponseRecorder{r.post("/web/stacks/other/update-rule", form), api("PUT", "/api/stacks/other/update-rule", r.session, asJSON), api("GET", "/api/stacks/other/update-rule", hostsBearer(), "")} {
+	for _, w := range []*httptest.ResponseRecorder{r.post("/web/stacks/synthetic/other/update-rule", form), api("PUT", "/api/stacks/synthetic/other/update-rule", r.session, asJSON), api("GET", "/api/stacks/synthetic/other/update-rule", hostsBearer(), "")} {
 		if w.Code != http.StatusNotFound {
 			t.Errorf("another stack: %d", w.Code)
 		}
@@ -94,14 +94,14 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 	if body := page(); !strings.Contains(body, words) {
 		t.Fatalf("page: %s", body)
 	}
-	if w := api("PUT", "/api/stacks/web/update-rule", r.session, asJSON); w.Code != 200 {
+	if w := api("PUT", r.onHost("/api/stacks/synthetic/web/update-rule"), r.session, asJSON); w.Code != 200 {
 		t.Fatalf("API save: %d %s", w.Code, w.Body.String())
 	}
 	var got struct {
 		Rule     *updateRuleForm
 		Refusals []ruleRefusal
 	}
-	w := api("GET", "/api/stacks/web/update-rule", hostsBearer(), "")
+	w := api("GET", r.onHost("/api/stacks/synthetic/web/update-rule"), hostsBearer(), "")
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Rule == nil || got.Rule.Text() != "patch; Sun 01:00 to 02:00 (UTC)" || got.Refusals == nil {
 		t.Fatalf("API: %v %s", err, w.Body.String())
 	}
@@ -173,7 +173,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
 		t.Fatalf("%+v", v.Tags)
 	}
-	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, "What its tags can take") || !strings.Contains(body, v.Tags[0].Text()) {
+	if body := r.do("GET", "/stacks/local/web", r.session, nil).Body.String(); !strings.Contains(body, "What its tags can take") || !strings.Contains(body, v.Tags[0].Text()) {
 		t.Error("the form does not say what the tags can take")
 	}
 	idle := func(tags ...tagSteps) string {
@@ -207,7 +207,7 @@ func TestTagStepsWithoutImageChecks(t *testing.T) {
 	testutil.OK(t, os.Mkdir(filepath.Join(dir, "web"), 0o700))
 	testutil.OK(t, os.Chtimes(filepath.Join(dir, "web"), old, old))
 	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
-	if tags := r.handler.updates.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+	if tags := r.handler.updates.tagSteps(&store.Stack{ID: "web", Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
 	}
 }
@@ -235,7 +235,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	d.result, d.ran = webhooks.TriggerResult{Status: "rejected", Reason: "plan_has_more"}, cancel
 	r.handler.Webhooks, r.handler.Triggers = svc, d
 	all := url.Values{"steps": {"minor"}, "days": webhooks.UpdateDays, "from": {"00:00"}, "until": {"00:00"}, "zone": {"UTC"}}
-	if w := r.post("/web/stacks/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
+	if w := r.post("/web/stacks/local/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
 		t.Fatal(w.Body.String())
 	}
 	testutil.OK(t, svc.RunTriggers(ctx, d))
@@ -243,10 +243,10 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	if page := r.historyPage(); !strings.Contains(page, "update of web to 9.9") || !strings.Contains(page, why) {
 		t.Errorf("History: %s", page)
 	}
-	if page := r.page("/stacks/web"); !strings.Contains(page, "Left to you: "+why) {
+	if page := r.page("/stacks/local/web"); !strings.Contains(page, "Left to you: "+why) {
 		t.Errorf("stack page: %s", page)
 	}
-	if body := r.do("GET", "/api/stacks/web/update-rule", hostsBearer(), nil).Body.String(); !strings.Contains(body, `"reason":"plan_has_more"`) {
+	if body := r.do("GET", r.onHost("/api/stacks/local/web/update-rule"), hostsBearer(), nil).Body.String(); !strings.Contains(body, `"reason":"plan_has_more"`) {
 		t.Errorf("API: %s", body)
 	}
 }

@@ -54,11 +54,11 @@ func newManagedFixture(t *testing.T) *managedFixture {
 		t.Fatal(err)
 	}
 	runner := dill.New()
-	runner.ResolveStack = func(path string) (string, error) {
+	runner.ResolveStack = func(path string) (store.StackID, string, error) {
 		if path == stack.PklPath {
-			return "demo", nil
+			return "demo", "demo", nil
 		}
-		return "", dill.ErrStackUnresolved
+		return "", "", dill.ErrStackUnresolved
 	}
 	eng := &managedEngine{info: &engine.ContainerInfo{ID: "cid", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
 	f := &managedFixture{t: t, ag: agent.NewLocalAgent(eng, runner), eng: eng, st: st, host: newDeployRig(t, st)}
@@ -203,7 +203,7 @@ func TestStackActionMarkersFollowTheReportedOutcome(t *testing.T) {
 			f := newManagedFixture(t)
 			tc.host(f.host)
 			w := httptest.NewRecorder()
-			f.router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/restart", nil))
+			f.router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest(http.MethodPost, "/api/stacks/local/demo/restart", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || !strings.Contains(body, tc.want) {
 				t.Fatalf("%d %q lacks %q", w.Code, body, tc.want)

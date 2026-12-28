@@ -73,18 +73,18 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
 			r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
-			body := r.page("/stacks/web")
+			body := r.page("/stacks/local/web")
 			r.host.Existing = nil
 			if b := button(t, body, "host-update-button"); !strings.Contains(b, `"action":"update"`) || !strings.Contains(b, "data-host-plan-button") {
 				t.Fatalf("button: %s", b)
 			}
 			noToken := map[string]string{"Cookie": r.session["Cookie"]}
-			for _, path := range []string{"/web/stacks/web/host/plan", "/web/stacks/web/host/update-pull"} {
+			for _, path := range []string{"/web/stacks/local/web/host/plan", "/web/stacks/local/web/host/update-pull"} {
 				if w := r.do("POST", path, noToken, url.Values{"action": {"update"}}); w.Code != 403 || len(r.host.PlanReqs)+len(r.host.Pulled) != 0 {
 					t.Fatalf("%s without a CSRF token: %d", path, w.Code)
 				}
 			}
-			first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
+			first := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 			for _, want := range []string{"data-host-update", webImage, dbImage, "data-host-pull-button", "Pulled images stay on the host", `value="registry.example.com"`} {
 				if !strings.Contains(first, want) {
 					t.Fatalf("pull step lacks %q: %s", want, first)
@@ -94,7 +94,7 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 				t.Fatalf("before the pull is asked for: %d pulls, %d reviews", len(r.host.Pulled), reviewed(t, r))
 			}
 
-			lines, review, found := pullAnswer(r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")))
+			lines, review, found := pullAnswer(r.post("/web/stacks/local/web/host/update-pull", pullForm("registry.example.com", "", "")))
 			if !found || !strings.Contains(lines, "Pulling 1 of 2: "+webImage) || !strings.Contains(lines, "Pull complete 0123456789ab") || !strings.Contains(lines, "Pulled 2 of 2: "+dbImage) {
 				t.Fatalf("progress: %s", lines)
 			}
@@ -111,13 +111,13 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 				t.Fatalf("planned %v", planned)
 			}
 			id := requestID(t, review)
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			if !proto.Equal(r.host.Applied.GetRequest(), planned) || len(r.host.Pulled) != 2 {
 				t.Fatalf("applied %v", r.host.Applied)
 			}
-			history := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
+			history := r.do("GET", "/web/stacks/local/web/host/history", r.session, nil).Body.String()
 			if !strings.Contains(history, "<b data-host-outcome>Updated</b>") {
 				t.Fatalf("history: %s", history)
 			}
@@ -130,7 +130,7 @@ func TestUpdateWithNoChangeSaysUpToDate(t *testing.T) {
 	// A paired stack Brine did not deploy would ask to be taken over, so this
 	// one is Brine's own.
 	r, _ := updateRig(t, "local", hosttest.Unchanged())
-	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+	out := r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()
 	if !strings.Contains(out, "data-host-nothing>Up to date<") || strings.Contains(out, "data-host-apply-button") || len(r.host.Pulled) != 2 {
 		t.Fatalf("%s", out)
 	}
@@ -159,7 +159,7 @@ func TestUpdateStopsAtAFailedPull(t *testing.T) {
 					}
 					return []string{`{"status":"Done"}`}, nil
 				}
-				out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+				out := r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()
 				if !strings.Contains(out, tc.says) || !strings.Contains(out, "Update stopped") || strings.Contains(out, "data-host-apply-button") {
 					t.Fatalf("%s", out)
 				}
@@ -180,7 +180,7 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 			var logged bytes.Buffer
 			log.SetOutput(&logged)
 			t.Cleanup(func() { log.SetOutput(os.Stderr) })
-			out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "reader", password)).Body.String()
+			out := r.post("/web/stacks/local/web/host/update-pull", pullForm("registry.example.com", "reader", password)).Body.String()
 			if len(r.host.Pulled) != 2 || r.host.Pulled[0].GetCredentials().GetPassword() != password || r.host.Pulled[0].GetCredentials().GetRegistry() != "registry.example.com" || r.host.Pulled[1].GetCredentials() != nil {
 				t.Fatalf("pulls %v: %s", r.host.Pulled, out)
 			}
@@ -205,7 +205,7 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 			// Credentials no image can take, or half of them, pull nothing.
 			for _, form := range []url.Values{pullForm("other.example.com", "reader", password), pullForm("docker.io", "reader", password), pullForm("registry.example.com", "reader", "")} {
 				r.host.Pulled = nil
-				w := r.post("/web/stacks/web/host/update-pull", form)
+				w := r.post("/web/stacks/local/web/host/update-pull", form)
 				if len(r.host.Pulled) != 0 || strings.Contains(w.Body.String(), password) || strings.Contains(w.Body.String(), "data-host-apply-button") {
 					t.Fatalf("%v: %d %s", form["registry"], w.Code, w.Body.String())
 				}
@@ -213,7 +213,7 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 			noHeader := map[string]string{"Cookie": r.session["Cookie"]}
 			form := pullForm("registry.example.com", "reader", password)
 			form.Set("csrf_token", r.session["X-CSRF-Token"])
-			if w := r.do("POST", "/web/stacks/web/host/update-pull", noHeader, form); w.Code != 403 || len(r.host.Pulled) != 0 {
+			if w := r.do("POST", "/web/stacks/local/web/host/update-pull", noHeader, form); w.Code != 403 || len(r.host.Pulled) != 0 {
 				t.Fatalf("without the CSRF header: %d", w.Code)
 			}
 		})
@@ -225,11 +225,11 @@ func TestUpdateLeavesANeverPolicy(t *testing.T) {
 	t.Parallel()
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.Images[1].Pull = "never"
-	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
+	first := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(first, "<dt>Never pulled</dt><dd>db</dd>") || strings.Contains(first, dbImage) {
 		t.Fatalf("pull step: %s", first)
 	}
-	r.post("/web/stacks/web/host/update-pull", url.Values{})
+	r.post("/web/stacks/local/web/host/update-pull", url.Values{})
 	if len(r.host.Pulled) != 1 || r.host.Pulled[0].GetReference() != webImage {
 		t.Fatalf("pulled %v", r.host.Pulled)
 	}
@@ -240,7 +240,7 @@ func TestUpdatePullsTheServicesPlatform(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Images[0].Platform = "linux/arm64"
 	r.host.Images[1].Pull = "never"
-	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+	out := r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()
 	if len(r.host.Pulled) != 1 || r.host.Pulled[0].GetPlatform() != "linux/arm64" || !strings.Contains(out, "data-host-apply-button") {
 		t.Fatalf("pulled %v: %s", r.host.Pulled, out)
 	}
@@ -279,7 +279,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 				t.Fatalf("applied twice: %v", err)
 			}
 			// A review of another action is not applied as an update.
-			review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+			review := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
 			if _, err := r.handler.Deploys.ApplyUpdate(ctx, "web", "api: k", requestID(t, review)); !errors.Is(err, hostdeploy.ErrNotReviewed) || r.host.Applies != 1 {
 				t.Fatalf("a deploy applied as an update: %v", err)
 			}
@@ -292,7 +292,7 @@ func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
-		if n := h.deploys.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
+		if n := h.deploys.updateFailure(&store.Stack{ID: "web", Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
 		}
 	}
@@ -312,7 +312,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				}
 				review := func() string {
 					if action == "update" {
-						return r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+						return r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()
 					}
 					r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 						return []*agentapi.PlannedChange{hosttest.Unchanged()}
@@ -321,7 +321,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				}
 				ran := func(outcome hostdeploy.Outcome, state string, ago time.Duration) {
 					rec := hosttest.Record(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
-					rec.Stack = "web"
+					rec.Stack, rec.StackID = "web", "web"
 					testutil.OK(t, r.svc.Store.Save(rec))
 				}
 				// Later than the stack was made.
@@ -358,11 +358,11 @@ func TestAHostsWordsStayProgress(t *testing.T) {
 	const said = "\n[brine] html\n<img src=x>"
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage("registry.example.com/web:1"+said, "web")}
-	if out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(); strings.Contains(out, "<img") || !strings.Contains(out, "no valid image name") || len(r.host.Pulled) != 0 {
+	if out := r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String(); strings.Contains(out, "<img") || !strings.Contains(out, "no valid image name") || len(r.host.Pulled) != 0 {
 		t.Fatalf("%d pulls: %s", len(r.host.Pulled), out)
 	}
 	r.host.Images = []*agentapi.PlannedImage{{Reference: webImage, Platform: "linux/amd64\r\x1b[2K" + said, Pull: "missing", Services: []string{"web"}}}
-	w := r.post("/web/stacks/web/host/update-pull", url.Values{})
+	w := r.post("/web/stacks/local/web/host/update-pull", url.Values{})
 	lines, page, found := pullAnswer(w)
 	if !found || !strings.Contains(lines, "Pulling 1 of 1: "+webImage+" (linux/amd64") || strings.Contains(page, "<img") || strings.ContainsAny(lines, "\r\x1b") || strings.Contains(lines, "\n<img") {
 		t.Fatalf("progress %q page %q", lines, page)

@@ -237,7 +237,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 7 || !strings.Contains(rows[thisHost], `data-host="local"`) {
+	if len(rows) != 7 || !strings.Contains(rows["local"], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
@@ -466,6 +466,13 @@ type fakePairing struct {
 	req     hosts.JoinRequest
 	err     error
 	revoked []string
+	renamed []string
+	upgrade []string
+}
+
+func (f *fakePairing) UpgradeAgent(id string) error {
+	f.upgrade = append(f.upgrade, id)
+	return f.err
 }
 
 func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.Join, error) {
@@ -474,6 +481,11 @@ func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.
 		return hosts.Join{}, f.err
 	}
 	return hosts.Join{Command: "BRINE_JOIN=synthetic-secret-code docker run example", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+}
+
+func (f *fakePairing) Rename(_ context.Context, id, name string) error {
+	f.renamed = append(f.renamed, id+" "+name)
+	return f.err
 }
 
 func (f *fakePairing) Revoke(_ context.Context, id string) error {
@@ -596,7 +608,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 	t.Parallel()
 	rig := newHostsRig(t, true)
 	session := rig.session()
-	form := url.Values{"name": {"new box"}, "access": {"deploy"}, "engine": {"podman"}, "brine_url": {"https://brine.example.test"}}
+	form := url.Values{"name": {"new-box"}, "access": {"deploy"}, "engine": {"podman"}, "brine_url": {"https://brine.example.test"}}
 	w := rig.do("POST", "/hosts/join", session, form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "podman run") {
 		t.Fatalf("join: %d", w.Code)
@@ -609,7 +621,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 		t.Error("empty list not explained")
 	}
 	bad := url.Values{"name": {strings.Repeat("x", 65)}, "access": {"deploy"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
-	if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "up to 64 characters") {
+	if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "up to 64 letters") {
 		t.Errorf("bad name: %d %s", w.Code, w.Body)
 	}
 }
@@ -625,7 +637,7 @@ func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
 		}
 		return v
 	}
-	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "agent --allow-console") {
+	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "agent --self-upgrade --allow-console") {
 		t.Fatalf("allowed: %d %s", w.Code, w.Body)
 	}
 	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", false)); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "allow-console") {

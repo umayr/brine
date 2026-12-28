@@ -4,8 +4,8 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "updates")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Updates</h1></div>
-  {{if not .Available}}<p class="ui-note" role="status">Nothing checks for newer images on this server.</p>
-  {{else if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Settings not readable" "Why" "Nothing is checked until update-checks.json is repaired. It was not changed." "Role" "alert")}}
+  {{if not .Available}}<p class="ui-note" role="status">Update checks unavailable</p>
+  {{else if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Settings not readable" "Why" "Nothing is checked, and no agent is upgraded by itself, until update-checks.json is repaired. It was not changed." "Role" "alert")}}
   {{else}}
   <form hx-post="/settings/updates" hx-target="#updates-result" hx-disabled-elt="find button[type=submit]">
     {{template "ui/row" (dict "For" "image-updates" "Label" "Check for newer images" "Help" "Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.")}}
@@ -14,7 +14,10 @@
     {{template "ui/row" (dict "For" "wait-days" "Label" "A new version waits" "Help" "A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.")}}
       <input class="ui-input set-number" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-unit wait-days-help"{{if .File.Updates.WaitDays}} disabled{{end}}><span id="wait-days-unit">days</span>{{if .File.Updates.WaitDays}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}
-    {{if not (and .File.Updates.Check .File.Updates.WaitDays)}}{{template "ui/save" (dict "Answer" "updates-result")}}{{end}}
+    {{template "ui/row" (dict "For" "upgrade-agents" "Label" "Upgrade agents by themselves" "Help" "After Brine is upgraded, it upgrades the agents of its hosts, one at a time, where the host allows it.")}}
+      <input type="checkbox" class="ui-switch" id="upgrade-agents" name="upgrade_agents" aria-describedby="upgrade-agents-help"{{if .Agents}} checked{{end}}{{if .File.Updates.UpgradeAgents}} disabled{{end}}>{{if .File.Updates.UpgradeAgents}}{{template "ui/by-file"}}{{end}}
+    {{template "ui/row-end"}}
+    {{if not (and .File.Updates.Check .File.Updates.WaitDays .File.Updates.UpgradeAgents)}}{{template "ui/save" (dict "Answer" "updates-result")}}{{end}}
   </form>
   {{end}}
 </div></div>

@@ -21,7 +21,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	addStack(t, st, "far", id)
 	enableDeploys(t, rig.handler, hosttest.Requests(alphaHost{}, hostdeploy.NewStore(t.TempDir())), false)
 	// Read while it answers, so there is a last report to keep.
-	if body := rig.get("/web/stacks/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
+	if body := rig.get("/web/stacks/" + id + "/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
 		t.Fatalf("a host that answers: %s", body)
 	}
 	agentHandle.Stop()
@@ -32,7 +32,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	page := rig.get("/stacks/far").Body.String()
+	page := rig.get("/stacks/" + id + "/far").Body.String()
 	for _, want := range []string{`id="stack-host-silent"`, "does not answer", "ui-mark-unknown"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -43,7 +43,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 			t.Errorf("%s can still send: %s", action, b)
 		}
 	}
-	rows := rig.get("/web/stacks/far/containers").Body.String()
+	rows := rig.get("/web/stacks/" + id + "/far/containers").Body.String()
 	if !strings.Contains(rows, "last reported") || !strings.Contains(rows, "Up 2 hours") {
 		t.Errorf("the last report is not kept and marked old: %s", rows)
 	}
@@ -61,14 +61,14 @@ func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
 	testutil.Create(t, r.store, "fresh", "amends \"x\"\n")
 	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
-	if page := r.page("/stacks/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {
+	if page := r.page("/stacks/local/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {
 		t.Error("a stack whose containers were not read is called never deployed")
 	}
 	testutil.OK(t, r.store.SetHost("fresh", "h1"))
-	if page := r.page("/stacks/fresh"); !strings.Contains(page, line) || !strings.Contains(button(t, page, "host-update-button"), off) {
+	if page := r.page("/stacks/local/fresh"); !strings.Contains(page, line) || !strings.Contains(button(t, page, "host-update-button"), off) {
 		t.Errorf("before the first deploy: %s", page)
 	}
-	if page := r.page("/stacks/web"); strings.Contains(page, line) || strings.Contains(page, off) {
+	if page := r.page("/stacks/local/web"); strings.Contains(page, line) || strings.Contains(page, off) {
 		t.Error("a deployed stack is called never deployed")
 	}
 }
@@ -97,7 +97,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
-			page := r.page("/stacks/web")
+			page := r.page("/stacks/local/web")
 			line := deployLine(t, page)
 			if strings.Count(page, ">"+tc.words+"<") != 1 || !strings.Contains(line, `data-host-outcome>`+tc.words+"</b>") || !strings.Contains(line, "data-host-why>"+why) || !strings.Contains(line, `data-level="wrong"`) {
 				t.Errorf("stack page: %s", line)
@@ -131,14 +131,14 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		want, never string
 		age         time.Duration
 	}{
-		{hostdeploy.OutcomeUnknown, "Deploy outcome not known", `data-level="wrong"`, time.Minute},
-		{hostdeploy.OutcomeRunning, `data-level="running"`, "not known", time.Minute},
+		{hostdeploy.OutcomeUnknown, "Deploy outcome unknown", `data-level="wrong"`, time.Minute},
+		{hostdeploy.OutcomeRunning, `data-level="running"`, "outcome unknown", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
-		rec.Stack = "web"
+		rec.Stack, rec.StackID = "web", "web"
 		testutil.OK(t, r.svc.Store.Save(rec))
-		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+		page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 		line := deployLine(t, page)
 		if n := strings.Count(page, "data-host-outcome"); n != 1 || !strings.Contains(line, tc.want) || strings.Contains(line, tc.never) || !strings.Contains(line, "data-blocks=") {
 			t.Errorf("%s: %d lines: %s", tc.outcome, n, line)

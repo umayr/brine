@@ -191,6 +191,9 @@ type Engine interface {
 	// is and, for a rootless one, the user it runs as.
 	Identity(context.Context) (daemonID, graphRoot string, rootlessUID uint32, err error)
 
+	// HostFacts is what the host's defaults and the disk check need to know.
+	HostFacts(context.Context) (HostFacts, error)
+
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.
 	PullImage(ctx context.Context, image string, o PullOptions, w io.Writer) error
@@ -318,11 +321,16 @@ type Engine interface {
 
 	// ListPublishedPorts lists the host ports of running containers.
 	ListPublishedPorts(context.Context) ([]PublishedPort, error)
-	// ListComposeMounts lists the mounts of the running containers that Compose
-	// or a systemd unit runs.
-	ListComposeMounts(context.Context) ([]ComposeMount, error)
 	// ListComposeContainers lists every container of a Compose project.
 	ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error)
+
+	// ListHostContainers lists every container, whoever made it.
+	ListHostContainers(context.Context) ([]HostContainer, error)
+	// SetRestartPolicy changes when the engine starts the container with this
+	// ID by itself; "" and "no" are never.
+	SetRestartPolicy(ctx context.Context, id, policy string, retries int) error
+	// StopWithin stops a container, killing it after limit.
+	StopWithin(ctx context.Context, id string, limit time.Duration) error
 
 	// HostIdentity is the hostname and kernel release of the engine's machine.
 	HostIdentity(context.Context) (hostname, kernel string, err error)

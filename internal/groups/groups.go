@@ -4,6 +4,7 @@
 package groups
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
@@ -39,14 +41,23 @@ func (e Invalid) Error() string { return string(e) }
 
 // Member is one stack of a group.
 type Member struct {
-	Stack   string `json:"stack"`
-	StackID string `json:"stack_id"`
+	Stack store.StackID `json:"stack"`
+	// Name is the stack's name now, filled in as the group is read.
+	Name string `json:"-"`
+	// At is its "host/name" now, "" for one that cannot be read.
+	At string `json:"-"`
+	// Identity is the stack's in triggers, webhooks.StackID.
+	Identity string `json:"stack_id"`
 	// Chosen says a person chose this group's update rule for the stack, where
 	// more than one of its groups has one.
 	Chosen bool `json:"chosen,omitempty"`
 	// Unreadable says the stack is there and cannot be read.
 	Unreadable bool `json:"-"`
 }
+
+// Value is what a form sends to name the member: its "host/name", or the name of
+// one that cannot be read.
+func (m Member) Value() string { return cmp.Or(m.At, m.Name) }
 
 // Rule is the update rule each stack of a group has unless it has its own.
 type Rule struct {
@@ -77,25 +88,47 @@ type Group struct {
 func (g Group) Has(stackID string) bool { return g.index(stackID) >= 0 }
 
 func (g Group) index(stackID string) int {
-	return slices.IndexFunc(g.Stacks, func(m Member) bool { return m.StackID == stackID })
+	return slices.IndexFunc(g.Stacks, func(m Member) bool { return m.Identity == stackID })
 }
 
-// Lookup is the identity of the stack that has a name now. There is none with
-// "" and no error; an error is a stack that cannot be read.
-type Lookup func(name string) (stackID string, err error)
+// Lookup is what groups ask of the stacks.
+type Lookup interface {
+	// Stack is the identity and "host/name" of the stack with an ID now. There is
+	// none with "" and no error; an error is a stack that cannot be read.
+	Stack(id store.StackID) (identity, at string, err error)
+	// Find is the ID of the stack at a "host/name" now, "" with no error without
+	// one.
+	Find(at string) (store.StackID, error)
+}
 
-// Stacks is a Lookup over the stacks.
-func Stacks(stacks *store.FSStore) Lookup {
-	return func(name string) (string, error) {
-		st, err := stacks.Get(name)
-		switch {
-		case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
-			return "", nil
-		case err != nil:
-			return "", err
-		}
-		return webhooks.StackID(st.Name, st.CreatedAt), nil
+// Stacks is a Lookup over the stacks, on hosts called names.
+func Stacks(stacks *store.FSStore, names hosts.Names) Lookup { return storeLookup{stacks, names} }
+
+type storeLookup struct {
+	stacks *store.FSStore
+	names  hosts.Names
+}
+
+func (l storeLookup) Stack(id store.StackID) (string, string, error) {
+	st, err := l.stacks.Get(id)
+	switch {
+	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
+		return "", "", nil
+	case err != nil:
+		return "", "", err
 	}
+	return webhooks.StackID(st.ID, st.CreatedAt), hosts.StackAt(l.names, st.Host, st.Name), nil
+}
+
+func (l storeLookup) Find(at string) (store.StackID, error) {
+	st, err := hosts.FindAt(l.stacks, l.names, at)
+	switch {
+	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	return st.ID, nil
 }
 
 // Service keeps the groups in one private file.
@@ -121,20 +154,23 @@ func (s *Service) read() ([]Group, error) {
 		return nil, ErrUnreadable
 	}
 	type found struct {
-		id  string
-		err error
+		identity, at string
+		err          error
 	}
-	known := map[string]found{}
+	known := map[store.StackID]found{}
 	for i := range all {
 		kept := []Member{}
 		for _, m := range all[i].Stacks {
 			now, ok := known[m.Stack]
 			if !ok {
-				now.id, now.err = s.lookup(m.Stack)
+				now.identity, now.at, now.err = s.lookup.Stack(m.Stack)
 				known[m.Stack] = now
 			}
 			m.Unreadable = now.err != nil
-			if m.Unreadable || now.id == m.StackID {
+			// One that cannot be read has no name to show but its ID.
+			_, name, _ := strings.Cut(now.at, "/")
+			m.At, m.Name = now.at, cmp.Or(name, string(m.Stack))
+			if m.Unreadable || now.identity == m.Identity {
 				kept = append(kept, m)
 			}
 		}
@@ -185,7 +221,7 @@ func (s *Service) Stacks(id string) ([]string, error) {
 	}
 	names := make([]string, len(g.Stacks))
 	for i, m := range g.Stacks {
-		names[i] = m.Stack
+		names[i] = m.Name
 	}
 	return names, nil
 }
@@ -208,7 +244,7 @@ func (s *Service) Identities(id string) ([]string, error) {
 	for _, g := range all {
 		if g.ID == id {
 			for _, m := range g.Stacks {
-				out = append(out, m.StackID)
+				out = append(out, m.Identity)
 			}
 		}
 	}
@@ -230,10 +266,10 @@ func (s *Service) Before(stackID string) ([]string, error) {
 			continue
 		}
 		for i, m := range g.Stacks {
-			if !decided[m.StackID] {
-				decided[m.StackID] = true
+			if !decided[m.Identity] {
+				decided[m.Identity] = true
 				if i < own {
-					out = append(out, m.StackID)
+					out = append(out, m.Identity)
 				}
 			}
 		}
@@ -317,7 +353,7 @@ func (s *Service) Save(in Group) (Group, error) {
 		}
 		in.Stacks = slices.Clone(in.Stacks)
 		for j, m := range in.Stacks {
-			if at := all[i].index(m.StackID); at >= 0 {
+			if at := all[i].index(m.Identity); at >= 0 {
 				in.Stacks[j].Chosen = all[i].Stacks[at].Chosen
 			}
 		}

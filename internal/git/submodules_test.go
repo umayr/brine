@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // site is a Git server over https with repositories that a test pushes to.
@@ -251,11 +252,11 @@ func TestSubmoduleThatFailsLeavesTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A stack is not made either, and says why.
-	st, err := store.NewFSStore(t.TempDir())
+	st, err := testutil.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = CreateStack(context.Background(), st, r, "app", &store.GitSource{URL: s.url + "/app.git", Branch: "main", Submodules: true}, "compose.pkl")
+	_, err = CreateStack(context.Background(), st, r, "", "app", &store.GitSource{URL: s.url + "/app.git", Branch: "main", Submodules: true}, "compose.pkl")
 	if !strings.Contains(CreateFailure(err), "submodule lib") {
 		t.Fatal(CreateFailure(err))
 	}

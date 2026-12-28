@@ -15,6 +15,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const recipe = "amends \"package://pkg.ushd.ca/dill@0.35.0#/dill.pkl\"\n\nconfig { name = \"web\" }\n"
@@ -66,10 +67,10 @@ func newRig(t *testing.T, files map[string]string) *rig {
 	r.git("init", "-q", "-b", "main")
 	r.commit(files)
 	var err error
-	if r.stacks, err = store.NewFSStore(r.data); err != nil {
+	if r.stacks, err = testutil.NewFSStore(r.data); err != nil {
 		t.Fatal(err)
 	}
-	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 	return r
 }
 
@@ -88,12 +89,20 @@ func (r *rig) sync(id string) []string {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return moved
+	return ids(moved)
+}
+
+// ids are the IDs as words, which in these tests are the stacks' names.
+func ids(stacks []store.StackID) (out []string) {
+	for _, id := range stacks {
+		out = append(out, string(id))
+	}
+	return out
 }
 
 func (r *rig) read(stack, file string) string {
 	r.t.Helper()
-	got, err := r.stacks.ReadFile(stack, file)
+	got, err := r.stacks.ReadFile(store.StackID(stack), file)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -106,7 +115,7 @@ func (r *rig) states(id string) map[string]string {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	rows, err := r.s.Rows(repo)
+	rows, err := r.s.Rows(repo, func(st *store.Stack) string { return st.Name })
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -329,7 +338,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 		}
 	}
 	r.commit(map[string]string{"web/compose.pkl": recipe + "// changed\n"})
-	r.s.lock = func(ctx context.Context, name string) (func(), error) {
+	r.s.lock = func(ctx context.Context, name store.StackID) (func(), error) {
 		if name == "first" {
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -337,7 +346,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 		return func() {}, nil
 	}
 	var got string
-	r.s.Run(ctx, func(stack string) { got = stack; cancel() })
+	r.s.Run(ctx, func(stack store.StackID) { got = string(stack); cancel() })
 	if got != "second" {
 		t.Errorf("moved %q while the first repository hung", got)
 	}
@@ -410,7 +419,7 @@ func TestSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range [][2]string{{"missing", "web"}, {"web", "nothing"}} {
-		if _, err := r.s.Compare(ctx, id, bad[0], bad[1]); err == nil {
+		if _, err := r.s.Compare(ctx, id, store.StackID(bad[0]), bad[1]); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -453,7 +462,7 @@ func TestSwitch(t *testing.T) {
 	}
 
 	// One that is held for an agent's source stays so: nobody has applied it.
-	if _, err := r.stacks.CreateAgentFiles("drafted", "compose.pkl", map[string]string{"compose.pkl": recipe}); err != nil {
+	if _, err := r.stacks.CreateAgentFiles("", "drafted", "compose.pkl", map[string]string{"compose.pkl": recipe}); err != nil {
 		t.Fatal(err)
 	}
 	if c, err = r.s.Compare(ctx, id, "drafted", "web"); err != nil {

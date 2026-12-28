@@ -241,7 +241,7 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 	defer leave()
 	if !p.Values {
 		// A plan compares the draft with what runs, so it can confirm a guess.
-		if err := s.limits.guess(got.Stack); err != nil {
+		if err := s.limits.guess(got.Host + "/" + got.Stack); err != nil {
 			return nil, err
 		}
 	}

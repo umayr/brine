@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 // readBound limits how long Brine reads one Apply stream. The operation itself is
@@ -22,7 +23,7 @@ const readBound = 2 * time.Hour
 
 // ApplyInput is what a review is sent with.
 type ApplyInput struct {
-	Stack     string
+	Stack     store.StackID
 	RequestID string
 	Host      string // the stack's current host; never taken from the request
 	Actor     string
@@ -76,11 +77,21 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
 	}
+	// Nor does an API token send the take-over a person reviewed.
+	if len(rec.TakesOver()) > 0 && !personHere(ctx) {
+		return nil, ErrReplaceByPerson
+	}
 	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
 		return nil, err
 	}
 	if rec.ApprovedBy, err = s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
 		return nil, err
+	}
+	// The plan has the name in it, which another stack may have now.
+	if name, err := s.nameOf(in.Stack); err != nil {
+		return nil, err
+	} else if rec.Stack != name {
+		return nil, NewNotSent("the stack's name changed since the review")
 	}
 	if rec.Host != in.Host {
 		return nil, NewNotSent("the stack's host changed since the review")
@@ -146,7 +157,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	case ActionStart, ActionRestart, ActionJob:
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
-		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
+		if _, err := s.writeSecrets(ctx, client, desc, rec.StackID, rec.Host, req.GetRecipe()); err != nil {
 			return nil, err
 		}
 	}
@@ -161,6 +172,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		}
 	}
 	// From here the request may reach the host whatever happens to this call.
+	if names := rec.TakesOver(); len(names) > 0 {
+		audit.NoteOption(ctx, "take over")
+		for _, name := range names {
+			audit.NoteContainer(ctx, rec.Host, name)
+		}
+	}
 	if rec.DeletesData() {
 		audit.NoteOption(ctx, "delete data")
 		audit.NoteVolumes(ctx, rec.DeletedVolumes())
@@ -177,7 +194,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if s.Journal != nil {
 		done = s.Journal.Begin(ctx, rec)
 	}
-	run := newRun(rec.Stack, rec.RequestID)
+	run := newRun(rec.StackID, rec.RequestID)
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
 	s.mu.Unlock()
@@ -185,7 +202,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec.Stack, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}, run, done)
+		s.drive(callCtx, client, rec.StackID, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}, run, done)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()
@@ -219,7 +236,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 	return req, nil
 }
 
-func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack string, apply *agentapi.ApplyRequest, run *Run, done func(*Record)) {
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack store.StackID, apply *agentapi.ApplyRequest, run *Run, done func(*Record)) {
 	defer run.finish()
 	id, req := apply.GetRequestId(), apply.GetRequest()
 	// final is the record as saved when Dill's answer was kept; nil otherwise.
@@ -368,7 +385,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 
 // Refresh reads Dill's record of the request and saves it. found is false when
 // Dill has no record of the ID, which does not prove it never will.
-func (s *Service) Refresh(ctx context.Context, stack, id, host string) (rec *Record, found bool, err error) {
+func (s *Service) Refresh(ctx context.Context, stack store.StackID, id, host string) (rec *Record, found bool, err error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
 		return nil, false, err
@@ -405,7 +422,7 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 
 // Cancel asks the host to cancel the request and saves the record it answers,
 // which may still be running.
-func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error) {
+func (s *Service) Cancel(ctx context.Context, stack store.StackID, id string) (*Record, error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
 		return nil, err
@@ -434,7 +451,7 @@ func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error)
 
 // Acknowledge records that an operator inspected the host after an unknown
 // outcome. The outcome stays unknown.
-func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, error) {
+func (s *Service) Acknowledge(ctx context.Context, stack store.StackID, id string) (*Record, error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
 		return nil, err
@@ -461,7 +478,7 @@ func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, e
 
 // Fence makes Dill refuse the ID forever, for a request whose send was lost and
 // that Dill has no record of. It cannot be used on a request Dill is running.
-func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) {
+func (s *Service) Fence(ctx context.Context, stack store.StackID, id string) (*Record, error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
 		return nil, err
@@ -490,7 +507,7 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	return rec, s.keep(rec, res)
 }
 
-func (s *Service) loadSent(ctx context.Context, stack, id string) (*Record, error) {
+func (s *Service) loadSent(ctx context.Context, stack store.StackID, id string) (*Record, error) {
 	rec, err := s.Store.Load(stack, id)
 	if err != nil {
 		return nil, err

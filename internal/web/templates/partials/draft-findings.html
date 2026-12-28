@@ -19,4 +19,4 @@
 {{with .GetHooks}}<h3 class="stack-strong">Jobs that would run</h3><ul class="stack-help">{{range .}}<li>{{.GetPhase}} · {{.GetJob}}</li>{{end}}</ul>{{end}}
 {{with checksShown $.Checks}}<div class="ui-diff">{{template "ui/host-checks" .}}</div>{{end}}
 {{end}}
-{{if .Valid}}<p class="set-note" id="draft-now">This is what the draft gives now. A stack file can give something else later, so the plan before a deploy is what counts. Nothing was changed on the host.</p>{{end}}{{end}}
+{{if .Valid}}<p class="set-note" id="draft-now">As the draft reads now. The plan decides.</p>{{end}}{{end}}

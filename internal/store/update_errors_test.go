@@ -8,7 +8,7 @@ import (
 )
 
 func TestUpdateDistinguishesMissingAndCorruptMetadata(t *testing.T) {
-	s, err := NewFSStore(t.TempDir())
+	s, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

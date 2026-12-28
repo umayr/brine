@@ -54,6 +54,8 @@ type stackFacts struct {
 	HostID, HostName string
 	Here             bool
 	Address          stackAddress
+	// Search is the names of the services, which find the stack.
+	Search []string
 	// Version is the main image's tag and Image its reference as reported.
 	Version, Image string
 	// Deployed is nil for a stack with no deploy record, and for a reader who
@@ -79,6 +81,8 @@ type stackFacts struct {
 // stackRow is one stack of a list.
 type stackRow struct {
 	*store.Stack
+	// At is the stack's "host/name".
+	At string
 	StackSummary
 	stackFacts
 	// AutoDeploys is set when Git auto-deploy runs for the stack, and
@@ -88,6 +92,9 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// EditHref is where an owner changes a recipe that holds a newer image,
+	// or "" where Brine does not edit it.
+	EditHref string
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -131,8 +138,6 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 	if read == nil {
 		read = map[string]hostReading{}
 	}
-	// Deploy history is for a signed-in browser, as on the stack's page.
-	history := auth.CookieAuthenticated(r)
 	for _, stack := range stacks {
 		on, id := local, hostdeploy.LocalHost
 		if stack.Host != "" {
@@ -144,18 +149,19 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 			}
 			on = cached
 		}
-		rows = append(rows, h.stackRowOf(stack, on, id, names[id], history))
+		rows = append(rows, h.stackRowOf(r, stack, on, id, names[id]))
 	}
 	return rows, local.known
 }
 
-// stackRowOf is one stack's row from one reading of the host it is on.
-func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+// stackRowOf is one stack's row from one reading of the host it is on, for the
+// browser that sent r.
+func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostReading, id, hostName string) stackRow {
 	containers, stale := h.Deploys.Marked(stack, on.by[stack.Name]), false
-	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
+	row := stackRow{Stack: stack, At: h.at(stack), AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, containers, on.known)}
 	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
-	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
+	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.marksHere()
 
 	if !on.known {
 		containers, stale, row.ReadAt = h.Deploys.Marked(stack, on.stale[stack.Name]), true, on.staleAt
@@ -168,17 +174,19 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = h.namedImages(deploys.ServiceContainers(stack.Name, containers))
+	containers = h.namedImages(stack.Host, deploys.ServiceContainers(stack.Name, containers))
 	row.Pips, said = pipsOf(stack.Name, containers, stale, said)
 	var running []saying
 	if on.known {
 		running = runningSayings(containers)
 	}
-	row.Address = addressOf(containers)
+	row.Address = addressOf(stack.Name, containers).seenFrom(r, stack.Host == "" && h.machineIsHere(), row.HostName)
+	row.Search = serviceNames(stack.Name, containers)
 	if main, ok := mainContainer(containers); ok {
 		row.Version, row.Image = versionOf(containers, main), main.Image
 	}
-	if history {
+	// Deploy history is for a signed-in browser, as on the stack's page.
+	if auth.CookieAuthenticated(r) {
 		row.Deployed, row.Recorded, said = h.deployFacts(stack, row.HostName, said)
 		if row.Undeployed = h.Deploys.Undeployed(stack); row.Undeployed {
 			said = append(said, saying{levelWaiting, "changes not deployed"})
@@ -199,15 +207,15 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case m != nil && m.Active():
 		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
 	}
-	if row.Updates > 0 {
-		said = append(said, saying{levelWaiting, "image update waiting"})
+	if words := updateWords(row.Updates, row.PinOutdated); words != "" {
+		said = append(said, saying{levelWaiting, words})
 	}
-	if row.PinOutdated > 0 {
-		said = append(said, saying{levelWaiting, "pin outdated"})
+	if row.PinOutdated > 0 && !h.readOnly(stack) {
+		row.EditHref = stackHref(row.At) + "/edit"
 	}
 	// Only a stack that needs a second person has plans that wait, and asking
 	// reads its setting and records again.
-	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.Name) != nil {
+	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.ID) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
@@ -304,11 +312,6 @@ func containerSays(c engine.ContainerInfo) (state, level, words string) {
 // downWords are what is said of a container that does not run as it should.
 var downWords = []string{"crashed", "killed", "restarting"}
 
-// saidOfOne is what is wrong with one container, after its name.
-var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
-}
-
 func saidRank(s saying) int {
 	switch {
 	case s.words == "crashed", s.words == "killed":
@@ -329,7 +332,8 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
 		state, level, words := containerSays(c)
-		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
+		class, _ := deploys.ContainerClass(c)
+		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
 		} else if level != "" {
@@ -344,7 +348,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
 	if _, aside := bad["set aside"]; aside {
 		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, "update interrupted"})
+		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
 	}
 	for _, level := range []string{levelWrong, levelUnknown} {
 		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
@@ -356,7 +360,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 		switch {
 		case n == 0:
 		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + saidOfOne[of[0].words]})
+			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
 		case down:
 			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
 		case len(of) == 1:
@@ -395,8 +399,8 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 			continue
 		}
 		read, err := h.Deploys.Facts(st, host)
-		if v, seen := h.Deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
-			out = append(out, st.Name)
+		if v, seen := h.Deploys.LastDrift(st.ID, read.DriftKey); err == nil && seen && v.Running == "changed" {
+			out = append(out, h.at(st))
 		}
 	}
 	return out
@@ -404,6 +408,24 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
+
+// What a stack's row and page say of a newer image. An update does not fetch
+// the one of pin_outdated, so there the recipe has to change.
+const (
+	wordsUpdate = "image update waiting"
+	wordsPinned = "newer image, held by the recipe"
+)
+
+// updateWords is which of them to say, or "".
+func updateWords(available, pinned int) string {
+	switch {
+	case available > 0:
+		return wordsUpdate
+	case pinned > 0:
+		return wordsPinned
+	}
+	return ""
+}
 
 // verdict is the worst level said and its words.
 func verdict(said []saying) (level, words string) {
@@ -434,7 +456,7 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
-	if v, ok := h.Deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
+	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

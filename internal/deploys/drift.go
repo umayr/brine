@@ -51,7 +51,7 @@ const (
 // driftCache has each stack's newest finished check.
 type driftCache struct {
 	mu sync.Mutex
-	by map[string]*driftSlot
+	by map[store.StackID]*driftSlot
 }
 
 type driftSlot struct {
@@ -64,13 +64,13 @@ type driftSlot struct {
 	found Drift
 }
 
-func (c *driftCache) slot(stack string) *driftSlot {
+func (c *driftCache) slot(stack store.StackID) *driftSlot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.by[stack]
 	if s == nil {
 		if c.by == nil {
-			c.by = map[string]*driftSlot{}
+			c.by = map[store.StackID]*driftSlot{}
 		}
 		s = &driftSlot{turn: make(chan struct{}, 1)}
 		c.by[stack] = s
@@ -80,7 +80,7 @@ func (c *driftCache) slot(stack string) *driftSlot {
 
 // LastDrift is the newest check of the stack, if it still is about key, which is
 // Facts.DriftKey. It asks no host and waits for none.
-func (s *Service) LastDrift(stack, key string) (Drift, bool) {
+func (s *Service) LastDrift(stack store.StackID, key string) (Drift, bool) {
 	if s == nil || key == "" {
 		return Drift{}, false
 	}
@@ -110,7 +110,7 @@ func (s *Service) Drift(ctx context.Context, st *store.Stack, host string, fresh
 	case d.Last == nil:
 		return Drift{}
 	}
-	slot := s.drifts.slot(st.Name)
+	slot := s.drifts.slot(st.ID)
 	select {
 	case slot.turn <- struct{}{}:
 		defer func() { <-slot.turn }()
@@ -118,7 +118,7 @@ func (s *Service) Drift(ctx context.Context, st *store.Stack, host string, fresh
 		return Drift{Pending: true}
 	}
 	key := d.Last.RequestID + " " + d.Newest
-	if last, ok := s.LastDrift(st.Name, key); ok && !fresh && time.Since(last.At) < driftFresh {
+	if last, ok := s.LastDrift(st.ID, key); ok && !fresh && time.Since(last.At) < driftFresh {
 		return last
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, driftTimeout)
@@ -136,7 +136,7 @@ func (s *Service) Drift(ctx context.Context, st *store.Stack, host string, fresh
 
 func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stopped bool) Drift {
 	v := Drift{Source: "same", At: time.Now()}
-	vars, varsErr := s.Variables(st.Name)
+	vars, varsErr := s.Variables(st.ID)
 
 	// The source: the files, entrypoint and variables a deploy would send now,
 	// against those of the last deploy.
@@ -181,7 +181,7 @@ func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	case err != nil:
 		v.Running, v.Err = "unknown", err
 	default:
-		if v.Changes, v.Running = s.outsideBrine(st.Name, rec, hostdeploy.Drifted(plan)); len(v.Changes) > 0 {
+		if v.Changes, v.Running = s.outsideBrine(st.ID, rec, hostdeploy.Drifted(plan)); len(v.Changes) > 0 {
 			v.Running = "changed"
 		}
 	}
@@ -211,7 +211,7 @@ func (s *Service) SourceSince(ctx context.Context, st *store.Stack, rec *hostdep
 // running stack is when nothing is left: it matches, it runs what a restore put
 // back, the last update was rolled back, a newer image was pulled and not
 // deployed, or a secret file changed, by Brine or on the host.
-func (s *Service) outsideBrine(stack string, last *hostdeploy.Record, changes []*agentapi.PlannedChange) (rest []*agentapi.PlannedChange, explained string) {
+func (s *Service) outsideBrine(stack store.StackID, last *hostdeploy.Record, changes []*agentapi.PlannedChange) (rest []*agentapi.PlannedChange, explained string) {
 	explained = "matches"
 	if len(last.Restores()) > 0 {
 		explained = "restored"
@@ -302,7 +302,7 @@ const sourceReread = 5 * time.Minute
 // read every few seconds reads no files and starts no Git.
 type sourceCache struct {
 	mu sync.Mutex
-	by map[string]sourceRead
+	by map[store.StackID]sourceRead
 }
 
 type sourceRead struct {
@@ -317,7 +317,7 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 		key += st.Git.LastCommit
 	}
 	s.sources.mu.Lock()
-	read, ok := s.sources.by[st.Name]
+	read, ok := s.sources.by[st.ID]
 	s.sources.mu.Unlock()
 	if ok && read.key == key && time.Since(read.at) < sourceReread {
 		return read.digests
@@ -332,9 +332,9 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 	s.sources.mu.Lock()
 	defer s.sources.mu.Unlock()
 	if s.sources.by == nil {
-		s.sources.by = map[string]sourceRead{}
+		s.sources.by = map[store.StackID]sourceRead{}
 	}
-	s.sources.by[st.Name] = read
+	s.sources.by[st.ID] = read
 	return read.digests
 }
 

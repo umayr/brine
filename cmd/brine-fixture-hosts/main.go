@@ -38,6 +38,7 @@ func main() {
 	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
 	withRuns := flag.Bool("runs", false, "with --containers, add stacks and saved runs for the Runs pages")
 	withMoves := flag.Bool("moves", false, "pair hosts that stacks move between, for the page of a move")
+	upgrading := flag.Bool("upgrades", false, "pair hosts whose agents are a release behind, for the pages of an upgrade")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -77,13 +78,15 @@ func main() {
 	}
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	pages := web.Deps{Agent: agent.NewLocalAgent(local, runner), Stacks: stacks, Recipes: recipes, Git: git.Open(dir), Auth: authn,
-		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: 30 * time.Second}
+		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: 30 * time.Second}
 	var control *fixtureControl
 	var stop func()
 	if *containers {
 		stop, control, err = fixtureContainers(&pages)
 	} else if *withMoves {
 		stop, err = fixtureMoves(&pages)
+	} else if *upgrading {
+		stop, err = fixtureUpgrades(&pages)
 	} else {
 		stop, err = fixtureHosts(&pages, *history)
 	}
@@ -103,6 +106,7 @@ func main() {
 		}
 	}
 	handler, err := web.New(pages)
+	p.Names.Names = handler
 	if err != nil {
 		log.Fatal(err)
 	}

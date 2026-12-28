@@ -11,7 +11,7 @@ import (
 // whole source is again as it was before the first draft, whatever lies between.
 func TestAgentUnseen(t *testing.T) {
 	dir := t.TempDir()
-	s, err := NewFSStore(dir)
+	s, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,13 +31,13 @@ func TestAgentUnseen(t *testing.T) {
 	unseen := func(want bool, why string) {
 		t.Helper()
 		// Asked of a new process, as after a restart.
-		again, err := NewFSStore(dir)
+		again, err := newNameStore(dir)
 		ok(err)
 		if got, err := again.AgentUnseen("app"); err != nil || got != want {
 			t.Fatalf("%s: unseen %v, %v", why, got, err)
 		}
 	}
-	_, err = s.CreateFiles("app", "compose.pkl", map[string]string{"compose.pkl": "a", "other.pkl": "o"})
+	_, err = s.CreateFiles("", "app", "compose.pkl", map[string]string{"compose.pkl": "a", "other.pkl": "o"})
 	ok(err)
 	unseen(false, "a person's stack")
 
@@ -86,7 +86,7 @@ func TestAgentUnseen(t *testing.T) {
 
 // An apply that ends while a draft is being saved ends no hold of that draft.
 func TestAgentSourceSeenWhileADraftIsSaved(t *testing.T) {
-	s, err := NewFSStore(t.TempDir())
+	s, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,11 +114,11 @@ func TestAgentSourceSeenWhileADraftIsSaved(t *testing.T) {
 
 // A stack made of a draft is never there without its mark.
 func TestCreateAgentFiles(t *testing.T) {
-	s, err := NewFSStore(t.TempDir())
+	s, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAgentFiles("app", "compose.pkl", map[string]string{"compose.pkl": "a"}); err != nil {
+	if _, err := s.CreateAgentFiles("", "app", "compose.pkl", map[string]string{"compose.pkl": "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.AgentUnseen("app"); err != nil || !got {

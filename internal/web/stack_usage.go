@@ -128,7 +128,11 @@ func (c *usageCache[V]) read(ctx context.Context, key string, ttl, timeout time.
 func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	stack, err := h.Stacks.Get(name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return

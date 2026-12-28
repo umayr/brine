@@ -64,6 +64,7 @@ func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request)
 	}
 	attachRestarts(r.Context(), h.Agent.Engine(), c)
 	h.render(w, "containers/detail.html", &containerDetailData{
+		Ask:              askToRestart(r.Context(), h.Agent.Engine(), *c),
 		pageData:         h.head(r, "containers").under("/containers"),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.marked(localGroupID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
@@ -80,8 +81,9 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.render(w, "container-list-error", err.Error())
 		return
 	}
+	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	stacks := h.brineStacks()
-	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, stacks, containers), stacks, false)
+	tree := containerTree(localGroupID, h.machineName(r.Context()), h.addressName(localGroupID), h.marked(localGroupID, stacks, containers), stacks, false)
 	tree.offerBring(mayOf(r))
 	h.renderPacked(w, r, "container-tree", tree)
 }
@@ -126,7 +128,7 @@ func (h *containerPages) managedContainerAction(w http.ResponseWriter, r *http.R
 // then apply that plan, saved before it is sent and never resent. What a person
 // would have to review first is refused, as for the API, and nothing is sent.
 func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
-	stack, err := h.Stacks.Get(t.Stack)
+	stack, err := h.Stacks.Find("", t.Stack)
 	if err != nil {
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
 		return
@@ -137,7 +139,7 @@ func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, hostdeploy.Action(action))
+	rec, refusal := h.serviceRun(ctx, r, hostdeploy.LocalHost, t.Stack, t.Service, hostdeploy.Action(action))
 	if refusal != "" {
 		http.Error(w, refusal, http.StatusConflict)
 		return
@@ -212,6 +214,19 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 	*c = row[0]
 }
 
+// askToRestart is restartQuestion for a container's own page. A list that
+// cannot be read asks nothing: the restart does the same.
+func askToRestart(ctx context.Context, eng engine.Engine, c engine.ContainerInfo) string {
+	if !engine.DillAssociated(&c) {
+		return ""
+	}
+	list, err := eng.ListContainers(ctx)
+	if err != nil {
+		return ""
+	}
+	return restartQuestion(list, c)
+}
+
 type containerListData struct {
 	pageData
 	// Groups is empty unless hosts are paired; the page is then the plain list.
@@ -224,6 +239,8 @@ type containerDetailData struct {
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
 	MetricsAvailable bool
+	// Ask is asked before a restart of one whose network others share.
+	Ask string
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer
 }

@@ -98,7 +98,7 @@ var eventWords = map[string]string{
 	OperationStarted:              "An operation started",
 	OperationCompleted:            "An operation ended",
 	OperationRejected:             "An operation was refused",
-	OperationUnknown:              "An operation's outcome is not known",
+	OperationUnknown:              "An operation's outcome is unknown",
 	approvalWaiting:               "A deploy waits for approval",
 	MoveWaiting:                   "A move needs you",
 	"stack.created":               "A stack was added",
@@ -107,7 +107,7 @@ var eventWords = map[string]string{
 	"git.sync.started":            "A Git sync started",
 	"git.sync.completed":          "A Git sync ended",
 	"git.sync.failed":             "A Git sync failed",
-	"git.sync.outcome_unknown":    "A Git sync's outcome is not known",
+	"git.sync.outcome_unknown":    "A Git sync's outcome is unknown",
 	"target.enrolled":             "A host was added",
 	"target.updated":              "A host was changed",
 	"target.removed":              "A host was removed",
@@ -279,7 +279,12 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 			if d.Private {
 				return d, secret, AlertInvalid("Enter an http or https address on this machine or a private network, without a user name, query or fragment.")
 			}
-			return d, secret, AlertInvalid("Enter an https address without a user name, query or fragment.")
+			why := "Enter an https address without a user name, query or fragment."
+			// Only these two kinds have the switch.
+			if d.Kind == AlertNtfy || d.Kind == AlertWebhook {
+				why += " For one on your own network, turn on “On this machine or a private network”."
+			}
+			return d, secret, AlertInvalid(why)
 		}
 	}
 	d.Address = ""
@@ -516,6 +521,8 @@ type alertItem struct {
 	Target   Resource `json:"target"`
 	Action   string   `json:"action,omitempty"`
 	Services []string `json:"services,omitempty"`
+	// ServiceWords are what is wrong with each of Services of a broken app.
+	ServiceWords []string `json:"service_words,omitempty"`
 }
 
 // alertChange is what one event means for alerts.
@@ -632,7 +639,7 @@ func alertChanges(e Event) []alertChange {
 	case MoveWaiting:
 		return one(alertChange{kinds: []string{"deploy_failed"}})
 	case "stack.broken":
-		item.Services, item.State = e.Services, "broken"
+		item.Services, item.ServiceWords, item.State = e.Services, e.ServiceWords, "broken"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: strings.Join(e.Services, ",")})
 	case "stack.recovered":
 		item.State = "fine"

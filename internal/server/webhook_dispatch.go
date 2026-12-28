@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -28,7 +29,7 @@ func webhookStackID(st *store.Stack) string {
 	if st == nil {
 		return ""
 	}
-	return webhooks.StackID(st.Name, st.CreatedAt)
+	return webhooks.StackID(st.ID, st.CreatedAt)
 }
 func (d *webhookDispatcher) localTargetID() string {
 	r := d.s.Agent.Dill()
@@ -47,7 +48,7 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 	}
 	for _, candidate := range stacks {
 		if webhookStackID(candidate) == id {
-			st, e := d.s.Stacks.Get(candidate.Name)
+			st, e := d.s.Stacks.Get(candidate.ID)
 			if e != nil || webhookStackID(st) != id {
 				return nil, webhooks.ErrUnsupported
 			}
@@ -98,11 +99,11 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if e = admitsTarget(t, st); e != nil {
 		return e
 	}
-	name, e := runner.ResolveStack(st.PklPath)
-	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
+	id, _, e := runner.ResolveStack(st.PklPath)
+	if e != nil || id != st.ID || runner.CheckSource(st.PklPath) != nil {
 		return webhooks.ErrUnsupported
 	}
-	content, e := d.s.Stacks.ReadPkl(st.Name)
+	content, e := d.s.Stacks.ReadPkl(st.ID)
 	if e != nil {
 		return webhooks.ErrUnsupported
 	}
@@ -178,7 +179,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	source, target := "unknown", webhooks.Resource{ID: t.TargetID, Kind: "local"}
 	st, lookupErr := d.findStack(ctx, t.StackID)
 	if lookupErr == nil {
-		run.name, source = st.Name, "workspace"
+		run.id, run.name, source = st.ID, st.Name, "workspace"
 		if st.Git != nil {
 			source = "git"
 		}
@@ -219,6 +220,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 type webhookRun struct {
 	trigger webhooks.Trigger
 	name    string // of the stack
+	id      store.StackID
 	op      *webhooks.Operation
 	result  webhooks.TriggerResult
 }
@@ -272,7 +274,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 	names := make(map[string]string, len(stacks))
 	for _, st := range stacks {
 		if id := webhookStackID(st); id != "" {
-			names[id] = st.Name
+			names[id] = hosts.StackAt(d.s.web, st.Host, st.Name)
 		}
 	}
 	return names, d.localTargetID(), nil
@@ -283,7 +285,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 // source lives in Brine either way.
 func (d *webhookDispatcher) gitSync(ctx context.Context, run *webhookRun) webhooks.TriggerResult {
 	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
-	unlock, err := d.s.deploys.Lock(admission, run.name)
+	unlock, err := d.s.deploys.Lock(admission, run.id)
 	cancel()
 	if err != nil {
 		return run.refuse("stack_busy")
@@ -297,7 +299,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, run *webhookRun) webhoo
 	if err != nil {
 		return run.refuse("source_unavailable")
 	}
-	repo, err := d.s.Stacks.RepoDir(st.Name)
+	repo, err := d.s.Stacks.RepoDir(st.ID)
 	if err != nil {
 		return run.refuse("source_unavailable")
 	}
@@ -309,7 +311,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, run *webhookRun) webhoo
 		run.result.Outcome = "unavailable"
 		return run.refuse("git_pull_failed")
 	}
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.Git, d.s.Stacks, st.Name, repo, st.Git)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.Git, d.s.Stacks, st.ID, repo, st.Git)
 	if observed.finished {
 		return observed.result
 	}

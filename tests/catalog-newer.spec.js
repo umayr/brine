@@ -3,6 +3,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+import { stackPath, webStackPath } from './helpers/stack.cjs';
 
 // A catalog app's newer recipe, offered to a stack made from it. The catalog is
 // a repository of this test's own, on the machine the fixture runs on.
@@ -70,10 +71,10 @@ test.beforeAll(async ({ browser }) => {
     await page.getByRole('button', { name: 'Name, port' }).click();
     await page.locator('#new-apps').getByLabel('Name', { exact: true }).fill(name);
     await page.locator('[data-create-submit]:visible').click();
-    await page.waitForURL(`**/stacks/${name}`);
+    await page.waitForURL(`**${stackPath(name)}`);
     // The person's own edit, of the line the app changes too.
     const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');
-    const saved = await page.request.put(`${base}/web/stacks/${name}`, {
+    const saved = await page.request.put(`${base}${webStackPath(name)}`, {
       headers: { 'X-CSRF-Token': csrf },
       form: { pkl_content: recipe('notes:1-mine').replace('my-app', name) },
     });
@@ -95,17 +96,18 @@ for (const [theme, width] of variants) {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(value => localStorage.setItem('theme', value), theme);
     await signIn(page);
-    await page.goto(`${base}/stacks/${name}`);
+    await page.goto(`${base}${stackPath(name)}`);
     const details = async () => {
       // A stack never deployed opens on Compose.
       await page.getByRole('tab', { name: 'Overview' }).press('Enter');
       await page.locator('h1 .ui-opens').press('Enter');
     };
-    await details();
+    // It waits on the page like other things, not behind the name.
+    await page.getByRole('tab', { name: 'Overview' }).press('Enter');
     const line = page.locator('#stack-recipe');
     await expect(line).toContainText('Newer recipe');
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot('details');
+    await shot('line');
     await line.getByRole('link', { name: 'Review' }).press('Enter');
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Newer recipe for ${name}`);
@@ -117,7 +119,7 @@ for (const [theme, width] of variants) {
     await keep.focus();
     await page.keyboard.press('ArrowDown'); // the catalog's
     await expect(page.getByRole('radio', { name: "Take the catalog's" })).toBeChecked();
-    await page.getByRole('button', { name: 'Show the difference' }).press('Enter');
+    await page.getByRole('button', { name: 'Compare' }).press('Enter');
 
     await expect(page.locator('.ui-diff-src')).toContainText('+     image = "notes:2"');
     await expect(page.getByLabel('Title')).toHaveValue('My notes');
@@ -136,7 +138,7 @@ for (const [theme, width] of variants) {
     await shot('review');
 
     await page.getByRole('button', { name: 'Accept', exact: true }).press('Enter');
-    await page.waitForURL(`**/stacks/${name}`);
+    await page.waitForURL(`**${stackPath(name)}`);
     await details();
     await expect(page.locator('#stack-facts')).toBeVisible();
     await expect(page.locator('#stack-recipe')).toHaveCount(0);

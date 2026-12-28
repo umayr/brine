@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/store"
 )
 
 var errVariableSession = errors.New("session unavailable")
@@ -63,33 +65,33 @@ type stackVariablesData struct {
 	Error       string
 }
 
-func (h *secretPages) stackVariables(ctx context.Context, name, message string) stackVariablesData {
+func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, message string) stackVariablesData {
 	data := stackVariablesData{Error: message}
-	shared, local, err := h.Agent.Dill().Variables.Snapshot(name)
+	shared, local, err := h.Agent.Dill().Variables.Snapshot(id)
 	if err != nil {
 		data.Unavailable = true
 		return data
 	}
 	names := make(map[string]struct{}, len(shared)+len(local))
-	for name := range shared {
-		names[name] = struct{}{}
+	for id := range shared {
+		names[id] = struct{}{}
 	}
-	for name := range local {
-		names[name] = struct{}{}
+	for id := range local {
+		names[id] = struct{}{}
 	}
-	for name := range names {
-		sharedValue, hasShared := shared[name]
-		value, localValue := local[name]
+	for id := range names {
+		sharedValue, hasShared := shared[id]
+		value, localValue := local[id]
 		if !localValue {
 			value = sharedValue
 		}
-		data.Rows = append(data.Rows, stackVariableRow{Name: name, Value: value, SharedValue: sharedValue, Local: localValue, HasShared: hasShared})
+		data.Rows = append(data.Rows, stackVariableRow{Name: id, Value: value, SharedValue: sharedValue, Local: localValue, HasShared: hasShared})
 	}
 	// Files that cannot be read offer nothing; what is set is shown all the same.
 	// A template's reads are the stack's own.
-	if files, _, _ := h.Deploys.RepositoryModules(ctx, name, h.Stacks.ReadEditorFile); files != nil {
-		data.Offered = offeredVariables(files, func(name string) bool {
-			_, set := names[name]
+	if files, _, _ := h.Deploys.RepositoryModules(ctx, id, h.Stacks.ReadEditorFile); files != nil {
+		data.Offered = offeredVariables(files, func(id string) bool {
+			_, set := names[id]
 			return set
 		})
 	}
@@ -103,12 +105,12 @@ func (h *secretPages) stackVariables(ctx context.Context, name, message string) 
 }
 
 func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {
-	if name := chi.URLParam(r, "name"); name != "" {
-		if _, err := h.Stacks.Get(name); err != nil {
+	if chi.URLParam(r, "name") != "" {
+		if _, err := h.stackNamed(r); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
-		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
+		http.Redirect(w, r, "/stacks/"+addressed(r)+"#variables", http.StatusSeeOther)
 		return
 	}
 	h.variablesRender(w, r, "")
@@ -130,31 +132,34 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	out := make(map[string]string, len(values))
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
-	names := make([]string, 0, len(stacks)+len(broken))
+	labels := map[store.StackID]string{}
 	for _, s := range stacks {
-		names = append(names, s.Name)
+		labels[s.ID] = h.label(s)
 	}
 	for _, s := range broken {
-		names = append(names, s.Name)
+		labels[s.ID] = h.label(&store.Stack{Name: s.Name, Host: s.Host})
 	}
-	sort.Strings(names)
-	local := make(map[string]map[string]string, len(names))
-	for _, stack := range names {
+	// By ID: two damaged folders can be shown under one label.
+	ids := slices.SortedFunc(maps.Keys(labels), func(a, b store.StackID) int {
+		return cmp.Or(cmp.Compare(labels[a], labels[b]), cmp.Compare(a, b))
+	})
+	local := make(map[store.StackID]map[string]string, len(ids))
+	for _, stack := range ids {
 		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(stack)
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
 	for name := range values {
 		var losers []string
-		for _, stack := range names {
+		for _, stack := range ids {
 			if _, own := local[stack][name]; !own {
-				losers = append(losers, stack)
+				losers = append(losers, labels[stack])
 			}
 		}
 		switch {
 		case errors.Join(err, brokenErr) != nil:
 			out[name] = "Which stacks lose it is unknown."
-		case len(names) == 0:
+		case len(ids) == 0:
 			out[name] = "There are no stacks, so none loses it."
 		case len(losers) == 0:
 			out[name] = "No stack loses it: each has its own value."
@@ -172,9 +177,10 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stack := chi.URLParam(r, "name")
+	var id store.StackID // empty for a global variable
 	if stack != "" {
-		if _, err := h.Stacks.Get(stack); err != nil {
-			http.Error(w, "Stack not found", http.StatusNotFound)
+		var ok bool
+		if id, ok = h.alertStackAt(w, r); !ok {
 			return
 		}
 	}
@@ -186,12 +192,12 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	authority := h.variableAuthority(r)
 	// A global variable, with no stack named, is every stack's.
-	made, ok := h.changing(w, r, stack)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
 	defer made()
-	if err := h.Agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
+	if err := h.Agent.Dill().Variables.SetContext(r.Context(), id, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)
 			return
@@ -210,7 +216,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	target := "/variables"
 	if stack != "" {
-		target = "/stacks/" + stack + "#variables"
+		target = stackHref(addressed(r)) + "#variables"
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

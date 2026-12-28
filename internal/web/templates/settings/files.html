@@ -5,7 +5,7 @@
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "files")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Files</h1></div>
   {{if not .BrowserSession}}
-  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Sign-in is off, so stacks' data cannot be opened.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Needs a browser sign-in{{else}}Sign-in is off{{end}}</p>
   {{else}}
   {{if .Damaged}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Settings not readable" "Why" (printf "%s Saving replaces it." .Damaged) "Role" "alert")}}{{end}}
   <form method="post" action="/settings/files" aria-label="Files">
@@ -17,7 +17,7 @@
       <input class="ui-input set-number" id="files-limit" name="limit" type="number" min="1" max="1048576" step="1" value="{{.LimitMiB}}" required aria-describedby="files-limit-unit"><span id="files-limit-unit">MiB</span>
     {{template "ui/row-end"}}
     <h2 class="ui-section-title">Hosts</h2>
-    {{range .Hosts}}{{$id := printf "files-%s" .ID}}{{template "ui/row" (dict "For" $id "Label" .Name "Here" (and .Here (ne .Name "this host")))}}
+    {{range .Hosts}}{{$id := printf "files-%s" .ID}}{{template "ui/row" (dict "For" $id "Label" .Name "Here" .Here)}}
       <input type="checkbox" class="ui-switch" id="{{$id}}" name="host" value="{{.ID}}"{{if .On}} checked{{else if .Why}} disabled{{end}}{{if .Why}} aria-describedby="{{$id}}-why"{{end}}>
       {{with .Why}}<span class="set-note" id="{{$id}}-why">{{.}}</span>{{end}}
     {{template "ui/row-end"}}{{else}}<p class="set-note">No host can deploy stacks.</p>{{end}}

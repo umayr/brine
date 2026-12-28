@@ -69,7 +69,8 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   await expect(page.getByRole('button', { name: '1 h' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'false');
   // The heading stays the reading of now, whatever range the chart shows.
-  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('');
+  // Until the second sample, one interval later, it may still be the recorded one, which says so.
+  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('', { timeout: 15000 });
   await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/^\d+(\.\d)?%$/);
   // The 15 minutes with nothing recorded are a hatched band, never a zero line.
   await expect(card(page, 'cpu').locator('svg text', { hasText: 'not recorded' })).toBeVisible();
@@ -80,6 +81,11 @@ test('Brine\'s own host has live charts and history, and no Edit or Remove', asy
   tip = await hoverAt(page, 0.9);
   await expect(tip).toContainText('%');
   await expect(tip).not.toContainText(/Not recorded|average/);
+  // The chart is drawn again with every sample; the reading under a resting mouse stays.
+  await card(page, 'cpu').locator('[data-chart] svg').evaluate(svg => { svg.dataset.before = ''; });
+  await expect(card(page, 'cpu').locator('[data-chart] svg[data-before]')).toHaveCount(0, { timeout: 15000 });
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('%');
   // Keyboard reading.
   await card(page, 'cpu').locator('[data-chart]').focus();
   await page.keyboard.press('ArrowLeft');
@@ -123,7 +129,8 @@ test('history on a narrow screen and in light theme', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts/local', { theme: 'light', width: 390 });
   await page.getByRole('button', { name: '24 h' }).click();
   await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/%$/);
-  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('');
+  // Until the second sample, one interval later, it may still be the recorded one, which says so.
+  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText('', { timeout: 15000 });
   await expect(page.getByRole('button', { name: '7 d' })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: test.info().outputPath('history-light-narrow.png'), fullPage: true });
@@ -136,5 +143,25 @@ test('Settings shows the history file and its size', async ({ browser }) => {
   await expect(page.getByText('Not recording')).toHaveCount(0);
   await expect(page.locator('#metrics-history code')).toContainText('metrics-history.db');
   await expect(page.locator('#metrics-history-size')).toContainText(/\d/);
+  await context.close();
+});
+
+test('before the second sample the last recorded CPU stands for it, with its time', async ({ browser }) => {
+  const { page, context } = await open(browser, '/');
+  // One sample for a page and no more: a first sample has no CPU share. The page opens a stream that ended again, and then gets no answer.
+  let sampled = '';
+  await page.route('**/web/hosts/stream?**', route => {
+    if (sampled === page.url()) return;
+    sampled = page.url();
+    const body = new URL(route.request().url()).searchParams.getAll('host').map(host => `event: sample\ndata: ${JSON.stringify({ host, kind: 'sample', sampled_at: Date.now(), engine_set: true })}\n\n`).join('');
+    return route.fulfill({ contentType: 'text/event-stream', body });
+  });
+  await page.goto(new URL('/hosts', base).href);
+  const cpu = row(page, 'synthetic').locator('[data-fig="cpu"]');
+  await expect(cpu.locator('.ui-meter-fig')).toHaveClass(/ui-meter-stale/);
+  await expect(cpu.locator('.ui-meter')).toHaveAttribute('aria-label', /^CPU [\d.]+%, last reported at \d\d:\d\d$/);
+  await page.goto(new URL('/hosts/local', base).href);
+  await expect(card(page, 'cpu').locator('[data-value]')).toHaveText(/%$/);
+  await expect(card(page, 'cpu').locator('[data-sub]')).toHaveText(/^last reported \d\d:\d\d$/);
   await context.close();
 });

@@ -73,7 +73,7 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 	if len(cookies) == 0 {
 		t.Fatal("login failed")
 	}
-	for _, path := range []string{"/api/stacks", "/web/stacks/example/up", "/api/images/pull"} {
+	for _, path := range []string{"/api/stacks", "/web/stacks/local/example/up", "/api/images/pull"} {
 		r := httptest.NewRequest("POST", path, nil)
 		r.AddCookie(cookies[0])
 		w := httptest.NewRecorder()
@@ -89,7 +89,7 @@ func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-token"})
 	s := newServer(t, Deps{Auth: a})
 	for _, tc := range []struct{ method, path string }{
-		{"POST", "/api/stacks"}, {"DELETE", "/api/stacks/example"}, {"POST", "/web/stacks/example/up"},
+		{"POST", "/api/stacks"}, {"DELETE", "/api/stacks/local/example"}, {"POST", "/web/stacks/local/example/up"},
 		{"GET", "/api/containers/example/logs"}, {"GET", "/web/containers/example/logs"}, {"POST", "/api/images/pull"},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)

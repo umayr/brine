@@ -4,8 +4,8 @@
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
-<div class="draft-page">
-{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Stack) "Newer recipe" ""))}}
+<div class="draft-page ui-flow">
+{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Ref) "Newer recipe" ""))}}
 <div class="ui-head"><h1 class="ui-head-title">Newer recipe for {{.Stack}}</h1></div>
 {{with .AppName}}<div class="recipe-how">{{template "ui/opens" (dict "ID" "recipe-how" "Text" "What Accept does")}}<p id="recipe-how" hidden>It puts what the catalog changed in {{.}} since this stack took it onto the stack's own file, and saves that. It deploys nothing.</p></div>{{end}}
 {{with .From}}{{template "ui/from-catalog" .}}{{end}}
@@ -15,7 +15,7 @@
 {{if .Refused}}
 <p class="ui-note" id="recipe-refused">{{.Refused}}</p>
 {{else if .Conflicts}}
-<form class="lib-form" method="post" action="/stacks/{{.Stack}}/recipe">
+<form class="lib-form" method="post" action="/stacks/{{.Ref}}/recipe">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
   <p class="set-note">Your edits and the app's changes overlap in {{if eq (len .Conflicts) 1}}one place{{else}}{{len .Conflicts}} places{{end}}. Choose for each; you can edit the result by hand next.</p>
   {{range .Conflicts}}<fieldset class="recipe-conflict">
@@ -25,12 +25,12 @@
     <label><input type="radio" name="choice_{{.N}}" value="theirs"{{if eq .Chosen "theirs"}} checked{{end}}> Take the catalog's</label>
     <pre class="ui-diff-src" tabindex="0" aria-label="The catalog's lines{{if gt (len $.Conflicts) 1}}, place {{.Number}}{{end}}">{{if .Theirs}}{{.Theirs}}{{else}}(nothing){{end}}</pre>
   </fieldset>{{end}}
-  <div class="nf-actions"><button type="submit" class="ui-button ui-button-primary">Show the difference</button></div>
+  <div class="nf-actions"><button type="submit" class="ui-button ui-button-primary">Compare</button></div>
 </form>
 {{else}}
-<form class="lib-form" method="post" action="/stacks/{{.Stack}}/recipe/accept">
+<form class="lib-form" method="post" action="/stacks/{{.Ref}}/recipe/accept">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}"><input type="hidden" name="shown" value="{{.Shown}}">
-  {{if .Met}}<p class="set-note"><a href="/stacks/{{.Stack}}/recipe">Choose again</a></p>{{end}}
+  {{if .Met}}<p class="set-note"><a href="/stacks/{{.Ref}}/recipe">Choose again</a></p>{{end}}
   <section aria-labelledby="recipe-difference">
     <h2 id="recipe-difference" class="ui-section-title">Difference</h2>
     {{template "ui/file-diffs" .Files}}
@@ -40,7 +40,7 @@
   <div>{{template "ui/opens" (dict "ID" "recipe-edit" "Text" "Edit the file by hand")}}<div id="recipe-edit" class="recipe-edit" hidden>
     <textarea class="ui-input ui-mono" name="file" rows="20" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The file as it will be saved">
 {{.Result}}</textarea>
-    <button type="submit" class="ui-button ui-button-outline ui-button-xs" formaction="/stacks/{{.Stack}}/recipe" formnovalidate>Show the difference again</button>
+    <button type="submit" class="ui-button ui-button-outline ui-button-xs" formaction="/stacks/{{.Ref}}/recipe" formnovalidate>Compare again</button>
   </div></div>
   {{with .Kept}}<p class="set-note">New in the form and already set on this stack, so kept: {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}.</p>{{end}}
   {{if .Asked}}<section aria-labelledby="recipe-inputs">
@@ -49,13 +49,13 @@
   </section>{{end}}
   <div class="nf-actions">
     {{if not .Blocked}}<button type="submit" class="ui-button ui-button-primary">Accept</button>{{end}}
-    <a href="/stacks/{{.Stack}}" class="ui-button ui-button-ghost">Cancel</a>
+    <a href="/stacks/{{.Ref}}" class="ui-button ui-button-ghost">Cancel</a>
   </div>
 </form>
 {{end}}
-{{if .Recipe}}<form class="recipe-skip" method="post" action="/stacks/{{.Stack}}/recipe/skip">
+{{if .Recipe}}<form class="recipe-skip" method="post" action="/stacks/{{.Ref}}/recipe/skip">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="recipe" value="{{.Recipe}}">
-  <button type="submit" class="ui-button ui-button-outline">Skip until it changes</button>
+  <button type="submit" class="ui-button ui-button-outline" data-tip="Hides this offer until it changes">Skip</button>
 </form>{{end}}
 </div>
 {{end}}

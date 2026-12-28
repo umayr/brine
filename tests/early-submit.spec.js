@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A form that htmx sends, submitted before htmx has taken it, still goes through
 // htmx: its fields never reach the page address.
@@ -34,9 +35,9 @@ test('the recipe of a Compose file', async ({ page }) => {
   await form.getByRole('radio', { name: 'No, it is new' }).check();
   await pressEarly(page);
   await form.getByRole('button', { name: 'Convert' }).click();
-  await expect(page).toHaveURL(/\/stacks\/early-compose\?secret=api-token$/);
+  await expect(page).toHaveURL(/\/stacks\/local\/early-compose\?secret=api-token$/);
   expect(seen.posts.filter(p => p === 'POST /web/stacks')).toHaveLength(1);
-  expect(seen.pages).toEqual(['/stacks/new', '/stacks/early-compose?secret=api-token']);
+  expect(seen.pages).toEqual(['/stacks/new', `${stackPath('early-compose')}?secret=api-token`]);
 });
 
 test('the recipe of a running app', async ({ page }) => {
@@ -46,9 +47,9 @@ test('the recipe of a running app', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Stack name' }).fill('early-shop');
   await pressEarly(page);
   await page.locator('#bring-refresh').click();
-  await expect(page).toHaveURL(/\/stacks\/early-shop\?brought=shop$/);
+  await expect(page).toHaveURL(/\/stacks\/local\/early-shop\?brought=shop$/);
   expect(seen.posts.filter(p => p === 'POST /web/compose/running/stacks')).toHaveLength(1);
-  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', '/stacks/early-shop?brought=shop']);
+  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', `${stackPath('early-shop')}?brought=shop`]);
 });
 
 test('a page that is still loading', async ({ page }) => {

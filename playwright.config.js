@@ -27,6 +27,7 @@ if (managedAuth) {
   process.env.BRINE_HOSTS_ATTENTION_BASE_URL ||= testURL(276);
   process.env.BRINE_RUNS_BASE_URL ||= testURL(279);
   process.env.BRINE_MOVES_BASE_URL ||= testURL(282);
+  process.env.BRINE_UPGRADES_BASE_URL ||= testURL(285);
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
 }
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
@@ -87,14 +88,15 @@ module.exports = defineConfig(startTogether({
       hosts('--containers', 276),
       hosts('--containers --runs', 279),
       hosts('--moves', 282),
-      fixture('--synthetic-managed-secrets', 161),
+      hosts('--upgrades', 285),
+      fixture('--synthetic-managed-secrets --synthetic-recipes', 161),
       fixture('--synthetic-activity', 150),
       fixture('--synthetic-activity --activity-mode unreadable', 152),
       ...[['ok', 91], ['failing', 92], ['unreadable', 93]].map(([mode, offset]) => fixture(`--synthetic-backup ${mode}`, offset)),
       fixture('--synthetic-deployed --scenario busy', 141),
       fixture('--synthetic-webhooks', 86),
       // Its own, so its schedules do not appear in the webhook checks.
-      fixture('--synthetic-webhooks', 98),
+      fixture('--synthetic-webhooks --synthetic-stack-jobs', 98),
       fixture('--auth', 83),
     ] : []),
   ], process.argv.slice(2), testPort(0)),

@@ -28,7 +28,7 @@
 <ol class="runs-steps">
   {{range .}}
   <li class="runs-step">
-    <a class="runs-name" href="/stacks/{{.Stack}}{{if .RequestID}}?tab=history{{end}}">{{.Stack}}</a>
+    <a class="runs-name" href="/stacks/{{.At}}{{if .RequestID}}?tab=history{{end}}">{{.Stack}}</a>
     <span class="runs-what">{{with .Host}}on {{.}}{{end}}</span>
     <span>{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" (eq .Label "Succeeded"))}}</span>
     {{if or .Why .Changes .Crashed}}<span class="runs-detail">{{if .Crashed}}<span>It had crashed, so it is not passed over as stopped.</span>{{end}}{{with .Why}}<span>{{.}}</span>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
@@ -57,9 +57,9 @@
   {{template "ui/row" (dict "For" "run-stacks" "Group" true "Label" "Stacks, in order")}}
   {{if .Stacks}}<ol class="group-members runs-pick" data-order role="group" aria-labelledby="run-stacks-label">
     {{range .Stacks}}<li>
-      <span class="group-position"></span><label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Name}}"{{if .Picked}} checked{{end}}> {{.Name}}</label>
-      <button type="button" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} up">{{icon "arrow-up"}}</button>
-      <button type="button" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} down">{{icon "arrow-down"}}</button>
+      <span class="group-position"></span><label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"{{if .Picked}} checked{{end}}> {{.Label}}</label>
+      <button type="button" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Label}} up">{{icon "arrow-up"}}</button>
+      <button type="button" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Label}} down">{{icon "arrow-down"}}</button>
     </li>{{end}}
   </ol>{{else}}No stacks{{end}}
   {{template "ui/row-end"}}
@@ -67,7 +67,7 @@
   <input class="ui-input set-short" type="time" id="run-at" name="at" value="{{.At}}" aria-describedby="run-at-help">
   {{template "ui/row-end"}}
   {{template "ui/row" (dict "For" "run-zone" "Label" "Time zone")}}
-  <input class="ui-input" id="run-zone" name="zone" value="{{.Zone}}" spellcheck="false">
+  <input class="ui-input" id="run-zone" name="zone" value="{{or .Zone "UTC"}}"{{if not .Zone}} data-own-zone{{end}} spellcheck="false">
   {{template "ui/row-end"}}
   <div class="ui-save"><button type="submit" class="ui-button ui-button-primary">Save run</button>{{if not .Version}}<a class="ui-button ui-button-ghost" href="/runs">Cancel</a>{{end}}</div>
 </form>

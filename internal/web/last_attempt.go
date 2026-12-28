@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // recordAction is a record's action as the pages name it, with the job's name.
@@ -43,7 +44,7 @@ func underWay(rec *hostdeploy.Record) string {
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 // A request is named until something later succeeds, and one that is still
 // unresolved stays.
-func (h *stackPages) lastHostAttempt(stack, on string) *hostdeploy.Record {
+func (h *stackPages) lastHostAttempt(stack store.StackID, on string) *hostdeploy.Record {
 	recs, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil
@@ -80,7 +81,7 @@ func outcomeWords(rec *hostdeploy.Record) string {
 		if rec.Fenced {
 			return words + " never arrived"
 		}
-		return words + " outcome not known"
+		return words + " outcome unknown"
 	case hostdeploy.OutcomeCancelled:
 		words += " cancelled"
 	default:
@@ -181,6 +182,13 @@ const noReason = "No reason was given."
 // container back, or "". Dill puts it in that container's detail, between words
 // that rolledBackNote already says.
 func restoredReason(rec *hostdeploy.Record) string {
+	// Of a take-over the container's detail says where it is, and the result's why.
+	if len(rec.TakesOver()) > 0 {
+		said, _, _ := strings.Cut(hostdeploy.ResultOf(rec).GetDetail(), "; rolled back: ")
+		if said != "" {
+			return strings.TrimSuffix(sentence(said), ".") + "."
+		}
+	}
 	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
 		if said, ok := strings.CutPrefix(r.GetDetail(), "the previous container is back: "); ok {
 			said, _, _ = strings.Cut(said, "; rolled back: ")

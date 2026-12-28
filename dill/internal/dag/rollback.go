@@ -1,6 +1,7 @@
 package dag
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,9 @@ func (e *RollbackError) Unwrap() error { return e.Err }
 type replaced struct {
 	service, name, id string
 	running           bool
+	// taken is set for a container Dill did not make that gives way to the
+	// service's. It is kept, and its own restart policy goes back with it.
+	taken *Taken
 }
 
 // observeReplaced notes a container before it is stopped.
@@ -95,7 +99,7 @@ func observeReplaced(ctx context.Context, engine orchestrator.Engine, service, n
 	}
 	// A paused container, or one between two restarts, is not one that ended.
 	running := status.State == "running" || status.State == "restarting" || status.State == "paused"
-	return replaced{service, name, id, running}, nil
+	return replaced{service: service, name: name, id: id, running: running}, nil
 }
 
 // setAside renames a stopped container out of the way of its replacement.
@@ -107,12 +111,35 @@ func (r replaced) setAside(ctx context.Context, engine orchestrator.Engine) erro
 // what the engine has now, so it also settles a stop, rename or create whose
 // answer was lost. It reports the services that are back and those that are
 // not, both sorted.
-func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced) (back, missing []string, _ error) {
+//
+// made are the containers a take-over created. All are removed first, and if
+// one cannot be, nothing is started. No taken over container starts either
+// while another previous one could not be put back: old and new never run at
+// once on the same data.
+func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, made []Made) (back, missing []string, _ error) {
+	if err := removeMade(ctx, engine, stack, made); err != nil {
+		for _, r := range all {
+			missing = append(missing, r.service)
+		}
+		slices.Sort(missing)
+		return nil, missing, fmt.Errorf("no old container was started, as a new one is still there: %w", err)
+	}
 	var errs []error
-	for _, r := range all {
+	// Set where one that was not taken over did not go back.
+	var replacedFailed bool
+	ordered := slices.Clone(all)
+	slices.SortStableFunc(ordered, func(a, b replaced) int { return cmp.Compare(rank(a), rank(b)) })
+	for _, r := range ordered {
+		// Each taken over one that can start does: they are the old app.
+		if r.taken != nil && replacedFailed {
+			missing = append(missing, r.service)
+			errs = append(errs, fmt.Errorf("service %q: %s is not started, as not everything else went back", r.service, r.name))
+			continue
+		}
 		if err := r.putBack(ctx, engine, stack); err != nil {
 			missing = append(missing, r.service)
 			errs = append(errs, fmt.Errorf("service %q: %w", r.service, err))
+			replacedFailed = replacedFailed || r.taken == nil
 		} else {
 			back = append(back, r.service)
 		}
@@ -122,7 +149,18 @@ func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all 
 	return back, missing, errors.Join(errs...)
 }
 
+// rank puts the containers Dill did not make last.
+func rank(r replaced) int {
+	if r.taken != nil {
+		return 1
+	}
+	return 0
+}
+
 func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack string) error {
+	if r.taken != nil {
+		return r.giveBack(ctx, engine)
+	}
 	id, err := orchestrator.OwnedID(ctx, engine, r.name, stack, r.service)
 	if err != nil {
 		return err
@@ -157,7 +195,7 @@ func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack
 }
 
 // settle ends a run that can be rolled back. runErr is why it failed, or nil.
-func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, bound time.Duration, runErr error, undo func(context.Context) error) error {
+func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, made []Made, bound time.Duration, runErr error, undo func(context.Context) error) error {
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	defer cancel()
 	if runErr != nil {
@@ -175,7 +213,7 @@ func settle(ctx context.Context, engine orchestrator.Engine, stack string, all [
 		if len(all) == 0 {
 			return runErr
 		}
-		back, missing, err := putBack(c, engine, stack, all)
+		back, missing, err := putBack(c, engine, stack, all, made)
 		if err != nil {
 			if c.Err() != nil {
 				err = fmt.Errorf("the rollback ran out of its %s: %w", bound, err)
@@ -186,6 +224,9 @@ func settle(ctx context.Context, engine orchestrator.Engine, stack string, all [
 	}
 	var errs []error
 	for _, r := range all {
+		if r.taken != nil {
+			continue // kept until someone removes it
+		}
 		if err := engine.RemoveService(c, r.id); err != nil {
 			errs = append(errs, fmt.Errorf("the update is live, but the previous container %s was not removed; run dill recover --current: %w",
 				orchestrator.PreviousName(r.name, r.running), err))
@@ -200,6 +241,11 @@ type Previous struct {
 	Name    string // the container's own name, without the suffix
 	Running bool   // it was running when it was set aside
 	ID      string
+	// Taken is set for a container that was taken over.
+	Taken *Taken
+	// Made says that this is instead a container a take-over created, which
+	// goes before any previous one is put back. It has no ID.
+	Made bool
 }
 
 // FindPrevious lists the containers of a stack that updates set aside.
@@ -234,22 +280,53 @@ func FindPrevious(ctx context.Context, engine orchestrator.Engine, stack string)
 	return out, nil
 }
 
+// SplitGone takes out of found the taken over containers that someone removed:
+// there is nothing to put back or keep, and they block nothing.
+func SplitGone(ctx context.Context, engine orchestrator.Engine, found []Previous) (left, gone []Previous, _ error) {
+	for _, p := range found {
+		if p.Taken != nil {
+			_, err := engine.InspectConfig(ctx, p.ID)
+			if errors.Is(err, orchestrator.ErrNotFound) {
+				gone = append(gone, p)
+				continue
+			}
+			if err != nil {
+				return nil, nil, fmt.Errorf("inspect %s: %w", p.Name, err)
+			}
+		}
+		left = append(left, p)
+	}
+	return left, gone, nil
+}
+
 // RecoverUpdate settles an interrupted update. With current, the containers now under
 // the services' names stay and the previous ones are removed; otherwise the
 // previous ones take their places again.
 func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string, found []Previous, current bool) error {
 	if !current {
-		all := make([]replaced, 0, len(found))
+		var all []replaced
+		var made []Made
 		for _, p := range found {
-			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running})
+			if p.Made {
+				made = append(made, Made{Service: p.Service, Name: p.Name})
+				continue
+			}
+			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running, p.Taken})
 		}
-		_, _, err := putBack(ctx, engine, stack, all)
+		_, _, err := putBack(ctx, engine, stack, all, made)
 		return err
 	}
 	// Check all of them first: without a replacement, the previous container is
 	// the only one the service has.
 	for _, p := range found {
-		id, err := orchestrator.OwnedID(ctx, engine, p.Name, stack, p.Service)
+		if p.Made {
+			continue
+		}
+		name := p.Name
+		if p.Taken != nil {
+			name = p.Taken.New
+		}
+		id, err := orchestrator.OwnedID(ctx, engine, name, stack, p.Service)
 		if err != nil {
 			return err
 		}
@@ -259,6 +336,9 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	}
 	var errs []error
 	for _, p := range found {
+		if p.Taken != nil || p.Made {
+			continue // both stay, as after any take-over
+		}
 		aside := orchestrator.PreviousName(p.Name, p.Running)
 		if err := orchestrator.RemoveContainer(ctx, engine, aside, p.ID); err != nil {
 			errs = append(errs, err)

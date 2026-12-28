@@ -121,8 +121,8 @@ func TestPairedWebhookDeploys(t *testing.T) {
 
 	// A workspace stack.
 	testutil.Create(t, st, plain, project("3600"))
-	testutil.OK(t, st.WriteFile(plain, "dill.pkl", string(schema)))
-	testutil.OK(t, st.SetHost(plain, hostID))
+	testutil.OK(t, st.WriteFile(store.StackID(plain), "dill.pkl", string(schema)))
+	testutil.OK(t, st.SetHost(store.StackID(plain), hostID))
 	// A Git stack, with an origin on this machine.
 	home := t.TempDir()
 	origin := filepath.Join(t.TempDir(), "origin")
@@ -146,13 +146,13 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	repo := testutil.Repo(t, st, gitName)
 	_ = os.MkdirAll(filepath.Dir(repo), 0o700)
 	runGit("clone", origin, repo)
-	if _, err := st.CreateFromGit(gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit(store.StackID(gitName), "", gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	testutil.OK(t, st.SetHost(gitName, hostID))
+	testutil.OK(t, st.SetHost(store.StackID(gitName), hostID))
 
 	hookFor := func(stackName, action string) (id, key string) {
-		stack, _ := st.Get(stackName)
+		stack, _ := st.Get(store.StackID(stackName))
 		tr, k, err := s.webhooks.SaveTrigger(runCtx, webhooks.Trigger{Name: stackName + "-" + action, StackID: webhookStackID(stack), TargetID: hostTargetID(hostID), Action: action, Enabled: true})
 		if err != nil {
 			t.Fatalf("%s %s: %v", stackName, action, err)
@@ -216,7 +216,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	recs := records(t, s)
 	_ = recs
-	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(plain)
+	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(store.StackID(plain))
 	if len(plainRecs) != 1 || plainRecs[0].Outcome != "succeeded" || !strings.HasPrefix(plainRecs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", plainRecs)
 	}
@@ -247,7 +247,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	// An unresolved request: left as a crash leaves it, saved as sending. The
 	// next run is refused, sends nothing and plans nothing.
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
-	before, _ := hs.List(plain)
+	before, _ := hs.List(store.StackID(plain))
 	id := hostdeploy.NewRequestID()
 	stuck := *before[0]
 	stuck.RequestID, stuck.State, stuck.Outcome, stuck.Result, stuck.Reason, stuck.CreatedAt = id, hostdeploy.StateSending, "", nil, "", time.Now().UTC()
@@ -255,7 +255,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	if row := fire(deployID, deployKey); row.Status != "rejected" || row.Reason != "unresolved_request" {
 		t.Fatalf("while unresolved: %+v", row)
 	}
-	after, _ := hs.List(plain)
+	after, _ := hs.List(store.StackID(plain))
 	if len(after) != len(before)+1 {
 		t.Fatalf("a refused run left records: %d -> %d", len(before), len(after))
 	}
@@ -278,7 +278,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	// Dill has never heard of it, so it can be fenced; then the stack runs again.
 	svc := hosttest.Requester(t, manager, hs)
-	if _, err := svc.Fence(t.Context(), plain, id); err != nil {
+	if _, err := svc.Fence(t.Context(), store.StackID(plain), id); err != nil {
 		t.Fatal(err)
 	}
 	if row := fire(deployID, deployKey); row.Status != "completed" || row.Outcome != "success" {
@@ -303,7 +303,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	// Through the real router: no credentials is refused and sends nothing.
 	call := func(action, token string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/api/stacks/"+plain+"/"+action, nil)
+		r := httptest.NewRequest("POST", "/api/stacks/local/"+plain+"/"+action, nil)
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}

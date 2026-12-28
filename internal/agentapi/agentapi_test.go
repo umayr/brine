@@ -54,6 +54,7 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_RemoveSecret_FullMethodName:         true,
 		HostService_PullImage_FullMethodName:            true,
 		HostService_RemoveImage_FullMethodName:          true,
+		HostService_RemoveKeptContainers_FullMethodName: true,
 		HostService_CheckImageUpdate_FullMethodName:     true,
 		HostService_RemoveUnusedImage_FullMethodName:    true,
 		HostService_CheckRegistryLogin_FullMethodName:   true,
@@ -175,6 +176,21 @@ func TestUnrecognisedErrorsHaveNoReason(t *testing.T) {
 	} {
 		if got := ReasonOf(err); got != ReasonUnknown {
 			t.Errorf("%s: reason = %q", name, got)
+		}
+	}
+}
+
+func TestOlder(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"v0.9.0", "v0.10.0", true}, {"v0.45.0", "v0.45.1", true}, {"v0.45.0", "v1.0.0", true},
+		{"v1.0.0", "v0.45.0", false}, {"v1.0.0", "v1.0.0", false}, {"dev", "v1.0.0", false}, {"v1.0.0", "dev", false},
+		{"v1.0.0-rc1", "v1.0.0", false}, {"v1.0.0", "v1.0.1-dirty", false}, {"v01.0.0", "v2.0.0", false},
+	} {
+		if got := Older(c.a, c.b); got != c.want {
+			t.Errorf("Older(%q, %q) = %v", c.a, c.b, got)
 		}
 	}
 }

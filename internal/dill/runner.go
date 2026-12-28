@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/secretbindings"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Runner holds what Brine checks before it touches a stack on this machine:
@@ -15,9 +16,10 @@ import (
 // formatting with Dill's host package inside Brine. It runs no dill program;
 // stacks deploy through Brine's own agent.
 type Runner struct {
-	Engine       string
-	Socket       string
-	ResolveStack func(string) (string, error)
+	Engine string
+	Socket string
+	// ResolveStack says which stack a recipe's path is of.
+	ResolveStack func(path string) (id store.StackID, name string, err error)
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
@@ -29,10 +31,10 @@ type Runner struct {
 
 	// Held, when set, says why nothing may evaluate the stack's source with its
 	// variables, or nil.
-	Held func(stack string) error
+	Held func(stack store.StackID) error
 	// Repository is the Git repository of a stack that has a folder of its own in
 	// one, and nil for any other.
-	Repository func(ctx context.Context, stack string) (*Repository, error)
+	Repository func(ctx context.Context, stack store.StackID) (*Repository, error)
 
 	Coordinator secretbindings.Coordinator
 
@@ -49,25 +51,25 @@ var errNoHostPackage = errors.New("Dill's host package is unavailable, so the fi
 func New() *Runner { return &Runner{} }
 
 // LockStack coordinates Brine workspace and lifecycle operations for one stack.
-func (r *Runner) LockStack(name string) func() {
-	return r.Coordinator.Lock(secretbindings.DeploymentID(name))
+func (r *Runner) LockStack(id store.StackID) func() {
+	return r.Coordinator.Lock(secretbindings.DeploymentID(string(id)))
 }
 
 // LockStackContext waits for the same coordinator lock as LockStack.
-func (r *Runner) LockStackContext(ctx context.Context, name string) (func(), error) {
-	return r.Coordinator.LockContext(ctx, secretbindings.DeploymentID(name))
+func (r *Runner) LockStackContext(ctx context.Context, id store.StackID) (func(), error) {
+	return r.Coordinator.LockContext(ctx, secretbindings.DeploymentID(string(id)))
 }
 
 // RunStackContext is LockStackContext for an operation that leaves the stack's
 // source as it is, such as a deploy: the stack can be read meanwhile.
-func (r *Runner) RunStackContext(ctx context.Context, name string) (func(), error) {
-	return r.Coordinator.RunContext(ctx, secretbindings.DeploymentID(name))
+func (r *Runner) RunStackContext(ctx context.Context, id store.StackID) (func(), error) {
+	return r.Coordinator.RunContext(ctx, secretbindings.DeploymentID(string(id)))
 }
 
 // ReadStackContext waits until nothing can be changing the stack's source, so
 // that it is not read half written. Hold it for the reading only.
-func (r *Runner) ReadStackContext(ctx context.Context, name string) (func(), error) {
-	return r.Coordinator.ReadContext(ctx, secretbindings.DeploymentID(name))
+func (r *Runner) ReadStackContext(ctx context.Context, id store.StackID) (func(), error) {
+	return r.Coordinator.ReadContext(ctx, secretbindings.DeploymentID(string(id)))
 }
 
 // checkSource rejects unsafe recipe paths before source-consuming commands.

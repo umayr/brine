@@ -360,7 +360,7 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 			if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code == 200 {
 				t.Fatal("a ticket was issued")
 			}
-			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "No console here") {
+			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "console-remote-note") {
 				t.Fatal("the page offers a console, or does not say why not")
 			}
 		})

@@ -48,6 +48,9 @@ const (
 	VerbPull     Verb = "pull"   // of an image
 	VerbUpdate   Verb = "update" // of a shipped file whose content changes
 	VerbSave     Verb = "save"   // of a service's data
+	// VerbTakeOver stops a container Dill did not make and keeps it under
+	// another name, so that its service's container can be created.
+	VerbTakeOver Verb = "take_over"
 	// VerbRestore puts a container an update set aside back under its own name,
 	// and starts it if it was running then. Only [Recover] has it.
 	VerbRestore Verb = "restore"
@@ -60,6 +63,9 @@ type Field struct {
 	After  string
 	// Redacted means Before and After are placeholders, not the values.
 	Redacted bool
+	// HostDefault marks a value that is the host's default: see
+	// [Request.Defaults].
+	HostDefault bool `json:",omitempty"`
 }
 
 // ContainerInfo tells containers of the same service apart.
@@ -77,6 +83,9 @@ type Change struct {
 	Fields   []Field
 	// Container is the container as it is now. Only a [Recover] has it.
 	Container *ContainerInfo `json:",omitempty"`
+	// Defaults are what of the host's defaults the container of this change
+	// runs with, whether or not they differ from what runs now.
+	Defaults []Field `json:",omitempty"`
 	// External marks a network or volume that exists outside Dill and is only
 	// used.
 	External bool
@@ -123,6 +132,9 @@ type Plan struct {
 	// Removals has an entry for each service whose snapshot block has a remove
 	// command, in name order.
 	Removals []SnapshotRemoval `json:",omitempty"`
+	// Held are the containers Dill did not make that hold services of an [Up]'s
+	// stack, which [Request.TakeOver] takes over.
+	Held []Held `json:",omitempty"`
 	// DataUnknown lists the services a restore left with unknown data.
 	DataUnknown []DataUnknown `json:",omitempty"`
 	// Images are those the recipe of an [Up] uses, unchanged services

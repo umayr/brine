@@ -15,8 +15,8 @@ import (
 	"github.com/umayr/brine/internal/web"
 )
 
-// unicodeHost is a host whose name is not ASCII, as notices must carry it.
-const unicodeHost = "nås-ü 🚀"
+// dottedHost is a read-only host whose name has every kind of mark a name may.
+const dottedHost = "nu_box-1.lan"
 
 func ctr(name, image, state, status string, ports ...string) engine.ContainerInfo {
 	return engine.ContainerInfo{Name: name, Image: image, State: state, Status: status, Ports: ports}
@@ -148,7 +148,7 @@ func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 		{name: "ephemeral", access: deploy, eng: hosttest.NewEngine("docker-ephemeral", ctr("scratch", "alpine:3.20", "running", "Up 10 minutes"))},
 		{name: "slow", access: deploy, eng: hosttest.NewEngine("docker-slow", ctr("slow-app", "example/app:1", "running", "Up 1 hour"))},
 		{name: "gone", access: deploy, eng: hosttest.NewEngine("docker-gone", ctr("old-web", "nginx:1.27", "running", "Up 1 hour")), stop: true},
-		{name: unicodeHost, access: readOnly, eng: hosttest.NewEngine("docker-unicode", ctr("box", "alpine:3.20", "running", "Up 3 minutes"))},
+		{name: dottedHost, access: readOnly, eng: hosttest.NewEngine("docker-unicode", ctr("box", "alpine:3.20", "running", "Up 3 minutes"))},
 		{name: "noengine", access: readOnly, eng: hosttest.NewEngine("none"), noEng: true},
 	}
 	for _, h := range hostsToPair {
@@ -171,12 +171,13 @@ func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 	d.Paired, d.Pairing = lab.Manager(), lab.Manager()
 	// A stack that deploys to alpha and has no container there, for its page and
 	// its Delete. This fixture mounts no API, so a test answers that itself.
-	if _, err := d.Stacks.Create("media", "// synthetic\n"); err != nil {
+	media, err := d.Stacks.Create("media", "// synthetic\n")
+	if err != nil {
 		return fail(err)
 	}
 	for _, h := range lab.Manager().List() {
 		if h.Name == "alpha" {
-			if err := d.Stacks.SetHost("media", h.ID); err != nil {
+			if err := d.Stacks.SetHost(media.ID, h.ID); err != nil {
 				return fail(err)
 			}
 		}
@@ -224,12 +225,13 @@ func addInventory(name string, eng *hosttest.Engine) {
 		})
 	case "ephemeral":
 		eng.AddImage(img("alpine:3.20", 8))
+		eng.AddImage(img("busybox:1.36", 4)) // nothing uses it
 		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
 	case "slow":
 		eng.AddImage(img("example/app:1", 55))
 	case "gone":
 		eng.AddImage(img("nginx:1.27", 192))
-	case unicodeHost:
+	case dottedHost:
 		eng.AddImage(img("alpine:3.20", 8))
 		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: false})
 	}

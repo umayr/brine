@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 test.skip(!base, 'Requires the local deploy fixture');
@@ -13,8 +14,8 @@ const observe = (page, total, up) => page.evaluate(([total, up]) => {
 
 test('actions that cannot do anything are off and say why, only when the state is known', async ({ page }) => {
   // A container read would put the fixture's own state back.
-  await page.route('**/web/stacks/observability/containers', route => route.fulfill({ contentType: 'text/html', body: '' }));
-  await page.goto(`${base}/stacks/observability`);
+  await page.route(`**${webStackPath('observability')}/containers`, route => route.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(`${base}${stackPath('observability')}`);
   await expect(button(page, 'Start')).toBeVisible();
   // The server's own state reaches the script.
   await expect(page.locator('#stack-state [data-observed]')).toHaveAttribute('data-total', /^\d+$/);

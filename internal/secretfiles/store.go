@@ -1,6 +1,7 @@
 package secretfiles
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -85,6 +86,9 @@ type stackEntry struct {
 // bindings so deleted ones can still be removed. Names, owners and modes only.
 type targetRecord struct {
 	Written []string `json:"written,omitempty"`
+	// Name is the stack's name the files were written under, which is how the
+	// host knows them.
+	Name string `json:"name,omitempty"`
 	// CreatedAt scopes the requirements to one incarnation of the stack.
 	CreatedAt string        `json:"created_at,omitempty"`
 	Applied   []Requirement `json:"applied"`
@@ -93,8 +97,8 @@ type targetRecord struct {
 }
 
 type document struct {
-	Stacks  map[string]stackEntry               `json:"stacks"`
-	Targets map[string]map[string]*targetRecord `json:"targets"`
+	Stacks  map[store.StackID]stackEntry               `json:"stacks"`
+	Targets map[store.StackID]map[string]*targetRecord `json:"targets"`
 }
 
 // Store persists bindings privately under the data directory. A single Brine
@@ -110,7 +114,7 @@ func NewStore(dataDir string, stacks *store.FSStore) *Store {
 }
 
 func (s *Store) read() (document, error) {
-	d := document{Stacks: map[string]stackEntry{}, Targets: map[string]map[string]*targetRecord{}}
+	d := document{Stacks: map[store.StackID]stackEntry{}, Targets: map[store.StackID]map[string]*targetRecord{}}
 	info, err := os.Lstat(s.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return d, nil
@@ -152,7 +156,7 @@ func (s *Store) save(d document) error {
 	return nil
 }
 
-func (s *Store) identity(stack string) (string, error) {
+func (s *Store) identity(stack store.StackID) (string, error) {
 	if s.stacks == nil {
 		return "", ErrStore
 	}
@@ -165,7 +169,7 @@ func (s *Store) identity(stack string) (string, error) {
 
 // current returns the entry for this incarnation of the stack. A recreated
 // stack keeps the revision counter but never inherits bindings.
-func (s *Store) current(d document, stack string) (stackEntry, error) {
+func (s *Store) current(d document, stack store.StackID) (stackEntry, error) {
 	entry, ok := d.Stacks[stack]
 	if !ok {
 		return stackEntry{}, nil
@@ -181,7 +185,7 @@ func (s *Store) current(d document, stack string) (stackEntry, error) {
 }
 
 // Load returns a copy of the stack's bindings.
-func (s *Store) Load(stack string) (Snapshot, error) {
+func (s *Store) Load(stack store.StackID) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
@@ -199,7 +203,7 @@ func (s *Store) Load(stack string) (Snapshot, error) {
 
 // Set saves (or with nil removes) one provider binding if expected is still
 // current. A typed value is replaced or removed only as itself.
-func (s *Store) Set(stack, name string, expected int64, actor string, binding *Binding) error {
+func (s *Store) Set(stack store.StackID, name string, expected int64, actor string, binding *Binding) error {
 	if binding != nil {
 		b := *binding
 		if (b.Kind != secrets.KindVault && b.Kind != secrets.KindInfisical) || !secrets.ValidSelector(b.Selector()) {
@@ -226,7 +230,7 @@ func (s *Store) Set(stack, name string, expected int64, actor string, binding *B
 
 // RemoveTyped removes a typed value's entry; the next operation removes its
 // file.
-func (s *Store) RemoveTyped(stack, name string, expected int64, actor string) error {
+func (s *Store) RemoveTyped(stack store.StackID, name string, expected int64, actor string) error {
 	_, _, err := s.change(stack, name, expected, actor, func(old *Binding) (*Binding, error) {
 		if old == nil || !old.Typed() {
 			return nil, ErrNoSuchEntry
@@ -238,7 +242,7 @@ func (s *Store) RemoveTyped(stack, name string, expected int64, actor string) er
 
 // replace puts entry under name, and returns what was there and the new
 // revision.
-func (s *Store) replace(stack, name string, expected int64, actor string, entry *Binding) (*Binding, int64, error) {
+func (s *Store) replace(stack store.StackID, name string, expected int64, actor string, entry *Binding) (*Binding, int64, error) {
 	return s.change(stack, name, expected, actor, func(*Binding) (*Binding, error) {
 		b := *entry
 		b.Actor, b.UpdatedAt = actor, time.Now().UTC()
@@ -247,7 +251,7 @@ func (s *Store) replace(stack, name string, expected int64, actor string, entry 
 }
 
 // restore puts back what replace found.
-func (s *Store) restore(stack, name string, expected int64, previous *Binding) error {
+func (s *Store) restore(stack store.StackID, name string, expected int64, previous *Binding) error {
 	actor := ""
 	if previous != nil {
 		actor = previous.Actor
@@ -258,8 +262,8 @@ func (s *Store) restore(stack, name string, expected int64, previous *Binding) e
 
 // change edits one name of the stack at the expected revision. edit is given
 // what is there, nil for nothing, and returns what is to be, nil to remove it.
-func (s *Store) change(stack, name string, expected int64, actor string, edit func(*Binding) (*Binding, error)) (previous *Binding, revision int64, err error) {
-	if store.ValidateStackName(stack) != nil || !ValidName(stack) || !ValidName(name) {
+func (s *Store) change(stack store.StackID, name string, expected int64, actor string, edit func(*Binding) (*Binding, error)) (previous *Binding, revision int64, err error) {
+	if store.ValidateStackID(stack) != nil || !ValidName(name) {
 		return nil, 0, ErrBadBinding
 	}
 	s.mu.Lock()
@@ -303,31 +307,31 @@ func (s *Store) change(stack, name string, expected int64, actor string, edit fu
 }
 
 // Stacks lists the stacks that currently have bindings.
-func (s *Store) Stacks() ([]string, error) {
+func (s *Store) Stacks() ([]store.StackID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	for name, entry := range d.Stacks {
+	var out []store.StackID
+	for id, entry := range d.Stacks {
 		if len(entry.Bindings) > 0 {
-			out = append(out, name)
+			out = append(out, id)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 
 // Written lists the files Brine has recorded writing to target.
-func (s *Store) Written(stack, target string) ([]string, error) {
+func (s *Store) Written(stack store.StackID, target string) ([]string, error) {
 	_, written, err := s.work(stack, target)
 	return written, err
 }
 
 // work returns the bindings to write and the names previously written to target.
-func (s *Store) work(stack, target string) (map[string]Binding, []string, error) {
+func (s *Store) work(stack store.StackID, target string) (map[string]Binding, []string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
@@ -344,13 +348,64 @@ func (s *Store) work(stack, target string) (map[string]Binding, []string, error)
 		bindings = entry.Bindings
 	}
 	var written []string
-	if r := d.Targets[stack][target]; r != nil {
-		written = slices.Clone(r.Written)
+	for _, r := range s.records(d, stack, target) {
+		written = append(written, r.Written...)
 	}
-	return bindings, written, nil
+	slices.Sort(written)
+	return bindings, slices.Compact(written), nil
 }
 
-func (s *Store) update(stack, target string, change func(*targetRecord) bool) error {
+// records are those of the files on target that are the stack's: its own, and
+// what was left written under its name, as by a deleted stack. The host knows
+// files by that name alone, so the stack's next operation would use them.
+func (s *Store) records(d document, stack store.StackID, target string) (out []*targetRecord) {
+	if r := d.Targets[stack][target]; r != nil {
+		out = append(out, r)
+	}
+	if s.stacks == nil {
+		return out
+	}
+	now, err := s.stacks.Get(stack)
+	if err != nil {
+		return out
+	}
+	for id, targets := range d.Targets {
+		r := targets[target]
+		// A record from before names were kept is of a stack whose ID is its name.
+		if id == stack || r == nil || len(r.Written) == 0 || cmp.Or(r.Name, string(id)) != now.Name {
+			continue
+		}
+		// Two folders of one name on one host, as copied by hand, leave each
+		// other's alone. One that is on another host left these here.
+		if other, err := s.stacks.Get(id); err == nil && other.Name == now.Name && targetOf(other.Host) == target {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func targetOf(host string) string {
+	if host == "" {
+		return LocalTarget
+	}
+	return RemoteTarget(host)
+}
+
+// Left reports whether files that another stack wrote under this one's name are
+// on target: one that was deleted, or moved away.
+func (s *Store) Left(stack store.StackID, target string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return false, err
+	}
+	own := d.Targets[stack][target]
+	return slices.ContainsFunc(s.records(d, stack, target), func(r *targetRecord) bool { return r != own && len(r.Written) > 0 }), nil
+}
+
+func (s *Store) update(stack store.StackID, target string, change func(*targetRecord) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
@@ -371,31 +426,46 @@ func (s *Store) update(stack, target string, change func(*targetRecord) bool) er
 	return s.save(d)
 }
 
-func (s *Store) markWritten(stack, target, name string) error {
+func (s *Store) markWritten(stack store.StackID, stackName, target, name string) error {
 	return s.update(stack, target, func(r *targetRecord) bool {
-		if slices.Contains(r.Written, name) {
+		known := slices.Contains(r.Written, name)
+		if known && r.Name == stackName {
 			return false
 		}
-		r.Written = append(r.Written, name)
-		sort.Strings(r.Written)
+		if !known {
+			r.Written = append(r.Written, name)
+			sort.Strings(r.Written)
+		}
+		r.Name = stackName
 		return true
 	})
 }
 
-func (s *Store) forget(stack, target, name string) error {
-	return s.update(stack, target, func(r *targetRecord) bool {
-		i := slices.Index(r.Written, name)
-		if i < 0 {
-			return false
+// forget drops the record of a file that is gone, or not Brine's, from every
+// record the stack takes it from.
+func (s *Store) forget(stack store.StackID, target, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, r := range s.records(d, stack, target) {
+		if i := slices.Index(r.Written, name); i >= 0 {
+			r.Written = slices.Delete(r.Written, i, i+1)
+			changed = true
 		}
-		r.Written = slices.Delete(r.Written, i, i+1)
-		return true
-	})
+	}
+	if !changed {
+		return nil
+	}
+	return s.save(d)
 }
 
 // Submitted holds the requirements of a deploy until its outcome is known.
 // A nil slice (no requirements were needed) records nothing.
-func (s *Store) Submitted(stack, target, request string, required []Requirement) error {
+func (s *Store) Submitted(stack store.StackID, target, request string, required []Requirement) error {
 	if required == nil {
 		return nil
 	}
@@ -413,7 +483,7 @@ func (s *Store) Submitted(stack, target, request string, required []Requirement)
 }
 
 // Succeeded promotes the requirements of a deploy the target reported done.
-func (s *Store) Succeeded(stack, target, request string) error {
+func (s *Store) Succeeded(stack store.StackID, target, request string) error {
 	s.mu.Lock()
 	d, err := s.read()
 	s.mu.Unlock()
@@ -433,7 +503,7 @@ func (s *Store) Succeeded(stack, target, request string) error {
 }
 
 // Applied returns the requirements of the last successful deploy to target.
-func (s *Store) Applied(stack, target string) ([]Requirement, error) {
+func (s *Store) Applied(stack store.StackID, target string) ([]Requirement, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()

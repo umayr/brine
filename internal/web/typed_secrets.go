@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // typedSecretBody bounds the form: every byte of a value may arrive as three
@@ -31,12 +32,16 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	unlock, ok := h.admitStack(w, r, id)
 	if !ok {
 		return
 	}
 	defer unlock()
-	stack, err := h.Stacks.Get(name)
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
@@ -48,7 +53,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	for k, v := range r.PostForm {
 		switch k {
-		case "_csrf", "revision", "action", "name", "value":
+		case "_csrf", "_stack", "revision", "action", "name", "value":
 			if len(v) == 1 {
 				continue
 			}
@@ -70,7 +75,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	value := []byte(strings.ReplaceAll(r.PostForm.Get("value"), "\r\n", "\n"))
 	defer clear(value)
 	if action == "save" && (len(value) == 0 || len(value) > secretfiles.MaxValue) {
-		h.answerTyped(w, r, name, http.StatusBadRequest, "error", "A value is 1 to 65536 bytes. Nothing was written.")
+		h.answerTyped(w, r, id, http.StatusBadRequest, "error", "A value is 1 to 65536 bytes. Nothing was written.")
 		return
 	}
 	session, release, ok := h.Auth.SubmissionLease(r)
@@ -85,10 +90,10 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	host, deploys := h.Deploys.Host(stack)
 	if !deploys {
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "Brine cannot write to this stack's host. Nothing was written.")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "Brine cannot write to this stack's host. Nothing was written.")
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
@@ -98,12 +103,12 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 
 	if action == "remove" {
 		audit.NoteOption(r.Context(), "remove")
-		if err := h.Secrets.Store.RemoveTyped(name, secret, revision, h.Auth.User(r)); err != nil {
-			h.answerTyped(w, r, name, http.StatusConflict, "error", "Not removed. Reload and try again.")
+		if err := h.Secrets.Store.RemoveTyped(id, secret, revision, h.Auth.User(r)); err != nil {
+			h.answerTyped(w, r, id, http.StatusConflict, "error", "Not removed. Reload and try again.")
 			return
 		}
 		note()
-		h.answerTyped(w, r, name, http.StatusOK, "success", "Removed "+secret+". Its file goes at the next Plan or Deploy.")
+		h.answerTyped(w, r, id, http.StatusOK, "success", "Removed "+secret+". Its file goes at the next Plan or Deploy.")
 		return
 	}
 
@@ -128,33 +133,33 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 		case ' ':
 			text += " It ends in a space."
 		}
-		h.answerTyped(w, r, name, http.StatusOK, "success", text)
+		h.answerTyped(w, r, id, http.StatusOK, "success", text)
 	case errors.Is(err, secretfiles.ErrUnknown):
 		note()
 		audit.NoteOption(r.Context(), "outcome unknown")
-		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Not known whether "+secret+" was written on "+where+". Set it again.")
+		h.answerTyped(w, r, id, http.StatusBadGateway, "warn", "Not known whether "+secret+" was written on "+where+". Set it again.")
 	case errors.Is(err, secretfiles.ErrUnrecorded):
 		note()
-		h.answerTyped(w, r, name, http.StatusBadGateway, "warn", "Written, but Brine could not record it. Set it again.")
+		h.answerTyped(w, r, id, http.StatusBadGateway, "warn", "Written, but Brine could not record it. Set it again.")
 	case errors.Is(err, secretfiles.ErrExternal):
 		note()
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "A file Brine did not write is at that path on "+where+". It was not changed.")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "A file Brine did not write is at that path on "+where+". It was not changed.")
 	case errors.Is(err, secretfiles.ErrRevision):
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "Secrets changed elsewhere. Nothing was written; try again.")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "Secrets changed elsewhere. Nothing was written; try again.")
 	case errors.Is(err, secretfiles.ErrBusy):
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "The stack is busy. Nothing was written.")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "The stack is busy. Nothing was written.")
 	case errors.Is(err, secretfiles.ErrInvalid):
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "The host refused the request. Nothing was written.")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "The host refused the request. Nothing was written.")
 	case errors.As(err, &refused):
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "Nothing was written: "+refused.Reason+".")
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "Nothing was written: "+refused.Reason+".")
 	default:
-		h.answerTyped(w, r, name, http.StatusConflict, "error", "Nothing was written. "+h.hostMessage(err).Text)
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "Nothing was written. "+h.hostMessage(err).Text)
 	}
 }
 
 // answerTyped answers with the panel as it now is, its field empty.
-func (h *secretPages) answerTyped(w http.ResponseWriter, r *http.Request, name string, status int, tone, notice string) {
-	stack, err := h.Stacks.Get(name)
+func (h *secretPages) answerTyped(w http.ResponseWriter, r *http.Request, id store.StackID, status int, tone, notice string) {
+	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		http.Error(w, notice, status)
 		return
@@ -163,6 +168,8 @@ func (h *secretPages) answerTyped(w http.ResponseWriter, r *http.Request, name s
 	d.Notice, d.Tone = notice, tone
 	// Tells the page that this is the panel, to be shown whatever the status.
 	w.Header().Set("X-Brine-Panel", "secrets")
+	// The page reads again which secrets have no value.
+	w.Header().Set("HX-Trigger", "brine:stack-changed")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	h.render(w, "managed-secrets", d)

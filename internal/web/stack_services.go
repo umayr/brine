@@ -24,7 +24,10 @@ import (
 type serviceRow struct {
 	ID, Name, Service, Image, Version string
 	Ports                             []string
-	Mark                              string
+	// Label is the address label as written, and Address what the row shows.
+	Label   string
+	Address stackAddress
+	Mark    string
 	// Words are what a container does that does not simply run, "crashed 18 min
 	// ago", and Why is the reason, where one is known.
 	Words, Why string
@@ -37,7 +40,9 @@ type serviceRow struct {
 	Lines string
 	// Base is where start, stop and restart are posted; empty when the row
 	// offers none.
-	Base                    string
+	Base string
+	// Ask is asked before a restart of one whose network others share.
+	Ask                     string
 	Running, Problem, Stale bool
 	// To is the version a deploy that has not ended brings, and Doing what it does
 	// to this container now.
@@ -51,6 +56,7 @@ type serviceRow struct {
 type rowUpdate struct {
 	updates.Service
 	Stack     string
+	Ref       string
 	MayChange bool
 }
 
@@ -83,6 +89,8 @@ func (u *rowUpdate) Pinned() string {
 type serviceView struct {
 	Name, Mark, Words string
 	Rows              []serviceRow // problems first
+	// Address is where the service of a group is.
+	Address stackAddress
 	// Bad is how many have a problem. A group always shows these; the others
 	// open with it.
 	Bad int
@@ -90,8 +98,12 @@ type serviceView struct {
 
 type stackOverview struct {
 	may
-	Name     string
-	Services []serviceView
+	Name string
+	Ref  string // the stack's "host/name"
+	// Unlimited are the services with a running container that has no memory
+	// limit, where the host gives none either.
+	Unlimited []string
+	Services  []serviceView
 	// Jobs are the containers of jobs that ended well: not services, and still
 	// within reach.
 	Jobs []serviceRow
@@ -177,7 +189,7 @@ func (h *stackPages) silentAlert(stack *store.Stack) *stackAlert {
 // stack's row.
 func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hostReading, failure *stackAlert, row stackRow) stackOverview {
 	name := stack.Name
-	v := stackOverview{may: mayOf(r), Name: name, Failure: failure, NotDeployed: row.NotDeployed}
+	v := stackOverview{may: mayOf(r), Name: name, Ref: h.at(stack), Failure: failure, NotDeployed: row.NotDeployed}
 	containers := on.by[name]
 	if !on.known {
 		containers, v.Stale = on.stale[name], on.stale != nil
@@ -189,7 +201,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 			v.Silent = &stackAlert{Level: levelUnknown, Text: "Last reported", Why: "The host was not read now (" + on.words + "), so this may be out of date.", At: on.staleAt}
 		}
 	}
-	containers = h.namedImages(h.Deploys.Marked(stack, containers))
+	containers = h.namedImages(stack.Host, h.Deploys.Marked(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
@@ -200,13 +212,14 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		attempt = h.stackAttempt(stack)
 	}
 	toRow := func(c engine.ContainerInfo) serviceRow {
-		out := newServiceRow(c, name, v.Stale)
+		out := newServiceRow(c, v.Ref, v.Stale)
 		out.Href = prefix + "/containers/" + url.PathEscape(c.ID)
 		if out.Mark == levelWrong {
 			out.Deployed = row.Deployed
 		}
 		if !v.Stale && v.CanRun() {
 			out.Base = "/web" + prefix + "/containers/" + url.PathEscape(c.ID)
+			out.Ask = restartQuestion(containers, c)
 		}
 		out.Update = found[out.Service]
 		if !v.Stale && out.Service != "" {
@@ -260,6 +273,9 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		v.Head.Level, v.Head.Sentence = levelUnknown, "Container inventory unavailable; the last state is unknown."
 	}
 	v.Head.Sentence = cmp.Or(v.Head.Sentence, "Running")
+	if !v.Stale {
+		v.Unlimited = h.unlimited(stack, containers)
+	}
 	return v
 }
 
@@ -284,6 +300,13 @@ func (s *serviceView) sum(stale bool) {
 			up++
 		}
 	}
+	var label string
+	var ports []string
+	for _, row := range s.Rows {
+		label = cmp.Or(label, row.Label)
+		ports = append(ports, row.Ports...)
+	}
+	s.Address = serviceAddress(label, ports)
 	switch {
 	case stale:
 		s.Words = "last reported"
@@ -295,11 +318,14 @@ func (s *serviceView) sum(stale bool) {
 }
 
 // newServiceRow is what one container says of itself.
-func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow {
+// at is the stack's "host/name".
+func newServiceRow(c engine.ContainerInfo, at string, stale bool) serviceRow {
+	_, stack, _ := strings.Cut(at, "/")
 	cv := newContainerView(c, stack)
 	name := strings.TrimPrefix(c.Name, "/")
-	path := "/stacks/" + url.PathEscape(stack)
+	path := stackHref(at)
 	out := serviceRow{ID: c.ID, Name: name, Service: cv.Service, Image: c.Image, Version: imageTag(c.Image), Ports: c.Ports,
+		Label: c.Labels[addressLabel], Address: serviceAddress(c.Labels[addressLabel], c.Ports),
 		Mark: serviceMark(c), Status: strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c)), State: c.State,
 		Running: cv.Running, Problem: cv.Problem, Stale: stale, LogsHref: path + "?tab=logs&service=" + url.QueryEscape(name)}
 	if c.HealthStatus != nil {
@@ -356,7 +382,7 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 		}
 		return "", ""
 	case "failed", "killed":
-		words = map[string]string{"failed": "crashed", "killed": "killed"}[cl.Class]
+		words = deploys.ClassWord(cl.Class)
 		if ago := engine.EndedAgo(c.Status); ago > 0 {
 			words += " " + shortAge(ago) + " ago"
 		}
@@ -370,17 +396,18 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 		}
 		return words, strings.TrimSpace(exit)
 	case "unhealthy":
-		return "unhealthy", "It runs, and its health check fails."
+		return deploys.ClassWord(cl.Class), "It runs, and its health check fails."
 	case "restarting":
-		return "restarting", "It ends, and the engine starts it again."
+		return deploys.ClassWord(cl.Class), "It ends, and the engine starts it again."
 	case "waiting":
-		return "waiting for storage", "It starts when its storage is there."
-	case "aside":
-		return "set aside", "An update was interrupted."
-	case "unknown":
-		if c.State == "" || c.State == "unknown" || c.State == "unreachable" {
-			return "state not known", ""
+		return deploys.ClassWord(cl.Class), "It starts when its storage is there."
+	case "cutoff":
+		if c.State == "running" {
+			return deploys.ClassWord(cl.Class), "The container whose network it shares has started again since."
 		}
+		return deploys.ClassWord(cl.Class), "It could not start: the container whose network it shares was not running."
+	case "aside":
+		return deploys.ClassWord(cl.Class), "An update was interrupted."
 	}
 	return strings.ToLower(cl.Label), ""
 }
@@ -394,13 +421,31 @@ func (h *updatePages) foundFor(r *http.Request, stack *store.Stack) map[string]*
 	}
 	out := make(map[string]*rowUpdate, len(v.Services))
 	for _, s := range v.Services {
-		u := &rowUpdate{Service: s, Stack: stack.Name, MayChange: v.MayChange}
+		u := &rowUpdate{Service: s, Stack: stack.Name, Ref: h.at(stack), MayChange: v.MayChange}
 		if u.To() != "" || s.State == updates.CannotTell || s.Versions != nil && s.Versions.State == updates.CannotTell {
 			out[s.Service] = u
 		}
 	}
 	return out
 }
+
+// Offered is the version To names where the page can write it into the stack
+// file, or "".
+func (u *rowUpdate) Offered() string {
+	to := u.To()
+	if !u.MayChange || u.Versions == nil {
+		return ""
+	}
+	for _, n := range u.Versions.Newer {
+		if n.Tag == to {
+			return to
+		}
+	}
+	return ""
+}
+
+// Held reports whether nothing is checked because an earlier version runs.
+func (u *rowUpdate) Held() bool { return u.Reason == updates.ReasonEarlier }
 
 // Unclear is why it could not be told whether there is something newer, or "".
 func (u *rowUpdate) Unclear() string {
@@ -421,4 +466,48 @@ func (u *rowUpdate) Seen() time.Time {
 		return time.Time{}
 	}
 	return *u.Since
+}
+
+// restartQuestion is asked before a restart of a container whose network others
+// run in, which Dill restarts after it. It is empty for any other.
+func restartQuestion(list []engine.ContainerInfo, c engine.ContainerInfo) string {
+	if !engine.DillAssociated(&c) {
+		return ""
+	}
+	var sharers []string
+	for _, other := range list {
+		if other.NetworkOf == c.ID && other.State == "running" {
+			sharers = append(sharers, deploys.ServiceOf(other, other.Stack))
+		}
+	}
+	slices.Sort(sharers)
+	sharers = slices.Compact(sharers)
+	after := " use its network and are restarted after it."
+	switch len(sharers) {
+	case 0:
+		return ""
+	case 1:
+		after = " uses its network and is restarted after it."
+	}
+	return "Restart " + deploys.ServiceOf(c, c.Stack) + "? " + andWords(sharers) + after
+}
+
+// unlimited are the services of a stack's running containers that have no
+// memory limit and will get none: the host has no default for it. A limit that
+// is not known is not said to be missing.
+func (h *stackPages) unlimited(stack *store.Stack, containers []engine.ContainerInfo) []string {
+	if store := h.Deploys.Requests.Limits; store != nil {
+		host, _ := h.Deploys.Host(stack)
+		if limits, err := store.For(host); err != nil || limits.MemoryPercent != 0 {
+			return nil
+		}
+	}
+	var out []string
+	for _, c := range containers {
+		if name := deploys.ServiceOf(c, stack.Name); c.Unlimited() && name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

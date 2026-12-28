@@ -103,7 +103,7 @@ func sayStep(kind, name, state string) string {
 	case string(host.StepCancelled):
 		say += ", cancelled"
 	case string(host.StepUnknown):
-		say += ", outcome not known"
+		say += ", outcome unknown"
 	}
 	if kind == "sent" || kind == string(host.StepChecking) {
 		return say
@@ -210,7 +210,7 @@ func (c *deployCourse) lose() {
 		c.State = "checking"
 		if now.State == string(host.StepRunning) {
 			now.State = string(host.StepUnknown)
-			now.Words += ", outcome not known"
+			now.Words += ", outcome unknown"
 		}
 	}
 }

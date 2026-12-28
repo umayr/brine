@@ -23,7 +23,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "")
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The checkout is a link to another place.
@@ -37,7 +37,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	mount(t, r, Deps{Stacks: st, Git: git, DeployTimeout: time.Second})
 	for _, action := range []string{"pull", "push"} {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/demo/git/"+action, bytes.NewBufferString(`{}`)))
+		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/local/demo/git/"+action, bytes.NewBufferString(`{}`)))
 		if w.Code != 400 {
 			t.Fatalf("%s: %d", action, w.Code)
 		}
@@ -60,7 +60,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 		testutil.Write(t, target, item.content)
 		testutil.OK(t, os.Symlink(target, filepath.Join(repo, item.name+".pkl")))
 	}
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
@@ -68,7 +68,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 	for _, item := range []struct{ name, content string }{{"preview.json", "synthetic-private-proof"}, {"proof-key", "synthetic-private-key"}, {"policy.json", "synthetic-private-policy"}} {
 		filename := item.name + ".pkl"
 		target := filepath.Join(base, item.name)
-		url := "/api/stacks/demo/files/" + filename
+		url := "/api/stacks/local/demo/files/" + filename
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
 		if w.Code == 200 || bytes.Contains(w.Body.Bytes(), []byte(item.content)) {
@@ -114,7 +114,7 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 			testutil.OK(t, os.MkdirAll(repo, 0700))
 			entry := filepath.Join(repo, "compose.pkl")
 			testutil.Write(t, entry, "original")
-			if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+			if _, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			testutil.OK(t, os.Remove(entry))
@@ -133,7 +133,7 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 			// budget (git status killed at 1.01s). Keep every safety assertion.
 			mount(t, r, Deps{Stacks: st, Git: git, DeployTimeout: 10 * time.Second})
 			w := httptest.NewRecorder()
-			r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/demo/git/pull", nil))
+			r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/local/demo/git/pull", nil))
 			if w.Code != 200 {
 				t.Fatalf("repair pull: %d %s", w.Code, w.Body.String())
 			}

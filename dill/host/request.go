@@ -134,6 +134,10 @@ type Request struct {
 	// service in a shared network, lifecycle jobs, or a shipped file whose
 	// previous content cannot be kept.
 	Rollback bool `json:",omitempty"`
+	// TakeOver are the IDs of containers Dill did not make whose services an Up
+	// creates in their place: all of [Plan.Held]. See "Taking over running
+	// containers" in the package documentation.
+	TakeOver []string `json:",omitempty"`
 	// Recover is the choice a [Recover] needs, and no other action takes. There
 	// is no default: Dill cannot tell which containers are good.
 	Recover RecoverChoice `json:",omitempty"`
@@ -192,4 +196,19 @@ type Request struct {
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the
 	// first four wait for neither, and a job has its own.
 	Timeout time.Duration
+
+	// Defaults are limits of the host: services and jobs get those their recipe
+	// sets none of, and [Change.Defaults] says which. Up, Job, Down and
+	// Teardown, which create containers. The zero value changes nothing.
+	//
+	// The memory limit is MemoryPercent of the memory the engine reports,
+	// rounded down to a multiple of [MemoryStep] and at least one. When the
+	// engine reports no memory, none is set and a [CheckHostDefaults] says so.
+	// The log settings apply where the engine's driver writes log files.
+	Defaults HostDefaults `json:",omitzero"`
+	// MinFreeDisk fails a [CheckDiskFree] of an Up that would create a container
+	// or pull an image while the engine's data disk has fewer bytes free. Zero
+	// checks nothing, and so does an Up with Images or Restore: going back is
+	// never refused.
+	MinFreeDisk int64 `json:",omitempty"`
 }

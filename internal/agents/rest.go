@@ -33,10 +33,10 @@ func (s *Server) Mount(r chi.Router) {
 	r.Delete("/mcp", s.mcp)
 
 	r.Get("/api/agent/stacks", s.rest(ToolListStacks, 200, func(r *http.Request, p auth.Proposer) (any, error) { return s.Stacklist(p) }))
-	r.Get("/api/agent/stacks/{name}", s.rest(ToolReadStack, 200, func(r *http.Request, p auth.Proposer) (any, error) {
-		return s.ReadStack(r.Context(), p, chi.URLParam(r, "name"))
+	r.Get("/api/agent/stacks/{host}/{name}", s.rest(ToolReadStack, 200, func(r *http.Request, p auth.Proposer) (any, error) {
+		return s.ReadStack(r.Context(), p, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
 	}))
-	r.Get("/api/agent/stacks/{name}/logs", s.rest(ToolReadLogs, 200, func(r *http.Request, p auth.Proposer) (any, error) {
+	r.Get("/api/agent/stacks/{host}/{name}/logs", s.rest(ToolReadLogs, 200, func(r *http.Request, p auth.Proposer) (any, error) {
 		lines := DefaultLogLines
 		if asked := r.URL.Query().Get("lines"); asked != "" {
 			var err error
@@ -44,7 +44,7 @@ func (s *Server) Mount(r chi.Router) {
 				return nil, errLines
 			}
 		}
-		return s.ReadLogs(r.Context(), p, chi.URLParam(r, "name"), r.URL.Query().Get("container"), lines)
+		return s.ReadLogs(r.Context(), p, chi.URLParam(r, "host"), chi.URLParam(r, "name"), r.URL.Query().Get("container"), lines)
 	}))
 	r.Post("/api/agent/check", s.rest(ToolCheckDraft, 200, func(r *http.Request, p auth.Proposer) (any, error) {
 		in, err := input(r)

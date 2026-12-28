@@ -16,8 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
@@ -35,24 +33,26 @@ type deployPages struct{ *Handler }
 
 func (h *deployPages) routes(r router) {
 	// The output stream must not be cut by a request timeout.
-	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
-	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
-	r.Post("/web/stacks/{name}/host/update-pull", h.hostUpdatePull)
-	r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
-	r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
-	r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
-	r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
-	r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
-	r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
-	r.Post("/web/stacks/{name}/host", h.hostSetTarget)
-	r.Get("/web/stacks/{name}/host/status", h.hostStatus)
-	r.Get("/web/stacks/{name}/host/history", h.hostHistory)
-	r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
-	r.Get("/web/stacks/{name}/drift", h.stackDrift)
-	r.Get("/web/stacks/{name}/jobs", h.stackJobs)
-	r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
-	r.short.Post("/web/stacks/{name}/approval/on", h.stackApproval(true))
-	r.short.Post("/web/stacks/{name}/approval/off", h.stackApproval(false))
+	r.Post("/web/stacks/{host}/{name}/host/apply", h.hostApply)
+	r.Get("/web/stacks/{host}/{name}/host/output", h.hostOutput)
+	r.Post("/web/stacks/{host}/{name}/host/update-pull", h.hostUpdatePull)
+	r.Post("/web/stacks/{host}/{name}/host/plan", h.hostPlan)
+	r.Post("/web/stacks/{host}/{name}/host/discard", h.hostRecordAction("discard"))
+	r.Get("/web/stacks/{host}/{name}/host/review", h.hostWaiting)
+	r.Post("/web/stacks/{host}/{name}/host/cancel", h.hostRecordAction("cancel"))
+	r.Post("/web/stacks/{host}/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
+	r.Post("/web/stacks/{host}/{name}/host/fence", h.hostRecordAction("fence"))
+	r.Post("/web/stacks/{host}/{name}/host", h.hostSetTarget)
+	r.Get("/web/stacks/{host}/{name}/host/status", h.hostStatus)
+	r.Get("/web/stacks/{host}/{name}/host/history", h.hostHistory)
+	r.Get("/web/stacks/{host}/{name}/host/snapshots", h.hostSnapshots)
+	r.Get("/web/stacks/{host}/{name}/host/kept", h.hostKept)
+	r.Post("/web/stacks/{host}/{name}/host/kept/remove", h.hostRemoveKept)
+	r.Get("/web/stacks/{host}/{name}/drift", h.stackDrift)
+	r.Get("/web/stacks/{host}/{name}/jobs", h.stackJobs)
+	r.Get("/web/stacks/{host}/{name}/volumes", h.stackVolumeNote)
+	r.short.Post("/web/stacks/{host}/{name}/approval/on", h.stackApproval(true))
+	r.short.Post("/web/stacks/{host}/{name}/approval/off", h.stackApproval(false))
 }
 
 // Deploying a stack to a paired host. The stack's target is the host named in
@@ -74,12 +74,12 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
 	if host != "" {
-		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.Name)
+		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.ID)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// The dialog offers to remove the files Brine wrote, when there are any.
 	if host != "" {
-		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.ID, host); err == nil && n > 0 {
 			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
 		}
 	}
@@ -89,6 +89,7 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
 			"\nImages left there stay; Teardown removes them."+
 			"\nSaved data stays where the stack file's save command put it.", on)
+		defer h.keptNote(r.Context(), w, stack.Name, host)
 	}
 	switch {
 	case host == "":
@@ -102,6 +103,25 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// keptNote names the containers a take-over left stopped, which deleting the
+// stack leaves on the host.
+func (h *deployPages) keptNote(ctx context.Context, w io.Writer, stack, host string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	kept, err := h.Deploys.Requests.KeptContainers(ctx, stack, host)
+	if err != nil {
+		fmt.Fprintf(w, "\nWhether old containers are kept on %s is unknown.", h.hostName(host))
+		return
+	}
+	var names []string
+	for _, c := range kept {
+		names = append(names, c.GetKeptAs())
+	}
+	if len(names) > 0 {
+		fmt.Fprintf(w, "\nOld containers kept by a take-over stay on %s: %s.", h.hostName(host), strings.Join(names, ", "))
+	}
+}
+
 // triggerNote adds what deleting the stack does to its schedules and triggers,
 // when it has any or they cannot be read.
 func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
@@ -109,7 +129,7 @@ func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store
 		return
 	}
 	triggers, err := h.hooks().Triggers(ctx)
-	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	id := webhooks.StackID(stack.ID, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
 		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
 	}
@@ -123,21 +143,35 @@ type stackJobsData struct {
 	Held    bool
 }
 
-// stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
-// files and variables a plan would send.
+// lacks says that the recipe was read and has no such job. Jobs that are not
+// known lack nothing.
+func (d stackJobsData) lacks(job string) bool {
+	return d.Problem == "" && !slices.Contains(d.Jobs, job)
+}
+
+// NoJob says that a stack's recipe does not have the job a backup names.
+func NoJob(job string) string { return fmt.Sprintf("The stack has no job %q.", job) }
+
+// recipeJobs are the jobs of the stack's saved recipe, evaluated from the files
+// and variables a plan would send.
+func (h *Handler) recipeJobs(ctx context.Context, stack *store.Stack) stackJobsData {
+	var data stackJobsData
+	var err error
+	data.Jobs, err = h.Agent.Dill().Jobs(ctx, stack.PklPath)
+	if err != nil {
+		_, held := hostdeploy.HeldReason(err)
+		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
+	}
+	return data
+}
+
+// stackJobs lists the jobs of the stack's recipe for Run job.
 func (h *deployPages) stackJobs(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	var data stackJobsData
-	var err error
-	data.Jobs, err = h.Agent.Dill().Jobs(r.Context(), stack.PklPath)
-	if err != nil {
-		_, held := hostdeploy.HeldReason(err)
-		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
-	}
-	h.render(w, "stack-jobs", data)
+	h.render(w, "stack-jobs", h.recipeJobs(r.Context(), stack))
 }
 
 // ---------------------------------------------------------------- view models
@@ -154,6 +188,7 @@ type goneService struct {
 }
 
 type hostReviewData struct {
+	Ref                                string
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
 	planDiff
@@ -171,7 +206,9 @@ type hostReviewData struct {
 	RemovesGone bool
 	// Recreates says it recreates every container, changed or not.
 	Recreates bool
-	TakeOver  bool
+	// Replaces offers to take over containers Dill did not make.
+	Replaces *takeOverOffer
+	TakeOver bool
 	// Approval is set where a second person is needed.
 	Approval *approvalView
 	// OwnerOnly leaves out what only an owner may choose.
@@ -269,10 +306,13 @@ func (d *hostReviewData) Choices() map[string]string {
 	out := map[string]string{
 		"action": string(d.ActionName), "recover": string(d.Recover), "goback": d.GoBack, "job": d.Job, "retry_job": on(d.Retry),
 		"skip": d.Data.SkipList, "restore": d.Data.RestoreList, "accept": d.Data.AcceptList, "remove": d.Data.RemoveChoice,
-		"prune": on(d.RemovesGone), "recreate": on(d.Recreates),
+		"prune": on(d.RemovesGone), "recreate": on(d.Recreates), "replace": "",
 	}
 	if d.Deploys {
 		out["rollback"] = cmp.Or(on(d.Rollback), "off")
+	}
+	if d.Replaces != nil && d.Replaces.Chosen {
+		out["replace"] = d.Replaces.IDs
 	}
 	if d.DeletesData {
 		out["volumes"] = "delete"
@@ -289,7 +329,8 @@ type hostResourceRow struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
-	// SecretsOf names the stack whose Secrets panel settles the refusal.
+	// SecretsOf is the "host/name" of the stack whose Secrets panel settles the
+	// refusal.
 	SecretsOf string
 	// RetryJob names the job whose retry the page may offer: set only when Dill
 	// refused it for having no known exit.
@@ -306,6 +347,8 @@ type hostNoticeData struct {
 	Recover         bool
 	// Unknown are the services a data_unknown refusal is over, with the ways on.
 	Unknown []unknownView
+	// Replaces offers to take over containers Dill did not make.
+	Replaces *takeOverOffer
 	// Network is an external network the host does not have, which may be made
 	// there before the same Plan is asked for again.
 	Network *missingNetwork
@@ -316,7 +359,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	if err != nil {
 		return nil, err
 	}
-	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
+	d := &hostReviewData{Stack: rec.Stack, Ref: h.refOf(rec.StackID, rec.Host, rec.Stack), HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
@@ -328,6 +371,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback = rec.Rollback()
 	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
+	if rec.ActionName() == hostdeploy.ActionUp {
+		d.Replaces = offerTakeOver(rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
+	}
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -344,7 +390,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	}
 	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.Deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.StackID)
 	d.planDiff = *h.deploys.planDiff(rec, plan, deploys.ImageRefs(records))
 	for _, c := range plan.GetChanges() {
 		// A deploy keeps, or with "Also remove" removes, only the containers of
@@ -365,7 +411,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.deploys.dataReview(ctx, rec, plan)
-	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.Stack)
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.StackID)
 	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
@@ -445,7 +491,7 @@ func actionLabel(a hostdeploy.Action) string {
 // RefusalWords is what the stack page says of a refusal, for the API to say
 // too: the notice's text and its located lines. Like the page, it names secrets
 // and files and never a value.
-func (h *Handler) RefusalWords(stack string, err error) string {
+func (h *Handler) RefusalWords(stack store.StackID, err error) string {
 	n := h.hostMessage(err)
 	if st, getErr := h.Stacks.Get(stack); getErr == nil {
 		n = h.deploys.stackMessage(st, err)
@@ -476,7 +522,7 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 		return n
 	}
 	if refused.Reason() == "secret_file_unavailable" {
-		n.SecretsOf = stack.Name
+		n.SecretsOf = h.at(stack)
 	}
 	if refused.Reason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
@@ -512,7 +558,7 @@ var refusalSentences = map[string]string{
 	"secret_unavailable":       "The stack file needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
-	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
+	"snapshot_failed":          "A save failed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
 }
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
@@ -706,6 +752,10 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
+	// Dill always puts the old containers back when a take-over fails.
+	if ids := r.PostFormValue("replace"); ids != "" {
+		in.Replace, in.Rollback = strings.Split(ids, ","), hostdeploy.Must
+	}
 	var notes []string
 	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
@@ -733,6 +783,14 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 			offerWithoutRollback(&n, action, err)
 		}
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
+		var refused *hostdeploy.Refused
+		if (action == "" || action == hostdeploy.ActionUp) && errors.As(err, &refused) {
+			if n.Replaces = offerTakeOver(stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
+				// The offer below says what stands in the way.
+				n.Title, n.Text = "Containers already run here", "Nothing was sent."
+				n.WithoutRollback, n.Diagnostics = "", nil
+			}
+		}
 		if name := missingExternalNetwork(err); name != "" {
 			n.Network = &missingNetwork{Host: host, Name: name, Action: string(action), Rollback: rollback}
 			n.Text = "The host has no network " + name + ", which the stack file names as external. Nothing was sent."
@@ -746,7 +804,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack.Name)
+	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {
@@ -804,6 +862,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
+	h.noteApplied(r.Context(), stack.ID, r.PostFormValue("request"))
 	run, paused, err := h.Deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
 		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
@@ -832,6 +891,14 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	streamRun(w, r, run, 0)
 }
 
+// noteApplied tells the audit log which request an apply sends, when it is not a
+// deploy: the address says only that one was applied.
+func (h *deployPages) noteApplied(ctx context.Context, stack store.StackID, request string) {
+	if rec, err := h.Deploys.Requests.Store.Load(stack, request); err == nil && rec.ActionName() != hostdeploy.ActionUp {
+		audit.NoteOption(ctx, string(rec.ActionName()))
+	}
+}
+
 // planOutOfDate is whether err says that a plan is no longer of what would be
 // deployed, so that only another plan helps.
 func planOutOfDate(err error) bool {
@@ -844,12 +911,13 @@ func planOutOfDate(err error) bool {
 }
 
 func (h *deployPages) hostOutput(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.hostAccess(w, r, false); !ok {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.Deploys.Requests.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
+	run := h.Deploys.Requests.Follow(stack.ID, r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "This request is no longer running.")
 		return
@@ -906,34 +974,6 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 }
 
 // ---------------------------------------------------------------- record
-
-// knownJobs are the job names Brine has seen for a stack, which the backup form
-// suggests: the hooks and image users a plan named, and the jobs it has run.
-// This is never the whole list, and unreadable records give none.
-func (h *deployPages) knownJobs(stack string) []string {
-	all, err := h.Deploys.Records(stack)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, rec := range all {
-		plan, err := hostdeploy.PlanOf(rec)
-		if err != nil {
-			continue
-		}
-		for _, hook := range plan.GetHooks() {
-			out = append(out, hook.GetJob())
-		}
-		for _, c := range plan.GetChanges() {
-			out = append(out, c.GetJobs()...)
-			if c.GetResource().GetKind() == "job" {
-				out = append(out, c.GetResource().GetName())
-			}
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
 
 // ---------------------------------------------------------------- target
 

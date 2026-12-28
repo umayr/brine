@@ -85,6 +85,11 @@ func addDestination(t *testing.T, s *Service, in AlertInput) AlertDestination {
 	return d
 }
 
+// namedBlog names the stack and host of deployEvent, as the server does.
+func namedBlog(context.Context, Resource, Resource) AlertName {
+	return AlertName{Stack: "blog", Host: "nas", At: "local/blog"}
+}
+
 func deployEvent(id string, outcome Outcome, reason string) Event {
 	e := testEvent(id)
 	e.Stack = Resource{ID: "stack-1", Name: "blog", Kind: "stack"}
@@ -127,7 +132,7 @@ func drain(t *testing.T, s *Service, now *time.Time) {
 func TestAlertRequestFormats(t *testing.T) {
 	t.Parallel()
 	const line = "blog on nas: deploy failed. Open the stack's History before retrying."
-	const link = "https://brine.example.com/stacks/blog?tab=history"
+	const link = "https://brine.example.com/stacks/local/blog?tab=history"
 	for name, tc := range map[string]struct {
 		in    AlertInput
 		check func(t *testing.T, r received)
@@ -177,6 +182,7 @@ func TestAlertRequestFormats(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, f, now := alertService(t)
 			addDestination(t, s, tc.in)
+			s.cfg.NameAlert = namedBlog
 			publish(t, s, deployEvent("evt_1", "failure", "execution_failed"))
 			drain(t, s, now)
 			if len(f.got) != 1 || f.got[0].method != http.MethodPost {

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // The rollback fixture's "library" stack has been deployed, and its synthetic
 // agent says a newer image exists. No registry is asked.
@@ -32,7 +33,7 @@ for (const theme of ['dark', 'light']) {
     test(`an update is shown on the stack and the list (${theme}, ${width}px)`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      await open(page, '/stacks/library');
+      await open(page, stackPath('library'));
       await facts(page).press('Enter');
       await change(page).press('Enter');
       const line = page.locator('#stack-updates');
@@ -43,8 +44,12 @@ for (const theme of ['dark', 'light']) {
       await expect(line).toContainText('checked');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await page.keyboard.press('Escape');
-      // The container's row names it, without a reload.
+      // The page's notice and the container's row name it, without a reload.
+      await expect(page.locator('#stack-update')).toContainText('Image update waiting');
       await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
+      // The newer version opens the row on the button that writes it.
+      await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
+      await expect(page.getByRole('button', { name: 'Change db to 16.3' })).toBeFocused();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
       await page.goto(`${base}/stacks`);
@@ -74,7 +79,7 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
 
 // One sign-in for all four, as the fixture limits them like Brine does.
 test('an owner sets when a stack updates by itself, by keyboard', async ({ page }, info) => {
-  await open(page, '/stacks/library');
+  await open(page, stackPath('library'));
   const line = page.locator('#stack-update-rule');
   const form = page.locator('#stack-update-rule-form');
   const dialog = page.getByRole('dialog', { name: 'Updates' });
@@ -123,7 +128,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await days.fill('3');
   await days.press('Enter');
   await expect(page.locator('#updates-result')).toHaveText('Saved.');
-  await page.goto(`${base}/stacks/library`);
+  await page.goto(`${base}${stackPath('library')}`);
   await facts(page).click();
   await change(page).click();
   await page.getByRole('button', { name: 'Check now' }).click();
@@ -150,7 +155,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
       await expect(days).toHaveValue('3');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await page.screenshot({ path: `.shots/settings-updates-${theme}-${width}.png` });
-      await page.goto(`${base}/stacks/library`);
+      await page.goto(`${base}${stackPath('library')}`);
     }
   }
   // The same tag's Update now is the page's Update, with its review.
@@ -162,7 +167,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await days.fill('0');
   await days.press('Enter');
   await expect(page.locator('#updates-result')).toHaveText('Saved.');
-  await page.goto(`${base}/stacks/library`);
+  await page.goto(`${base}${stackPath('library')}`);
   await facts(page).click();
   await change(page).click();
   await form.getByRole('button', { name: 'Turn off' }).click();
@@ -172,7 +177,7 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
 // Changes the recipe, so it comes after what reads it.
 test('a later version is written into the recipe and planned, by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await open(page, '/stacks/library');
+  await open(page, stackPath('library'));
   await facts(page).click();
   await change(page).click();
   await expect(page.locator('#stack-updates .exact-time')).toBeHidden();
@@ -191,11 +196,11 @@ test('a later version is written into the recipe and planned, by keyboard', asyn
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await info.attach('versions', { body: await page.screenshot(), contentType: 'image/png' });
   await versions.getByRole('button', { name: 'Change db to 16.3' }).focus();
-  const answered = page.waitForResponse('**/web/stacks/library/version');
+  const answered = page.waitForResponse(`**${webStackPath('library')}/version`);
   await page.keyboard.press('Enter');
   const answer = await answered;
   // What it says instead, when it does not send the page on. The text is gone once it does.
-  expect(answer.headers()['hx-redirect'], await answer.text().catch(() => '')).toBe('/stacks/library');
+  expect(answer.headers()['hx-redirect'], await answer.text().catch(() => '')).toBe(stackPath('library'));
   await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true', { timeout: 15000 });
   await expect(page.locator('#plan-result [data-plan-heading]')).toBeFocused();
   await expect(page.locator('#panel-Compose')).toContainText('postgres:16.3');

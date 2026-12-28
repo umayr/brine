@@ -62,7 +62,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	testutil.OK(t, os.MkdirAll(filepath.Dir(repo), 0700))
 	runGit("clone", origin, repo)
 	const address = "https://forge.example.test/owner/repo.git"
-	stack, err := st.CreateFromGit("example", &store.GitSource{URL: address, Branch: "main"}, "compose.pkl")
+	stack, err := st.CreateFromGit("example", "", "example", &store.GitSource{URL: address, Branch: "main"}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +194,13 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	testutil.OK(t, st.Delete("example"))
 	repo := testutil.Repo(t, st, "example")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "\n")
-	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
+	stack, err := st.CreateFromGit("example", "", "example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.SetHost("example", "h1"))
 	passes := make(chan string, 4)
-	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, name, _ string) { passes <- name })
+	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, id store.StackID, _ string) { passes <- string(id) })
 	poll := func() bool {
 		s.gitDeployer.Poll(t.Context())
 		select {

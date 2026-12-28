@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,9 +45,11 @@ type fixtureAgent struct {
 	access   func() agentapi.Access
 	rollback bool // also reports recover, and rollback with it
 	down     bool // cannot reach its engine
-	// written are the secret files "written" since the start, by name. Nothing
-	// is stored: the values are dropped.
+	// written are the secret files "written" since the start, by stack and name.
+	// Nothing is stored: the values are dropped.
 	written *sync.Map
+	// lacks says of which stacks a secret is still to be set.
+	lacks func(stack string) bool
 }
 
 // WriteSecret answers success, a refusal for the value "refused" and a failure
@@ -58,7 +61,7 @@ func (a fixtureAgent) WriteSecret(_ context.Context, r *agentapi.WriteSecretRequ
 	case "unknown":
 		return nil, errors.New("no answer")
 	}
-	a.written.Store(r.GetGrant().GetName(), true)
+	a.written.Store(r.GetStack()+"/"+r.GetGrant().GetName(), true)
 	return &agentapi.WriteSecretResponse{}, nil
 }
 
@@ -215,18 +218,22 @@ func fixtureJobPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *age
 	}
 }
 
-func (fixtureAgent) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest) (*agentapi.SecretRequirementsResponse, error) {
-	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: []*agentapi.SecretGrant{
-		{Name: "api-token", Mode: 0o400}, {Name: "db-password", Mode: 0o400},
-	}}}}, nil
+// SecretRequirements grants a stack made from the PostgreSQL recipe its
+// password, and every other one the same two.
+func (fixtureAgent) SecretRequirements(_ context.Context, r *agentapi.SecretRequirementsRequest) (*agentapi.SecretRequirementsResponse, error) {
+	grants := []*agentapi.SecretGrant{{Name: "api-token", Mode: 0o400}, {Name: "db-password", Mode: 0o400}}
+	if strings.HasPrefix(r.GetStack(), "recipe-pg-") {
+		grants = []*agentapi.SecretGrant{{Name: "pg-password", Mode: 0o400}}
+	}
+	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: grants}}}, nil
 }
 
 func (a fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequest) (*agentapi.SecretStatusResponse, error) {
 	states := &agentapi.SecretStates{}
 	for _, g := range r.GetGrants() {
 		status := "present"
-		_, written := a.written.Load(g.GetName())
-		if g.GetName() == "api-token" && !written {
+		_, written := a.written.Load(r.GetStack() + "/" + g.GetName())
+		if g.GetName() != "db-password" && !written && a.lacks(r.GetStack()) {
 			status = "missing"
 		}
 		states.Items = append(states.Items, &agentapi.SecretState{Grant: g, Managed: written || g.GetName() == "db-password", Status: status})
@@ -259,16 +266,16 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 			return err
 		}
 	}
-	if err := st.WriteFile(name, "compose.pkl", fixturePkl(name)+"// edited\n"); err != nil {
+	if err := st.WriteFile(idOf(name), "compose.pkl", fixturePkl(name)+"// edited\n"); err != nil {
 		return err
 	}
-	if err := st.WriteFile(name, "extra.pkl", "// added in the editor\n"); err != nil {
+	if err := st.WriteFile(idOf(name), "extra.pkl", "// added in the editor\n"); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *deploys.Service, error) {
+func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store, lacks func(stack string) bool) (func(), *deploys.Service, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
@@ -300,7 +307,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		return nil, nil, err
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	host := fixtureAgent{rollback: rollback, down: eng.scenario == "unavailable", written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	host := fixtureAgent{rollback: rollback, down: eng.scenario == "unavailable", written: &sync.Map{}, lacks: lacks, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	if eng.networks != nil {
 		// A removal waits for no deploy, which needs a deployer to ask.
 		host.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
@@ -340,7 +347,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		local.Close()
 		return nil, nil, err
 	}
-	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
+	service.NoteAutoDeploy(idOf(localAutoDeployStack), deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	return local.Close, service, nil
 }
 

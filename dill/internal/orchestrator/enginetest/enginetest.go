@@ -25,6 +25,11 @@ func (Empty) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) {
 func (Empty) Identity(context.Context) (string, string, uint32, error) {
 	return "", "", 0, errors.New("a test's engine says not which it is")
 }
+
+// HostFacts is a host that says nothing of itself, so that its disk is unknown.
+func (Empty) HostFacts(context.Context) (orchestrator.HostFacts, error) {
+	return orchestrator.HostFacts{}, nil
+}
 func (Empty) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }
@@ -52,9 +57,9 @@ func (Empty) HostIdentity(context.Context) (string, string, error) { return "", 
 func (Empty) EngineName() string                                   { return "podman" }
 func (Empty) CLIEndpoint() string                                  { return "" }
 func (Empty) DiagnosticVersion(context.Context) string             { return "unknown" }
-func (Empty) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
+func (Empty) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
 	return nil, nil
 }
-func (Empty) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
+func (Empty) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }

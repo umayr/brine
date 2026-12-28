@@ -12,6 +12,7 @@ amends "brine:settings"
 updates {
   check = true
   waitDays = 3
+  upgradeAgents = false
 }
 
 backup {
@@ -22,8 +23,8 @@ backup {
 
 groups {
   ["home"] {
-    "files"
-    "photos"
+    "local/files" // host/name; local is Brine's own host
+    "local/photos"
   }
 }
 
@@ -50,6 +51,9 @@ read or has a mistake stops the start, and the message names the line.
 - A group, an alert destination or a destination for stacks in the file takes the
   place of a saved one of the same name. What the file cannot name of it stays: a
   group's note and update rule, and which stacks an alert is about.
+- A group's stacks are each `host/name`, or the start stops. One that no host has
+  is shown on the group, and no update rule of the group is removed until it is
+  found or taken out of the file.
 - An option on the command line wins over the file.
 - **Settings → General → Export** writes the present settings as such a file. Of
   the switches below it writes those that differ from the default.
@@ -87,7 +91,8 @@ where there is none.
 
 ## What it can set
 
-`updates`, `reliability`, `git` (new repositories and Git stacks), `networks`,
+`updates`, `reliability`, `limits` ([apps without their own](reliability.md#limits-for-apps-without-their-own):
+`memoryPercent`, `processes`, `logSizeMiB`, `logFiles`, `freeDiskGiB`), `git` (new repositories and Git stacks), `networks`,
 `groups`, `alerts`, `destinations` (backups of stacks), `backup` (Brine's own),
 `agents`, `tokens`, `metricsHistory`, `metrics`, `webhooks`, `console` and
 `signIn`. Pkl's own `pkl eval` does not know `brine:settings`; `brine` does.

@@ -501,7 +501,7 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 		if last != nil {
 			g.State = groupStale
 			e.fill(&g, host, last.val, why)
-			g.Images.Why = "These may be out of date."
+			g.Images.Why, g.Images.Stale = "These may be out of date.", true
 			g.StaleSince = last.at.Local().Format("15:04")
 			return g
 		}
@@ -575,6 +575,7 @@ func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGrou
 			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
+		engine.AttachRestartCounts(ctx, eng, rows)
 		g.Containers, g.Count = rows, fmt.Sprint(len(rows))
 	}
 	g.State = groupRows

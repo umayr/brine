@@ -19,7 +19,7 @@ the [settings file](settings-file.md), fix it instead:
 An overdue run starts at startup; a failed one is tried again after 10 minutes,
 then after twice as long each time, up to the interval.
 
-**Back up now** is on **Settings → Backup** (browser session only), or:
+**Backup** is on **Settings → Backup** (browser session only), or:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup
@@ -33,6 +33,8 @@ overdue scheduled runs and an unreadable history; **Settings → Backup**, the l
 and `history.json` in the backup folder (newest 100) say why.
 
 ## Restore
+
+**Restore** on **Settings → Backup** shows the drill command and links here.
 
 1. Stop Brine. Keep the damaged state aside. Snapshots in the data folder move
    with it: read them from its `backups` there.

@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { testURL } = require('./helpers/ports.cjs');
 const { expectResources } = require('./helpers/resources.cjs');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Its own fixture: it makes and removes networks, and a plan misses one.
 const base = testURL(131, '');
@@ -40,6 +41,9 @@ for (const theme of ['light', 'dark']) {
       await dialog.getByText('More', { exact: true }).click();
       await expect(dialog.getByLabel('Subnet')).toBeVisible();
       await page.screenshot({ path: `.shots/network-new-${theme}-${width}.png` });
+      // The first Escape closes More, the second the dialog.
+      await page.keyboard.press('Escape');
+      await expect(dialog.locator('#network-subnet')).toBeHidden();
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await page.screenshot({ path: `.shots/networks-${theme}-${width}.png`, fullPage: true });
@@ -49,7 +53,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('a Plan that misses a network makes it and plans again', async ({ page }) => {
-  await open(page, '/stacks/homepage');
+  await open(page, stackPath('homepage'));
   await page.getByRole('button', { name: /^Plan/ }).first().click();
   const offer = page.locator('[data-host-network-offer] [hx-get]');
   await expect(offer).toBeVisible();

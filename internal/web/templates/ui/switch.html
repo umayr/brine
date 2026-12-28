@@ -19,5 +19,5 @@
 {{define "set-by"}}{{if eq (print .) "file"}}{{template "ui/by-file"}}{{else if eq (print .) "option"}}{{template "ui/by-option"}}{{end}}{{end}}
 {{/* ui/off: the row of a page that needs webhooks while they are off. Label. */ -}}
 {{define "ui/off"}}{{$id := partID .Label "off"}}{{template "ui/row" (dict "For" $id "Group" true "Label" .Label)}}
-<span>Off</span><a class="ui-button ui-button-outline" href="/settings/webhooks" aria-describedby="{{$id}}-label">Switch on in Webhooks</a>
+<span>Off</span><a class="ui-button ui-button-outline" href="/settings/webhooks" aria-describedby="{{$id}}-label">Switch on</a>
 {{- template "ui/row-end"}}{{end}}

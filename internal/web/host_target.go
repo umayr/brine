@@ -17,7 +17,7 @@ import (
 )
 
 func (h *deployPages) hostEngineAlignment(stack *store.Stack) engineAlignment {
-	content, _ := h.Stacks.ReadPkl(stack.Name)
+	content, _ := h.Stacks.ReadPkl(stack.ID)
 	return h.stacks.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
 }
 
@@ -49,7 +49,7 @@ func (h *deployPages) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
@@ -85,7 +85,10 @@ func (h *deployPages) targetRefusal(stack *store.Stack, err error) string {
 		here := h.hostName(hostdeploy.LocalHost)
 		has, unread = "The stack has containers on "+here, "The containers on "+here+" cannot be read"
 	}
+	var exists *store.ExistsError
 	switch {
+	case errors.As(err, &exists):
+		return "That host already has a stack named " + exists.Name + "."
 	case errors.As(err, &blocked):
 		return "An earlier deploy request on this stack is not resolved."
 	case errors.Is(err, deploys.ErrHasContainers):
@@ -162,11 +165,11 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 			d.SetAside = setAsideNames(all[stack.Name])
 		}
 	}
-	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {
-		if h.Deploys.Following(stack.Name, rec.RequestID) {
+		if h.Deploys.Following(stack.ID, rec.RequestID) {
 			d.SetAside = nil
 		} else {
 			d.RecoverBlocked = true

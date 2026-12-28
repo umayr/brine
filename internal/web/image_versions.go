@@ -78,7 +78,11 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 // whose repository does not allow changes. A file that stacks share is named.
 func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, id)
 	if !admitted {
 		return
 	}
@@ -100,7 +104,7 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 		say(versionChange{Why: "The new digest is not known. Check again."})
 		return
 	}
-	files, err := deploys.Modules(h.Stacks, st.Name, h.editor.editorReadFile)
+	files, err := deploys.Modules(h.Stacks, st.ID, h.editor.editorReadFile)
 	if err != nil {
 		log.Printf("change version of %s: %v", name, err)
 		say(versionChange{Why: "The stack's files could not be read, so nothing was changed."})
@@ -117,7 +121,7 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(places) == 0 {
 			// A template may name it. A shared file is not changed for one stack.
-			if found, err := h.Deploys.SharedImage(r.Context(), st.Name, ref); err == nil && len(found) > 0 {
+			if found, err := h.Deploys.SharedImage(r.Context(), st.ID, ref); err == nil && len(found) > 0 {
 				why = "A file that stacks share names this image, so nothing was changed. A change there reaches every stack that uses it."
 				say(versionChange{Why: why, Old: ref, New: next, Places: inRepository(&store.Stack{}, found)})
 				return
@@ -140,21 +144,21 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
-		w.Header().Set("HX-Redirect", "/stacks/"+name+"/change")
+		w.Header().Set("HX-Redirect", stackHref(addressed(r))+"/change")
 	case st.Git != nil:
 		say(versionChange{Why: "This stack is from Git, so nothing was written. Commit the change in the repository.", Old: ref, New: next, Places: inRepository(st, places)})
 	default:
-		made, ok := h.saving(w, r, name)
+		made, ok := h.saving(w, r, id)
 		if !ok {
 			return
 		}
 		defer made()
 		file := places[0].File
-		if err := h.Stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
+		if err := h.Stacks.WriteEditorFile(id, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
-		w.Header().Set("HX-Redirect", "/stacks/"+name)
+		w.Header().Set("HX-Redirect", stackHref(addressed(r)))
 	}
 }
 

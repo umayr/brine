@@ -36,7 +36,7 @@ func (s *Service) variables(p proposal) (given map[string]string, notGiven, notS
 	var may []string
 	if p.stack != nil {
 		may = drafts.Reads(p.source)
-		values, err := s.Variables(p.stack.Name)
+		values, err := s.Variables(p.stack.ID)
 		if err != nil {
 			return nil, nil, nil, errUnavailable
 		}
@@ -97,7 +97,7 @@ func (s *Service) check(ctx context.Context, p proposal, values bool) (checked, 
 
 // plan asks the draft's host what deploying it would do.
 func (s *Service) plan(ctx context.Context, p proposal, given map[string]string) (*agentapi.DeployPlan, error) {
-	st := cmp.Or(p.stack, &store.Stack{Name: p.Stack})
+	st := cmp.Or(p.stack, &store.Stack{Name: p.Stack, Host: p.Host})
 	hosts, where, err := s.deploy(st)
 	if err != nil {
 		return nil, err

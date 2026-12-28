@@ -8,13 +8,13 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// The page offers Commit and push only while there is something to commit, and
+// The page offers Push only while there is something to commit, and
 // says what is not pushed.
 func TestGitStackPageShowsWhatIsNotPushed(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
 	page := func() string {
-		w := r.do(http.MethodGet, "/stacks/g", r.session, nil)
+		w := r.do(http.MethodGet, "/stacks/local/g", r.session, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("page = %d", w.Code)
 		}

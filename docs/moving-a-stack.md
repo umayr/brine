@@ -12,13 +12,18 @@ data**, in an owner's browser session. Both hosts need deploy access.
 1. Choose the host and press **Review**. Brine lists what would be copied, with
    sizes, what stays behind, roughly how long the app is down, and everything that
    stands against the move. This changes nothing.
-2. Type the stack's name and press **Take down and move**. Brine asks both hosts
+2. Type the stack's name and press **Move**. Brine asks both hosts
    again, takes the app down, locks the stack on both, copies each volume and
    data folder, compares every copy, and changes the target.
 3. **Plan** and apply on the new host. The app does not start there by itself.
    Then check the app, and do what the page lists: point DNS or your proxy at the
    new host, and save again the triggers, schedules, update rule and backup that
    were for the old one. The move turns Git auto-deploy off.
+
+The stack's address changes to the new host's, and its history goes with it. A
+move to a host that has a stack of the name is refused at **Review**. While it
+runs, no other stack can take the name on either host, and **Return to the old
+copy** needs the name free on the old one.
 
 The page of the move shows each step, what has been copied, and what went wrong.
 Anyone who may read the stack can open it. You can close it: the move goes on, also
@@ -42,10 +47,15 @@ after Brine restarts.
 
 **The old data stays.** Brine never deletes it; the page shows what to delete by
 hand, and the old host does not start the stack meanwhile
-([how](hosts.md#a-stack-that-moves-with-its-data)). **Return to the old copy**
+([how](hosts.md#a-stack-that-moves-with-its-data)). **Move back**
 takes the app down on the new host and sets the target back. The old host has the
 data as it was at the move: **what was written since is lost to it**, and stays on
 the new host.
+
+A new stack of the same name on the old host does not start there either, and can
+change or delete nothing: the old data is kept under that name. Only **End the
+unfinished move**, offered when such a stack reviews a move, hands it the data,
+and says so first. Delete or copy the data before that, or choose another name.
 
 Brine refuses, before anything is changed:
 
@@ -68,7 +78,8 @@ If a host still has the mark of a move that Brine no longer knows, for example
 after restoring a backup, a review to that host shows **End the unfinished move**.
 If Brine cannot read its own record of a move, it does nothing with that stack.
 Look at both hosts first; then stop Brine and remove
-`<data-dir>/moves/STACK.json`.
+`<data-dir>/moves/ID.json`, where `ID` is the name of the stack's folder in
+`<data-dir>/stacks`: the one whose `meta.json` has the stack's name.
 
 ## By hand
 
@@ -335,7 +346,7 @@ into a volume of a new name on B, such as `STACK_data` (write that name after
 
 - Turn Git auto-deploy and the update rule back on.
 - Make new triggers and schedules: those for A are refused.
-- Save the backup schedule again and press **Back up now**.
+- Save the backup schedule again and press **Backup**.
 - Point DNS, your proxy or your router at B.
 
 Saved snapshots, **Go back** to earlier deploys and A's

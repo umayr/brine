@@ -8,25 +8,27 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/store"
 )
 
-// stackOf is the name the recipe is deployed as and the variables it is
-// evaluated with.
-func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
+// stackOf is the recipe's stack, the name it is deployed as and the variables
+// it is evaluated with.
+func (r *Runner) stackOf(pklPath string) (store.StackID, string, map[string]string, error) {
+	unavailable := errors.New("deployment identity unavailable")
 	if r.ResolveStack == nil {
-		return "", nil, errors.New("deployment identity unavailable")
+		return "", "", nil, unavailable
 	}
-	stack, err := r.ResolveStack(pklPath)
-	if err != nil || stack == "" {
-		return "", nil, errors.New("deployment identity unavailable")
+	id, stack, err := r.ResolveStack(pklPath)
+	if err != nil || id == "" || stack == "" {
+		return "", "", nil, unavailable
 	}
 	var variables map[string]string
 	if r.Variables != nil {
-		if variables, err = r.Variables.Effective(stack); err != nil {
-			return "", nil, errors.New("configuration variables unavailable")
+		if variables, err = r.Variables.Effective(id); err != nil {
+			return "", "", nil, errors.New("configuration variables unavailable")
 		}
 	}
-	return stack, variables, nil
+	return id, stack, variables, nil
 }
 
 // evaluate checks the copy with Dill's host package inside Brine. Its messages

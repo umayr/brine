@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/ownerfile"
@@ -119,35 +120,27 @@ func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) 
 // makeBrought saves a recipe with all of the app's variables as a stack, or
 // nothing. problem beside a stack that was made is what is left to do by hand.
 func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
-	unlock, err := h.lockStack(r.Context(), name)
-	if err != nil {
-		return false, "Another request holds this stack, or this one was cancelled."
-	}
-	defer unlock()
-	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(on), name, "compose.pkl",
 		map[string]string{"compose.pkl": recipe}, running.Result.Values, h.variableAuthority(r))
 	if err != nil {
 		return false, err.Error()
 	}
-	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+	audit.NoteMade(r.Context(), stack.Host, name, stack.ID)
+	defer h.Agent.Dill().LockStack(stack.ID)()
+	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."
 	}
-	h.created(r, name)
-	return true, h.startBrought(r, on, stack, start)
+	h.created(r, stack.ID)
+	return true, h.startBrought(r, stack, start)
 }
 
-// startBrought gives a stack just made its target and its settings,
-// and returns what it could not.
-func (h *bringPages) startBrought(r *http.Request, on string, stack *store.Stack, start *bringStart) string {
-	if on != "" {
-		if err := h.Stacks.SetHost(stack.Name, on); err != nil {
-			return "Its target could not be set. Set it under Details before you plan."
-		}
-	}
+// startBrought gives a stack just made its settings, and returns what it could
+// not.
+func (h *bringPages) startBrought(r *http.Request, stack *store.Stack, start *bringStart) string {
 	if start == nil {
 		return ""
 	}
-	if h.Stacks.SetAutoRollback(stack.Name, start.AutoRollback) != nil {
+	if h.Stacks.SetAutoRollback(stack.ID, start.AutoRollback) != nil {
 		return "Automatic rollback and updates by themselves could not be set."
 	}
 	if start.Rule == nil {
@@ -158,7 +151,7 @@ func (h *bringPages) startBrought(r *http.Request, on string, stack *store.Stack
 		return "It does not update by itself: the rule could not be set."
 	}
 	defer release()
-	stack, err := h.Stacks.Get(stack.Name)
+	stack, err := h.Stacks.Get(stack.ID)
 	if err != nil {
 		return "It does not update by itself: the stack could not be read again."
 	}

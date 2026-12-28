@@ -107,12 +107,16 @@ whether Brine manages them, and the file status Dill reports for Brine's own hos
 (unknown for hosts that are not connected, read-only or silent). In a secret's
 row, **Bind** it to a connection and reference, or
 **Set** its [value](#type-a-value); **Bind another name** is for one the source does
-not grant. An Infisical folder starts as the connection's own. A new stack that
-still lacks a secret says so, and so does a Plan refused for one. Secret and stack
+not grant. An Infisical folder starts as the connection's own. Secret and stack
 names match
 `^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name. A
 stack whose name has `_` or starts with a digit cannot use secrets; the panel
 says so.
+
+Until each granted secret has a value, the owner sees **N secrets missing** on
+every tab of the stack's page, with **Set** for a browser sign-in; a Plan refused
+for one says so too. A bound secret counts as having a value. If the stack's host
+cannot be asked, the page claims neither way.
 
 A name with a binding or a typed value is **managed**: Brine writes its file.
 Any other is **external**: Brine never writes, replaces or removes it.
@@ -121,7 +125,8 @@ Any other is **external**: Brine never writes, replaces or removes it.
 
 An owner can type the value of a granted secret (1 to 65536 bytes, several lines
 allowed): **Set**, or **Change** once there is one. **Save value** writes it at once to the stack's host with the grant's owner and
-mode. Nothing is deployed or restarted; **Plan** shows which services are
+mode. **Enter** saves too; **Shift+Enter** makes a new line, and a pasted value
+keeps its lines. Nothing is deployed or restarted; **Plan** shows which services are
 recreated. No provider is needed.
 
 - Brine records that it was typed, by whom, when and for which host. It never
@@ -166,9 +171,13 @@ until you deploy, and without that running containers keep the old value.
 
 Removing a binding or a typed value removes its managed file before the next
 operation on each target that got it. **Deleting a stack deletes its files only if you tick the
-box on the stack page.** Otherwise local ones stay until you remove them, or the
-name is reused and the next operation removes those the new stack has no source for.
-Remote ones stay until the next operation on that host or until you remove them.
+box on the stack page.** Otherwise they stay, on Brine's machine or a paired host,
+until you remove them or a new stack of that name runs there. Its next operation
+first removes those it has no source for, and does not run if it cannot.
+
+A stack that was moved leaves its files on the old host for the old copy. A new
+stack of its name there writes and removes none until the move is ended on that
+host; after that its next operation removes or writes over them.
 
 When a plan fails for a file, the page names it and why (`owner_mismatch`,
 `missing`). A file that Brine or Dill did not write is refused by name. When

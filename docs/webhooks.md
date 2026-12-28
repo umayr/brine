@@ -15,6 +15,7 @@ flags see the [flag table](../README.md#flags).
 
 **Incoming → Add trigger**: pick a stack on its target, an action, and either
 leave **Daily at** empty (a signed webhook) or set it with an IANA **Time zone**
+(a new schedule, here or elsewhere in Brine, starts with your browser's)
 (a schedule, which has no address or secret). Each trigger grants that one
 action on that stack and target; to change its kind, make a new one. An optional
 **Ends** date makes it refuse afterwards and show in Needs attention. Pausing,
@@ -159,7 +160,7 @@ ones are made as soon as there is room; [alerts](alerts.md) do not wait for them
 | `image.update_available` | A [newer image](deploying.md#newer-images) was found for a stack, once for each new digest. Names the stack only |
 | `image.pin_outdated` | As above, for a recipe that pins a digest: an update does not fetch the new one |
 | `image.version_available` | A [later version](deploying.md#later-versions) was found for a stack, once for each. Names the stack only |
-| `stack.broken`, `stack.recovered` | [An app broke](alerts.md#an-app-broke), and is fine again. `services` names up to 16 |
+| `stack.broken`, `stack.recovered` | [An app broke](alerts.md#an-app-broke), and is fine again. `services` names up to 16. In `stack.broken`, `service_words` says what is wrong with each, in the same order: `crashed`, `killed`, `restarting`, `unhealthy` or `no network` |
 | `stack.storage_late`, `stack.storage_back` | An app [waits for its storage](reliability.md) too long or lost it while running (`reason`), and it is over |
 | `stack.restarts_spent` | An app is still unhealthy after its restarts |
 | `stack.move_waiting` | A [move](moving-a-stack.md#with-brine) of the stack stopped and needs a person. `reason` says why |

@@ -7,11 +7,12 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestLocalNestedModuleEditorRoundTrip(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
+	st, err := testutil.NewFSStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestLocalNestedModuleEditorRoundTrip(t *testing.T) {
 
 func TestLocalEditorRejectsGitWorkspace(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
+	st, err := testutil.NewFSStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestLocalEditorRejectsGitWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreateFromGit("gitstack", &store.GitSource{URL: "synthetic", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("gitstack", "", "gitstack", &store.GitSource{URL: "synthetic", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := st.LocalEditorFiles("gitstack"); err != nil || len(files) != 0 {

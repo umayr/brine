@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Planning is an authenticated operation, so this runs against the signed-in fixture.
 const baseURL = process.env.BRINE_VISUAL_BASE_URL;
@@ -32,11 +33,11 @@ for (const theme of ['dark', 'light']) {
         if (size.width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
         await page.locator('#host-job-button').click();
       };
-      await page.goto(new URL('/stacks/observability', baseURL).href);
+      await page.goto(new URL(stackPath('observability'), baseURL).href);
       await runJob();
       await expect(page.locator('#host-job-form [data-jobs-unknown]')).toBeVisible();
       await expect(page.locator('#host-job-form select')).toHaveCount(0);
-      await page.goto(new URL('/stacks/homepage', baseURL).href);
+      await page.goto(new URL(stackPath('homepage'), baseURL).href);
       const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
       const form = page.locator('#host-job-form');
       await expect(form).toBeHidden();
@@ -56,7 +57,7 @@ for (const theme of ['dark', 'light']) {
       await expect(review.getByRole('heading', { name: 'Run job migrate', exact: true })).toBeVisible();
       await expect(review).toContainText('job migrate');
       await expect(review.locator('[data-host-job-retry]')).toHaveCount(0);
-      await expect(review.getByRole('button', { name: 'Run job on this host' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Run job on local' })).toBeVisible();
       await fits();
 
       await name.selectOption('seed');
@@ -66,7 +67,7 @@ for (const theme of ['dark', 'light']) {
       await page.screenshot({ path: testInfo.outputPath(`job-retry-offer-${theme}-${label}.png`) });
       await result.getByRole('button', { name: 'Plan a retry' }).click();
       await expect(review.locator('[data-host-job-retry]')).toBeVisible();
-      await expect(review.getByRole('button', { name: 'Run again on this host' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Run again on local' })).toBeVisible();
       // The retry was that one request: planning again asks without it.
       await plan.click();
       await expect(result.locator('[data-host-retry-offer]')).toBeVisible();

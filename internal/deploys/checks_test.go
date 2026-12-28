@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // An update applies with pull policy never, which is not the recipe's: after
@@ -48,11 +49,24 @@ func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
 	if len(d.Images) != 2 || !d.Images[0].Never || d.Images[1].Never || !strings.HasPrefix(d.ID, "update ") {
 		t.Fatalf("%+v", d)
 	}
+
+	// Going back pulls nothing, which is not what the recipe says of web; db's
+	// recipe does say it.
+	back := record("up", agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, time.Second, overridden...)
+	back.RequestID, back.GoBack = "back", "up"
+	d = deployedImages([]*hostdeploy.Record{
+		record("up", agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, time.Hour, hosttest.PlannedImage(hosttest.WebImage, "web"), kept), back,
+	}, "local")
+	for _, image := range d.Images {
+		if !image.Never || image.Earlier != (image.Service == "web") {
+			t.Fatalf("after going back: %+v", d.Images)
+		}
+	}
 }
 
 // What the minute between checks costs with the real stores: 50 deployed stacks.
 func BenchmarkIdleUpdatePass50(b *testing.B) {
-	st, err := store.NewFSStore(b.TempDir())
+	st, err := testutil.NewFSStore(b.TempDir())
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -69,7 +83,7 @@ func BenchmarkIdleUpdatePass50(b *testing.B) {
 		}
 		for range 20 {
 			id := hostdeploy.NewRequestID()
-			if err := records.Save(&hostdeploy.Record{RequestID: id, Stack: name, Host: hostdeploy.LocalHost, State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, CreatedAt: time.Now(), Plan: plan}); err != nil {
+			if err := records.Save(&hostdeploy.Record{RequestID: id, Stack: name, StackID: store.StackID(name), Host: hostdeploy.LocalHost, State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, CreatedAt: time.Now(), Plan: plan}); err != nil {
 				b.Fatal(err)
 			}
 		}

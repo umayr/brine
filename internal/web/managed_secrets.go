@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -23,13 +24,14 @@ type secretPages struct{ *Handler }
 
 func (h *secretPages) routes(r router) {
 	r.short.Get("/settings/secrets", h.secretSettings)
-	r.short.Get("/web/stacks/{name}/managed-secrets", h.managedSecrets)
-	r.short.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
-	r.short.Post("/stacks/{name}/managed-secrets/typed", h.typedSecret)
+	r.short.Get("/web/stacks/{host}/{name}/managed-secrets", h.managedSecrets)
+	r.short.Get("/web/stacks/{host}/{name}/needed-secrets", h.neededSecrets)
+	r.short.Post("/stacks/{host}/{name}/managed-secrets", h.saveManagedSecret)
+	r.short.Post("/stacks/{host}/{name}/managed-secrets/typed", h.typedSecret)
 	r.short.Get("/variables", h.variablesPage)
 	r.short.Post("/variables", h.variablesSave)
-	r.short.Get("/stacks/{name}/variables", h.variablesPage)
-	r.short.Post("/stacks/{name}/variables", h.variablesSave)
+	r.short.Get("/stacks/{host}/{name}/variables", h.variablesPage)
+	r.short.Post("/stacks/{host}/{name}/variables", h.variablesSave)
 }
 
 type managedSecretRow struct {
@@ -47,6 +49,7 @@ type managedSecretRow struct {
 }
 
 type managedSecretsData struct {
+	Ref        string // the stack's "host/name"
 	Name, CSRF string
 	// Where names the machine whose file status is shown: Brine's own, or the
 	// paired host a stack deploys to.
@@ -74,31 +77,76 @@ func secretsNameRefused(stack string) string {
 }
 
 func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
+	if d, ok := h.askSecretsPanel(w, r); ok {
+		h.render(w, "managed-secrets", d)
+	}
+}
+
+// askSecretsPanel is the panel of the stack a GET names. Without one it has
+// answered.
+func (h *secretPages) askSecretsPanel(w http.ResponseWriter, r *http.Request) (managedSecretsData, bool) {
+	var none managedSecretsData
 	w.Header().Set("Cache-Control", "no-store")
-	name := chi.URLParam(r, "name")
-	unlock, ok := h.readStack(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return none, false
+	}
+	unlock, ok := h.readStack(w, r, id)
+	if !ok {
+		return none, false
+	}
+	defer unlock()
+	stack, err := h.Stacks.Get(id)
+	if err != nil {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return none, false
+	}
+	return h.secretsPanel(r, stack, unlock), true
+}
+
+type neededSecretsData struct {
+	Ref    string // the stack's "host/name"
+	Names  []string
+	CanSet bool
+}
+
+// neededSecrets is the stack page's line of the secrets that have no value yet,
+// empty when there are none or that cannot be known.
+func (h *secretPages) neededSecrets(w http.ResponseWriter, r *http.Request) {
+	panel, ok := h.askSecretsPanel(w, r)
 	if !ok {
 		return
 	}
-	defer unlock()
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		http.Error(w, "Stack unavailable", http.StatusNotFound)
-		return
+	d := neededSecretsData{Ref: panel.Ref, CanSet: panel.CanType}
+	for _, row := range panel.Rows {
+		if row.needed() {
+			d.Names = append(d.Names, row.Name)
+		}
 	}
-	h.render(w, "managed-secrets", h.secretsPanel(r, stack, unlock))
+	h.render(w, "needed-secrets", d)
+}
+
+// needed is whether a Plan would be refused because this secret has no value.
+// Brine writes a bound one before the Plan, and a file status that was not read
+// says nothing.
+func (r managedSecretRow) needed() bool {
+	if !r.Declared || r.Managed || r.Status == "" || r.Status == string(host.SecretUnavailable) {
+		return false
+	}
+	// Retype is a typed value that a Plan refuses though its file is there.
+	return r.Status != string(host.SecretPresent) || r.Retype != ""
 }
 
 // secretsPanel is the stack's Secrets panel. The caller holds the stack, and may
 // let go of it in read, called once the source is read.
 func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
 	name := stack.Name
-	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
+	d := managedSecretsData{Ref: h.at(stack), Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	d.CSRF = h.Auth.CSRFFor(r)
 	if h.Secrets.Providers != nil {
 		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
-	snapshot, err := h.Secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(stack.ID)
 	if err != nil {
 		d.Unavailable = true
 		return d
@@ -142,7 +190,7 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 		}
 	}
 	if deploys {
-		written, err := h.Secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		written, err := h.Secrets.Store.Written(stack.ID, hostdeploy.SecretTarget(host))
 		if err != nil {
 			d.Unavailable = true
 			return d
@@ -217,12 +265,16 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	id, ok := h.stackAt(w, r)
+	if !ok {
+		return
+	}
+	unlock, ok := h.admitStack(w, r, id)
 	if !ok {
 		return
 	}
 	defer unlock()
-	if _, err := h.Stacks.Get(name); err != nil {
+	if _, err := h.Stacks.Get(id); err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
@@ -231,7 +283,7 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid reference", http.StatusBadRequest)
 		return
 	}
-	allowed := map[string]bool{"_csrf": true, "revision": true, "action": true, "name": true, "connection": true, "vaultPath": true, "property": true, "folder": true, "key": true, "version": true}
+	allowed := map[string]bool{"_csrf": true, "_stack": true, "revision": true, "action": true, "name": true, "connection": true, "vaultPath": true, "property": true, "folder": true, "key": true, "version": true}
 	for k, v := range r.PostForm {
 		if !allowed[k] || len(v) != 1 {
 			http.Error(w, "Invalid reference fields", http.StatusBadRequest)
@@ -287,12 +339,12 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, why, http.StatusBadRequest)
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.changing(w, r, id)
 	if !ok {
 		return
 	}
 	defer made()
-	switch err := h.Secrets.Store.Set(name, form.Get("name"), revision, h.Auth.User(r), binding); {
+	switch err := h.Secrets.Store.Set(id, form.Get("name"), revision, h.Auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrTyped):
 		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):
@@ -302,6 +354,6 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 	case err != nil:
 		http.Error(w, "Reference not saved; binding storage is unavailable", http.StatusConflict)
 	default:
-		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
+		http.Redirect(w, r, stackHref(addressed(r))+"#variables", http.StatusSeeOther)
 	}
 }

@@ -38,14 +38,16 @@ type Deps struct {
 	Disk    DiskUsage
 	// Words is what the stack page says of err, a refusal of the stack, and
 	// DataUnknownNote what it says of the stack's unknown data.
-	Words           func(stack string, err error) string
-	DataUnknownNote func(stack string) string
+	Words           func(stack store.StackID, err error) string
+	DataUnknownNote func(stack store.StackID) string
 	// LocalOff says why stacks on this machine cannot deploy, one sentence without
 	// its full stop; "" where they can.
 	LocalOff string
 	// Paired are the paired hosts, which the owner names with ?host=<id> on the
 	// container and image routes; nil where none can be paired.
 	Paired hosts.Directory
+	// Names is what each host is called in a stack's address.
+	Names hosts.Names
 	// Agents reaches each host's agent, to read a running app.
 	Agents dill.HostAgents
 	// Fetch brings a connected repository up to date, before a stack added from it
@@ -107,36 +109,36 @@ func (a *API) Mount(r chi.Router) {
 
 		// Streaming endpoints must outlive the ordinary request timeout.
 		r.Get("/containers/{id}/logs", ch.logs)
-		r.Get("/stacks/{name}/containers/{container}/logs", sh.containerLogs)
+		r.Get("/stacks/{host}/{name}/containers/{container}/logs", sh.containerLogs)
 		r.Post("/images/pull", ih.pull)
 
 		// Long-running lifecycle operations. These are bounded by the detached
 		// command timeout, not by the HTTP request timeout.
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.Timeout(timeouts.Lifecycle))
-			r.Post("/stacks/{name}/up", sh.up)
-			r.Post("/stacks/{name}/plan", sh.planUp)
-			r.Post("/stacks/{name}/apply", sh.sendPlan)
-			r.Post("/stacks/{name}/update/pull", sh.updatePull)
-			r.Post("/stacks/{name}/update", sh.updateApply)
-			r.Post("/stacks/{name}/down", sh.down)
-			r.Post("/stacks/{name}/stop", sh.stop)
-			r.Post("/stacks/{name}/start", sh.start)
-			r.Post("/stacks/{name}/restart", sh.restart)
-			r.Post("/stacks/{name}/teardown", sh.teardown)
-			r.Post("/stacks/{name}/restore-data", sh.restoreData)
-			r.Post("/stacks/{name}/accept-data", sh.acceptData)
-			r.Post("/stacks/{name}/job", sh.job)
-			r.Post("/stacks/{name}/recover", sh.recover)
-			r.Post("/stacks/{name}/goback", sh.goBack)
+			r.Post("/stacks/{host}/{name}/up", sh.up)
+			r.Post("/stacks/{host}/{name}/plan", sh.planUp)
+			r.Post("/stacks/{host}/{name}/apply", sh.sendPlan)
+			r.Post("/stacks/{host}/{name}/update/pull", sh.updatePull)
+			r.Post("/stacks/{host}/{name}/update", sh.updateApply)
+			r.Post("/stacks/{host}/{name}/down", sh.down)
+			r.Post("/stacks/{host}/{name}/stop", sh.stop)
+			r.Post("/stacks/{host}/{name}/start", sh.start)
+			r.Post("/stacks/{host}/{name}/restart", sh.restart)
+			r.Post("/stacks/{host}/{name}/teardown", sh.teardown)
+			r.Post("/stacks/{host}/{name}/restore-data", sh.restoreData)
+			r.Post("/stacks/{host}/{name}/accept-data", sh.acceptData)
+			r.Post("/stacks/{host}/{name}/job", sh.job)
+			r.Post("/stacks/{host}/{name}/recover", sh.recover)
+			r.Post("/stacks/{host}/{name}/goback", sh.goBack)
 			r.Get("/disk-usage", ih.diskUsage)
 			r.Post("/images/remove-unused", ih.removeUnused)
 			r.Post("/containers/{id}/start", ch.start)
 			r.Post("/containers/{id}/stop", ch.stop)
 			r.Post("/containers/{id}/restart", ch.restart)
-			r.Post("/stacks/{name}/git/pull", sh.gitPull)
-			r.Get("/stacks/{name}/git/push", sh.gitPushReview)
-			r.Post("/stacks/{name}/git/push", sh.gitPush)
+			r.Post("/stacks/{host}/{name}/git/pull", sh.gitPull)
+			r.Get("/stacks/{host}/{name}/git/push", sh.gitPushReview)
+			r.Post("/stacks/{host}/{name}/git/push", sh.gitPush)
 		})
 
 		// Git creation supplies its own bounded request-cancellable deadline.
@@ -149,7 +151,7 @@ func (a *API) Mount(r chi.Router) {
 			r.Route("/stacks", func(r chi.Router) {
 				r.Get("/", sh.list)
 				r.Post("/", sh.create)
-				r.Route("/{name}", func(r chi.Router) {
+				r.Route("/{host}/{name}", func(r chi.Router) {
 					r.Get("/", sh.get)
 					r.Put("/", sh.update)
 					r.Delete("/", sh.delete)

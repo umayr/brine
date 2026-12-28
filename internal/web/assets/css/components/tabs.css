@@ -9,10 +9,6 @@
 .ui-tabs :is([role="tab"], a):hover { color: var(--tab-fg-active); }
 .ui-tabs :is([aria-selected="true"], [aria-current="page"]) { color: var(--tab-fg-active); }
 .ui-tabs :is([aria-selected="true"], [aria-current="page"])::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(var(--border-width) * -1); height: var(--border-emphasis); background: var(--tab-bar); }
-.ui-tab-count { color: var(--text-dim); font-size: var(--font-size-xs); }
-.ui-tabs-tools { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
 @media (max-width: 680px) {
   .ui-tabs { --tab-gap: var(--space-4); overflow-x: auto; }
-  .ui-tabs-tools { position: sticky; right: 0; background: var(--surface-bg); padding-left: var(--space-2); }
-  .ui-tabs-tools .ui-label-collapse { display: none; }
 }

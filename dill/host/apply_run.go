@@ -203,6 +203,12 @@ type applyRun struct {
 	unknownReason Reason
 	reason        Reason // overrides the reason of a failed outcome
 	created       map[string]bool
+	// takenItems are the items of the containers that are taken over, by ID;
+	// recorded says the host's record of them is written, and where is what
+	// each was once the deployment ended.
+	takenItems map[string]*item
+	recorded   bool
+	where      map[string]string
 }
 
 // with runs f holding the lock. It is the only way to hold it, so that a panic
@@ -278,6 +284,9 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 	if err := h.checkKept(a.stack); err != nil {
 		return a.finish(ctx, err)
 	}
+	if err := h.findHeld(ctx, ev); err != nil {
+		return a.finish(ctx, err)
+	}
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return a.finish(ctx, err)
 	}
@@ -322,6 +331,7 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		a.failed, err = refusal.Checks, refusal
 	}
 	err = a.settleFiles(ctx, err)
+	a.settleTakeOver(ctx, err)
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
@@ -422,7 +432,7 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	var live []liveState
 	var resolved map[string]string
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {
-		if live, err = containers(ctx, a.engine, a.ev.cfg, a.stack, a.final); err != nil {
+		if live, err = containers(ctx, a.ev.planning(a.engine), a.ev.cfg, a.stack, a.final); err != nil {
 			return err
 		}
 		if !sameLive(live, a.found.live) {
@@ -458,7 +468,7 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	}
 	// Then the files the containers bind, before any container. With rollback,
 	// what they replace is kept first.
-	if ship := a.ev.ship; ship != nil && a.req.Request.Rollback {
+	if ship := a.ev.ship; ship != nil && a.ev.rollback() {
 		ship.keepFor, ship.containers = a.req.RequestID, map[string]string{}
 		for service := range ship.restart {
 			ship.containers[service] = a.ev.cfg.Services[service].EffectiveContainerName(a.stack, service)
@@ -470,7 +480,7 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if applyHook != nil {
 		applyHook("shipped")
 	}
-	return nil
+	return a.beginTakeOver(ctx)
 }
 
 // bounded runs reads that nothing retries, as those made before the first

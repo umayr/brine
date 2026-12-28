@@ -2,30 +2,29 @@ package store
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
 )
 
 // CreateFiles builds the stack's folder aside and moves it into place without
-// replacing anything, so a stack is never seen with only some of its files.
-func (s *FSStore) CreateFiles(name, entrypoint string, files map[string]string) (*Stack, error) {
-	return s.CreateFilesPrepared(name, entrypoint, files, nil)
+// replacing anything, so a stack is never seen with only some of its files. host
+// is the paired host it deploys to, "" for this machine.
+func (s *FSStore) CreateFiles(host, name, entrypoint string, files map[string]string) (*Stack, error) {
+	return s.CreateFilesPrepared(host, name, entrypoint, files, nil)
 }
 
 // CreateFilesPrepared is CreateFiles that calls prepare when the stack is ready
 // and not yet published. An error from it leaves no stack. prepare must not call
 // the stack store.
-func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*Stack) error) (*Stack, error) {
-	return s.createFiles(name, entrypoint, files, false, prepare)
+func (s *FSStore) CreateFilesPrepared(host, name, entrypoint string, files map[string]string, prepare func(*Stack) error) (*Stack, error) {
+	return s.createFiles(host, name, entrypoint, files, false, prepare)
 }
 
 // createFiles creates the stack. agent marks it as one an agent wrote: see
 // AgentSource.
-func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, agent bool, prepare func(*Stack) error) (result *Stack, resultErr error) {
+func (s *FSStore) createFiles(host, name, entrypoint string, files map[string]string, agent bool, prepare func(*Stack) error) (result *Stack, resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateNewStackName(name); err != nil {
@@ -34,12 +33,11 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 	if _, ok := files[entrypoint]; !ok {
 		return nil, fmt.Errorf("entrypoint %q is not among the files", entrypoint)
 	}
-	dir := s.stackDir(name)
-	if _, err := os.Lstat(dir); err == nil {
-		return nil, &ExistsError{name}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("inspect stack %q: %w", name, err)
+	if err := s.nameFree(host, name, ""); err != nil {
+		return nil, err
 	}
+	id := s.newID(name)
+	dir := s.stackDir(id)
 	stage, err := os.MkdirTemp(s.dataDir, ".stack-new-")
 	if err != nil {
 		return nil, fmt.Errorf("create stack dir: %w", err)
@@ -54,11 +52,11 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 		}
 	}
 	now := time.Now()
-	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
+	stack := &Stack{ID: id, Name: name, Host: host, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
 	if agent {
 		stack.agentWrote("")
 	}
-	commit, err := s.prepareMetadata(stack, "write", name)
+	commit, err := s.prepareMetadata(stack, "write", id)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +75,6 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 		}
 	}
 	if err := renameNoReplace(stage, dir); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return nil, &ExistsError{name}
-		}
 		return nil, fmt.Errorf("create stack dir: %w", err)
 	}
 	if err := s.syncInventory(); err != nil {

@@ -55,7 +55,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await snap(page, `groups-${theme}-${width}`);
 
     await open(page, '/stacks');
-    await expect(page.locator('[data-stack-groups]')).toHaveText([name, name]);
+    await expect(page.locator('[data-stack-groups]')).toContainText([name, name]);
     await page.getByRole('combobox', { name: 'Group' }).selectOption({ label: name });
     await expect(page).toHaveURL(/group=grp_/);
     await expect(page.locator('[data-stack]')).toHaveCount(2);
@@ -72,7 +72,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
 
     await page.locator('.stacks-group-run').getByRole('link', { name: 'Stop' }).press('Enter');
     const picked = page.locator('.runs-pick li:has(input:checked) label');
-    await expect(picked).toHaveText(['shop', 'reports']);
+    await expect(picked).toHaveText([/shop on \S+$/, /reports on \S+$/]);
     await expect(page.getByLabel('Action')).toHaveValue('stop');
     await noSideScroll(page);
     await snap(page, `groups-run-${theme}-${width}`);

@@ -60,7 +60,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 		}
 	}
 	for _, body := range []string{add, ntfy} {
-		if w := send(http.MethodPost, "/settings/alerts", body, session(true)); w.Header().Get("HX-Redirect") != "/settings/alerts" {
+		if w := send(http.MethodPost, "/settings/alerts", body, session(true)); !strings.HasPrefix(w.Header().Get("HX-Redirect"), "/settings/alerts?added=al_") {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}

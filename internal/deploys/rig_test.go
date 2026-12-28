@@ -92,7 +92,7 @@ func (r *rig) saved(t *testing.T) int {
 func (r *rig) pair(t *testing.T) {
 	t.Helper()
 	ran := hosttest.Record("h1", "up", "succeeded", "workspace", "", 0, "")
-	ran.Stack, ran.CreatedAt = "web", time.Now()
+	ran.Stack, ran.StackID, ran.CreatedAt = "web", "web", time.Now()
 	testutil.OK(t, errors.Join(r.stacks.SetHost("web", "h1"), r.Requests.Store.Save(ran)))
 }
 

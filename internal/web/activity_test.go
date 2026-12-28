@@ -30,7 +30,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
 	}
-	names := activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"}
+	names := activityNames{Stacks: map[string]string{"s_1": "local/alpha"}, LocalTarget: "t_local"}
 	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "cancelled": outRefused, "weird": outUnknown}
 	for status, want := range cases {
 		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, webhooks.RequestStatus(status), "")}, names)[0]
@@ -38,7 +38,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 			t.Errorf("%s: outcome %q, want %q", status, r.Outcome, want)
 		}
 	}
-	if r := webhookRecords([]webhooks.IncomingRequest{req("a", "completed", "success")}, names)[0]; r.Outcome != outSucceeded || r.Stack != "alpha" || r.Target != "this host" || r.Source != "Webhook" || r.Actor != "webhook: nightly" {
+	if r := webhookRecords([]webhooks.IncomingRequest{req("a", "completed", "success")}, names)[0]; r.Outcome != outSucceeded || r.Stack != "alpha" || r.Target != "local" || r.Source != "Webhook" || r.Actor != "webhook: nightly" {
 		t.Errorf("success record %+v", r)
 	}
 	if r := webhookRecords([]webhooks.IncomingRequest{req("b", "completed", "failure")}, names)[0]; r.Outcome != outFailed {
@@ -118,7 +118,7 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *stor
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
-		r.Stack = "alpha"
+		r.Stack, r.StackID = "alpha", "alpha"
 		testutil.OK(t, st.Save(r))
 	}
 	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hosttest.Requests(nil, st), false) }, dir
@@ -228,14 +228,14 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	a := newActivityHarness(t, deploys)
 	count := func(body string) int { return strings.Count(body, "data-activity-row") }
 	first := a.session("/activity").Body.String()
-	if count(first) != activityPageSize || !strings.Contains(first, "1–50 of 120") || !strings.Contains(first, `rel="next"`) || strings.Contains(first, `rel="prev"`) {
+	if count(first) != activityPageSize || !strings.Contains(first, "Showing 50 of 120") || !strings.Contains(first, ">Show more</a>") {
 		t.Errorf("first page rows %d", count(first))
 	}
 	last := a.session("/activity?page=3").Body.String()
-	if count(last) != 20 || !strings.Contains(last, `rel="prev"`) || strings.Contains(last, `rel="next"`) {
+	if count(last) != 120 || strings.Contains(last, ">Show more</a>") {
 		t.Errorf("last page rows %d", count(last))
 	}
-	if beyond := a.session("/activity?page=999").Body.String(); count(beyond) != 20 {
+	if beyond := a.session("/activity?page=999").Body.String(); count(beyond) != 120 {
 		t.Error("an out-of-range page is clamped to the last page")
 	}
 	if junk := a.session("/activity?page=abc&outcome=bogus").Body.String(); count(junk) != activityPageSize {
@@ -323,7 +323,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
 	t.Parallel()
-	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
+	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, recordHref, time.Now().UTC(), time.Hour)[0]
 	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}

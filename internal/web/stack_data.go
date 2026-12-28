@@ -13,8 +13,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
@@ -35,9 +33,9 @@ type filePages struct {
 func (h *filePages) routes(r router) {
 	r.Get("/settings/files", h.settingsFiles)
 	r.Post("/settings/files", h.saveFiles)
-	r.Post("/web/stacks/{name}/data", h.dataList)
-	r.Post("/web/stacks/{name}/data/view", h.dataView)
-	r.Post("/web/stacks/{name}/data/download", h.dataDownload)
+	r.Post("/web/stacks/{host}/{name}/data", h.dataList)
+	r.Post("/web/stacks/{host}/{name}/data/view", h.dataView)
+	r.Post("/web/stacks/{host}/{name}/data/download", h.dataDownload)
 }
 
 // The Files tab: what a stack's containers have stored. It is for an owner in a
@@ -65,6 +63,7 @@ func (h *filePages) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
 
 type dataPage struct {
 	pageData
+	Ref             string
 	Stack, HostName string
 	// Kind, Place and Path are what was asked for, empty for all places. Path is
 	// as the forms send it, and Name as it is shown.
@@ -98,6 +97,7 @@ type dataRow struct {
 type dataAt struct {
 	host  string
 	limit uint64
+	stack store.StackID
 	ref   *agentapi.FileRef
 	page  *dataPage
 }
@@ -114,7 +114,7 @@ func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt
 		http.NotFound(w, r)
 		return nil, false
 	}
-	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	stack, err := h.stackNamed(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return nil, false
@@ -136,8 +136,8 @@ func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt
 	}
 	audit.NoteTarget(r.Context(), id, "", "")
 	ref := &agentapi.FileRef{Stack: stack.Name, Kind: r.PostForm.Get("kind"), Name: r.PostForm.Get("name"), Path: in}
-	at := &dataAt{host: id, limit: settings.MaxBytes, ref: ref}
-	at.page = &dataPage{pageData: h.head(r, "stacks").under("/stacks"), Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
+	at := &dataAt{host: id, limit: settings.MaxBytes, stack: stack.ID, ref: ref}
+	at.page = &dataPage{pageData: h.head(r, "stacks").under("/stacks"), Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
 		Kind: ref.Kind, Place: ref.Name, Path: dataPath(string(in)), Moved: r.PostForm.Has("kind")}
 	at.page.CSRF = h.Auth.CSRFFor(r)
 	if ref.Kind != "" {
@@ -202,7 +202,7 @@ func (h *filePages) dataList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *filePages) dataPlaces(ctx context.Context, at *dataAt) error {
-	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.ref.Stack)
+	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.stack)
 	if err != nil {
 		return err
 	}

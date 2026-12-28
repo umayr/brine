@@ -51,6 +51,14 @@ func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Groups = groups
 		data.PullHosts = h.pullHosts(r.Context(), r.URL.Query().Get("host"))
+		// Of the hosts listed, those that can be changed.
+		for _, host := range data.PullHosts {
+			if host.Why == "" && slices.ContainsFunc(groups, func(g hostGroup) bool { return g.ID == host.ID }) {
+				data.RemoveOn = append(data.RemoveOn, host)
+			}
+		}
+	} else {
+		data.RemoveOn = []pullHost{{ID: localGroupID}}
 	}
 	h.render(w, "images/index.html", data)
 }
@@ -67,27 +75,62 @@ type imageRow struct {
 // offer to remove a kept one.
 func (r imageRow) Kept() string { return engine.KeptLabel(r.Tags) }
 
-// Repository and Tag are the parts of the image's name, and OtherTags its
-// further names.
-func (r imageRow) Repository() string {
-	if len(r.Tags) == 0 {
-		return "untagged"
+// ref is the name the row is called by: the first that is not of a copy Brine
+// keeps, or "" for an image without one.
+func (r imageRow) ref() string {
+	for _, tag := range r.Tags {
+		if engine.KeptLabel([]string{tag}) == "" {
+			return tag
+		}
 	}
-	return strings.TrimSuffix(r.Tags[0], ":"+imageTag(r.Tags[0]))
+	return ""
+}
+
+// Repository and Tag are the parts of the shown name, which is short: a digest
+// is cut, and a kept copy's own name is words. OtherTags are the further names,
+// and FullName what the shown one leaves out.
+func (r imageRow) Repository() string {
+	ref := r.ref()
+	switch {
+	case len(r.Tags) == 0:
+		return "untagged"
+	case ref == "" && r.Kept() == "Kept for a snapshot":
+		return "kept image" // it may be the one in use
+	case ref == "":
+		return "old image, kept"
+	}
+	name, _, _ := strings.Cut(ref, "@")
+	return strings.TrimSuffix(name, ":"+imageTag(name))
 }
 
 func (r imageRow) Tag() string {
 	if len(r.Tags) == 0 {
-		return r.ID
+		return shortImage(r.ID)
 	}
-	return imageTag(r.Tags[0])
+	ref := r.ref()
+	if _, digest, ok := strings.Cut(ref, "@"); ok {
+		tag := imageTag(ref)
+		return tag + "@" + splitImageRef(digest).Head
+	}
+	return imageTag(ref)
 }
 
 func (r imageRow) OtherTags() []string {
-	if len(r.Tags) < 2 {
+	ref := r.ref()
+	if ref == "" {
 		return nil
 	}
-	return r.Tags[1:]
+	return slices.DeleteFunc(slices.Clone(r.Tags), func(tag string) bool { return tag == ref })
+}
+
+func (r imageRow) FullName() []string {
+	switch ref := r.ref(); {
+	case ref == "":
+		return r.Tags
+	case strings.Contains(ref, "@"):
+		return []string{ref}
+	}
+	return nil
 }
 
 // Search is what the filter box matches.
@@ -107,6 +150,13 @@ type imageRowsData struct {
 	// use, could not be read. "Unused" would then be a guess, so an image with no
 	// known user is shown as unavailable instead.
 	UsedByUnavailable bool
+	// Stale is set when the rows are of an earlier read.
+	Stale bool
+}
+
+// Unused is whether the image is known to be used by nothing now.
+func (d imageRowsData) Unused(r imageRow) bool {
+	return !d.Stale && !d.UsedByUnavailable && len(r.UsedBy) == 0
 }
 
 // Group is the host in the rows' IDs.
@@ -278,6 +328,9 @@ type imageListData struct {
 	Groups []hostGroup
 	// PullHosts is the Host select of the pull dialog, only when groups are on.
 	PullHosts []pullHost
+	// RemoveOn are the hosts whose unused images are offered for removal, in the
+	// review that Disk usage has. Without paired hosts it is this one, unnamed.
+	RemoveOn []pullHost
 }
 
 // pullHost is a host the pull dialog offers. A host that cannot pull is listed

@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -23,28 +24,28 @@ import (
 // limitedTokenRoutes are all that a limited token reaches, with the right each
 // needs. A route that is not here has to be refused, one added later too.
 var limitedTokenRoutes = map[string]auth.Right{
-	"GET /api/stacks/":                                   auth.RightRead,
-	"GET /api/stacks/{name}/containers":                  auth.RightRead,
-	"GET /api/stacks/{name}/updates":                     auth.RightRead,
-	"GET /api/stacks/{name}/snapshots":                   auth.RightRead,
-	"GET /api/stacks/{name}/backup":                      auth.RightRead,
-	"GET /api/stacks/{name}/requests":                    auth.RightRead,
-	"GET /api/stacks/{name}/requests/{id}":               auth.RightRead,
-	"GET /api/stacks/{name}/containers/{container}/logs": auth.RightRead,
-	"GET /api/runs":                                      auth.RightRead,
-	"GET /api/runs/{id}":                                 auth.RightRead,
+	"GET /api/stacks/":                                          auth.RightRead,
+	"GET /api/stacks/{host}/{name}/containers":                  auth.RightRead,
+	"GET /api/stacks/{host}/{name}/updates":                     auth.RightRead,
+	"GET /api/stacks/{host}/{name}/snapshots":                   auth.RightRead,
+	"GET /api/stacks/{host}/{name}/backup":                      auth.RightRead,
+	"GET /api/stacks/{host}/{name}/requests":                    auth.RightRead,
+	"GET /api/stacks/{host}/{name}/requests/{id}":               auth.RightRead,
+	"GET /api/stacks/{host}/{name}/containers/{container}/logs": auth.RightRead,
+	"GET /api/runs":      auth.RightRead,
+	"GET /api/runs/{id}": auth.RightRead,
 
-	"GET /api/stacks/{name}/plan":     auth.RightPlan,
-	"POST /api/stacks/{name}/plan":    auth.RightPlan,
-	"POST /api/stacks/{name}/updates": auth.RightPlan,
+	"GET /api/stacks/{host}/{name}/plan":     auth.RightPlan,
+	"POST /api/stacks/{host}/{name}/plan":    auth.RightPlan,
+	"POST /api/stacks/{host}/{name}/updates": auth.RightPlan,
 
-	"POST /api/stacks/{name}/apply":       auth.RightDeploy,
-	"POST /api/stacks/{name}/update/pull": auth.RightDeploy,
-	"POST /api/stacks/{name}/update":      auth.RightDeploy,
-	"POST /api/stacks/{name}/start":       auth.RightDeploy,
-	"POST /api/stacks/{name}/stop":        auth.RightDeploy,
-	"POST /api/stacks/{name}/restart":     auth.RightDeploy,
-	"POST /api/stacks/{name}/job":         auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/apply":       auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/update/pull": auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/update":      auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/start":       auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/stop":        auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/restart":     auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/job":         auth.RightDeploy,
 }
 
 // limited makes a token limited to those stacks, or to all without any.
@@ -84,7 +85,7 @@ func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
 					continue
 				}
 				method, pattern, _ := strings.Cut(route, " ")
-				named := strings.HasPrefix(pattern, "/api/stacks/{name}")
+				named := strings.HasPrefix(pattern, "/api/stacks/{host}/{name}")
 				path := strings.Replace(routePath(strings.Replace(pattern, "{name}", "STACK", 1)), "STACK", "app", 1)
 				need, listed := limitedTokenRoutes[route]
 				want := listed && right >= need
@@ -128,7 +129,7 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 	rig := newLimitedRig(t)
 	member := func(name string) runs.Member {
 		made := rig.bound(name)[0].Made
-		return runs.Member{Stack: name, StackID: webhooks.StackID(name, made), TargetID: "local"}
+		return runs.Member{Stack: store.StackID(name), Identity: webhooks.StackID(store.StackID(name), made), TargetID: "local"}
 	}
 	ids := map[string]string{}
 	for name, members := range map[string][]runs.Member{"mine": {member("app")}, "theirs": {member("other")}, "both": {member("app"), member("other")}} {
@@ -160,14 +161,14 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 			t.Errorf("%s for all stacks: %d %s", path, w.Code, w.Body)
 		}
 	}
-	if w := rig.do(token, "GET", "/api/stacks/app/containers", nil); w.Code != 200 || strings.Contains(w.Body.String(), "other") || strings.Contains(w.Body.String(), "loose") {
+	if w := rig.do(token, "GET", "/api/stacks/local/app/containers", nil); w.Code != 200 || strings.Contains(w.Body.String(), "other") || strings.Contains(w.Body.String(), "loose") {
 		t.Errorf("containers: %d %s", w.Code, w.Body)
 	}
 
 	// A token stays with the stack it was made for, not with the name.
 	testutil.OK(t, rig.stacks.Delete("app"))
 	testutil.Create(t, rig.stacks, "app", "// another one\n")
-	if w := rig.do(token, "GET", "/api/stacks/app/containers", nil); w.Code != http.StatusNotFound {
+	if w := rig.do(token, "GET", "/api/stacks/local/app/containers", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a later stack of the name: %d %s", w.Code, w.Body)
 	}
 	if w := rig.do(token, "GET", "/api/stacks", nil); w.Code != 200 || strings.Contains(w.Body.String(), "app") {
@@ -188,7 +189,7 @@ func TestAPlanNamesNoOtherStacksContainer(t *testing.T) {
 		token string
 		named bool
 	}{"chosen": {rig.limited("ci", auth.RightPlan, "app"), false}, "all": {rig.limited("ci-all", auth.RightPlan), true}, "owner": {rig.ownerToken, true}} {
-		w := rig.do(c.token, "GET", "/api/stacks/app/plan", nil)
+		w := rig.do(c.token, "GET", "/api/stacks/local/app/plan", nil)
 		got := w.Body.String()
 		if strings.Contains(got, "other-web") != c.named || !strings.Contains(got, "/srv/app") || !strings.Contains(got, "0.0.0.0:80/tcp") || !strings.Contains(got, "fail") {
 			t.Errorf("%s: %s", name, got)
@@ -204,13 +205,13 @@ func TestALimitedTokenApprovesNothing(t *testing.T) {
 	rig.host.outcome, rig.host.images = "succeeded", &agentapi.PlanImages{}
 	token := rig.limited("ci", auth.RightDeploy, "app")
 	testutil.OK(t, rig.stacks.SetApproval("app", true, "carol"))
-	id := rig.ok(token, "POST", "/api/stacks/app/update/pull", nil)["request_id"]
-	if w := rig.do(token, "POST", "/api/stacks/app/update", map[string]any{"request": id}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "waiting_for_approval") || rig.host.appliesNow() != 0 {
+	id := rig.ok(token, "POST", "/api/stacks/local/app/update/pull", nil)["request_id"]
+	if w := rig.do(token, "POST", "/api/stacks/local/app/update", map[string]any{"request": id}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "waiting_for_approval") || rig.host.appliesNow() != 0 {
 		t.Errorf("%d %s, applied %d", w.Code, w.Body, rig.host.appliesNow())
 	}
 	testutil.OK(t, rig.stacks.SetApproval("app", false, "carol"))
-	id = rig.ok(token, "POST", "/api/stacks/app/update/pull", nil)["request_id"]
-	if w := rig.do(token, "POST", "/api/stacks/app/update", map[string]any{"request": id}); w.Code != 200 || rig.host.appliesNow() != 1 {
+	id = rig.ok(token, "POST", "/api/stacks/local/app/update/pull", nil)["request_id"]
+	if w := rig.do(token, "POST", "/api/stacks/local/app/update", map[string]any{"request": id}); w.Code != 200 || rig.host.appliesNow() != 1 {
 		t.Errorf("without a second person: %d %s", w.Code, w.Body)
 	}
 }
@@ -224,22 +225,22 @@ func TestTheTokenFormMakesALimitedToken(t *testing.T) {
 	}
 	for what, form := range map[string]url.Values{
 		"no stack":       {"name": {"a"}, "days": {"30"}, "right": {"plan"}, "password": {rig.password}},
-		"missing stack":  {"name": {"a"}, "days": {"30"}, "right": {"plan"}, "password": {rig.password}, "stack": {"missing"}},
-		"no right":       {"name": {"a"}, "days": {"30"}, "password": {rig.password}, "stack": {"app"}},
-		"wrong password": {"name": {"a"}, "days": {"30"}, "right": {"plan"}, "password": {"wrong"}, "stack": {"app"}},
-		"too long":       {"name": {"a"}, "days": {"366"}, "right": {"plan"}, "password": {rig.password}, "stack": {"app"}},
-		"no end":         {"name": {"a"}, "right": {"plan"}, "password": {rig.password}, "stack": {"app"}},
+		"missing stack":  {"name": {"a"}, "days": {"30"}, "right": {"plan"}, "password": {rig.password}, "stack": {"local/missing"}},
+		"no right":       {"name": {"a"}, "days": {"30"}, "password": {rig.password}, "stack": {"local/app"}},
+		"wrong password": {"name": {"a"}, "days": {"30"}, "right": {"plan"}, "password": {"wrong"}, "stack": {"local/app"}},
+		"too long":       {"name": {"a"}, "days": {"366"}, "right": {"plan"}, "password": {rig.password}, "stack": {"local/app"}},
+		"no end":         {"name": {"a"}, "right": {"plan"}, "password": {rig.password}, "stack": {"local/app"}},
 	} {
 		if w := create(form); w.Code/100 != 4 {
 			t.Errorf("%s: %d", what, w.Code)
 		}
 	}
-	w := create(url.Values{"name": {"nightly"}, "days": {"30"}, "right": {"plan"}, "password": {rig.password}, "stack": {"app"}})
+	w := create(url.Values{"name": {"nightly"}, "days": {"30"}, "right": {"plan"}, "password": {rig.password}, "stack": {"local/app"}})
 	secret := regexp.MustCompile(`<code>([^<]{20,})</code>`).FindStringSubmatch(w.Body.String())
 	if w.Code != 200 || secret == nil || !strings.Contains(w.Body.String(), "plan: app") || !strings.Contains(w.Body.String(), "never") {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := rig.do(secret[1], "GET", "/api/stacks/app/containers", nil); w.Code != 200 {
+	if w := rig.do(secret[1], "GET", "/api/stacks/local/app/containers", nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
 	page := rig.page("GET", "/settings/tokens", nil).Body.String()

@@ -55,7 +55,7 @@ func stackInventoryRoute(t *testing.T, st *store.FSStore, eng engine.Engine) htt
 func requestStackInventory(t *testing.T, route http.Handler) string {
 	t.Helper()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/web/stacks/demo/containers", nil)
+	r := httptest.NewRequest(http.MethodGet, "/web/stacks/local/demo/containers", nil)
 	r.Header.Set("HX-Request", "true")
 	route.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
@@ -66,7 +66,7 @@ func requestStackInventory(t *testing.T, route http.Handler) string {
 
 func assertInventoryUnavailable(t *testing.T, body string) {
 	t.Helper()
-	for _, want := range []string{"role=\"alert\"", "ui-alert-unknown", "Containers not readable", "Retry", "hx-get=\"/web/stacks/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry reading the containers\""} {
+	for _, want := range []string{"role=\"alert\"", "ui-alert-unknown", "Containers not readable", "Retry", "hx-get=\"/web/stacks/local/demo/containers\"", "hx-target=\"#stack-containers\"", "hx-sync=\"#stack-containers:replace\"", "hx-disabled-elt=\"this\"", "10000", "aria-label=\"Retry reading the containers\""} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}

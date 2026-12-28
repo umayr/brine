@@ -76,7 +76,7 @@ func (h *settingsPages) alertLimits(d webhooks.AlertDestination) (out alertLimit
 	if stacks, err := h.Stacks.List(); err == nil {
 		slices.SortFunc(stacks, func(a, b *store.Stack) int { return strings.Compare(a.Name, b.Name) })
 		for _, st := range stacks {
-			ids, names = append(ids, webhooks.StackID(st.Name, st.CreatedAt)), append(names, st.Name)
+			ids, names = append(ids, webhooks.StackID(st.ID, st.CreatedAt)), append(names, h.label(st))
 		}
 	}
 	out.Stacks = choice(d.Stacks, "A stack that is gone or cannot be read", ids, names)
@@ -90,6 +90,8 @@ type alertSettingsData struct {
 	Destinations                  []alertView
 	New                           []alertKindView
 	NewLimits                     alertLimits
+	// Added is the destination just added, whose test gets the focus.
+	Added string
 }
 
 // alertChoice is every kind of alert, ticked where chosen has it, or by
@@ -104,7 +106,7 @@ func alertChoice(chosen []string) []alertKindView {
 
 func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
+	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil), Added: r.URL.Query().Get("added")}
 	if h.hooks() != nil && auth.IsOwner(r) {
 		list, err := h.hooks().AlertDestinations(r.Context())
 		d.Available, d.Lost = err == nil, h.hooks().AlertsLost()
@@ -205,12 +207,17 @@ func (h *settingsPages) alertSave(w http.ResponseWriter, r *http.Request) {
 	if private {
 		audit.NoteOption(r.Context(), "private-network")
 	}
-	_, err := h.hooks().SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r), Look: webhooks.Appearance{Theme: f.Get("look_theme"), Accent: f.Get("look_accent")}})
+	id := chi.URLParam(r, "id")
+	saved, err := h.hooks().SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: id, Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r), Look: webhooks.Appearance{Theme: f.Get("look_theme"), Accent: f.Get("look_accent")}})
 	if err != nil {
 		h.alertError(w, err)
 		return
 	}
-	w.Header().Set("HX-Redirect", "/settings/alerts")
+	page := "/settings/alerts"
+	if id == "" {
+		page += "?added=" + url.QueryEscape(saved.ID)
+	}
+	w.Header().Set("HX-Redirect", page)
 }
 
 func (h *settingsPages) alertTest(w http.ResponseWriter, r *http.Request) {

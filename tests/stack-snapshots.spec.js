@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Saved data against the rollback fixture's synthetic agent: "library" saves
 // before an update and can restore, and a restore of "reports" failed. Nothing
@@ -11,14 +12,14 @@ let cookies;
 async function open(page, stack) {
   if (cookies) {
     await page.context().addCookies(cookies);
-    await page.goto(`${base}/stacks/${stack}`);
+    await page.goto(`${base}${stackPath(stack)}`);
     return;
   }
-  await page.goto(`${base}/login?next=%2Fstacks%2F${stack}`);
+  await page.goto(`${base}/login?next=%2Fstacks%2Flocal%2F${stack}`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(`**/stacks/${stack}`);
+  await page.waitForURL(`**${stackPath(stack)}`);
   cookies = await page.context().cookies();
 }
 
@@ -79,9 +80,9 @@ for (const theme of ['dark', 'light']) {
         await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
         const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
-        await expect(record).toContainText('Deployed, snapshot removal not known');
+        await expect(record).toContainText('Deployed, snapshot removal unknown');
         await expect(record.locator('[data-snapshot-result]')).toHaveAttribute('data-snapshot-result', 'remove_unknown');
-        await expect(record.getByRole('button', { name: 'Unblock this stack' })).toHaveCount(0);
+        await expect(record.getByRole('button', { name: 'Unblock' })).toHaveCount(0);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await record.screenshot({ path: info.outputPath('stuck.png') });
         await page.goto(`${base}/attention`);
@@ -108,13 +109,23 @@ for (const theme of ['dark', 'light']) {
         await expect(stuck.locator('[data-snapshot-image-id]')).toHaveText('cccccccccccc');
         await expect(stuck.locator('[data-snapshot-state]')).toHaveText('remove_unknown');
         await expect(stuck.locator('[data-snapshot-removal]')).toContainText('can no longer be restored');
-        await expect(stuck.getByRole('button', { name: 'Restore data' })).toHaveCount(0);
+        await expect(stuck.locator('[data-snapshot-restore]')).toHaveCount(0);
+        await expect(stuck.locator('[data-snapshot-says]')).toHaveText('Removal unknown');
+        // One line each: the rest is opened, by keyboard too.
+        await expect(stuck.locator('[data-snapshot-state]')).toBeHidden();
+        await stuck.locator('[aria-controls]').focus();
+        await page.keyboard.press('Enter');
+        await expect(stuck.locator('[data-snapshot-state]')).toBeVisible();
+        await expect(stuck.locator('[data-snapshot-removal]')).toBeVisible();
         await expect(list.locator('[data-snapshot-foreign]')).toHaveText(['No record in Brine of who saved it. Restoring it takes its own confirmation.']);
         await expect(list).toContainText('Safety copy');
         await expect(list).toContainText('still stored');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await list.screenshot({ path: info.outputPath('saved.png') });
-        await list.getByRole('button', { name: 'Restore data' }).first().click();
+        const restore = list.locator('[data-snapshot-restore]').first();
+        await expect(restore).toBeVisible();
+        await restore.focus();
+        await page.keyboard.press('Enter');
         const review = page.locator('[data-host-review]');
         await expect(review.locator('[data-snapshot-step="restore"]')).toContainText('Everything written after that time is lost');
         await expect(review.locator('[data-snapshot-step="save"]')).toContainText('Safety copy of web');
@@ -130,7 +141,7 @@ for (const theme of ['dark', 'light']) {
         const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
         await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
-        await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).getByRole('button', { name: 'Restore data' }).click();
+        await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).locator('[data-snapshot-restore]').click();
         const review = page.locator('[data-host-review]');
         const confirm = review.locator('[data-host-unrecorded="web"]');
         await expect(confirm).toContainText('2026-03-04 05:06 UTC');
@@ -142,7 +153,7 @@ for (const theme of ['dark', 'light']) {
 
       test('a review over unknown data offers the ways on in place', async ({ page }, info) => {
         await open(page, 'reports');
-        await page.locator('[data-data-unknown="web"]').getByRole('button', { name: 'Use the data as it is' }).click();
+        await page.locator('[data-data-unknown="web"]').getByRole('button', { name: 'Keep data' }).click();
         const review = page.locator('[data-host-review]');
         await expect(review.locator('[data-host-accept-data]')).toContainText('will run on whatever is there now');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -166,7 +177,7 @@ for (const theme of ['dark', 'light']) {
         await open(page, 'reports');
         const banner = page.locator('[data-data-unknown="web"]');
         await expect(banner).toContainText('web is down: its data is unknown');
-        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Use the data as it is/, /The old data was deleted, start fresh/]);
+        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Keep data/, /Start fresh/]);
         // The fixture's safety copy is expired and its image is gone.
         await expect(banner.locator('[data-unknown-image-gone]')).toContainText('image of the safety copy');
         expect(await overflow(page)).toBeLessThanOrEqual(0);

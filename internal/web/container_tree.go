@@ -15,10 +15,7 @@ import (
 // The Containers page lists one host's containers by stack: Brine's stacks on
 // that host first, then what other tools run there.
 
-const (
-	composeProjectLabel = "com.docker.compose.project"
-	noGroupName         = "No group"
-)
+const composeProjectLabel = "com.docker.compose.project"
 
 // brineStacks are the stacks Brine knows, on every host. Without them, every
 // container is listed as another tool's, which claims nothing for Brine.
@@ -32,7 +29,7 @@ func (h *containerPages) brineStacks() []*store.Stack {
 
 // marked is what one host's engine said, with what Brine knows in it.
 func (h *containerPages) marked(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
-	return h.namedImages(h.Deploys.MarkedOn(host, stacks, list))
+	return h.namedImages(host, h.Deploys.MarkedOn(host, stacks, list))
 }
 
 type ctrTree struct {
@@ -52,6 +49,9 @@ type ctrGroup struct {
 	Words       []ctrWord
 	Open        bool
 	Members     []ctrMember
+	// Alone is a container of no stack and no project: its own row, not a group,
+	// named and ordered by itself among the other tools'.
+	Alone bool
 }
 
 type ctrWord struct{ Level, Text string }
@@ -64,20 +64,15 @@ type ctrMember struct {
 	Level, Label, Words, Filter string
 	// Version is the image's tag, and Said the engine's own status.
 	Version, Said string
+	Address       stackAddress
 	Stale, Other  bool
 	// Search is what the filter box matches.
 	Search string
 }
 
-// ctrClassWords is how a group counts its members that are not fine.
-var ctrClassWords = map[string]string{
-	"unhealthy": "unhealthy", "restarting": "restarting", "failed": "crashed", "killed": "killed", "aside": "set aside",
-	"waiting": "waiting for storage", "stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
-}
-
 // containerTree groups a host's containers. stale marks them as the last ones a
 // host reported, which never look current. stacks are Brine's, on every host.
-func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []*store.Stack, stale bool) ctrTree {
+func containerTree(host, hostName, address string, list []engine.ContainerInfo, stacks []*store.Stack, stale bool) ctrTree {
 	mine := map[string]bool{}
 	for _, s := range stacks {
 		if cmp.Or(s.Host, localGroupID) == host {
@@ -92,25 +87,32 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 	for _, c := range list {
 		k := key{name: c.Stack}
 		if c.Stack == "" || !mine[c.Stack] {
-			k = key{other: true, name: cmp.Or(c.Stack, c.Labels[composeProjectLabel], noGroupName)}
+			k = key{other: true, name: cmp.Or(c.Stack, c.Labels[composeProjectLabel])}
 		}
 		grouped[k] = append(grouped[k], c)
 	}
 	tree := ctrTree{Host: host, HostName: hostName}
 	for k, members := range grouped {
+		if k == (key{other: true}) {
+			for _, c := range members {
+				g := ctrGroupOf(host, "", true, []engine.ContainerInfo{c}, stale)
+				g.Name, g.Alone = c.Name, true
+				tree.Others = append(tree.Others, g)
+			}
+			continue
+		}
 		g := ctrGroupOf(host, k.name, k.other, members, stale)
 		if k.other {
 			g.Bring = bringLink(host, k.name, members, stale)
 			tree.Others = append(tree.Others, g)
 		} else {
-			g.Href = "/stacks/" + k.name
+			g.Href = stackHref(address + "/" + k.name)
 			tree.Mine = append(tree.Mine, g)
 		}
 	}
 	for _, groups := range [][]ctrGroup{tree.Mine, tree.Others} {
 		slices.SortFunc(groups, func(a, b ctrGroup) int {
-			// Containers that belong to nothing come last.
-			return cmp.Or(levelRank[a.Level]-levelRank[b.Level], compareBool(a.Name == noGroupName, b.Name == noGroupName), strings.Compare(a.Name, b.Name))
+			return cmp.Or(levelRank[a.Level]-levelRank[b.Level], compareBool(a.Alone, b.Alone), strings.Compare(a.Name, b.Name))
 		})
 	}
 	return tree
@@ -146,20 +148,20 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	for _, c := range list {
 		cl := classifyContainer(c)
 		m := ctrMember{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID,
-			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Said: c.Status + healthNote(c), Stale: stale, Other: other}
+			Level: cl.Mark(), Label: cl.Label, Filter: cl.Group, Version: imageTag(c.Image), Address: serviceAddress(c.Labels[addressLabel], nil), Said: cmp.Or(c.Status, c.State) + healthNote(c), Stale: stale, Other: other}
 		if host != localGroupID {
 			m.RowID, m.Href = "hc-"+host+"-"+c.ID, "/hosts/"+host+"/containers/"+c.ID
 		}
 		if stale {
 			m.Level, m.Label = levelUnknown, "Last reported: "+cl.Label
 		} else if cl.Class != "running" {
-			m.Words = ctrClassWords[cl.Class]
+			m.Words = deploys.ClassWord(cl.Class)
 		}
 		m.Search = strings.ToLower(strings.Join(append([]string{c.Name, c.Image, name, c.Status, cl.Label, c.ID}, c.Ports...), " "))
 		g.Members = append(g.Members, m)
 
 		if !stale && counted[c.ID] && cl.Class != "running" {
-			w := ctrWord{Level: m.Level, Text: ctrClassWords[cl.Class]}
+			w := ctrWord{Level: m.Level, Text: deploys.ClassWord(cl.Class)}
 			if count[w] == 0 {
 				words = append(words, w)
 			}

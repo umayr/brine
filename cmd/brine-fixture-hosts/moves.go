@@ -58,8 +58,9 @@ func fixtureMoves(d *web.Deps) (func(), error) {
 		if stack == "" {
 			continue
 		}
-		if _, err = stacks.Create(stack, "// synthetic\n"); err == nil {
-			err = stacks.SetHost(stack, id)
+		var made *store.Stack
+		if made, err = stacks.Create(stack, "// synthetic\n"); err == nil {
+			err = stacks.SetHost(made.ID, id)
 		}
 		if err != nil {
 			stop()
@@ -136,7 +137,7 @@ func (f *fixtureMove) Down(_ context.Context, _ moves.Move, host string, planned
 	return nil
 }
 
-func (f *fixtureMove) Record(_, request string) (*hostdeploy.Record, error) {
+func (f *fixtureMove) Record(_ store.StackID, request string) (*hostdeploy.Record, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if rec := f.sent[request]; rec != nil {
@@ -145,11 +146,13 @@ func (f *fixtureMove) Record(_, request string) (*hostdeploy.Record, error) {
 	return nil, hostdeploy.ErrNotFound
 }
 
-func (f *fixtureMove) Settled(_ context.Context, stack, request string) (*hostdeploy.Record, error) {
+func (f *fixtureMove) Settled(_ context.Context, stack store.StackID, request string) (*hostdeploy.Record, error) {
 	return f.Record(stack, request)
 }
 
-func (f *fixtureMove) Target(stack string) (string, error) {
+func (f *fixtureMove) Claim(_ moves.Move, _ string, take func() error) error { return take() }
+
+func (f *fixtureMove) Target(stack store.StackID) (string, error) {
 	st, err := f.stacks.Get(stack)
 	if err != nil {
 		return "", err
@@ -161,5 +164,5 @@ func (f *fixtureMove) SetTarget(_ context.Context, m moves.Move, host string) er
 	return f.stacks.SetHost(m.Stack, host)
 }
 
-func (f *fixtureMove) Hold(context.Context, string) (func(), error) { return func() {}, nil }
-func (f *fixtureMove) Tell(moves.Move, moves.Step, *moves.Reason)   {}
+func (f *fixtureMove) Hold(context.Context, store.StackID) (func(), error) { return func() {}, nil }
+func (f *fixtureMove) Tell(moves.Move, moves.Step, *moves.Reason)          {}

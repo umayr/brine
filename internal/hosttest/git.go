@@ -45,7 +45,7 @@ func GitStack(t *testing.T, stacks *store.FSStore) (push func(body string)) {
 		t.Fatal(err)
 	}
 	git(base, "clone", "-q", "--branch", "main", origin, repo)
-	if _, err = stacks.CreateFromGit("g", &store.GitSource{URL: origin, Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+	if _, err = stacks.CreateFromGit("g", "", "g", &store.GitSource{URL: origin, Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	return push

@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const parts = require('./host-parts');
+const { apiStackPath, stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // Stacks on this machine deploy through Brine's own agent here, so the page has
 // the agent's Plan and no Deploy button.
@@ -17,14 +18,14 @@ test('with local deploys on, Delete sends the typed name and leaves the page', a
   page.on('pageerror', err => errors.push(err.message));
   let posts = 0, release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/stacks/observability', async route => {
+  await page.route(`**${apiStackPath('observability')}`, async route => {
     expect(route.request().method()).toBe('DELETE');
     expect(route.request().postDataJSON()).toEqual({ remove_containers: true, confirm: 'observability' });
     posts++;
     await held;
     return route.fulfill({ status: 204 });
   });
-  await page.goto(new URL('/stacks/observability', base).href);
+  await page.goto(new URL(stackPath('observability'), base).href);
   await expect(page.locator('#deploy-button')).toHaveCount(0);
   const plan = page.locator('#host-plan-button');
   await expect(plan).toBeVisible();
@@ -51,18 +52,18 @@ test('with local deploys on, Git push runs and lets the stack actions go', async
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   let posts = 0;
-  await page.route('**/api/stacks/repo/git/push', route => {
+  await page.route(`**${apiStackPath('repo')}/git/push`, route => {
     if (route.request().method() === 'GET') return route.continue();
     expect(route.request().postDataJSON()).toEqual({ token: expect.any(String), message: 'Synthetic commit' });
     posts++;
     return route.fulfill({ contentType: 'text/plain', body: '[brine:done] git push complete\n' });
   });
-  await page.goto(new URL('/stacks/repo', base).href);
+  await page.goto(new URL(stackPath('repo'), base).href);
   await expect(page.locator('#deploy-button')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Commit and push', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Commit and push' });
+  await page.getByRole('button', { name: 'Push', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Push' });
   await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Synthetic commit');
-  await dialog.getByRole('button', { name: 'Commit and push', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Push', exact: true }).click();
   await expect(page.locator('#action-status')).toHaveText('complete');
   // Released afterwards: Delete and the agent's Plan can be used again.
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
@@ -73,7 +74,7 @@ test('with local deploys on, Git push runs and lets the stack actions go', async
 
 test('at 390 px, the last auto-deploy keeps a compact state beside its commit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(new URL('/stacks/auto', base).href);
+  await page.goto(new URL(stackPath('auto'), base).href);
   const last = page.locator('#git-auto-deploy-last');
   await expect(last).toContainText('Refused');
   await expect(last).toContainText('96ef05b');
@@ -88,7 +89,7 @@ test('at 390 px, the last auto-deploy keeps a compact state beside its commit', 
 
 test('at 390 px, the auto-deploy switch names the commit that turning it on deploys', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(new URL('/stacks/repo', base).href);
+  await page.goto(new URL(stackPath('repo'), base).href);
   const next = page.locator('#git-auto-deploy-next');
   await page.locator('details', { has: next }).last().evaluate(node => { node.open = true; });
   await expect(next).toContainText(/Turning it on deploys the branch's newest commit\. At the last pull that was [0-9a-f]{7,}\./);
@@ -99,7 +100,7 @@ for (const theme of ['light', 'dark']) {
   test(`at 390 px in the ${theme} theme, the Plan tab it opens is fully in view`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme });
-    await page.goto(new URL('/stacks/observability', base).href);
+    await page.goto(new URL(stackPath('observability'), base).href);
     await page.locator('#host-plan-button').click();
     const tab = page.locator('#tab-Plan');
     await expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -114,14 +115,14 @@ for (const theme of ['light', 'dark']) {
 for (const [name, answer, words, why, signIn] of [
   ['Brine cannot be reached', route => route.abort(), 'Connection lost, checking', 'never sent again', null],
   ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Connection lost, checking', 'never sent again', null],
-  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Fobservability'],
-  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome not known', 'Request not found', null],
+  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Flocal%2Fobservability'],
+  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome unknown', 'Request not found', null],
 ]) {
   test(`when ${name} after an apply is sent, the page says so and never shows success`, async ({ page }) => {
-    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(parts.sent));
-    await page.route('**/web/stacks/observability/host/status**', answer);
-    await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({ contentType: 'text/html', body: parts.review('observability') }));
-    await page.goto(new URL('/stacks/observability', base).href);
+    await page.route(`**${webStackPath('observability')}/host/apply`, route => route.fulfill(parts.sent));
+    await page.route(`**${webStackPath('observability')}/host/status**`, answer);
+    await page.route(`**${webStackPath('observability')}/host/plan`, route => route.fulfill({ contentType: 'text/html', body: parts.review('observability') }));
+    await page.goto(new URL(stackPath('observability'), base).href);
     await page.locator('#host-plan-button').click();
     await page.locator('[data-host-apply-button]').click();
     const line = parts.line(page);
@@ -141,8 +142,8 @@ for (const [name, answer, want] of [
   ['gets another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'stack not found\n' }), 'stack not found Nothing was planned.'],
 ]) {
   test(`a Plan that ${name} replaces the spinner with why`, async ({ page }) => {
-    await page.route('**/web/stacks/observability/host/plan', answer);
-    await page.goto(new URL('/stacks/observability', base).href);
+    await page.route(`**${webStackPath('observability')}/host/plan`, answer);
+    await page.goto(new URL(stackPath('observability'), base).href);
     await page.locator('#host-plan-button').click();
     const result = page.locator('#plan-result');
     await expect(result.locator('[data-host-plan-failed]')).toHaveText(want);
@@ -151,3 +152,32 @@ for (const [name, answer, want] of [
     await expect(page.locator('#host-plan-button')).toBeEnabled();
   });
 }
+
+test('each request of a stack page says which stack it shows, and a refusal for another is read out', async ({ page }) => {
+  const refusal = 'This page shows another stack now. Reload it.';
+  await page.goto(new URL(stackPath('observability'), base).href);
+  const shown = await page.locator('meta[name="brine-stack"]').getAttribute('content');
+  expect(shown).toMatch(/^\S+\/observability \S+$/);
+  const said = [];
+  const refuse = (contentType, body) => route => {
+    said.push(route.request().headers()['x-brine-stack']);
+    return route.fulfill({ status: 409, contentType, body });
+  };
+  await page.route(`**${webStackPath('observability')}/host/plan`, refuse('text/plain', refusal));
+  await page.route(`**${apiStackPath('observability')}`, refuse('application/json', JSON.stringify({ error: refusal, code: 'not_deleted' })));
+  await page.locator('#host-plan-button').click();
+  await expect(page.locator('[data-toast]')).toContainText(refusal);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await typeName(page, 'observability');
+  await expect(page.locator('#stack-delete-result')).toHaveText(refusal);
+  // A fetch of the page's own, and a plain form.
+  await page.route('**/said', refuse('text/plain', ''));
+  await page.evaluate(() => fetch('/said'));
+  expect(said).toEqual([shown, shown, shown]);
+  await page.locator('body').evaluate(body => {
+    body.insertAdjacentHTML('beforeend', '<form method="post" action="/said"></form>');
+    body.lastElementChild.addEventListener('submit', event => event.preventDefault());
+    body.lastElementChild.requestSubmit();
+  });
+  expect(await page.locator('form[action="/said"] input[name="_stack"]').inputValue()).toBe(shown);
+});

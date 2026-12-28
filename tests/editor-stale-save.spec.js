@@ -1,12 +1,15 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // The page is made to look stale by changing what it says it opened, so the
 // fixture's files are left as they are.
 test('a stale save keeps the text and offers to load or save over', async ({ page }) => {
-  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+  await page.goto(new URL(`${stackPath('observability')}/edit`, process.env.BRINE_FIXTURE_BASE_URL).href);
   const base = page.locator('#editor-form input[name=base]');
   const opened = await base.inputValue();
   expect(opened).toMatch(/^[0-9a-f]{64}$/);
+  // The page opens with the cursor in the file.
+  await expect(page.locator('.cm-content')).toBeFocused();
   await base.evaluate(el => { el.value = '0'.repeat(64); });
   // By keyboard: a click settles the cursor a moment later, maybe between keys.
   await page.locator('.cm-content').focus();
@@ -22,7 +25,7 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   await expect(page.locator('.cm-content')).toContainText('// draft');
 
   let sent;
-  await page.route('**/web/stacks/observability', route => {
+  await page.route(`**${webStackPath('observability')}`, route => {
     sent = new URLSearchParams(route.request().postData());
     return route.fulfill({ status: 200, contentType: 'text/html', body: 'held' });
   });
@@ -34,7 +37,7 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
 
 test('on a phone the buttons of a stale save stay above the bottom bar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+  await page.goto(new URL(`${stackPath('observability')}/edit`, process.env.BRINE_FIXTURE_BASE_URL).href);
   await page.locator('#editor-form input[name=base]').evaluate(el => { el.value = '0'.repeat(64); });
   await page.locator('.cm-content').focus();
   await page.keyboard.type('// draft ');

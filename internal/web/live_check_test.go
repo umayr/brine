@@ -41,7 +41,7 @@ func TestLiveCheck(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "pkl")
 	testutil.OK(t, os.WriteFile(bin, []byte(liveFakePkl), 0o700))
 	runner := dill.New()
-	runner.ResolveStack = func(string) (string, error) { return "test", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "test", "test", nil }
 	runner.InProcess = &host.ValidateOptions{PklPath: bin}
 	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(h *Handler, values url.Values) *httptest.ResponseRecorder {
@@ -49,6 +49,7 @@ func TestLiveCheck(t *testing.T) {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "test")
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
@@ -80,7 +81,7 @@ func TestLiveCheck(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	readOnly := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "test", Git: &store.GitSource{ReadOnly: true}}), Agent: h.Agent})
+	readOnly := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{ID: "test", Name: "test", Git: &store.GitSource{ReadOnly: true}}), Agent: h.Agent})
 	if w := request(readOnly, url.Values{"pkl_content": {"x"}}); w.Code != http.StatusForbidden {
 		t.Errorf("a read-only stack: %d %s", w.Code, w.Body)
 	}

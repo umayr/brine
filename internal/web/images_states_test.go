@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +125,87 @@ func TestImageRowsUsedBy(t *testing.T) {
 				t.Errorf("a stack is listed once for each of its containers: %s", body)
 			}
 		})
+	}
+}
+
+// The list shows a short name. What it leaves out is in the opened row and in
+// the search.
+func TestImageRowNamesAreShort(t *testing.T) {
+	t.Parallel()
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	kept := "localhost/dill-kept/0011223344556677/8899aabbccddeeff:1798329114207-" + strings.Repeat("c", 64)
+	for _, c := range []struct {
+		tags            []string
+		repository, tag string
+		full            []string
+	}{
+		{[]string{"example/cli:1.2@" + digest}, "example/cli", "1.2@sha256:abababababab", []string{"example/cli:1.2@" + digest}},
+		{[]string{"example/cli@" + digest}, "example/cli", "@sha256:abababababab", []string{"example/cli@" + digest}},
+		{[]string{kept}, "old image, kept", "", []string{kept}},
+		{[]string{kept, "example/app:2"}, "example/app", "2", nil},
+		{[]string{"example/app:2"}, "example/app", "2", nil},
+	} {
+		r := imageRow{ImageInfo: engine.ImageInfo{Tags: c.tags}}
+		if r.Repository() != c.repository || r.Tag() != c.tag || !slices.Equal(r.FullName(), c.full) {
+			t.Errorf("%v: %q %q %v", c.tags, r.Repository(), r.Tag(), r.FullName())
+		}
+		for _, tag := range c.tags {
+			if !strings.Contains(r.Search(), strings.ToLower(tag)) {
+				t.Errorf("%v: %s is not searched", c.tags, tag)
+			}
+		}
+	}
+}
+
+// The chip's images are those nothing is known to use: not one whose use is not
+// known, and not what a host said earlier.
+func TestImageIsUnusedOnlyWhenKnown(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		host   imageRowsData
+		usedBy []string
+		unused bool
+	}{
+		{imageRowsData{}, nil, true},
+		{imageRowsData{}, []string{"shop"}, false},
+		{imageRowsData{UsedByUnavailable: true}, nil, false},
+		{imageRowsData{Stale: true}, nil, false},
+	} {
+		if got := c.host.Unused(imageRow{UsedBy: c.usedBy}); got != c.unused {
+			t.Errorf("%+v used by %v: unused %v", c.host, c.usedBy, got)
+		}
+	}
+}
+
+// Removing is the owner's, so only an owner is led to it.
+func TestRemoveUnusedIsOfferedToTheOwnerAlone(t *testing.T) {
+	t.Parallel()
+	ts, err := parseTemplates()
+	testutil.OK(t, err)
+	one := []pullHost{{ID: localGroupID}}
+	two := []pullHost{{ID: localGroupID, Name: "pantry"}, {ID: "h1", Name: "attic"}}
+	for _, c := range []struct {
+		role      may
+		hosts     []pullHost
+		want, not []string
+	}{
+		{may{}, one, []string{`href="/resources/disk?host=local" hidden>Remove unused<`}, []string{"images-remove-unused"}},
+		{may{}, two, []string{">On pantry<", `href="/resources/disk?host=h1">On attic<`}, nil},
+		{may{}, two[1:], []string{">Remove unused on attic<"}, nil},
+		{may{belowOwner: true}, two, []string{`data-chip="unused"`}, []string{"Remove unused", "images-remove-unused"}},
+		{may{belowOwner: true}, one, nil, []string{"Remove unused"}},
+	} {
+		var out bytes.Buffer
+		testutil.OK(t, ts["images/index.html"].Execute(&out, &imageListData{pageData: pageData{may: c.role}, RemoveOn: c.hosts}))
+		for _, want := range c.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("role %+v, %d hosts: missing %q", c.role, len(c.hosts), want)
+			}
+		}
+		for _, unwanted := range c.not {
+			if strings.Contains(out.String(), unwanted) {
+				t.Errorf("role %+v, %d hosts: unexpected %q", c.role, len(c.hosts), unwanted)
+			}
+		}
 	}
 }

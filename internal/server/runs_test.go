@@ -14,7 +14,9 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -24,7 +26,7 @@ var runner = runs.Person{By: "password", Name: "admin", Via: "cookie"}
 // hostRun saves a run of the rig's stack on its host.
 func hostRun(t *testing.T, s *Server, tr webhooks.Trigger, action string) runs.Run {
 	t.Helper()
-	run, err := s.runs.Save(runs.Run{Name: action, Action: action, Stacks: []runs.Member{{Stack: "example", StackID: tr.StackID, TargetID: tr.TargetID}}})
+	run, err := s.runs.Save(runs.Run{Name: action, Action: action, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: tr.TargetID}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,7 @@ func TestRunOnAReadOnlyHost(t *testing.T) {
 	}
 }
 
-// A backup step is "Back up now" by hand, and a scheduled one is queued with the
+// A backup step is "Backup" by hand, and a scheduled one is queued with the
 // stack's own backup schedule. A scheduled restart goes through the same queue.
 func TestRunStepsThroughTheQueue(t *testing.T) {
 	t.Parallel()
@@ -196,8 +198,27 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 		}
 	}
 
+	// A job the recipe no longer has is refused, at the plan and by the schedule.
+	recipe := hosttest.FakeRecipe(t, s.Agent.Dill())
+	recipe.Jobs(t, "backup")
+	member := runs.Member{Stack: "example", Identity: tr.StackID, TargetID: tr.TargetID}
+	if got := steps.Plan(ctx, runner, runs.Backup, member); got.State != runs.Planned {
+		t.Fatalf("a job the recipe has: %+v", got)
+	}
+	recipe.Jobs(t, "export")
+	nightly := runs.Run{ID: "run_gone", Name: "nightly", Action: runs.Backup, Stacks: []runs.Member{member}}
+	for when, got := range map[string]runs.Step{
+		"plan":     steps.Plan(ctx, runner, runs.Backup, member),
+		"start":    steps.Apply(ctx, runner, runs.Backup, member, runs.Step{State: runs.Planned, Job: "backup"}, func(string) {}),
+		"schedule": steps.Schedule(ctx, nightly, member, func(string) {}),
+	} {
+		if got.State != runs.Refused || got.Words != `The stack has no job "backup".` || host.applies != 3 {
+			t.Errorf("a gone job at %s: %+v applies=%d", when, got, host.applies)
+		}
+	}
+
 	// A stack that moved since the run was saved is left alone.
-	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", StackID: tr.StackID, TargetID: "local"}}}
+	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: "local"}}}
 	if got := steps.Schedule(ctx, moved, moved.Stacks[0], func(string) {}); got.State != runs.Refused || host.applies != 3 {
 		t.Fatalf("moved: %+v applies=%d", got, host.applies)
 	}
@@ -220,7 +241,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		return r
 	}
-	good := `{"name":"nightly","action":"restart","stacks":["web"]}`
+	good := `{"name":"nightly","action":"restart","stacks":["local/web"]}`
 	for name, r := range map[string]*http.Request{
 		"signed out": fixtureRequest(http.MethodPost, "/api/runs", good),
 		"viewer":     api(viewer, true, http.MethodPost, "/api/runs", good),
@@ -231,19 +252,21 @@ func TestRunRequestsAreChecked(t *testing.T) {
 			t.Errorf("%s saved a run: %d", name, code)
 		}
 	}
-	if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["gone"]}`)); code != http.StatusBadRequest {
-		t.Errorf("a stack that is not there: %d %s", code, body)
+	for at, want := range map[string]string{"local/gone": `There is no stack \"local/gone\"."`, "gone": `Write the stack \"gone\" as host/name."`} {
+		if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["`+at+`"]}`)); code != http.StatusBadRequest || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s", at, code, body)
+		}
 	}
 	token := f.token(t, "ci", auth.RoleOwner)
 	scheduled := withToken(token, http.MethodPost, "/api/runs")
-	body := `{"name":"x","action":"restart","stacks":["web"],"at":"02:00","zone":"UTC"}`
+	body := `{"name":"x","action":"restart","stacks":["local/web"],"at":"02:00","zone":"UTC"}`
 	scheduled.Body, scheduled.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
 	scheduled.Header.Set("Content-Type", "application/json")
 	if code, out := send(scheduled); code != http.StatusForbidden {
 		t.Errorf("a token set a schedule: %d %s", code, out)
 	}
 
-	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"web"}})); code != http.StatusSeeOther {
+	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"local/web"}})); code != http.StatusSeeOther {
 		t.Fatalf("save: %d %s", code, out)
 	}
 	all, err := f.s.runs.List()
@@ -350,7 +373,7 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 			if before.State != runs.Planned {
 				t.Fatalf("%+v", before)
 			}
-			s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+			s.deploys.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 			asked := host.sent()
 			if step := startRun(t, s, run.ID, before.ID); step.State != runs.Refused || step.Reason != "stack_moving" {
 				t.Errorf("start: %+v", step)

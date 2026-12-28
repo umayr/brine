@@ -123,21 +123,21 @@ func TestPagesAndStreamsAreNotPacked(t *testing.T) {
 			t.Errorf("%s: %d %v", what, w.Code, w.Header())
 		}
 	}
-	for _, path := range []string{"/", "/stacks", "/stacks/web", "/containers", "/settings", "/web/stacks/web/host/history"} {
+	for _, path := range []string{"/", "/stacks", "/stacks/local/web", "/containers", "/settings", "/web/stacks/local/web/host/history"} {
 		plain(path, r.do("GET", path, header, nil))
 	}
-	planned := r.do("POST", "/web/stacks/web/host/plan", header, url.Values{})
+	planned := r.do("POST", "/web/stacks/local/web/host/plan", header, url.Values{})
 	plain("plan", planned)
 	id := requestID(t, planned.Body.String())
-	apply := r.do("POST", "/web/stacks/web/host/apply", header, url.Values{"request": {id}})
-	pull := r.do("POST", "/web/stacks/web/host/update-pull", header, url.Values{})
+	apply := r.do("POST", "/web/stacks/local/web/host/apply", header, url.Values{"request": {id}})
+	pull := r.do("POST", "/web/stacks/local/web/host/update-pull", header, url.Values{})
 	for what, w := range map[string]*httptest.ResponseRecorder{"apply": apply, "update-pull": pull} {
 		plain(what, w)
 		if !w.Flushed {
 			t.Errorf("%s was not flushed", what)
 		}
 	}
-	plain("output", r.do("GET", "/web/stacks/web/host/output?request="+id, header, nil))
+	plain("output", r.do("GET", "/web/stacks/local/web/host/output?request="+id, header, nil))
 }
 
 // A live stream reaches a browser that takes gzip event by event, while it is

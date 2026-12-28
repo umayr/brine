@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/core"
@@ -18,9 +20,20 @@ type item struct {
 	started bool   // its container was created and started
 	cut     bool   // and not waited for, because the run was over
 	seen    string // a job container the cancel left, as the engine said it was
+	// grace is what a taken over container is given to stop.
+	grace time.Duration
 }
 
 func key(kind ResourceKind, name string) string { return string(kind) + "\x00" + name }
+
+// itemOf is the item of the container with this ID. A container that is taken
+// over can have the name of the one made in its place. a.mu is held.
+func (a *applyRun) itemOf(id string) *item {
+	if it := a.takenItems[id]; it != nil {
+		return it
+	}
+	return a.byKey[key(Container, a.known[id])]
+}
 
 // build lists what the request does, from the plan as it stands after the
 // pulls. It is called with a.mu held, before the journal says running.
@@ -40,6 +53,13 @@ func (a *applyRun) build() {
 			a.byKey[key(res.Kind, res.Name)] = it
 		}
 		return it
+	}
+	a.takenItems = map[string]*item{}
+	for _, t := range a.ev.taken {
+		it := &item{res: ResourceResult{Resource: Resource{Kind: Container, Name: t.Name, Service: t.Service}, Verb: VerbTakeOver,
+			State: ResourceNotAttempted, ContainerID: t.ID}, grace: t.Stop}
+		a.items = append(a.items, it)
+		a.takenItems[t.ID], a.known[t.ID] = it, t.Name
 	}
 	for _, change := range changes(a.ev.cfg, a.stack, a.final, observed{live: a.live, pulls: a.found.pulls, makes: a.found.makes, kept: a.found.kept, ship: a.ev.ship.changes()}) {
 		state := ResourceNotAttempted
@@ -387,6 +407,11 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			// Cancelled with every started step known. A change that was
 			// started has been seen through, none was started after.
 			outcome, reason = OutcomeCancelled, contextError(ctx).(*Error).Reason
+		case len(a.ev.taken) > 0 && errors.Is(err, context.DeadlineExceeded):
+			// The new containers were not ready in time and the old ones are
+			// back, with every step known. transport would read the deadline
+			// as the engine being away.
+			reason = ReasonUnhealthy
 		case transport(err):
 			// The engine stopped answering and did not come back in time.
 			outcome, reason = OutcomeUnknown, ReasonEngineUnavailable
@@ -443,11 +468,32 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 		}
 	}
 	a.restored(restoredServices(err), text)
+	a.settleTaken(restoredServices(err), outcome)
 	for _, it := range a.items {
 		res := it.res.Resource
 		if note := a.notes[res.Service]; note != "" && res.Kind == Container && it.res.Detail == "" &&
 			it.res.Verb != VerbRemove && it.res.Verb != VerbKeep {
 			it.res.Detail = note
+		}
+	}
+}
+
+// settleTaken says where each container that was to be taken over is. a.mu is
+// held.
+func (a *applyRun) settleTaken(back []string, outcome Outcome) {
+	for id, it := range a.takenItems {
+		now := a.where[id]
+		if now == "" {
+			now = "what became of it is not known: look for " + it.res.Resource.Name + " and " + orchestrator.TakenName(it.res.Resource.Name)
+		}
+		switch {
+		case outcome == OutcomeSucceeded:
+			it.res.Detail = "stopped and kept as " + orchestrator.TakenName(it.res.Resource.Name)
+		case slices.Contains(back, it.res.Resource.Service) && it.begun:
+			it.res.State, it.res.Reason = ResourceRestored, ""
+			it.res.Detail = "the old container is back: " + now
+		case it.begun:
+			it.res.Detail = now
 		}
 	}
 }
@@ -471,7 +517,8 @@ func restoredServices(err error) []string {
 func (a *applyRun) restored(services []string, text string) {
 	for _, service := range services {
 		it := a.byService[service]
-		if it == nil {
+		// What was made for a container that was taken over is only gone.
+		if it == nil || a.ev.takes(service) {
 			continue
 		}
 		it.res.State, it.res.Reason = ResourceRestored, ""

@@ -100,7 +100,7 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 	f := secretsServer(t)
 	logs := captureLog(t)
 	cookie, csrf := secretsLogin(t, f.s)
-	if code := request(f.s, http.MethodPost, "/stacks/example/managed-secrets", fmt.Sprintf("_csrf=%s&revision=0&action=save&name=db-password&connection=vault&vaultPath=app/db&property=password", csrf), map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}).Code; code != http.StatusSeeOther {
+	if code := request(f.s, http.MethodPost, "/stacks/local/example/managed-secrets", fmt.Sprintf("_csrf=%s&revision=0&action=save&name=db-password&connection=vault&vaultPath=app/db&property=password", csrf), map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}).Code; code != http.StatusSeeOther {
 		t.Fatalf("bind: %d", code)
 	}
 
@@ -122,7 +122,7 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 	f.s.rewriteSecrets(context.Background())
 
 	pages := []string{
-		"/stacks/example", "/web/stacks/example/managed-secrets",
+		"/stacks/local/example", "/web/stacks/local/example/managed-secrets",
 		"/activity", "/settings", "/settings/secrets", "/settings/audit", "/settings/audit/export",
 	}
 	for _, path := range pages {
@@ -132,7 +132,7 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 		}
 		seen.WriteString(w.Body.String())
 	}
-	for _, path := range []string{"/api/stacks", "/api/stacks/example", "/api/stacks/example/files", "/api/stacks/example/git", "/api/stacks/example/validate"} {
+	for _, path := range []string{"/api/stacks", "/api/stacks/local/example", "/api/stacks/local/example/files", "/api/stacks/local/example/git", "/api/stacks/local/example/validate"} {
 		seen.WriteString(request(f.s, http.MethodGet, path, "", bearer).Body.String())
 	}
 	f.host.mu.Lock()
@@ -170,16 +170,16 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 	if snapshot, err := f.s.secrets.Store.Load("other"); err != nil || len(snapshot.Bindings) != 0 {
 		t.Fatalf("other stack holds bindings: %+v %v", snapshot, err)
 	}
-	own := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", headers).Body.String()
+	own := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", headers).Body.String()
 	if !strings.Contains(own, "Vault · app/db / password") {
 		t.Fatalf("own panel does not show the binding:\n%s", own)
 	}
-	for _, path := range []string{"/web/stacks/other/managed-secrets", "/stacks/other"} {
+	for _, path := range []string{"/web/stacks/local/other/managed-secrets", "/stacks/local/other"} {
 		if body := request(f.s, http.MethodGet, path, "", headers).Body.String(); strings.Contains(body, "app/db") || strings.Contains(body, "Managed by Brine") {
 			t.Fatalf("%s shows another stack's binding", path)
 		}
 	}
-	for _, path := range []string{"/api/stacks/other", "/api/stacks/other/files"} {
+	for _, path := range []string{"/api/stacks/local/other", "/api/stacks/local/other/files"} {
 		if body := request(f.s, http.MethodGet, path, "", bearer).Body.String(); strings.Contains(body, "app/db") {
 			t.Fatalf("%s shows another stack's binding", path)
 		}
@@ -208,7 +208,7 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 	}
 	// A binding is saved only for the stack whose route it is posted to.
 	form := fmt.Sprintf("_csrf=%s&revision=0&action=save&name=api-token&connection=vault&vaultPath=other/path&property=token", csrf)
-	if code := request(f.s, http.MethodPost, "/stacks/other/managed-secrets", form, map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}).Code; code != http.StatusSeeOther {
+	if code := request(f.s, http.MethodPost, "/stacks/local/other/managed-secrets", form, map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}).Code; code != http.StatusSeeOther {
 		t.Fatalf("bind other: %d", code)
 	}
 	if snapshot, _ := f.s.secrets.Store.Load("example"); len(snapshot.Bindings) != 1 || snapshot.Bindings["api-token"].Path != "" {
@@ -241,7 +241,7 @@ func TestExistingHostFileNeedsNoBinding(t *testing.T) {
 	f := secretsServer(t)
 	captureLog(t)
 	cookie, _ := secretsLogin(t, f.s)
-	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": cookie}).Body.String()
+	panel := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", map[string]string{"Cookie": cookie}).Body.String()
 	for _, want := range []string{"db-password", "External", "Brine does not write this file.", "<code>present</code>"} {
 		if !strings.Contains(panel, want) {
 			t.Fatalf("panel missing %q:\n%s", want, panel)

@@ -129,8 +129,8 @@ func (a *applyRun) lastWords(ctx context.Context, engine orchestrator.Engine, id
 func (a *applyRun) allOverdue(ctx context.Context) {
 	var ids []string
 	a.with(func() {
-		for id, name := range a.known {
-			if it := a.byKey[key(Container, name)]; it != nil {
+		for id := range a.known {
+			if it := a.itemOf(id); it != nil {
 				if now := a.did.in(it.res.Resource); now == StepWaiting || now == StepHealth {
 					ids = append(ids, id)
 				}

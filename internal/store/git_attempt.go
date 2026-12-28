@@ -11,7 +11,7 @@ import (
 // CreateGitAttempt stages a complete stack privately, then publishes it without
 // replacing an existing path. clone must finish using its destination before returning.
 // Once publication starts, cancellation cannot roll it back.
-func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSource, entrypoint string, clone func(context.Context, string) error) (result *Stack, resultErr error) {
+func (s *FSStore) CreateGitAttempt(ctx context.Context, host, name string, src *GitSource, entrypoint string, clone func(context.Context, string) error) (result *Stack, resultErr error) {
 	if err := ValidateNewStackName(name); err != nil {
 		return nil, err
 	}
@@ -30,7 +30,8 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 	if err != nil {
 		return nil, err
 	}
-	repo, err := staging.RepoDir(name)
+	id := s.newID(name)
+	repo, err := staging.RepoDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -40,12 +41,12 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	stack, err := staging.CreateFromGit(name, src, entrypoint)
+	stack, err := staging.CreateFromGit(id, host, name, src, entrypoint)
 	if err != nil {
 		return nil, err
 	}
 	// Store metadata is interpreted relative to the final store on read.
-	stack.PklPath = filepath.Join(s.filesDir(name, src), entrypointOrDefault(entrypoint))
+	stack.PklPath = filepath.Join(s.filesDir(id, src), entrypointOrDefault(entrypoint))
 	if err := staging.writeMeta(stack); err != nil {
 		return nil, fmt.Errorf("write staged metadata: %w", err)
 	}
@@ -70,7 +71,10 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	commit, observeErr := s.prepareMetadata(stack, "write", name)
+	if err := s.nameFree(host, name, ""); err != nil {
+		return nil, err
+	}
+	commit, observeErr := s.prepareMetadata(stack, "write", id)
 	if observeErr != nil {
 		return nil, observeErr
 	}
@@ -81,7 +85,7 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 			return nil, err
 		}
 	}
-	if err := renameNoReplace(staging.stackDir(name), s.stackDir(name)); err != nil {
+	if err := renameNoReplace(staging.stackDir(id), s.stackDir(id)); err != nil {
 		return nil, fmt.Errorf("publish stack: %w", err)
 	}
 	if err := s.syncInventory(); err != nil {

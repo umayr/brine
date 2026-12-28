@@ -29,21 +29,34 @@ Most commands also accept the first six after the command name.
 
 | Command | Flags | Does |
 |---|---|---|
-| `up [service…]` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--quiet`, `--dry-run` | Create or update |
-| `plan` | `--prune`, `--format text\|json`, `--secrets-dir` | Show what `up` would do; exit 1 if anything would change |
+| `up [service…]` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--take-over[=names]`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--min-free-disk`, [host defaults](#host-defaults), `--quiet`, `--dry-run` | Create or update |
+| `plan` | `--prune`, `--format text\|json`, `--secrets-dir`, [host defaults](#host-defaults) | Show what `up` would do; exit 1 if anything would change |
 | `diff` | as `plan` | Same, but services left out of the recipe show as removals even without `--prune`; exit 0 on drift |
 | `down [service…]` | `--quiet`, `--dry-run` | Stop and remove containers; keeps networks and volumes |
 | `teardown` | `--delete-volumes`, `--force`, `--yes`, `--dry-run` | Remove containers, images and the stack's networks. Asks first |
 | `rm [service…]` | `--yes`, `--dry-run` | Remove stopped containers. Asks first |
 | `stop [service…]` | `--quiet`, `--dry-run` | Stop, keep containers |
 | `start [service…]`, `restart [service…]` | `--no-deps`, `--timeout`, `--secrets-dir`, `--quiet`, `--dry-run` | Start existing containers; dependencies included unless `--no-deps` |
-| `pull` | `--quiet`, `--dry-run` | Pull all service images |
+| `pull` | `--min-free-disk`, `--quiet`, `--dry-run` | Pull all service images |
 | `job NAME` | `--retry`, `--secrets-dir` | [Run a job](jobs.md) |
 | `recover` | `--previous` or `--current` | [Finish an interrupted `up --rollback`](lifecycle-failures.md#up---rollback) |
 
+- **A full disk stops a deploy.** `up` and `pull` refuse when the disk that holds the engine's data has less than `--min-free-disk` free (default `2g`; `0` checks nothing). Where Dill cannot read the free space, such as beside an engine in a virtual machine, it says so and goes on.
 - **Pruning is opt-in.** `up` keeps containers of services you removed from the recipe; `plan` names them. Check `plan --prune` before `up --prune`. Orphans are removed before the services start, and a later failure does not bring them back. A partial `up` prunes nothing else.
 - `teardown --force` removes the recipe's image tags even if other tags name the image. Images a container uses stay. [What teardown deletes](data.md#delete-a-stacks-data).
 - `down`, `stop` and `rm` without service names work from container labels if the recipe does not load: pass `-p`, and `--engine` if Dill cannot tell.
+
+### Host defaults
+
+Limits for services and jobs whose recipe sets none. All are off unless given, and a recipe's own value always wins.
+
+| Flag | Sets |
+|---|---|
+| `--default-memory-percent 25` | `memLimit`, as 5 to 95 percent of the host's memory, rounded down to a multiple of 64 MiB (at least 64 MiB). Not used when the engine reports no memory or cannot limit it, or for a service that reserves more |
+| `--default-pids-limit 500` | `pidsLimit` |
+| `--default-log-size 10m`, `--default-log-files 3` | `logging` size and file count, when the engine's driver writes log files (`json-file`, `local`, Podman's `k8s-file`; Podman takes no file count) |
+
+`up`, `plan`, `job`, `down` and `teardown` take them. Turning one on, off or changing it recreates the containers it concerns at the next `up`, so pass the same flags every time: an `up` without them plans the limits away. Jobs get them on their containers, which does not make a finished job run again.
 
 ## Inspect
 

@@ -129,7 +129,7 @@ func changeRefused(w http.ResponseWriter, rm *remote) bool {
 }
 
 func readOnlyText(name string) string {
-	return name + "'s agent is read-only; nothing was sent. To allow changes, open Hosts → " + name + " → Edit and run the new command with deploy access"
+	return name + "'s agent is read-only; nothing was sent. To allow changes, open Hosts → " + name + " → Change and run the new command with deploy access"
 }
 
 const managedText = "Managed by Dill. Start and restart go through the agent only for a stack deployed to this host; otherwise only an emergency stop is sent"

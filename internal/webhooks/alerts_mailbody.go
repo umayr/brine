@@ -184,7 +184,10 @@ func mailBody(d savedDestination, theme string, m alertMessage) mailPage {
 		if who == "" {
 			who, detail = "Brine", l.Text
 		}
-		page.Rows = append(page.Rows, mailRow{Who: who, Detail: upperFirst(detail), State: l.state, Tone: l.tone,
+		if !l.named {
+			detail = upperFirst(detail)
+		}
+		page.Rows = append(page.Rows, mailRow{Who: who, Detail: detail, State: l.state, Tone: l.tone,
 			Color: page.C.tone(l.tone), Link: l.Link, Open: mailOpen(l.Link)})
 	}
 	return page

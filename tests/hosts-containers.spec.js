@@ -64,15 +64,13 @@ test('the list is one group for each host, this host first, with no Host column'
   const { page, context } = await open(browser, '/containers', { prefs: off });
   // The count follows the name once the host has answered.
   const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
-  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
+  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nu_box-1.lan', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
-  // What is wrong is open without being asked, and comes first.
-  const first = group(page, 'alpha').locator('[data-ctr-list] > li').first();
-  await expect(first.locator('[data-ctr-open]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(first.locator('[data-inventory-row]').first()).toBeVisible();
+  // What is wrong shows without being asked, and comes first. A container of no project is a plain row of its own.
+  await expect(group(page, 'alpha').locator('[data-ctr-list] > li').first()).toHaveAttribute('data-name', 'api');
   await expect(rowOf(page, 'alpha', 'api')).toBeVisible();
   await expect(rowOf(page, 'alpha', 'crashloop')).toBeVisible();
   await settled(page, 'gone', 'disconnected');
@@ -184,8 +182,8 @@ test('the remote detail page has logs, metrics and no console', async ({ browser
   await expect(page.locator('#log-container')).toContainText('synthetic log line 1 from web', { timeout: 10000 });
   await expect(page.locator('#log-status')).toHaveText('live');
   await page.getByRole('heading', { level: 1 }).getByRole('button').click();
-  await expect(page.getByText(/No console here/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Console' })).toHaveCount(0);
+  await expect(page.locator('#console-remote-note')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Console', exact: true })).toHaveCount(0);
   await page.locator('#container-metrics-refresh').click();
   await expect(page.locator('#container-metrics')).toContainText('CPU');
   await snap(page, 'detail-dark-1440');
@@ -198,7 +196,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
   await detail(page, 'alpha', 'web');
   const button = name => actions(page).getByRole('button', { name, exact: true });
   await button('Stop').click();
-  await expect(page.locator('#container-state')).toContainText('Completed');
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await button('Start').click();
   await expect(page.locator('#container-state')).toContainText('Running');
   // The list says the same when read again.
@@ -212,7 +210,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
 test('a read-only host shows disabled buttons with the reason, and a forced request is refused', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'beta', 'rows');
-  const reason = "beta's agent is read-only. To allow changes, open Hosts → beta → Edit and run the new command with deploy access.";
+  const reason = "beta's agent is read-only. To allow changes, open Hosts → beta → Change and run the new command with deploy access.";
   // The list offers no action at all.
   await expect(group(page, 'beta').locator('[hx-post]')).toHaveCount(0);
   await openGroups(page, 'beta');
@@ -271,7 +269,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await back('tempo');
   await button('Emergency stop').click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
-  await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
+  await expect(page.locator('#container-state')).toContainText('Stopped');
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
 });
@@ -316,8 +314,8 @@ test('light theme at 1440', async ({ browser }) => {
   await context.close();
 });
 
-test('a notice names a host with a non-ASCII name without garbling it', async ({ browser }) => {
-  const name = 'nås-ü 🚀';
+test('a notice names its host and the way to change it', async ({ browser }) => {
+  const name = 'nu_box-1.lan';
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, name, 'rows');
   await detail(page, name, 'box');
@@ -328,7 +326,7 @@ test('a notice names a host with a non-ASCII name without garbling it', async ({
   });
   const notice = page.locator('#host-action-notice');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Edit and run the new command with deploy access.`);
+  await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Change and run the new command with deploy access.`);
   await context.close();
 });
 

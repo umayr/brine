@@ -42,6 +42,7 @@ func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
 	host.onApply = func() { close(ran) }
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := &stalledObserver{header: make(http.Header), entered: make(chan struct{})}

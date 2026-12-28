@@ -150,7 +150,8 @@ docker logs brine   # the generated password and API token, printed once
 - Webhooks and [alerts](docs/alerts.md), a week of
   [host charts](docs/metrics.md#metrics-history) and a daily
   [snapshot of Brine](docs/control-plane-recovery.md), keeping seven, are on.
-  Prometheus and the console are off. An owner switches each one in **Settings**.
+  Prometheus and the console are off. An owner switches each one in **Settings**,
+  the console on the page of Brine's own host.
 - Snapshots hold Brine's stacks and keys, not your apps' data. They are in
   `backups` in the data folder, on the same disk and unencrypted: copy them
   elsewhere, or name another disk with `--backup-dir`.
@@ -327,7 +328,7 @@ Where a flag says "Settings", an owner switches it there; a flag or the
 | `--secret-providers` | none | Absolute path of the provider policy ([secrets](docs/secrets.md)) |
 | `--keep-images` | `2` | Replaced images kept per service for [going back](docs/going-back.md). `0` keeps none; kept ones stay until a teardown |
 | `--network-range` | `10.213.0.0/16` | Addresses for a new network, of a deploy or **New network**, [when the engine has none left](dill/docs/networks.md#when-the-engine-has-no-address-range-left). Join commands carry it |
-| `--console` | off, Settings | [Console](docs/containers.md#console) on Brine's own host |
+| `--console` | off, its page in **Hosts** | [Console](docs/containers.md#console) on Brine's own host |
 | `--agent-image` | this release's | Image that paired hosts run |
 | `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner user name |
 | `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |

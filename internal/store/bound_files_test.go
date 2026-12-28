@@ -11,12 +11,13 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func newBoundStore(t *testing.T) (*store.FSStore, string) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +219,7 @@ func TestWorkspaceNamesRefuseMetadataAndCaseClashes(t *testing.T) {
 // A Git stack's folder is a checkout: the editor still writes Pkl files only.
 func TestGitStackKeepsOnlyPklFiles(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +233,7 @@ func TestGitStackKeepsOnlyPklFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateFromGit("repo", &store.GitSource{URL: "https://example.invalid/repo.git"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("repo", "", "repo", &store.GitSource{URL: "https://example.invalid/repo.git"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.WriteFile("repo", "nginx.conf", "x"); err == nil {

@@ -68,8 +68,12 @@ window.pkSwitchTab = function (btn) {
       // The save drew the button that opened it again.
       document.querySelector(`[data-dialog-open="${dialog.id}"]`)?.focus();
     }
-    // What a check found stands in the rows of the containers. The answer replaced the button that asked.
-    if (event.detail.target?.id === 'stack-updates') document.getElementById('stack-containers-refresh').click();
+    // What a check found stands in the rows of the containers and in the page's notices. The answer replaced the button
+    // that asked.
+    if (event.detail.target?.id === 'stack-updates') {
+      document.getElementById('stack-containers-refresh').click();
+      document.body.dispatchEvent(new Event('brine:stack-changed'));
+    }
   });
   // These panels say themselves why they were refused.
   document.addEventListener('htmx:beforeSwap', event => {
@@ -81,16 +85,16 @@ window.pkSwitchTab = function (btn) {
 
   // Forgetting deletes only Brine's record, where the host cannot be reached.
   function askToDelete({ removes, question }) {
-    const name = document.querySelector('.stack-page').dataset.stackName, forget = removes === 'forget';
-    withStackVolumes(name, (volumes, secrets) => {
+    const { stackName: name, stackRef: at } = document.querySelector('.stack-page').dataset, forget = removes === 'forget';
+    withStackVolumes(at, (volumes, secrets) => {
       if (forget) [volumes, secrets] = [volumes.replace('; Teardown removes them', ''), false];
       confirmAction(forget ? 'Forget this stack' : 'Delete stack', question + volumes,
-        (confirmed, drop) => deleteStack(name, removes === 'containers', confirmed, forget, drop),
+        (confirmed, drop) => deleteStack(name, at, removes === 'containers', confirmed, forget, drop),
         { name, confirmLabel: forget ? 'Forget' : 'Delete', checkbox: secrets && 'Also delete the secret files Brine wrote there', checked: false });
     });
   }
 
-  async function deleteStack(name, removeContainers, confirmed, forget, removeSecrets) {
+  async function deleteStack(name, at, removeContainers, confirmed, forget, removeSecrets) {
     const button = document.getElementById('stack-delete-button');
     if (button.disabled) return;
     const result = document.getElementById('stack-delete-result');
@@ -101,7 +105,7 @@ window.pkSwitchTab = function (btn) {
     let deleted = false;
     let message = 'Delete could not be confirmed. Check stack inventory and inspect containers before retrying.';
     try {
-      const res = await fetch(`/api/stacks/${name}`, {
+      const res = await fetch(`/api/stacks/${at}`, {
         method: 'DELETE',
         headers: brineHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }), ...(removeSecrets && { remove_secret_files: true }) }),

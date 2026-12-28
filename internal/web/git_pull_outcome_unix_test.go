@@ -25,7 +25,7 @@ func TestGitPullCompletedWithoutRevision(t *testing.T) {
 			st := testutil.Stacks(t, "")
 			dir := testutil.Repo(t, st, "synthetic")
 			testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
-			if _, err := st.CreateFromGit("synthetic", &store.GitSource{URL: "example"}, ""); err != nil {
+			if _, err := st.CreateFromGit("synthetic", "", "synthetic", &store.GitSource{URL: "example"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			binary := filepath.Join(t.TempDir(), "git-fixture")
@@ -48,8 +48,9 @@ case "$*" in
 esac
 `
 			testutil.OK(t, os.WriteFile(binary, []byte(script), 0700))
-			req := httptest.NewRequest(http.MethodPost, "/web/stacks/synthetic/git/pull", nil)
+			req := httptest.NewRequest(http.MethodPost, "/web/stacks/local/synthetic/git/pull", nil)
 			route := chi.NewRouteContext()
+			route.URLParams.Add("host", "local")
 			route.URLParams.Add("name", "synthetic")
 			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 			w := httptest.NewRecorder()
