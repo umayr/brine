@@ -194,8 +194,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	if role.CanOwn() {
 		detail.Variables = h.secrets.stackVariables(r.Context(), name, variableError)
 		detail.ManagedSecrets = true
-		// A stack from Git can only be refused it, so it is not told.
-		detail.NewerRecipe = stack.Git == nil && h.catalog.recipeOf(stack).State == recipeNewer
+		detail.NewerRecipe = h.newerRecipe(r, stack)
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
