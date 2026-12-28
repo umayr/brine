@@ -1,6 +1,7 @@
 // The one tooltip, for every element with data-tip. Hover shows it after 350 ms, keyboard focus at once, and on a touch
 // screen a tap on a mark, pips or meter shows it (a tap elsewhere in the row still opens the row). Escape closes it and
-// does nothing else; scrolling and leaving close it. While shown, its target is described by it.
+// does nothing else; scrolling and leaving close it. While shown, its target is described by it. Keyboard focus is focus
+// that Tab or an arrow moved: a button that gets the focus back after a press says nothing. A touch screen is told no keys.
 const box = document.createElement('div');
 box.id = 'ui-tipbox';
 box.className = 'ui-tip';
@@ -12,6 +13,7 @@ const DELAY = 350;
 let shown = null;
 let timer = 0;
 let described = null;
+let moved = false;
 
 const targetOf = node => node?.closest?.('[data-tip]') || null;
 const touch = matchMedia('(hover: none)');
@@ -30,7 +32,8 @@ function show(target) {
   hide();
   if (!target.isConnected || !target.dataset.tip) return;
   shown = target;
-  box.textContent = target.dataset.tip;
+  // A key is named last, as in "Logs (l)".
+  box.textContent = touch.matches ? target.dataset.tip.replace(/ \([a-z0-9?]\)$/i, '') : target.dataset.tip;
   // A modal dialog is above the page, so its tooltip has to be inside it.
   (target.closest('dialog[open]') || document.body).append(box);
   box.hidden = false;
@@ -53,9 +56,14 @@ document.addEventListener('pointerover', event => {
 });
 document.addEventListener('focusin', event => {
   const target = targetOf(event.target);
-  if (target && event.target.matches(':focus-visible')) show(target);
+  if (target && moved && event.target.matches(':focus-visible')) show(target);
 });
 document.addEventListener('focusout', hide);
+// Shift and the like are on the way to a key, not one of their own.
+document.addEventListener('keydown', event => {
+  if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) moved = event.key === 'Tab' || event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
+}, true);
+document.addEventListener('pointerdown', () => { moved = false; }, true);
 document.addEventListener('click', event => {
   const symbol = event.target.closest?.(SYMBOLS);
   if (touch.matches && symbol && targetOf(symbol) === symbol) {
