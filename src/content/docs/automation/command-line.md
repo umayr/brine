@@ -4,27 +4,30 @@ description: Plan, apply, update and read logs from a terminal or a CI job.
 ---
 
 The `brine` program is also a client for a running Brine. Use it from your own
-machine, cron or CI.
+machine, cron or CI. Get it from the
+[releases page](https://github.com/umayr/brine/releases), or
+[run it from the image](#run-it-from-the-image).
 
 ## Give it a token
 
-Make a [limited token](/access/tokens/#limited-tokens), then set the address and
-the token:
+Make a [limited token](/access/tokens/#limited-tokens). Put it in a file that only
+you can read, then set the address and the file:
 
 ```sh
 export BRINE_URL=https://brine.example.com
-export BRINE_TOKEN_FILE=/etc/brine-token
+export BRINE_TOKEN_FILE="$HOME/.brine-token"
 ```
 
-`BRINE_TOKEN` works too, but not both. Or write `~/.config/brine/cli.json`, which
-only you may read:
+`BRINE_TOKEN` can hold the token itself instead; do not set both. You can also
+write `~/.config/brine/cli.json` and make it readable by you only (`chmod 600`):
 
 ```json title="~/.config/brine/cli.json"
 {"url": "https://brine.example.com", "token": "…"}
 ```
 
-If any variable is set, the file is ignored. `http://` works only for this
-machine, or with `--insecure-http`, which shows the token to the network.
+If any of the variables is set, Brine ignores the file. `http://` works only for
+this machine. `--insecure-http` allows it elsewhere, but the token then crosses
+the network unencrypted.
 
 ## Commands
 
@@ -46,8 +49,8 @@ machine.
 changed since. `update` puts the old containers back if it fails. Use
 `--no-rollback` where the host cannot roll back.
 
-`apply` and `update` wait for the end, up to `--timeout 30m`. `--wait=false`
-returns once sent. Add `--json` for scripts.
+`apply` and `update` wait for the end, up to 30 minutes (`--timeout`).
+`--wait=false` returns once the request is sent. Add `--json` for scripts.
 
 ## Exit codes
 
@@ -60,17 +63,19 @@ returns once sent. Add `--json` for scripts.
 | 4 | Unknown: it may have been done |
 | 5 | `plan`: nothing to change |
 
-Nothing is sent twice. After a 4, run `brine status STACK` before you try again.
+Brine sends nothing twice. After a 4, run `brine status STACK` before you try
+again.
 
 ## Run it from the image
 
-The program is in Brine's image. Every night at four with cron:
+The program is in Brine's image. To update a stack every night at four with cron,
+with the token in `/etc/brine-token`:
 
 ```text
 0 4 * * * docker run --rm --entrypoint brine -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:v%VERSION% update local/photos
 ```
 
-In GitHub Actions:
+In GitHub Actions, where the runner must be able to reach Brine:
 
 ```yaml
 - name: Deploy
