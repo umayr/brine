@@ -1,11 +1,13 @@
 ---
-title: Jobs
-description: Run a one-off container, such as a database migration, on deploy or when you press a button.
+title: Run a job
+description: Run a one-off container, such as a database migration, on deploy or by button.
 ---
 
-A job is a container that runs a command and stops, such as a database migration or a clean-up.
+Run a container once, such as a database migration.
 
-## Write a job
+## Add a job
+
+Add it under `jobs`, and name it in a service's hook:
 
 ```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
@@ -35,41 +37,58 @@ services {
 volumes { ["db"] {} }
 ```
 
-Use a [secret](/stacks/secrets/) for a real password, and add `sql/schema.sql` to the stack's [files](/stacks/variables/#add-files-your-app-mounts).
+Use a [secret](/stacks/secrets/) for a real password, and add `sql/schema.sql` to the [stack's files](/stacks/variables/#add-files-your-app-mounts).
 
 ## Choose when it runs
 
-A service's `hooks` run a job around it: `beforeUp`, `afterUp`, `beforeDown` or `afterDown`. The two down hooks take a plain list: `beforeDown { "drain" }`.
+The hooks are `beforeUp`, `afterUp`, `beforeDown` and `afterDown`. The two down hooks take a plain list: `beforeDown { "drain" }`.
 
 | `trigger` | When it runs |
 |---|---|
 | `"eachDeployment"` (default) | When a hook's service is created or replaced |
 | `"manual"` | Only when you ask |
 
-A manual job cannot be in `afterUp` or in a down hook. In `beforeUp`, or in another job's `afterJobs`, it must have succeeded for this version first. Otherwise the deploy is refused and changes nothing.
+## Run it by hand
 
-## Run a job
-
-On the stack's page, press **Run job**, choose it and press **Plan job**. Read the plan and apply. A job run shows in **History** but is not a deploy.
+1. Press **Run job** on the stack's page.
+2. Choose the job and press **Plan job**.
+3. Read the plan and apply.
 
 ![A stack with a job and the result of its last run](shot:jobs)
 
-## When a job fails
+## Fix a failed job
 
-The result shows why, the exit code and the last 20 lines the job wrote. The host keeps the stopped container, named `dill-job-…`, so you can read more with `docker logs` or `podman logs`.
+The result shows why and the job's last 20 lines. For more, run `docker logs` or `podman logs` on the kept `dill-job-…` container.
 
-| Result | What to do |
+| Result | Do |
 |---|---|
 | Failed | Fix it and run it again |
 | Still running | Wait, or stop the container on the host |
 | Unknown | The stack is blocked. Check what the job changed, press **Unblock**, then **Plan a retry** |
 
-Brine never retries an unknown job by itself. To retry a failed one inside the same run, set `attempts`, up to 5. Set `successExitCodes` if another exit code means success.
+Jobs that run after a service do not run again if a deploy fails before them. Run them yourself.
 
-## Good to know
+<details>
+<summary>A manual job stops a deploy</summary>
 
-- Jobs that run after a service do not run again if a deploy fails before them. Run them yourself.
-- A changed image, command, environment or mount makes a manual job count as not run.
-- Down and Teardown remove job containers and their records.
+A manual job cannot be in `afterUp` or a down hook. In `beforeUp`, or another job's `afterJobs`, it must have succeeded for this version first. Otherwise the deploy is refused and changes nothing.
 
-To use a job as your daily backup, see [Daily backups](/backups/daily/). All fields are in the [recipe fields](/recipes/fields/).
+A changed image, command, environment or mount makes it count as not run.
+
+</details>
+
+<details>
+<summary>Retry a job, or accept another exit code</summary>
+
+Brine never retries an unknown job by itself. Set `attempts`, up to 5, to retry a failed one inside the same run. Set `successExitCodes` if another exit code means success.
+
+</details>
+
+<details>
+<summary>More about jobs</summary>
+
+A job run shows in **History** but is not a deploy. Down and Teardown remove job containers and their records.
+
+To use a job as your daily backup, see [Daily backups](/backups/daily/). All settings are in [All fields](/recipes/fields/).
+
+</details>

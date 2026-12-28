@@ -1,53 +1,63 @@
 ---
-title: From a Compose file
-description: Paste a Compose file or Quadlet units in Brine and get a stack file to read and create.
+title: Paste a Compose file
+description: Paste a Compose file or Quadlet units in Brine and get a stack file to create.
 ---
 
-Brine converts a Compose file into a stack file once. From then on you edit the stack file.
+Convert a Compose file into a stack file.
 
-## Convert
+## Convert and create
+
+:::caution
+A wrong project name or folder can start a running app on empty data. Your data is still there: take the stack down and correct the file.
+:::
 
 1. Press **New stack**, then **Paste Compose**.
-2. Paste the file, or choose it. It can be up to 1 MiB.
-3. Give the stack a **Name**.
-4. Answer **Does it run now?**
-5. Press **Convert**.
+2. Paste or choose the file, and give the stack a **Name**.
+3. Answer **Does it run now?**
+4. Press **Convert**.
+5. Read **Check before you create** and edit the file if needed.
+6. Press **Create**.
 
 | Answer | What happens to data |
 |---|---|
 | **No, it is new** | Volumes are new and empty, except those marked `external` |
 | **Yes, under Compose or Portainer** | The stack uses the existing volumes and never creates or deletes them |
 
-For an app that runs, give the **Project name**, which in Portainer is the stack's name. If the file mounts relative paths such as `./data`, also give the **Compose folder on the host**.
-
-:::caution
-A wrong folder or project name can start the app on empty data. If that happens, your data is still where it was: take the stack down and correct the file.
-:::
-
-If the file reads `env_file`, Brine asks for each one. Paste or choose it and press **Convert** again.
-
-## Read the result and create
-
-Read **Check before you create**, then edit the stack file below if you need to. Press **Create**.
+For a running app, give the **Project name**, which in Portainer is the stack's name. If the file mounts paths such as `./data`, also give the **Compose folder on the host**.
 
 ![A converted Compose file with its notes](shot:compose-convert)
 
-If it says **Not converted**, each problem has its line and what to do. Nothing was stored. Image builds, for one, are [not converted](/dill/from-compose/).
+| You see | Do |
+|---|---|
+| A question for an `env_file` | Paste or choose it, and press **Convert** again |
+| **Not converted** | Fix each problem at its line. [Image builds](/dill/from-compose/) are one |
 
-`${VAR}` becomes a [variable](/stacks/variables/). Set those on the **Variables** tab before you plan. Variables are not for passwords.
+## Before you plan
 
-A new stack keeps relative paths inside its own folder. [Add the files](/stacks/variables/#add-files-your-app-mounts) that the app reads from there.
+- Set each `${VAR}` on the **Variables** tab. [Variables](/stacks/variables/) are not for passwords.
+- A new stack keeps relative paths in its own folder. [Add the files](/stacks/variables/#add-files-your-app-mounts) that the app reads there.
 
 ## Move a running app
 
-Back up its volumes and folders first. Then choose one:
+1. Back up its volumes and folders.
+2. Press **Plan**, tick [**Take over**](/start/bring-in/#take-over) and apply.
 
-- Press **Plan** and tick [**Take over**](/start/bring-in/#take-over).
-- Or remove the old containers in Compose or Portainer, **keeping the volumes**, then **Plan** and apply.
+Or remove the old containers in Compose or Portainer, **keeping the volumes**, then plan and apply.
 
-## Secrets
+## Paste Quadlet files
 
-Compose `secrets` are not converted. Remove them from the file, convert, then declare each one in the stack file and give it to its service:
+1. Paste or choose the `.container`, `.volume`, `.network` and `.pod` files together.
+2. For running units, answer **Yes, under systemd** and give the **Quadlet folder on the host**.
+3. Press **Convert**, then **Create**.
+4. For running units, run the command on the new stack's page before you plan.
+
+That command stops the units and moves their files away.
+[Convert Quadlet units](/dill/from-quadlet/) lists what converts.
+
+<details>
+<summary>Your file has <code>secrets</code></summary>
+
+Compose `secrets` are not converted. Remove them from the file and convert. Then declare each one in the stack file and give it to its service:
 
 ```pkl
 amends "dill:schema@%VERSION%"
@@ -62,10 +72,8 @@ services {
 secrets { "api-key" }
 ```
 
-A secret's name takes lowercase letters, digits and `-`. Press **Set** for it under **Secrets** on the **Variables** tab, or the plan is refused. The app reads `/run/secrets/api-key`. [Secrets](/stacks/secrets/) covers other paths and users.
+A secret's name takes lowercase letters, digits and `-`. The app reads `/run/secrets/api-key`.
 
-## Quadlet files
+Press **Set** for it under **Secrets** on the **Variables** tab, or the plan is refused. [Give an app a secret](/stacks/secrets/) covers other paths and users.
 
-Paste or choose the `.container`, `.volume`, `.network` and `.pod` files together, in the same box. For units that run, answer **Yes, under systemd** and give the **Quadlet folder on the host**.
-
-The new stack's page shows a command that stops the units and moves their files away. Run it on the host before you plan. [From Quadlet](/dill/from-quadlet/) lists what converts.
+</details>

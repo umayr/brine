@@ -1,19 +1,19 @@
 ---
-title: Secrets
-description: Give an app its passwords as files or variables, typed in Brine or read from Vault or Infisical.
+title: Give an app a secret
+description: Give an app passwords as files or variables, typed in Brine or read from Vault or Infisical.
 ---
 
-Give an app a password or key without writing it in the recipe.
+Give an app a password without writing it in the recipe.
 
-A secret is a file on the host that runs the app. Secrets need a rootful Docker or Podman without user-namespace remapping, and sign-in turned on to type or bind them. The stack's name must be lower-case letters, digits and `-`, starting with a letter.
+You need rootful Docker or Podman without user-namespace remapping, and a stack name of lower-case letters, digits and `-`, starting with a letter.
 
 :::caution
-Secret files are on the host's disk without encryption, so apps can start after a reboot. Root can read them, so keep `/var/lib/dill/secrets` out of your backups.
+Secret files are unencrypted on the host's disk, and root can read them. Keep `/var/lib/dill/secrets` out of your backups.
 :::
 
 ## Ask for a secret
 
-Declare it, then grant it to a service. The app reads it as a file under `/run/secrets/`:
+Declare it and give it to a service. The app reads it from `/run/secrets/`:
 
 ```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
@@ -31,6 +31,38 @@ services {
 volumes { ["db"] {} }
 ```
 
+## Type its value
+
+Typing and binding need sign-in to be on. Use HTTPS, or the value crosses your network unencrypted.
+
+1. Open the **Variables** tab and find **Secrets**.
+2. Press **Set**, type the value and press **Save value**. Shift+Enter makes a new line.
+3. Press **Plan** and apply.
+
+![The Secrets panel of a stack, one set and one missing](shot:secrets)
+
+Brine never keeps or shows the value. If the file is gone or the stack moves hosts, type it again. If Brine does not know whether it was written, set it again.
+
+## Read it from Vault or Infisical
+
+1. [Connect Vault or Infisical](/reference/secret-stores/) once.
+2. In **Secrets** on the stack, press **Bind**. For a typed secret, remove its value first.
+3. Choose the connection and give the path and property (Vault) or folder and key (Infisical).
+4. Press **Save binding**.
+
+Brine reads the value before each plan, deploy, start and restart. If it cannot, nothing happens. After you change it in the store, plan and apply.
+
+## Fix a secret error
+
+| Message | Fix |
+|---|---|
+| `missing` | Set the value, or create the file |
+| `owner_mismatch`, `mode_mismatch` | Match the grant's `uid`, `gid` and `mode` |
+| `unsafe_mode` | Remove write access for group and others |
+
+<details>
+<summary>The app cannot read the file, or wants a variable</summary>
+
 The file belongs to root with mode `0400`. If the app runs as another user, set `uid` and `gid` in the grant.
 
 Some apps read a password only from a variable:
@@ -41,48 +73,29 @@ secrets { ["db-password"] { variable = "DB_PASSWORD" } }
 
 The value stays out of the container's settings. `docker exec` and health checks do not see the variable, so a health check must read the file.
 
-## Give it a value
+</details>
 
-The stack's page shows **1 secret missing**, or more, with a **Set** button. Open the **Variables** tab and find **Secrets**.
+<details>
+<summary>Write the file yourself, with Vault Agent or another tool</summary>
 
-![The Secrets panel of a stack, one set and one missing](shot:secrets)
+Put it at `/var/lib/dill/secrets/STACK/NAME`. Do not bind that name too.
 
-### Type it
+It must be a normal file of 1 to 65536 bytes, with the grant's owner and mode, and no write access for others.
 
-Press **Set**, type the value and press **Save value**. Shift+Enter makes a new line. Use HTTPS, or the value crosses your network unencrypted.
+</details>
 
-Brine writes the file at once and never keeps or shows the value. Then press **Plan** and apply, so that services read it.
+<details>
+<summary>Remove the secret files</summary>
 
-Brine cannot write it again. If the file is gone or the stack moves to another host, type it again. If Brine says it does not know whether it was written, set it again.
+Removing a binding or a typed value deletes its file at the next operation. Deleting a stack keeps the files, unless you tick **Also delete the secret files Brine wrote there**.
 
-### Read it from Vault or Infisical
+</details>
 
-1. [Connect Vault or Infisical](/reference/secret-stores/) once, with a file on Brine's machine.
-2. In **Secrets** on the stack, press **Bind**.
-3. Choose the connection, give the path and property (Vault) or folder and key (Infisical), and press **Save binding**.
+<details>
+<summary>Keep the files in memory, or in another folder</summary>
 
-![Binding a secret to a provider or typing its value](shot:secret-bind)
+The [flag](/reference/flags/) `--secrets-dir` moves the folder on Brine's host. In a container, mount it at the same path inside.
 
-Brine reads the value and writes the file before each plan, deploy, start and restart. If it cannot, nothing happens and the message names the secret. To change the value, change it in the store, then **Plan** and apply.
+A folder under `/run` stays in memory. After a reboot, apps stay stopped until the files are written again and you start them.
 
-To switch a typed secret to a bound one, remove the typed value first.
-
-### Write the file yourself
-
-Put a file at `/var/lib/dill/secrets/STACK/NAME` with a tool such as Vault Agent or Infisical Agent. Do not bind that name too. It must be a normal file of 1 to 65536 bytes with the grant's owner and mode, and no write access for others.
-
-## When a deploy says a secret is wrong
-
-| Message | Fix |
-|---|---|
-| `missing` | Set the value, or create the file |
-| `owner_mismatch`, `mode_mismatch` | Match the grant's `uid`, `gid` and `mode` |
-| `unsafe_mode` | Remove write access for group and others |
-
-## Remove the files
-
-Removing a binding or a typed value deletes its file at the next operation. Deleting a stack keeps the files unless you tick **Also delete the secret files Brine wrote there**.
-
-## Keep the files in memory
-
-The [flag](/reference/flags/) `--secrets-dir` moves the folder on Brine's host. In a container, mount it at the same path inside. A folder under `/run` stays in memory: after a reboot, apps stay stopped until the files are written again and you start them.
+</details>

@@ -1,33 +1,15 @@
 ---
-title: The stack page
-description: Read a stack's state, find its tabs and use its actions.
+title: Use the stack page
+description: Read a stack's state, act on it and open its app.
 ---
 
-One page shows how a stack is doing and everything you can do with it.
-
-## The top
-
-The mark before the name shows the state. Press the name for the facts: **Target**, **Source**, **Engine**, when it was **Deployed** and by whom, and settings such as **Updates** and **Approval**. A link next to the name [opens the app](#the-link-to-the-app).
+See how a stack is doing, and act on it.
 
 ![The overview of a healthy stack with links to its apps](shot:stack-overview)
 
-## Tabs
+## Read the state
 
-| Tab | What is there |
-|---|---|
-| **Overview** | The last deploy, what needs you, and the containers |
-| **Compose** | The stack's files, with **Validate** and **Edit** |
-| **Logs** | All containers together, or one of them |
-| **Variables** | [Variables](/stacks/variables/) and [secrets](/stacks/secrets/) |
-| **Files** | The [data](/stacks/data/) of the stack, when it can be browsed |
-| **History** | Deploys and [versions of the files](/stacks/file-versions/) |
-| **Backups** | [Daily backups](/backups/daily/) |
-
-Each container's line shows its name, its image's version and what is wrong. Press it for the image, ports, health and restarts. It also has **Logs**, **Restart**, **Stop** and **Start**, which act on that service at once.
-
-## States
-
-The overview and the stack list say what is wrong in a few words.
+Press the stack's name for its host, source, last deploy and settings. Press a container's line for its image, ports, health and restarts. The overview and stack list use these words:
 
 | Word | Meaning |
 |---|---|
@@ -39,9 +21,9 @@ The overview and the stack list say what is wrong in a few words.
 | **not running** | The stack has no containers |
 | **not deployed** | It has no containers, and nothing was ever sent |
 
-## Actions
+## Act on the stack
 
-Unlike the buttons on a container's line, **Plan**, **Update**, **Restart**, **Stop** and **Start** here show you a review first.
+At the top, **Plan**, **Update**, **Restart**, **Stop** and **Start** show a review first. **Restart**, **Stop** and **Start** on a container's line act at once. An owner or a deployer can plan, apply and cancel.
 
 | Button | Does |
 |---|---|
@@ -53,13 +35,11 @@ Unlike the buttons on a container's line, **Plan**, **Update**, **Restart**, **S
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
 | **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
 
-A button that could do nothing is off and says why. An owner or a deployer can plan, apply and cancel.
+## Open the app
 
-## The link to the app
+A stack that publishes one TCP port shows it, such as `:8201`. To link your own address, add a label to the service and deploy. The deploy recreates that container.
 
-Say where an app answers with a label on its service. The next deploy recreates that container.
-
-```pkl
+```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
 
 name = "photos"
@@ -71,10 +51,26 @@ services {
 }
 ```
 
-It takes an `http` or `https` address, or a bare host name, which opens with `https`. An address with a user name or password is ignored.
+<details>
+<summary>The port is not a link, or the label is ignored</summary>
 
-Without the label, a stack that publishes one TCP port shows the port, such as `:8201`. It is a link only for a stack on Brine's own host, when you open Brine directly and the port is open to the address you used. It can say **only on this machine**.
+The port is a link only for a stack on Brine's own host, when you open Brine directly. The port must be open to the address you used. It can say **only on this machine**.
 
-## History
+The label takes an `http` or `https` address, or a bare host name, which opens with `https`. An address with a user name or password is ignored.
 
-**History** lists each request and who started it. Open one for its steps, output and changes. A deploy that can be run again has a [**Go back**](/stacks/going-back/) button.
+</details>
+
+<details>
+<summary>Find a tab</summary>
+
+| Tab | What is there |
+|---|---|
+| **Overview** | The last deploy, what needs you, and the containers |
+| **Compose** | The stack's files, with **Validate** and [**Edit**](/stacks/editor/) |
+| **Logs** | All containers together, or one of them |
+| **Variables** | [Variables](/stacks/variables/) and [secrets](/stacks/secrets/) |
+| **Files** | The [data](/stacks/data/) of the stack, when it can be browsed |
+| **History** | Each request, who started it, its steps and output, [**Go back**](/stacks/going-back/) and [file versions](/stacks/file-versions/) |
+| **Backups** | [Daily backups](/backups/daily/) |
+
+</details>

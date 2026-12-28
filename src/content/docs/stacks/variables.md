@@ -1,23 +1,21 @@
 ---
-title: Variables and files
-description: Set values your recipe reads, share them between stacks and add config files that your app mounts.
+title: Set variables and add files
+description: Set values your recipe reads and add config files that your app mounts.
 ---
 
-Keep settings such as a port or a domain outside your recipe, and add config files that your app reads.
+Keep settings and config files outside your recipe.
 
 ## Set a variable
 
-1. Open the stack's **Variables** tab.
-2. For a new one, type its name and value and press **Add variable**. For one that the recipe reads and you have not set, type the value and press **Save**.
-3. Press **Plan** and apply. Saving a variable deploys nothing.
-
-![Variables of a stack](shot:variables)
-
 :::caution
-Variables are not secrets. Brine stores them as plain text, and they show in plans and container details, so use [secrets](/stacks/secrets/) for passwords and keys.
+Brine stores variables as plain text, and plans show them. Put passwords and keys in [secrets](/stacks/secrets/).
 :::
 
-Names are capital letters, digits and `_`, and start with a letter. Read them in the recipe:
+1. Open the stack's **Variables** tab.
+2. Type a name and value and press **Add variable**. If the recipe already reads it, type the value and press **Save**.
+3. Press **Plan** and apply. Saving alone deploys nothing.
+
+Names are capital letters, digits and `_`, and start with a letter. Read one in the recipe:
 
 ```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
@@ -29,7 +27,7 @@ services {
     image = "nginx:1.29"
     ports { ["web"] { target = 80; published = dill.variable("PORT", 8080) } }
     environment {
-      ["DOMAIN"] = dill.variable("APP_DOMAIN", "notes.example.com")
+      ["DOMAIN"] = dill.required("DOMAIN")
       ["LOG_LEVEL"] = dill.optional("LOG_LEVEL") ?? "info"
     }
   }
@@ -42,15 +40,14 @@ services {
 | `dill.required` | The plan fails |
 | `dill.optional` | Gives `null` |
 
-## Share variables between stacks
-
-Add them under **Settings → Variables**. Every stack can read them, and they are sent to each host that runs a stack that uses them. A stack's own variable wins.
-
-One value can be 16 KiB, and all variables of all stacks together 8 MiB.
+To share one between stacks, add it in **Settings → Variables**. A stack's own variable wins.
 
 ## Add files your app mounts
 
-Put a file such as `nginx.conf` in the stack and mount it by a relative path. In [the editor](/stacks/editor/), press **Add file**, then **New** or **Upload**. A Git stack takes its files from the repository.
+Other users on the host can read these files, so keep secrets out.
+
+1. In [the editor](/stacks/editor/), press **Add file**, then **New** or **Upload**. A Git stack uses files from its repository.
+2. Mount the file by a relative path.
 
 ```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
@@ -66,28 +63,39 @@ services {
 }
 ```
 
-- Other users on the host can read these files. Put keys and passwords in [secrets](/stacks/secrets/).
-- Uploaded files are not executable. Run a script through its program, such as `sh /scripts/start.sh`.
-- A stack holds up to 128 files and 4 MiB, `.pkl` files included, in at most 8 folder levels.
-- Each name starts with a letter or a digit.
+Each deploy copies your files to the host and restarts the services that use a changed one.
 
 ## Folders your app writes
 
-A source such as `./data` is a folder inside the stack's own folder on the host:
+:::caution
+[Brine's own backup](/backups/brine/) leaves out these folders. [Back them up](/backups/daily/) yourself.
+:::
+
+A source such as `./data` is a folder in the stack's folder on the host:
 
 | Host | The stack's folder |
 |---|---|
 | The one Brine runs on | `local-agent/stacks/STACK/` in Brine's data folder, usually `/var/lib/brine` |
 | A [paired host](/hosts/add/) | `/var/lib/brine-agent/deploy/stacks/STACK/` |
 
-Brine creates a missing folder and never empties or removes it. Deleting the stack leaves it too.
+Brine creates a missing folder and never empties or removes it, even if you delete the stack.
 
-:::caution
-[Brine's own backup](/backups/brine/) does not include these folders. [Back up what is in them](/backups/daily/).
-:::
+A first deploy may say `data_left_behind` or that a mount would move. Your data is in an old folder. Stop the containers, move it to the path in the message, and deploy again.
 
-On each deploy, Brine copies your files there and restarts the services that use a changed one. A file you removed from the stack is removed there if nothing changed it.
+<details>
+<summary>A deploy says <code>bind_conflict</code>, or a file is missing</summary>
 
-The deploy is refused with `bind_conflict` if a file there differs and Brine did not put it there. Move or delete the named file. A missing `nginx.conf` would become an empty folder, so the plan warns you.
+`bind_conflict` means that a file on the host differs, and Brine did not put it there. Move or delete the named file.
 
-If a first deploy says `data_left_behind` or that a mount would move, your data is in an old folder. Stop the containers, move it to the new path that the message names, and deploy again.
+The plan warns about a missing `nginx.conf`, which would become an empty folder. A file you removed from the stack is removed on the host if nothing changed it.
+
+</details>
+
+<details>
+<summary>A file is refused, or a script does not run</summary>
+
+- Uploaded files are not executable. Run a script through its program, such as `sh /scripts/start.sh`.
+- A stack holds up to 128 files and 4 MiB, `.pkl` files included, in at most 8 folder levels.
+- Each name starts with a letter or a digit.
+
+</details>

@@ -1,48 +1,50 @@
 ---
-title: Your first stack
-description: Go from an empty Brine to a running app that you can open in your browser.
+title: Run your first stack
+description: Go from an empty Brine to Uptime Kuma open in your browser.
 ---
 
-In a few minutes you have Uptime Kuma running, an app that watches your sites and says when one is down.
+Run Uptime Kuma, an app that watches your sites, in a few minutes.
 
 You need [Brine installed](/start/install/) and port 3001 free on the server.
 
-## Create the stack
+## Deploy Uptime Kuma
 
-1. Sign in. With no stacks yet, the first page asks **What do you want to run?**
-2. Find **Uptime Kuma** in the list of apps and press it.
-3. Keep port 3001 and press **Create**.
+1. Sign in. With no stacks yet, Brine asks **What do you want to run?**
+2. Press **Uptime Kuma** in the list of apps.
+3. Keep port 3001 and press **Create**. Nothing runs yet.
+4. Read the plan. It creates one container, one volume for the data and a network.
+5. Press **Apply to** your server's name.
+6. Wait for **Deployed**. This can take a few minutes.
 
 ![The form of one app in the catalog](shot:catalog-app)
 
-Brine saves the stack, opens its page and makes a plan. Nothing runs yet.
-
-## Deploy it
-
-1. Read the plan. It creates one container, one volume for the app's data and a network.
-2. Press **Apply to** your server's name.
-3. Wait. Brine pulls the image, starts the container and waits for its health check. This can take a few minutes.
-
-The result reads **Deployed**.
-
-![The result of a deploy with each container's outcome](shot:deploy-done)
-
 ## Open the app
 
-Press the port `:3001` next to the stack's name. If it is not a link, or you reach Brine through a tunnel, type the server's address yourself, such as `http://192.168.1.10:3001`.
+:::danger
+Anyone who can reach the port can create the first account. Create yours at once.
+:::
 
-Create the first account in Uptime Kuma now. Anyone who can reach the port could do it before you.
+1. Press the port `:3001` next to the stack's name.
+2. Create the first account in Uptime Kuma.
+
+If the port is not a link, or you use a tunnel, type the server's address yourself, such as `http://192.168.1.10:3001`.
 
 ## If it fails
 
-- **A check failed**, such as a port that is taken. Nothing was changed. Fix the cause and press **Plan** again.
-- **Deploy failed**. Open that line on **Overview** to see why. The [outcomes](/start/how-a-deploy-works/#read-the-result) say what is left on the server.
+| You see | Do |
+|---|---|
+| A check failed, such as a taken port | Nothing changed. Fix the cause and press **Plan** again |
+| **Deploy failed** | Open that line on **Overview** to see why. Check [what is left on the server](/start/how-a-deploy-works/#read-the-result) |
 
-## Write your own
+## Run your own image
 
-To run an image that is not in the list, press **New stack**, then **Write Pkl**. Give it a name, edit the file and press **Create**.
+1. Press **New stack**, then **Write Pkl**.
+2. Give it a name and edit the file.
+3. Press **Create**, then apply the plan.
 
-```pkl
+This file serves a welcome page on port 8081:
+
+```pkl title="compose.pkl"
 amends "dill:schema@%VERSION%"
 
 name = "web"
@@ -54,4 +56,4 @@ services {
 }
 ```
 
-This serves a welcome page on port 8081. The [recipes](/recipes/basics/) show volumes, health checks and more.
+[Write a recipe](/recipes/basics/) shows volumes and variables.

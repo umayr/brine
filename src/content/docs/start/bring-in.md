@@ -1,28 +1,32 @@
 ---
 title: Bring in running apps
-description: Make stacks from apps that already run under Compose, Portainer or docker run, and take them over.
+description: Make stacks from apps that run under Compose, Portainer or docker run, and take them over.
 ---
 
-Turn apps that run already into stacks, without their files and without losing their data.
+Turn apps that already run into stacks, without their files.
 
-For an app under Compose or Portainer, Brine writes the stack file from its containers. You need to be the owner, on a host that [allows deploys](/hosts/settings/).
+You need to be the owner, on a host that [allows deploys](/hosts/settings/).
 
 ## Make the stack
 
-1. Press **New stack**, then **Bring in 3 running** (your own number). Or press **Bring in** on the app's line on **Containers**.
+:::caution
+Environment values become [variables](/stacks/variables/), stored unencrypted and put in Brine's backups. Move passwords and keys to [secrets](/stacks/secrets/).
+:::
+
+1. Press **New stack**, then **Bring in 3 running** (your number differs). Or press **Bring in** on the app's line on **Containers**.
 2. Untick the apps that you do not want and press **Review**.
-3. Read what Brine lists for each one. It says what it cannot do and what it left out.
-4. Press **Create** for one app, or **Make 3 stacks** for several (20 at most).
+3. Read what Brine cannot do and what it left out.
+4. Press **Create**, or **Make 3 stacks** for several (20 at most).
 
 ![The running apps of a host with a few ticked](shot:bring-in)
 
 Nothing on the host changes yet. Volumes and folders keep their names and paths.
 
-:::caution
-Environment values become [variables](/stacks/variables/), which Brine stores unencrypted and puts in its backups. Move passwords and keys to [secrets](/stacks/secrets/).
-:::
-
 ## Take over
+
+:::danger
+After a take-over, do not start the app from Compose or Portainer again. Never run `docker compose down -v` on it.
+:::
 
 1. Back up the app's volumes and folders.
 2. On the stack's page, press **Plan**. It lists the old containers under **Already running**.
@@ -31,13 +35,14 @@ Environment values become [variables](/stacks/variables/), which Brine stores un
 
 ![A plan that names the old containers it takes over](shot:take-over)
 
-Brine stops the old containers and starts the new ones. If those are not healthy, the old ones come back.
+Brine stops the old containers and starts new ones. If the new ones are not healthy, the old ones come back.
 
-The old containers stay, stopped, with `.dill-taken-over` added to their names. Once the app is proven, press **Remove** where the stack's page lists them. Do not start the app again from Compose or Portainer, and never run `docker compose down -v` on it.
+The old containers stay, stopped, with `.dill-taken-over` added to their names. When the app is proven, press **Remove** where the stack's page lists them.
 
-## Apps started with docker run
+<details>
+<summary>You started the app with <code>docker run</code></summary>
 
-**Bring in** does not list them. Write a Compose file instead, and [paste it](/start/from-compose/) as not running:
+**Bring in** does not list it. Write a Compose file instead, and [paste it](/start/from-compose/) as not running:
 
 ```yaml title="compose.yaml"
 services:
@@ -55,13 +60,21 @@ volumes:
 
 Use the old container's name, its volumes' names marked `external`, and the same paths inside the container. The plan then offers **Take over**. It cannot take over a container started with `--rm`.
 
-## One part of an app
+</details>
 
-Review one app on its own and untick the services that you want to leave. They keep running. Remove the moved services from the old Compose file, or the next `docker compose up` starts them again.
+<details>
+<summary>Take over only some services of an app</summary>
 
-## Return to the old containers
+Review that app on its own and untick the services to leave. They keep running.
 
-Press **Down** on the stack, which keeps the volumes. Then for each old container:
+Remove the moved services from the old Compose file, or the next `docker compose up` starts them again.
+
+</details>
+
+<details>
+<summary>Go back to the old containers</summary>
+
+Press **Down** on the stack, which keeps the volumes. Then run this for each old container:
 
 ```sh
 docker rename notes.dill-taken-over notes
@@ -69,6 +82,11 @@ docker update --restart unless-stopped notes   # or the policy it had
 docker start notes
 ```
 
-## When Take over is refused
+</details>
 
-The plan says why for each container. A container that systemd or Quadlet runs cannot be taken over. Brine shows the command that disables a unit. For Quadlet, [paste the files](/start/from-compose/#quadlet-files).
+<details>
+<summary><strong>Take over</strong> is refused</summary>
+
+The plan says why for each container. A container that systemd or Quadlet runs cannot be taken over. Brine shows the command that disables a unit. For Quadlet, [paste the files](/start/from-compose/#paste-quadlet-files).
+
+</details>
