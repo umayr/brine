@@ -119,7 +119,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await shot(page, 'part');
 
       await page.getByRole('textbox', { name: 'Stack name' }).fill(`data-${width}`);
-      await page.getByRole('button', { name: 'Read again' }).press('Enter');
+      await page.locator('#bring-refresh').press('Enter');
       await expect(services.getByRole('checkbox', { name: 'web' })).not.toBeChecked();
       await expect(result).toContainText('outside this stack by web');
       await result.getByLabel('Update by itself').press('Space');

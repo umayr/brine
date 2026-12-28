@@ -160,7 +160,7 @@ removes, and refuses while a deploy runs or when it cannot tell.
 A stack names a network here when its last deploy, or a plan since, showed it as
 external.
 
-When a **Plan** misses an external network, **Make this network** opens the same
+When a **Plan** misses an external network, **Create network** opens the same
 form for that host and then plans again. Nothing makes one by itself: the recipe
 is not changed, and automatic deploys never do it.
 

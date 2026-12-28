@@ -16,7 +16,7 @@
   <form method="post" action="/web/runs/{{$.ID}}/start">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <input type="hidden" name="execution" value="{{.ID}}">
-    <button type="submit" class="ui-button ui-button-primary">Run these steps</button>
+    <button type="submit" id="run-start" class="ui-button ui-button-primary">Run</button>
     <span class="runs-what">It stops at the first step that does not succeed. Nothing is rolled back in the stacks done before.</span>
   </form>
   {{end}}
