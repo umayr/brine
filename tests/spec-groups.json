@@ -109,6 +109,7 @@
     "second-factor.spec.js",
     "settings-alerts.spec.js",
     "settings-audit.spec.js",
+    "settings-people.spec.js",
     "settings-backup.spec.js",
     "settings-file.spec.js",
     "settings-general.spec.js",
