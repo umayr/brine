@@ -54,6 +54,7 @@ func init() {
 type File struct {
 	Updates        Updates                `json:"updates"`
 	Reliability    Reliability            `json:"reliability"`
+	Limits         Limits                 `json:"limits"`
 	Git            Git                    `json:"git"`
 	Networks       Networks               `json:"networks"`
 	Groups         map[string][]string    `json:"groups"`
@@ -88,6 +89,14 @@ type Reliability struct {
 	RestartUnhealthy       *bool    `json:"restartUnhealthy"`
 	UnhealthyFor           *Seconds `json:"unhealthyFor"`
 	Tries                  *int     `json:"tries"`
+}
+
+type Limits struct {
+	MemoryPercent *int `json:"memoryPercent"`
+	Processes     *int `json:"processes"`
+	LogSizeMiB    *int `json:"logSizeMiB"`
+	LogFiles      *int `json:"logFiles"`
+	FreeDiskGiB   *int `json:"freeDiskGiB"`
 }
 
 type Git struct {

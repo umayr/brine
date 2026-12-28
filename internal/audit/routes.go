@@ -258,6 +258,7 @@ var Routes = map[string]Rule{
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
 	"POST /settings/reliability":       {"reliability.set", nil},
+	"POST /settings/limits":            {"limits.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},

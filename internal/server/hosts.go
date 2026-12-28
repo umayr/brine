@@ -19,7 +19,9 @@ func (s *Server) openDeploys() error {
 		return s.deploys.Lock(ctx, id)
 	})
 	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")), Secrets: s.secrets,
-		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
+		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting,
+		Limits: &hostdeploy.LimitStore{Dir: s.Config.DataDir}}
+	s.limits = requests.Limits
 	// The moves are opened after this, once there is a Service that they can ask.
 	requests.Moving = func(stack store.StackID) error { return s.moves.Held(stack) }
 	requests.Moved = func(stack store.StackID, host string) string { return s.moves.Arrived(stack, host) }

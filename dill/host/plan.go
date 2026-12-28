@@ -60,6 +60,9 @@ type Field struct {
 	After  string
 	// Redacted means Before and After are placeholders, not the values.
 	Redacted bool
+	// HostDefault marks a value that is the host's default: see
+	// [Request.Defaults].
+	HostDefault bool `json:",omitempty"`
 }
 
 // ContainerInfo tells containers of the same service apart.
@@ -77,6 +80,9 @@ type Change struct {
 	Fields   []Field
 	// Container is the container as it is now. Only a [Recover] has it.
 	Container *ContainerInfo `json:",omitempty"`
+	// Defaults are what of the host's defaults the container of this change
+	// runs with, whether or not they differ from what runs now.
+	Defaults []Field `json:",omitempty"`
 	// External marks a network or volume that exists outside Dill and is only
 	// used.
 	External bool
