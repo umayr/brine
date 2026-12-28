@@ -138,8 +138,6 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 	if read == nil {
 		read = map[string]hostReading{}
 	}
-	// Deploy history is for a signed-in browser, as on the stack's page.
-	history := auth.CookieAuthenticated(r)
 	for _, stack := range stacks {
 		on, id := local, hostdeploy.LocalHost
 		if stack.Host != "" {
@@ -151,13 +149,14 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 			}
 			on = cached
 		}
-		rows = append(rows, h.stackRowOf(stack, on, id, names[id], history))
+		rows = append(rows, h.stackRowOf(r, stack, on, id, names[id]))
 	}
 	return rows, local.known
 }
 
-// stackRowOf is one stack's row from one reading of the host it is on.
-func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+// stackRowOf is one stack's row from one reading of the host it is on, for the
+// browser that sent r.
+func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostReading, id, hostName string) stackRow {
 	containers, stale := h.Deploys.Marked(stack, on.by[stack.Name]), false
 	row := stackRow{Stack: stack, At: h.at(stack), AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, containers, on.known)}
@@ -181,12 +180,13 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if on.known {
 		running = runningSayings(containers)
 	}
-	row.Address = addressOf(stack.Name, containers)
+	row.Address = addressOf(stack.Name, containers).seenFrom(r, stack.Host == "" && h.machineIsHere(), row.HostName)
 	row.Search = serviceNames(stack.Name, containers)
 	if main, ok := mainContainer(containers); ok {
 		row.Version, row.Image = versionOf(containers, main), main.Image
 	}
-	if history {
+	// Deploy history is for a signed-in browser, as on the stack's page.
+	if auth.CookieAuthenticated(r) {
 		row.Deployed, row.Recorded, said = h.deployFacts(stack, row.HostName, said)
 		if row.Undeployed = h.Deploys.Undeployed(stack); row.Undeployed {
 			said = append(said, saying{levelWaiting, "changes not deployed"})

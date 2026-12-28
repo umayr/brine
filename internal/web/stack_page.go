@@ -181,7 +181,7 @@ func actionWord(action string) string {
 // pageRow is the stack's row as its page draws it.
 func (h *stackPages) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
 	id := cmp.Or(stack.Host, hostdeploy.LocalHost)
-	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r))
+	return h.stackRowOf(r, stack, on, id, h.hostName(id))
 }
 
 // newsOfRecords is the page's news for a read of the containers alone, so that
