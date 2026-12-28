@@ -39,8 +39,8 @@
     {{end}}
     <form method="post" action="/stacks/{{$name}}/variables" class="variables-row variables-add">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _" placeholder="APP_DOMAIN">
-      <input class="ui-input ui-input-sm ui-mono" aria-label="Value of the new variable" name="value" placeholder="example.test">
+      <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _" placeholder="Name">
+      <input class="ui-input ui-input-sm ui-mono" aria-label="Value of the new variable" name="value" placeholder="Value">
       <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save">Add variable</button></div>
     </form>
   {{end}}

@@ -78,7 +78,8 @@
   .ui-tv-address > a > span, .ui-tv-address .ui-opens > span, .ui-tv-address .ui-opens::after { display: none; }
   .ui-tv-address .ui-opens > svg { display: block; }
 }
-.ui-row-groups { margin-inline-start: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+/* Outlined as ui-here is: a label, not a state. */
+.ui-row-groups { margin-inline-start: var(--space-2); padding: 0 var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); line-height: 1.35; }
 .ui-tv th.ui-tv-group { text-align: start; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .stacks-group .ui-select { max-width: 12rem; }
 .group-run-links { display: inline-flex; flex-wrap: wrap; }
