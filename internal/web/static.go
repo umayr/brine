@@ -50,6 +50,9 @@ type asset struct {
 // carry no modification time a browser could revalidate with.
 var embeddedAssets = sync.OnceValue(func() map[string]asset {
 	assets := map[string]asset{}
+	// One of each for all files: a compressor alone takes over a megabyte.
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	err := fs.WalkDir(staticFS, "static", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -60,12 +63,12 @@ var embeddedAssets = sync.OnceValue(func() map[string]asset {
 		}
 		sum := sha256.Sum256(raw)
 		a := asset{raw: raw, tag: hex.EncodeToString(sum[:16])}
-		var buf bytes.Buffer
-		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		buf.Reset()
+		zw.Reset(&buf)
 		_, _ = zw.Write(raw) // a bytes.Buffer takes everything
 		_ = zw.Close()
 		if buf.Len() < len(raw) {
-			a.gz = buf.Bytes()
+			a.gz = bytes.Clone(buf.Bytes())
 		}
 		assets["/"+name] = a
 		return nil
