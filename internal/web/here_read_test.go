@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -111,7 +112,7 @@ func TestAttentionOnThisMachineNotRead(t *testing.T) {
 			failure = tc.err
 			for _, path := range []string{"/attention", "/web/dashboard"} {
 				body := rig.get(path).Body.String()
-				for _, want := range []string{tc.kind, `data-attention="` + tc.level + `"`, template.HTMLEscapeString(readFailedReason[tc.why]), `href="/containers?host=local"`} {
+				for _, want := range []string{tc.kind, `data-attention="` + tc.level + `"`, template.HTMLEscapeString(findings.ReadFailedReason(tc.why)), `href="/containers?host=local"`} {
 					if !strings.Contains(body, want) {
 						t.Errorf("%s lacks %q: %s", path, want, body)
 					}

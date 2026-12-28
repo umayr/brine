@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
@@ -175,11 +177,11 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		case r.Outcome == hostdeploy.OutcomeSucceeded:
 			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "Dill reported success. Brine did not check the target afterwards."
 		case r.Outcome == hostdeploy.OutcomeFailed:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", OutcomeReason(r)
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", findings.OutcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeCancelled:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Cancelled", OutcomeReason(r)
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Cancelled", findings.OutcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeDeclined:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", OutcomeReason(r)
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", findings.OutcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeUnknown && r.Acknowledged:
 			unknown("Dill reported an unknown outcome and an operator acknowledged it. Acknowledging does not say what happened; inspect the target.")
 			rec.Label = "Outcome unknown, acknowledged"
@@ -196,16 +198,16 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		}
 		switch r.RollbackState() {
 		case hostdeploy.RolledBack:
-			rec.Label, rec.Note = rec.Label+", restored", rolledBackNote(r)
+			rec.Label, rec.Note = rec.Label+", restored", findings.RolledBackNote(r)
 		case hostdeploy.RollbackUncertain:
-			rec.Note = rollbackUncertainNote(r)
+			rec.Note = findings.RollbackUncertainNote(r)
 		}
 		if choice := r.Recover(); choice != "" {
-			rec.Action = recordAction(r)
+			rec.Action = findings.RecordAction(r)
 			addField(&rec.Fields, "Containers kept", string(choice))
 		}
-		if what := earlierWhat(r); what != "" {
-			rec.Action = recordAction(r)
+		if what := findings.EarlierWhat(r); what != "" {
+			rec.Action = findings.RecordAction(r)
 			addField(&rec.Fields, "Went back to", what)
 		}
 		if r.Rollback() {
@@ -221,7 +223,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		addField(&rec.Fields, "Host", cmp.Or(r.HostName, hostName(r.Host)))
 		addField(&rec.Fields, "Action", plainAction(r.ActionName()))
 		if job, retry := r.Job(); job != "" {
-			rec.Action = recordAction(r)
+			rec.Action = findings.RecordAction(r)
 			addField(&rec.Fields, "Job", job)
 			if retry {
 				addField(&rec.Fields, "Retry", "yes")

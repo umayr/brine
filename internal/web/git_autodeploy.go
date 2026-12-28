@@ -2,7 +2,8 @@ package web
 
 import (
 	"cmp"
-	"strings"
+
+	"github.com/umayr/brine/internal/findings"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
@@ -21,12 +22,7 @@ func (h *stackPages) autoStatusOf(stack *store.Stack) *autoStatus {
 }
 
 // Why is the reason in words, or as it was given.
-func (s autoStatus) Why() string {
-	if s.Reason == "" {
-		return ""
-	}
-	return cmp.Or(refusalSentences[s.Reason], strings.TrimSuffix(sentence(strings.ReplaceAll(s.Reason, "_", " ")), ".")+".")
-}
+func (s autoStatus) Why() string { return findings.AutoReason(s.AutoDeployStatus) }
 
 // Since says what was deployed after the commit, so that it does not run.
 func (s autoStatus) Since() string {

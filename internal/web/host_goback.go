@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -16,10 +18,6 @@ import (
 // Going back to an earlier version is hostdeploy's: a reviewed deploy of the
 // files and images of an earlier successful deploy. Here it is offered, warned
 // about and reported.
-
-// earlierStamp is how earlierWhat writes a time: pages show it as they show
-// other times (dated), and the API gives it as it is.
-const earlierStamp = "2006-01-02 15:04 UTC"
 
 var earlierDated = regexp.MustCompile(`version deployed (\d{4}-\d\d-\d\d \d\d:\d\d UTC)`)
 
@@ -38,7 +36,7 @@ func dated(said any) []datedPart {
 		if m == nil {
 			break
 		}
-		at, err := time.Parse(earlierStamp, words[m[2]:m[3]])
+		at, err := time.Parse(findings.EarlierStamp, words[m[2]:m[3]])
 		if err != nil {
 			break
 		}
@@ -48,20 +46,6 @@ func dated(said any) []datedPart {
 		return []datedPart{{Text: said}}
 	}
 	return append(out, datedPart{Text: words})
-}
-
-// earlierWhat names the version a deploy went back to: its revision, or when
-// the deploy that first ran it was made. It is empty for any other request.
-func earlierWhat(rec *hostdeploy.Record) string {
-	switch {
-	case rec.GoBack == "":
-		return ""
-	case rec.Revision != "":
-		return "revision " + rec.Revision
-	case rec.GoBackFrom != nil:
-		return "the version deployed " + rec.GoBackFrom.UTC().Format(earlierStamp)
-	}
-	return "an earlier version"
 }
 
 // earlierAt is when the version a deploy went back to was deployed, where no
@@ -165,7 +149,7 @@ func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, 
 	if rec == nil || rec.GoBack == "" || rec.Host != host || !rec.Succeeded() {
 		return nil
 	}
-	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace"}
+	v := &earlierVersion{What: findings.EarlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace"}
 	if stack.Git != nil {
 		v.Source = "Git"
 	}

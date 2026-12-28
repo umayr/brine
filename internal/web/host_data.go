@@ -645,10 +645,6 @@ func RemovalNotes(rec *hostdeploy.Record) []string {
 	return notes
 }
 
-// HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
-// names. The host's own words are shown with it and say which command is left.
-const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that its dill-snapshot- container has ended, then try again; the host asks again each time. Updating the service without saving it is not held back."
-
 // RestoredNote says what a restore that worked leaves behind, whether or not
 // its service came up: whose the data is now, and which image the next deploy
 // runs on it. It is empty when nothing was restored.

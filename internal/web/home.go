@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -556,8 +558,8 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
 	rows := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
-	v := dashboardView{may: role, Unread: in.StacksUnavailable,
-		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.history() != nil}}
+	v := dashboardView{may: role, Unread: in.StacksRead == findings.Failed,
+		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksRead == findings.Failed), History: h.history() != nil}}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {
@@ -574,7 +576,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		host := &v.Hosts.Rows[i]
 		if host.Local && localReading || slices.Contains(reading, host.ID) {
 			host.setReading()
-		} else if host.Local && in.ContainersUnavailable && host.Level == levelOK {
+		} else if host.Local && in.ContainersRead == findings.Failed && host.Level == levelOK {
 			host.setNotRead()
 		}
 	}
@@ -584,7 +586,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	}
 	queue := h.scopedQueue(snap, scope)
 	var told map[string]bool
-	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
+	input := headlineInput{StacksUnavailable: in.StacksRead == findings.Failed, ContainersUnavailable: in.ContainersRead == findings.Failed && scope.Covers(hostdeploy.LocalHost),
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
 	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
 	v.Stacks.tell(told)
@@ -595,7 +597,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
 	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
 
-	if scope.Covers(hostdeploy.LocalHost) && !in.ContainersUnavailable {
+	if scope.Covers(hostdeploy.LocalHost) && in.ContainersRead != findings.Failed {
 		count.add(snap.Containers, false)
 	}
 	v.Others = count.others

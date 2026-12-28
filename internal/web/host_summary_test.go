@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -296,8 +297,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	now := time.Now()
 	desc := &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:x"}}
 	exited := engine.ContainerInfo{ID: "c2", Name: "shop-db", Stack: "shop", State: "exited", Status: "Exited (1) 1 minute ago"}
-	in := attentionInput{
-		Now:    now,
+	in := attentionInput{Now: now, Facts: findings.Facts{
 		Stacks: []*store.Stack{{ID: "shop", Name: "shop", Host: "h-ok"}},
 		Hosts: []hosts.Host{
 			{ID: "h-refused", Name: "refused", Connected: true, Refused: "On the engine Brine itself uses.", Description: desc},
@@ -313,9 +313,9 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 			"h-aged":   {State: fleet.OutOfDate, At: now.Add(-time.Hour), Containers: []engine.ContainerInfo{unhealthy("long-ago")}},
 			"h-ok":     {State: fleet.Known, At: now, Containers: []engine.ContainerInfo{{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"}, exited}},
 		},
-	}
+	}}
 	got := map[string]attentionItem{}
-	for _, item := range hostAttention(in) {
+	for _, item := range buildAttention(in) {
 		got[item.Title] = item
 	}
 	if it := got["refused"]; it.Kind != "Refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {

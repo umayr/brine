@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -22,7 +23,7 @@ func TestUnreadableAlertDestinationIsShown(t *testing.T) {
 	if strings.Contains(body, "/settings/alerts/row-3/test") {
 		t.Error("an unreadable destination offers a test")
 	}
-	items := buildAttention(attentionInput{Alerts: []webhooks.AlertDestination{broken}, AlertsLost: true})
+	items := buildAttention(attentionInput{Facts: findings.Facts{Destinations: []webhooks.AlertDestination{broken}, AlertsLost: true}})
 	if len(items) != 2 || items[0].Sev != attentionUnknown || items[1].Sev != attentionUnknown {
 		t.Fatalf("%+v", items)
 	}

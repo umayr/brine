@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -66,7 +68,7 @@ func TestGoBackNamesNoAbsoluteTime(t *testing.T) {
 func TestEarlierVersionWordsAreDated(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 23, 19, 27, 0, 0, time.UTC)
-	what := earlierWhat(&hostdeploy.Record{GoBack: "x", GoBackFrom: &at})
+	what := findings.EarlierWhat(&hostdeploy.Record{GoBack: "x", GoBackFrom: &at})
 	got := dated("Deploy of " + what + " failed")
 	if len(got) != 2 || got[0].Text != "Deploy of the version deployed " || !got[0].At.Equal(at) || got[1].Text != " failed" {
 		t.Fatalf("%q: %+v", what, got)

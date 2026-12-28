@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -46,88 +47,7 @@ type backupTargets interface {
 	BackupTargetID(*store.Stack) string
 }
 
-// stackBackup is a stack's backup schedule and its newest recorded run.
-type stackBackup struct {
-	Stack    string
-	Schedule webhooks.Trigger
-	Last     *webhooks.IncomingRequest
-	// Moved is set when the stack's target is no longer the schedule's.
-	Moved bool
-}
-
-// backupResult is a run in the page's words. Anything but a reported success is
-// not one.
-func backupResult(r *webhooks.IncomingRequest) (tone, label, why string) {
-	switch {
-	case r.Status == "accepted":
-		return "run", "Queued", ""
-	case r.Status == "running":
-		return "run", "Running", ""
-	case r.Status == "completed" && r.Outcome == "success":
-		tone, label = "ok", "Succeeded"
-	case r.Status == "completed" && r.Outcome == "failure":
-		tone, label = "err", "Failed"
-	case r.Status == "rejected":
-		tone, label = "err", "Did not run"
-	case r.Status == "cancelled":
-		tone, label = "warn", "Skipped"
-	default:
-		tone, label = "unknown", "Unknown"
-	}
-	return tone, label, backupReason(r)
-}
-
-var backupReasons = map[string]string{
-	"schedule_busy":               "An earlier request for this stack has no confirmed outcome.",
-	"schedule_missed":             "Brine was not running, or not watching, within an hour of the scheduled time.",
-	"queued_too_long":             "It could not start within an hour, so it was not sent.",
-	"schedule_queue_full":         "Too many requests were queued.",
-	"trigger_changed":             "The schedule changed before it ran.",
-	"trigger_revoked":             "The schedule changed before it ran.",
-	"trigger_target_changed":      "The stack's target changed. Save the schedule again.",
-	"admission_denied":            "The stack or its target did not admit it. Check that the stack can run a job, then save the schedule again.",
-	"host_unavailable":            "The host was not connected.",
-	"host_busy":                   "The host was busy with other uploads.",
-	"host_not_deployable":         "The host does not take deploys. Check its access on the Hosts page.",
-	"engine_mismatch":             "The stack file is for another engine than the host's.",
-	"engine_changed":              "The host's engine changed since the stack was deployed.",
-	"source_unavailable":          "The stack's files could not be read.",
-	"project_does_not_evaluate":   "The stack file does not evaluate.",
-	"variables_unavailable":       "The stack's variables could not be read.",
-	"secrets_unavailable":         "A secret of the stack could not be provided.",
-	"registry_logins_unreadable":  "The saved registry logins could not be read.",
-	"backup_source_not_approved":  "Skipped: the stack's files or variables are not those last approved and deployed.",
-	"agent_source_not_planned":    "Skipped: an agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
-	"source_restored":             "Skipped: an earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
-	"repository_moved":            "Skipped: the stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan on the stack's page.",
-	"agent_source_unknown":        "Skipped: whether an agent wrote the stack's source could not be read.",
-	"deploy_state_unreadable":     "What was last deployed could not be read.",
-	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
-	"broker_stack":                "The stack's containers carry Dill's secret broker or secret-enabled labels.",
-	"review_replaced":             "A newer request on this stack took its place.",
-	"plan_refused":                "Dill refused the plan. Run the job from the stack's page to see why.",
-	"deploy_refused":              "It was refused before anything was sent. Run the job from the stack's page to see why.",
-	"operation_journal_capacity":  "The operation journal is full.",
-	"stack_busy":                  "The stack was busy.",
-	"unresolved_request":          "An earlier request on this stack has no confirmed outcome. Inspect it in History.",
-	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
-	"unknown_job":                 "The stack has no job of this name.",
-	"take_over_needs_review":      "The stack was not deployed by Brine. Deploy it from its page first.",
-	"execution_failed":            "The job failed. See History.",
-	"execution_unconfirmed":       "No final answer was received. It is not sent again.",
-	"restart_requires_inspection": "Brine restarted while it ran. It is not sent again.",
-	"operator_inspected":          "Marked as inspected. The outcome stays unknown.",
-}
-
-func backupReason(r *webhooks.IncomingRequest) string {
-	if why, ok := backupReasons[r.Reason]; ok {
-		return why
-	}
-	if r.Reason == "" {
-		return "No reason was recorded."
-	}
-	return "Reason: " + r.Reason + "."
-}
+type stackBackup = findings.StackBackup
 
 // backupSchedules is the backup schedule of each stack that has one, by the
 // stack's identity.
@@ -170,7 +90,7 @@ func (h *backupPages) backupMetrics() func(e exposition, st *store.Stack, labels
 			targets, ok := h.Triggers.(backupTargets)
 			return !ok || r.Binding.TargetID == targets.BackupTargetID(st)
 		}
-		tone, label, _ := backupResult(last)
+		tone, label, _ := findings.BackupResult(last)
 		if tone != "ok" || here(last) {
 			result := strings.ReplaceAll(strings.ToLower(label), " ", "_")
 			e.add("brine_stack_last_backup_info", 1, append(slices.Clone(labels), "result", result)...)
@@ -184,33 +104,8 @@ func (h *backupPages) backupMetrics() func(e exposition, st *store.Stack, labels
 
 // stackBackupConcern is why a stack's backup needs attention, or ok false.
 func stackBackupConcern(b stackBackup, now time.Time) (sev, kind, why string, at time.Time, ok bool) {
-	t, last := b.Schedule, b.Last
-	switch {
-	case b.Moved:
-		return attentionWarn, "Backup schedule is for another target", "The stack's target changed. Save the schedule again.", t.UpdatedAt, true
-	case !t.Enabled:
-		return attentionWarn, "Backup schedule is off", "No backup runs until the schedule is saved again.", t.UpdatedAt, true
-	}
-	if last == nil {
-		if now.Sub(t.CreatedAt) <= t.MaxAge() {
-			return
-		}
-		return attentionWarn, "No backup recorded", "Nothing has run within the limit of " + strconv.Itoa(t.MaxAgeHours) + " hours.", t.CreatedAt, true
-	}
-	tone, label, detail := backupResult(last)
-	switch tone {
-	case "err":
-		return attentionErr, "Backup " + strings.ToLower(label), detail, last.CreatedAt, true
-	case "warn":
-		return attentionWarn, "Backup skipped", detail, last.CreatedAt, true
-	case "unknown":
-		return attentionUnknown, "Backup outcome unknown", detail, last.CreatedAt, true
-	case "ok":
-		if now.Sub(last.CreatedAt) > t.MaxAge() {
-			return attentionWarn, "Backup overdue", "The last backup is older than the limit of " + strconv.Itoa(t.MaxAgeHours) + " hours.", last.CreatedAt, true
-		}
-	}
-	return
+	f, ok := findings.StackBackupFinding(b, now)
+	return string(f.Severity), f.Word, f.Reason, f.Since, ok
 }
 
 // readStackBackup reads a stack's backup schedule and last run; nil when it has
@@ -247,7 +142,7 @@ func (h *backupPages) fact(ctx context.Context, stack *store.Stack) *backupFact 
 	if b.Last == nil {
 		return &backupFact{Level: levelOff, Text: "None yet"}
 	}
-	if tone, label, _ := backupResult(b.Last); tone != "ok" {
+	if tone, label, _ := findings.BackupResult(b.Last); tone != "ok" {
 		return &backupFact{Level: levelRunning, Text: label, At: b.Last.CreatedAt}
 	}
 	return &backupFact{At: b.Last.CreatedAt}
@@ -365,7 +260,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 			p.Schedule, p.Job, p.At, p.Zone, p.MaxAge = &t, t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours
 			if b.Last != nil {
 				p.Last = b.Last
-				p.Tone, p.Label, _ = backupResult(b.Last)
+				p.Tone, p.Label, _ = findings.BackupResult(b.Last)
 				p.BlockedByUnsure = b.Last.Status == "unknown" || b.Last.Reason == "schedule_busy"
 			}
 			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {

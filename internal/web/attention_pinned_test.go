@@ -18,9 +18,11 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -114,14 +116,14 @@ var pinNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 func ago(d time.Duration) time.Time { return pinNow.Add(-d) }
 
 // pinRecord is a request sent to the host of stack d ago.
-func pinRecord(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, d time.Duration, id byte) stackDeploy {
+func pinRecord(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, d time.Duration, id byte) findings.Deploy {
 	sent := ago(d)
 	rec := &hostdeploy.Record{RequestID: strings.Repeat(string(id), 32), Stack: stack, StackID: store.StackID(stack), Host: "local", Action: action, Actor: "admin",
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(time.Second), State: hostdeploy.StateRecorded, Outcome: outcome}
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
 	}
-	return stackDeploy{Stack: "local/" + stack, HostName: "This machine", Record: rec}
+	return findings.Deploy{Stack: "local/" + stack, HostName: "This machine", Record: rec}
 }
 
 func pinContainer(id, name, stack, state, status string) engine.ContainerInfo {
@@ -161,7 +163,7 @@ func pinnedEverything() attentionInput {
 		job("j1", "web", "migrate"), job("j2", "web", "init"),
 	}
 	var manyNames []string
-	for i := range reasonLimit + 2 {
+	for i := range 6 + 2 {
 		manyNames = append(manyNames, fmt.Sprintf("many-w-%d", i+1))
 		containers = append(containers, pinContainer(fmt.Sprint("n", i), manyNames[i], "many", "exited", "Exited (1) 5 minutes ago"))
 	}
@@ -215,7 +217,7 @@ func pinnedEverything() attentionInput {
 	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
 		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: ago(age)}
 	}
-	backups := []stackBackup{
+	backups := []findings.StackBackup{
 		{Stack: "local/shop", Schedule: trigger("backup", 100*time.Hour, true), Last: run("completed", "failure", 7*time.Hour)},
 		{Stack: "local/moved", Schedule: trigger("dump", 90*time.Hour, true), Moved: true},
 		{Stack: "local/offsched", Schedule: trigger("dump", 80*time.Hour, false)},
@@ -226,19 +228,24 @@ func pinnedEverything() attentionInput {
 		{Stack: "local/fresh", Schedule: trigger("dump", 70*time.Hour, true), Last: run("completed", "success", time.Hour)},
 	}
 
-	in := attentionInput{
-		Now: pinNow, PendingAfter: 10 * time.Minute, Observing: true,
+	in := attentionInput{Now: pinNow,
+		Labels: map[string]string{"local/media": "media on This machine", "alpha/shop": "shop on alpha"},
+		Drafts: []attentionItem{{Sev: attentionWarn, Title: "media", Kind: "Draft to review", Reason: "Saved by sam. It changes nothing until you accept it.",
+			Href: "/drafts/d1", Action: "Review", At: ago(time.Hour), AtLabel: "saved"}},
+		SwitchesDamaged: true, PeopleLow: true, PeopleFree: 3, Newcomers: []string{"robin"},
+	}
+	in.Facts = findings.Facts{
+		PendingAfter: 10 * time.Minute, Observing: true,
 		Names:     namer(func(id string) string { return cmpOr(names[id], "local") }),
-		Labels:    map[string]string{"local/media": "media on This machine", "alpha/shop": "shop on alpha"},
 		LocalName: "This machine", Machine: "This machine",
 		Stacks: []*store.Stack{git, stack("media", ""), stack("solo", ""), stack("odd", ""), stack("aside", ""), stack("many", ""),
 			stack("shop", "h1"), stack("auto", ""), stack("autounk", ""), stack("drift", ""), stack("parted", "h1")},
 		Unreadable: []store.UnreadableStack{{Name: "broken"}},
 		Containers: containers,
 		Changed:    []string{"local/drift"},
-		AutoFailed: map[string]autoStatus{
-			"local/auto":    {deploys.AutoDeployStatus{State: "refused", Reason: "data_unknown", At: ago(20 * time.Minute)}},
-			"local/autounk": {deploys.AutoDeployStatus{State: "unknown", Reason: "host_gone_quiet", At: ago(25 * time.Minute)}},
+		AutoDeploys: map[string]deploys.AutoDeployStatus{
+			"local/auto":    {State: "refused", Reason: "data_unknown", At: ago(20 * time.Minute)},
+			"local/autounk": {State: "unknown", Reason: "host_gone_quiet", At: ago(25 * time.Minute)},
 		},
 		Hosts: []hosts.Host{host("h1", "alpha", true), host("h2", "bravo", true), refused, noUpgrade, off, old, noEngine, noID, upgrading, checking,
 			host("h11", "timedout", true), host("h12", "enginedown", true), host("h13", "readfailed", true), host("h14", "never", true), host("h15", "aged", true)},
@@ -251,32 +258,28 @@ func pinnedEverything() attentionInput {
 			"h13": {Why: fleet.ReadFailed, FailedAt: ago(3 * time.Minute)},
 			"h15": {State: fleet.OutOfDate, At: ago(time.Hour), Containers: []engine.ContainerInfo{pinContainer("z", "unseen", "", "dead", "Dead")}},
 		},
-		Disks: map[string]*fullDisk{"h1": {Used: 0.93, At: ago(4 * time.Minute)}, hostdeploy.LocalHost: {Used: 0.97, At: ago(5 * time.Minute)}},
-		Deploys: []stackDeploy{failed, acked, told, byBackup, stuck, restore,
+		Disks: map[string]*findings.Disk{"h1": {Used: 0.93, At: ago(4 * time.Minute)}, hostdeploy.LocalHost: {Used: 0.97, At: ago(5 * time.Minute)}},
+		Deploys: []findings.Deploy{failed, acked, told, byBackup, stuck, restore,
 			pinRecord("lost", "", "up", "", time.Hour, 'g'), pinRecord("declined", "", "stop", "declined", 70*time.Minute, 'h'),
 			pinRecord("aside", "", "up", "unknown", 80*time.Minute, 'i')},
-		Noted: []stackNoted{{Stack: "local/noted", HostName: "This machine", Host: "local", Born: ago(100 * time.Hour),
+		Noted: []findings.Noted{{Stack: "local/noted", HostName: "This machine", Host: "local", Born: ago(100 * time.Hour),
 			Noted: hostdeploy.Noted{At: ago(time.Hour), Host: "local", Items: []hostdeploy.Unknown{{Service: "kv", FromHost: true, MayBeWriting: true}}}}},
-		Waiting: []waitingPlan{{Stack: "local/media", PlannedBy: "sam", At: ago(2 * time.Hour)}, {Stack: "local/web", PlannedBy: "an automatic deploy", At: ago(200 * time.Hour), Expired: true}},
-		Moves:   []attentionItem{{Sev: attentionErr, Title: "solo", Kind: "Move waits for you", Reason: "The copy stopped.", Href: "/stacks/local/solo/move", Action: "Open move", At: pinNow}},
-		Drafts: []attentionItem{{Sev: attentionWarn, Title: "media", Kind: "Draft to review", Reason: "Saved by sam. It changes nothing until you accept it.",
-			Href: "/drafts/d1", Action: "Review", At: ago(time.Hour), AtLabel: "saved"}},
+		Waiting:      []findings.WaitingPlan{{Stack: "local/media", PlannedBy: "sam", At: ago(2 * time.Hour)}, {Stack: "local/web", PlannedBy: "an automatic deploy", Automatic: true, At: ago(200 * time.Hour), Expired: true}},
+		Moves:        []findings.Move{{Stack: "local/solo", View: &moves.View{Move: moves.Move{State: moves.Moving, Why: &moves.Reason{Detail: "the copy stopped"}}}}},
 		StackBackups: backups,
 		Triggers:     []webhooks.Trigger{{Name: "past", ExpiresAt: ago(time.Hour)}, {Name: "later", ExpiresAt: time.Now().Add(1000 * time.Hour)}},
 		Automation:   webhooks.Health{Incoming: "failing", Delivery: "failing"},
-		Hooks: []hookOutcome{
+		Deliveries: []findings.Delivery{
 			{Endpoint: "release", Status: "exhausted", Attempts: 8, HTTPStatus: 503, ErrorCategory: "server", At: ago(time.Minute)},
 			{Endpoint: "chat", Status: "pending", Attempts: 2, ErrorCategory: "timeout", At: ago(2 * time.Minute)},
 			{Endpoint: "bare", Status: "exhausted", Attempts: 1, At: ago(3 * time.Minute)},
 			{Endpoint: "fine", Status: "delivered", At: ago(time.Minute)},
 		},
-		Alerts:     []webhooks.AlertDestination{{Name: "pager", Broken: true, Error: "Its secret cannot be read."}, {Name: "mail", Error: "HTTP 500", FailedAt: ago(time.Hour)}},
-		AlertsLost: true, SwitchesDamaged: true,
+		Destinations:   []webhooks.AlertDestination{{Name: "pager", Broken: true, Error: "Its secret cannot be read."}, {Name: "mail", Error: "HTTP 500", FailedAt: ago(time.Hour)}},
+		AlertsLost:     true,
 		Audit:          &audit.Status{State: audit.StateUnavailable, WriteFailed: true, Reason: "The audit log is damaged."},
 		Backups:        []backup.Record{{Trigger: "manual", Result: backup.Succeeded, At: ago(72 * time.Hour)}, {Trigger: "schedule", Result: "failed", At: ago(10 * time.Hour)}},
 		BackupInterval: 24 * time.Hour,
-		PeopleLow:      true, PeopleFree: 3,
-		Newcomers: []string{"robin"},
 	}
 	return in
 }
@@ -290,16 +293,18 @@ func cmpOr(a, b string) string {
 
 func pinnedUnread() map[string]attentionInput {
 	crashed := []engine.ContainerInfo{pinContainer("x1", "db", "shop", "exited", "Exited (1) 1 hour ago")}
-	all := attentionInput{
-		Now: pinNow, Machine: "nas", StacksUnavailable: true, ContainersUnavailable: true, DeploysUnavailable: true, HooksUnavailable: true,
-		AlertsUnavailable: true, BackupsUnavailable: true, TriggersUnavailable: true, StackBackupsUnavailable: true,
-		Containers: crashed, Newcomers: []string{"robin", "kim"},
+	facts := func(f findings.Facts) attentionInput { return attentionInput{Now: pinNow, Facts: f} }
+	all := facts(findings.Facts{
+		Machine: "nas", StacksRead: findings.Failed, ContainersRead: findings.Failed, DeploysRead: findings.Failed, DeliveriesRead: findings.Failed,
+		AlertsRead: findings.Failed, BackupsRead: findings.Failed, TriggersRead: findings.Failed, StackBackupsRead: findings.Failed,
+		Containers:     crashed,
 		Hosts:          []hosts.Host{{ID: "h1", Name: "alpha", Connected: true}},
 		HostContainers: map[string]fleet.Reading{"h1": {State: fleet.Known, At: ago(time.Minute), Containers: crashed}},
-	}
-	timedOut := attentionInput{Now: pinNow, Machine: "nas", ContainersUnavailable: true, Local: fleet.Reading{Why: fleet.TimedOut, FailedAt: ago(time.Minute)}}
-	engineDown := attentionInput{Now: pinNow, Machine: "nas", ContainersUnavailable: true, Local: fleet.Reading{Why: fleet.EngineDown, FailedAt: ago(time.Minute)}}
-	stacksOnly := attentionInput{Now: pinNow, StacksUnavailable: true, Containers: crashed}
+	})
+	all.Newcomers = []string{"robin", "kim"}
+	timedOut := facts(findings.Facts{Machine: "nas", ContainersRead: findings.Failed, Local: fleet.Reading{Why: fleet.TimedOut, FailedAt: ago(time.Minute)}})
+	engineDown := facts(findings.Facts{Machine: "nas", ContainersRead: findings.Failed, Local: fleet.Reading{Why: fleet.EngineDown, FailedAt: ago(time.Minute)}})
+	stacksOnly := facts(findings.Facts{StacksRead: findings.Failed, Containers: crashed})
 	return map[string]attentionInput{"all": all, "timed out": timedOut, "engine down": engineDown, "stacks": stacksOnly, "nothing": {Now: pinNow}}
 }
 

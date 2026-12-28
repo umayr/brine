@@ -465,7 +465,7 @@ func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 		if level != tc.level || words != tc.words {
 			t.Errorf("row of %q, killed %q: %s %q", tc.status, tc.killed, level, words)
 		}
-		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{})
+		items := containerItems(list, "app")
 		switch {
 		case tc.level == levelOff && len(items) != 0:
 			t.Errorf("alert of %q, killed %q: %v", tc.status, tc.killed, summarize(items))

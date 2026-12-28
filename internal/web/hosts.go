@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -121,7 +123,7 @@ func hostStampOf(t time.Time) (hostStamp, bool) {
 }
 
 // hostNotConnected is the words of a host whose agent has no connection.
-const hostNotConnected = "not connected"
+const hostNotConnected = findings.HostNotConnectedWords
 
 // timeStamp is t for ui/time, where templates call it stamp.
 func timeStamp(t time.Time) hostStamp {
@@ -254,7 +256,7 @@ func buildHostView(host hosts.Host) hostView {
 	}
 
 	v.EditEngine = "docker"
-	noEngine := ""
+	said := findings.HostSays(host)
 	if d != nil {
 		switch d.GetAccess() {
 		case agentapi.Access_ACCESS_DEPLOY:
@@ -289,10 +291,7 @@ func buildHostView(host hosts.Host) hostView {
 			system = append(system, hostBytes(info.GetMemoryTotalBytes()))
 		}
 		v.System = strings.Join(system, ", ")
-		switch e := d.GetEngine(); {
-		case e.GetRefused() != "":
-			noEngine = e.GetRefused() + "."
-		case e != nil:
+		if e := d.GetEngine(); e != nil && e.GetRefused() == "" {
 			v.EngineKnown = true
 			v.Engine = engineName(e.GetKind())
 			if e.GetVersion() != "" {
@@ -301,25 +300,18 @@ func buildHostView(host hosts.Host) hostView {
 			if e.GetRootless() {
 				v.Engine += ", rootless"
 			}
-		default:
-			noEngine = "The agent is connected but cannot reach its container engine."
 		}
-		v.EngineDown = noEngine != ""
+		v.EngineDown = said.NoEngine != ""
 	}
 
 	v.Metrics = "none"
+	v.says(said.Level, said.Words, said.Why)
 	switch {
 	case host.Upgrading != "":
 		v.Upgrading = host.Upgrading
-		v.says(levelUnknown, "upgrading", "Its apps keep running, and Brine reads nothing here until the new agent is back.")
 		v.Wrong, v.Todo = "Its agent is being replaced with "+host.Upgrading+".", "Nothing to do but wait."
 		return v
 	case host.Refused != "":
-		words := "refused"
-		if host.UpgradeFailed != "" {
-			words = "upgrade failed"
-		}
-		v.says(levelWrong, words, host.Refused+" Brine does not read or deploy to this host.")
 		v.Refused, v.Upgrade = host.Refused, host.Upgrade
 		v.UpgradeFailed, v.UpgradeNote, v.CanUpgrade = host.UpgradeFailed, host.UpgradeNote, host.CanUpgrade
 		v.UpgradeRetries = !host.UpgradeRetry.IsZero()
@@ -336,25 +328,10 @@ func buildHostView(host hosts.Host) hostView {
 		}
 		return v
 	case !host.Connected:
-		why := "Brine has no connection to this host's agent, so its containers and images are not known."
-		if host.LastSeen.IsZero() {
-			why += " It was not seen since Brine started."
-		}
-		if v.LastKnown {
-			why += " Its details are what it last reported."
-		}
-		v.says(levelUnknown, hostNotConnected, why)
 		return v
 	case d == nil:
-		v.says(levelUnknown, "not used yet", "The agent is connected but has not described itself.")
 		v.Metrics = "waiting"
 		return v
-	case host.Checking:
-		v.says(levelUnknown, "not used yet", "Brine is checking whether this host's engine is the one it uses itself. It is not used until Brine can tell.")
-	case v.EngineDown:
-		v.says(levelWrong, "engine unavailable", noEngine)
-	default:
-		v.says(levelOK, "", "")
 	}
 	v.Metrics = "live"
 	return v

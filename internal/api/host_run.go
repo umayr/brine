@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/dill/host"
@@ -146,7 +148,7 @@ func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 		}
 		run.Note = strings.TrimSpace(run.Note + " " + strings.Join(web.RemovalNotes(out.Record), " "))
 		if hostdeploy.HeldByRemoval(out.Record) {
-			run.Note = web.HeldByRemovalNote + " The host said: " + hostdeploy.ResultOf(out.Record).GetDetail()
+			run.Note = findings.HeldByRemovalNote + " The host said: " + hostdeploy.ResultOf(out.Record).GetDetail()
 		}
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == string(hostdeploy.ReasonDataUnknown) {
@@ -154,7 +156,7 @@ func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 		}
 		// A deploy that failed on the way says why, as the stack page does.
 		if out.Record.Outcome == hostdeploy.OutcomeFailed && run.Note == "" && len(run.Checks) == 0 {
-			run.Note = web.OutcomeReason(out.Record)
+			run.Note = findings.OutcomeReason(out.Record)
 		}
 		// Otherwise a decline says what the host did: its reason and its words.
 		if out.Record.Outcome == hostdeploy.OutcomeDeclined && run.Note == "" && len(run.Checks) == 0 && out.Record.Reason != "" {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
@@ -322,7 +324,7 @@ func newServiceRow(c engine.ContainerInfo, at string, stale bool) serviceRow {
 	path := stackHref(at)
 	out := serviceRow{ID: c.ID, Name: name, Service: cv.Service, Image: c.Image, Version: imageTag(c.Image), Ports: c.Ports,
 		Label: c.Labels[addressLabel], Address: serviceAddress(c.Labels[addressLabel], c.Ports),
-		Mark: serviceMark(c), Status: strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c)), State: c.State,
+		Mark: serviceMark(c), Status: strings.TrimSpace(cmp.Or(c.Status, c.State) + findings.HealthNote(c)), State: c.State,
 		Running: cv.Running, Problem: cv.Problem, Stale: stale, LogsHref: path + "?tab=logs&service=" + url.QueryEscape(name)}
 	if c.HealthStatus != nil {
 		out.Health = *c.HealthStatus

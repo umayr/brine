@@ -80,19 +80,6 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 	return shown, passed, failed
 }
 
-// checkLines are checks as sentences, for notices and the API.
-func checkLines(checks []*agentapi.PlanCheck) []string {
-	var out []string
-	for _, c := range checks {
-		line := strings.TrimSpace(c.GetResource().GetKind()+" "+c.GetResource().GetName()) + ": " + c.GetDetail()
-		if c.GetRemedy() != "" {
-			line += " (" + c.GetRemedy() + ")"
-		}
-		out = append(out, line)
-	}
-	return out
-}
-
 // unchecked are the checks Dill could not make only for want of seeing, which
 // the plan lists on request; checksShown are the others it did not pass, always
 // in view. An unknown that warns of something, or says what to do, is one of
