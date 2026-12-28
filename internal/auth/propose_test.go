@@ -75,7 +75,7 @@ func TestAProposeTokenReachesItsRoutesOnlyAndNobodyElseDoes(t *testing.T) {
 	t.Parallel()
 	rig, create := newProposalRig(t)
 	made := time.Now().UTC().Add(-time.Hour)
-	secret := create(Proposal{Stacks: []BoundStack{{"web", made}}, Logs: true})
+	secret := create(Proposal{Stacks: []BoundStack{{Name: "web", Made: made}}, Logs: true})
 	for _, route := range proposalRoutes {
 		if code, admitted, _, _ := rig.ask(route, "web", secret); admitted || code != http.StatusForbidden {
 			t.Errorf("%s: %d, admitted %v", route, code, admitted)
@@ -132,11 +132,11 @@ func TestCreateProposeTokenRefusals(t *testing.T) {
 	}
 	many := make([]BoundStack, maxBoundStacks+1)
 	for i := range many {
-		many[i] = BoundStack{"s" + strings.Repeat("x", i), made}
+		many[i] = BoundStack{Name: "s" + strings.Repeat("x", i), Made: made}
 	}
 	for name, p := range map[string]Proposal{
-		"nothing": {}, "only logs": {Logs: true}, "no date": {Stacks: []BoundStack{{Name: "web"}}}, "bad name": {Stacks: []BoundStack{{"../web", made}}},
-		"twice": {Stacks: []BoundStack{{"web", made}, {"web", made}}}, "many": {Stacks: many},
+		"nothing": {}, "only logs": {Logs: true}, "no date": {Stacks: []BoundStack{{Name: "web"}}}, "bad name": {Stacks: []BoundStack{{Name: "../web", Made: made}}},
+		"twice": {Stacks: []BoundStack{{Name: "web", Made: made}, {Name: "web", Made: made}}}, "many": {Stacks: many},
 	} {
 		if err := try(rig.password, p); !errors.Is(err, ErrProposal) {
 			t.Errorf("%s: %v", name, err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 type fake struct {
@@ -74,7 +75,7 @@ func newFixture(t testing.TB, stacks int) *fixture {
 	f := &fake{deploys: map[string]Deploy{}, state: current, digest: "sha256:one"}
 	for i := range stacks {
 		name := "s" + strconv.Itoa(i)
-		f.stacks = append(f.stacks, Stack{Name: name, Created: born})
+		f.stacks = append(f.stacks, Stack{ID: store.StackID(name), Name: name, Created: born})
 		f.deploys[name] = Deploy{ID: "d1", Host: "local", Images: []Image{{Service: "web", Reference: "nginx:alpine"}}}
 	}
 	x := &fixture{fake: f, clock: born, path: filepath.Join(t.TempDir(), "checks.json")}
@@ -507,5 +508,16 @@ func TestAPinIsAskedByItsTag(t *testing.T) {
 	_ = x.Check(context.Background(), x.fake.stacks[0])
 	if s := x.service(t); s.State != CannotTell || len(x.fake.asked) != 0 {
 		t.Fatal(s)
+	}
+}
+
+// A result goes with the stack's ID, not with a stack named like it.
+func TestResultsAreKeptByTheStacksID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update-checks.json")
+	c := Open(path, nil)
+	c.st.Stacks["a"], c.st.Stacks["b"] = Result{Host: "of-b"}, Result{Host: "of-a"}
+	c.prune([]Stack{{ID: "a", Name: "b"}})
+	if got := Open(path, nil).st.Stacks; len(got) != 1 || got["a"].Host != "of-b" {
+		t.Fatalf("%+v", got)
 	}
 }

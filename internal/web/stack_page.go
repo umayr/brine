@@ -75,7 +75,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	// failed is a deploy that did not end well, which its own line says
 	// (ui/host-record): that the source is not deployed follows from it.
 	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.atWork(d.LastAttempt)
-	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
+	held := h.Deploys.Requests.AgentSourceHeld(stack.ID)
 	if held != nil {
 		const until = " Nothing deploys it on its own until a person has applied its plan and that succeeded: "
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source", Why: "Nobody has applied it yet.", Buttons: planButtons()}
@@ -112,6 +112,24 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	}
 	if d.SourceUnknown {
 		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
+	}
+	// The Dashboard's line of newer images, from the same counts.
+	switch words := updateWords(h.updates.updateCounts(stack)); words {
+	case wordsUpdate:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		if d.HostCanUpdate && planButtons() != nil {
+			a.Buttons = []alertButton{{Kind: "update", Label: "Review"}}
+		}
+		add(a)
+	case wordsPinned:
+		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		switch {
+		case d.CanOwn() && !h.readOnly(stack):
+			a.Links = []alertAction{{Label: "Edit", Href: page + "/edit", Aria: "Edit the recipe"}}
+		case d.CanRun():
+			a.Links = []alertAction{{Label: "Compose", Href: page + "?tab=compose"}}
+		}
+		add(a)
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		// A pass that sent a deploy has that deploy's alert.
@@ -168,7 +186,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
 	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
-	d.Waiting = h.deploys.waitingOf(stack.Name)
+	d.Waiting = h.deploys.waitingOf(stack.ID)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
@@ -191,7 +209,7 @@ func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
 	if !hosted {
 		return nil
 	}
-	return h.lastHostAttempt(stack.Name, host)
+	return h.lastHostAttempt(stack.ID, host)
 }
 
 // sent is whether a request of the stack has ever been sent. Records that

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -85,7 +86,7 @@ func TestDeployedStackIsNotAskedAboutItsVolumes(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
 	born := time.Time{}
-	s.Known = func(string) (time.Time, error) { return born, nil }
+	s.Known = func(id store.StackID) (*store.Stack, error) { return testStack(id, born), nil }
 	f.apply = succeeded()
 	run, err := s.Apply(context.Background(), applyIn(mustPlan(t, s, in), in))
 	if err != nil {
@@ -127,7 +128,7 @@ func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
 			s, in := setup(t, f)
 			in.Host = LocalHost
 			born := time.Time{}
-			s.Known = func(string) (time.Time, error) { return born, nil }
+			s.Known = func(id store.StackID) (*store.Stack, error) { return testStack(id, born), nil }
 			f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{
 				{Part: &agentapi.ApplyResponse_Result{Result: result(tc.outcome, "").GetResult()}},
 			}}
@@ -388,7 +389,7 @@ func TestMovedDataNeedsNoTakeOver(t *testing.T) {
 				f.plan.GetPlan().Changes = append(f.plan.GetPlan().Changes, changes...)
 				s, in := setup(t, f)
 				in.Host = host
-				s.Moved = func(stack, on string) string {
+				s.Moved = func(stack store.StackID, on string) string {
 					if stack != in.Stack || on != host {
 						t.Errorf("asked about %s on %s", stack, on)
 					}

@@ -14,7 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -45,7 +45,7 @@ func webhookBodyServer(t *testing.T, timeout time.Duration) (s *Server, address 
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.NewFSStore(cfg.DataDir)
+	st, err := testutil.NewFSStore(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}

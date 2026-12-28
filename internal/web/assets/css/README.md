@@ -66,7 +66,8 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 {{template "ui/row-end"}}
 ```
 
-**The end of a form**, `ui/save`: the button under the controls and, beside it, what became of it. `Answer` is the id htmx puts the answer in; a page that is loaded again passes `Error` and `Done`. `ui/password` is the row for the owner's password.
+**The end of a form**, `ui/save`: the button under the controls and, beside it, what became of it. `Answer` is the id htmx puts the answer in; a page that is loaded again passes `Error` and `Done`. `ui/password` is the row for the owner's password. In a part with
+`data-save-changed` the button shows once its form differs from what is saved, or something there is wrong.
 
 ```html
 {{template "ui/save" (dict "Answer" "git-result")}}

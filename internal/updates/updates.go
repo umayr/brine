@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/registrycheck"
 	"github.com/umayr/brine/internal/settingsfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -71,6 +72,7 @@ var (
 
 // Stack is a stack Brine has.
 type Stack struct {
+	ID      store.StackID
 	Name    string
 	Created time.Time
 	Host    string // empty for Brine's own machine
@@ -155,8 +157,8 @@ func (r Result) Asked() (oldest *time.Time) {
 type state struct {
 	Off bool `json:"off,omitempty"`
 	// AgentsKept turns "Upgrade agents by themselves" off.
-	AgentsKept bool              `json:"agents_kept,omitempty"`
-	Stacks     map[string]Result `json:"stacks,omitempty"`
+	AgentsKept bool                     `json:"agents_kept,omitempty"`
+	Stacks     map[store.StackID]Result `json:"stacks,omitempty"`
 	// Versions are by "host repository:tag", with no host for this machine.
 	Versions map[string]Version `json:"versions,omitempty"`
 	// WaitDays is the default wait of update rules, and Seen when digests were
@@ -215,7 +217,7 @@ func Open(path string, source Source) *Checker {
 		log.Printf("update checks are off: %v", ErrState)
 	}
 	if c.st.Stacks == nil {
-		c.st.Stacks = map[string]Result{}
+		c.st.Stacks = map[store.StackID]Result{}
 	}
 	return c
 }
@@ -276,7 +278,7 @@ func (c *Checker) SetUpgradesAgents(on bool) error {
 // deploy it runs now.
 func (c *Checker) Result(s Stack) (Result, bool) {
 	c.mu.Lock()
-	r, ok := c.st.Stacks[s.Name]
+	r, ok := c.st.Stacks[s.ID]
 	c.mu.Unlock()
 	if !ok || r.Checked.IsZero() || !r.Created.Equal(s.Created) || r.Host != s.Host {
 		return Result{}, false
@@ -345,7 +347,7 @@ func (c *Checker) Check(ctx context.Context, s Stack) error {
 		return err
 	}
 	c.mu.Lock()
-	of := c.st.Stacks[s.Name].Deploy
+	of := c.st.Stacks[s.ID].Deploy
 	c.mu.Unlock()
 	// A deploy that ended meanwhile leaves an answer about the one before it.
 	if d, err := c.source.Deploy(s); of == "" || err != nil || d.ID == of {
@@ -357,14 +359,14 @@ func (c *Checker) Check(ctx context.Context, s Stack) error {
 func (c *Checker) prune(stacks []Stack) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	present := map[string]bool{}
+	present := map[store.StackID]bool{}
 	for _, s := range stacks {
-		present[s.Name] = true
+		present[s.ID] = true
 	}
 	before := len(c.st.Stacks)
-	for name := range c.st.Stacks {
-		if !present[name] {
-			delete(c.st.Stacks, name)
+	for id := range c.st.Stacks {
+		if !present[id] {
+			delete(c.st.Stacks, id)
 		}
 	}
 	stale := len(c.st.Versions)
@@ -380,9 +382,9 @@ func (c *Checker) prune(stacks []Stack) {
 func (c *Checker) due(s Stack) bool {
 	now := c.now()
 	c.mu.Lock()
-	r, ok := c.st.Stacks[s.Name]
+	r, ok := c.st.Stacks[s.ID]
 	if !ok || !r.Created.Equal(s.Created) || r.Host != s.Host {
-		c.st.Stacks[s.Name] = Result{Created: s.Created, Host: s.Host, Due: now.Add(c.random(firstSpread))}
+		c.st.Stacks[s.ID] = Result{Created: s.Created, Host: s.Host, Due: now.Add(c.random(firstSpread))}
 		c.mu.Unlock()
 		return false
 	}
@@ -404,7 +406,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		c.mu.Unlock()
 		return c.err
 	}
-	old, turned := c.st.Stacks[s.Name], c.turned
+	old, turned := c.st.Stacks[s.ID], c.turned
 	c.mu.Unlock()
 	if !old.Created.Equal(s.Created) || old.Host != s.Host {
 		old = Result{}
@@ -684,7 +686,7 @@ func (c *Checker) keep(s Stack, r Result, turned int) error {
 	if c.turned != turned {
 		return nil
 	}
-	c.st.Stacks[s.Name] = r
+	c.st.Stacks[s.ID] = r
 	return c.save()
 }
 

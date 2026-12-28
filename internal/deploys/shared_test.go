@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -75,14 +76,14 @@ func newRepoRig(t *testing.T, files map[string]string) *repoRig {
 	}
 	r := &repoRig{dill: dill.New()}
 	r.dill.InProcess = &host.ValidateOptions{PklPath: pkl}
-	r.dill.ResolveStack = func(recipe string) (string, error) {
+	r.dill.ResolveStack = func(recipe string) (store.StackID, string, error) {
 		stacks, err := r.stacks.List()
 		for _, st := range stacks {
 			if st.PklPath == recipe {
-				return st.Name, nil
+				return st.ID, st.Name, nil
 			}
 		}
-		return "", errors.Join(err, errors.New("no stack has this recipe"))
+		return "", "", errors.Join(err, errors.New("no stack has this recipe"))
 	}
 	r.commit = func(files map[string]string) {
 		t.Helper()
@@ -100,7 +101,7 @@ func newRepoRig(t *testing.T, files map[string]string) *repoRig {
 		d.Dill = r.dill
 		web, err := d.Stacks.RepoDir("web") // <data>/stacks/web/repo
 		testutil.OK(t, err)
-		r.repos = repos.New(filepath.Join(web, "../../.."), d.Stacks, d.Git, nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+		r.repos = repos.New(filepath.Join(web, "../../.."), d.Stacks, d.Git, nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 		d.Repos = r.repos
 	})
 	repo, err := r.repos.Connect(t.Context(), repos.Spec{URL: "file://" + origin})
@@ -123,8 +124,12 @@ func (r *repoRig) sync(t *testing.T) []string {
 	t.Helper()
 	moved, err := r.repos.Sync(t.Context(), r.id)
 	testutil.OK(t, err)
-	slices.Sort(moved)
-	return moved
+	var out []string
+	for _, id := range moved {
+		out = append(out, string(id))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // changed is what the pages say of each stack: the ones whose source differs
@@ -132,7 +137,7 @@ func (r *repoRig) sync(t *testing.T) []string {
 func (r *repoRig) changed(t *testing.T) (differs, unknown []string) {
 	t.Helper()
 	for _, name := range []string{"alone", "blog", "wiki"} {
-		st, err := r.stacks.Get(name)
+		st, err := r.stacks.Get(store.StackID(name))
 		testutil.OK(t, err)
 		if r.Undeployed(st) {
 			differs = append(differs, name)
@@ -147,7 +152,7 @@ func (r *repoRig) changed(t *testing.T) (differs, unknown []string) {
 // archive is what a deploy of the stack sends: its files, and the folder it names.
 func (r *repoRig) archive(t *testing.T, name string) (files []string, folder string, err error) {
 	t.Helper()
-	st, err := r.stacks.Get(name)
+	st, err := r.stacks.Get(store.StackID(name))
 	testutil.OK(t, err)
 	src, err := r.Source(t.Context(), st, nil)
 	testutil.OK(t, err)
@@ -186,9 +191,9 @@ func TestStacksShareAFileOfTheirRepository(t *testing.T) {
 	deployAll := func() {
 		t.Helper()
 		for _, name := range []string{"alone", "blog", "wiki"} {
-			st, err := r.stacks.Get(name)
+			st, err := r.stacks.Get(store.StackID(name))
 			testutil.OK(t, errors.Join(err, r.dill.Validate(t.Context(), st.PklPath)))
-			if out, err := r.Run(t.Context(), name, "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
+			if out, err := r.Run(t.Context(), store.StackID(name), "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
 				t.Fatal(name, out.Record, err)
 			}
 		}

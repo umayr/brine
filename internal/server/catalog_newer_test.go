@@ -109,7 +109,7 @@ func (c *ownCatalog) recipe(name string) (out recipeAnswer) {
 
 func (c *ownCatalog) file(name string) string {
 	c.t.Helper()
-	text, err := c.st.ReadFile(name, "compose.pkl")
+	text, err := c.st.ReadFile(store.StackID(name), "compose.pkl")
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func (c *ownCatalog) file(name string) string {
 
 func (c *ownCatalog) edit(name, old, next string) {
 	c.t.Helper()
-	if err := c.st.WriteFile(name, "compose.pkl", strings.Replace(c.file(name), old, next, 1)); err != nil {
+	if err := c.st.WriteFile(store.StackID(name), "compose.pkl", strings.Replace(c.file(name), old, next, 1)); err != nil {
 		c.t.Fatal(err)
 	}
 }

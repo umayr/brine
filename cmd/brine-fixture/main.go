@@ -50,7 +50,7 @@ func main() {
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
-	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many or compose (default: the standard four containers)")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many, apps or compose (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deploy records and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
@@ -95,6 +95,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	stacks = st
 	rs, err := store.NewFSRecipeStore(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -143,7 +144,7 @@ func main() {
 		bigContainers = syntheticBigStack()
 	}
 	// Existing local nested module for editor browsing checks.
-	moduleDir := filepath.Join(dir, "stacks", "observability", "modules")
+	moduleDir := filepath.Join(dir, "stacks", string(idOf("observability")), "modules")
 	if err := os.Mkdir(moduleDir, 0700); err != nil {
 		log.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func main() {
 	for i := range binary {
 		binary[i] = byte(i)
 	}
-	if err := st.WriteFileBytes("observability", "certs/server.p12", binary); err != nil {
+	if err := st.WriteFileBytes(idOf("observability"), "certs/server.p12", binary); err != nil {
 		log.Fatal(err)
 	}
 	if err := backdate(dir); err != nil {
@@ -177,13 +178,23 @@ func main() {
 		{"", "APP_DOMAIN", "example.test"}, {"", "TIMEZONE", "UTC"},
 		{"homepage", "APP_DOMAIN", "homepage.example.test"},
 	} {
-		if err := variables.Set(item.stack, item.name, item.value, false); err != nil {
+		var id store.StackID // empty for a global variable
+		if item.stack != "" {
+			id = idOf(item.stack)
+		}
+		if err := variables.Set(id, item.name, item.value, false); err != nil {
 			log.Fatal(err)
 		}
 	}
 	runner := &dill.Runner{
 		Engine: "docker", Socket: filepath.Join(dir, "unused.sock"), Variables: variables,
-		ResolveStack: func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil },
+		ResolveStack: func(path string) (store.StackID, string, error) {
+			found, err := st.Get(store.StackID(filepath.Base(filepath.Dir(path))))
+			if err != nil {
+				return "", "", err
+			}
+			return found.ID, found.Name, nil
+		},
 	}
 	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
 		log.Fatal(err)
@@ -271,7 +282,7 @@ func main() {
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
 		manager.Providers = fixtureProviders{}
-		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
+		if err := manager.Store.Set(idOf("homepage"), "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -289,7 +300,7 @@ func main() {
 			log.Fatal(err)
 		}
 		for _, stack := range stacks {
-			if err := st.Delete(stack.Name); err != nil {
+			if err := st.Delete(stack.ID); err != nil {
 				log.Fatal(err)
 			}
 		}
@@ -298,7 +309,7 @@ func main() {
 	pages := web.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
 		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves, Versions: p.Versions,
-		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
+		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
 	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
 		if pages.Webhooks, err = fixtureWebhooks(dir); err != nil {
@@ -403,8 +414,19 @@ func backdate(dir string) error {
 
 // createGitStack adds a stack from Git without its remote: only the checkout's
 // folder is there.
+// stacks is where the seeds below look up a stack they name.
+var stacks *store.FSStore
+
+// idOf is the ID of the stack of that name, or the name for one that is gone.
+func idOf(name string) store.StackID {
+	if st, err := stacks.Find(name); err == nil {
+		return st.ID
+	}
+	return store.StackID(name)
+}
+
 func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (repo string, err error) {
-	if repo, err = st.RepoDir(name); err != nil {
+	if repo, err = st.RepoDir(store.StackID(name)); err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(repo, 0o700); err != nil {
@@ -413,7 +435,7 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
 		return "", err
 	}
-	_, err = st.CreateFromGit(name, src, "compose.pkl")
+	_, err = st.CreateFromGit(store.StackID(name), name, src, "compose.pkl")
 	return repo, err
 }
 
@@ -477,6 +499,8 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status}
 	}
 	switch scenario {
+	case "apps":
+		return appContainers()
 	case "compose":
 		return append(append([]engine.ContainerInfo(nil), containers...), composeContainers()...)
 	case "clear":

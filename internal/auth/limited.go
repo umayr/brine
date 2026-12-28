@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // limitedFile holds the tokens that are limited to stacks and rights, as
@@ -142,9 +144,9 @@ func Bounds(ctx context.Context) (stacks []BoundStack, bound bool) {
 
 // MayStack reports whether ctx's request may be about this very stack, made
 // then. Only a limited token is ever refused one.
-func MayStack(ctx context.Context, name string, made time.Time) bool {
+func MayStack(ctx context.Context, id store.StackID, made time.Time) bool {
 	stacks, bound := Bounds(ctx)
-	return !bound || covers(stacks, name, made)
+	return !bound || covers(stacks, id, made)
 }
 
 var (
@@ -229,10 +231,12 @@ func (a *Authenticator) EnableLimitedTokens(dir string) error {
 	return err
 }
 
-// SetStacks is startup-only: how to tell when the stack of a name was made.
-// Without it a token limited to chosen stacks reaches none. It is not given to
-// New, as Brine reads its sign-in before it opens the stacks.
-func (a *Authenticator) SetStacks(made func(name string) (time.Time, error)) { a.stackMade = made }
+// SetStacks is startup-only: how to tell which stack has a name, and when it was
+// made. Without it a token limited to chosen stacks reaches none. It is not
+// given to New, as Brine reads its sign-in before it opens the stacks.
+func (a *Authenticator) SetStacks(find func(name string) (store.StackID, time.Time, error)) {
+	a.stackNamed = find
+}
 
 // changeLimitedLocked is changePeopleLocked for the limited tokens.
 func (a *Authenticator) changeLimitedLocked(change func(*storedLimited) error) error {
@@ -394,7 +398,7 @@ func (a *Authenticator) permitsLimited(r *http.Request, l *Limit) (status int, w
 	if !ok || !listed {
 		return http.StatusForbidden, "this token is limited to stacks and does not reach this"
 	}
-	if name, inPath := a.routeStack(r); inPath && !l.All && !a.bound(l, name) {
+	if name, inPath := a.routeStack(r); inPath && !l.All && !a.bound(l.Stacks, name) {
 		return http.StatusNotFound, "there is no such stack for this token"
 	}
 	if l.Right < need {
@@ -403,11 +407,11 @@ func (a *Authenticator) permitsLimited(r *http.Request, l *Limit) (status int, w
 	return 0, ""
 }
 
-// bound reports whether the stack that has the name now is one of l's.
-func (a *Authenticator) bound(l *Limit, name string) bool {
-	if a.stackMade == nil || !slices.ContainsFunc(l.Stacks, func(s BoundStack) bool { return s.Name == name }) {
+// bound reports whether the stack that has the name now is one of stacks.
+func (a *Authenticator) bound(stacks []BoundStack, name string) bool {
+	if a.stackNamed == nil {
 		return false
 	}
-	made, err := a.stackMade(name)
-	return err == nil && covers(l.Stacks, name, made)
+	id, made, err := a.stackNamed(name)
+	return err == nil && covers(stacks, id, made)
 }

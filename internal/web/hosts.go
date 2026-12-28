@@ -70,7 +70,7 @@ func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *
 // pairingOffReason is why no host can be paired, or "" when one can.
 func (h *hostPages) pairingOffReason() string {
 	if h.fleet == nil {
-		return "Pairing needs sign-in: restart Brine without --no-auth."
+		return "Adding a host needs sign-in: restart Brine without --no-auth."
 	}
 	return h.PairingOff
 }

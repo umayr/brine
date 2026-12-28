@@ -5,44 +5,51 @@
   <div class="ui-head"><h1 class="ui-head-title">Backup</h1>{{if and .Configured .Switch.On}}<span class="ui-head-spacer"></span>
     <form method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <button class="ui-button ui-button-primary" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Back up now</button>
+      <button class="ui-button ui-button-outline" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Back up now</button>
     </form>{{end}}</div>
   <p>Brine only, not your apps' data.</p>
   <form class="set-switch" method="post" action="/settings/switches/backup" aria-label="Backups" data-weakens="off">
     <input type="hidden" name="_csrf" value="{{.Switch.CSRF}}">
     {{template "ui/switch-row" (dict "S" .Switch "Label" "Backups" "Help" "Snapshots of Brine's own state: stacks, history, hosts and keys.")}}
-    {{if and .Configured .Switch.May}}<details class="set-schedule"{{if .Switch.Error}} open{{end}}><summary>Schedule</summary>
+    {{if and .Configured .Switch.May}}<div class="set-schedule">{{template "ui/opens" (dict "ID" "backup-schedule" "Text" "Schedule" "Open" .Switch.Error)}}<div id="backup-schedule"{{if not .Switch.Error}} hidden{{end}}>
       {{template "ui/row" (dict "For" "backup-every" "Label" "How often")}}
-      <select class="ui-input" id="backup-every" name="every"{{if .EveryBy}} disabled{{end}}>{{range .Every}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "set-by" .EveryBy}}
+      <select class="ui-input" id="backup-every" name="every"{{if .EveryBy}} disabled{{end}}>{{range .Every}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "backup-set-by" (dict "By" .EveryBy "Top" $.Switch.By)}}
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "backup-keep" "Label" "Snapshots kept")}}
-      <input class="ui-input set-number" id="backup-keep" name="keep" type="number" min="1" max="1000" value="{{.Settings.Keep}}"{{if .KeepBy}} disabled{{end}}>{{template "set-by" .KeepBy}}
+      <input class="ui-input set-number" id="backup-keep" name="keep" type="number" min="1" max="1000" value="{{.Settings.Keep}}"{{if .KeepBy}} disabled{{end}}>{{template "backup-set-by" (dict "By" .KeepBy "Top" $.Switch.By)}}
       {{template "ui/row-end"}}
-    </details>{{end}}
+    </div></div>{{end}}
     {{template "ui/switch-end" (dict "S" .Switch "Save" (or (not .Switch.Fixed) (and .Configured (or (not .EveryBy) (not .KeepBy)))))}}
   </form>
   {{if and .Configured (or .Switch.On .Rows .Unavailable)}}
   {{if not .CanRun}}<p class="ui-note" id="backup-disabled">{{.DisabledReason}}</p>{{end}}
   <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}<div id="backup-outcome">{{if eq .Tone "ok"}}{{template "ui/okline" (printf "%s. %s" .Title .Text)}}{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}</div>{{end}}</div>
   <dl class="ui-rows">
-    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code> {{template "set-by" .FolderBy}}{{if .Settings.SameDisk}} On the same disk as Brine's data.{{end}}</dd></div>
-    <div><dt>Runs</dt><dd>{{.Schedule}} {{template "set-by" .EveryBy}}</dd></div>
-    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}} {{template "set-by" .KeepBy}}</dd></div>
+    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code> {{template "backup-set-by" (dict "By" .FolderBy "Top" $.Switch.By)}}{{if .Settings.SameDisk}} On the same disk as Brine's data.{{end}}</dd></div>
+    <div><dt>Runs</dt><dd>{{.Schedule}} {{template "backup-set-by" (dict "By" .EveryBy "Top" $.Switch.By)}}</dd></div>
+    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}} {{template "backup-set-by" (dict "By" .KeepBy "Top" $.Switch.By)}}</dd></div>
   </dl>
   <h2 class="ui-section-title">History</h2>
+  {{template "ui/opens" (dict "ID" "backup-restore" "Text" "Restore")}}
+  <div id="backup-restore" hidden>
+    <p>Stop Brine, then check a snapshot:</p>
+    {{template "ui/copy" (dict "Text" (printf "brine --restore-drill %s/<snapshot> --restore-drill-dir <empty folder>" .Settings.Destination) "What" "the command")}}
+    <p class="ui-note">This only checks it. <a class="set-link" href="https://github.com/umayr/brine/blob/main/docs/control-plane-recovery.md#restore" rel="noreferrer noopener" target="_blank">Restore steps</a></p>
+  </div>
   {{if .Unavailable}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "backup-unreadable" "Text" "History not readable")}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a>{{template "ui/alert-more" "backup-unreadable"}}<p>Whether the last backup worked is not known. Snapshots may be in the folder.</p>{{template "ui/alert-end"}}
   {{else if not .Rows}}
   {{template "ui/empty" (dict "Title" "No backups yet" "Icon" "archive")}}
   {{else}}
+  {{$results := false}}{{range .Rows}}{{if ne .Tone "ok"}}{{$results = true}}{{end}}{{end}}
   <table class="ui-table ui-table-cards" aria-label="Backup history, newest first">
-    <thead><tr><th>When</th><th>Result</th><th>Started</th><th>Snapshot</th></tr></thead>
+    <thead><tr><th>When</th>{{if $results}}<th>Result</th>{{end}}<th>By</th><th>Snapshot</th></tr></thead>
     <tbody>
     {{range .Rows}}
       <tr class="ui-row" data-row>
-        <td class="ui-cell-name">{{template "stack-time" .At}}</td>
-        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td>
-        <td class="ui-cell-muted" data-l="Started">{{.Trigger}}</td>
+        <td class="ui-cell-name">{{template "stack-time" .At}}{{if not $results}}<span class="sr-only"> {{.Label}}</span>{{end}}</td>
+        {{if $results}}<td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td>{{end}}
+        <td class="ui-cell-muted" data-l="By">{{.Trigger}}</td>
         <td class="ui-cell-muted set-who">{{with .Snapshot}}<code>{{.}}</code>{{end}}{{with .Reason}}<div class="ui-cell-sub">{{.}}</div>{{end}}</td>
       </tr>
     {{end}}
@@ -79,6 +86,8 @@
 {{end}}
 </div></div>
 {{end}}
+{{/* backup-set-by: the switch at the top says in words what set it; what the same set below has only the lock. */ -}}
+{{define "backup-set-by"}}{{if and .By (eq (print .By) (print .Top))}}<span class="set-locked" data-tip="Set by {{.By}}">{{icon "lock"}}<span class="sr-only">Set by {{.By}}</span></span>{{else}}{{template "set-by" .By}}{{end}}{{end}}
 {{define "destination-form"}}{{$f := .}}{{$d := .Destination}}{{$id := printf "dest-%s" .ID}}{{$more := printf "%s-more" $id}}
 <form method="post" hx-post="/settings/backup/destinations" hx-target="#{{$id}}-result">
   {{template "ui/row" (dict "For" (printf "%s-name" $id) "Label" "Name" "Help" (or (and $d.Name "A change here changes no stack: choose the destination on the stack again.") "The restic and rclone blocks of a stack file send their snapshots and backups here, once you choose it on the stack's Backups tab."))}}

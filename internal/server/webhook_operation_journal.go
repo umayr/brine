@@ -24,7 +24,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 	// Saved before the send, so that a restart finds the request's deploy.
 	if id, ok := ctx.Value(webhookRequestKey{}).(string); ok && s.hooks() != nil {
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		if s.webhooks.NoteDeploy(saveCtx, id, webhooks.DeployRef{Stack: rec.Stack, ID: rec.RequestID}) != nil {
+		if s.webhooks.NoteDeploy(saveCtx, id, webhooks.DeployRef{Stack: rec.Stack, StackID: rec.StackID, ID: rec.RequestID}) != nil {
 			log.Print("webhooks: a request's deploy could not be noted; after a restart its outcome reads as unknown")
 		}
 		cancel()
@@ -34,7 +34,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	st, e := s.Stacks.Get(rec.Stack)
+	st, e := s.Stacks.Get(rec.StackID)
 	if e != nil {
 		return nil
 	}
@@ -86,7 +86,7 @@ func (s *Server) publishWaiting(rec *hostdeploy.Record) {
 	if s.hooks() == nil {
 		return
 	}
-	st, err := s.Stacks.Get(rec.Stack)
+	st, err := s.Stacks.Get(rec.StackID)
 	if err != nil {
 		return
 	}

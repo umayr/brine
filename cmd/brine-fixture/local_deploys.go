@@ -259,10 +259,10 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 			return err
 		}
 	}
-	if err := st.WriteFile(name, "compose.pkl", fixturePkl(name)+"// edited\n"); err != nil {
+	if err := st.WriteFile(idOf(name), "compose.pkl", fixturePkl(name)+"// edited\n"); err != nil {
 		return err
 	}
-	if err := st.WriteFile(name, "extra.pkl", "// added in the editor\n"); err != nil {
+	if err := st.WriteFile(idOf(name), "extra.pkl", "// added in the editor\n"); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
@@ -340,7 +340,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		local.Close()
 		return nil, nil, err
 	}
-	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
+	service.NoteAutoDeploy(idOf(localAutoDeployStack), deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	return local.Close, service, nil
 }
 

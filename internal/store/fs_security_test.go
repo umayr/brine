@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestValidateStackName(t *testing.T) {
@@ -34,7 +35,7 @@ func TestValidateStackName(t *testing.T) {
 // there to read and remove.
 func TestEngineNetworkNames(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := testutil.NewFSStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestEngineNetworkNames(t *testing.T) {
 func TestFSStore_RejectsTraversal(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
-	st, err := store.NewFSStore(dataDir)
+	st, err := testutil.NewFSStore(dataDir)
 	if err != nil {
 		t.Fatalf("NewFSStore: %v", err)
 	}
@@ -76,13 +77,13 @@ func TestFSStore_RejectsTraversal(t *testing.T) {
 		if _, err := st.Create(name, "x\n"); err == nil {
 			t.Errorf("Create(%q) = nil error, want rejection", name)
 		}
-		if _, err := st.RepoDir(name); err == nil {
+		if _, err := st.RepoDir(store.StackID(name)); err == nil {
 			t.Errorf("RepoDir(%q) = nil error, want rejection", name)
 		}
-		if _, err := st.Get(name); err == nil {
+		if _, err := st.Get(store.StackID(name)); err == nil {
 			t.Errorf("Get(%q) = nil error, want rejection", name)
 		}
-		if err := st.Delete(name); err == nil {
+		if err := st.Delete(store.StackID(name)); err == nil {
 			t.Errorf("Delete(%q) = nil error, want rejection", name)
 		}
 	}
@@ -107,24 +108,24 @@ func TestFSStore_RejectsTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := &store.GitSource{URL: "https://example.com/r.git", Branch: "main", Folder: "../../etc"}
-	if _, err := st.CreateFromGit("git-stack", src, "compose.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "compose.pkl"); err == nil {
 		t.Error("CreateFromGit with traversal folder = nil error, want rejection")
 	}
 	src.Folder = ""
-	if _, err := st.CreateFromGit("git-stack", src, "../../../etc/passwd.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "../../../etc/passwd.pkl"); err == nil {
 		t.Error("CreateFromGit with traversal entrypoint = nil error, want rejection")
 	}
-	if _, err := st.CreateFromGit("git-stack", src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "compose.pkl"); err != nil {
 		t.Fatalf("CreateFromGit valid: %v", err)
 	}
-	if _, err := st.CreateFromGit("git-stack", &store.GitSource{URL: "u", Branch: "b", Folder: "/abs"}, "compose.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "git-stack", &store.GitSource{URL: "u", Branch: "b", Folder: "/abs"}, "compose.pkl"); err == nil {
 		t.Error("CreateFromGit with absolute folder = nil error, want rejection")
 	}
 }
 
 func TestFSStore_PrivatePermissions(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
-	st, err := store.NewFSStore(dataDir)
+	st, err := testutil.NewFSStore(dataDir)
 	if err != nil {
 		t.Fatalf("NewFSStore: %v", err)
 	}

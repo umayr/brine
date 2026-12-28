@@ -88,7 +88,7 @@ func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
 	if !s.Big || len(s.TopProblems) != maxTopProblems || s.MoreProblems != 2 {
 		t.Fatalf("big summary: big=%v top=%d more=%d", s.Big, len(s.TopProblems), s.MoreProblems)
 	}
-	page := (newHandler(t, Deps{})).stacks.stackOverviewOf(httptest.NewRequest("GET", "/", nil), &store.Stack{Name: "s"}, hostReading{known: true, by: map[string][]engine.ContainerInfo{"s": in}}, nil, stackRow{})
+	page := (newHandler(t, Deps{})).stacks.stackOverviewOf(httptest.NewRequest("GET", "/", nil), &store.Stack{ID: "s", Name: "s"}, hostReading{known: true, by: map[string][]engine.ContainerInfo{"s": in}}, nil, stackRow{})
 	if len(page.Services) != 2 || page.Services[0].Name != "bad" || page.Services[0].Bad != 8 || len(page.Services[0].Rows) != 8 {
 		t.Fatalf("problem group must come first: %+v", page.Services)
 	}

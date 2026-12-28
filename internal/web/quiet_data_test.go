@@ -88,7 +88,7 @@ func TestStackAddressAndVersion(t *testing.T) {
 		{Image: "db:16", Labels: map[string]string{addressLabel: "javascript:alert(1)"}},
 		{Image: "web:2.1@sha256:abc", Ports: []string{"0.0.0.0:9000->9000/tcp", "0.0.0.0:8201->80/tcp", "0.0.0.0:53->53/udp"}},
 	}
-	if a := addressOf(containers); a.URL != "" || a.Port != ":8201" {
+	if a := addressOf("demo", containers); a.URL != "" || a.Port != "" {
 		t.Errorf("address of an unusable label: %+v", a)
 	}
 	if main, _ := mainContainer(containers); imageTag(main.Image) != "2.1" {
@@ -130,7 +130,7 @@ func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
 	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		testutil.OK(t, st.SetHost(name, host))
+		testutil.OK(t, st.SetHost(store.StackID(name), host))
 	}
 }
 

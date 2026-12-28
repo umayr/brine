@@ -347,12 +347,12 @@ func (h *containerPages) hostChanged(w http.ResponseWriter, r *http.Request, hos
 	h.renderChanged(w, r, host.ID, c)
 }
 
-// detailActions are start, stop and restart. A container Dill manages has its
+// detailActions are restart, stop and start, the order of a stack's. A container Dill manages has its
 // stop turned into the emergency one; its start and restart are off unless they
 // go through the agent for its service.
 func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction {
 	managed := engine.DillAssociated(&c)
-	actions := []rowAction{{Label: "Start", Verb: "start"}, {Label: "Stop", Verb: "stop"}, {Label: "Restart", Verb: "restart"}}
+	actions := []rowAction{{Label: "Restart", Verb: "restart"}, {Label: "Stop", Verb: "stop"}, {Label: "Start", Verb: "start"}}
 	if managed {
 		actions[1] = rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true}
 		if !service {
@@ -362,7 +362,7 @@ func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction
 	}
 	// The agent refuses both for itself.
 	if c.Self {
-		for _, i := range []int{1, 2} {
+		for _, i := range []int{0, 1} {
 			actions[i].Off, actions[i].Why = true, textSelf
 		}
 	}

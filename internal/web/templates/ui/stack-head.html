@@ -2,9 +2,10 @@
 {{define "ui/stack-head"}}{{$name := .Stack.Name}}<div class="stack-head">
   <span class="stack-head-name" id="stack-head-name">
     <span id="stack-state">{{template "ui/stack-head-mark" .Overview.Head}}</span>
-    <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "stack-facts" "Attr" (attr "data-key" "i" "aria-keyshortcuts" "i" "data-tip" "Target, source, last deploy (i)"))}}<span>{{$name}}</span></button></h1>
+    <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "stack-facts" "Attr" (attr "data-palette-action" "Details" "data-key" "i" "aria-keyshortcuts" "i" "data-tip" "Target, source, last deploy (i)"))}}<span>{{$name}}</span></button></h1>
   </span>
-  {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-key="o" data-tip="Open the app (o)">{{.Address.Text}}{{icon "external-link"}}</a>{{end}}
+  {{if .Scope.Choices}}<span class="stack-head-target" data-stack-head-target><span>Target</span> <a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a></span>{{end}}
+  {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-palette-action="Open the app" data-key="o" aria-keyshortcuts="o" data-tip="Open the app (o)">{{.Address.Text}}{{icon "external-link"}}</a>{{else if .Address.Apps}}<div class="ui-menu ui-apps">{{template "ui/opens" (dict "ID" "stack-apps" "Text" .Address.Several "Attr" (attr "id" "stack-apps-button" "data-palette-action" "Open an app" "data-key" "o" "aria-keyshortcuts" "o" "data-tip" "Open an app (o)"))}}{{template "ui/app-menu" (dict "ID" "stack-apps" "Stack" $name "Apps" .Address.Apps)}}</div>{{end}}
 </div>
 <dl class="stack-fact-grid" id="stack-facts" hidden>
   <div><dt>Target</dt><dd id="stack-target"><a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a>{{if and (not .Stack.Host) (ne .Target.Location "Local")}} {{.Target.Location}}{{end}}

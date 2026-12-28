@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -128,7 +129,7 @@ func TestReadAVersion(t *testing.T) {
 // saves are who and what made a stack's versions, oldest first.
 func saves(t *testing.T, s *Server, stack string) (all []string) {
 	t.Helper()
-	st, err := s.Stacks.Get(stack)
+	st, err := s.Stacks.Get(store.StackID(stack))
 	testutil.OK(t, err)
 	versions, err := s.versions.List(t.Context(), st, 0, -1)
 	testutil.OK(t, err)

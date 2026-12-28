@@ -51,11 +51,11 @@ func ResolveManagedService(ctx context.Context, ag Agent, st *store.FSStore, id 
 	if st == nil || runner == nil || runner.ResolveStack == nil {
 		return nil, refuse("Stack ownership unavailable; no action was taken")
 	}
-	stack, err := st.Get(stackName)
+	stack, err := st.Find(stackName)
 	if err != nil || stack == nil || stack.Name != stackName {
 		return nil, refuse("Owning stack is not registered in Brine; no action was taken")
 	}
-	if resolved, err := runner.ResolveStack(stack.PklPath); err != nil || resolved != stackName {
+	if id, _, err := runner.ResolveStack(stack.PklPath); err != nil || id != stack.ID {
 		return nil, refuse("Owning stack identity could not be confirmed; no action was taken")
 	}
 	return &ManagedService{Stack: stackName, Service: service, PklPath: stack.PklPath}, nil

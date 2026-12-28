@@ -83,7 +83,7 @@ func (h *accountPages) tokenPage(w http.ResponseWriter, r *http.Request, status 
 			} else if auth.RoleOf(r) == auth.RoleOwner {
 				data.Holders = true
 			}
-			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t), Ends: t.Expires, Expired: t.Expired, Whose: whose, Used: "not recorded"}
+			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: h.tokenScope(t), Ends: t.Expires, Expired: t.Expired, Whose: whose, Used: "not recorded"}
 			if t.Limit != nil {
 				data.Limited, row.Used = true, "never"
 				if !t.Used.IsZero() {
@@ -152,11 +152,11 @@ func (h *accountPages) createLimitedToken(r *http.Request, name string, life tim
 // boundStacks are the stacks of those names as they are now.
 func (h *accountPages) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 	for _, name := range names {
-		st, err := h.Stacks.Get(name)
+		st, err := h.Stacks.Find(name)
 		if err != nil {
 			return nil, false
 		}
-		out = append(out, auth.BoundStack{Name: st.Name, Made: st.CreatedAt})
+		out = append(out, auth.BoundStack{ID: st.ID, Name: st.Name, Made: st.CreatedAt})
 	}
 	return out, true
 }

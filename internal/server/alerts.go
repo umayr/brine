@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -39,28 +40,28 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 
 // alertAutoDeploy records that Git auto-deploy of a stack was refused for
 // reason before anything was sent, or with no reason that it was not.
-func (s *Server) alertAutoDeploy(ctx context.Context, name, reason string) {
+func (s *Server) alertAutoDeploy(ctx context.Context, id store.StackID, reason string) {
 	if s.hooks() == nil {
 		return
 	}
-	st, err := s.Stacks.Get(name)
+	st, err := s.Stacks.Get(id)
 	if err != nil {
 		return
 	}
-	id := webhookStackID(st)
-	if id == "" {
+	sid := webhookStackID(st)
+	if sid == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if reason == "" {
-		err = s.webhooks.AutoDeployPassed(ctx, id)
+		err = s.webhooks.AutoDeployPassed(ctx, sid)
 	} else {
 		target := webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Kind: "local"}
 		if st.Host != "" {
 			target = webhooks.Resource{ID: hostTargetID(st.Host), Name: s.web.HostName(st.Host), Kind: "host"}
 		}
-		err = s.webhooks.AutoDeployRefused(ctx, webhooks.Resource{ID: id, Name: st.Name, Kind: "stack"}, target, reason)
+		err = s.webhooks.AutoDeployRefused(ctx, webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, target, reason)
 	}
 	if err != nil {
 		log.Print("alerts: an automatic deploy's refusal could not be recorded")

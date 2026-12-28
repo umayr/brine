@@ -83,3 +83,12 @@ for (const failure of ['network', 'http']) {
     expect(requests).toBe(2);
   });
 }
+
+test('a container\'s buttons read Restart, Stop, Start, and Start is filled only when it is stopped', async ({ page }) => {
+  for (const [name, filled] of [['jellyfin', true], ['grafana', false]]) {
+    await page.goto(new URL(`/containers/${name}`, base).href);
+    const buttons = page.locator('#container-detail-actions [data-detail-action]');
+    expect(await buttons.evaluateAll(list => list.map(b => b.getAttribute('hx-post').split('?')[0].split('/').pop()))).toEqual(['restart', 'stop', 'start']);
+    await expect(page.locator('[data-start-button]')).toHaveClass(filled ? /ui-button-primary/ : /ui-button-outline/);
+  }
+});

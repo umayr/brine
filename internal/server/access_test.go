@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -67,7 +68,7 @@ func withRealPkl(t *testing.T) *classFixture {
 	testutil.OK(t, variables.Set("", "OTHER_STACKS_DB_PASSWORD", globalSentinel, false))
 	runner := dill.New()
 	runner.Variables = variables
-	runner.ResolveStack = func(string) (string, error) { return "web", nil }
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return "web", "web", nil }
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
 	cfg := config.Default()
 	cfg.DataDir = dataDir

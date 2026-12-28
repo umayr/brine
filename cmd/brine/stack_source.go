@@ -7,33 +7,34 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-func stackPathResolver(st *store.FSStore) func(string) (string, error) {
-	return func(path string) (string, error) {
+func stackPathResolver(st *store.FSStore) func(string) (store.StackID, string, error) {
+	return func(path string) (store.StackID, string, error) {
 		stacks, err := st.List()
 		if err != nil {
-			return "", dill.ErrStackUnresolved
+			return "", "", dill.ErrStackUnresolved
 		}
+		var id store.StackID
 		name := ""
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-			return "", dill.ErrStackUnresolved
+			return "", "", dill.ErrStackUnresolved
 		}
 		for _, stack := range stacks {
 			match := stack.PklPath == path
 			if !match && filepath.Dir(stack.PklPath) == filepath.Dir(path) {
-				_, err := st.ReadFile(stack.Name, filepath.Base(path))
+				_, err := st.ReadFile(stack.ID, filepath.Base(path))
 				match = err == nil
 			}
 			if match {
 				if name != "" {
-					return "", dill.ErrStackUnresolved
+					return "", "", dill.ErrStackUnresolved
 				}
-				name = stack.Name
+				id, name = stack.ID, stack.Name
 			}
 		}
 		if name == "" {
-			return "", dill.ErrStackUnresolved
+			return "", "", dill.ErrStackUnresolved
 		}
-		return name, nil
+		return id, name, nil
 	}
 }
 
@@ -41,11 +42,11 @@ func stackPathResolver(st *store.FSStore) func(string) (string, error) {
 func stackSourceCheck(st *store.FSStore) func(string) error {
 	resolve := stackPathResolver(st)
 	return func(path string) error {
-		name, err := resolve(path)
+		id, _, err := resolve(path)
 		if err != nil {
 			return dill.ErrStackUnresolved
 		}
-		if _, err = st.ReadFile(name, filepath.Base(path)); err != nil {
+		if _, err = st.ReadFile(id, filepath.Base(path)); err != nil {
 			return dill.ErrStackUnresolved
 		}
 		return nil

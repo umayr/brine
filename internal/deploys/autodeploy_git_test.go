@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -180,7 +181,7 @@ func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
 func TestGitAutoDeployPullsNothingOfAMovingStack(t *testing.T) {
 	r := newRig(t)
 	r.gitRepo(t)
-	r.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	r.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 	out, err := r.AutoDeployGit(t.Context(), "g")
 	if !errors.Is(err, hostdeploy.ErrStackMoving) || out.Deploy.Sent || r.host.Applies != 0 {
 		t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)

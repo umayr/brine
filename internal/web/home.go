@@ -86,7 +86,9 @@ func (i stackItem) DeployedUnix() int64 {
 }
 
 // AddressText is what the Address column shows and sorts by.
-func (i stackItem) AddressText() string { return cmp.Or(i.Address.Text, i.Address.Port) }
+func (i stackItem) AddressText() string {
+	return cmp.Or(i.Address.Text, i.Address.Port, i.Address.Several())
+}
 
 type stackGroup struct {
 	ID, Name string
@@ -181,7 +183,11 @@ func itemOf(row stackRow) stackItem {
 	if row.Git != nil {
 		source = "git " + row.Git.Branch
 	}
-	i.Filter = strings.Join([]string{row.Name, row.HostName, source, row.Address.Text}, " ")
+	words := append([]string{row.Name, row.HostName, source, row.Address.Text}, row.Search...)
+	for _, app := range row.Address.Apps {
+		words = append(words, app.Text)
+	}
+	i.Filter = strings.Join(words, " ")
 
 	return i
 }
@@ -444,12 +450,15 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 		if named[row.Name] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
 			continue
 		}
-		action := "Open"
-		if role.CanRun() && row.Updates > 0 {
+		action, href := "Open", stackHref(row.Name)
+		switch {
+		case role.CanRun() && row.Updates > 0:
 			action = "Review"
+		case role.CanOwn() && row.Words == wordsPinned && row.EditHref != "":
+			action, href = "Edit", row.EditHref
 		}
 		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), On: on[row.Name], Text: row.Words,
-			Actions: []alertAction{{Label: action, Href: stackHref(row.Name), Aria: action + ": " + row.Name}}})
+			Actions: []alertAction{{Label: action, Href: href, Aria: action + ": " + row.Name}}})
 		told[row.Name] = true
 		if row.Level == levelWaiting {
 			waiting[row.Name] = true

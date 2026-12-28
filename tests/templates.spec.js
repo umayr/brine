@@ -90,7 +90,7 @@ test.beforeAll(async () => {
   // Brine wants its data folder for its own user only.
   fs.mkdirSync(path.join(dir, 'data'), { mode: 0o700 });
   // A stack of Brine's own that holds its template.
-  write(path.join(dir, 'data', 'stacks', 'site'), { 'compose.pkl': stack('web.pkl', 'site'), 'web.pkl': template, 'meta.json': '{}' });
+  write(path.join(dir, 'data', 'stacks', 'site'), { 'compose.pkl': stack('web.pkl', 'site'), 'web.pkl': template, 'meta.json': '{"name":"site"}' });
   const socket = path.join(dir, 'engine.sock');
   engine = await fakeEngine(socket);
   const bin = path.join(dir, 'brine');

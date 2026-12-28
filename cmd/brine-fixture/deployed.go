@@ -73,7 +73,7 @@ var driftSnapshot = hexRun("7", 32)
 // it used, which are the stack's current ones. The files of homepage, billing and
 // search changed since.
 func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *store.FSStore, variables *configvars.Store) error {
-	stack, err := stacks.Get(rec.Stack)
+	stack, err := stacks.Get(rec.StackID)
 	if err != nil {
 		return nil // a synthetic stack with nothing on disk
 	}
@@ -82,7 +82,7 @@ func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *stor
 	if err != nil {
 		return err
 	}
-	vars, err := variables.Effective(rec.Stack)
+	vars, err := variables.Effective(rec.StackID)
 	if err != nil {
 		return err
 	}
@@ -92,11 +92,11 @@ func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *stor
 	// A source that cannot be read, as some fixtures' is on purpose, keeps no
 	// digest: whether it changed is then unknown.
 	digest, _ := hostdeploy.ArchiveDigest(hostdeploy.Source{Archive: func() (io.ReadCloser, error) {
-		names, _, err := stacks.SourceReport(rec.Stack)
+		names, _, err := stacks.SourceReport(rec.StackID)
 		if err != nil {
 			return nil, err
 		}
-		return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return stacks.ReadSourceFile(rec.Stack, n) })
+		return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return stacks.ReadSourceFile(rec.StackID, n) })
 	}})
 	if slices.Contains([]string{"homepage", "billing", "search"}, rec.Stack) {
 		digest = hexRun("d", 64)
@@ -111,7 +111,7 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 	for i, r := range deployedRows {
 		sent := now.Add(-r.ago)
 		rec := &hostdeploy.Record{
-			Version: 1, RequestID: fmt.Sprintf("%032x", 0xe0+i), Stack: r.stack, Host: hostdeploy.LocalHost, Actor: "operator",
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xe0+i), Stack: r.stack, StackID: idOf(r.stack), Host: hostdeploy.LocalHost, Actor: "operator",
 			Action: r.action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(3 * time.Second), Source: "workspace",
 			State: hostdeploy.StateRecorded, Outcome: r.outcome,
 		}
@@ -131,7 +131,7 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 		}
 		// Save stamps the record with the time it is saved; a deploy that
 		// finished earlier says so, as the time shown is when it ended.
-		if err := stampUpdated(filepath.Join(dir, "host-deploys", r.stack, rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
+		if err := stampUpdated(filepath.Join(dir, "host-deploys", string(idOf(r.stack)), rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
 			return err
 		}
 	}

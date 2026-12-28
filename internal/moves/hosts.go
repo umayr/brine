@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // blocks reports whether a host starts nothing of the stack for this state.
@@ -39,7 +40,7 @@ func (s *Service) ask(ctx context.Context, id, move, want string, call func(cont
 }
 
 // HostState is a host's record of the stack's last move, or nil.
-func (s *Service) HostState(ctx context.Context, stack, id string) (_ *agentapi.MoveState, err error) {
+func (s *Service) HostState(ctx context.Context, stack store.StackID, name, id string) (_ *agentapi.MoveState, err error) {
 	defer func() { err = on(id, err) }()
 	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
 	defer cancel()
@@ -47,7 +48,7 @@ func (s *Service) HostState(ctx context.Context, stack, id string) (_ *agentapi.
 	if err != nil {
 		return nil, err
 	}
-	answer, err := c.MoveStatus(ctx, &agentapi.MoveStatusRequest{Stack: stack})
+	answer, err := c.MoveStatus(ctx, &agentapi.MoveStatusRequest{Stack: name})
 	if err != nil {
 		return nil, err
 	}
@@ -61,9 +62,9 @@ func (s *Service) HostState(ctx context.Context, stack, id string) (_ *agentapi.
 
 // status is a host's record of the move with one of these IDs, or nil. Another
 // one's mark is a reason to stop.
-func (s *Service) status(ctx context.Context, host, stack string, ids ...string) (_ *agentapi.MoveState, err error) {
+func (s *Service) status(ctx context.Context, host string, m Move, ids ...string) (_ *agentapi.MoveState, err error) {
 	defer func() { err = on(host, err) }()
-	state, err := s.HostState(ctx, stack, host)
+	state, err := s.HostState(ctx, m.Stack, m.Name, host)
 	if err != nil || slices.Contains(ids, state.GetMoveId()) {
 		return state, err
 	}
@@ -74,8 +75,8 @@ func (s *Service) status(ctx context.Context, host, stack string, ids ...string)
 }
 
 func (s *Service) marks(ctx context.Context, m Move) (from, to *agentapi.MoveState, err error) {
-	if from, err = s.status(ctx, m.From.ID, m.Stack, m.ID); err == nil {
-		to, err = s.status(ctx, m.To.ID, m.Stack, m.ID)
+	if from, err = s.status(ctx, m.From.ID, m, m.ID); err == nil {
+		to, err = s.status(ctx, m.To.ID, m, m.ID)
 	}
 	return from, to, err
 }

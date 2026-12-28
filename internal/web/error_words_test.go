@@ -137,7 +137,7 @@ func errorCases() map[string]error {
 
 		"hostdeploy.NotSent":                    hostdeploy.NewNotSent("a refusal of no name"),
 		"hostdeploy.alsoError":                  hostdeploy.ErrNotReady,
-		"hostdeploy.BlockedError":               &hostdeploy.BlockedError{Record: &hostdeploy.Record{Stack: "web", RequestID: "0123456789abcdef"}},
+		"hostdeploy.BlockedError":               &hostdeploy.BlockedError{Record: &hostdeploy.Record{Stack: "web", StackID: "web", RequestID: "0123456789abcdef"}},
 		"hostdeploy.Refused":                    refused(""),
 		"hostdeploy.Refused/data_unknown":       refused("data_unknown"),
 		"hostdeploy.Refused/update_interrupted": refused("update_interrupted"),

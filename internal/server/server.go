@@ -237,12 +237,13 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
-	authn.SetStacks(func(name string) (time.Time, error) {
-		stack, err := s.Stacks.Get(name)
+	s.audit.SetStacks(s.Stacks.FolderOf)
+	authn.SetStacks(func(name string) (store.StackID, time.Time, error) {
+		stack, err := s.Stacks.Find(name)
 		if err != nil {
-			return time.Time{}, err
+			return "", time.Time{}, err
 		}
-		return stack.CreatedAt, nil
+		return stack.ID, stack.CreatedAt, nil
 	})
 
 	// Login is public; logout requires authentication and CSRF for sessions.

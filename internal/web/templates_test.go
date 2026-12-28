@@ -111,7 +111,7 @@ func TestProductionPagesExecute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stack := &store.Stack{Name: "example", Entrypoint: "compose.pkl"}
+	stack := &store.Stack{ID: "example", Name: "example", Entrypoint: "compose.pkl"}
 	for page, data := range map[string]any{
 		"dashboard.html":           &dashboardData{},
 		"settings/appearance.html": pageData{Page: "settings"},

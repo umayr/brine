@@ -13,7 +13,7 @@ func TestSourceFilesRefusesWhatFilesLeavesOut(t *testing.T) {
 	for _, kind := range []string{"link", "unreadable"} {
 		t.Run(kind, func(t *testing.T) {
 			data := t.TempDir()
-			st, err := NewFSStore(data)
+			st, err := newNameStore(data)
 			if err != nil {
 				t.Fatal(err)
 			}
