@@ -55,12 +55,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	stacks, err := h.Stacks.List()
-	if err != nil {
-		h.render(w, "stack-inventory-error", err.Error())
-		return
-	}
-	unreadable, err := h.Stacks.Unreadable()
+	stacks, unreadable, err := h.Stacks.ListAll()
 	if err != nil {
 		h.render(w, "stack-inventory-error", err.Error())
 		return

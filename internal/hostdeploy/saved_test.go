@@ -44,7 +44,9 @@ func fill(t *testing.T, name string, v reflect.Value) {
 		v.Set(reflect.ValueOf(map[string]string{"key": name}).Convert(v.Type()))
 	case reflect.Struct:
 		for i := range v.NumField() {
-			fill(t, v.Type().Field(i).Name, v.Field(i))
+			if f := v.Type().Field(i); f.IsExported() { // the others are not saved
+				fill(t, f.Name, v.Field(i))
+			}
 		}
 	default:
 		t.Fatalf("%s has a kind this test does not know", name)
