@@ -51,4 +51,4 @@
 {{define "resource-kind"}}{{with .Driver}}<div><dt>Driver</dt><dd>{{.}}</dd></div>{{end}}{{with .Scope}}<div><dt>Scope</dt><dd>{{.}}</dd></div>{{end}}{{end}}
 
 {{/* network-slot: where the dialog that makes a network opens. */ -}}
-{{define "network-slot"}}<div id="network-dialog-slot"></div><script src="/static/networks.js" defer></script>{{end}}
+{{define "network-slot"}}<div id="network-dialog-slot"></div><script src="{{static "networks.js"}}" defer></script>{{end}}

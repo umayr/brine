@@ -21,6 +21,6 @@
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
   </div>
 </div>
-{{if .Groups}}<script src="/static/host-containers.js" defer></script>{{end}}
+{{if .Groups}}<script src="{{static "host-containers.js"}}" defer></script>{{end}}
 {{if and .CanRun (eq .List "networks")}}{{template "network-slot"}}{{end}}
 {{end}}

@@ -40,6 +40,9 @@ for (const theme of ['light', 'dark']) {
       await dialog.getByText('More', { exact: true }).click();
       await expect(dialog.getByLabel('Subnet')).toBeVisible();
       await page.screenshot({ path: `.shots/network-new-${theme}-${width}.png` });
+      // The first Escape closes More, the second the dialog.
+      await page.keyboard.press('Escape');
+      await expect(dialog.locator('#network-subnet')).toBeHidden();
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await page.screenshot({ path: `.shots/networks-${theme}-${width}.png`, fullPage: true });

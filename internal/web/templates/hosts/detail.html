@@ -15,7 +15,7 @@
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
       {{if $change}}
       {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
-      <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Remove host">Remove host</button>
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-host-revoke-open data-palette-action="Remove host">{{icon "x"}}<span>Remove host</span></button>
       {{end}}
     </header>
     <div class="hosts-facts" id="host-facts" hidden>
@@ -84,7 +84,7 @@
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>
 {{end}}
-<script src="/static/hosts.js" defer></script>
+<script src="{{static "hosts.js"}}" defer></script>
 {{end}}
 
 {{define "host-chart"}}

@@ -2,7 +2,7 @@
 
 {{define "title"}}General — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general")}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general")}}<div class="ui-settings-body" data-save-changed>
   <div class="ui-head"><h1 class="ui-head-title">General</h1></div>
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change how you sign in.{{else}}Sign-in is off.{{end}}</p>
@@ -147,8 +147,8 @@
     </div>
   </form>
 </dialog>
-<script src="/static/settings-general.js" defer></script>
-<script src="/static/second-factor.js" defer></script>
+<script src="{{static "settings-general.js"}}" defer></script>
+<script src="{{static "second-factor.js"}}" defer></script>
 {{end}}
 {{end}}
 {{/* locked-row: what was set when Brine started, and by what. For, Label, optional Value, By (the options) or Help. */ -}}

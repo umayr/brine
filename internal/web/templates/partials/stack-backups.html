@@ -6,7 +6,7 @@
   <div class="stack-section-head">
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
-      <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">Refresh</button>
+      <button type="button" class="ui-live" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
       {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
     </div>
   </div>

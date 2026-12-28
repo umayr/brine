@@ -11,9 +11,10 @@ import (
 	"net/http"
 	"path"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/auth"
 )
 
 //go:embed static
@@ -79,6 +80,19 @@ var embeddedAssets = sync.OnceValue(func() map[string]asset {
 	return assets
 })
 
+// The sign-in pages are auth's, which cannot ask for an address itself.
+func init() { auth.StaticURL = staticURL }
+
+// staticURL is the address a page loads the file of static/ at. It names the
+// content, so what a browser got there is good for as long as it asks for it.
+func staticURL(name string) string {
+	at := "/static/" + name
+	if a, ok := embeddedAssets()[at]; ok {
+		at += "?v=" + a.tag
+	}
+	return at
+}
+
 // serveEmbedded serves the embedded files, and leaves what is not one to next.
 func serveEmbedded(next http.Handler) http.Handler {
 	assets := embeddedAssets()
@@ -98,16 +112,11 @@ func serveEmbedded(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("ETag", `"`+tag+`"`)
+		// Only of the content asked for: a page of another release asks for
+		// another, and must not keep this one in its place.
+		if r.URL.Query().Get("v") == a.tag {
+			w.Header().Set("Cache-Control", "max-age=31536000, immutable")
+		}
 		http.ServeContent(w, r, path.Base(r.URL.Path), time.Time{}, bytes.NewReader(body))
 	})
-}
-
-func acceptsGzip(r *http.Request) bool {
-	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
-		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		if name == "gzip" {
-			return strings.TrimSpace(params) != "q=0"
-		}
-	}
-	return false
 }

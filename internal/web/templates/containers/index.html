@@ -28,5 +28,5 @@
   <template id="containers-request-error">{{template "inventory-not-read" (dict "What" "Containers" "URL" "/web/containers" "Body" "containers-body")}}</template>{{end}}
   <p class="inv-foot" role="status" data-inventory-summary></p>
 </div>
-{{if .Groups}}<script src="/static/host-containers.js" defer></script>{{end}}
+{{if .Groups}}<script src="{{static "host-containers.js"}}" defer></script>{{end}}
 {{end}}

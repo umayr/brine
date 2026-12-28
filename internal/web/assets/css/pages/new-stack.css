@@ -4,6 +4,8 @@
 .new-ways { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
 .new-panel { padding: var(--space-4) 0 var(--space-6); }
 .new-panels:not(:has(> .new-panel:not([hidden]))) { display: none; }
+/* An open form ends the page: the apps come back when it is closed. */
+.new-stack:has(.new-panel:not([hidden])) > :is(.new-search, .new-apps, .new-none) { display: none; }
 /* The forms are as wide as a field reads well, the editor and a converted file as wide as the page. */
 .new-panel form:not(.nf-editor), .new-app-form form { display: grid; justify-items: start; gap: var(--space-2); }
 .new-panel form > *, .new-app-form form > * { max-width: 100%; margin: 0; }
