@@ -252,6 +252,9 @@ provider.
   `X-Forwarded-For` is read, from the right, up to the first address that is not
   one of them; limits and the audit log use that one. Name only proxies that set
   the header themselves or add to it.
+- One address has at most 256 connections open at once, of 1024 in all, and more
+  are closed. An IPv6 /64 counts as one address, and a trusted proxy has no limit
+  of its own.
 - `--no-auth` disables sign-in and CSRF. Loopback only, for development. Never
   proxy it.
 
