@@ -125,8 +125,11 @@ func (s *Service) CreateNetwork(ctx context.Context, request *agentapi.CreateNet
 			return refused("no subnet of %s is free", chooseFrom.Masked())
 		}
 	}
-	if err := manager.CreateNetwork(ctx, spec); err != nil {
+	if err := s.makeNetwork(ctx, manager, spec); err != nil {
 		s.logf("making network %s: %v", spec.Name, err)
+		if errors.As(err, new(host.RangeError)) {
+			return refused("%s", err)
+		}
 		// The engine may have made it before it failed to say so.
 		after := s.Engine.ReadResourceInventory(ctx).Networks
 		if after == nil || slices.ContainsFunc(after, func(n engine.NetworkResource) bool { return n.Name == spec.Name }) {
@@ -135,6 +138,38 @@ func (s *Service) CreateNetwork(ctx context.Context, request *agentapi.CreateNet
 		return refused("the engine did not make it; the agent's log says why")
 	}
 	return &agentapi.CreateNetworkResponse{Outcome: agentapi.NetworkOutcome_NETWORK_OUTCOME_DONE}, nil
+}
+
+// makeNetwork makes spec. One without a subnet, when the engine has no address
+// range left, gets one of the agent's own network range, as a deploy's does.
+func (s *Service) makeNetwork(ctx context.Context, manager engine.NetworkManager, spec engine.NetworkSpec) error {
+	if spec.Subnet != "" {
+		return manager.CreateNetwork(ctx, spec)
+	}
+	picked, err := host.CreateInRange(s.NetworkRange, func() ([]netip.Prefix, error) {
+		networks := s.Engine.ReadResourceInventory(ctx).Networks
+		if networks == nil {
+			return nil, errors.New("the host's networks could not be read")
+		}
+		var taken []netip.Prefix
+		for _, n := range networks {
+			for _, text := range n.Subnets {
+				if p, err := netip.ParsePrefix(text); err == nil {
+					taken = append(taken, p)
+				}
+			}
+		}
+		return taken, nil
+	}, func(free netip.Prefix) error {
+		if free.IsValid() {
+			spec.Subnet, spec.Gateway = free.String(), free.Addr().Next().String()
+		}
+		return manager.CreateNetwork(ctx, spec)
+	})
+	if picked.IsValid() {
+		s.logf("network %s: the engine had no address range left, so it took %s", spec.Name, picked)
+	}
+	return err
 }
 
 func (s *Service) logf(format string, args ...any) {
