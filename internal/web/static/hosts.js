@@ -21,7 +21,7 @@
   // ------------------------------------------------------------ preferences
 
   const prefs = () => BrineUI.live.read();
-  // A host page on a wide window reads more: what was recorded under its live charts, and its containers.
+  // A host page on a wide window reads more: its containers.
   const wide = matchMedia('(min-width: 1441px)');
 
   // ------------------------------------------------------------ formatting
@@ -83,12 +83,12 @@
     return st.points.map(p => ({ ...p, x: displayTime(st, p) })).filter(p => p.x >= now - WINDOW_MS - 60000 && p.x <= now + 5000);
   }
 
-  // What a host page's live charts draw: the live samples and, on a wide window, the recorded minutes where there is no
+  // What a host page's live charts draw: the live samples and the recorded minutes where there is no
   // sample. gap is how far the next point may be before the line is broken.
   function series(st, now, interval) {
     const liveGap = Math.max(2.5 * interval * 1000, 15000);
     const live = windowed(st, now).map(p => ({ ...p, gap: liveGap }));
-    if (!detail || !wide.matches || !st.recorded?.length) return live;
+    if (!detail || !st.recorded?.length) return live;
     const half = st.step / 2;
     const recorded = st.recorded
       .filter(p => p.x >= now - WINDOW_MS && p.x <= now && !(st.since && p.x - half < st.since) && !live.some(l => Math.abs(l.x - p.x) < half))
@@ -98,6 +98,21 @@
 
   function stale(st, interval, now) {
     return st.lastRecv > 0 && now - st.lastRecv > Math.max(3 * interval * 1000, 15000);
+  }
+
+  // What the figure of a metric says. A live host's first sample has no CPU share, which needs two: until a second one
+  // the newest recorded value stands for it, with its time (at), or none yet (waiting).
+  function figure(st, key) {
+    const metric = METRICS[key], gone = key === 'disk' && st.engineMissing;
+    const live = !gone && st.anchor ? metric.read(st.anchor.s) : null;
+    const sampled = st.points.length > 0;
+    if (live || gone || st.points.length >= 2) return { reading: live, sampled };
+    for (const p of [...(st.recorded || [])].reverse()) {
+      const reading = metric.read(p.s);
+      if (reading) return { reading, at: p.x };
+    }
+    // With Live updates off no sample is on its way, unless one was asked for.
+    return { reading: null, sampled, waiting: !st.dead && (prefs().enabled || oneOff) };
   }
 
   // ------------------------------------------------------------ drawing
@@ -177,15 +192,19 @@
     } catch (_) { /* the live samples are enough */ }
   }
 
-  function setMeter(fig, label, reading, isStale) {
+  function setMeter(fig, label, { reading, at, waiting, sampled }, isStale) {
     const meter = $('[data-meter]', fig), wait = $('[data-wait]', fig);
     if (!meter) return;
     meter.hidden = !reading;
     wait.hidden = Boolean(reading);
-    wait.textContent = `${label} not reported`;
-    if (!reading) return;
+    if (!reading) {
+      $('[aria-hidden]', wait).textContent = waiting ? '…' : '—';
+      $('.sr-only', wait).textContent = waiting ? `${label} not reported yet` : `${label} not ${sampled ? 'reported' : 'read'}`;
+      return;
+    }
     const text = percentText(reading.v);
-    const sentence = `${label} ${text}${isStale ? ', last reported' : ''}`;
+    const sentence = `${label} ${text}${at ? `, last reported at ${clock(at)}` : isStale ? ', last reported' : ''}`;
+    isStale ||= Boolean(at);
     meter.classList.toggle('ui-meter-hot', reading.v >= 90);
     meter.classList.toggle('ui-meter-stale', isStale);
     $('.ui-meter-value', meter).textContent = text;
@@ -447,23 +466,23 @@
   }
 
   // A chart's heading is the reading of now, whatever range the chart shows.
+  const headed = st => page.dataset.hostMetrics === 'live' || Boolean(st?.anchor);
   function headline(card, st, now) {
-    const key = card.dataset.chartCard, metric = METRICS[key], reading = metric.read(st.anchor.s);
-    const missing = !reading || (key === 'disk' && st.engineMissing);
-    $('[data-value]', card).textContent = missing ? '' : (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2));
-    $('[data-sub]', card).textContent = missing ? 'not reported' : stale(st, liveInterval, now) ? 'last reported' : '';
+    const key = card.dataset.chartCard, metric = METRICS[key], { reading, at, waiting } = figure(st, key);
+    $('[data-value]', card).textContent = reading ? (metric.unit === '%' ? percentText(reading.v) : reading.v.toFixed(2)) : waiting ? '…' : '';
+    $('[data-sub]', card).textContent = at ? `last reported ${clock(at)}` : !reading ? (waiting ? '' : st.points.length ? 'not reported' : 'not read') : stale(st, liveInterval, now) ? 'last reported' : '';
   }
 
   function renderHistory(now) {
-    const notice = $('[data-chart-notice]'), st = hosts.get(page.dataset.host);
+    const notice = $('[data-chart-notice]'), st = host(page.dataset.host);
     if (notice) notice.hidden = true;
     for (const card of $$('[data-chart-card]')) {
       const key = card.dataset.chartCard;
       const sub = $('[data-sub]', card), box = $('[data-chart]', card);
-      if (st?.anchor) headline(card, st, now);
+      if (headed(st)) headline(card, st, now);
       else { $('[data-value]', card).textContent = ''; sub.textContent = ''; }
       if (!history) { sub.textContent = 'reading'; box.replaceChildren(); continue; }
-      if (!st?.anchor && history.points.every(p => HISTORY[key](p) == null)) sub.textContent = 'not recorded';
+      if (!headed(st) && history.points.every(p => HISTORY[key](p) == null)) sub.textContent = 'not recorded';
       drawHistory(box, key);
       historyTable($('[data-values]', card), key);
     }
@@ -524,29 +543,29 @@
         }
         continue;
       }
-      if (!st.anchor) continue;
       const isStale = stale(st, liveInterval, now);
-      for (const cell of $$('[data-spark]', row)) {
+      for (const cell of st.anchor ? $$('[data-spark]', row) : []) {
         const line = sparkline(st, cell.dataset.spark, liveInterval, now, isStale);
         line?.classList.toggle('ui-spark-stale', isStale);
         cell.replaceChildren(...(line ? [line] : []));
       }
       for (const fig of $$('[data-fig]', row)) {
         const key = fig.dataset.fig;
-        setMeter(fig, METRICS[key].label, key === 'disk' && st.engineMissing ? null : METRICS[key].read(st.anchor.s), isStale);
+        setMeter(fig, METRICS[key].label, figure(st, key), isStale);
       }
       // The words beside the name say it already where something is wrong.
-      if (note) { const text = row.dataset.level === 'ok' ? liveNote(st, isStale) : ''; note.textContent = text; note.hidden = !text; }
+      if (note && st.anchor) { const text = row.dataset.level === 'ok' ? liveNote(st, isStale) : ''; note.textContent = text; note.hidden = !text; }
     }
   }
 
   function renderDetail(now) {
     const notice = $('[data-chart-notice]');
-    const seeds = wide.matches && page.hasAttribute('data-history') && $('[data-chart-card]');
-    const st = seeds ? host(page.dataset.host) : hosts.get(page.dataset.host);
+    const seeds = page.hasAttribute('data-history') && $('[data-chart-card]');
+    const st = host(page.dataset.host);
+    if (headed(st)) for (const card of $$('[data-chart-card]')) headline(card, st, now);
     // The recorded minutes are read once, and again on Refresh and on coming back to the page.
     if (seeds && st.recordedAt === undefined && document.visibilityState === 'visible') record(st);
-    if (st && !st.anchor && st.recorded?.length) {
+    if (!st.anchor && st.recorded?.length) {
       if (st.dead) setLive(st.dead);
       for (const card of $$('[data-chart-card]')) {
         const key = card.dataset.chartCard;
@@ -555,12 +574,11 @@
       }
       return;
     }
-    if (!st || !st.anchor) { if (st?.dead) setLive(st.dead); return; }
+    if (!st.anchor) { if (st.dead) setLive(st.dead); return; }
     const isStale = stale(st, liveInterval, now);
     if (notice) { notice.textContent = st.notice; notice.hidden = !st.notice; }
     for (const card of $$('[data-chart-card]')) {
       const key = card.dataset.chartCard;
-      headline(card, st, now);
       drawChart($('[data-chart]', card), st, key, liveInterval, now, isStale);
       valuesTable($('[data-values]', card), st, key, now);
     }
@@ -752,6 +770,7 @@
   window.addEventListener('pageshow', () => { paused = false; sync(); });
   new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
   redrawTimer = setInterval(render, 5000);
+  render();
 
   // ------------------------------------------------------------ add and edit dialog
 

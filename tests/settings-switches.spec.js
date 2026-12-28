@@ -116,7 +116,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await expect(now).toBeVisible();
 
   // The schedule: less often asks for the password, more often does not.
-  await page.locator('.set-schedule > summary').press('Enter');
+  await page.locator('[aria-controls="backup-schedule"]').press('Enter');
   await page.locator('#backup-every').selectOption({ label: 'Every 7 days' });
   await page.locator('#backup-keep').fill('3');
   await secret(page, 'backup').fill(password);

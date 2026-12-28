@@ -71,7 +71,7 @@
     <button type="submit" id="move-review" class="ui-button {{if .Review}}ui-button-outline{{else}}ui-button-primary{{end}}">{{if .Review}}Review again{{else}}Review{{end}}</button>
   </form>
 </section>
-{{else if and $own (not .Move) (not .Problem)}}<p>There is no other host to move to. Pair one on <a href="/hosts">Hosts</a>.</p>
+{{else if and $own (not .Move) (not .Problem)}}<p>There is no other host to move to. Add a host on <a href="/hosts">Hosts</a>.</p>
 {{else if and (not .Move) (not .Problem)}}<p>This stack is not being moved.</p>{{end}}
 {{with .Review}}
 {{if not .Ready}}<p id="move-reviewing" role="status"><span class="ui-spinner" aria-hidden="true"></span> Reading the data on {{$.FromName}}{{with .Measuring}}: {{.}}{{end}}</p>

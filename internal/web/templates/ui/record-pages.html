@@ -1,4 +1,5 @@
-{{/* record-pages: where a list of records is, and its other pages. From, To, Matching, PrevHref, NextHref. */ -}}
-{{define "record-pages"}}<nav class="record-pages" aria-label="Pages"><span role="status"{{if not (or .PrevHref .NextHref)}} class="sr-only"{{end}}>{{.From}}–{{.To}} of {{.Matching}}</span>
-{{- with .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="prev" href="{{.}}">Newer</a>{{end}}
-{{- with .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="next" href="{{.}}">Older</a>{{end}}</nav>{{end}}
+{{/* record-pages: how much of a list of records is shown, and the button that adds to it. In is the part it swaps;
+     Shown, Matching and NextHref are the page's. The ID keeps the focus where it was, also once all is shown. */ -}}
+{{define "record-pages"}}{{$p := .Page}}<div class="record-pages">
+{{- if $p.NextHref}}<span role="status">Showing {{$p.Shown}} of {{$p.Matching}}</span><a class="ui-button ui-button-outline ui-button-sm" id="record-more" href="{{$p.NextHref}}" hx-get="{{$p.NextHref}}" hx-target="{{.In}}" hx-select="{{.In}}" hx-swap="outerHTML">Show more</a>
+{{- else}}<span class="sr-only" id="record-more" tabindex="-1" role="status">Showing {{$p.Shown}} of {{$p.Matching}}</span>{{end}}</div>{{end}}

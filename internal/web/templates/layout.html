@@ -132,8 +132,17 @@
       <div class="ui-keys-row"><span>Open row</span><span>{{template "ui/kbd" "↵"}}</span></div>
       <div class="ui-keys-row"><span>Expand / collapse</span><span>{{template "ui/kbd" "space"}}</span></div>
       <div class="ui-keys-row"><span>Collapse, then back</span><span>{{template "ui/kbd" "esc"}}</span></div>
+      {{if .CanOwn}}<div class="ui-keys-row"><span>New stack</span><span>{{template "ui/kbd" "n"}}</span></div>{{end}}
       <h4 class="ui-keys-group">Stack</h4>
       <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "8"}}</span></div>
+      {{if .CanRun}}<div class="ui-keys-row"><span>Plan</span><span>{{template "ui/kbd" "p"}}</span></div>
+      <div class="ui-keys-row"><span>Update images</span><span>{{template "ui/kbd" "u"}}</span></div>
+      <div class="ui-keys-row"><span>Apply the plan</span><span>{{template "ui/kbd" "a"}}</span></div>
+      <div class="ui-keys-row"><span>Compose</span><span>{{template "ui/kbd" "c"}}</span></div>{{end}}
+      <div class="ui-keys-row"><span>Logs</span><span>{{template "ui/kbd" "l"}}</span></div>
+      {{if .CanOwn}}<div class="ui-keys-row"><span>Edit</span><span>{{template "ui/kbd" "e"}}</span></div>{{end}}
+      <div class="ui-keys-row"><span>Open the app</span><span>{{template "ui/kbd" "o"}}</span></div>
+      <div class="ui-keys-row"><span>Details</span><span>{{template "ui/kbd" "i"}}</span></div>
     </div>
     <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost ui-button-sm" data-keys-close>Close</button></div>
   </div>

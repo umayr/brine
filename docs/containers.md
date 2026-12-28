@@ -64,7 +64,9 @@ container alone. A container's own page shows its log in the same viewer.
 Each open page holds one stream for each container it follows and lists the
 host's containers every 5 seconds, less often after a failure. A container that
 starts, restarts or is replaced while you watch joins by itself. One that cannot be read says so in its place. Following stops at the
-newest line when you scroll up, and goes on when you scroll back down.
+newest line when you scroll up, and goes on when you scroll back down. A date
+stands above the first line of each day, and above the first line when it is not
+from today: your own day, or UTC's when times read UTC. It is not copied or saved.
 
 Limits:
 
@@ -123,7 +125,9 @@ only when the stack has exactly one.
 ## Images, networks and volumes
 
 **Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
-no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
+no container uses. The list shows a digest cut to 12 characters, and a
+[kept image](going-back.md#kept-images) as **old image, kept** (**kept image** when
+only saved data keeps it); the opened line has the whole name, and the filter finds it. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
