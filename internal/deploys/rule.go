@@ -274,7 +274,7 @@ func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks
 // and one the plan of which, as it is, is not empty: a tag that moved on the host
 // is no change of the stack's.
 func (s *Service) ruleMayStart(st *store.Stack, host string, probe *hostdeploy.Record) error {
-	records, err := s.Requests.Store.ListSince(st.Name, st.CreatedAt)
+	records, err := s.Requests.Store.ListSince(st.ID, st.CreatedAt)
 	if err != nil {
 		return err
 	}

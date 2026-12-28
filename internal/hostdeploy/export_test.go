@@ -15,14 +15,14 @@ func Bare(t testing.TB, dir Directory, st *Store, secrets *secretfiles.Manager) 
 	t.Helper()
 	s, err := New(Deps{
 		Dir: dir, Store: st, Secrets: secrets, Agents: noAgents{},
-		Known:           func(string) (time.Time, error) { return time.Time{}, nil },
+		Known:           func(id store.StackID) (*store.Stack, error) { return testStack(id, time.Time{}), nil },
 		StackState:      func() (string, error) { return "", nil },
-		Approval:        func(string) (*store.Approval, error) { return nil, nil },
-		Changers:        func(string) ([]string, error) { return nil, nil },
-		ChangesDeployed: func(string, time.Time) error { return nil },
-		Current:         func(context.Context, string) (Source, string, error) { return Source{}, "", nil },
-		Moving:          func(string) error { return nil },
-		Moved:           func(string, string) string { return "" },
+		Approval:        func(store.StackID) (*store.Approval, error) { return nil, nil },
+		Changers:        func(store.StackID) ([]string, error) { return nil, nil },
+		ChangesDeployed: func(store.StackID, time.Time) error { return nil },
+		Current:         func(context.Context, store.StackID) (Source, string, error) { return Source{}, "", nil },
+		Moving:          func(store.StackID) error { return nil },
+		Moved:           func(store.StackID, string) string { return "" },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -32,10 +32,10 @@ func Bare(t testing.TB, dir Directory, st *Store, secrets *secretfiles.Manager) 
 
 type noAgents struct{}
 
-func (noAgents) AgentUnseen(string) (bool, error)        { return false, nil }
-func (noAgents) SourceMoved(string) (bool, error)        { return false, nil }
-func (noAgents) SourceRestored(string) (bool, error)     { return false, nil }
-func (noAgents) AgentSourceSeen(string, time.Time) error { return nil }
+func (noAgents) AgentUnseen(store.StackID) (bool, error)        { return false, nil }
+func (noAgents) SourceMoved(store.StackID) (bool, error)        { return false, nil }
+func (noAgents) SourceRestored(store.StackID) (bool, error)     { return false, nil }
+func (noAgents) AgentSourceSeen(store.StackID, time.Time) error { return nil }
 
 // A service that lacks one of its rules is not made.
 func TestAServiceNeedsItsRules(t *testing.T) {
@@ -53,4 +53,8 @@ func TestAServiceNeedsItsRules(t *testing.T) {
 			t.Errorf("a service was made without %s", name)
 		}
 	}
+}
+
+func testStack(id store.StackID, born time.Time) *store.Stack {
+	return &store.Stack{ID: id, Name: string(id), CreatedAt: born}
 }

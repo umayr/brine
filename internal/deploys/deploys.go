@@ -110,12 +110,8 @@ func New(d Deps) (*Service, error) {
 	if r.Dir == nil {
 		r.Dir = d.Hosts
 	}
-	r.Known = func(stack string) (time.Time, error) {
-		st, err := s.stacks.Get(stack)
-		if err != nil {
-			return time.Time{}, err
-		}
-		return st.CreatedAt, nil
+	r.Known = func(stack store.StackID) (*store.Stack, error) {
+		return s.stacks.Get(store.TmpName(stack))
 	}
 	r.StackState = func() (string, error) {
 		stacks, err := s.stacks.List()
@@ -129,16 +125,16 @@ func New(d Deps) (*Service, error) {
 		slices.Sort(out)
 		return strings.Join(out, "\n"), nil
 	}
-	r.Approval = func(stack string) (*store.Approval, error) {
-		st, err := s.stacks.Get(stack)
+	r.Approval = func(stack store.StackID) (*store.Approval, error) {
+		st, err := s.stacks.Get(store.TmpName(stack))
 		if err != nil {
 			return nil, err
 		}
 		return st.Approval, nil
 	}
 	r.Changers, r.ChangesDeployed, r.Agents = s.stacks.Changers, s.stacks.ChangesDeployed, s.stacks
-	r.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
-		st, err := s.stacks.Get(name)
+	r.Current = func(ctx context.Context, name store.StackID) (hostdeploy.Source, string, error) {
+		st, err := s.stacks.Get(store.TmpName(name))
 		if err != nil {
 			return hostdeploy.Source{}, "", err
 		}
@@ -150,7 +146,7 @@ func New(d Deps) (*Service, error) {
 	if s.Requests, err = hostdeploy.New(r); err != nil {
 		return nil, err
 	}
-	s.dill.Held, s.dill.Repository = s.Requests.AgentSourceHeld, s.repository
+	s.dill.Held, s.dill.Repository = func(name string) error { return s.Requests.AgentSourceHeld(store.TmpID(name)) }, s.repository
 	s.git.Shared = s.sharedNames
 	if d.Checks != "" {
 		s.startChecks(d.Checks)
@@ -159,8 +155,8 @@ func New(d Deps) (*Service, error) {
 }
 
 // confined is hostdeploy.Service.Confined.
-func (s *Service) confined(ctx context.Context, name string) ([]secretfiles.Requirement, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) confined(ctx context.Context, name store.StackID) ([]secretfiles.Requirement, error) {
+	stack, err := s.stacks.Get(store.TmpName(name))
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +242,7 @@ func (s *Service) Records(name string) ([]*hostdeploy.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.Requests.Store.ListSince(name, st.CreatedAt)
+	return s.Requests.Store.ListSince(store.TmpID(name), st.CreatedAt)
 }
 
 // Unsettled is hostdeploy.Unsettled for a stack. Records that cannot be read do
@@ -263,14 +259,14 @@ func (s *Service) Unresolved(stack string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rec, err := s.Requests.Store.UnresolvedSince(stack, st.CreatedAt)
+	rec, err := s.Requests.Store.UnresolvedSince(store.TmpID(stack), st.CreatedAt)
 	return rec != nil, err
 }
 
 // Hold keeps any request for the stack from being planned or sent until it is
 // released.
 func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
-	return s.Requests.Hold(ctx, stack)
+	return s.Requests.Hold(ctx, store.TmpID(stack))
 }
 
 // Lock takes the stack's own lock, under which its source is read and changed.
@@ -290,7 +286,7 @@ func (s *Service) Deployable(ctx context.Context, host string) error {
 // sending or running but is not driven here was left by an earlier process and
 // needs its status read.
 func (s *Service) Following(stack, id string) bool {
-	return s.Ready() && s.Requests.Follow(stack, id) != nil
+	return s.Ready() && s.Requests.Follow(store.TmpID(stack), id) != nil
 }
 
 // ---------------------------------------------------------------- what is sent

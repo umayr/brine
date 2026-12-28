@@ -292,7 +292,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A stack that is being moved keeps its record, whichever way it is deleted.
-	if err := h.Deploys.Requests.NotMoving(r.Context(), stack.Name); err != nil {
+	if err := h.Deploys.Requests.NotMoving(r.Context(), stack.ID); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error() + ". Nothing was deleted.", "code": "not_deleted"})
 		return
 	}

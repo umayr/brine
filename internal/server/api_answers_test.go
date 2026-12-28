@@ -28,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -174,7 +175,7 @@ func (rig *answerRig) call(line string) {
 // which a go back and a restore need.
 func (rig *answerRig) keepFiles(stack string) {
 	rig.t.Helper()
-	rec, err := hostdeploy.NewStore(filepath.Join(rig.s.Config.DataDir, "host-deploys")).Load(stack, rig.ids[0])
+	rec, err := hostdeploy.NewStore(filepath.Join(rig.s.Config.DataDir, "host-deploys")).Load(store.TmpID(stack), rig.ids[0])
 	testutil.OK(rig.t, err)
 	rig.host.Snapshots = []*agentapi.Snapshot{{Stack: stack, SnapshotId: rec.SnapshotID, Digest: rec.ArchiveDigest}}
 }

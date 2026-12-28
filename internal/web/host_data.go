@@ -237,7 +237,7 @@ func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, pl
 func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, rec.StackID, rec.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func (h *deployPages) redeploys(ctx context.Context, stack *store.Stack, rec *ho
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
-	if base, err := h.Deploys.Requests.Store.Load(rec.Stack, rec.Base); err == nil {
+	if base, err := h.Deploys.Requests.Store.Load(rec.StackID, rec.Base); err == nil {
 		v.At = base.CreatedAt
 		v.Changed, v.ChangedKnown = h.Deploys.Requests.Store.ChangedVariables(base, rec)
 		for i, name := range v.Changed {
@@ -390,7 +390,7 @@ func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string
 		return nil
 	}
 	host, _ := h.Deploys.Host(stack)
-	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	var out []unknownView
 	for _, u := range unknown {
 		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
@@ -425,7 +425,7 @@ func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string
 func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, store.TmpID(stack), host)
 	if err != nil || len(list) == 0 {
 		return
 	}
@@ -494,7 +494,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	data := snapshotList{Stack: stack.Name, HostName: h.hostName(host)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	list, err := h.Deploys.Requests.Snapshots(ctx, stack.Name, host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, stack.ID, host)
 	used := h.usesSnapshots(stack.Name, host)
 	switch {
 	case err != nil:
@@ -508,7 +508,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
 	records, ownErr := h.Deploys.Records(stack.Name)
-	all, allErr := h.Deploys.Requests.Store.List(stack.Name)
+	all, allErr := h.Deploys.Requests.Store.List(stack.ID)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
 	if len(list) > 0 {
@@ -552,7 +552,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 // snapshot step.
 func (h *deployPages) usesSnapshots(stack, host string) bool {
 	// Those that can be read are enough to say it did.
-	records, _ := h.Deploys.Requests.Store.List(stack)
+	records, _ := h.Deploys.Requests.Store.List(store.TmpID(stack))
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false

@@ -146,7 +146,7 @@ func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s st
 	if stack.Git != nil {
 		return refuse("This stack is from Git now, so it takes no recipe from the catalog.")
 	}
-	held, err := h.Stacks.AgentUnseen(stack.Name)
+	held, err := h.Stacks.AgentUnseen(stack.ID)
 	switch {
 	case err != nil:
 		return refuse("Whether an agent wrote this stack's source cannot be read.")

@@ -19,13 +19,13 @@ func (s *Server) openDeploys() error {
 	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")), Secrets: s.secrets,
 		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
 	// The moves are opened after this, once there is a Service that they can ask.
-	requests.Moving = func(stack string) error { return s.moves.Held(stack) }
-	requests.Moved = func(stack, host string) string { return s.moves.Arrived(stack, host) }
-	requests.BackupJob = func(ctx context.Context, stack string) (string, error) {
+	requests.Moving = func(stack store.StackID) error { return s.moves.Held(stack) }
+	requests.Moved = func(stack store.StackID, host string) string { return s.moves.Arrived(stack, host) }
+	requests.BackupJob = func(ctx context.Context, stack store.StackID) (string, error) {
 		if s.hooks() == nil {
 			return "", nil
 		}
-		st, err := s.Stacks.Get(stack)
+		st, err := s.Stacks.Get(store.TmpName(stack))
 		if err != nil {
 			return "", err
 		}

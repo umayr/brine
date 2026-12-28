@@ -76,7 +76,7 @@ func (h *deployPages) offerGoBack(ctx context.Context, stack, host string, rows 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	goBacks, err := h.Deploys.Requests.GoBacks(ctx, stack, host)
+	goBacks, err := h.Deploys.Requests.GoBacks(ctx, store.TmpID(stack), host)
 	for _, row := range rows {
 		rec := byID[row.RequestID]
 		if rec == nil {

@@ -41,9 +41,9 @@ func TestMoveGitSource(t *testing.T) {
 	}
 	held := func(name string, unseen, moved bool) {
 		t.Helper()
-		u, err := s.AgentUnseen(name)
+		u, err := s.AgentUnseen(TmpID(name))
 		ok(err)
-		m, err := s.SourceMoved(name)
+		m, err := s.SourceMoved(TmpID(name))
 		ok(err)
 		if u != unseen || m != moved {
 			t.Fatal(name, u, m)

@@ -45,7 +45,7 @@ func (h *stackHandler) removeStack(ctx context.Context, stack *store.Stack) erro
 	}
 	h.dropVersions(ctx, stack.Name)
 	// Its deploy records are of a deleted stack, not of one gone missing.
-	if h.Disk.StackDeleted(stack.Name) != nil {
+	if h.Disk.StackDeleted(stack.ID) != nil {
 		log.Printf("stack %s was deleted, but its deploy records could not be marked; no image can be removed until %s is deleted from the host-deploys folder", stack.Name, stack.Name)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

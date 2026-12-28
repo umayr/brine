@@ -298,14 +298,16 @@ func (s *Service) recordedUse() (recorded, error) {
 		var born time.Time
 		gone := false
 		if len(records) > 0 {
-			switch born, err = s.Known(stack); {
+			switch known, err := s.Known(stack); {
 			case errors.Is(err, store.ErrStackNotFound):
 				if !s.Store.deleted(stack) {
-					return out, strayRecords{stack}
+					return out, strayRecords{records[0].Stack}
 				}
 				gone = true
 			case err != nil:
 				return out, err
+			default:
+				born = known.CreatedAt
 			}
 		}
 		// Records come newest first: on each engine, what came after the last
@@ -383,7 +385,7 @@ func (s *Service) useStamp() string {
 }
 
 // MarkDeleted notes that the stack's records are of one deleted here.
-func (s *Store) MarkDeleted(stack string) error {
+func (s *Store) MarkDeleted(stack store.StackID) error {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return err
@@ -401,7 +403,7 @@ func (s *Store) MarkDeleted(stack string) error {
 // deletedMark stands among a stack's records until one is saved again.
 const deletedMark = ".deleted"
 
-func (s *Store) deleted(stack string) bool {
+func (s *Store) deleted(stack store.StackID) bool {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return false
@@ -411,7 +413,7 @@ func (s *Store) deleted(stack string) bool {
 }
 
 // StackDeleted notes a stack Brine deleted, so that its records keep nothing.
-func (s *Service) StackDeleted(stack string) error { return s.Store.MarkDeleted(stack) }
+func (s *Service) StackDeleted(stack store.StackID) error { return s.Store.MarkDeleted(stack) }
 
 // recordImages are the images a record's plan and result name.
 func recordImages(r *Record) (planned, used []string, err error) {
@@ -442,7 +444,7 @@ func recordImages(r *Record) (planned, used []string, err error) {
 }
 
 // Stacks are the names that have records.
-func (s *Store) Stacks() ([]string, error) {
+func (s *Store) Stacks() ([]store.StackID, error) {
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -450,10 +452,10 @@ func (s *Store) Stacks() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
-	var out []string
+	var out []store.StackID
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), ".") {
-			out = append(out, e.Name())
+			out = append(out, store.StackID(e.Name()))
 		}
 	}
 	return out, nil

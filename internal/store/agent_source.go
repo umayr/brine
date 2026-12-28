@@ -104,7 +104,8 @@ func (s *FSStore) mark(name string, how func(*Stack)) error {
 }
 
 // SourceRestored is whether what AgentUnseen reports is AgentSource.Restored.
-func (s *FSStore) SourceRestored(name string) (bool, error) {
+func (s *FSStore) SourceRestored(id StackID) (bool, error) {
+	name := string(id)
 	stack, err := s.Get(name)
 	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Restored, err
 }
@@ -112,7 +113,8 @@ func (s *FSStore) SourceRestored(name string) (bool, error) {
 // AgentUnseen reports whether the stack's source holds what an agent wrote and
 // no person has deployed since. It does not while all of the source is again as
 // it was before. With an error it is not known.
-func (s *FSStore) AgentUnseen(name string) (bool, error) {
+func (s *FSStore) AgentUnseen(id StackID) (bool, error) {
+	name := string(id)
 	stack, err := s.Get(name)
 	if err != nil {
 		return false, err
@@ -130,7 +132,8 @@ func (s *FSStore) AgentUnseen(name string) (bool, error) {
 
 // AgentSourceSeen records that a person's apply succeeded, of a plan which began
 // to read the stack at through. A mark made since then stays.
-func (s *FSStore) AgentSourceSeen(name string, through time.Time) error {
+func (s *FSStore) AgentSourceSeen(id StackID, through time.Time) error {
+	name := string(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackName(name); err != nil {

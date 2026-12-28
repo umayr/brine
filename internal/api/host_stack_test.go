@@ -244,7 +244,7 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 // this machine's containers for what may be a host stack.
 func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 	t.Parallel()
-	st := testutil.Stacks(t, "", &store.Stack{Name: "demo"})
+	st := testutil.Stacks(t, "", &store.Stack{ID: "demo", Name: "demo"})
 	testutil.Unreadable(t, st, "demo", "meta.json")
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), DeployTimeout: time.Second})}
 	route := chi.NewRouteContext()

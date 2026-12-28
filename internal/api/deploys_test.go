@@ -63,7 +63,7 @@ func (d *deployRig) Plan(ctx context.Context, in *agentapi.PlanRequest, opts ...
 // unanswered has the stack's host h1 owe an answer to a request.
 func (d *deployRig) unanswered(t testing.TB, stack, host string) {
 	t.Helper()
-	testutil.OK(t, d.records.Save(&hostdeploy.Record{Version: 1, RequestID: hostdeploy.NewRequestID(), Stack: stack, Host: host, CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
+	testutil.OK(t, d.records.Save(&hostdeploy.Record{Version: 1, RequestID: hostdeploy.NewRequestID(), Stack: stack, StackID: store.StackID(stack), Host: host, CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
 }
 
 // unreadable damages the stack's records.

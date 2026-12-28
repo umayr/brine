@@ -135,9 +135,9 @@ services {
 		files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
 		return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 	}}
-	in := hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Source: source}
+	in := hostdeploy.PlanInput{Stack: store.TmpID(stack), Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Source: source}
 	apply := func(rec *hostdeploy.Record) (hostdeploy.Progress, error) {
-		run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: rec.Stack, RequestID: rec.RequestID, Host: rig.hostID, Actor: "owner"})
+		run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: rec.StackID, RequestID: rec.RequestID, Host: rig.hostID, Actor: "owner"})
 		if err != nil {
 			return hostdeploy.Progress{}, err
 		}
@@ -175,7 +175,7 @@ services {
 	if got, _ := os.ReadFile(foreign); string(got) != "not brine's" {
 		t.Fatal("the foreign file was overwritten")
 	}
-	if blocked, _ := svc.Store.Unresolved(stack); blocked != nil {
+	if blocked, _ := svc.Store.Unresolved(store.TmpID(stack)); blocked != nil {
 		t.Fatalf("a refusal before sending left the stack blocked: %+v", blocked)
 	}
 	testutil.OK(t, os.Remove(foreign))
@@ -242,14 +242,14 @@ services {
 	// A write while a request on the stack runs is refused as busy by Dill.
 	waitMain := strings.Replace(main, `secrets { "db-password" }`, "", 1)
 	waitMain = strings.Replace(waitMain, `secrets { ["db-password"] {} }`, "healthcheck {\n        test { \"false\" }\n        timeout = null\n        startPeriod = null\n        interval = 1.s\n        retries = 1000\n      }", 1)
-	waitRec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: busy, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
+	waitRec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: store.TmpID(busy), Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 		files := map[string]string{"dill.pkl": string(schema), "main.pkl": waitMain}
 		return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: busy, RequestID: waitRec.RequestID, Host: rig.hostID, Actor: "owner"}); err != nil {
+	if _, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: store.TmpID(busy), RequestID: waitRec.RequestID, Host: rig.hostID, Actor: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	c, err := rig.manager.Client(rig.hostID)
@@ -269,7 +269,7 @@ services {
 	if reason != "stack_busy" {
 		t.Fatalf("a write during an apply answered %q", reason)
 	}
-	if _, err := svc.Cancel(t.Context(), busy, waitRec.RequestID); err != nil {
+	if _, err := svc.Cancel(t.Context(), store.TmpID(busy), waitRec.RequestID); err != nil {
 		t.Fatal(err)
 	}
 }

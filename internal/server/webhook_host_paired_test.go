@@ -216,7 +216,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	recs := records(t, s)
 	_ = recs
-	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(plain)
+	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(store.TmpID(plain))
 	if len(plainRecs) != 1 || plainRecs[0].Outcome != "succeeded" || !strings.HasPrefix(plainRecs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", plainRecs)
 	}
@@ -247,7 +247,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	// An unresolved request: left as a crash leaves it, saved as sending. The
 	// next run is refused, sends nothing and plans nothing.
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
-	before, _ := hs.List(plain)
+	before, _ := hs.List(store.TmpID(plain))
 	id := hostdeploy.NewRequestID()
 	stuck := *before[0]
 	stuck.RequestID, stuck.State, stuck.Outcome, stuck.Result, stuck.Reason, stuck.CreatedAt = id, hostdeploy.StateSending, "", nil, "", time.Now().UTC()
@@ -255,7 +255,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	if row := fire(deployID, deployKey); row.Status != "rejected" || row.Reason != "unresolved_request" {
 		t.Fatalf("while unresolved: %+v", row)
 	}
-	after, _ := hs.List(plain)
+	after, _ := hs.List(store.TmpID(plain))
 	if len(after) != len(before)+1 {
 		t.Fatalf("a refused run left records: %d -> %d", len(before), len(after))
 	}
@@ -278,7 +278,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	// Dill has never heard of it, so it can be fenced; then the stack runs again.
 	svc := hosttest.Requester(t, manager, hs)
-	if _, err := svc.Fence(t.Context(), plain, id); err != nil {
+	if _, err := svc.Fence(t.Context(), store.TmpID(plain), id); err != nil {
 		t.Fatal(err)
 	}
 	if row := fire(deployID, deployKey); row.Status != "completed" || row.Outcome != "success" {

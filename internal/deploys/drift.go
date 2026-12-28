@@ -235,7 +235,7 @@ func (s *Service) outsideBrine(stack string, last *hostdeploy.Record, changes []
 			explained = word
 		}
 	}
-	managed := s.Requests.WritesSecretFiles(stack, last.Host)
+	managed := s.Requests.WritesSecretFiles(store.TmpID(stack), last.Host)
 	ours := map[string]bool{}
 	for _, c := range changes {
 		moved, rolledBack := hostdeploy.TagMoved(last, later, c)

@@ -202,7 +202,7 @@ func (h *filePages) dataList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *filePages) dataPlaces(ctx context.Context, at *dataAt) error {
-	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.ref.Stack)
+	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, store.TmpID(at.ref.Stack))
 	if err != nil {
 		return err
 	}

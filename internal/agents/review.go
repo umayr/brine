@@ -107,7 +107,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 	}
 	out.Asks, out.Compared = c.Needs, d.New
 	// Nothing evaluates files that an agent wrote and no person has deployed.
-	if held, err := s.Stacks.AgentUnseen(d.Stack); !d.New && err == nil && !held {
+	if held, err := s.Stacks.AgentUnseen(store.TmpID(d.Stack)); !d.New && err == nil && !held {
 		saved := got
 		saved.Draft.Files = nil
 		if now, err := s.check(ctx, saved, true); err == nil && now.Valid {
@@ -154,7 +154,7 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 	defer unlock()
 	if !d.New {
 		if hosts := s.Deploy(); hosts != nil {
-			if err := hosts.NotMoving(ctx, d.Stack); err != nil {
+			if err := hosts.NotMoving(ctx, store.TmpID(d.Stack)); err != nil {
 				return &Problem{409, err.Error()}
 			}
 		}

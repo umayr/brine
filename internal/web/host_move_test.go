@@ -32,7 +32,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if body := move("web"); offered() || bound() != "h1" || !strings.Contains(body, "is connected") {
 		t.Fatalf("connected host: %s", body)
 	}
-	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", StackID: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().UTC()}
 	testutil.OK(t, r.svc.Store.Save(unresolved))
 	// While the host is paired it may still answer.

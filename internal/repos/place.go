@@ -375,7 +375,7 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 				m.Same, m.Note = false, "a file its recipe imports from outside its folder differs, or cannot be compared"
 			}
 		}
-		held, err := s.stacks.AgentUnseen(st.Name)
+		held, err := s.stacks.AgentUnseen(st.ID)
 		if err != nil {
 			return nil, &BusyError{st.Name, "whether an agent wrote its files cannot be read"}
 		}

@@ -25,7 +25,7 @@ import (
 // secret is in files that are kept, and must be in no error.
 const secret = "hunter2-hunter2"
 
-var web = &store.Stack{Name: "web", CreatedAt: time.Date(2026, 12, 25, 15, 4, 5, 6, time.UTC)}
+var web = &store.Stack{ID: "web", Name: "web", CreatedAt: time.Date(2026, 12, 25, 15, 4, 5, 6, time.UTC)}
 
 func open(t testing.TB, data string) *History {
 	t.Helper()
@@ -149,7 +149,7 @@ func TestStackMadeAgain(t *testing.T) {
 	data := t.TempDir()
 	h := open(t, data)
 	keep(t, h, web, text("one"))
-	again := &store.Stack{Name: "web", CreatedAt: web.CreatedAt.Add(time.Nanosecond)}
+	again := &store.Stack{ID: "web", Name: "web", CreatedAt: web.CreatedAt.Add(time.Nanosecond)}
 	if got := numbers(t, h, again); got != nil {
 		t.Fatal(got)
 	}
@@ -157,8 +157,8 @@ func TestStackMadeAgain(t *testing.T) {
 	reads(t, h, web, 1, text("one"))
 	reads(t, h, again, 1, text("two"))
 	// The same moment, as the store reads it back.
-	reads(t, h, &store.Stack{Name: "web", CreatedAt: web.CreatedAt.In(time.FixedZone("", 3600))}, 1, text("one"))
-	for _, bad := range []*store.Stack{{Name: "web"}, {Name: "../web", CreatedAt: web.CreatedAt}} {
+	reads(t, h, &store.Stack{ID: "web", Name: "web", CreatedAt: web.CreatedAt.In(time.FixedZone("", 3600))}, 1, text("one"))
+	for _, bad := range []*store.Stack{{ID: "web", Name: "web"}, {ID: "../web", Name: "../web", CreatedAt: web.CreatedAt}} {
 		if _, err := h.Keep(t.Context(), bad, Version{}, text("one")); err == nil {
 			t.Fatalf("kept for %+v", bad)
 		}

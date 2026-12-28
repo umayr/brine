@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // PlanStep plans a deploy, update or restart of a stack as its page would, and
@@ -48,7 +49,7 @@ func (s *Service) planStep(ctx context.Context, name, by string, action hostdepl
 // ApplyStep sends what PlanStep saved, unless the stack's files or secret
 // bindings changed since, and waits for the answer.
 func (s *Service) ApplyStep(ctx context.Context, name, by string, action hostdeploy.Action, requestID string) (hostdeploy.AutomateResult, error) {
-	rec, err := s.Requests.Store.Load(name, requestID)
+	rec, err := s.Requests.Store.Load(store.TmpID(name), requestID)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -58,7 +59,7 @@ func (s *Service) ApplyStep(ctx context.Context, name, by string, action hostdep
 // SendPlanned is ApplyStep for the plan of a deploy or update, and returns once
 // it is sent.
 func (s *Service) SendPlanned(ctx context.Context, name, by, requestID string) (hostdeploy.AutomateResult, error) {
-	rec, err := s.Requests.Store.Load(name, requestID)
+	rec, err := s.Requests.Store.Load(store.TmpID(name), requestID)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

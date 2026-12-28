@@ -58,7 +58,7 @@ func (r *Record) Expired(now time.Time) bool { return now.Sub(r.CreatedAt) > App
 
 // approval is the stack's setting, nil when it was never set. One that cannot
 // be read refuses.
-func (s *Service) approval(stack string) (*store.Approval, error) {
+func (s *Service) approval(stack store.StackID) (*store.Approval, error) {
 	a, err := s.Approval(stack)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
@@ -70,7 +70,7 @@ func (s *Service) approval(stack string) (*store.Approval, error) {
 // which is empty where nobody had to. perRun names the variable that differs on
 // every run of a backup job, and is empty for anything else.
 func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (string, error) {
-	set, err := s.approval(rec.Stack)
+	set, err := s.approval(rec.StackID)
 	if err != nil || set == nil || !rec.NeedsSecondPerson() {
 		return "", err
 	}
@@ -98,7 +98,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	}
 	if rec.PlannedBy == AutomaticPlanner || rec.ByToken {
 		// Who had changed it at the plan, and who has since.
-		now, err := s.Changers(rec.Stack)
+		now, err := s.Changers(rec.StackID)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
@@ -107,7 +107,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 		}
 	}
 	if s.BackupJob != nil && IsDeploy(rec.ActionName()) {
-		job, err := s.BackupJob(ctx, rec.Stack)
+		job, err := s.BackupJob(ctx, rec.StackID)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
@@ -127,7 +127,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 // version keeps that version's files. Variables and the host are checked for
 // every apply.
 func (s *Service) StillOfStack(ctx context.Context, rec *Record) error {
-	revision, err := s.bindings(rec.Stack)
+	revision, err := s.bindings(rec.StackID)
 	if err != nil {
 		return err
 	}
@@ -147,7 +147,7 @@ func (s *Service) stillItsFiles(ctx context.Context, rec *Record) error {
 	if request == nil {
 		return ErrUnreadable
 	}
-	source, entrypoint, err := s.Current(ctx, rec.Stack)
+	source, entrypoint, err := s.Current(ctx, rec.StackID)
 	if err != nil {
 		return &SourceError{err}
 	}
@@ -162,11 +162,11 @@ func (s *Service) stillItsFiles(ctx context.Context, rec *Record) error {
 }
 
 // bindings is the revision of the stack's secret bindings, 0 without any.
-func (s *Service) bindings(stack string) (int64, error) {
+func (s *Service) bindings(stack store.StackID) (int64, error) {
 	if s.Secrets == nil {
 		return 0, nil
 	}
-	set, err := s.Secrets.Store.Load(store.TmpID(stack))
+	set, err := s.Secrets.Store.Load(stack)
 	if err != nil {
 		return 0, fmt.Errorf("the stack's secret bindings cannot be read: %w", err)
 	}
@@ -183,11 +183,11 @@ func (s *Service) MayApply(ctx context.Context, rec *Record) (string, error) {
 // variables that the newest deploy of the stack ran, when that deploy succeeded
 // and was approved, or was sent before a second person was needed.
 func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string) error {
-	born, err := s.known(rec.Stack)
+	born, err := s.known(rec.StackID)
 	if err != nil {
 		return err
 	}
-	records, err := s.Store.ListSince(rec.Stack, born)
+	records, err := s.Store.ListSince(rec.StackID, born)
 	if err != nil {
 		return err
 	}
@@ -235,14 +235,14 @@ func (s *Service) settleChanges(r *Record) {
 	if r.ApprovedBy == "" || !deployedAll(r) {
 		return
 	}
-	if err := s.ChangesDeployed(r.Stack, r.ReadAt); err != nil {
+	if err := s.ChangesDeployed(r.StackID, r.ReadAt); err != nil {
 		log.Print("Who changed a stack could not be cleared after its deploy; they stay unable to approve its automatic plans")
 	}
 }
 
 // Waiting is the newest plan of the stack that waits for a second person, or
 // nil. It may have expired.
-func (s *Service) Waiting(stack string) (*Record, error) {
+func (s *Service) Waiting(stack store.StackID) (*Record, error) {
 	all, err := s.WaitingPlans(stack)
 	if err != nil || len(all) == 0 {
 		return nil, err
@@ -253,7 +253,7 @@ func (s *Service) Waiting(stack string) (*Record, error) {
 // WaitingPlans are the plans of the stack that wait for a second person, newest
 // first: one of each person who planned, so some may have expired. One made
 // before an approved deploy that has since succeeded is left out.
-func (s *Service) WaitingPlans(stack string) ([]*Record, error) {
+func (s *Service) WaitingPlans(stack store.StackID) ([]*Record, error) {
 	set, err := s.approval(stack)
 	if err != nil || set == nil || !set.Required {
 		return nil, err

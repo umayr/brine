@@ -65,7 +65,7 @@ func (s *Server) unreadableState() []string {
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "moves", "*.json"))
 	for _, file := range files {
-		if errors.Is(s.moves.Held(strings.TrimSuffix(filepath.Base(file), ".json")), hostdeploy.ErrMoveUnread) {
+		if errors.Is(s.moves.Held(store.TmpID(strings.TrimSuffix(filepath.Base(file), ".json"))), hostdeploy.ErrMoveUnread) {
 			bad = append(bad, file)
 		}
 	}

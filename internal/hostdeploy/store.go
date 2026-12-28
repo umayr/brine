@@ -120,13 +120,17 @@ func NewRequestID() string {
 // variable or secret value: Variables only as a digest, and the request without
 // its variables.
 type Record struct {
-	Version   int       `json:"version"`
-	RequestID string    `json:"request_id"`
-	Stack     string    `json:"stack"`
-	Host      string    `json:"host"`
-	EngineID  string    `json:"engine_id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Version   int    `json:"version"`
+	RequestID string `json:"request_id"`
+	// Stack is the stack's name when the record was made, which is what the host
+	// knows it by. StackID is the stack's: a record saved before stacks had IDs
+	// has none, and its stack's is that name.
+	Stack     string        `json:"stack"`
+	StackID   store.StackID `json:"stack_id,omitempty"`
+	Host      string        `json:"host"`
+	EngineID  string        `json:"engine_id"`
+	CreatedAt time.Time     `json:"created_at"`
+	UpdatedAt time.Time     `json:"updated_at"`
 	// SentAt is when Brine started sending the request; nil before that.
 	SentAt *time.Time `json:"sent_at,omitempty"`
 	Actor  string     `json:"actor,omitempty"`
@@ -421,11 +425,11 @@ func (s *Store) digestKey() ([]byte, error) {
 	return key, ownerfile.Replace(path, key)
 }
 
-func (s *Store) stackDir(stack string) (string, error) {
-	if err := store.ValidateStackName(stack); err != nil {
+func (s *Store) stackDir(stack store.StackID) (string, error) {
+	if err := store.ValidateStackID(stack); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.dir, stack), nil
+	return filepath.Join(s.dir, string(stack)), nil
 }
 
 // Save writes the record durably: the file and its folder are synced before it
@@ -437,7 +441,7 @@ func (s *Store) Save(r *Record) error {
 	if !ValidRequestID(r.RequestID) {
 		return errors.New("invalid request id")
 	}
-	dir, err := s.stackDir(r.Stack)
+	dir, err := s.stackDir(r.StackID)
 	if err != nil {
 		return err
 	}
@@ -467,7 +471,7 @@ func (s *Store) Save(r *Record) error {
 }
 
 // Load reads one record.
-func (s *Store) Load(stack, id string) (*Record, error) {
+func (s *Store) Load(stack store.StackID, id string) (*Record, error) {
 	if !ValidRequestID(id) {
 		return nil, ErrNotFound
 	}
@@ -480,7 +484,7 @@ func (s *Store) Load(stack, id string) (*Record, error) {
 
 // read returns a copy of the record, so a caller's changes stay its own. Fields
 // are replaced by callers, never changed in place.
-func (s *Store) read(path, stack, id string) (*Record, error) {
+func (s *Store) read(path string, stack store.StackID, id string) (*Record, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
@@ -502,7 +506,13 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var r Record
-	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id || r.Stack != stack {
+	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id {
+		return nil, ErrUnreadable
+	}
+	if r.StackID == "" {
+		r.StackID = store.StackID(r.Stack)
+	}
+	if r.StackID != stack {
 		return nil, ErrUnreadable
 	}
 	s.cacheMu.Lock()
@@ -522,7 +532,7 @@ func (s *Store) forget(path string) {
 
 // Stamp changes whenever the stack's records do: each is written or removed
 // under its folder. It is fs.ErrNotExist for a stack with none.
-func (s *Store) Stamp(stack string) (time.Time, error) {
+func (s *Store) Stamp(stack store.StackID) (time.Time, error) {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return time.Time{}, err
@@ -540,7 +550,7 @@ func (s *Store) Stamp(stack string) (time.Time, error) {
 // List returns the stack's records, newest first. A record that cannot be read
 // makes it an UnreadableError, since it may be the one that blocks the stack:
 // only a caller that shows records may use those returned beside it.
-func (s *Store) List(stack string) ([]*Record, error) {
+func (s *Store) List(stack store.StackID) ([]*Record, error) {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return nil, err
@@ -565,7 +575,7 @@ func (s *Store) List(stack string) ([]*Record, error) {
 			r, err = s.read(filepath.Join(dir, name), stack, id)
 		}
 		if r == nil || err != nil {
-			unreadable = append(unreadable, filepath.Join(filepath.Base(s.dir), stack, name))
+			unreadable = append(unreadable, filepath.Join(filepath.Base(s.dir), string(stack), name))
 			continue
 		}
 		out = append(out, r)
@@ -578,13 +588,13 @@ func (s *Store) List(stack string) ([]*Record, error) {
 }
 
 // Unresolved returns the record that blocks the stack, or nil.
-func (s *Store) Unresolved(stack string) (*Record, error) {
+func (s *Store) Unresolved(stack store.StackID) (*Record, error) {
 	return s.UnresolvedSince(stack, time.Time{})
 }
 
 // UnresolvedSince is Unresolved for the stack made at since: a forgotten stack's
 // request does not block a new one of the same name.
-func (s *Store) UnresolvedSince(stack string, since time.Time) (*Record, error) {
+func (s *Store) UnresolvedSince(stack store.StackID, since time.Time) (*Record, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return nil, err
@@ -602,7 +612,7 @@ func (s *Store) Delete(r *Record) error {
 	if r.State != StateReviewed {
 		return errors.New("only a reviewed record that was never sent can be removed")
 	}
-	dir, err := s.stackDir(r.Stack)
+	dir, err := s.stackDir(r.StackID)
 	if err != nil {
 		return err
 	}
@@ -619,14 +629,14 @@ func (s *Store) remove(path string) error {
 
 // ListSince is List without the records made before since, which belong to a
 // deleted stack of the same name.
-func (s *Store) ListSince(stack string, since time.Time) ([]*Record, error) {
+func (s *Store) ListSince(stack store.StackID, since time.Time) ([]*Record, error) {
 	all, err := s.List(stack)
 	return slices.DeleteFunc(all, func(r *Record) bool { return r.CreatedAt.Before(since) }), err
 }
 
 // Deployed reports whether Brine has a record, made since the stack was, of a
 // request that changed or may have changed it on host: anything sent.
-func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
+func (s *Store) Deployed(stack store.StackID, host string, since time.Time) (bool, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return false, err
@@ -641,7 +651,7 @@ func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
 
 // DeployedOrMayHave is Deployed without the requests the host declined, which
 // ran nothing there.
-func (s *Store) DeployedOrMayHave(stack, host string, since time.Time) (bool, error) {
+func (s *Store) DeployedOrMayHave(stack store.StackID, host string, since time.Time) (bool, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return false, err
@@ -655,7 +665,7 @@ func (s *Store) DeployedOrMayHave(stack, host string, since time.Time) (bool, er
 // since: a deploy or update that succeeded, or any request sent while its
 // containers were there, such as the Teardown of a stack an older Brine
 // deployed.
-func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
+func (s *Store) DeployedLocally(stack store.StackID, since time.Time) (bool, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return false, err
@@ -669,7 +679,7 @@ func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
 // MadeLocally is those of volumes that were not on this machine when a deploy,
 // update or job of the stack made at since was reviewed, one that was then sent
 // and not declined. A review that could not read the volumes shows nothing.
-func (s *Store) MadeLocally(stack string, since time.Time, volumes []string) ([]string, error) {
+func (s *Store) MadeLocally(stack store.StackID, since time.Time, volumes []string) ([]string, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return nil, err
@@ -689,7 +699,7 @@ func (s *Store) MadeLocally(stack string, since time.Time, volumes []string) ([]
 
 // Summary counts every stack's records and how many of them are unresolved. It
 // fails if any record cannot be read, so a restore drill sees damaged state.
-func (s *Store) Summary() (map[string][2]int, error) {
+func (s *Store) Summary() (map[store.StackID][2]int, error) {
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -697,15 +707,15 @@ func (s *Store) Summary() (map[string][2]int, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
-	out := map[string][2]int{}
+	out := map[store.StackID][2]int{}
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue // the digest key
 		}
-		if !e.IsDir() || store.ValidateStackName(e.Name()) != nil {
+		if !e.IsDir() || store.ValidateStackID(store.StackID(e.Name())) != nil {
 			return nil, ErrUnreadable
 		}
-		all, err := s.List(e.Name())
+		all, err := s.List(store.StackID(e.Name()))
 		if err != nil {
 			return nil, err
 		}
@@ -716,7 +726,7 @@ func (s *Store) Summary() (map[string][2]int, error) {
 				n[1]++
 			}
 		}
-		out[e.Name()] = n
+		out[store.StackID(e.Name())] = n
 	}
 	return out, nil
 }

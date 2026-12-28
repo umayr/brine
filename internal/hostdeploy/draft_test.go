@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 type draftStream struct {
@@ -50,7 +51,7 @@ func TestPlanDraft(t *testing.T) {
 	h := &draftHost{fakeHost: newFake(), answer: draftPlan("recreate")}
 	s, in := setup(t, h.fakeHost)
 	s.Dir = dir{h}
-	draft := DraftInput{Stack: in.Stack, Host: in.Host, Entrypoint: in.Entrypoint, Variables: in.Variables, Source: in.Source}
+	draft := DraftInput{Stack: store.TmpName(in.Stack), Host: in.Host, Entrypoint: in.Entrypoint, Variables: in.Variables, Source: in.Source}
 
 	plan, err := s.PlanDraft(t.Context(), draft)
 	if err != nil || !slices.Equal(plan.GetUncheckedSecrets(), []string{"db"}) {

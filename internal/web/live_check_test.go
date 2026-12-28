@@ -80,7 +80,7 @@ func TestLiveCheck(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	readOnly := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "test", Git: &store.GitSource{ReadOnly: true}}), Agent: h.Agent})
+	readOnly := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{ID: "test", Name: "test", Git: &store.GitSource{ReadOnly: true}}), Agent: h.Agent})
 	if w := request(readOnly, url.Values{"pkl_content": {"x"}}); w.Code != http.StatusForbidden {
 		t.Errorf("a read-only stack: %d %s", w.Code, w.Body)
 	}

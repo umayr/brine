@@ -107,13 +107,17 @@ func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
 // the requirements they were written for. Dill reads the files while it plans,
 // so this runs before a review as well as before the request is sent. Values go
 // only to the host and are never stored.
-func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
+func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack store.StackID, host string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
 	return s.writeRequired(ctx, c, desc, stack, host, func(ctx context.Context) ([]secretfiles.Requirement, error) {
-		return secretRequirements(ctx, c, stack, recipe)
+		name, err := s.nameOf(stack)
+		if err != nil {
+			return nil, err
+		}
+		return secretRequirements(ctx, c, name, recipe)
 	})
 }
 
-func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, requirements func(context.Context) ([]secretfiles.Requirement, error)) ([]secretfiles.Requirement, error) {
+func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack store.StackID, host string, requirements func(context.Context) ([]secretfiles.Requirement, error)) ([]secretfiles.Requirement, error) {
 	if s.Secrets == nil {
 		return nil, nil
 	}
@@ -123,7 +127,11 @@ func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClien
 		}
 		return hostWriter{c}, nil
 	}
-	return s.Secrets.Prepare(ctx, store.TmpID(stack), stack, secretTarget(host), open, requirements)
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, err
+	}
+	return s.Secrets.Prepare(ctx, stack, name, secretTarget(host), open, requirements)
 }
 
 // secretRequirements asks the host which secret files the recipe's services
@@ -147,6 +155,9 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 // before a deploy, and starts nothing: a reboot clears the files of stacks on
 // this machine while their containers come back.
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
+	if err := s.named(&in); err != nil {
+		return err
+	}
 	c, desc, err := s.describe(ctx, in.Host)
 	if err != nil {
 		return err
@@ -154,7 +165,7 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	if s.AgentSourceHeld(in.Stack) != nil {
 		// What runs is the last deploy, and its files are known without its source.
 		_, err := s.writeRequired(ctx, c, desc, in.Stack, in.Host, func(context.Context) ([]secretfiles.Requirement, error) {
-			return s.Secrets.Store.Applied(store.TmpID(in.Stack), secretTarget(in.Host))
+			return s.Secrets.Store.Applied(in.Stack, secretTarget(in.Host))
 		})
 		return err
 	}
@@ -170,6 +181,9 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 // stack's recipe grants, on the host it deploys to. Nothing is planned or
 // started. See [secretfiles.Manager.Type] for what its errors say.
 func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, revision int64, actor string, value []byte) error {
+	if err := s.named(&in); err != nil {
+		return err
+	}
 	if s.Secrets == nil {
 		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
 	}
@@ -189,7 +203,7 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Type(ctx, store.TmpID(in.Stack), store.TmpID(in.Stack), secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
+	return s.Secrets.Type(ctx, in.Stack, in.name, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
 }
 
 // SecretTarget names a host in the records of secret files.
@@ -198,6 +212,9 @@ func SecretTarget(host string) string { return secretTarget(host) }
 // Requirements asks the stack's host which secret files its recipe needs. The
 // project is uploaded as for a plan; nothing is planned, written or saved.
 func (s *Service) Requirements(ctx context.Context, in PlanInput) ([]secretfiles.Requirement, error) {
+	if err := s.named(&in); err != nil {
+		return nil, err
+	}
 	c, err := s.Dir.Client(in.Host)
 	if err != nil {
 		return nil, err
@@ -218,7 +235,7 @@ func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient
 	if err != nil {
 		return nil, err
 	}
-	return secretRequirements(ctx, c, in.Stack, in.recipe(upload))
+	return secretRequirements(ctx, c, in.name, in.recipe(upload))
 }
 
 // prepareSecrets writes the files again just before the request is sent, so the
@@ -227,7 +244,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 	if s.Secrets == nil {
 		return nil
 	}
-	required, err := s.writeSecrets(ctx, c, desc, rec.Stack, rec.Host, req.GetRecipe())
+	required, err := s.writeSecrets(ctx, c, desc, rec.StackID, rec.Host, req.GetRecipe())
 	if err != nil {
 		return err
 	}
@@ -246,12 +263,16 @@ func (s *Service) settleSecrets(rec *Record) {
 // given. It returns each file's status by name, as Dill reports it on the host
 // ("present", "missing", "owner_mismatch" and so on). An error means the host
 // was not asked or did not answer, which says nothing about the files.
-func (s *Service) SecretStatus(ctx context.Context, host, stack string, required []secretfiles.Requirement) (map[string]string, error) {
+func (s *Service) SecretStatus(ctx context.Context, host string, stack store.StackID, required []secretfiles.Requirement) (map[string]string, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, err
 	}
-	req := &agentapi.SecretStatusRequest{Stack: stack}
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, err
+	}
+	req := &agentapi.SecretStatusRequest{Stack: name}
 	for _, r := range required {
 		grant, err := grantOf(r)
 		if err != nil {
@@ -274,17 +295,17 @@ func (s *Service) SecretStatus(ctx context.Context, host, stack string, required
 }
 
 // SecretFilesWritten counts the secret files Brine wrote for stack on host.
-func (s *Service) SecretFilesWritten(stack, host string) (int, error) {
+func (s *Service) SecretFilesWritten(stack store.StackID, host string) (int, error) {
 	if s.Secrets == nil {
 		return 0, nil
 	}
-	written, err := s.Secrets.Store.Written(store.TmpID(stack), secretTarget(host))
+	written, err := s.Secrets.Store.Written(stack, secretTarget(host))
 	return len(written), err
 }
 
 // RemoveSecretFiles removes the secret files Brine wrote for stack on host.
 // Dill removes only files it manages, so one put there by other means stays.
-func (s *Service) RemoveSecretFiles(ctx context.Context, stack, host string) error {
+func (s *Service) RemoveSecretFiles(ctx context.Context, stack store.StackID, host string) error {
 	if n, err := s.SecretFilesWritten(stack, host); err != nil || n == 0 {
 		return err
 	}
@@ -295,5 +316,9 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack, host string) err
 	if !desc.GetDeploy().GetSecretFiles() {
 		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
 	}
-	return s.Secrets.RemoveWritten(ctx, store.TmpID(stack), stack, secretTarget(host), hostWriter{c})
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return err
+	}
+	return s.Secrets.RemoveWritten(ctx, stack, name, secretTarget(host), hostWriter{c})
 }

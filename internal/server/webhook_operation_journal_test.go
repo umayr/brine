@@ -166,12 +166,12 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 	enable()
 	ctx := context.Background()
 	j := webhookDeployJournal{s}
-	done := j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: "update"})
+	done := j.Begin(ctx, &hostdeploy.Record{Stack: "example", StackID: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: "update"})
 	if done == nil {
 		t.Fatal("an unknown action was not journaled")
 	}
 	done(&hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded})
-	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: hostdeploy.Action(strings.Repeat("u", 65))}) != nil {
+	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", StackID: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: hostdeploy.Action(strings.Repeat("u", 65))}) != nil {
 		t.Fatal("an action longer than the journal allows was journaled")
 	}
 	rows := lifecycleRows(t, s)

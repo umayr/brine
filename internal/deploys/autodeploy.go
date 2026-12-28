@@ -150,7 +150,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 		return out, ErrAutoDeployOff
 	}
 	// Before anything is pulled. It is not a failure: the move turns it off.
-	if err := s.Requests.NotMoving(ctx, name); err != nil {
+	if err := s.Requests.NotMoving(ctx, store.TmpID(name)); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrAutoDeployOff, err)
 	}
 	host, _ := s.Host(stack)
@@ -191,7 +191,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	}
 	// One plan waits for each commit, and is not planned again, which would
 	// upload and ask the host. A person's waiting plan holds nothing up.
-	waiting, err := s.Requests.WaitingPlans(name)
+	waiting, err := s.Requests.WaitingPlans(store.TmpID(name))
 	if err != nil {
 		return out, err
 	}
@@ -291,7 +291,7 @@ func (s *Service) TurnsOnWith(stack *store.Stack, commit string) bool {
 	if !ok {
 		return false
 	}
-	if open, err := s.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || open != nil {
+	if open, err := s.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt); err != nil || open != nil {
 		return false
 	}
 	now, src, on := time.Now(), *stack.Git, *stack

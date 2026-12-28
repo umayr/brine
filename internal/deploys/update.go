@@ -40,7 +40,9 @@ type UpdateReview struct {
 func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string, takeOver ...string) (*Update, error) {
 	// An update pulls before its plan is seen, and with saved logins, so nothing
 	// that only an agent has named is pulled, for a person neither.
-	held := func() error { return cmp.Or(s.Requests.NotMoving(ctx, name), s.Requests.AgentSourceHeld(name)) }
+	held := func() error {
+		return cmp.Or(s.Requests.NotMoving(ctx, store.TmpID(name)), s.Requests.AgentSourceHeld(store.TmpID(name)))
+	}
 	if err := held(); err != nil {
 		return nil, err
 	}
@@ -146,7 +148,9 @@ func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string, t
 }
 
 // Discard forgets a plan that has nothing to apply.
-func (s *Service) Discard(stack, requestID string) { _ = s.Requests.Discard(stack, requestID) }
+func (s *Service) Discard(stack, requestID string) {
+	_ = s.Requests.Discard(store.TmpID(stack), requestID)
+}
 
 // UnattendedUpdate is an update for triggers and schedules: it pulls on the
 // stack's host, saves data as a review would, and applies, with rollback as the

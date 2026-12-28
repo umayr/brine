@@ -78,7 +78,7 @@ func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *a
 	}
 	v := &approvalView{PlannedBy: plannerName(rec), By: rec.PlannedBy, Planned: rec.CreatedAt}
 	// Unread, none is named; the stack page says its records cannot be read.
-	others, _ := h.Deploys.Requests.WaitingPlans(rec.Stack)
+	others, _ := h.Deploys.Requests.WaitingPlans(rec.StackID)
 	for _, o := range others {
 		if o.RequestID != rec.RequestID && !o.Expired(time.Now()) {
 			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: plannerName(o), Planned: o.CreatedAt})
@@ -109,7 +109,7 @@ type waitingView struct {
 }
 
 func (h *deployPages) waitingOf(stack string) *waitingView {
-	rec, err := h.Deploys.Requests.Waiting(stack)
+	rec, err := h.Deploys.Requests.Waiting(store.TmpID(stack))
 	if err != nil || rec == nil {
 		return nil
 	}
@@ -131,7 +131,7 @@ func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []
 		if s.Approval == nil || !s.Approval.Required {
 			continue
 		}
-		rec, err := h.Deploys.Requests.Waiting(s.Name)
+		rec, err := h.Deploys.Requests.Waiting(s.ID)
 		if err != nil {
 			continue // the records' own item says they cannot be read
 		}
@@ -150,7 +150,7 @@ func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.Deploys.Requests.WaitingPlans(stack.Name)
+	all, err := h.Deploys.Requests.WaitingPlans(stack.ID)
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return

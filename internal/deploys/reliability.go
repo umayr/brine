@@ -45,10 +45,10 @@ func (s *Service) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if unresolved, err := s.Unresolved(st.Name); err != nil || unresolved {
 		return deployed, errors.Join(err, errUnresolved)
 	}
-	if err := s.Requests.NotMoving(ctx, st.Name); err != nil {
+	if err := s.Requests.NotMoving(ctx, st.ID); err != nil {
 		return deployed, err
 	}
-	if err := s.Requests.AgentSourceHeld(st.Name); err != nil {
+	if err := s.Requests.AgentSourceHeld(st.ID); err != nil {
 		return deployed, err
 	}
 	return deployed, s.Requests.Deployable(ctx, host)

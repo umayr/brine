@@ -111,7 +111,7 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 	for i, r := range deployedRows {
 		sent := now.Add(-r.ago)
 		rec := &hostdeploy.Record{
-			Version: 1, RequestID: fmt.Sprintf("%032x", 0xe0+i), Stack: r.stack, Host: hostdeploy.LocalHost, Actor: "operator",
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xe0+i), Stack: r.stack, StackID: store.StackID(r.stack), Host: hostdeploy.LocalHost, Actor: "operator",
 			Action: r.action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(3 * time.Second), Source: "workspace",
 			State: hostdeploy.StateRecorded, Outcome: r.outcome,
 		}

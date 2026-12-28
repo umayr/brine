@@ -74,12 +74,12 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
 	if host != "" {
-		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.Name)
+		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.ID)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// The dialog offers to remove the files Brine wrote, when there are any.
 	if host != "" {
-		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.ID, host); err == nil && n > 0 {
 			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
 		}
 	}
@@ -849,7 +849,7 @@ func (h *deployPages) hostOutput(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.Deploys.Requests.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
+	run := h.Deploys.Requests.Follow(store.TmpID(chi.URLParam(r, "name")), r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "This request is no longer running.")
 		return

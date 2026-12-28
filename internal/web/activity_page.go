@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // activityPages are what happened, and the audit log.
@@ -85,7 +86,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		for _, stack := range stacks {
 			rows, err := h.Deploys.Requests.Store.List(stack)
 			if err != nil {
-				unread = append(unread, stack)
+				unread = append(unread, store.TmpName(stack))
 			}
 			recs = append(recs, rows...)
 		}

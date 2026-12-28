@@ -44,7 +44,7 @@ func (s *Service) SavedData(ctx context.Context, name string) ([]*agentapi.DataS
 	if !ok {
 		return nil, nil, hostdeploy.ErrNotDeployable
 	}
-	items, err := s.Requests.Snapshots(ctx, name, host)
+	items, err := s.Requests.Snapshots(ctx, store.TmpID(name), host)
 	if err != nil || len(items) == 0 {
 		return items, nil, err
 	}
@@ -62,8 +62,8 @@ func (s *Service) DataUnknown(stack *store.Stack) []hostdeploy.Unknown {
 	if !ok {
 		return nil
 	}
-	records, err := s.Requests.Store.ListSince(stack.Name, stack.CreatedAt)
-	noted, unread := s.Requests.Store.Noted(stack.Name)
+	records, err := s.Requests.Store.ListSince(stack.ID, stack.CreatedAt)
+	noted, unread := s.Requests.Store.Noted(stack.ID)
 	if err != nil || unread != nil {
 		return nil
 	}
@@ -141,7 +141,7 @@ func (s *Service) GoBack(ctx context.Context, name, by, earlier string, pause bo
 // ChangedSince names the variables that differ between a go back and the deploy
 // it goes back to.
 func (s *Service) ChangedSince(rec *hostdeploy.Record) ([]string, bool) {
-	earlier, err := s.Requests.Store.Load(rec.Stack, rec.GoBack)
+	earlier, err := s.Requests.Store.Load(rec.StackID, rec.GoBack)
 	if err != nil {
 		return nil, false
 	}

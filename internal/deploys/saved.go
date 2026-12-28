@@ -58,7 +58,7 @@ func (s *Service) CheckSaved(ctx context.Context, every time.Duration) {
 // person's plan, as nothing else may evaluate it. Without an answer from the
 // host the source stays not deployed.
 func (s *Service) checkSource(ctx context.Context, st *store.Stack) {
-	if !s.Undeployed(st) || s.Requests.AgentSourceHeld(st.Name) != nil {
+	if !s.Undeployed(st) || s.Requests.AgentSourceHeld(st.ID) != nil {
 		return
 	}
 	host, _ := s.Host(st)

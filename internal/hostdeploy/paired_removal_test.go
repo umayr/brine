@@ -15,6 +15,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 // TestPairedStopAndDown drives stop and down through a real agent and Dill's
@@ -48,7 +49,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	// other is a Brine that never saw these stacks: what it brings up was not
 	// deployed by svc, as if it had been started with the Dill CLI.
 	other := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
-	runOn := func(svc *hostdeploy.Service, stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
+	runOn := func(svc *hostdeploy.Service, stack store.StackID, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		// As a person does: plan, read the review, confirm, wait.
 		in := hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}
@@ -73,7 +74,7 @@ func TestPairedStopAndDown(t *testing.T) {
 		}
 		return done
 	}
-	run := func(stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
+	run := func(stack store.StackID, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		return runOn(svc, stack, action, src)
 	}
@@ -98,7 +99,7 @@ func TestPairedStopAndDown(t *testing.T) {
 		if key == "e" {
 			owner = other
 		}
-		if rec := runOn(owner, stack, "up", project(good)); rec.Outcome != "succeeded" {
+		if rec := runOn(owner, store.TmpID(stack), "up", project(good)); rec.Outcome != "succeeded" {
 			t.Fatalf("%s up: %+v", stack, rec)
 		}
 		if got := state(stack); len(got) != 1 || got[0] != "running" {
@@ -110,14 +111,14 @@ func TestPairedStopAndDown(t *testing.T) {
 		if key == "e" {
 			continue
 		}
-		if recs, _ := svc.Store.List(stack); len(recs) != 1 {
+		if recs, _ := svc.Store.List(store.TmpID(stack)); len(recs) != 1 {
 			t.Fatalf("%s records: %d", stack, len(recs))
 		}
 	}
 
 	// A stack Brine never deployed: the review says so, asks for nothing, and the
 	// down acts on that stack's containers alone.
-	if rec := run(names["e"], "down", project(good)); rec.Outcome != "succeeded" || !rec.NotDeployedByBrine || rec.TakeOver {
+	if rec := run(store.TmpID(names["e"]), "down", project(good)); rec.Outcome != "succeeded" || !rec.NotDeployedByBrine || rec.TakeOver {
 		t.Fatalf("down of a stack Brine did not deploy: %+v", rec)
 	}
 	if got := state(names["e"]); len(got) != 0 {
@@ -132,7 +133,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 
 	// Stop with the project.
-	if rec := run(names["a"], "stop", project(good)); rec.Outcome != "succeeded" || rec.Fallback != "" {
+	if rec := run(store.TmpID(names["a"]), "stop", project(good)); rec.Outcome != "succeeded" || rec.Fallback != "" {
 		t.Fatalf("stop with the project: %+v", rec)
 	}
 	if got := state(names["a"]); len(got) != 1 || got[0] != "exited" {
@@ -140,7 +141,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 	// Stop without it.
 	unreadable := hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, os.ErrNotExist }}
-	if rec := run(names["b"], "stop", unreadable); rec.Outcome != "succeeded" || rec.Fallback != hostdeploy.FallbackSource {
+	if rec := run(store.TmpID(names["b"]), "stop", unreadable); rec.Outcome != "succeeded" || rec.Fallback != hostdeploy.FallbackSource {
 		t.Fatalf("stop without the project: %+v", rec)
 	}
 	if got := state(names["b"]); len(got) != 1 || got[0] != "exited" {
@@ -164,13 +165,13 @@ func TestPairedStopAndDown(t *testing.T) {
 			}
 		}
 	}
-	check(names["a"], run(names["a"], "down", project(good)), "")
-	check(names["b"], run(names["b"], "down", unreadable), hostdeploy.FallbackSource)
-	check(names["c"], run(names["c"], "down", project("amends \"dill.pkl\"\nservices { [\"web\"] { image = 1 + \"x\"; restart = \"no\" } }\n")), hostdeploy.FallbackEvaluate)
+	check(names["a"], run(store.TmpID(names["a"]), "down", project(good)), "")
+	check(names["b"], run(store.TmpID(names["b"]), "down", unreadable), hostdeploy.FallbackSource)
+	check(names["c"], run(store.TmpID(names["c"]), "down", project("amends \"dill.pkl\"\nservices { [\"web\"] { image = 1 + \"x\"; restart = \"no\" } }\n")), hostdeploy.FallbackEvaluate)
 	// The one that was never stopped can be stopped without a project and then
 	// taken down, and the host's record of each is final.
-	if rec := run(names["d"], "stop", unreadable); rec.Outcome != "succeeded" {
+	if rec := run(store.TmpID(names["d"]), "stop", unreadable); rec.Outcome != "succeeded" {
 		t.Fatalf("d stop: %+v", rec)
 	}
-	check(names["d"], run(names["d"], "down", unreadable), hostdeploy.FallbackSource)
+	check(names["d"], run(store.TmpID(names["d"]), "down", unreadable), hostdeploy.FallbackSource)
 }

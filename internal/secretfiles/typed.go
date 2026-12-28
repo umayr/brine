@@ -51,8 +51,8 @@ func checkTyped(ctx context.Context, stack, target string, writer Writer, b Bind
 // saw. ErrUnknown and ErrUnrecorded say that the file may have changed; after
 // any other error nothing was written. The caller holds the stack's operation
 // lock.
-func (m *Manager) Type(ctx context.Context, id store.StackID, stack store.StackID, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte) error {
-	if !ValidName(store.TmpName(stack)) || !ValidName(name) || len(value) == 0 || len(value) > MaxValue {
+func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte) error {
+	if !ValidName(stack) || !ValidName(name) || len(value) == 0 || len(value) > MaxValue {
 		return ErrInvalid
 	}
 	required, err := normalize(required)
@@ -64,14 +64,14 @@ func (m *Manager) Type(ctx context.Context, id store.StackID, stack store.StackI
 		return &Error{name, reasonNotGranted}
 	}
 	r := required[i]
-	snapshot, err := m.Store.Load(stack)
+	snapshot, err := m.Store.Load(id)
 	if err != nil {
 		return &Error{name, reasonStore}
 	}
 	if snapshot.Revision != revision {
 		return ErrRevision
 	}
-	status, managed, err := writer.Status(ctx, store.TmpName(stack), r)
+	status, managed, err := writer.Status(ctx, stack, r)
 	if err != nil {
 		return &Error{name, "the host did not say what is at that path"}
 	}
@@ -92,7 +92,7 @@ func (m *Manager) Type(ctx context.Context, id store.StackID, stack store.StackI
 	if err != nil {
 		return &Error{name, reasonStore}
 	}
-	err = writer.Write(ctx, store.TmpName(stack), r, value)
+	err = writer.Write(ctx, stack, r, value)
 	switch {
 	case err == nil:
 		entry.Confirmed = true

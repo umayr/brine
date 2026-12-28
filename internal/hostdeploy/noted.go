@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // The host keeps what a restore left unknown under the stack's name, so it can
@@ -32,7 +33,7 @@ const notedName = ".data-unknown"
 
 // Noted reads the host's last answer for a stack; the zero value when it said
 // nothing is unknown.
-func (s *Store) Noted(stack string) (Noted, error) {
+func (s *Store) Noted(stack store.StackID) (Noted, error) {
 	var out Noted
 	dir, err := s.stackDir(stack)
 	if err != nil {
@@ -51,7 +52,7 @@ func (s *Store) Noted(stack string) (Noted, error) {
 	return out, nil
 }
 
-func (s *Store) saveNoted(stack string, n Noted) error {
+func (s *Store) saveNoted(stack store.StackID, n Noted) error {
 	dir, err := s.stackDir(stack)
 	if err != nil {
 		return err
@@ -114,7 +115,7 @@ func unknownOf(items []*agentapi.UnknownData) []Unknown {
 // that the answer covers the stack, so what it leaves out is no longer unknown;
 // otherwise it names only what one request met. A failure to keep it changes no
 // request: the host refuses again, and says it again.
-func (s *Service) note(ctx context.Context, c agentapi.HostServiceClient, stack, host string, items []Unknown, whole bool) {
+func (s *Service) note(ctx context.Context, c agentapi.HostServiceClient, stack store.StackID, host string, items []Unknown, whole bool) {
 	old, err := s.Store.Noted(stack)
 	if err != nil || old.Host != host {
 		old = Noted{}
@@ -136,7 +137,11 @@ func (s *Service) note(ctx context.Context, c agentapi.HostServiceClient, stack,
 	if len(items) > 0 {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), volumesTimeout)
 		defer cancel()
-		list, err := listSnapshots(ctx, c, stack)
+		var list []*agentapi.DataSnapshot
+		name, err := s.nameOf(stack)
+		if err == nil {
+			list, err = listSnapshots(ctx, c, name)
+		}
 		if err != nil {
 			log.Printf("host deploy: stack %q: the safety copy was not read: %v", stack, err)
 		}

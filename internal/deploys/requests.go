@@ -45,7 +45,7 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 	if !deploys {
 		return hostdeploy.ErrNotDeployable
 	}
-	in.Stack, in.Host, in.Entrypoint = stack.Name, host, stack.EffectiveEntrypoint()
+	in.Stack, in.Host, in.Entrypoint = stack.ID, host, stack.EffectiveEntrypoint()
 	if in.Action == hostdeploy.ActionRecover {
 		return nil // so it works when the stack's files are missing or broken
 	}
@@ -203,7 +203,7 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack *store.Stack) err
 	if !ok {
 		return errors.New("the stack's host cannot be asked")
 	}
-	return s.Requests.RemoveSecretFiles(ctx, stack.Name, host)
+	return s.Requests.RemoveSecretFiles(ctx, stack.ID, host)
 }
 
 // ---------------------------------------------------------------- reviewed
@@ -227,8 +227,8 @@ func (s *Service) Apply(ctx context.Context, stack *store.Stack, in hostdeploy.A
 	if !deploys {
 		return nil, false, hostdeploy.ErrNotDeployable
 	}
-	in.Stack, in.Host, in.Seen = stack.Name, host, true
-	rec, unread := s.Requests.Store.Load(stack.Name, in.RequestID)
+	in.Stack, in.Host, in.Seen = stack.ID, host, true
+	rec, unread := s.Requests.Store.Load(stack.ID, in.RequestID)
 	if in.Variables, err = s.Variables(stack.Name); err != nil && (unread != nil || rec.ActionName() != hostdeploy.ActionRecover) {
 		return nil, false, ErrVariables // a recover takes none
 	}

@@ -99,11 +99,11 @@ func (u checkSource) Stacks() ([]updates.Stack, error) {
 }
 
 func checkedStack(st *store.Stack) updates.Stack {
-	return updates.Stack{Name: st.Name, Created: st.CreatedAt, Host: st.Host}
+	return updates.Stack{ID: st.ID, Name: st.Name, Created: st.CreatedAt, Host: st.Host}
 }
 
 func (u checkSource) Deploy(st updates.Stack) (updates.Deploy, error) {
-	return u.s.DeployedImages(&store.Stack{Name: st.Name, CreatedAt: st.Created, Host: st.Host})
+	return u.s.DeployedImages(&store.Stack{ID: st.ID, Name: st.Name, CreatedAt: st.Created, Host: st.Host})
 }
 
 // DeployedImages are the images of the stack's newest successful deploy.

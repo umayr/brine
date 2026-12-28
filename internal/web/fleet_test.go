@@ -197,7 +197,7 @@ func TestPaletteKnowsPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	useStacks(t, rig.handler, testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"}))
+	useStacks(t, rig.handler, testutil.Stacks(t, "", &store.Stack{ID: "shop", Name: "shop", Host: id}, &store.Stack{ID: "here", Name: "here"}))
 	if out := decodePalette(t, rig.get("/web/palette")); !slices.Contains(out.Unavailable, "containers on alpha") || slices.ContainsFunc(out.Containers, func(c paletteContainer) bool { return c.Host == "alpha" }) {
 		t.Errorf("before a read: containers %+v, unavailable %v", out.Containers, out.Unavailable)
 	}
@@ -297,7 +297,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	exited := engine.ContainerInfo{ID: "c2", Name: "shop-db", Stack: "shop", State: "exited", Status: "Exited (1) 1 minute ago"}
 	in := attentionInput{
 		Now:    now,
-		Stacks: []*store.Stack{{Name: "shop", Host: "h-ok"}},
+		Stacks: []*store.Stack{{ID: "shop", Name: "shop", Host: "h-ok"}},
 		Hosts: []hosts.Host{
 			{ID: "h-refused", Name: "refused", Connected: true, Refused: "On the engine Brine itself uses.", Description: desc},
 			{ID: "h-off", Name: "off"},

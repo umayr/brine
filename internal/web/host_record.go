@@ -308,7 +308,7 @@ func (h *deployPages) hostStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	host, _ := h.Deploys.Host(stack)
-	rec, _, err := h.Deploys.Requests.Refresh(ctx, stack.Name, id, host)
+	rec, _, err := h.Deploys.Requests.Refresh(ctx, stack.ID, id, host)
 	h.writeRecord(w, r, rec, err)
 }
 
@@ -377,15 +377,15 @@ func (h *deployPages) hostRecordAction(action string) http.HandlerFunc {
 		var err error
 		switch action {
 		case "cancel":
-			rec, err = h.Deploys.Requests.Cancel(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Cancel(ctx, stack.ID, id)
 		case "acknowledge":
-			rec, err = h.Deploys.Requests.Acknowledge(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Acknowledge(ctx, stack.ID, id)
 		case "fence":
-			rec, err = h.Deploys.Requests.Fence(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Fence(ctx, stack.ID, id)
 		case "discard":
 			// Another person's waiting plan goes only from a page that showed
 			// whose it is.
-			if old, e := h.Deploys.Requests.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
+			if old, e := h.Deploys.Requests.Store.Load(stack.ID, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
 				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
 				if r.PostFormValue("planned_by") != old.PlannedBy {
 					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
@@ -393,7 +393,7 @@ func (h *deployPages) hostRecordAction(action string) http.HandlerFunc {
 				}
 				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)
 			}
-			if err = h.Deploys.Requests.Discard(stack.Name, id); err == nil {
+			if err = h.Deploys.Requests.Discard(stack.ID, id); err == nil {
 				w.Header().Set("HX-Trigger", "brine:plan-discarded")
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -420,7 +420,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.Deploys.Requests.Store.ListSince(stack.Name, stack.CreatedAt)
+	all, err := h.Deploys.Requests.Store.ListSince(stack.ID, stack.CreatedAt)
 	var unreadable *hostdeploy.UnreadableError
 	if err != nil && !errors.As(err, &unreadable) {
 		h.hostNotice(w, r, h.hostMessage(err))
@@ -460,7 +460,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 			// request that is running is not shown as unanswered.
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			var fresh *hostdeploy.Record
-			fresh, _, err = h.Deploys.Requests.Refresh(ctx, stack.Name, rec.RequestID, host)
+			fresh, _, err = h.Deploys.Requests.Refresh(ctx, stack.ID, rec.RequestID, host)
 			cancel()
 			rec = cmp.Or(fresh, rec)
 		}

@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 // State is where a move is. The first three hold the stack.
@@ -322,11 +323,11 @@ func (s *Service) Stop() {
 }
 
 // Held refuses a stack that is being moved, or of which that is not known.
-func (s *Service) Held(stack string) error {
+func (s *Service) Held(stack store.StackID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch m := s.all[stack]; {
-	case s.broken || s.unread[stack]:
+	switch m := s.all[store.TmpName(stack)]; {
+	case s.broken || s.unread[store.TmpName(stack)]:
 		return hostdeploy.ErrMoveUnread
 	case m != nil && m.Active():
 		return hostdeploy.ErrStackMoving
@@ -360,10 +361,10 @@ func (s *Service) view(m *Move) View {
 
 // Arrived is the ID of the move that brought the stack to host with its data, or
 // "".
-func (s *Service) Arrived(stack, host string) string {
+func (s *Service) Arrived(stack store.StackID, host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m := s.all[stack]; m != nil && m.To.ID == host && m.Finished {
+	if m := s.all[store.TmpName(stack)]; m != nil && m.To.ID == host && m.Finished {
 		return m.ID
 	}
 	return ""

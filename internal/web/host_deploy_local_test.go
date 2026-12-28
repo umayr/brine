@@ -174,7 +174,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	// Both are later than the stack was made; earlier ones would be another
 	// stack's.
 	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
-	rec.Stack = "web"
+	rec.Stack, rec.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(rec))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	const failed = "<b data-host-outcome>Deploy failed</b>"
@@ -182,13 +182,13 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatalf("the agent's failed deploy has no line: %s", line)
 	}
 	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
-	older.Stack = "web"
+	older.Stack, older.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(older))
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(deployLine(t, page), failed) {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
-	newer.Stack = "web"
+	newer.Stack, newer.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(newer))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if line := deployLine(t, page); !strings.Contains(line, "<b data-host-outcome>Restart failed</b>") || strings.Contains(page, failed) {
@@ -196,7 +196,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	}
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
-	later.Stack = "web"
+	later.Stack, later.StackID = "web", "web"
 	testutil.OK(t, r.svc.Store.Save(later))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if strings.Contains(page, "<span>Restart failed</span>") || strings.Contains(page, "<span>Deploy failed</span>") {

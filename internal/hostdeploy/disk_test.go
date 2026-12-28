@@ -77,7 +77,7 @@ func diskRecords(t *testing.T, s *Service) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := &Record{RequestID: strings.Repeat("0", 31) + string(rune('0'+n)), Stack: stack, Host: "h", EngineID: engine,
+		r := &Record{RequestID: strings.Repeat("0", 31) + string(rune('0'+n)), Stack: stack, StackID: store.StackID(stack), Host: "h", EngineID: engine,
 			CreatedAt: time.Now().Add(-age), State: state, Outcome: outcome, Plan: plan, Result: result}
 		if state == StateReviewed {
 			r.Result = nil
@@ -101,11 +101,11 @@ func diskRig(t *testing.T) (*Service, *diskAgent, string) {
 	}
 	dir := filepath.Join(t.TempDir(), "records")
 	s := Bare(t, agent, NewStore(dir), nil)
-	s.Known = func(stack string) (time.Time, error) {
+	s.Known = func(stack store.StackID) (*store.Stack, error) {
 		if stack == "gone" {
-			return time.Time{}, store.ErrStackNotFound
+			return nil, store.ErrStackNotFound
 		}
-		return time.Time{}, nil
+		return testStack(stack, time.Time{}), nil
 	}
 	diskRecords(t, s)
 	testutil.OK(t, s.StackDeleted("gone"))
@@ -171,7 +171,7 @@ func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
 func TestDiskOffersNothingWithoutARecordsStack(t *testing.T) {
 	t.Parallel()
 	s, _, _ := diskRig(t)
-	s.Known = func(string) (time.Time, error) { return time.Time{}, store.ErrStackNotFound }
+	s.Known = func(store.StackID) (*store.Stack, error) { return nil, store.ErrStackNotFound }
 	usage := look(t, s)
 	if ours, others := usage.Removable(); ours != nil || others != nil || usage.Review != "" || !strings.Contains(usage.NothingRemovable, "stack app") {
 		t.Fatal("offered without the stacks", usage)

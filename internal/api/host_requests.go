@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 )
 
 // HostPlan is a deploy that was planned and saved, to be sent by its request ID.
@@ -163,8 +164,8 @@ func (h *stackHandler) sentRequests(r *http.Request, stack string) ([]*hostdeplo
 		return nil, err
 	}
 	requests := h.Deploys.Requests
-	requests.SettleOpen(r.Context(), stack, st.CreatedAt)
-	return requests.Store.ListSince(stack, st.CreatedAt)
+	requests.SettleOpen(r.Context(), store.TmpID(stack), st.CreatedAt)
+	return requests.Store.ListSince(store.TmpID(stack), st.CreatedAt)
 }
 
 func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {
@@ -175,7 +176,7 @@ func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {
 	case rec.Final() || rec.Fenced || rec.HostGone:
 		out.State = RequestEnded
 		out.Outcome, out.Reason = outcomeTold(hostdeploy.AutomateResult{Record: rec})
-	case rec.Outcome == hostdeploy.OutcomeRunning || h.Deploys.Requests.Follow(rec.Stack, rec.RequestID) != nil:
+	case rec.Outcome == hostdeploy.OutcomeRunning || h.Deploys.Requests.Follow(rec.StackID, rec.RequestID) != nil:
 		out.State = RequestRunning
 	default:
 		out.State = RequestUnconfirmed

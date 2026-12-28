@@ -60,7 +60,8 @@ func (s *FSStore) updateRepositoryStack(name string, change func(*Stack) error) 
 }
 
 // SourceMoved is whether what AgentUnseen reports is AgentSource.Moved.
-func (s *FSStore) SourceMoved(name string) (bool, error) {
+func (s *FSStore) SourceMoved(id StackID) (bool, error) {
+	name := string(id)
 	stack, err := s.Get(name)
 	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Moved, err
 }

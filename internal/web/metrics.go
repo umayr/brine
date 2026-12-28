@@ -115,7 +115,7 @@ type cachedSummary struct {
 
 // summarize is the stack's summary, read again only when its records changed.
 func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, error) {
-	stamp, err := h.Deploys.Requests.Store.Stamp(st.Name)
+	stamp, err := h.Deploys.Requests.Store.Stamp(st.ID)
 	if errors.Is(err, fs.ErrNotExist) {
 		delete(h.data.cache, st.Name)
 		return stackSummary{}, nil
@@ -126,11 +126,11 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 	if c, ok := h.data.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
-	recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
+	recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
 	if err != nil {
 		return stackSummary{}, err
 	}
-	noted, err := h.Deploys.Requests.Store.Noted(st.Name)
+	noted, err := h.Deploys.Requests.Store.Noted(st.ID)
 	if err != nil {
 		return stackSummary{}, err
 	}

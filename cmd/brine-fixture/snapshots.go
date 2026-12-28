@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // The rollback fixture's saved data: "library" saves before an update and can
@@ -92,7 +93,7 @@ func seedUnknownData(records *hostdeploy.Store) error {
 	}
 	at := time.Now().UTC()
 	return records.Save(&hostdeploy.Record{
-		Version: 1, RequestID: hexRun("9", 32), Stack: rollbackRefusedStack, Host: hostdeploy.LocalHost, EngineID: "docker:fixture",
+		Version: 1, RequestID: hexRun("9", 32), Stack: rollbackRefusedStack, StackID: store.StackID(rollbackRefusedStack), Host: hostdeploy.LocalHost, EngineID: "docker:fixture",
 		CreatedAt: at, SentAt: &at, Actor: "admin", Source: "workspace", SnapshotID: hexRun("5", 32), ArchiveDigest: hexRun("d", 64),
 		Request: request, Result: result, State: hostdeploy.StateRecorded, Outcome: "failed",
 	})

@@ -17,6 +17,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -202,12 +203,12 @@ func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 			return io.NopCloser(strings.NewReader("tar bytes")), nil
 		}},
 	}
-	s.Current = func(context.Context, string) (Source, string, error) { return in.Source, in.Entrypoint, nil }
+	s.Current = func(context.Context, store.StackID) (Source, string, error) { return in.Source, in.Entrypoint, nil }
 	return s, in
 }
 
 func applyIn(rec *Record, in PlanInput) ApplyInput {
-	return ApplyInput{Stack: rec.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: "owner", Variables: in.Variables}
+	return ApplyInput{Stack: rec.StackID, RequestID: rec.RequestID, Host: in.Host, Actor: "owner", Variables: in.Variables}
 }
 
 func wait(t *testing.T, run *Run) Progress {

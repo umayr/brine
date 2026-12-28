@@ -75,7 +75,7 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 		return nil, "schedules_off"
 	}
 	// The job would be refused when it is sent; the plan says so already.
-	if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.Name)); held != "" {
+	if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.ID)); held != "" {
 		return nil, held
 	}
 	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
@@ -205,7 +205,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	rec := out.Record
 	if !rec.Final() {
 		// The connection was lost: ask until there is an answer or Brine stops.
-		if rec, err = r.s.deploys.Requests.Await(r.s.workers.ctx, st.Name, rec.RequestID); err != nil {
+		if rec, err = r.s.deploys.Requests.Await(r.s.workers.ctx, st.ID, rec.RequestID); err != nil {
 			return step.As(runs.Running, "")
 		}
 	}
@@ -333,7 +333,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		return step
 	}
 	if hostdeploy.ValidRequestID(step.RequestID) {
-		rec, err := r.s.deploys.Requests.Store.Load(step.Stack, step.RequestID)
+		rec, err := r.s.deploys.Requests.Store.Load(store.TmpID(step.Stack), step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)

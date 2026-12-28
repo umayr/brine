@@ -100,7 +100,8 @@ func (s *FSStore) readGlobalChanges() (map[string]time.Time, error) {
 
 // Changers is everyone who changed what a plan of the stack reads since the
 // last approved deploy, sorted.
-func (s *FSStore) Changers(name string) ([]string, error) {
+func (s *FSStore) Changers(id StackID) ([]string, error) {
+	name := string(id)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackName(name); err != nil {
@@ -125,7 +126,8 @@ func (s *FSStore) Changers(name string) ([]string, error) {
 
 // ChangesDeployed records that an approved deploy which began to read the stack
 // at through has succeeded: what was changed before then is deployed.
-func (s *FSStore) ChangesDeployed(name string, through time.Time) error {
+func (s *FSStore) ChangesDeployed(id StackID, through time.Time) error {
+	name := string(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackName(name); err != nil {

@@ -586,7 +586,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, _, err := rig.s.deploys.Requests.Current(t.Context(), st.Name)
+		current, _, err := rig.s.deploys.Requests.Current(t.Context(), st.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

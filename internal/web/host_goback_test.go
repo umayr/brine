@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
@@ -14,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -143,12 +143,12 @@ func TestGoBackRefusals(t *testing.T) {
 func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
-	r.svc.Known = func(name string) (time.Time, error) {
-		stack, err := r.store.Get(name)
+	r.svc.Known = func(name store.StackID) (*store.Stack, error) {
+		stack, err := r.store.Get(store.TmpName(name))
 		if err != nil {
-			return time.Time{}, err
+			return nil, err
 		}
-		return stack.CreatedAt, nil
+		return stack, nil
 	}
 	testutil.OK(t, r.store.Delete("web"))
 	testutil.Create(t, r.store, "web", "amends \"x\"\n")

@@ -19,6 +19,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -252,10 +253,18 @@ func TestAPlanWithoutChangesEndsTheHold(t *testing.T) {
 
 type unreadableAgents struct{}
 
-func (unreadableAgents) AgentUnseen(string) (bool, error)        { return false, errors.New("synthetic") }
-func (unreadableAgents) SourceMoved(string) (bool, error)        { return false, errors.New("synthetic") }
-func (unreadableAgents) SourceRestored(string) (bool, error)     { return false, errors.New("synthetic") }
-func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors.New("synthetic") }
+func (unreadableAgents) AgentUnseen(store.StackID) (bool, error) {
+	return false, errors.New("synthetic")
+}
+func (unreadableAgents) SourceMoved(store.StackID) (bool, error) {
+	return false, errors.New("synthetic")
+}
+func (unreadableAgents) SourceRestored(store.StackID) (bool, error) {
+	return false, errors.New("synthetic")
+}
+func (unreadableAgents) AgentSourceSeen(store.StackID, time.Time) error {
+	return errors.New("synthetic")
+}
 
 // Not knowing whether an agent wrote it is no permission.
 func TestAnUnreadableMarkHolds(t *testing.T) {

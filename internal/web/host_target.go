@@ -154,7 +154,7 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 	if all, err := h.Deploys.Containers(ctx, id); err == nil {
 		d.SetAside = setAsideNames(all[stack.Name])
 	}
-	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {

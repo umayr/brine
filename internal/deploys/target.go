@@ -25,7 +25,7 @@ var (
 // SetTarget has a stack without containers deploy to another host from now on:
 // a paired one by its ID, or Brine's own machine as "".
 func (s *Service) SetTarget(ctx context.Context, stack *store.Stack, to string) error {
-	return s.Requests.SetTarget(ctx, stack.Name, func() error {
+	return s.Requests.SetTarget(ctx, stack.ID, func() error {
 		if err := s.noContainers(ctx, stack); err != nil {
 			return err
 		}
@@ -91,9 +91,9 @@ func (s *Service) LeaveLostHost(ctx context.Context, stack *store.Stack, to, con
 	}
 	if paired {
 		// It may come back and answer.
-		err = s.Requests.SetTarget(ctx, stack.Name, change)
+		err = s.Requests.SetTarget(ctx, stack.ID, change)
 	} else {
-		err = s.Requests.LeaveHost(ctx, stack.Name, stack.Host, change)
+		err = s.Requests.LeaveHost(ctx, stack.ID, stack.Host, change)
 	}
 	return paused, err
 }

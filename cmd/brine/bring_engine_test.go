@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/store"
 )
 
 // composeApp is an app as Compose leaves it on an engine: "web" and "worker"
@@ -195,7 +196,7 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 		for name, value := range from.Result.Values {
 			variables[configvars.Prefix+name] = value
 		}
-		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "compose.pkl", Action: action,
+		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: store.TmpID(stack), Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "compose.pkl", Action: action,
 			Variables: variables, DeleteData: action == hostdeploy.ActionTeardown,
 			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 				return hostdeploy.ArchiveFiles([]string{"compose.pkl", "dill.pkl"}, func(n string) (string, error) { return files[n], nil })
@@ -284,7 +285,7 @@ func applyOwn(t *testing.T, svc *hostdeploy.Service, in hostdeploy.PlanInput, ta
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: takeOver, SendOptions: hostdeploy.SendOptions{Confirm: in.Stack}})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: takeOver, SendOptions: hostdeploy.SendOptions{Confirm: store.TmpName(in.Stack)}})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 type fake struct {
@@ -74,7 +75,7 @@ func newFixture(t testing.TB, stacks int) *fixture {
 	f := &fake{deploys: map[string]Deploy{}, state: current, digest: "sha256:one"}
 	for i := range stacks {
 		name := "s" + strconv.Itoa(i)
-		f.stacks = append(f.stacks, Stack{Name: name, Created: born})
+		f.stacks = append(f.stacks, Stack{ID: store.StackID(name), Name: name, Created: born})
 		f.deploys[name] = Deploy{ID: "d1", Host: "local", Images: []Image{{Service: "web", Reference: "nginx:alpine"}}}
 	}
 	x := &fixture{fake: f, clock: born, path: filepath.Join(t.TempDir(), "checks.json")}

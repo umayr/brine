@@ -361,7 +361,7 @@ func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
 func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Action: "down"}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Action: "down"}
 	res, _ := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
 		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "remove", State: "done"},
 		{Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}, Verb: "remove", State: "kept"},

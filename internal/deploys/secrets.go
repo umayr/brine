@@ -16,7 +16,7 @@ const secretStatusTimeout = 5 * time.Second
 
 // evaluated is the stack as its host evaluates it to say which files it needs.
 func (s *Service) evaluated(ctx context.Context, stack *store.Stack) (hostdeploy.PlanInput, error) {
-	in := hostdeploy.PlanInput{Stack: stack.Name, Entrypoint: stack.EffectiveEntrypoint()}
+	in := hostdeploy.PlanInput{Stack: stack.ID, Entrypoint: stack.EffectiveEntrypoint()}
 	host, deploys := s.Host(stack)
 	if !deploys {
 		return in, hostdeploy.ErrNotDeployable
@@ -63,7 +63,7 @@ func (s *Service) SecretStatus(ctx context.Context, stack *store.Stack, declared
 	}
 	ctx, cancel := context.WithTimeout(ctx, secretStatusTimeout)
 	defer cancel()
-	states, err := s.Requests.SecretStatus(ctx, host, stack.Name, required)
+	states, err := s.Requests.SecretStatus(ctx, host, stack.ID, required)
 	if err != nil {
 		return
 	}

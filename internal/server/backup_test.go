@@ -87,7 +87,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	// A request that was sent and has no final answer must survive the backup.
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
-	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
+	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", StackID: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
 	must(webhooks.Provision(cfg.WebhooksDir()))
 
