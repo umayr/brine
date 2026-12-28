@@ -157,8 +157,9 @@ counts as that folder.
 - Each container gets its own stop time. All of them together have to fit in the
   deployment's timeout; one with no limit is refused.
 - Not taken over: a container a systemd unit or Quadlet runs, one started with
-  `--rm`, Brine's own, one that shares its network with a container that stays,
-  and a service with a `beforeUp` or `afterUp` job.
+  `--rm`, one with a restart policy on Podman before 5.1, which cannot change it,
+  Brine's own, one that shares its network with a container that stays, and a
+  service with a `beforeUp` or `afterUp` job.
 - If the old ones come back, every container the take-over made is removed first,
   also of services the recipe adds. While one cannot be removed, no old one is
   started. Each old one that can start does, and the others are named.

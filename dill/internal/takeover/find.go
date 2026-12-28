@@ -541,6 +541,9 @@ func (v *view) refusal(c orchestrator.HostContainer, service string, held map[st
 	if c.AutoRemove {
 		return "it was started with --rm, so it would be gone once stopped"
 	}
+	if c.RestartFixed {
+		return "this engine cannot switch off its restart policy " + c.Restart + ", so it would start again beside the new one: Podman 5.1 or later can"
+	}
 	for _, other := range all {
 		if owner, ok := networkOwner(c, all); ok && held[owner.ID] == "" && other.ID == owner.ID {
 			return "it uses the network of " + owner.Name + ", which is not taken over"

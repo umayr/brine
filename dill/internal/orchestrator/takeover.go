@@ -15,6 +15,7 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/containers/podman/v5/pkg/bindings"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/domain/entities/types"
 	"github.com/docker/docker/api/types/container"
@@ -33,6 +34,7 @@ type HostContainer struct {
 	StopTimeout         time.Duration // ten seconds when none was set, or [NoStopLimit]
 	Restart             string
 	RestartRetries      int
+	RestartFixed        bool // the engine cannot change its restart policy
 	NetworkMode         string
 	// Ports are the host ports it is set to publish, also while it is stopped.
 	Ports []PublishedPort
@@ -117,6 +119,8 @@ func (p *PodmanEngine) ListHostContainers(ctx context.Context) ([]HostContainer,
 	if err != nil {
 		return nil, err
 	}
+	version := bindings.ServiceVersion(p.conn)
+	fixed := version.Major < 5 || version.Major == 5 && version.Minor < 1 // see SetRestartPolicy
 	var out []HostContainer
 	for _, c := range list {
 		data, err := p.inspectListed(ctx, c.ID)
@@ -141,6 +145,7 @@ func (p *PodmanEngine) ListHostContainers(ctx context.Context) ([]HostContainer,
 		}
 		if policy := data.HostConfig.RestartPolicy; policy != nil {
 			item.Restart, item.RestartRetries = policy.Name, int(policy.MaximumRetryCount)
+			item.RestartFixed = fixed && cmp.Or(policy.Name, "no") != "no"
 		}
 		for _, m := range data.Mounts {
 			item.Mounts = append(item.Mounts, hostMount(m.Type, m.Name, m.Source, m.Destination, m.RW))
