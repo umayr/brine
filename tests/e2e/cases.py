@@ -901,9 +901,18 @@ def backup(case):
     path = f"/api/stacks/{s.at}/backup"
     # Half a day away, so that only "Back up now" runs it.
     later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
-    status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
-                                 {"job": "backup", "at": later, "zone": "UTC", "max_age_hours": "36"})
-    ensure(status == 200, "saved the backup schedule", (status, page_text(body)[:600]))
+    offered = re.findall(r'<option value="([^"]*)"', brine.get(f"/web/stacks/{s.at}/backups").split('name="job"')[1].split("</select>")[0])
+    ensure(offered == ["backup"], "the form offers the stack's job", offered)
+
+    def save(job):
+        status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
+                                     {"job": job, "at": later, "zone": "UTC", "max_age_hours": "36"})
+        return status, page_text(body)
+
+    status, text = save("missing")
+    ensure(status == 400 and 'The stack has no job "missing".' in text, "another job is refused", (status, text[:600]))
+    status, text = save("backup")
+    ensure(status == 200, "saved the backup schedule", (status, text[:600]))
 
     def read():
         status, body = brine.api("GET", path)
