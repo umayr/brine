@@ -92,7 +92,7 @@ func (s *Service) keepPlanned(ctx context.Context, stack *store.Stack) {
 		return
 	}
 	defer unlock()
-	s.versions.Saved(ctx, stack.Name, "", history.Outside)
+	s.versions.Saved(ctx, stack.ID, "", history.Outside)
 }
 
 // Plan is the plan of an action. Nothing is saved or sent.

@@ -173,7 +173,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.Versions.Saved(r.Context(), stack.Name, auth.By(r.Context()), history.API)
+	h.Versions.Saved(r.Context(), stack.ID, auth.By(r.Context()), history.API)
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
 
@@ -1408,6 +1408,6 @@ func (h *stackHandler) saving(w http.ResponseWriter, r *http.Request, name strin
 	if !ok {
 		return nil, false
 	}
-	saved := h.Versions.Saving(r.Context(), name, auth.By(r.Context()), history.API)
+	saved := h.Versions.Saving(r.Context(), store.TmpID(name), auth.By(r.Context()), history.API)
 	return func() { changed(); saved() }, true
 }

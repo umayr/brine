@@ -31,7 +31,7 @@ func (h *stackHandler) dropSecretFiles(w http.ResponseWriter, r *http.Request, s
 func (h *stackHandler) dropVersions(ctx context.Context, name string) {
 	ctx, cancel := httpx.Detached(ctx, time.Minute)
 	defer cancel()
-	if err := h.Versions.Remove(ctx, name); err != nil {
+	if err := h.Versions.Remove(ctx, store.TmpID(name)); err != nil {
 		log.Printf("stack %s was deleted, but not all of its history; delete what the history folder has of it: %v", name, err)
 	}
 }

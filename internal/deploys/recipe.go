@@ -193,7 +193,7 @@ func (e *recipeEdit) release() {
 func (e *recipeEdit) write() error {
 	defer e.release()
 	e.written = true
-	defer e.s.versions.Saving(context.Background(), e.stack.Name, "", history.UpdateRule)()
+	defer e.s.versions.Saving(context.Background(), e.stack.ID, "", history.UpdateRule)()
 	return e.s.stacks.WriteEditorFile(e.stack.Name, e.file, e.new)
 }
 
@@ -223,7 +223,7 @@ func (s *Service) putBackUpdate(ctx context.Context, name string, change webhook
 		if !one {
 			return errors.New("the recipe was changed since")
 		}
-		defer s.versions.Saving(ctx, name, "", history.UpdateRule)()
+		defer s.versions.Saving(ctx, store.TmpID(name), "", history.UpdateRule)()
 		file := places[0].File
 		return s.stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
 	}()

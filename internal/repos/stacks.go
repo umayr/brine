@@ -292,7 +292,7 @@ func (s *Service) Switch(ctx context.Context, id, name, folder, token string) er
 	}
 	err = s.copyFolder(ctx, r, f, store.TmpID(name), dest)
 	if err == nil {
-		s.versions.Saved(ctx, name, "", history.Outside)
+		s.versions.Saved(ctx, store.TmpID(name), "", history.Outside)
 		err = s.stacks.SwitchToGit(name, r.source(f.Path), f.File)
 	}
 	if err != nil {

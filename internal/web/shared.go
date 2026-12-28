@@ -86,13 +86,13 @@ func (h *Handler) saving(w http.ResponseWriter, r *http.Request, name string) (m
 	if !ok {
 		return nil, false
 	}
-	saved := h.Versions.Saving(r.Context(), name, auth.By(r.Context()), howOf(r))
+	saved := h.Versions.Saving(r.Context(), store.TmpID(name), auth.By(r.Context()), howOf(r))
 	return func() { changed(); saved() }, true
 }
 
 // created keeps the first version of a stack that r made.
 func (h *Handler) created(r *http.Request, name string) {
-	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), howOf(r))
+	h.Versions.Saved(r.Context(), store.TmpID(name), auth.By(r.Context()), howOf(r))
 }
 
 func howOf(r *http.Request) history.How {

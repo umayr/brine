@@ -197,7 +197,7 @@ func (s *Service) create(ctx context.Context, d drafts.Draft, by string) error {
 		}
 		return errNotSaved
 	}
-	s.Versions.Saved(ctx, store.TmpName(d.StackID), by, history.Agent)
+	s.Versions.Saved(ctx, d.StackID, by, history.Agent)
 	return nil
 }
 
@@ -222,7 +222,7 @@ func (s *Service) replace(ctx context.Context, d drafts.Draft, by string) error 
 	if record() != nil {
 		return errNotSaved
 	}
-	defer s.Versions.Saving(ctx, store.TmpName(d.StackID), by, history.Agent)()
+	defer s.Versions.Saving(ctx, d.StackID, by, history.Agent)()
 	maps.Copy(source, d.Files)
 	switch err := s.Stacks.ReplaceFiles(store.TmpName(d.StackID), entrypoint, source); {
 	case errors.Is(err, store.ErrPartlyReplaced):

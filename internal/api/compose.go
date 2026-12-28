@@ -228,6 +228,6 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), history.API)
+	h.Versions.Saved(r.Context(), store.TmpID(name), auth.By(r.Context()), history.API)
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
