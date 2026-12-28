@@ -75,8 +75,7 @@ chosen stacks, or all, and one right.
 - It does no more than whoever made it may do now, and everything said of personal
   tokens above holds for it. The list shows the day and hour it was last used.
 - The hashes are in `<data-dir>/limited-tokens.json`. If that is damaged, unreadable
-  or changed while Brine runs, only limited tokens stop. An older Brine does not read
-  the file, so it accepts none of them and keeps the others.
+  or changed while Brine runs, only limited tokens stop.
 
 An owner sets on the same page how long a new token is offered to last: 90 days
 unless changed, a year at most.
@@ -239,7 +238,6 @@ provider.
   of passkeys and hashes of recovery codes. If it is damaged, unreadable or changed
   while Brine runs, nobody signs in with the password until it is repaired or
   [removed](sign-in.md#a-second-factor); the provider and tokens still work.
-  Brine v0.37.0 and older ignore it and ask for the password only.
 - `/login/oidc` does not follow a link from another site.
 - 20 sign-in attempts per client address in 5 minutes, successes included; an
   IPv6 /64 counts as one address. Sign-ins through a provider are counted apart.

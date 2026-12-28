@@ -141,7 +141,7 @@ a failed or rolled-back one, a restore or Go back. The review lists them: untick
 deploys and updates delete without review.** The API needs `"remove_snapshots": true`.
 
 **Never deleted:** the newest saved snapshot, one a restore may need, and any
-saved before v0.32.0 or with other mounts or environment than the recipe has now
+saved with other mounts or environment than the recipe has now
 (delete those yourself). Dill cannot see a path written only in the command, so
 do not change it there.
 
