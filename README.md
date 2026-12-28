@@ -201,7 +201,7 @@ Rootless Podman cannot use [secret files](docs/secrets.md).
 
 ## systemd
 
-From v0.42.0 a release has `brine-<os>-<arch>` for linux and darwin, amd64 and
+A release has `brine-<os>-<arch>` for linux and darwin, amd64 and
 arm64: one file, with the Pkl it uses inside. You also need Docker, `git` and
 `ca-certificates`. Pkl needs glibc: on Alpine and other systems without it, use
 the [image](#docker).
@@ -359,15 +359,6 @@ Where a flag says "Settings", an owner switches it there; a flag or the
 | `--reset-second-factor` | | Remove the [second factors](docs/sign-in.md#a-second-factor), then exit (with `--data-dir`, and `--audit-dir` if used) |
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
-
-**The source history of v0.39 and before is gone.** The
-[versions](docs/source-history.md) that replace it need no flags and start empty.
-Before you upgrade, take `--source-history-dir`, `--source-history-key`,
-`--source-history-max-objects`, `--source-history-max-bytes` and
-`--init-source-history` out of your command, or Brine does not start. Your archive
-folder and key are left as they are. If an interrupted restore left a
-`stacks/.source-restore-<name>` folder in the data folder, check that stack's files
-before you deploy it: Brine no longer holds it.
 
 ## Development
 
