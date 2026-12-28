@@ -79,6 +79,17 @@ func (o *ownName) first(reported string) string {
 	return name
 }
 
+// set saves the name an owner gave.
+func (o *ownName) set(name string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := ownerfile.WriteDocument(o.path, savedOwnName{name}); err != nil {
+		return err
+	}
+	o.name, o.loaded, o.unreadable = name, true, false
+	return nil
+}
+
 // savedName is the name a paired host was given, made to fit in an address.
 func savedName(host hosts.Host) string {
 	if name := hosts.FitName(host.Name); name != "" {

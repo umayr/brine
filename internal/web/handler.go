@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
@@ -104,6 +105,8 @@ type Handler struct {
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
 	ownName ownName
+	// naming is held while a host is renamed.
+	naming sync.Mutex
 
 	home         *homePages
 	activity     *activityPages

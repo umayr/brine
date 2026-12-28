@@ -348,6 +348,7 @@ var routeClasses = map[string]string{
 	"POST /api/webhooks/triggers":                        "owner",
 	"POST /api/webhooks/triggers/{id}/rotate":            "owner",
 	"POST /hosts/join":                                   "owner",
+	"POST /hosts/{id}/name":                              "owner",
 	"POST /hosts/{id}/revoke":                            "owner",
 	"POST /settings/backup/run":                          "owner",
 	"POST /settings/metrics-history/clear":               "owner",

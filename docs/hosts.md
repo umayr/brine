@@ -49,7 +49,11 @@ Choose **Podman, rootless**.
 
 ## Change, upgrade, move, remove
 
-**Edit** changes the name, access, console or engine. Its command stops and
+**Rename** a host under **Settings** on its page, Brine's own included. It changes
+names and addresses only: nothing is redeployed, no agent is paired again, and
+records of the past keep the name of their time.
+
+**Edit** changes the access, console or engine. Its command stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays;
 access that the command lowered stays lowered.
@@ -61,7 +65,7 @@ remove the old agent, so first run the command the dialog shows, such as
 `sudo podman stop -t 200 brine-agent && sudo podman rm brine-agent`. Rootful and
 rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
-remove the old one.
+remove the old one, which gives the new one the name alone.
 
 **Upgrade**: Brine and its agents must run the **same version**. After an upgrade
 of Brine each host shows **Refused** with both versions, and its page has the

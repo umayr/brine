@@ -59,10 +59,22 @@
   </div>
   {{end}}
   <div class="hosts-busy" id="host-busy" data-host-busy></div>
+  {{if and .CSRF .CanOwn}}
+  <section class="hosts-settings" aria-labelledby="host-settings-heading">
+    <h2 id="host-settings-heading" class="ui-section-title">Settings</h2>
+    <form method="post" action="/hosts/{{$h.ID}}/name" aria-label="Name" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      {{template "ui/row" (dict "For" "host-rename" "Label" "Name" "Help" "Stands for the host in addresses. Renaming changes nothing on the host, and records of the past keep the name of their time.")}}
+        <input class="ui-input" id="host-rename" name="name" value="{{$h.Title}}" maxlength="64" required spellcheck="false" aria-describedby="host-rename-help">
+      {{template "ui/row-end"}}
+      {{template "ui/save" (dict "Label" "Rename" "Error" .NameError "Done" .NameDone)}}
+    </form>
+  </section>
+  {{end}}
 </div>
 
 {{if and .CSRF .CanOwn (not $h.Local)}}
-{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole)}}
+{{template "ui/host-dialog" (dict "Mode" "edit" "Host" $h.ID "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-revoke-title" class="ui-dialog-title">Remove {{$h.Name}}</h3>

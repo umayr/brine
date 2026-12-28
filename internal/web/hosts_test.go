@@ -466,6 +466,7 @@ type fakePairing struct {
 	req     hosts.JoinRequest
 	err     error
 	revoked []string
+	renamed []string
 }
 
 func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.Join, error) {
@@ -474,6 +475,11 @@ func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.
 		return hosts.Join{}, f.err
 	}
 	return hosts.Join{Command: "BRINE_JOIN=synthetic-secret-code docker run example", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+}
+
+func (f *fakePairing) Rename(_ context.Context, id, name string) error {
+	f.renamed = append(f.renamed, id+" "+name)
+	return f.err
 }
 
 func (f *fakePairing) Revoke(_ context.Context, id string) error {

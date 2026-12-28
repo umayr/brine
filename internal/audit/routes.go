@@ -280,6 +280,7 @@ var Routes = map[string]Rule{
 
 	// Hosts (agent connection).
 	"POST /hosts/join":        {"host.join.create", nil},
+	"POST /hosts/{id}/name":   {"host.rename", []string{"id"}},
 	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
 
 	// The pending change of a repository's stack. Its commit message is not recorded.

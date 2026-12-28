@@ -66,7 +66,9 @@ type savedHosts struct {
 }
 
 type pendingJoin struct {
-	name    string
+	name string
+	// replace is JoinRequest.Replace.
+	replace bool
 	expires time.Time
 }
 
@@ -311,7 +313,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 		return Join{}, InvalidJoinError("Too many unused commands. Wait for one to expire.")
 	}
 	expires := now.Add(joinLifetime)
-	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, expires: expires}
+	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, replace: request.Replace, expires: expires}
 	return Join{Command: command, CreatedAt: now, ExpiresAt: expires}, nil
 }
 
@@ -393,6 +395,21 @@ func sameInside(path string) string {
 	return path + ":" + path
 }
 
+func (m *Manager) Rename(_ context.Context, id, name string) error {
+	if !ValidName(name) {
+		return errors.New(NameRule)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.index(id)
+	if i < 0 {
+		return ErrNotFound
+	}
+	hosts := slices.Clone(m.saved)
+	hosts[i].Name = name
+	return m.save(hosts)
+}
+
 func (m *Manager) Revoke(_ context.Context, id string) error {
 	m.mu.Lock()
 	i := m.index(id)
@@ -438,13 +455,19 @@ func (m *Manager) admit(key agentlink.Fingerprint, secret []byte) (id string, ok
 		return m.saved[i].ID, true, nil
 	}
 	hosts := slices.Clone(m.saved)
+	// The command that changes a paired host leaves its name, which the owner
+	// may have changed since it was made.
+	rename := i < 0 || !join.replace
 	if i < 0 {
 		raw := make([]byte, 8)
 		_, _ = rand.Read(raw)
 		i = len(hosts)
 		hosts = append(hosts, savedHost{ID: hex.EncodeToString(raw), Key: hexKey, PairedAt: m.now().UTC()})
 	}
-	hosts[i].Name, hosts[i].Join = join.name, joinHash
+	if rename {
+		hosts[i].Name = join.name
+	}
+	hosts[i].Join = joinHash
 	if err := m.save(hosts); err != nil {
 		return "", false, err // the secret still works for another try
 	}

@@ -834,7 +834,8 @@
     };
     const joinedOf = (doc, edit, created, name) => {
       const found = edit ? [$('[data-hosts-page]', doc)] : $$('[data-host]', doc);
-      return found.find(node => Date.parse(node?.dataset.joined || '') >= created && (node.dataset.hostName || node.dataset.name) === name);
+      // An edit reads this host's own page, so it needs no name to find it.
+      return found.find(node => Date.parse(node?.dataset.joined || '') >= created && (edit || node.dataset.name === name));
     };
     function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
@@ -864,7 +865,7 @@
       refreshWarnings();
       if (!urlWarning.hidden) openAddress();
       dialog.showModal();
-      $('#host-name', dialog).focus();
+      ($('#host-name', dialog) || $('input[name="access"]:checked', dialog)).focus();
     }
     for (const button of $$('[data-host-open]')) button.addEventListener('click', open);
     for (const button of $$('[data-host-close]', dialog)) button.addEventListener('click', () => dialog.close());
@@ -896,7 +897,7 @@
       }
       command = body.command;
       preview.textContent = command;
-      $('[data-result-name]', dialog).textContent = body.name || form.elements.name.value;
+      $('[data-result-name]', dialog).textContent = body.name;
       const expires = new Date(body.expires_at).getTime();
       $('[data-result-expiry]', dialog).textContent = `until ${clock(expires)}`;
       steps.form.hidden = true; steps.result.hidden = false;
@@ -905,7 +906,7 @@
         preview.textContent = 'This command has expired. Create another one.';
         $('[data-result-status]', dialog).textContent = 'Expired.';
       }, Math.max(0, expires - Date.now()));
-      watch(Date.parse(body.created_at), form.elements.name.value.trim(), form.elements.access.value);
+      watch(Date.parse(body.created_at), body.name, form.elements.access.value);
       $('[data-command]', dialog).focus();
     });
 

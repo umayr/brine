@@ -33,6 +33,7 @@ func (h *hostPages) routes(r router) {
 	r.short.Get(hostsPath, h.hostsList)
 	r.short.Get(hostsPath+"/{id}", h.hostDetail)
 	r.short.Post(hostsPath+"/join", h.hostsJoin)
+	r.short.Post(hostsPath+"/{id}/name", h.hostRename)
 	r.short.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
 	r.short.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
 	r.short.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
@@ -415,15 +416,30 @@ type hostDetailData struct {
 	Summary hostSummary
 	// PairingOff says why the host cannot be edited, or is empty.
 	PairingOff string
-	Crumbs     []Crumb
+	hostAnswer
+	Crumbs []Crumb
 	// Bound names the stacks that deploy to this host, which Remove would leave
 	// without one. BoundUnknown is set when the stacks cannot be read.
 	Bound        []string
 	BoundUnknown bool
 }
 
+// hostAnswer is what became of a change that was asked of a host's page.
+type hostAnswer struct {
+	status              int // 0 is OK
+	NameError, NameDone string
+}
+
 func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	var answer hostAnswer
+	if r.URL.Query().Get("saved") == "name" {
+		answer.NameDone = "Renamed."
+	}
+	h.showHost(w, r, chi.URLParam(r, "id"), answer)
+}
+
+// showHost is the page of the host id.
+func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, answer hostAnswer) {
 	if !h.hostPageAllowed(w, r, id) {
 		return
 	}
@@ -439,7 +455,7 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	view.Shared = h.namesakes(r.Context())[id]
 	view.tellDisk(h.diskOf(r.Context(), id))
-	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason(), hostAnswer: answer}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
@@ -447,6 +463,10 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 		if st.Host == id {
 			data.Bound = append(data.Bound, st.Name)
 		}
+	}
+	if answer.status != 0 {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(answer.status)
 	}
 	h.render(w, "hosts/detail.html", data)
 }
@@ -480,8 +500,16 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
 	req.Console = r.PostFormValue("console") == "1"
-	// Only the edit dialog replaces a running agent.
-	req.Replace = r.PostFormValue("replace") == "1"
+	// Only the dialog that changes a paired host names one: its command replaces
+	// the running agent, and the host keeps its name.
+	if id := r.PostFormValue("host"); id != "" {
+		host, ok := h.fleet.dir.Get(id)
+		if !ok {
+			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was removed."})
+			return
+		}
+		req.Name, req.Replace = savedName(host), true
+	}
 	switch r.PostFormValue("access") {
 	case "read-only":
 		req.Access = agentapi.Access_ACCESS_READ_ONLY
@@ -527,6 +555,51 @@ func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		"expires_at": join.ExpiresAt.UTC().Format(time.RFC3339),
 		"name":       req.Name,
 	})
+}
+
+// hostRename gives a host another name. Nothing is sent to the host.
+func (h *hostPages) hostRename(w http.ResponseWriter, r *http.Request) {
+	if !ownerHere(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	name := strings.TrimSpace(r.PostForm.Get("name"))
+	// One at a time, so that two hosts cannot take one name at once.
+	h.naming.Lock()
+	defer h.naming.Unlock()
+	if id != hostdeploy.LocalHost {
+		if h.fleet == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if _, ok := h.fleet.dir.Get(id); !ok {
+			http.Error(w, "Host not found", http.StatusNotFound)
+			return
+		}
+	}
+	audit.NoteTarget(r.Context(), id, "", "")
+	audit.NoteObject(r.Context(), name)
+	if why := h.nameRefusal(r.Context(), name, id); why != "" {
+		h.showHost(w, r, id, hostAnswer{status: http.StatusConflict, NameError: why + " Nothing was changed."})
+		return
+	}
+	var err error
+	if id == hostdeploy.LocalHost {
+		err = h.ownName.set(name)
+	} else {
+		err = h.fleet.pairing.Rename(r.Context(), id, name)
+	}
+	if err != nil {
+		log.Printf("hosts: could not rename host %s: %v", id, err)
+		h.showHost(w, r, id, hostAnswer{status: http.StatusInternalServerError, NameError: "The name may not be saved. Reload before relying on it."})
+		return
+	}
+	http.Redirect(w, r, hostsPath+"/"+id+"?saved=name", http.StatusSeeOther)
 }
 
 // hostRevoke removes a host after the owner typed its name.

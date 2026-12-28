@@ -129,6 +129,11 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 		Acknowledged: rec.Acknowledged, TakeOver: rec.TakeOver, NoRollback: rec.NoRollback, Restored: RestoredNote(rec),
 		Course: courseOf(rec), Poll: rec.Unresolved() || rec.State == hostdeploy.StateReviewed, Follows: h.Deploys.Following(rec.StackID, rec.RequestID),
 	}
+	// A finished request keeps the name of its time; one still open is on the
+	// host as it is called now.
+	if !v.Poll && rec.HostName != "" {
+		v.HostName = rec.HostName
+	}
 	if rec.ApprovedBy != "" {
 		v.PlannedBy = plannerName(rec)
 	}

@@ -103,8 +103,9 @@ type JoinRequest struct {
 	// host's own setting: changing it means running the command again.
 	Console bool
 	// Replace makes the command remove the host's existing brine-agent
-	// container first. Only editing a paired host sets it: a host that is paired
-	// with another Brine must never be taken over by adding it.
+	// container first. Only changing a paired host sets it: a host that is paired
+	// with another Brine must never be taken over by adding it. A host that is
+	// already paired then keeps the name it has, and Name is for one that is not.
 	Replace bool
 }
 
@@ -118,10 +119,13 @@ type Join struct {
 	CreatedAt time.Time
 }
 
-// Pairing adds and removes hosts. Callers must first check for an interactive
+// Pairing adds, renames and removes hosts. Callers must first check for an interactive
 // owner session.
 type Pairing interface {
 	CreateJoin(context.Context, JoinRequest) (Join, error)
+	// Rename changes what Brine calls the host. Nothing is sent to it. Whether
+	// another host has the name is the caller's to check.
+	Rename(ctx context.Context, id, name string) error
 	// Revoke removes the host's key and ends its connection. It does not touch
 	// the agent or any container on the host.
 	Revoke(ctx context.Context, id string) error

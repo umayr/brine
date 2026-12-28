@@ -3,15 +3,20 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -140,5 +145,71 @@ func TestHostsAreFoundByTheirNames(t *testing.T) {
 		if id != want || ok != (want != "") {
 			t.Errorf("%q names %q %v, want %q", name, id, ok, want)
 		}
+	}
+}
+
+func TestRenamingAHost(t *testing.T) {
+	t.Parallel()
+	rig := newHostsRig(t, true)
+	fake := &fakePairing{}
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(listedDirectory{{ID: "h1", Name: "media"}, {ID: "h2", Name: "edge"}}, fake)
+	enableDeploys(t, rig.handler, hosttest.Requests(failingLocal{&atomic.Int32{}}, hostdeploy.NewStore(t.TempDir())), true)
+	session := rig.session()
+	rename := func(id string, header map[string]string, name string) *httptest.ResponseRecorder {
+		return rig.do("POST", "/hosts/"+id+"/name", header, url.Values{"name": {name}})
+	}
+
+	// What each role may do is checked for every route in internal/server.
+	for _, id := range []string{"h1", "local"} {
+		for who, c := range map[string]struct {
+			header map[string]string
+			code   int
+		}{
+			"anonymous": {nil, http.StatusUnauthorized},
+			"no CSRF":   {map[string]string{"Cookie": session["Cookie"]}, http.StatusForbidden},
+			"API token": {hostsBearer(), http.StatusForbidden},
+		} {
+			if w := rename(id, c.header, "taken-over"); w.Code != c.code {
+				t.Errorf("%s renaming %s: %d", who, id, w.Code)
+			}
+		}
+	}
+	if len(fake.renamed) != 0 || rig.handler.ownName.saved() != "" {
+		t.Fatalf("a refused request renamed: %v %q", fake.renamed, rig.handler.ownName.saved())
+	}
+
+	for id, name := range map[string]string{"h1": "EDGE", "h2": "local", "local": "Media"} {
+		if w := rename(id, session, name); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was changed.") {
+			t.Errorf("%s taking %q: %d", id, name, w.Code)
+		}
+	}
+	if w := rename("h1", session, "two words"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "letters, digits") {
+		t.Errorf("a name that does not fit an address: %d", w.Code)
+	}
+	if w := rename("gone", session, "free"); w.Code != http.StatusNotFound {
+		t.Errorf("an unknown host: %d", w.Code)
+	}
+	if len(fake.renamed) != 0 {
+		t.Fatalf("a refused name was saved: %v", fake.renamed)
+	}
+
+	if w := rename("h1", session, "Media"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/hosts/h1?saved=name" || !slices.Equal(fake.renamed, []string{"h1 Media"}) {
+		t.Errorf("its own name in other letters: %d %v", w.Code, fake.renamed)
+	}
+	if w := rename("local", session, "attic"); w.Code != http.StatusSeeOther || rig.handler.ownName.saved() != "attic" {
+		t.Errorf("Brine's own host: %d %q", w.Code, rig.handler.ownName.saved())
+	}
+	if body := rig.do("GET", "/hosts/local", session, nil).Body.String(); !strings.Contains(body, "<bdi>attic</bdi>") {
+		t.Error("the new name is not shown at once")
+	}
+
+	// The dialog that changes a host names it by its ID, and the command keeps its name.
+	form := url.Values{"host": {"h2"}, "access": {"deploy"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
+	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusOK || !fake.req.Replace || fake.req.Name != "edge" {
+		t.Errorf("changing a host: %d %+v", w.Code, fake.req)
+	}
+	form.Set("host", "gone")
+	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusNotFound {
+		t.Errorf("changing an unknown host: %d", w.Code)
 	}
 }

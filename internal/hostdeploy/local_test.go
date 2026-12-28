@@ -97,3 +97,19 @@ func TestRecordKeepsTheRevisionAndWhenItWasSent(t *testing.T) {
 		t.Fatalf("sent record: %+v %v", got, err)
 	}
 }
+
+// A record keeps what its host was called, so that renaming the host does not
+// change what it says.
+func TestARecordKeepsItsHostsName(t *testing.T) {
+	t.Parallel()
+	s, in := setup(t, newFake())
+	name := "nas"
+	s.HostName = func(string) string { return name }
+	rec, err := s.Plan(context.Background(), in)
+	testutil.OK(t, err)
+	name = "attic"
+	records, err := s.Store.List("web")
+	if err != nil || len(records) != 1 || records[0].HostName != "nas" || records[0].RequestID != rec.RequestID {
+		t.Fatalf("saved records: %+v %v", records, err)
+	}
+}

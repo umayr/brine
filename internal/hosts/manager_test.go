@@ -123,9 +123,15 @@ func join(t *testing.T, m *Manager, brineURL, name string, access agentapi.Acces
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := joinArg.FindStringSubmatch(j.Command)
-	if found == nil || strings.Count(j.Command, found[1]) != 1 {
-		t.Fatalf("no join code at the start of %q", j.Command)
+	return codeOf(t, j.Command)
+}
+
+// codeOf is the join code of a join command.
+func codeOf(t *testing.T, command string) string {
+	t.Helper()
+	found := joinArg.FindStringSubmatch(command)
+	if found == nil || strings.Count(command, found[1]) != 1 {
+		t.Fatalf("no join code at the start of %q", command)
 	}
 	return found[1]
 }
@@ -388,6 +394,46 @@ func TestSecondCommandUpdatesTheHost(t *testing.T) {
 	})
 	if len(m.List()) != 1 {
 		t.Errorf("hosts: %+v", m.List())
+	}
+}
+
+// A new name is Brine's alone: the agent keeps its connection, and the command
+// that changes the host's access, made before, does not bring the old one back.
+func TestRenameKeepsThePairing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	m := openManager(t, dir)
+	ts := httptest.NewServer(m)
+	defer ts.Close()
+	agentDir := t.TempDir()
+	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
+	id := m.List()[0].ID
+
+	change, err := m.CreateJoin(t.Context(), JoinRequest{Name: "nas", Access: deploy, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: ts.URL, Replace: true})
+	testutil.OK(t, err)
+	testutil.OK(t, m.Rename(t.Context(), id, "attic"))
+	if h, _ := m.Get(id); h.Name != "attic" || !h.Connected {
+		t.Errorf("after renaming: %+v", h)
+	}
+	if err := m.Rename(t.Context(), id, "a b"); err == nil {
+		t.Error("a name that does not fit an address was taken")
+	}
+	if err := m.Rename(t.Context(), "0000000000000000", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("renaming an unknown host: %v", err)
+	}
+	stop()
+	// The agent there is stopped by hand here, so only the join part is run.
+	startAgent(t, agentDir, codeOf(t, change.Command[strings.Index(change.Command, "BRINE_JOIN="):]))
+	testutil.Eventually(t, "the host has its new access", func() bool {
+		h, _ := m.Get(id)
+		return h.Description.GetAccess() == deploy
+	})
+	if h, _ := m.Get(id); h.Name != "attic" || len(m.List()) != 1 {
+		t.Errorf("after the change command: %+v", m.List())
+	}
+	if reopened := openManager(t, dir); reopened.List()[0].Name != "attic" {
+		t.Errorf("saved as %q", reopened.List()[0].Name)
 	}
 }
 
