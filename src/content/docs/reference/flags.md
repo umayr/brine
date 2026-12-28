@@ -20,7 +20,7 @@ Where a default says "Settings", an owner switches it in the page. A flag, or th
 | `--engine` | `docker` | `docker` or `podman` |
 | `--engine-socket` | found for the engine | Such as `unix:///var/run/docker.sock` |
 | `--secrets-dir` | `/var/lib/dill/secrets` | Secret files |
-| `--secret-providers` | none | Path of the file that connects secret providers |
+| `--secret-providers` | none | File that connects [Vault or Infisical](/reference/secret-stores/) |
 | `--keep-images` | `2` | Replaced images kept for each service, to go back to. `0` keeps none |
 | `--network-range` | `10.213.0.0/16` | Private IPv4, `/8` to `/24`, for new networks when the engine has no addresses left |
 | `--console` | off, Settings | Console on Brine's own host. Needs HTTPS or loopback |

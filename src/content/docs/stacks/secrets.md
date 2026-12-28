@@ -57,24 +57,9 @@ Brine cannot write it again. If the file is gone or the stack moves to another h
 
 ### Read it from Vault or Infisical
 
-You connect the store with a file on Brine's machine, not on the **Settings → Secrets** page:
-
-```json title="/etc/brine/providers.json"
-{"version": 1, "providers": {"version": 1, "connections": {
-  "vault": {"vault": {
-    "endpoint": "https://vault.example.com:8200",
-    "mount": "kv",
-    "pathPrefix": "brine",
-    "tokenFile": {"path": "/etc/brine/vault-token"}
-  }}
-}}}
-```
-
-For Infisical, use `"infisical"` with `endpoint`, `projectId`, `environment`, `folder`, `clientIdFile` and `clientSecretFile`.
-
-1. Make both files owned by Brine's user, with mode `0600`.
-2. Start Brine with `--secret-providers /etc/brine/providers.json`. A container also needs both files mounted.
-3. In **Secrets** on the stack, press **Bind**. Choose the connection, give the path and property (Vault) or folder and key (Infisical), and press **Save binding**.
+1. [Connect Vault or Infisical](/reference/secret-stores/) once, with a file on Brine's machine.
+2. In **Secrets** on the stack, press **Bind**.
+3. Choose the connection, give the path and property (Vault) or folder and key (Infisical), and press **Save binding**.
 
 ![Binding a secret to a provider or typing its value](shot:secret-bind)
 
