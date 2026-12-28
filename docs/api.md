@@ -19,8 +19,8 @@ start with that address.
 
 | Route | Does |
 |---|---|
-| `GET/POST /api/stacks` | List, create with `{"name":"…","pkl_content":"…"}` |
-| `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`, and `"submodules":true` fetches its [submodules](git.md#submodules). An unknown or missing field is named |
+| `GET/POST /api/stacks` | List, create with `{"name":"…","pkl_content":"…","host"?}`; without `host` it is on Brine's own |
+| `POST /api/stacks/git` | Create with `{"name":"…","host"?,"git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`, and `"submodules":true` fetches its [submodules](git.md#submodules). An unknown or missing field is named |
 | `GET/PUT/DELETE /api/stacks/{host}/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
 | `GET .../containers/{container}/logs` | A container of the stack, by name or ID: its logs as [events](containers.md), `?tail=100&follow=true` |

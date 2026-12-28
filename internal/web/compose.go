@@ -162,7 +162,12 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("Convert again: what was given no longer converts.")
 		return
 	}
-	made, err := h.Agent.Dill().Variables.CreateStack(r.Context(), "", name, "compose.pkl",
+	host, hostErr := h.formHost(r.PostFormValue("host"))
+	if hostErr != nil {
+		refuse("The host " + hostErr.Error() + ".")
+		return
+	}
+	made, err := h.Agent.Dill().Variables.CreateStack(r.Context(), host, name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
 	if err != nil {
 		refuse(err.Error())

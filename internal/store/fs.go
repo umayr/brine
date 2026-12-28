@@ -763,7 +763,8 @@ func ValidHostID(id string) bool { return hostIDPattern.MatchString(id) }
 
 var hostIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// SetHost sets the paired host a stack deploys to, or "" for this machine.
+// SetHost sets the paired host a stack deploys to, or "" for this machine. A
+// host that has a stack of its name is refused with an ExistsError.
 func (s *FSStore) SetHost(id StackID, host string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -779,6 +780,9 @@ func (s *FSStore) SetHost(id StackID, host string) error {
 	}
 	if stack.Host == host {
 		return nil
+	}
+	if err := s.nameFree(host, stack.Name, id); err != nil {
+		return err
 	}
 	stack.Host = host
 	stack.UpdatedAt = time.Now()

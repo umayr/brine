@@ -95,7 +95,7 @@ func (h *catalogPages) secretsOf(r *http.Request, form *appForm) {
 
 // catalogHostChoices reads what each host last said of itself; nothing is asked
 // of it until the form is sent.
-func (h *catalogPages) catalogHostChoices(secrets bool) []catalogHostChoice {
+func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
 	if !h.Deploys.PairedOn() {
 		return nil
 	}

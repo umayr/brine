@@ -9,7 +9,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/history"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -198,10 +197,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	req.Name = name
-	target, known := "", true
-	if req.Host != "" && req.Host != hostdeploy.LocalHost {
-		target, known = hosts.ByAddressName(h.Paired, req.Host)
-	}
+	target, known := h.newStackHost(req.Host)
 	if !known {
 		writeError(w, http.StatusBadRequest, "host: there is no such host")
 		return

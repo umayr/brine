@@ -302,7 +302,7 @@ const sourceReread = 5 * time.Minute
 // read every few seconds reads no files and starts no Git.
 type sourceCache struct {
 	mu sync.Mutex
-	by map[string]sourceRead
+	by map[store.StackID]sourceRead
 }
 
 type sourceRead struct {
@@ -317,7 +317,7 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 		key += st.Git.LastCommit
 	}
 	s.sources.mu.Lock()
-	read, ok := s.sources.by[st.Name]
+	read, ok := s.sources.by[st.ID]
 	s.sources.mu.Unlock()
 	if ok && read.key == key && time.Since(read.at) < sourceReread {
 		return read.digests
@@ -332,9 +332,9 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 	s.sources.mu.Lock()
 	defer s.sources.mu.Unlock()
 	if s.sources.by == nil {
-		s.sources.by = map[string]sourceRead{}
+		s.sources.by = map[store.StackID]sourceRead{}
 	}
-	s.sources.by[st.Name] = read
+	s.sources.by[st.ID] = read
 	return read.digests
 }
 

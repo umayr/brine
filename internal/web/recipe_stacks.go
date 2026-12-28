@@ -23,7 +23,7 @@ func (h *catalogPages) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName("", recipe.ID), StrictName: recipe.UsesSecrets()}
+	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName("", recipe.ID), StrictName: recipe.UsesSecrets(), Hosts: h.catalogHostChoices(false)}
 	for _, f := range recipe.Fields {
 		in := catalog.Input{Name: f.Name, Label: f.Label, Type: catalog.TypeText, Default: f.Value(), Required: true}
 		if f.IsPort() {
@@ -51,8 +51,13 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
+	host, err := h.formHost(r.PostForm.Get("host"))
+	if err != nil {
+		h.refuseEntries(w, "No stack was created", entryProblem{Entry: "host", Why: err.Error()})
+		return
+	}
 	// The route names the recipe; the record names the stack too.
-	audit.NoteTarget(r.Context(), "", name, "")
+	audit.NoteTarget(r.Context(), host, name, "")
 	files, secrets, problems := recipe.Build(name, h.Engine, r.PostForm.Get)
 	if len(problems) > 0 {
 		refused := make([]entryProblem, len(problems))
@@ -62,7 +67,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.refuseEntries(w, "No stack was created", refused...)
 		return
 	}
-	made, err := h.Stacks.CreateFiles("", name, recipes.MainFile, files)
+	made, err := h.Stacks.CreateFiles(host, name, recipes.MainFile, files)
 	if err != nil {
 		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return

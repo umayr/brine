@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -157,7 +158,10 @@ func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 type createRequest struct {
-	Name       string `json:"name"`
+	Name string `json:"name"`
+	// Host is the host's name as a stack's address has it; without one the
+	// stack is on Brine's own machine.
+	Host       string `json:"host"`
 	PklContent string `json:"pkl_content"`
 	// Compose, when given, is what the stack is converted from: the values of
 	// its env files are saved with the stack, and pkl_content may be left out.
@@ -171,6 +175,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Compose != nil {
+		req.Compose.Host = cmp.Or(req.Host, req.Compose.Host)
 		h.createFromCompose(w, r, req.Name, req.PklContent, *req.Compose)
 		return
 	}
@@ -178,7 +183,12 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and pkl_content are required")
 		return
 	}
-	stack, err := h.Stacks.Create(req.Name, pkl.WithStackName(req.PklContent, req.Name))
+	host, ok := h.newStackHost(req.Host)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "host: there is no such host")
+		return
+	}
+	stack, err := h.Stacks.CreateFiles(host, req.Name, "compose.pkl", map[string]string{"compose.pkl": pkl.WithStackName(req.PklContent, req.Name)})
 	if err != nil {
 		status := http.StatusBadRequest
 		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
@@ -1033,6 +1043,22 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// newStackHost is the host a body names for a new stack, by the name or ID its
+// address has; none is Brine's own machine.
+func (h *stackHandler) newStackHost(name string) (string, bool) {
+	if name == "" {
+		return "", true
+	}
+	id, ok := hosts.ByAddressName(h.Paired, name)
+	if ok && id != "" {
+		ok = h.Paired != nil
+		if ok {
+			_, ok = h.Paired.Get(id)
+		}
+	}
+	return id, ok
+}
+
 // --- Git operations ---
 
 // createFromGit clones a remote repo and registers the stack.
@@ -1049,7 +1075,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	stack, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, "", req.Name, &req.Git, req.Entrypoint)
+	stack, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, req.Host, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
@@ -1064,6 +1090,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 
 type gitCreate struct {
 	Name       string
+	Host       string // the host's ID, "" for Brine's own machine
 	Entrypoint string // filename within folder, default compose.pkl
 	Git        store.GitSource
 	Submodules *bool // nil is the default in Settings → Git
@@ -1075,6 +1102,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	var req gitCreate
 	var body struct {
 		Name       string          `json:"name"`
+		Host       string          `json:"host"`
 		Git        json.RawMessage `json:"git"`
 		Entrypoint string          `json:"entrypoint"`
 	}
@@ -1104,7 +1132,11 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	if err := store.ValidateNewStackName(body.Name); err != nil {
 		return req, fmt.Errorf("name: %w", err)
 	}
-	if err := h.Stacks.NameFree("", body.Name, ""); err != nil {
+	var known bool
+	if req.Host, known = h.newStackHost(body.Host); !known {
+		return req, errors.New("host: there is no such host")
+	}
+	if err := h.Stacks.NameFree(req.Host, body.Name, ""); err != nil {
 		return req, errors.New("name: a stack of that name already exists")
 	}
 	if src.Folder != "" && !filepath.IsLocal(src.Folder) {

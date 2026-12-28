@@ -364,7 +364,12 @@ func (h *catalogPages) apiCatalogCreate(w http.ResponseWriter, r *http.Request) 
 		}
 		return ""
 	}
-	made, problems, ok := h.makeFromApp(w, r, shelf.ID, app, req.Name, req.Host, value, false)
+	host, err := h.formHost(req.Host)
+	if err != nil {
+		fail(http.StatusBadRequest, "no stack was made", []string{"host: " + err.Error()})
+		return
+	}
+	made, problems, ok := h.makeFromApp(w, r, shelf.ID, app, req.Name, host, value, false)
 	switch {
 	case !ok:
 	case len(problems) > 0:

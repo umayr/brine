@@ -100,16 +100,16 @@ func (s *FSStore) scan() ([]stackFolder, error) {
 	return folders, err
 }
 
-// readFolders reads every folder of a stack. Those that share a name, as a
-// folder copied by hand would, are all unreadable, so that nothing acts on the
-// wrong one.
+// readFolders reads every folder of a stack. Those that share a name on a host,
+// as a folder copied by hand would, are all unreadable, so that nothing acts on
+// the wrong one. One whose host is not known may be on any.
 func (s *FSStore) readFolders() ([]stackFolder, error) {
 	entries, err := os.ReadDir(filepath.Join(s.dataDir, "stacks"))
 	if err != nil {
 		return nil, fmt.Errorf("read stacks dir: %w", err)
 	}
 	var out []stackFolder
-	named := map[string]int{}
+	named, anywhere := map[[2]string]int{}, map[string]bool{}
 	for _, entry := range entries {
 		one := stackFolder{id: StackID(entry.Name())}
 		if !entry.IsDir() || ValidateStackID(one.id) != nil {
@@ -120,11 +120,15 @@ func (s *FSStore) readFolders() ([]stackFolder, error) {
 		} else {
 			one.name, one.host, one.anyHost = s.lastKnown(one.id)
 		}
-		named[one.name]++
+		if one.anyHost {
+			anywhere[one.name] = true
+		} else {
+			named[[2]string{one.host, one.name}]++
+		}
 		out = append(out, one)
 	}
 	for i := range out {
-		if one := &out[i]; one.err == nil && named[one.name] > 1 {
+		if one := &out[i]; one.err == nil && (named[[2]string{one.host, one.name}] > 1 || anywhere[one.name]) {
 			one.stack, one.err = nil, fmt.Errorf("two stacks are named %q", one.name)
 		}
 	}
@@ -168,7 +172,7 @@ func (s *FSStore) nameFree(host, name string, except StackID) error {
 		return err
 	}
 	for _, one := range folders {
-		if one.id != except && one.name == name {
+		if one.id != except && one.name == name && one.on(host) {
 			return &ExistsError{name}
 		}
 	}

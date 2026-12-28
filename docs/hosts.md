@@ -71,6 +71,10 @@ deploys and checks nothing there. A request that was running stays unknown and i
 settled when the agent is back. A Brine you built yourself without a release
 version uses an agent of any version, so keep them alike yourself.
 
+**Names.** A stack's name is unique on its host only, so two hosts can each have a
+stack `dns`, at `/stacks/<host>/dns`. A new stack is made on the host you choose,
+and a change of target is refused when that host has a stack of the name.
+
 **Move a stack to another target.** Press the stack's name, then **Change**
 beside **Target**, and **Set target**. It moves and removes nothing; to take the
 data along, use **Move with its data** there ([how](moving-a-stack.md)). Git

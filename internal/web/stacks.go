@@ -295,7 +295,12 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 
 	entrypointContent = pkl.WithStackName(entrypointContent, name)
 
-	made, err := h.Stacks.Create(name, entrypointContent)
+	host, err := h.formHost(r.FormValue("host"))
+	if err != nil {
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "host", Why: err.Error()})
+		return
+	}
+	made, err := h.Stacks.CreateFiles(host, name, "compose.pkl", map[string]string{"compose.pkl": entrypointContent})
 	if err != nil {
 		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
@@ -406,9 +411,14 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		Submodules:   r.FormValue("git_submodules") == "on",
 	}
 
+	host, err := h.formHost(r.FormValue("host"))
+	if err != nil {
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "host", Why: err.Error()})
+		return
+	}
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
 	defer cancel()
-	made, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, "", name, src, entrypoint)
+	made, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, host, name, src, entrypoint)
 	if err != nil {
 		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
