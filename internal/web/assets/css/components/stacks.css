@@ -17,7 +17,7 @@
 .ui-stack-name:hover { color: var(--accent); text-decoration: none; }
 .ui-stack-version { flex: 0 2 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-family-code); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
 .ui-stack-line > .ui-word { flex: none; }
-.ui-item-app { flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); color: var(--text-dim); }
+.ui-item-app { flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); cursor: pointer; }
 .ui-item-app:hover { color: var(--text-default); background: var(--line-subtle); }
 .ui-item-app svg { width: 0.9375rem; height: 0.9375rem; }
 .ui-stacks-nomatch { color: var(--text-muted); }
@@ -37,8 +37,18 @@
 .ui-tv tr[hidden] { display: none; }
 .ui-tv-name { width: 50%; }
 .ui-tv-host, .ui-tv-deployed { color: var(--text-muted); }
-.ui-tv-address a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
-.ui-tv-address a:hover { color: var(--accent); text-decoration: none; }
+.ui-tv-address > a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
+.ui-tv-address > a:hover { color: var(--accent); text-decoration: none; }
+.ui-tv-address .ui-opens { min-height: 1.5rem; color: var(--text-muted); }
+/* The menu of a stack with several apps: each app's service and address. */
+.ui-apps { flex: none; display: inline-block; }
+.ui-app-menu { width: max-content; white-space: normal; }
+.ui-app-menu span { flex: 1; min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+/* The list is in columns, which would be shared out again around a menu inside them: its menu belongs to the page,
+   stays where it would be in the row, and ends where its button does. */
+.ui-list .ui-apps { position: static; }
+.ui-list .ui-app-menu { top: auto; right: auto; max-width: min(19rem, 100vw - var(--space-8)); transform: translateX(calc(1.75rem - 100%)); }
+.ui-app-menu svg { flex: none; width: 0.8125rem; height: 0.8125rem; color: var(--text-dim); }
 .ui-tv-address svg { width: 0.8125rem; height: 0.8125rem; color: var(--text-dim); }
 .ui-tv td:last-child { padding-right: 0; }
 .ui-dim { color: var(--text-dim); }
@@ -54,6 +64,7 @@
   .ui-item { min-height: 2.75rem; }
   .ui-stack-line { flex-wrap: wrap; min-height: 2.75rem; align-content: center; }
   .ui-item-app { width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2)); }
+  .ui-list .ui-app-menu { transform: translateX(calc(2.75rem - 100%)); }
   .ui-tv, .ui-tv tbody { display: block; }
   .ui-tv thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .ui-tv tbody tr { display: flex; align-items: center; gap: var(--space-3); }
@@ -82,7 +93,7 @@
   .ui-stack-use > [data-use] { min-width: 3.25rem; text-align: right; }
   .ui-stack-use > [data-use="memory"] { min-width: 4.5rem; }
   /* The figures stand in one column, with or without an address to open. */
-  .ui-item:not(:has(> .ui-item-app)) > .ui-stack-use { margin-right: 1.75rem; }
+  .ui-item:not(:has(.ui-item-app)) > .ui-stack-use { margin-right: 1.75rem; }
   .ui-tv-use { display: table-cell; width: 7rem; color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
   .ui-tv th.ui-tv-use, .ui-tv td.ui-tv-use { text-align: right; }
   .ui-tv th.ui-tv-use { color: var(--text-dim); }
