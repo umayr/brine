@@ -107,12 +107,16 @@ whether Brine manages them, and the file status Dill reports for Brine's own hos
 (unknown for hosts that are not connected, read-only or silent). In a secret's
 row, **Bind** it to a connection and reference, or
 **Set** its [value](#type-a-value); **Bind another name** is for one the source does
-not grant. An Infisical folder starts as the connection's own. A new stack that
-still lacks a secret says so, and so does a Plan refused for one. Secret and stack
+not grant. An Infisical folder starts as the connection's own. Secret and stack
 names match
 `^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name. A
 stack whose name has `_` or starts with a digit cannot use secrets; the panel
 says so.
+
+Until each granted secret has a value, the owner sees **N secrets missing** on
+every tab of the stack's page, with **Set** for a browser sign-in; a Plan refused
+for one says so too. A bound secret counts as having a value. If the stack's host
+cannot be asked, the page claims neither way.
 
 A name with a binding or a typed value is **managed**: Brine writes its file.
 Any other is **external**: Brine never writes, replaces or removes it.

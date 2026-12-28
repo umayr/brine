@@ -23,12 +23,13 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
     await create();
     // Its secret is still to be set, so nothing is planned.
     await expect(page).toHaveURL(new URL(`${stackPath(name)}?secret=pg-password`, base).href);
-    const missing = page.getByRole('status').filter({ hasText: '1 secret missing' });
+    const missing = page.locator('#stack-secrets-needed');
     await missing.getByRole('button', { name: '1 secret missing' }).press('Enter');
     await expect(missing).toContainText('pg-password');
     expect(await fits()).toBe(true);
     await page.getByRole('tab', { name: 'Compose' }).click();
     await expect(page.getByRole('button', { name: 'inputs.pkl' })).toBeVisible();
+    await expect(missing).toBeVisible();
     expect(await fits()).toBe(true);
 
     await create();

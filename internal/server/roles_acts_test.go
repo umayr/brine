@@ -127,6 +127,24 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 	}
 }
 
+// Which secrets lack a value is the Variables tab's to say, which is the
+// owner's: nobody below is given the line or asks for it.
+func TestOnlyAnOwnerReadsWhichSecretsAreNeeded(t *testing.T) {
+	t.Parallel()
+	f := withStack(t)
+	for role, allowed := range map[auth.Role]bool{auth.RoleViewer: false, auth.RoleDeployer: false, auth.RoleOwner: true} {
+		who := f.session(t, "sso:"+role.String(), role)
+		page := f.send(f.as(who, false, http.MethodGet, "/stacks/local/web")).Body.String()
+		if got := strings.Contains(page, "needed-secrets"); got != allowed {
+			t.Errorf("%s: page reads the line %v", role, got)
+		}
+		w := f.send(f.as(who, false, http.MethodGet, "/web/stacks/local/web/needed-secrets"))
+		if got := w.Code == http.StatusOK; got != allowed || !allowed && w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", role, w.Code, w.Body.String())
+		}
+	}
+}
+
 // Activity links the audit log for the owner, who alone may read it.
 func TestActivityLinksTheAuditLogForTheOwner(t *testing.T) {
 	t.Parallel()

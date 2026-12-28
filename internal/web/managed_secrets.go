@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -24,6 +25,7 @@ type secretPages struct{ *Handler }
 func (h *secretPages) routes(r router) {
 	r.short.Get("/settings/secrets", h.secretSettings)
 	r.short.Get("/web/stacks/{host}/{name}/managed-secrets", h.managedSecrets)
+	r.short.Get("/web/stacks/{host}/{name}/needed-secrets", h.neededSecrets)
 	r.short.Post("/stacks/{host}/{name}/managed-secrets", h.saveManagedSecret)
 	r.short.Post("/stacks/{host}/{name}/managed-secrets/typed", h.typedSecret)
 	r.short.Get("/variables", h.variablesPage)
@@ -75,22 +77,64 @@ func secretsNameRefused(stack string) string {
 }
 
 func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
+	if d, ok := h.askSecretsPanel(w, r); ok {
+		h.render(w, "managed-secrets", d)
+	}
+}
+
+// askSecretsPanel is the panel of the stack a GET names. Without one it has
+// answered.
+func (h *secretPages) askSecretsPanel(w http.ResponseWriter, r *http.Request) (managedSecretsData, bool) {
+	var none managedSecretsData
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := h.stackAt(w, r)
 	if !ok {
-		return
+		return none, false
 	}
 	unlock, ok := h.readStack(w, r, id)
 	if !ok {
-		return
+		return none, false
 	}
 	defer unlock()
 	stack, err := h.Stacks.Get(id)
 	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return none, false
+	}
+	return h.secretsPanel(r, stack, unlock), true
+}
+
+type neededSecretsData struct {
+	Ref    string // the stack's "host/name"
+	Names  []string
+	CanSet bool
+}
+
+// neededSecrets is the stack page's line of the secrets that have no value yet,
+// empty when there are none or that cannot be known.
+func (h *secretPages) neededSecrets(w http.ResponseWriter, r *http.Request) {
+	panel, ok := h.askSecretsPanel(w, r)
+	if !ok {
 		return
 	}
-	h.render(w, "managed-secrets", h.secretsPanel(r, stack, unlock))
+	d := neededSecretsData{Ref: panel.Ref, CanSet: panel.CanType}
+	for _, row := range panel.Rows {
+		if row.needed() {
+			d.Names = append(d.Names, row.Name)
+		}
+	}
+	h.render(w, "needed-secrets", d)
+}
+
+// needed is whether a Plan would be refused because this secret has no value.
+// Brine writes a bound one before the Plan, and a file status that was not read
+// says nothing.
+func (r managedSecretRow) needed() bool {
+	if !r.Declared || r.Managed || r.Status == "" || r.Status == string(host.SecretUnavailable) {
+		return false
+	}
+	// Retype is a typed value that a Plan refuses though its file is there.
+	return r.Status != string(host.SecretPresent) || r.Retype != ""
 }
 
 // secretsPanel is the stack's Secrets panel. The caller holds the stack, and may

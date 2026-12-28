@@ -139,3 +139,48 @@ test('a page that is not secure says the value crosses the network unencrypted',
   await panel.locator(setApiToken).click();
   await expect(panel.getByText('crosses the network unencrypted').first()).toBeVisible();
 });
+
+test('a new stack says on every visit that a secret is missing, until it is set', async ({ page }, info) => {
+  await open(page);
+  await page.goto(`${base}/stacks/new`);
+  await page.getByRole('button', { name: /^PostgreSQL/ }).click();
+  await page.getByRole('button', { name: /^Name, / }).click();
+  await page.getByRole('group', { name: 'Apps' }).getByLabel('Name', { exact: true }).fill('recipe-pg-line');
+  await page.locator('[data-create-submit]:visible').click();
+  await page.waitForURL(/recipe-pg-line\?secret=/);
+  const line = page.locator('#stack-secrets-needed');
+  await expect(line).toContainText('1 secret missing');
+
+  // Left and visited again, at an address that says nothing.
+  await page.goto(`${base}/stacks`);
+  await page.goto(`${base}${stackPath('recipe-pg-line')}`);
+  await expect(line).toContainText('1 secret missing');
+  await page.locator('#tab-Logs').click();
+  await expect(line).toBeVisible();
+
+  for (const theme of ['light', 'dark']) {
+    for (const [size, width, height] of [['1280', 1280, 800], ['390', 390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((mode) => window.setBrineTheme(mode), theme);
+      await page.goto(`${base}${stackPath('recipe-pg-line')}`);
+      await expect(line).toContainText('1 secret missing');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`needed-${theme}-${size}.png`) });
+    }
+  }
+
+  await line.getByRole('button', { name: '1 secret missing' }).press('Enter');
+  await expect(line).toContainText('pg-password');
+  await line.getByRole('link', { name: 'Set' }).press('Enter');
+  await page.waitForURL(/tab=variables/);
+  await expect(line).toContainText('1 secret missing');
+  await page.evaluate(() => { window.notReloaded = true; });
+  const set = page.locator('[data-set-secret="pg-password"]');
+  await set.scrollIntoViewIfNeeded();
+  await set.press('Enter');
+  await page.getByLabel('Value of pg-password').fill('synthetic-value');
+  await page.getByLabel('Value of pg-password').press('Enter');
+  await expect(line).toBeEmpty();
+  await expect(line).toBeHidden();
+  expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+});
