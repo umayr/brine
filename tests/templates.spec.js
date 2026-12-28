@@ -81,7 +81,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
   test.setTimeout(180000);
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-templates-'));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brine-templates-')));
   const origin = path.join(dir, 'homelab');
   write(origin, { 'shared/web.pkl': template, 'blog/compose.pkl': stack('../shared/web.pkl', 'blog'), 'wiki/compose.pkl': stack('../shared/web.pkl', 'wiki') });
   const git = (...args) => execFileSync('git', ['-C', origin, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args]);
@@ -136,7 +136,7 @@ test('the editor completes a setting of the template', async ({ page }) => {
   await signIn(page);
   await page.goto(base + `${stackPath('site')}/edit`);
   await page.locator('.cm-content').click();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('amends "web.pkl"\n\napp');
   const list = page.locator('.cm-tooltip-autocomplete');
   await expect(list).toContainText('appImage');
