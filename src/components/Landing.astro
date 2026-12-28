@@ -1,0 +1,102 @@
+---
+import Shot from './Shot.astro';
+import site from '../../site.json';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+// What Dill answers, word for word, to each of these.
+const mistakes = [
+  { line: 'restart = "allways"', at: '"allways"', says: 'Expected value of type "no"|"always"|"on-failure"|"unless-stopped", but got "allways".', else: 'Compose takes it. The engine refuses it at start.' },
+  { line: 'memLimit = 512', at: '512', says: 'Expected value of type DataSize, but got type Int.', else: 'Compose takes it: 512 bytes.' },
+  { line: 'published = 8080', at: '8080', says: 'services "books" and "comics" both publish host port 8080/tcp on all addresses', else: 'Compose takes it. The second app fails to start.' },
+];
+const steps = [
+  { shot: 'plan', title: 'Before', text: 'You approve a plan, field by field. If the stack or the host changed since, it does not run.', alt: 'A plan that changes the image of one service' },
+  { shot: 'deploy-rolled-back', title: 'During', text: 'Data can be saved before an image changes. If the new containers fail, the old ones come back.', alt: 'A deploy that failed and went back to the old containers' },
+  { shot: 'history', title: 'After', text: 'Each container has a result. When it cannot be known, Brine says unknown and waits for you.', alt: 'The history of a stack' },
+];
+const areas = [
+  ['Stacks', [['Write one', 'stacks/editor'], ['Pick an app', 'stacks/catalog'], ['Bring in what runs', 'start/bring-in'], ['Follow a Git repository', 'stacks/git']]],
+  ['Every day', [['Update images', 'updates/images'], ['Save and restore data', 'backups/data'], ['Get alerts', 'automation/alerts'], ['Go back', 'stacks/going-back']]],
+  ['Many machines', [['Add a host', 'hosts/add'], ['Move a stack', 'stacks/move'], ['Run one action over many', 'stacks/groups'], ['Podman', 'hosts/podman']]],
+  ['Safely', [['Secrets', 'stacks/secrets'], ['Sign-in and roles', 'access/people'], ['Coding agents', 'automation/agents'], ['Audit log', 'access/audit']]],
+] as const;
+---
+<div class="land not-content">
+  <section class="hero-text">
+    <h1>A typed, safe way to run your container stacks</h1>
+    <p>On one machine or several, with Docker or Podman. You see what a deploy will change before it runs, and what really happened after.</p>
+    <p class="go"><a class="primary" href={`${base}/start/install/`}>Install</a><a href={`${base}/start/how-a-deploy-works/`}>How a deploy works</a></p>
+  </section>
+
+  <Shot name="dashboard" alt="Brine's dashboard: two hosts and their stacks, one with a newer image" eager />
+
+  <section>
+    <h2>YAML takes your mistakes. Brine hands them back.</h2>
+    <p class="lead">A stack is written in <a href="https://pkl-lang.org">Pkl</a>, a configuration language with types. A mistake shows while you type, before anything runs.</p>
+    <dl class="mistakes">
+      {mistakes.map((m) => (
+        <div>
+          <dt><code>{m.line.slice(0, m.line.lastIndexOf(m.at))}<mark>{m.at}</mark></code></dt>
+          <dd class="says">{m.says}</dd>
+          <dd class="else">{m.else}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section>
+    <h2>A deploy you can trust</h2>
+    {steps.map((s) => (
+      <div class="step">
+        <div><h3>{s.title}</h3><p>{s.text}</p></div>
+        <Shot name={s.shot} alt={s.alt} />
+      </div>
+    ))}
+  </section>
+
+  <section>
+    <h2>What you can do</h2>
+    <div class="areas">
+      {areas.map(([title, links]) => (
+        <div><h3>{title}</h3><ul>{links.map(([text, to]) => <li><a href={`${base}/${to}/`}>{text}</a></li>)}</ul></div>
+      ))}
+    </div>
+  </section>
+
+  <section class="young">
+    <h2>Brine is young</h2>
+    <p>This is version {site.version}. One release may break what the last one did: try it on something you can afford to lose, and keep your own backups. <a href={`${base}/start/what/`}>When not to use it</a></p>
+  </section>
+</div>
+
+<style>
+  .land { max-width: 64rem; margin-inline: auto; padding-block: clamp(1.5rem, 6vw, 4.5rem) 4rem; display: grid; gap: clamp(3rem, 8vw, 6rem); }
+  .land > :global(.shots) { margin-top: clamp(-3.5rem, -4vw, -1rem); }
+  h1 { max-width: 17ch; margin: 0; font-size: clamp(2.25rem, 6.2vw, 4rem); line-height: 1.04; letter-spacing: -0.04em; font-weight: 600; text-wrap: balance; color: var(--sl-color-white); }
+  h2 { max-width: 24ch; margin: 0 0 0.75rem; font-size: clamp(1.5rem, 3.4vw, 2.125rem); line-height: 1.15; letter-spacing: -0.03em; font-weight: 600; text-wrap: balance; color: var(--sl-color-white); }
+  h3 { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; letter-spacing: 0; color: var(--sl-color-white); }
+  p { margin: 0; max-width: 58ch; color: var(--sl-color-gray-2); line-height: 1.6; }
+  a { color: var(--sl-color-text-accent); }
+  .hero-text p { margin-top: 1.25rem; font-size: clamp(1.0625rem, 2vw, 1.25rem); max-width: 46ch; }
+  .hero-text .go { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; margin-top: 1.75rem; font-size: 1rem; }
+  .primary { padding: 0.625rem 1.25rem; border-radius: 0.375rem; background: var(--sl-color-accent); color: var(--sl-color-text-invert); font-weight: 600; text-decoration: none; }
+  .primary:hover { filter: brightness(1.08); }
+  .mistakes { margin: 2rem 0 0; border-top: 1px solid var(--sl-color-hairline-light); }
+  .mistakes div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 0.25rem 2rem; padding-block: 1.125rem; border-bottom: 1px solid var(--sl-color-hairline-light); }
+  .mistakes dt { grid-row: span 2; }
+  .mistakes dd { margin: 0; }
+  .mistakes code { font-family: var(--__sl-font-mono); font-size: 0.9375rem; color: var(--sl-color-gray-1); }
+  .mistakes mark { background: none; color: inherit; text-decoration: underline wavy var(--brine-wrong) 1.5px; text-underline-offset: 0.3em; }
+  .says { font-family: var(--__sl-font-mono); font-size: 0.875rem; line-height: 1.55; color: var(--brine-wrong); }
+  .else { font-size: 0.9375rem; color: var(--sl-color-gray-3); }
+  .step { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 1rem 2rem; align-items: start; padding-block: 1.5rem; }
+  .step p { font-size: 0.9375rem; }
+  .land :global(.shot img) { display: block; width: 100%; height: auto; border: 1px solid var(--sl-color-hairline-light); border-radius: 0.5rem; }
+  .areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 2rem; margin-top: 1.5rem; }
+  .areas ul { margin: 0; padding: 0; list-style: none; }
+  .areas li { padding-block: 0.25rem; }
+  .areas a { text-decoration: none; }
+  .areas a:hover, .young a:hover { text-decoration: underline; }
+  .young { padding-top: 2rem; border-top: 1px solid var(--sl-color-hairline-light); }
+  @media (max-width: 45rem) { .mistakes div, .step { grid-template-columns: minmax(0, 1fr); } .mistakes dt { grid-row: auto; } }
+</style>

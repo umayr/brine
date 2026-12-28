@@ -71,3 +71,10 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .sl-markdown-content table { display: table; width: 100%; font-size: 0.9375rem; }
 .sl-markdown-content :is(th, td) { vertical-align: top; }
 @media (max-width: 40rem) { .sl-markdown-content table { display: block; overflow-x: auto; } }
+
+/* The page that you are on: a mark at rest, not a filled button. */
+.sidebar-content a[aria-current='page'], .sidebar-content a[aria-current='page']:is(:hover, :focus) { background: var(--sl-color-gray-6); color: var(--sl-color-white); }
+
+/* The front page has a title of its own. */
+body:has(.land) main > .content-panel:first-child, body:has(.land) main footer { display: none; }
+body:has(.land) main > .content-panel { border: 0; }

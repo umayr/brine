@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/check.mjs",
+    "build": "astro build --force && node scripts/check.mjs",
     "preview": "astro preview"
   },
   "engines": {

@@ -1,13 +1,13 @@
-const group = (label, ...slugs) => ({ label, items: slugs });
+const group = (label, ...slugs) => ({ label, collapsed: label !== 'Start', items: slugs });
 
 export const sidebar = [
   group('Start', 'start/what', 'start/install', 'start/first-stack', 'start/how-a-deploy-works', 'start/bring-in', 'start/from-compose'),
-  group('Stacks', 'stacks/page', 'stacks/editor', 'stacks/deploy', 'stacks/going-back', 'stacks/variables', 'stacks/secrets', 'stacks/jobs', 'stacks/git', 'stacks/catalog', 'stacks/groups', 'stacks/move', 'stacks/remove'),
+  group('Stacks', 'stacks/page', 'stacks/editor', 'stacks/deploy', 'stacks/going-back', 'stacks/file-versions', 'stacks/variables', 'stacks/secrets', 'stacks/jobs', 'stacks/data', 'stacks/keep-running', 'stacks/git', 'stacks/catalog', 'stacks/groups', 'stacks/move', 'stacks/remove'),
   group('Updates and backups', 'updates/images', 'backups/data', 'backups/daily', 'backups/offsite', 'backups/brine'),
   group('Hosts', 'hosts/add', 'hosts/settings', 'hosts/containers', 'hosts/resources', 'hosts/podman'),
   group('People and access', 'access/sign-in', 'access/provider', 'access/people', 'access/tokens', 'access/audit', 'access/security'),
   group('Alerts and automation', 'automation/alerts', 'automation/webhooks', 'automation/agents', 'automation/command-line', 'automation/metrics'),
-  group('Recipes', 'recipes/basics', 'recipes/services', 'recipes/networks', 'recipes/data', 'recipes/sharing', 'recipes/fields'),
+  group('Recipes', 'recipes/basics', 'recipes/services', 'recipes/networks', 'recipes/data', 'recipes/blocks', 'recipes/sharing', 'recipes/fields'),
   group('Dill', 'dill/start', 'dill/commands', 'dill/from-compose', 'dill/from-quadlet', 'dill/failures', 'dill/output'),
   group('Reference', 'reference/flags', 'reference/settings-file', 'reference/api', 'reference/upgrade', 'reference/remove', 'reference/limits', 'reference/troubleshooting'),
 ];
