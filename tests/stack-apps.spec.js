@@ -140,6 +140,16 @@ test('o opens the one app of a stack', async ({ page }) => {
   await expect(await popup).toHaveURL('https://grafana.example.test/');
 });
 
+test('i opens the details of a stack and closes them', async ({ page }) => {
+  await open(page, '/stacks/observability');
+  const facts = page.locator('#stack-facts');
+  await expect(facts).toBeHidden();
+  await page.keyboard.press('i');
+  await expect(facts).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(facts).toBeHidden();
+});
+
 test('a phone on Stacks, which is a table, has the sign at the end of the row', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, '/stacks');
