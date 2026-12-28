@@ -8,6 +8,7 @@
   <ul class="stack-rows" aria-label="Containers">{{range .Services}}{{if eq (len .Rows) 1}}{{range .Rows}}{{template "stack-row" (dict "Row" . "Name" .Service "Stack" $.Name "Service" .Service)}}{{end}}{{else}}{{template "stack-row-group" (dict "Service" . "Stack" $.Name)}}{{end}}{{end}}</ul>
   {{else if .NotDeployed}}<p class="stack-empty" id="stack-not-deployed">Not deployed</p>
   {{else}}<p class="stack-empty">No containers</p>{{end}}
+  {{with .Unlimited}}<p class="ui-note" data-unlimited>No memory limit: {{range $i, $s := .}}{{if $i}}, {{end}}<bdi>{{$s}}</bdi>{{end}}.</p>{{end}}
   {{if .Jobs}}{{template "ui/opens" (dict "ID" "stack-jobs" "Text" "Finished jobs")}}
   <ul class="stack-rows" id="stack-jobs" aria-label="Finished jobs" hidden>{{range .Jobs}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Name)}}{{end}}</ul>{{end}}
 </div>{{end}}
@@ -20,18 +21,20 @@
 
 {{define "stack-row-group"}}{{$s := .Service}}{{$id := printf "service-%s" $s.Name}}<li class="stack-row ui-line" id="{{$id}}" data-row data-group="{{$s.Name}}" data-usage-service="{{$s.Name}}">
   {{template "ui/mark" (dict "Kind" $s.Mark "Label" (or (and (not $s.Words) "Running") ""))}}
-  {{if lt $s.Bad (len $s.Rows)}}{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}{{template "stack-row-group-says" $s}}</button>{{else}}{{template "stack-row-group-says" $s}}{{end}}
+  <span class="stack-row-name">{{if lt $s.Bad (len $s.Rows)}}{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}{{template "stack-row-group-says" $s}}</button>{{else}}{{template "stack-row-group-says" $s}}{{end}}{{template "stack-row-address" (dict "Address" $s.Address "Name" $s.Name)}}</span>
   {{template "stack-row-figures"}}
-  {{if $s.Bad}}<ul class="stack-rows stack-row-more" aria-label="Containers of {{$s.Name}} that need a look">{{range slice $s.Rows 0 $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>{{end}}
-  <ul class="stack-rows stack-row-more" id="{{$id}}-more" aria-label="{{if $s.Bad}}Other containers{{else}}Containers{{end}} of {{$s.Name}}" hidden>{{range slice $s.Rows $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>
+  {{if $s.Bad}}<ul class="stack-rows stack-row-more" aria-label="Containers of {{$s.Name}} that need a look">{{range slice $s.Rows 0 $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack "Grouped" true)}}{{end}}</ul>{{end}}
+  <ul class="stack-rows stack-row-more" id="{{$id}}-more" aria-label="{{if $s.Bad}}Other containers{{else}}Containers{{end}} of {{$s.Name}}" hidden>{{range slice $s.Rows $s.Bad}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack "Grouped" true)}}{{end}}</ul>
 </li>{{end}}
 {{define "stack-row-group-says"}}<span class="stack-row-says"><b>{{.Name}}</b> <span class="stack-row-version">×{{len .Rows}}</span>{{with .Words}} <span class="stack-row-words ui-word-{{$.Mark}}">{{.}}</span>{{end}}</span>{{end}}
+
+{{define "stack-row-address"}}{{$name := .Name}}{{with .Address}}{{if .URL}}<a class="stack-row-app" href="{{.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{$name}}, {{.Text}}" data-service-address>{{.Text}}{{icon "external-link"}}</a>{{else if .Port}}<span class="stack-row-app stack-mono" data-service-port>{{.Port}}</span>{{end}}{{end}}{{end}}
 
 {{define "stack-row-figures"}}<span class="stack-row-fig" data-usage="cpu"></span><span class="stack-row-fig" data-usage="memory"></span>{{end}}
 
 {{define "stack-row"}}{{$r := .Row}}{{$id := printf "container-%s" $r.Name}}{{$wrong := eq $r.Mark "wrong"}}<li class="stack-row ui-line{{if $wrong}} stack-row-wrong{{end}}" id="{{$id}}" data-row data-href="{{$r.Href}}" data-service="{{$r.Service}}"{{with .Service}} data-usage-service="{{.}}"{{end}}>
   {{template "ui/mark" (dict "Kind" $r.Mark "Label" (or $r.Doing (and (not $r.Words) "Running") ""))}}
-  {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-row-says"><b>{{.Name}}</b>{{with $r.Version}} <span class="stack-row-version">{{.}}</span>{{end}}{{with $r.To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">deploying: </span><b>{{.}}</b></span>{{else}}{{with $r.Update}}{{with .To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></span>{{end}}{{end}}{{end}}{{with $r.Words}} <span class="stack-row-words ui-word-{{$r.Mark}}" data-tip="{{$r.Status}}">{{.}}</span>{{end}}</span></button>
+  <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-row-says"><b>{{.Name}}</b>{{with $r.Version}} <span class="stack-row-version">{{.}}</span>{{end}}{{with $r.To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">deploying: </span><b>{{.}}</b></span>{{else}}{{with $r.Update}}{{with .To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></span>{{end}}{{end}}{{end}}{{with $r.Words}} <span class="stack-row-words ui-word-{{$r.Mark}}" data-tip="{{$r.Status}}">{{.}}</span>{{end}}</span></button>{{if not .Grouped}}{{template "stack-row-address" (dict "Address" $r.Address "Name" .Name)}}{{end}}</span>
   {{template "stack-row-figures"}}
   <span class="stack-row-acts"><a class="ui-button ui-button-ghost ui-button-xs" href="{{$r.LogsHref}}" aria-label="Logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>
     {{- if $r.Base}}{{if or (eq $r.State "running") (eq $r.State "restarting")}}{{template "stack-row-act" (dict "Row" $r "Do" "restart" "Label" "Restart" "Stands" $wrong)}}{{template "stack-row-act" (dict "Row" $r "Do" "stop" "Label" "Stop")}}

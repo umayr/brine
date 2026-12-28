@@ -47,7 +47,7 @@ func TestMayKeep(t *testing.T) {
 		t.Fatal("after its own restart:", err)
 	}
 
-	r.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	r.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)
 	}

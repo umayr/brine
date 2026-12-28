@@ -39,6 +39,7 @@
 .cd-log-body .log-line[hidden] { display: none; }
 .log-time, .log-note { color: var(--text-muted); }
 .log-note { font-style: italic; }
+.log-line[data-new-day]::before { content: attr(data-day); display: block; padding-block: var(--space-2) var(--space-1); color: var(--text-dim); font-family: var(--font-family); }
 /* A service's colour only helps the eye: its name is always written. */
 .cd-logs [data-hue] { --service: var(--text-muted); }
 .cd-logs [data-hue="1"] { --service: var(--code-keyword); }

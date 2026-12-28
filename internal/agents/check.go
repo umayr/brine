@@ -36,7 +36,7 @@ func (s *Service) variables(p proposal) (given map[string]string, notGiven, notS
 	var may []string
 	if p.stack != nil {
 		may = drafts.Reads(p.source)
-		values, err := s.Variables(p.stack.Name)
+		values, err := s.Variables(p.stack.ID)
 		if err != nil {
 			return nil, nil, nil, errUnavailable
 		}

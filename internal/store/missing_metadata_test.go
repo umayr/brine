@@ -9,7 +9,7 @@ import (
 
 func TestMissingMetadataIsNotMissingRegistration(t *testing.T) {
 	root := t.TempDir()
-	s, err := NewFSStore(root)
+	s, err := newNameStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}

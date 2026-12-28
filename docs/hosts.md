@@ -28,7 +28,8 @@ Podman command has two parts.
   be reached; more access takes effect once Brine accepts the command.
 - **Allow consoles** (needs deploy access) lets the owner open a
   [console](containers.md#console) there.
-- On Podman the API socket must run: `systemctl enable --now podman.socket`.
+- On Podman the API socket must run, and the service that starts the agent after
+  a reboot: `systemctl enable --now podman.socket podman-restart.service`.
 
 ### Rootless Podman
 
@@ -60,16 +61,44 @@ rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
 remove the old one.
 
-**Upgrade**: Brine and its agents must run the **same version**. After an upgrade
-of Brine each host shows **Refused** with both versions, and its page has the
-command that replaces its agent. Run it there: it holds no code or secret. Or put
-the new image in the Compose file you started the agent with, on the same folders:
-`/var/lib/brine-agent` (`~/brine-agent` rootless) holds the key.
+### Upgrade
 
-Until then the host stays paired and its apps keep running, but Brine reads,
-deploys and checks nothing there. A request that was running stays unknown and is
-settled when the agent is back. A Brine you built yourself without a release
-version uses an agent of any version, so keep them alike yourself.
+Brine and its agents must run the **same version**. After an upgrade of Brine,
+it has each agent replace itself, one host at a time, each only after the one
+before is back. Until then a host shows **Refused** with both versions: it stays
+paired and its apps keep running, but Brine reads, deploys and checks nothing
+there. A request that was running stays unknown and is settled when the agent is
+back.
+
+**Agents of v0.45.0 and older do not know how.** Run the command on the host's
+page one last time. It holds no code or secret.
+
+- The host decides: `--self-upgrade`, which the join command has for deploy
+  access, and for read-only access only if you tick **Upgrade by itself**.
+- **Settings → Updates → Upgrade agents by themselves** is on at first. Off, the
+  host's page has an **Upgrade** button.
+- A failure is shown on the host's page, and in the alert for a host that is
+  gone. Brine tries again after 1, 5 and 15 minutes, then leaves it to you, and
+  meanwhile upgrades no other host by itself. Every attempt is in the audit log.
+  What the engine answered is only in the agent's own log.
+
+What the agent does: it pulls the new tag from the repository its own image came
+from, waits until nothing is being deployed or copied, and starts a helper
+`brine-agent-upgrade` from the new image. The helper renames and stops the old
+container, creates one with the same settings and the new image, and waits for
+it to tell Brine about itself and its engine. After 2 minutes without that, it
+removes the new one and starts the old one again. A helper that does not run is
+removed by the old agent after a minute. A power cut in between ends the same way: the helper
+starts with the engine and finishes. If you removed the helper, start either
+agent container and it makes one.
+
+**Not upgraded by itself**, the page says why: an agent outside a container, one
+that Compose, systemd or Quadlet manages (put the new image there), a container
+with `--rm`, and one whose folders are not on a mount. By hand, keep the same
+folders: `/var/lib/brine-agent` (`~/brine-agent` rootless) holds the key.
+
+A Brine you built yourself without a release version uses an agent of any
+version and upgrades none, so keep them alike yourself.
 
 **Move a stack to another target.** Press the stack's name, then **Change**
 beside **Target**, and **Set target**. It moves and removes nothing; to take the
@@ -105,6 +134,7 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 | `--deploy-dir` | `<state-dir>/deploy` | Dill's state, secret files, uploaded projects |
 | `--pkl` | `DILL_PKL_PATH`, else the one inside `brine` | Pkl program |
 | `--allow-console` | off | Allow consoles |
+| `--self-upgrade` | off | Let Brine [upgrade the agent](#upgrade) |
 | `--keep-images` | `2` | Replaced images kept per service |
 | `--network-range` | `10.213.0.0/16` | Addresses for a new network [when the engine has none left](../dill/docs/networks.md#when-the-engine-has-no-address-range-left). Join and upgrade commands carry Brine's own `--network-range` |
 | `--shutdown-wait` | `3m` | Wait for running deploys on SIGTERM |
@@ -212,6 +242,8 @@ stacks. A full disk is known from live figures or the
 by the one its engine reports (**this host** until it has), a paired host by the one
 you gave it; two alike are numbered. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
-the last 15 minutes, which follow your Live updates setting. See
+the last 15 minutes, which follow your Live updates setting and begin with what
+metrics history recorded of them. A host's first reading has no CPU figure; until
+the second, the last recorded one stands for it, with its time on hover, or "…". See
 [containers across hosts](containers.md#other-hosts) for containers, images and
 consoles, and [metrics history](metrics.md#metrics-history) for longer charts.

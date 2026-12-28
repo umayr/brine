@@ -34,6 +34,8 @@ and `history.json` in the backup folder (newest 100) say why.
 
 ## Restore
 
+**Restore** on **Settings → Backup** shows the drill command and links here.
+
 1. Stop Brine. Keep the damaged state aside. Snapshots in the data folder move
    with it: read them from its `backups` there.
 2. On the target machine, as Brine's user, run the [drill](#restore-drill) into an

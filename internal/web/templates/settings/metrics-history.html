@@ -8,7 +8,7 @@
   {{if and .On (not .Recording)}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Not recording" "Why" .Reason "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}{{end}}
   <dl class="ui-rows" id="metrics-history">
     <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
-    <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}not known{{end}}</dd></div>
+    <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}unknown{{end}}</dd></div>
   </dl>
   {{if .On}}<form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
@@ -22,7 +22,7 @@
     {{if .ClearError}}{{template "ui/alert" (dict "Level" "unknown" "Text" "History not readable" "Why" .ClearError "Role" "alert")}}
     {{else}}
     <form method="get" action="/settings/metrics-history/clear">
-      {{template "ui/row" (dict "For" "clear-host" "Label" "Host" "Help" "A host that was removed and paired again starts a new history. Its old samples stay until they are cleared here.")}}
+      {{template "ui/row" (dict "For" "clear-host" "Label" "Host" "Help" "A host that was removed and added again starts a new history. Its old samples stay until they are cleared here.")}}
       <select class="ui-select" id="clear-host" name="host" aria-describedby="clear-host-help">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "clear-days" "Label" "Older than")}}

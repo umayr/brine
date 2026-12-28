@@ -23,7 +23,7 @@ func TestAViewerReadsADeployWithoutItsPlan(t *testing.T) {
 	rig := newDataRig(t)
 	// Later than the stack was made: an earlier one would be another stack's.
 	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", -2*time.Minute, "")
-	rec.Stack = "app"
+	rec.Stack, rec.StackID = "app", "app"
 	rec.Plan, _ = protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{Verb: "recreate",
 		Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"},
 		Fields:   []*agentapi.PlannedField{{Name: "env.MODE", Before: "value-before", After: "value-after"}}}}})
@@ -60,7 +60,7 @@ func TestAViewerReadsThatVariablesChangedWithoutTheirNames(t *testing.T) {
 	// One that worked, and one after it that changed a variable and failed.
 	for i, outcome := range []hostdeploy.Outcome{hostdeploy.OutcomeSucceeded, hostdeploy.OutcomeFailed} {
 		last = hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, outcome, "workspace", "", time.Duration(-i-1)*time.Minute, "")
-		last.Stack, last.Plan = "app", images
+		last.Stack, last.StackID, last.Plan = "app", "app", images
 		last.VariableDigests = map[string]string{"SIGNING_NAME": string(outcome)}
 		testutil.OK(t, rig.s.deploys.Requests.Store.Save(last))
 	}

@@ -1,7 +1,7 @@
 // Containers and Images lists: one filter box, state chips and a Live indicator
 // that follows the browser's live-update preference. Rows arrive as HTMX partials;
 // this script only filters, hides and counts them, never rewrites them.
-// Images past 50 stay behind "Show N more"; containers are in groups by stack,
+// Images past 50 stay behind "Show more"; containers are in groups by stack,
 // closed unless something is wrong.
 (function () {
   const LIMIT = 50;
@@ -33,7 +33,10 @@
     const tree = view.dataset.inventoryView === 'containers';
     // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
-    let chip = 'all';
+    // A link can ask for one filter, such as ?show=nolimit.
+    const asked = new URLSearchParams(location.search).get('show');
+    let chip = chips.some(button => button.dataset.chip === asked) ? asked : 'all';
+    chips.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.chip === chip)));
     let expanded = false;
 
     const has = (row, name) => (row.dataset.tags || '').split(' ').includes(name);
@@ -111,7 +114,6 @@
       if (!more) return;
       const hiddenCount = matches.length - shown.size;
       more.hidden = hiddenCount <= 0;
-      more.textContent = `Show ${hiddenCount} more`;
     }
 
     search.addEventListener('input', () => { expanded = false; render(); });

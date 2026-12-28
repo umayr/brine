@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestCreateStackIsAllOrNothing(t *testing.T) {
@@ -18,7 +20,7 @@ func TestCreateStackIsAllOrNothing(t *testing.T) {
 	}
 	gone := func(name, why string) {
 		t.Helper()
-		if _, err := stacks.Get(name); err == nil {
+		if _, err := stacks.Get(store.StackID(name)); err == nil {
 			t.Fatalf("%s: the stack is there", why)
 		}
 		raw, _ := os.ReadFile(s.dir + "/variables.json")

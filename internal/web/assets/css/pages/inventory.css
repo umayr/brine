@@ -10,6 +10,11 @@
 .inv-pull-output { margin-top: var(--space-3); max-height: 10rem; overflow-y: auto; font-size: var(--font-size-sm); }
 
 .image-lines { --lines-figs: minmax(0, max-content) auto; }
+/* "Used by" starts at one place under every host: its width, the size's and the button's are the same in each list. */
+@media (min-width: 681px) {
+  .image-lines { --lines-figs: 16rem 5.5rem; }
+  .image-lines .ui-lines-acts { min-width: 4.5rem; }
+}
 .resource-lines { margin-bottom: var(--space-6); }
 .resource-lines .ui-lines { --lines-figs: minmax(0, max-content); }
 

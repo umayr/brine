@@ -3,6 +3,8 @@ package audit
 import (
 	"context"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // repeatEvery is how far apart the entries of requests that are alike are.
@@ -13,7 +15,10 @@ const repeatEvery = time.Hour
 const maxRepeats = 1000
 
 // repeatKey is what makes requests alike.
-type repeatKey struct{ actor, action, object, host, stack string }
+type repeatKey struct {
+	actor, action, object, host, stack string
+	id                                 store.StackID
+}
 
 type repeat struct {
 	last  Entry
@@ -43,7 +48,7 @@ func (n *objectNote) repeats() bool {
 }
 
 func (s *Store) recordRepeat(e Entry) {
-	key := repeatKey{e.Actor, e.Action, e.Object, e.Host, e.Stack}
+	key := repeatKey{e.Actor, e.Action, e.Object, e.Host, e.Stack, e.StackID}
 	s.mu.Lock()
 	if r := s.repeats[key]; r != nil {
 		r.last = e

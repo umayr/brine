@@ -14,6 +14,7 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // openRequests is what the stacks' hosts have open.
@@ -22,12 +23,12 @@ type openRequests struct {
 	held             []string
 }
 
-func (o *openRequests) Hold(_ context.Context, stack string) (func(), error) {
-	o.held = append(o.held, stack)
+func (o *openRequests) Hold(_ context.Context, stack store.StackID) (func(), error) {
+	o.held = append(o.held, string(stack))
 	return func() {}, nil
 }
 
-func (o *openRequests) Unresolved(string) (bool, error) {
+func (o *openRequests) Unresolved(store.StackID) (bool, error) {
 	if o.unreadable {
 		return false, errors.New("synthetic")
 	}
@@ -75,7 +76,7 @@ func newPlaceRig(t *testing.T) *placeRig {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"web", "db", "old"} {
-		if held, err := r.stacks.AgentUnseen(name); err != nil || held {
+		if held, err := r.stacks.AgentUnseen(store.StackID(name)); err != nil || held {
 			t.Fatal(name, "is held for another folder to look in", err)
 		}
 	}
@@ -133,14 +134,14 @@ func (r *placeRig) atNew() {
 		r.t.Fatal(got)
 	}
 	for name, auto := range map[string]bool{"web": true, "db": false, "old": false} {
-		st, err := r.stacks.Get(name)
+		st, err := r.stacks.Get(store.StackID(name))
 		if err != nil {
 			r.t.Fatal(err)
 		}
 		if g := st.Git; g.URL != r.other || g.Folder != "stacks/"+name || g.AutoDeploy != auto || g.PollInterval != "9m" || g.Repository != r.id || !g.ReadOnly || st.Host != "host-1" {
 			r.t.Fatalf("%s: %+v", name, g)
 		}
-		if held, err := r.stacks.SourceMoved(name); err != nil || held != (name != "db") {
+		if held, err := r.stacks.SourceMoved(store.StackID(name)); err != nil || held != (name != "db") {
 			r.t.Fatal(name, "held:", held, err)
 		}
 		if same := st.SameFiles; (same != nil) != (name == "db") || same != nil && len(same.Earlier) != 2 {
@@ -240,7 +241,7 @@ func TestPlaceKeepsAnAgentsHold(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	for _, name := range []string{"web", "db"} {
-		if err := r.stacks.MarkAgentSource(name, ""); err != nil {
+		if err := r.stacks.MarkAgentSource(store.StackID(name), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -254,8 +255,8 @@ func TestPlaceKeepsAnAgentsHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"web", "db"} {
-		held, err := r.stacks.AgentUnseen(name)
-		moved, e := r.stacks.SourceMoved(name)
+		held, err := r.stacks.AgentUnseen(store.StackID(name))
+		moved, e := r.stacks.SourceMoved(store.StackID(name))
 		if err != nil || e != nil || !held || moved {
 			t.Fatal(name, held, moved, err, e)
 		}
@@ -422,10 +423,10 @@ func TestPlaceAfterACrash(t *testing.T) {
 			if _, err := r.s.Sync(ctx, r.id); !errors.Is(err, ErrUnfinished) {
 				t.Fatal(err)
 			}
-			if r.stacks, err = store.NewFSStore(r.data); err != nil {
+			if r.stacks, err = testutil.NewFSStore(r.data); err != nil {
 				t.Fatal(err)
 			}
-			r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, string) (func(), error) { return func() {}, nil })
+			r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, store.StackID) (func(), error) { return func() {}, nil })
 			r.s.finishAll(ctx)
 			r.atNew()
 		})

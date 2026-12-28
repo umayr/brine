@@ -11,9 +11,11 @@ that was recorded.
 
 `time`, `actor` (user or `anonymous`), `via` (cookie, bearer, key, none),
 `action` (such as `stack.deploy`), `object`, `host` (`local` for Brine's own host),
-`stack`, `revision`, `options`, `volumes`, `result`, `status`, `request_id`,
-`remote` and `op`.
+`stack`, `stack_id`, `revision`, `options`, `volumes`, `result`, `status`,
+`request_id`, `remote` and `op`.
 
+- `stack` is the name at that time, and `stack_id` the ID of the stack that had
+  it, which tells it from a later stack of the name.
 - `revision` is the Git commit, or `sha256:` of the uploaded archive.
 - `options` holds only fixed words, such as `emergency`, `force`, `kept`,
   `private-network` (an [alert destination](alerts.md)) and `delete data`;

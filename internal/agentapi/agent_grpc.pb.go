@@ -24,9 +24,12 @@
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Brine uses an agent only if both run the same release, so a change here
-//     needs no care for older agents. Describe is the exception: it is how Brine
-//     learns which release an agent is, so DescribeResponse keeps the numbers of
-//     agent_version, access, features and engine. Stored records hold
+//     needs no care for older agents. Two calls are the exception. Describe is
+//     how Brine learns which release an agent is, so DescribeResponse keeps the
+//     numbers of agent_version, access, features, engine and self_upgrade.
+//     Upgrade is how Brine gives an agent of an older release its own, so it,
+//     its messages, SelfUpgrade and UpgradeCode stay the same from release to
+//     release: add to them, never change them. Stored records hold
 //     DeployRequest, DeployPlan and DeployResult: never take a field from those.
 
 package agentapi
@@ -45,6 +48,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	HostService_Describe_FullMethodName             = "/brine.agent.v1.HostService/Describe"
+	HostService_Upgrade_FullMethodName              = "/brine.agent.v1.HostService/Upgrade"
 	HostService_ListContainers_FullMethodName       = "/brine.agent.v1.HostService/ListContainers"
 	HostService_InspectContainer_FullMethodName     = "/brine.agent.v1.HostService/InspectContainer"
 	HostService_StreamContainerLogs_FullMethodName  = "/brine.agent.v1.HostService/StreamContainerLogs"
@@ -102,6 +106,12 @@ type HostServiceClient interface {
 	// Describe reports what the agent is and what it allows. Brine calls it once
 	// after each connection, before anything else.
 	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
+	// Upgrade replaces the agent with one of a later release, from the repository
+	// its own image came from. An agent takes it only if its host allows that
+	// (brine agent --self-upgrade). With Describe it is all a Brine may ask of an
+	// agent of another release, so it never changes. The agent answers STARTED
+	// once a helper is doing it; how it ended is in the next Describe.
+	Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error)
 	ListContainers(ctx context.Context, in *ListContainersRequest, opts ...grpc.CallOption) (*ListContainersResponse, error)
 	InspectContainer(ctx context.Context, in *InspectContainerRequest, opts ...grpc.CallOption) (*InspectContainerResponse, error)
 	StreamContainerLogs(ctx context.Context, in *StreamContainerLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamContainerLogsResponse], error)
@@ -251,6 +261,16 @@ func (c *hostServiceClient) Describe(ctx context.Context, in *DescribeRequest, o
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DescribeResponse)
 	err := c.cc.Invoke(ctx, HostService_Describe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Upgrade(ctx context.Context, in *UpgradeRequest, opts ...grpc.CallOption) (*UpgradeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpgradeResponse)
+	err := c.cc.Invoke(ctx, HostService_Upgrade_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -828,6 +848,12 @@ type HostServiceServer interface {
 	// Describe reports what the agent is and what it allows. Brine calls it once
 	// after each connection, before anything else.
 	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
+	// Upgrade replaces the agent with one of a later release, from the repository
+	// its own image came from. An agent takes it only if its host allows that
+	// (brine agent --self-upgrade). With Describe it is all a Brine may ask of an
+	// agent of another release, so it never changes. The agent answers STARTED
+	// once a helper is doing it; how it ended is in the next Describe.
+	Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error)
 	ListContainers(context.Context, *ListContainersRequest) (*ListContainersResponse, error)
 	InspectContainer(context.Context, *InspectContainerRequest) (*InspectContainerResponse, error)
 	StreamContainerLogs(*StreamContainerLogsRequest, grpc.ServerStreamingServer[StreamContainerLogsResponse]) error
@@ -975,6 +1001,9 @@ type UnimplementedHostServiceServer struct{}
 
 func (UnimplementedHostServiceServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Describe not implemented")
+}
+func (UnimplementedHostServiceServer) Upgrade(context.Context, *UpgradeRequest) (*UpgradeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Upgrade not implemented")
 }
 func (UnimplementedHostServiceServer) ListContainers(context.Context, *ListContainersRequest) (*ListContainersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListContainers not implemented")
@@ -1155,6 +1184,24 @@ func _HostService_Describe_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).Describe(ctx, req.(*DescribeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Upgrade_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpgradeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Upgrade(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Upgrade_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Upgrade(ctx, req.(*UpgradeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1933,6 +1980,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Describe",
 			Handler:    _HostService_Describe_Handler,
+		},
+		{
+			MethodName: "Upgrade",
+			Handler:    _HostService_Upgrade_Handler,
 		},
 		{
 			MethodName: "ListContainers",

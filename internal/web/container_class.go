@@ -33,35 +33,28 @@ func capitalize(s string) string {
 	return string(unicode.ToUpper(first)) + s[size:]
 }
 
+// containerClasses is how each class stands on a page. Its label is
+// deploys.ClassWord; what the engine reported stands beside it.
 var containerClasses = map[string]containerClassification{
-	"running":    {Group: "running", Tone: "ok", Label: "Running"},
-	"unhealthy":  {Group: "problems", Tone: "warn", Label: "Unhealthy"},
-	"restarting": {Group: "problems", Tone: "warn", Label: "Restarting"},
-	"waiting":    {Group: "problems", Tone: "warn", Label: "Waiting for storage"},
-	"cutoff":     {Group: "problems", Tone: "warn", Label: "No network"},
-	"failed":     {Group: "problems", Tone: "err", Label: "Exited"},
-	"killed":     {Group: "problems", Tone: "err", Label: "Killed"},
-	"aside":      {Group: "stopped", Tone: "warn", Label: "Set aside by update"},
-	"paused":     {Group: "stopped", Tone: "warn", Label: "Paused"},
-	"stopped":    {Group: "stopped", Tone: "neutral", Label: "Stopped"},
-	"completed":  {Group: "stopped", Tone: "neutral", Label: "Completed"},
-	"unknown":    {Group: "unknown", Tone: "unknown", Label: "Unknown"},
+	"running":    {Group: "running", Tone: "ok"},
+	"unhealthy":  {Group: "problems", Tone: "warn"},
+	"restarting": {Group: "problems", Tone: "warn"},
+	"waiting":    {Group: "problems", Tone: "warn"},
+	"cutoff":     {Group: "problems", Tone: "warn"},
+	"failed":     {Group: "problems", Tone: "err"},
+	"killed":     {Group: "problems", Tone: "err"},
+	"aside":      {Group: "stopped", Tone: "warn"},
+	"paused":     {Group: "stopped", Tone: "warn"},
+	"stopped":    {Group: "stopped", Tone: "neutral"},
+	"completed":  {Group: "stopped", Tone: "neutral"},
+	"unknown":    {Group: "unknown", Tone: "unknown"},
 }
 
 func classifyContainer(c engine.ContainerInfo) containerClassification {
 	class, code := deploys.ContainerClass(c)
 	out := containerClasses[class]
 	out.Class, out.ExitCode = class, code
-	switch {
-	case class == "failed" && c.State == "dead":
-		out.Label = "Dead"
-	case class == "stopped" && c.State == "created":
-		out.Label = "Created"
-	case class == "unknown" && c.State == "exited":
-		out.Label = "Exited, code unknown"
-	case class == "unknown" && c.State != "" && c.State != "unreachable":
-		out.Label = capitalize(c.State)
-	}
+	out.Label = capitalize(deploys.ClassWord(class))
 	return out
 }
 

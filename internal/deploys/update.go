@@ -37,14 +37,16 @@ type UpdateReview struct {
 // The plan's checks, an unresolved request among them, apply before any image is
 // fetched. notes is as for Source. takeOver is as for
 // hostdeploy.PlanInput.TakeOverVolumes, here and below.
-func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string, takeOver ...string) (*Update, error) {
+func (s *Service) Discover(ctx context.Context, id store.StackID, by string, notes *[]string, takeOver ...string) (*Update, error) {
 	// An update pulls before its plan is seen, and with saved logins, so nothing
 	// that only an agent has named is pulled, for a person neither.
-	held := func() error { return cmp.Or(s.Requests.NotMoving(ctx, name), s.Requests.AgentSourceHeld(name)) }
+	held := func() error {
+		return cmp.Or(s.Requests.NotMoving(ctx, id), s.Requests.AgentSourceHeld(id))
+	}
 	if err := held(); err != nil {
 		return nil, err
 	}
-	stack, err := s.stacks.Get(name)
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +101,8 @@ func (s *Service) KeepPulled(u *Update, request string) {
 // take-over confirmation is discarded. rollback makes the plan put the previous
 // containers back if it fails, and remove makes it delete the expired snapshots
 // it lists.
-func (s *Service) UpdatePull(ctx context.Context, name, by string, logins []engine.RegistryPullCredentials, rollback, remove bool, takeOver ...string) (UpdateReview, error) {
-	u, err := s.Discover(ctx, name, by, nil, takeOver...)
+func (s *Service) UpdatePull(ctx context.Context, id store.StackID, by string, logins []engine.RegistryPullCredentials, rollback, remove bool, takeOver ...string) (UpdateReview, error) {
+	u, err := s.Discover(ctx, id, by, nil, takeOver...)
 	if err != nil {
 		return UpdateReview{}, err
 	}
@@ -130,15 +132,15 @@ func (s *Service) reviewUpdate(ctx context.Context, u *Update, logins []engine.R
 // forgotten.
 func (s *Service) review(rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, takeOver []string) (UpdateReview, error) {
 	if err := rec.ConfirmTakeOver(takeOver); err != nil {
-		s.Discard(rec.Stack, rec.RequestID)
+		s.Discard(rec.StackID, rec.RequestID)
 		return UpdateReview{}, err
 	}
-	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: s.Unsettled(rec.Stack)}, nil
+	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: s.Unsettled(rec.StackID)}, nil
 }
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.
-func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string, takeOver ...string) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate, TakeOverVolumes: takeOver})
+func (s *Service) ApplyUpdate(ctx context.Context, id store.StackID, by, requestID string, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate, TakeOverVolumes: takeOver})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -146,30 +148,32 @@ func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string, t
 }
 
 // Discard forgets a plan that has nothing to apply.
-func (s *Service) Discard(stack, requestID string) { _ = s.Requests.Discard(stack, requestID) }
+func (s *Service) Discard(stack store.StackID, requestID string) {
+	_ = s.Requests.Discard(stack, requestID)
+}
 
 // UnattendedUpdate is an update for triggers and schedules: it pulls on the
 // stack's host, saves data as a review would, and applies, with rollback as the
 // stack's setting chooses. An image that needs a login Brine has not saved stops
 // it, as there is nobody to give one. It sends nothing when nothing is newer, or
 // when the stack is stopped.
-func (s *Service) UnattendedUpdate(ctx context.Context, name, by string, before func() error) (hostdeploy.AutomateResult, error) {
-	stack, err := s.stacks.Get(name)
+func (s *Service) UnattendedUpdate(ctx context.Context, id store.StackID, by string, before func() error) (hostdeploy.AutomateResult, error) {
+	stack, err := s.stacks.Get(id)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
 	if err := s.leaveStopped(ctx, stack); err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	return s.unattendedUpdate(ctx, name, by, nil, before)
+	return s.unattendedUpdate(ctx, id, by, nil, before)
 }
 
 // unattendedUpdate is UnattendedUpdate of a stack that runs. adjust, when set,
 // may refuse or change what is pulled and planned, knowing the plan of the stack
 // as it is.
-func (s *Service) unattendedUpdate(ctx context.Context, name, by string, adjust func(*Update) error, before func() error) (hostdeploy.AutomateResult, error) {
+func (s *Service) unattendedUpdate(ctx context.Context, id store.StackID, by string, adjust func(*Update) error, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
-	u, err := s.Discover(ctx, name, by, nil)
+	u, err := s.Discover(ctx, id, by, nil)
 	if err != nil {
 		return none, err
 	}

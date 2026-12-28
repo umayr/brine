@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -88,6 +89,7 @@ type Server struct {
 	moves          *moves.Service
 	destinations   *destinations.Store
 	agents         *agents.Server // what agents may do; see propose.go
+	limits         *hostdeploy.LimitStore
 	switches       *switches.Switches
 
 	// Each of these is nil where Brine was started without it. Whether it is on
@@ -237,12 +239,13 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
-	authn.SetStacks(func(name string) (time.Time, error) {
-		stack, err := s.Stacks.Get(name)
+	s.audit.SetStacks(s.Stacks.FolderOf)
+	authn.SetStacks(func(name string) (store.StackID, time.Time, error) {
+		stack, err := s.Stacks.Find(name)
 		if err != nil {
-			return time.Time{}, err
+			return "", time.Time{}, err
 		}
-		return stack.CreatedAt, nil
+		return stack.ID, stack.CreatedAt, nil
 	})
 
 	// Login is public; logout requires authentication and CSRF for sessions.
@@ -312,6 +315,7 @@ func (s *Server) work() {
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
 		s.workers.start("the reading of paired hosts", func(ctx context.Context) { watcher.Run(ctx, hostWatchInterval) })
 	}
+	s.workUpgrades()
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
 	// Scrapes never ask this machine's engine; this does, for them.

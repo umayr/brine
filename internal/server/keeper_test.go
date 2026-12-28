@@ -84,7 +84,7 @@ func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdep
 // with the minute it was done in.
 func (f *fakeKeeping) runs(d time.Duration, s keptSample) []string {
 	f.t.Helper()
-	s.stack, s.res, s.target = &store.Stack{Name: "app"}, webhooks.Resource{ID: "st"}, webhooks.Resource{ID: "here"}
+	s.stack, s.res, s.target = &store.Stack{ID: "app", Name: "app"}, webhooks.Resource{ID: "st"}, webhooks.Resource{ID: "here"}
 	s.held = func() bool { return f.held }
 	start, out := f.at, []string{}
 	for f.at.Before(start.Add(d)) {
@@ -320,7 +320,7 @@ func (f *fakeKeeping) pair(d time.Duration, ready bool, dbStorage []string) []st
 	for f.at.Before(start.Add(d)) {
 		var samples []keptSample
 		for _, name := range []string{"app", "db"} {
-			s := keptSample{stack: &store.Stack{Name: name}, res: webhooks.Resource{ID: name}, target: webhooks.Resource{ID: name}, down: []string{"web"}, held: func() bool { return false }}
+			s := keptSample{stack: &store.Stack{ID: store.StackID(name), Name: name}, res: webhooks.Resource{ID: name}, target: webhooks.Resource{ID: name}, down: []string{"web"}, held: func() bool { return false }}
 			if name == "db" {
 				s.down = dbStorage
 				if started && ready {
@@ -363,7 +363,7 @@ func TestKeeperStartsInTheOrderOfAGroup(t *testing.T) {
 			f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 			dbReady := name == "never held back by one that is ready"
 			if dbReady {
-				f.k.sample("db", []keptSample{{stack: &store.Stack{Name: "db"}, res: webhooks.Resource{ID: "db"}, target: webhooks.Resource{ID: "db"}, ready: true, held: func() bool { return false }}})
+				f.k.sample("db", []keptSample{{stack: &store.Stack{ID: "db", Name: "db"}, res: webhooks.Resource{ID: "db"}, target: webhooks.Resource{ID: "db"}, ready: true, held: func() bool { return false }}})
 				f.k.workers.Wait()
 			}
 			got := f.pair(3*time.Minute, c.ready && !dbReady, c.storage)

@@ -56,6 +56,28 @@ hour apart. After the last one you get an alert. An hour of health, or a deploy,
 starts the count again. A service without a health check is never restarted, nor
 one whose storage is gone.
 
+## Limits for apps without their own
+
+One app without a memory limit can use up a host's memory and take everything on
+it down. **Settings → Reliability** sets, for every host, what a container gets
+where its recipe says nothing: a memory limit (5 to 95 percent of the host's
+memory), a process limit, and the size and number of its log files. All are off
+until you set them, because turning one on recreates containers. A recipe's own
+value always wins.
+
+Nothing changes until you deploy. **Plan** shows each change, marked *host
+default*. A stack's Overview names the services that have no memory limit and
+will get none, and a host's page counts its running containers without one and
+links to the list of them. [The exact rules](../dill/docs/commands.md#host-defaults).
+
+## A full disk
+
+A deploy that creates a container, and the pull of an image, are refused when the
+engine's data disk has less than 2 GiB free. Change the amount beside the limits;
+0 checks nothing. Stop, down, restore and going back are never refused for it.
+Where the free space cannot be read, such as beside an engine in a virtual
+machine, the plan says so and goes on.
+
 ## When Brine does nothing
 
 - a request on the stack is open, or its outcome is unknown

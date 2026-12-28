@@ -35,7 +35,7 @@
     <summary><span data-more-label>More</span> {{icon "chevron-down"}}</summary>
     <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
   </details>
-  <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-ghost ui-button-icon" id="stack-containers-refresh" aria-label="Refresh" data-tip="Refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}</button>
+  <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-live" id="stack-containers-refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}<span>Refresh</span></button>
   </div>
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
     <div class="stack-main">{{template "ui/stack-overview" .}}</div>

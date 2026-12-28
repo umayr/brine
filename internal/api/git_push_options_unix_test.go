@@ -98,7 +98,7 @@ func TestGitPushOptionsPreserveAuthorizationAndDefaults(t *testing.T) {
 	run("-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "seed")
 	run("-C", dir, "remote", "add", "origin", remote)
 	run("-C", dir, "push", "--quiet", "origin", "main")
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: remote, Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: remote, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	// One file the editor made, and one it did not.
@@ -135,7 +135,7 @@ func newGitPushOptionsRouter(t *testing.T, readOnly bool) (*chi.Mux, string) {
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "demo")
 	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "// synthetic\n")
-	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic.invalid", ReadOnly: readOnly}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic.invalid", ReadOnly: readOnly}, ""); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "git-recorder")

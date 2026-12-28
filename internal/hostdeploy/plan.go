@@ -21,12 +21,16 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // PlanInput is what a review is made from: what every request has, then what
 // only some actions take. Plan refuses an option its action does not take.
 type PlanInput struct {
-	Stack      string
+	// Stack is the stack planned; name is what the host knows it by, filled in
+	// from the stack.
+	Stack      store.StackID
+	name       string
 	Host       string
 	Actor      string
 	Entrypoint string
@@ -146,7 +150,7 @@ const MaxJobName = 256
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.Stack, Services: in.Services, NoDeps: in.NoDeps, Pull: pullPolicy(in.Action, in.Pulled)}
+	req := &agentapi.DeployRequest{Action: protoActions[in.Action], Stack: in.name, Services: in.Services, NoDeps: in.NoDeps, Pull: pullPolicy(in.Action, in.Pulled)}
 	waits := false // for health; Dill refuses a timeout on the other actions
 	switch in.Action {
 	case ActionUp, ActionUpdate:
@@ -222,7 +226,9 @@ func (in *PlanInput) canRemove() bool { return IsDeploy(in.Action) && !in.data()
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
 func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
-	audit.NoteTarget(ctx, in.Host, in.Stack, "")
+	// A stack that is gone is refused under its lock.
+	in.name, _ = s.nameOf(in.Stack)
+	audit.NoteTarget(ctx, in.Host, in.name, "")
 	action, err := normalAction(in.Action)
 	if err != nil {
 		return nil, err
@@ -345,7 +351,7 @@ func (p *planning) judge(ctx context.Context) (err error) {
 		// A local stack is Brine's own: the dill program stops and takes it down
 		// without asking who deployed it, and the review still lists exactly the
 		// containers it acts on.
-		p.found.containers = stackOnHost(ctx, p.client, in.Stack)
+		p.found.containers = stackOnHost(ctx, p.client, in.name)
 	default:
 		deployed, derr := p.Store.Deployed(in.Stack, in.Host, p.born)
 		p.foreign, err = !deployed, derr
@@ -357,7 +363,7 @@ func (p *planning) judge(ctx context.Context) (err error) {
 func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 	in, engine := p.in, p.desc.GetEngine()
 	rec = &Record{
-		RequestID: NewRequestID(), Stack: in.Stack, Host: in.Host, EngineID: engine.GetId(),
+		RequestID: NewRequestID(), Stack: in.name, StackID: in.Stack, Host: in.Host, EngineID: engine.GetId(),
 		ReadAt: p.readAt, Actor: in.Actor, PlannedBy: AutomaticPlanner, Action: in.Action, Fallback: p.fallback, State: StateReviewed,
 		StackOnHost: p.found.containers, TakeOver: p.found.needsTakeOver(), TakeOverResources: p.found.resources, TakeOverContainers: p.found.others && p.found.needsTakeOver(),
 		TakeOverVolumes: p.found.volumes, OtherVolumes: p.found.other, VolumesUnknown: p.found.volumesUnknown, NotDeployedByBrine: p.foreign,
@@ -445,7 +451,7 @@ func (p *planning) recordEarlier(rec *Record) {
 // plan, and not by a backup's. Another person's stays until it expires or someone
 // who was shown whose it is discards it.
 func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
-	old, err := p.Store.List(rec.Stack)
+	old, err := p.Store.List(rec.StackID)
 	if err != nil {
 		return nil, err
 	}
@@ -519,6 +525,9 @@ func (p *planning) askEarlier(ctx context.Context, id string) (err error) {
 	}
 	p.in.Entrypoint = old.GetRecipe().GetEntrypoint()
 	p.req = request(&p.in, p.earlier.SnapshotID)
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	maps.Copy(images, p.chosen.images)
 	p.req.Images, p.req.JobImages = images, jobs
 	p.plan, err = p.planProject(ctx, p.req)
@@ -531,6 +540,9 @@ func (p *planning) askProject(ctx context.Context) (err error) {
 		return err
 	}
 	p.req = request(&p.in, p.upload.GetSnapshotId())
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	if len(p.in.Restore) > 0 { // no earlier deploy gives the images
 		if p.req.Images, p.req.JobImages, err = p.currentImages(ctx); err != nil {
 			return err
@@ -551,6 +563,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		switch se := (*SourceError)(nil); {
 		case err == nil:
 			req := request(&p.in, upload.GetSnapshotId())
+			if err = p.limit(req, p.in.Host); err != nil {
+				return err
+			}
 			plan, err := p.planAsk(ctx, p.client, p.withVariables(req))
 			if err == nil {
 				p.upload, p.req, p.plan, p.fallback = upload, req, plan, ""
@@ -571,6 +586,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 		}
 	}
 	p.req = request(&p.in, "")
+	if err = p.limit(p.req, p.in.Host); err != nil {
+		return err
+	}
 	p.plan, err = p.planAsk(ctx, p.client, p.req)
 	return err
 }
@@ -638,7 +656,7 @@ func (p *planning) withVariables(req *agentapi.DeployRequest) *agentapi.DeployRe
 
 // earlierDeploy reads the deploy to go back to and asks the host whether it
 // still can.
-func (s *Service) earlierDeploy(ctx context.Context, stack, host, id string) (r *Record, services, jobs map[string]string, err error) {
+func (s *Service) earlierDeploy(ctx context.Context, stack store.StackID, host, id string) (r *Record, services, jobs map[string]string, err error) {
 	r, err = s.Store.Load(stack, id)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil, nil, &GoBackError{"Brine no longer has that deploy"}

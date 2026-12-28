@@ -37,11 +37,11 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 	}
 	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Maker: auth.LocalOwner, Proposal: auth.Proposal{New: true}}
 	for _, name := range []string{"homepage", "status"} {
-		st, err := stacks.Get(name)
+		st, err := stacks.Find(name)
 		if err != nil {
 			return err
 		}
-		bot.Stacks = append(bot.Stacks, auth.BoundStack{Name: name, Made: st.CreatedAt})
+		bot.Stacks = append(bot.Stacks, auth.BoundStack{ID: st.ID, Name: name, Made: st.CreatedAt})
 	}
 	recipe := func(name, more string) string { return fixturePkl(name) + more }
 	for _, in := range []agents.Input{

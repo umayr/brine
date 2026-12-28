@@ -66,10 +66,10 @@ func loadData(inventory Inventory, data string) error {
 	}
 	inventory["stacks"] = []string{}
 	for _, entry := range entries {
-		if !entry.IsDir() || store.ValidateStackName(entry.Name()) != nil {
+		if !entry.IsDir() || store.ValidateStackID(store.StackID(entry.Name())) != nil {
 			continue
 		}
-		stack, err := st.Get(entry.Name())
+		stack, err := st.Get(store.StackID(entry.Name()))
 		if err != nil {
 			// Kept visible: a fenced or damaged stack is restored as it was.
 			inventory["unreadable stacks"] = append(inventory["unreadable stacks"], entry.Name())
@@ -79,7 +79,7 @@ func loadData(inventory Inventory, data string) error {
 		if stack.Git != nil {
 			source = "git"
 		}
-		if _, err := st.ReadPkl(stack.Name); err != nil {
+		if _, err := st.ReadPkl(stack.ID); err != nil {
 			source += ", entrypoint unreadable"
 		}
 		inventory["stacks"] = append(inventory["stacks"], stack.Name+" ("+source+")")
@@ -129,8 +129,8 @@ func loadData(inventory Inventory, data string) error {
 		if err != nil {
 			return err
 		}
-		for stack, n := range summary {
-			inventory["host deploy requests"] = append(inventory["host deploy requests"], fmt.Sprintf("%s=%d (%d unresolved)", stack, n[0], n[1]))
+		for id, n := range summary {
+			inventory["host deploy requests"] = append(inventory["host deploy requests"], fmt.Sprintf("%s=%d (%d unresolved)", st.Label(id), n[0], n[1]))
 		}
 		slices.Sort(inventory["host deploy requests"])
 	}

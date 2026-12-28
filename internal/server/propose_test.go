@@ -138,7 +138,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 	f := newClassFixture(t)
 	prepare(f)
 	rig := &proposeRig{classFixture: f, t: t, dir: t.TempDir()}
-	if rig.stacks, err = store.NewFSStore(rig.dir); err != nil {
+	if rig.stacks, err = testutil.NewFSStore(rig.dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"app", "other"} {
@@ -151,7 +151,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		t.Fatal(err)
 	}
 	for _, v := range [][3]string{{"app", "IMAGE", givenValue}, {"app", "UNREAD", otherValue}, {"other", "IMAGE", otherValue}, {"", "GLOBAL", otherValue}} {
-		testutil.OK(t, variables.Set(v[0], v[1], v[2], false))
+		testutil.OK(t, variables.Set(store.StackID(v[0]), v[1], v[2], false))
 	}
 	runner := dill.New()
 	runner.Variables = variables
@@ -176,7 +176,7 @@ func (rig *proposeRig) bound(names ...string) []auth.BoundStack {
 	rig.t.Helper()
 	var out []auth.BoundStack
 	for _, name := range names {
-		st, err := rig.stacks.Get(name)
+		st, err := rig.stacks.Get(store.StackID(name))
 		if err != nil {
 			rig.t.Fatal(err)
 		}
@@ -586,7 +586,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, _, err := rig.s.deploys.Requests.Current(t.Context(), st.Name)
+		current, _, err := rig.s.deploys.Requests.Current(t.Context(), st.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

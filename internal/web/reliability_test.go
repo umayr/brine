@@ -44,7 +44,7 @@ func TestReliabilitySettings(t *testing.T) {
 	const all, own = "/settings/reliability", "/web/stacks/web/reliability"
 	ctx := t.Context()
 	st := r.stack(t)
-	id := webhooks.StackID(st.Name, st.CreatedAt)
+	id := webhooks.StackID(st.ID, st.CreatedAt)
 	form := url.Values{"start_held": {"on"}, "alert_minutes": {"20"}, "restart": {"on"}, "minutes": {"7"}, "tries": {"2"}}
 	mine := url.Values{"start_held": {"off"}, "restart": {""}, "minutes": {"9"}}
 	defaults := webhooks.Reliability{StartHeld: true, AlertMinutes: 10, Minutes: 5, Tries: 3}
@@ -148,7 +148,7 @@ func TestStackPageSaysWhatWaits(t *testing.T) {
 		d.Waits = func(*store.Stack) ([]string, time.Time) { return waits, since }
 	})
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
-	hasAll(t, "waiting", page(), "waits for its storage", "Waiting for storage: web")
+	hasAll(t, "waiting", page(), "waiting for storage", "Waiting for storage: web")
 	waits = nil
-	hasNone(t, "only stopped", page(), "waits for its storage", "Waiting for storage")
+	hasNone(t, "only stopped", page(), "waiting for storage", "Waiting for storage")
 }

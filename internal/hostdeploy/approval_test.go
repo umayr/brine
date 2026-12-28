@@ -22,7 +22,7 @@ func protect(t *testing.T, f *fakeHost) (*Service, PlanInput, *store.Approval) {
 	t.Helper()
 	s, in := setup(t, f)
 	set := &store.Approval{Required: true, By: "owner", At: time.Now().Add(-time.Hour).UTC()}
-	s.Approval = func(string) (*store.Approval, error) { return set, nil }
+	s.Approval = func(store.StackID) (*store.Approval, error) { return set, nil }
 	return s, in, set
 }
 
@@ -86,14 +86,14 @@ func TestApplyAsksForASecondPerson(t *testing.T) {
 			continue
 		}
 		if c.want != nil {
-			cur, err := s.Store.Load(rec.Stack, rec.RequestID)
+			cur, err := s.Store.Load(rec.StackID, rec.RequestID)
 			if f.applies != 0 || err != nil || cur.State != StateReviewed || !errors.Is(c.want, ErrNeedsApproval) {
 				t.Errorf("%s: sent %d times, record %v %v", name, f.applies, cur, err)
 			}
 			continue
 		}
 		wait(t, run)
-		if cur, err := s.Store.Load(rec.Stack, rec.RequestID); err != nil || cur.ApprovedBy != auth.LocalOwner || f.applies != 1 {
+		if cur, err := s.Store.Load(rec.StackID, rec.RequestID); err != nil || cur.ApprovedBy != auth.LocalOwner || f.applies != 1 {
 			t.Errorf("%s: approved %v %v", name, cur, err)
 		}
 	}
@@ -122,7 +122,7 @@ func TestSettingThatCannotBeReadRefuses(t *testing.T) {
 	s, in := setup(t, f)
 	person := signedIn(t, auth.RoleOwner)
 	rec := planAs(t, s, person, in)
-	s.Approval = func(string) (*store.Approval, error) { return nil, errors.New("disk") }
+	s.Approval = func(store.StackID) (*store.Approval, error) { return nil, errors.New("disk") }
 	if _, err := s.Apply(person, applyIn(rec, in)); err == nil || f.applies != 0 {
 		t.Fatalf("sent: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
 	f := newFake()
 	f.apply = done()
 	s, in, set := protect(t, f)
-	s.BackupJob = func(context.Context, string) (string, error) { return "backup", nil }
+	s.BackupJob = func(context.Context, store.StackID) (string, error) { return "backup", nil }
 	ctx := context.Background()
 	backup := in
 	backup.Action, backup.Job, backup.PerRunVariable = ActionJob, "backup", "RUN"
@@ -274,7 +274,7 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	files := "tar bytes"
-	current := func(context.Context, string) (Source, string, error) {
+	current := func(context.Context, store.StackID) (Source, string, error) {
 		return Source{Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(files)), nil }}, in.Entrypoint, nil
 	}
 	s.Current = current
@@ -285,7 +285,7 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 		t.Fatalf("changed files: %v", err)
 	}
 	files = "tar bytes"
-	s.Current = func(context.Context, string) (Source, string, error) { return Source{}, "", errors.New("gone") }
+	s.Current = func(context.Context, store.StackID) (Source, string, error) { return Source{}, "", errors.New("gone") }
 	if _, err := s.Apply(person, applyIn(rec, in)); err == nil || f.applies != 0 {
 		t.Fatalf("unreadable files: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestAutomaticPlanIsNotAChangersToApprove(t *testing.T) {
 		f.apply = done()
 		s, in, _ := protect(t, f)
 		now := c.atPlan
-		s.Changers = func(string) ([]string, error) { return now, nil }
+		s.Changers = func(store.StackID) ([]string, error) { return now, nil }
 		rec := planAs(t, s, context.Background(), in)
 		if c.since != nil || c.atPlan == nil {
 			now = c.since
@@ -352,7 +352,7 @@ func TestAnApprovedDeployClearsTheChangers(t *testing.T) {
 		s, in, set := protect(t, f)
 		set.Required, set.At = c.approval, time.Now().Add(-time.Hour)
 		cleared, before := 0, time.Now()
-		s.ChangesDeployed = func(_ string, through time.Time) error {
+		s.ChangesDeployed = func(_ store.StackID, through time.Time) error {
 			if through.Before(before) || through.After(time.Now()) {
 				t.Errorf("%s: through %v", name, through)
 			}
@@ -378,7 +378,7 @@ func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
 	t.Parallel()
 	f := newFake()
 	s, in, _ := protect(t, f)
-	s.Changers = func(string) ([]string, error) { return nil, errors.New("disk") }
+	s.Changers = func(store.StackID) ([]string, error) { return nil, errors.New("disk") }
 	if _, err := s.Plan(context.Background(), in); err == nil {
 		t.Fatal("planned")
 	}
@@ -392,7 +392,7 @@ func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	configured := "backup"
-	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }
+	s.BackupJob = func(context.Context, store.StackID) (string, error) { return configured, nil }
 	person := signedIn(t, auth.RoleOwner)
 	rec := planAs(t, s, context.Background(), in)
 	run, err := s.Apply(person, applyIn(rec, in))
@@ -448,7 +448,7 @@ func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	configured := "backup"
-	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }
+	s.BackupJob = func(context.Context, store.StackID) (string, error) { return configured, nil }
 	approver := signedIn(t, auth.RoleOwner)
 
 	rec := planAs(t, s, context.Background(), in)
@@ -484,7 +484,7 @@ func TestAChangerCannotApproveAPlanATokenMade(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	alice := signedIn(t, auth.RoleOwner) // the local owner
-	s.Changers = func(string) ([]string, error) { return []string{auth.LocalOwner}, nil }
+	s.Changers = func(store.StackID) ([]string, error) { return []string{auth.LocalOwner}, nil }
 
 	rec := planAs(t, s, tokenContext(t), in)
 	if !rec.ByToken {

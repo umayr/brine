@@ -60,13 +60,13 @@ func htmlEscape(s string) string {
 // every stack's when name is "". It is called before the change, which is not
 // made when that fails, and what it returns once the change is made, so that a
 // plan which read what was there before does not count it as deployed.
-func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
+func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.StackID) (made func(), ok bool) {
 	by := auth.By(r.Context())
 	record := func() error {
-		if name == "" {
+		if id == "" {
 			return h.Stacks.RecordGlobalChange(by)
 		}
-		return h.Stacks.RecordChange(name, by)
+		return h.Stacks.RecordChange(id, by)
 	}
 	if err := record(); err != nil {
 		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")
@@ -81,18 +81,18 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) 
 
 // saving is changing for a save of a workspace stack's files, of which it keeps
 // the versions before and after.
-func (h *Handler) saving(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
-	changed, ok := h.changing(w, r, name)
+func (h *Handler) saving(w http.ResponseWriter, r *http.Request, id store.StackID) (made func(), ok bool) {
+	changed, ok := h.changing(w, r, id)
 	if !ok {
 		return nil, false
 	}
-	saved := h.Versions.Saving(r.Context(), name, auth.By(r.Context()), howOf(r))
+	saved := h.Versions.Saving(r.Context(), id, auth.By(r.Context()), howOf(r))
 	return func() { changed(); saved() }, true
 }
 
 // created keeps the first version of a stack that r made.
-func (h *Handler) created(r *http.Request, name string) {
-	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), howOf(r))
+func (h *Handler) created(r *http.Request, id store.StackID) {
+	h.Versions.Saved(r.Context(), id, auth.By(r.Context()), howOf(r))
 }
 
 func howOf(r *http.Request) history.How {
@@ -102,8 +102,38 @@ func howOf(r *http.Request) history.How {
 	return history.Browser
 }
 
-func (h *Handler) isGitStack(name string) bool {
-	stack, err := h.Stacks.Get(name)
+// stackAt is the ID of the stack the address names. It answers the request when
+// no stack can be told.
+func (h *Handler) stackAt(w http.ResponseWriter, name string) (store.StackID, bool) {
+	id, status, why := h.lookUp(name)
+	if why != "" {
+		http.Error(w, why, status)
+	}
+	return id, why == ""
+}
+
+// alertStackAt is stackAt for a request whose answer the page shows as a notice.
+func (h *Handler) alertStackAt(w http.ResponseWriter, name string) (store.StackID, bool) {
+	id, _, why := h.lookUp(name)
+	if why != "" {
+		h.renderAlert(w, "error", why)
+	}
+	return id, why == ""
+}
+
+func (h *Handler) lookUp(name string) (id store.StackID, status int, why string) {
+	stack, err := h.Stacks.Find(name)
+	switch {
+	case err == nil:
+		return stack.ID, 0, ""
+	case errors.Is(err, store.ErrStackNotFound) || store.ValidateStackName(name) != nil:
+		return "", http.StatusNotFound, "Stack not found"
+	}
+	return "", http.StatusInternalServerError, "Stack metadata unavailable"
+}
+
+func (h *Handler) isGitStack(id store.StackID) bool {
+	stack, err := h.Stacks.Get(id)
 	return err == nil && stack.Git != nil
 }
 
@@ -174,7 +204,7 @@ func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool)
 		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)

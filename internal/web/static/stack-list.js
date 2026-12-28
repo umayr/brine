@@ -182,7 +182,7 @@ function stackPollAllowed() {
     }
     // A row opens its stack. Links, buttons, the relative time and selected text keep their own behaviour.
     const row = event.target.closest('[data-stack][data-href]');
-    if (!row || event.defaultPrevented || event.target.closest('a, button, time, summary, input, label') || String(getSelection())) return;
+    if (!row || event.defaultPrevented || event.target.closest('a, button, time, summary, input, label, .ui-menu-pop') || String(getSelection())) return;
     location.assign(row.dataset.href);
   });
 

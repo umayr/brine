@@ -258,6 +258,7 @@ var Routes = map[string]Rule{
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
 	"POST /settings/reliability":       {"reliability.set", nil},
+	"POST /settings/limits":            {"limits.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},
@@ -279,8 +280,9 @@ var Routes = map[string]Rule{
 	"POST /api/webhooks/deliveries/{id}/redeliver": {"webhook.delivery.redeliver", []string{"id"}},
 
 	// Hosts (agent connection).
-	"POST /hosts/join":        {"host.join.create", nil},
-	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
+	"POST /hosts/join":         {"host.join.create", nil},
+	"POST /hosts/{id}/revoke":  {"host.revoke", []string{"id"}},
+	"POST /hosts/{id}/upgrade": {"host.upgrade.request", []string{"id"}},
 
 	// The pending change of a repository's stack. Its commit message is not recorded.
 	"POST /web/stacks/{name}/change/push":               {"stack.change.push", []string{"name"}},

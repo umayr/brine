@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/durable"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -92,9 +93,11 @@ type Entry struct {
 	// ("local" for this machine), the stack, and the source revision a deploy
 	// sent (the Git commit, or the uploaded archive's digest). Empty when the
 	// request names none or was refused before it was known.
-	Host     string `json:"host,omitempty"`
-	Stack    string `json:"stack,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	Host  string `json:"host,omitempty"`
+	Stack string `json:"stack,omitempty"`
+	// StackID is the ID of the stack that had the name then.
+	StackID  store.StackID `json:"stack_id,omitempty"`
+	Revision string        `json:"revision,omitempty"`
 	// Options are the consequential options a request asked for, such as
 	// "emergency" or "force". Never a value a person typed.
 	Options []string `json:"options,omitempty"`
@@ -162,6 +165,8 @@ type Store struct {
 	// The owner's journal, and one for each role below.
 	journal
 	deployer, viewer, agent journal
+
+	stacks func(name string) store.StackID // see SetStacks
 
 	dropped, throttled int
 	writeFailed        bool
@@ -261,6 +266,7 @@ func encode(e Entry) ([]byte, error) {
 	}
 	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, object)
 	e.Host, e.Stack, e.Revision = clean(e.Host, 64), clean(e.Stack, 128), clean(e.Revision, 80)
+	e.StackID = store.StackID(clean(string(e.StackID), 128))
 	options := make([]string, 0, len(e.Options))
 	for _, o := range e.Options {
 		options = append(options, clean(o, 16))
@@ -290,6 +296,17 @@ func encode(e Entry) ([]byte, error) {
 
 // Record appends an entry. It never returns an error to the request path: a
 // refusal to record is counted and surfaced through Status instead.
+// SetStacks is startup-only: how to tell the ID of the stack that has a name.
+func (s *Store) SetStacks(id func(name string) store.StackID) { s.stacks = id }
+
+// stackID is the ID of the stack that has the name, or "".
+func (s *Store) stackID(name string) store.StackID {
+	if name == "" || s.stacks == nil {
+		return ""
+	}
+	return s.stacks(name)
+}
+
 func (s *Store) Record(e Entry) {
 	line, err := encode(e)
 	s.mu.Lock()

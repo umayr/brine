@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // networkWait bounds one change: the host allows itself two minutes.
@@ -61,7 +62,7 @@ func (s *Service) CreateNetwork(ctx context.Context, host string, request *agent
 
 // RemoveNetwork asks the host to remove a network that no stack of stacks, those
 // whose target is the host, names as external.
-func (s *Service) RemoveNetwork(ctx context.Context, host string, request *agentapi.RemoveNetworkRequest, stacks map[string]time.Time) (NetworkChange, error) {
+func (s *Service) RemoveNetwork(ctx context.Context, host string, request *agentapi.RemoveNetworkRequest, stacks map[store.StackID]time.Time) (NetworkChange, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), networkWait)
 	defer cancel()
 	c, d, err := s.networkClient(ctx, host)
@@ -73,7 +74,14 @@ func (s *Service) RemoveNetwork(ctx context.Context, host string, request *agent
 		return NetworkChange{Refused: "Brine could not read its deploy records, so which stacks name it is not known"}, err
 	}
 	if by := named[request.GetName()]; len(by) > 0 {
-		return NetworkChange{Refused: "named as external by " + strings.Join(by, ", ")}, nil
+		names := make([]string, len(by))
+		for i, stack := range by {
+			if names[i], err = s.nameOf(stack); err != nil {
+				names[i] = "a stack that cannot be read"
+			}
+		}
+		slices.Sort(names)
+		return NetworkChange{Refused: "named as external by " + strings.Join(names, ", ")}, nil
 	}
 	answer, err := c.RemoveNetwork(ctx, request)
 	if err != nil {
@@ -97,8 +105,8 @@ type namedAt struct {
 // ExternalNetworks says which of stacks name each network of an engine as
 // external: in its last deploy that succeeded, or in a plan or deploy since.
 // What a recipe names that was never planned there is not known.
-func (s *Service) ExternalNetworks(engineID string, stacks map[string]time.Time) (map[string][]string, error) {
-	out := map[string][]string{}
+func (s *Service) ExternalNetworks(engineID string, stacks map[store.StackID]time.Time) (map[string][]store.StackID, error) {
+	out := map[string][]store.StackID{}
 	for stack, born := range stacks {
 		names, err := s.externalOf(engineID, stack, born)
 		if err != nil {
@@ -114,7 +122,7 @@ func (s *Service) ExternalNetworks(engineID string, stacks map[string]time.Time)
 	return out, nil
 }
 
-func (s *Service) externalOf(engineID, stack string, born time.Time) ([]string, error) {
+func (s *Service) externalOf(engineID string, stack store.StackID, born time.Time) ([]string, error) {
 	stamp, err := s.Store.Stamp(stack)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -122,7 +130,7 @@ func (s *Service) externalOf(engineID, stack string, born time.Time) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	key := engineID + "/" + stack
+	key := engineID + "/" + string(stack)
 	s.external.mu.Lock()
 	defer s.external.mu.Unlock()
 	if c, ok := s.external.cache[key]; ok && c.stamp.Equal(stamp) && c.born.Equal(born) {

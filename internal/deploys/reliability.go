@@ -42,13 +42,13 @@ func (s *Service) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if read.Stopped {
 		return deployed, ErrStoppedByPerson
 	}
-	if unresolved, err := s.Unresolved(st.Name); err != nil || unresolved {
+	if unresolved, err := s.Unresolved(st.ID); err != nil || unresolved {
 		return deployed, errors.Join(err, errUnresolved)
 	}
-	if err := s.Requests.NotMoving(ctx, st.Name); err != nil {
+	if err := s.Requests.NotMoving(ctx, st.ID); err != nil {
 		return deployed, err
 	}
-	if err := s.Requests.AgentSourceHeld(st.Name); err != nil {
+	if err := s.Requests.AgentSourceHeld(st.ID); err != nil {
 		return deployed, err
 	}
 	return deployed, s.Requests.Deployable(ctx, host)
@@ -70,8 +70,8 @@ func (s *Service) CheckStorage(ctx context.Context, st *store.Stack) (*agentapi.
 // Keep starts or restarts services of a stack as a person would, and waits for
 // it. An error is anything but a success. alone leaves what they depend on as it
 // is, so that nothing a person stopped is started with them.
-func (s *Service) Keep(ctx context.Context, name string, action hostdeploy.Action, services []string, alone bool) error {
-	out, err := s.automate(ctx, name, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone}, nil)
+func (s *Service) Keep(ctx context.Context, id store.StackID, action hostdeploy.Action, services []string, alone bool) error {
+	out, err := s.automate(ctx, id, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone}, nil)
 	if err == nil && (out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded) {
 		err = fmt.Errorf("%s did not succeed", action)
 	}

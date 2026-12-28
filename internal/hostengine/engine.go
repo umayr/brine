@@ -33,6 +33,15 @@ type Clients interface {
 type Engine struct {
 	clients Clients
 	host    string
+	minFree int64 // a pull leaves this many bytes of the engine's disk free
+}
+
+// LeaveFree is e with pulls that are refused when the engine's disk has fewer
+// bytes free.
+func (e *Engine) LeaveFree(bytes int64) *Engine {
+	out := *e
+	out.minFree = bytes
+	return &out
 }
 
 var (
@@ -78,7 +87,7 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		ID: c.GetId(), Name: c.GetName(), Image: c.GetImage(), State: c.GetState(), Status: c.GetStatus(),
 		Ports: c.GetPorts(), Labels: c.GetLabels(), Stack: c.GetStack(),
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
-		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(), ImageID: c.GetImageId(), ImageMounts: c.GetImageMounts(),
+		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(), MemoryLimit: c.MemoryLimit, ImageID: c.GetImageId(), ImageMounts: c.GetImageMounts(),
 		Killed: c.GetKilled(), NetworkOf: c.GetNetworkOf(), CutOff: c.GetCutOff(),
 	}
 	// The local engine reports empty lists here, never nil ones.
@@ -281,6 +290,7 @@ func (e *Engine) pull(ctx context.Context, request *agentapi.PullImageRequest) (
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	request.MinFreeDisk = e.minFree
 	stream, err := client.PullImage(ctx, request)
 	if err == nil {
 		err = opened(stream)

@@ -12,7 +12,7 @@ import (
 func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, Deps{})
-	stacks := map[string]*store.Stack{"media": {Name: "media"}}
+	stacks := map[string]*store.Stack{"media": {ID: "media", Name: "media"}}
 	container := func(service, state, status, health string) engine.ContainerInfo {
 		c := engine.ContainerInfo{Name: service, State: state, Status: status, Labels: map[string]string{"dill.service": service}}
 		if health != "" {

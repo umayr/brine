@@ -32,7 +32,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if body := move("web"); offered() || bound() != "h1" || !strings.Contains(body, "is connected") {
 		t.Fatalf("connected host: %s", body)
 	}
-	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", StackID: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().UTC()}
 	testutil.OK(t, r.svc.Store.Save(unresolved))
 	// While the host is paired it may still answer.
@@ -75,7 +75,7 @@ func TestMoveTurnsGitAutoDeployOff(t *testing.T) {
 	r := newDeployRig(t)
 	repo := testutil.Repo(t, r.store, "app")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x")
-	if _, err := r.store.CreateFromGit("app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("app", "app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, r.store.SetHost("app", "gone"))

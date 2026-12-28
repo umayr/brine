@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -31,7 +32,7 @@ func TestExternalNetworks(t *testing.T) {
 			t.Fatal(err)
 		}
 		n++
-		if err := s.Store.Save(&Record{RequestID: strings.Repeat("0", 31) + string(rune('0'+n)), Stack: stack, Host: "h", EngineID: engine,
+		if err := s.Store.Save(&Record{RequestID: strings.Repeat("0", 31) + string(rune('0'+n)), Stack: stack, StackID: store.StackID(stack), Host: "h", EngineID: engine,
 			CreatedAt: time.Now().Add(-age), State: state, Outcome: outcome, Plan: plan}); err != nil {
 			t.Fatal(err)
 		}
@@ -41,10 +42,10 @@ func TestExternalNetworks(t *testing.T) {
 	save("app", "e1", StateReviewed, "", time.Hour, "lan", "next")
 	save("web", "e1", StateRecorded, OutcomeSucceeded, time.Hour, "lan")
 	save("web", "e2", StateRecorded, OutcomeSucceeded, time.Hour, "elsewhere")
-	stacks := map[string]time.Time{"app": {}, "web": {}, "never": {}}
+	stacks := map[store.StackID]time.Time{"app": {}, "web": {}, "never": {}}
 
 	got, err := s.ExternalNetworks("e1", stacks)
-	want := map[string][]string{"lan": {"app", "web"}, "next": {"app"}}
+	want := map[string][]store.StackID{"lan": {"app", "web"}, "next": {"app"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v, %v", got, err)
 	}

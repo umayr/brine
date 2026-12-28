@@ -54,6 +54,8 @@ type stackFacts struct {
 	HostID, HostName string
 	Here             bool
 	Address          stackAddress
+	// Search is the names of the services, which find the stack.
+	Search []string
 	// Version is the main image's tag and Image its reference as reported.
 	Version, Image string
 	// Deployed is nil for a stack with no deploy record, and for a reader who
@@ -88,6 +90,9 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// EditHref is where an owner changes a recipe that holds a newer image,
+	// or "" where Brine does not edit it.
+	EditHref string
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -174,7 +179,8 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if on.known {
 		running = runningSayings(containers)
 	}
-	row.Address = addressOf(containers)
+	row.Address = addressOf(stack.Name, containers)
+	row.Search = serviceNames(stack.Name, containers)
 	if main, ok := mainContainer(containers); ok {
 		row.Version, row.Image = versionOf(containers, main), main.Image
 	}
@@ -199,15 +205,15 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case m != nil && m.Active():
 		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
 	}
-	if row.Updates > 0 {
-		said = append(said, saying{levelWaiting, "image update waiting"})
+	if words := updateWords(row.Updates, row.PinOutdated); words != "" {
+		said = append(said, saying{levelWaiting, words})
 	}
-	if row.PinOutdated > 0 {
-		said = append(said, saying{levelWaiting, "pin outdated"})
+	if row.PinOutdated > 0 && !h.readOnly(stack) {
+		row.EditHref = stackHref(stack.Name) + "/edit"
 	}
 	// Only a stack that needs a second person has plans that wait, and asking
 	// reads its setting and records again.
-	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.Name) != nil {
+	if a := stack.Approval; a != nil && a.Required && h.deploys.waitingOf(stack.ID) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
@@ -304,11 +310,6 @@ func containerSays(c engine.ContainerInfo) (state, level, words string) {
 // downWords are what is said of a container that does not run as it should.
 var downWords = []string{"crashed", "killed", "restarting"}
 
-// saidOfOne is what is wrong with one container, after its name.
-var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "no network": "has no network", "not known": "state not known",
-}
-
 func saidRank(s saying) int {
 	switch {
 	case s.words == "crashed", s.words == "killed":
@@ -329,7 +330,8 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
 		state, level, words := containerSays(c)
-		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
+		class, _ := deploys.ContainerClass(c)
+		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
 		} else if level != "" {
@@ -344,7 +346,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
 	if _, aside := bad["set aside"]; aside {
 		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, "update interrupted"})
+		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
 	}
 	for _, level := range []string{levelWrong, levelUnknown} {
 		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
@@ -356,7 +358,7 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 		switch {
 		case n == 0:
 		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + saidOfOne[of[0].words]})
+			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
 		case down:
 			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
 		case len(of) == 1:
@@ -395,7 +397,7 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 			continue
 		}
 		read, err := h.Deploys.Facts(st, host)
-		if v, seen := h.Deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
+		if v, seen := h.Deploys.LastDrift(st.ID, read.DriftKey); err == nil && seen && v.Running == "changed" {
 			out = append(out, st.Name)
 		}
 	}
@@ -404,6 +406,24 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
+
+// What a stack's row and page say of a newer image. An update does not fetch
+// the one of pin_outdated, so there the recipe has to change.
+const (
+	wordsUpdate = "image update waiting"
+	wordsPinned = "newer image, held by the recipe"
+)
+
+// updateWords is which of them to say, or "".
+func updateWords(available, pinned int) string {
+	switch {
+	case available > 0:
+		return wordsUpdate
+	case pinned > 0:
+		return wordsPinned
+	}
+	return ""
+}
 
 // verdict is the worst level said and its words.
 func verdict(said []saying) (level, words string) {
@@ -434,7 +454,7 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
-	if v, ok := h.Deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
+	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

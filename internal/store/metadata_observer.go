@@ -29,18 +29,18 @@ func (s *FSStore) SetMetadataObserver(observer MetadataObserver) {
 	s.metadataObserver = observer
 }
 
-func (s *FSStore) prepareMetadata(after *Stack, kind string, name string) (MetadataCommit, error) {
+func (s *FSStore) prepareMetadata(after *Stack, kind string, id StackID) (MetadataCommit, error) {
 	noop := MetadataCommit{Done: func(error) {}}
 	if s.metadataObserver == nil {
 		return noop, nil
 	}
 	var before *Stack
-	fd, e := s.stackFD(name)
+	fd, e := s.stackFD(id)
 	if e == nil {
 		_, metaErr := readWorkspaceFile(fd, "meta.json")
 		unix.Close(fd)
 		if metaErr == nil {
-			before, e = s.readMeta(name)
+			before, e = s.readMeta(id)
 			if e != nil {
 				return noop, e
 			}
@@ -62,7 +62,7 @@ func (s *FSStore) prepareMetadata(after *Stack, kind string, name string) (Metad
 	// The prior head may be visible after a failed directory sync. Do not
 	// acknowledge it in the journal until its metadata entry is durable.
 	if before != nil {
-		fd, e := s.stackFD(name)
+		fd, e := s.stackFD(id)
 		if e != nil {
 			return noop, e
 		}
@@ -90,10 +90,10 @@ func (s *FSStore) prepareMetadata(after *Stack, kind string, name string) (Metad
 
 // ObserveMetadata distinguishes a missing registration from a missing global
 // inventory root. Only the former is authoritative evidence of deletion.
-func (s *FSStore) ObserveMetadata(name string) (*Stack, bool, error) {
+func (s *FSStore) ObserveMetadata(id StackID) (*Stack, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if e := ValidateStackName(name); e != nil {
+	if e := ValidateStackID(id); e != nil {
 		return nil, false, e
 	}
 	root, e := s.stacksFD()
@@ -102,7 +102,7 @@ func (s *FSStore) ObserveMetadata(name string) (*Stack, bool, error) {
 	}
 	defer unix.Close(root)
 	var stat unix.Stat_t
-	e = unix.Fstatat(root, name, &stat, unix.AT_SYMLINK_NOFOLLOW)
+	e = unix.Fstatat(root, string(id), &stat, unix.AT_SYMLINK_NOFOLLOW)
 	if os.IsNotExist(e) {
 		if e = durable.Fsync(root); e != nil {
 			return nil, false, e
@@ -112,11 +112,11 @@ func (s *FSStore) ObserveMetadata(name string) (*Stack, bool, error) {
 	if e != nil {
 		return nil, false, e
 	}
-	st, e := s.readMeta(name)
+	st, e := s.readMeta(id)
 	if e != nil {
 		return nil, false, e
 	}
-	child, e := s.stackFD(name)
+	child, e := s.stackFD(id)
 	if e != nil {
 		return nil, false, e
 	}

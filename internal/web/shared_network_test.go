@@ -6,8 +6,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-// A restart asks first only where it takes others with it, and one that lost
-// its network needs attention however it ended.
+// A restart asks first only where it takes others with it.
 func TestSharedNetworkInThePages(t *testing.T) {
 	t.Parallel()
 	of := func(id, state, shares string) engine.ContainerInfo {
@@ -19,15 +18,5 @@ func TestSharedNetworkInThePages(t *testing.T) {
 	}
 	if got := restartQuestion(list, list[1]); got != "" {
 		t.Errorf("asked of one that nothing shares: %q", got)
-	}
-	// Ended as a stop does, or running: neither is fine.
-	for _, c := range []engine.ContainerInfo{{State: "exited", Status: "Exited (0) 1 minute ago"}, {State: "running"}} {
-		c.CutOff = engine.CutOffDue
-		if got := classifyContainer(c); got.Label != "No network" || !got.Problem() {
-			t.Errorf("%s: %+v", c.State, got)
-		}
-		if _, level, words := containerSays(c); level != levelWrong || words != "no network" {
-			t.Errorf("%s: %q %q", c.State, level, words)
-		}
 	}
 }

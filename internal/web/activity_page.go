@@ -71,7 +71,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 		}
 		if !resolved {
-			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names not known", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names unknown", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
@@ -86,7 +86,11 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		for _, stack := range stacks {
 			rows, err := h.Deploys.Requests.Store.List(stack)
 			if err != nil {
-				unread = append(unread, stack)
+				name := "a stack that cannot be read"
+				if st, getErr := h.Stacks.Get(stack); getErr == nil {
+					name = st.Name
+				}
+				unread = append(unread, name)
 			}
 			recs = append(recs, rows...)
 		}
@@ -109,14 +113,16 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
-	Rows               []activityRecord
-	Filter             activityFilter
-	Chips              []activityChip
-	Stacks, Targets    []string
-	Problems, Remarks  []activitySource
-	Total, Matching    int
-	From, To           int
-	PrevHref, NextHref string
+	Rows              []activityRecord
+	Filter            activityFilter
+	Chips             []activityChip
+	Stacks, Targets   []string
+	Problems, Remarks []activitySource
+	Total, Matching   int
+	// Shown is how many of the matching records the page has, NextHref the
+	// page with more.
+	Shown    int
+	NextHref string
 }
 
 func activityFilterFrom(r *http.Request) activityFilter {
@@ -190,16 +196,13 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 		chips = append(chips, activityChip{Key: o.Key, Label: o.Label, Count: counts[o.Key], Href: "/activity" + next.query(1), Pressed: f.Outcome == o.Key})
 	}
 	matching := f.apply(snap.Records)
-	start, end, page, pages := pageOf(len(matching), page, activityPageSize)
+	_, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
 		pageData: h.head(r, "activity"),
-		Rows:     matching[start:end], Filter: f, Chips: chips,
+		Rows:     matching[:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),
-		Total:   len(snap.Records), Matching: len(matching), From: start + 1, To: end,
-	}
-	if len(matching) == 0 {
-		data.From = 0
+		Total:   len(snap.Records), Matching: len(matching), Shown: end,
 	}
 	for _, s := range snap.Sources {
 		if s.State == "unavailable" {
@@ -207,9 +210,6 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data.Remarks = snap.Remarks
-	if page > 1 {
-		data.PrevHref = "/activity" + f.query(page-1)
-	}
 	if page < pages {
 		data.NextHref = "/activity" + f.query(page+1)
 	}

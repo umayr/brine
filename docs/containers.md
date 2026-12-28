@@ -23,15 +23,15 @@ Every page, alert and [run](runs.md#stopped-stacks) goes by one rule:
 | Exit code 0 or 143 | Stopped |
 | 137, and it was stopped | Stopped |
 | 137, out of memory | Crashed |
-| 137 otherwise | **Was killed**: as wrong as a crash |
+| 137 otherwise | **Killed**: as wrong as a crash |
 | Any other code, or dead | Crashed |
-| The engine gives no code | State not known |
+| The engine gives no code | Unknown |
 
 137 is a killed program, which is also how a stop ends when the program ignores it.
 It was stopped when Brine stopped its stack, when Podman says that someone stopped
 it, or when Docker leaves it down although its restart policy is `always` or
 `unless-stopped`: Docker starts such a container again after a crash. If the
-engine cannot be asked, it stays **was killed**. See the
+engine cannot be asked, it stays **Killed**. See the
 [limits](known-limits.md#stopped-or-killed).
 
 Brine asks the engine once for each container that ended with 137, and again only
@@ -64,7 +64,9 @@ container alone. A container's own page shows its log in the same viewer.
 Each open page holds one stream for each container it follows and lists the
 host's containers every 5 seconds, less often after a failure. A container that
 starts, restarts or is replaced while you watch joins by itself. One that cannot be read says so in its place. Following stops at the
-newest line when you scroll up, and goes on when you scroll back down.
+newest line when you scroll up, and goes on when you scroll back down. A date
+stands above the first line of each day, and above the first line when it is not
+from today: your own day, or UTC's when times read UTC. It is not copied or saved.
 
 Limits:
 
@@ -104,9 +106,9 @@ log viewer change the same.
 
 ## Address of a stack
 
-The stack list shows where a stack answers. Say so in the recipe, with a
-`brine.address` label on one of its services (adding it recreates that container
-at the next deploy):
+The stack lists and a stack's page link to its apps. Say where each answers in
+the recipe, with a `brine.address` label on its service (adding it recreates that
+container at the next deploy):
 
 ```pkl
 labels {
@@ -115,20 +117,24 @@ labels {
 ```
 
 An `http` or `https` address, or a bare host name (opened with `https`). Anything
-else, or one carrying a user name or password, is ignored. Without the label the
-list shows the first published port.
+else, or one carrying a user name or password, is ignored. A stack with several
+addresses lists them in a menu (`o` on its page), and search finds it by its
+services' names and addresses. With no address, the list shows the published port
+only when the stack has exactly one.
 
 ## Images, networks and volumes
 
 **Resources** has a tab for each. **Images** lists, pulls and removes (see [Disk usage](#disk-usage)); **Remove** is on an image that
-no container uses. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
+no container uses. The list shows a digest cut to 12 characters, and a
+[kept image](going-back.md#kept-images) as **old image, kept** (**kept image** when
+only saved data keeps it); the opened line has the whole name, and the filter finds it. For a private registry, open **Private registry** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
 
 **Networks** lists, makes and removes [shared networks](#shared-networks).
 **Volumes** are only shown. What a container uses, running or stopped, is in use.
-**Probably unused** is only a hint, and **use not known** means that nothing is
+**Probably unused** is only a hint, and **use unknown** means that nothing is
 known to use it and not everything could be read; there is no prune.
 
 ## Shared networks
@@ -193,8 +199,10 @@ Nothing is removable, and the page says why, when:
 - the host cannot say what is kept, or a deploy is running;
 - a stack with containers has not been planned or deployed since its host got
   this version: **Plan** it once;
-- deploy records name a stack Brine does not have and did not delete. If it was
-  deleted by an earlier release, delete `<data-dir>/host-deploys/<stack>`;
+- deploy records name a stack Brine does not have and did not delete, as after
+  deleting a stack that could not be read with a request still unfinished. Once
+  nothing of it is unfinished on its host, delete the folder the page names,
+  `<data-dir>/host-deploys/<folder>`;
 - a container has an image mounted by name: mount it by image ID instead.
 
 A list serves one removal, for 15 minutes. What is kept is read again before

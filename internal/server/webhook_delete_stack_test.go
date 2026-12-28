@@ -27,7 +27,7 @@ func TestDeletedStackKeepsNoTriggers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		save(name, webhooks.StackID(st.Name, st.CreatedAt))
+		save(name, webhooks.StackID(st.ID, st.CreatedAt))
 	}
 	orphan := save("orphan", "stack_of_nothing")
 	token := map[string]string{"Authorization": "Bearer fixture-token"}

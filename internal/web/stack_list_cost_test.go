@@ -51,7 +51,7 @@ func TestAWaitingPlanIsSaidOnItsRow(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, "", "workspace", "", -time.Minute, "")
-	rec.Stack, rec.State, rec.PlannedBy, rec.SentAt = "web", hostdeploy.StateReviewed, "sso:bob", nil
+	rec.Stack, rec.StackID, rec.State, rec.PlannedBy, rec.SentAt = "web", "web", hostdeploy.StateReviewed, "sso:bob", nil
 	testutil.OK(t, r.svc.Store.Save(rec))
 	row := func() bool {
 		return strings.Contains(r.do("GET", "/web/stacks", r.session, nil).Body.String(), "waits for approval")

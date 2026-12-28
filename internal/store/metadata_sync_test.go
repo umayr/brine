@@ -6,7 +6,7 @@ import (
 )
 
 func TestPredecessorSyncFailurePrecedesMetadataAcknowledgement(t *testing.T) {
-	s, e := NewFSStore(t.TempDir())
+	s, e := newNameStore(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Saved data is Dill's. A stack's snapshot blocks say what an update saves
@@ -258,7 +259,7 @@ func StuckRemovals(records []*Record, host string) []StuckRemoval {
 // unknown one before a save, a restore or another removal, and no result says
 // so. Nil means there are none, or that the host could not say.
 func (s *Service) hostRemovals(ctx context.Context, r *Record) map[string]string {
-	records, err := s.Store.List(r.Stack)
+	records, err := s.Store.List(r.StackID)
 	if err != nil {
 		return nil
 	}
@@ -467,12 +468,16 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 
 // Snapshots lists what the host has recorded as saved of a stack's data, newest
 // first. An error is never an empty list.
-func (s *Service) Snapshots(ctx context.Context, stack, host string) ([]*agentapi.DataSnapshot, error) {
+func (s *Service) Snapshots(ctx context.Context, stack store.StackID, host string) ([]*agentapi.DataSnapshot, error) {
+	name, err := s.nameOf(stack)
+	if err != nil {
+		return nil, err
+	}
 	c, _, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	return listSnapshots(ctx, c, stack)
+	return listSnapshots(ctx, c, name)
 }
 
 func listSnapshots(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]*agentapi.DataSnapshot, error) {
@@ -633,7 +638,7 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput) (out dataChoic
 	}
 	ctx, cancel := context.WithTimeout(ctx, PlanAnswerTimeout)
 	defer cancel()
-	list, err := listSnapshots(ctx, c, in.Stack)
+	list, err := listSnapshots(ctx, c, in.name)
 	if err != nil {
 		return out, err
 	}
