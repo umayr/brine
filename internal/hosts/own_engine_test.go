@@ -80,6 +80,8 @@ type engineHost struct {
 	hold      chan struct{} // Describe answers once it is closed
 }
 
+func (e *engineHost) allow(access func() agentapi.Access) { e.access = access }
+
 func (e *engineHost) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
 	e.described.Add(1)
 	if e.hold != nil {
@@ -100,11 +102,20 @@ func (e *engineHost) InspectContainer(_ context.Context, r *agentapi.InspectCont
 
 func startEngineAgent(t *testing.T, dir, code string, service *engineHost) (stop func()) {
 	t.Helper()
+	return startRunning(t, dir, code, service)
+}
+
+// startRunning runs an agent serving service, an engineHost or one around it.
+func startRunning(t *testing.T, dir, code string, service interface {
+	agentapi.HostServiceServer
+	allow(func() agentapi.Access)
+}) (stop func()) {
+	t.Helper()
 	a, err := agentlink.OpenAgent(dir, code, (&testLog{t: t}).logf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.access = a.Access
+	service.allow(a.Access)
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = a.Run(ctx, service) }()

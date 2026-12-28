@@ -38,6 +38,7 @@ func main() {
 	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
 	withRuns := flag.Bool("runs", false, "with --containers, add stacks and saved runs for the Runs pages")
 	withMoves := flag.Bool("moves", false, "pair hosts that stacks move between, for the page of a move")
+	upgrading := flag.Bool("upgrades", false, "pair hosts whose agents are a release behind, for the pages of an upgrade")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -84,6 +85,8 @@ func main() {
 		stop, control, err = fixtureContainers(&pages)
 	} else if *withMoves {
 		stop, err = fixtureMoves(&pages)
+	} else if *upgrading {
+		stop, err = fixtureUpgrades(&pages)
 	} else {
 		stop, err = fixtureHosts(&pages, *history)
 	}
