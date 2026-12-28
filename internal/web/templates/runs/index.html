@@ -6,7 +6,7 @@
 <div class="runs">
   <header class="ui-head">
     <h1 class="ui-head-title">Runs</h1>
-    {{if and .CanOwn (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-primary" href="/runs?new">New run</a>{{end}}
+    {{if and .CanOwn (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-outline" href="/runs?new">New run</a>{{end}}
   </header>
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
   {{if and .CanOwn .Open}}<section aria-label="New run">{{template "run-form" .Form}}</section>{{end}}
