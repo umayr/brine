@@ -38,7 +38,7 @@ func (h *movePages) routes(r router) {
 	r.Get("/api/stacks/{name}/move", h.moveAPI)
 }
 
-func stackID(st *store.Stack) string { return webhooks.StackID(st.Name, st.CreatedAt) }
+func stackID(st *store.Stack) string { return webhooks.StackID(st.ID, st.CreatedAt) }
 
 // ---------------------------------------------------------------- the pages
 
@@ -205,7 +205,7 @@ func (h *movePages) moveReview(r *http.Request, stack *store.Stack) error {
 			return errMoveHost
 		}
 	}
-	return h.Moves.StartReview(moves.Move{Stack: stack.Name, StackID: stackID(stack), From: moves.Host{ID: from, Name: h.hostName(from)}, To: moves.Host{ID: to, Name: h.hostName(to)}, By: mover(r)})
+	return h.Moves.StartReview(moves.Move{Stack: stack.ID, Name: stack.Name, Identity: stackID(stack), From: moves.Host{ID: from, Name: h.hostName(from)}, To: moves.Host{ID: to, Name: h.hostName(to)}, By: mover(r)})
 }
 
 func mover(r *http.Request) moves.Person {
@@ -214,23 +214,23 @@ func mover(r *http.Request) moves.Person {
 }
 
 func (h *movePages) moveStart(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Start(r.Context(), moves.StartInput{Stack: stack.Name, Review: r.PostFormValue("review"), Confirm: r.PostFormValue("confirm"), By: mover(r)})
+	return h.Moves.Start(r.Context(), moves.StartInput{Stack: stack.ID, Review: r.PostFormValue("review"), Confirm: r.PostFormValue("confirm"), By: mover(r)})
 }
 
 func (h *movePages) moveCancel(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Cancel(stack.Name, r.PostFormValue("move"), r.PostFormValue("confirm"), r.PostFormValue("unasked") != "")
+	return h.Moves.Cancel(stack.ID, r.PostFormValue("move"), r.PostFormValue("confirm"), r.PostFormValue("unasked") != "")
 }
 
 func (h *movePages) moveContinue(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Continue(stack.Name, r.PostFormValue("move"))
+	return h.Moves.Continue(stack.ID, r.PostFormValue("move"))
 }
 
 func (h *movePages) moveReturn(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Return(r.Context(), stack.Name, r.PostFormValue("move"), r.PostFormValue("confirm"), mover(r))
+	return h.Moves.Return(r.Context(), stack.ID, r.PostFormValue("move"), r.PostFormValue("confirm"), mover(r))
 }
 
 func (h *movePages) moveUnmark(r *http.Request, stack *store.Stack) error {
-	return h.Moves.Unmark(r.Context(), stack.Name, r.PostFormValue("host"), r.PostFormValue("confirm"))
+	return h.Moves.Unmark(r.Context(), stack.ID, stack.Name, r.PostFormValue("host"), r.PostFormValue("confirm"))
 }
 
 // ---------------------------------------------------------------- views
@@ -239,7 +239,7 @@ func (h *movePages) movePanelOf(r *http.Request, stack *store.Stack) movePanelDa
 	d := movePanelData{Stack: stack.Name, CSRF: h.csrf(r), GitAuto: h.Deploys.AutoDeploys(stack), may: mayOf(r)}
 	from, _ := h.Deploys.Host(stack)
 	d.FromName = h.hostName(from)
-	v, err := h.Moves.Get(stack.Name, stackID(stack))
+	v, err := h.Moves.Get(stack.ID, stackID(stack))
 	switch {
 	case err == nil:
 		d.Move = h.moveView(r.Context(), stack, v)
@@ -254,7 +254,7 @@ func (h *movePages) movePanelOf(r *http.Request, stack *store.Stack) movePanelDa
 	if d.Move == nil || !d.Move.CanReturn {
 		d.Choices = h.moveChoices(from)
 	}
-	if review, ok := h.Moves.ReviewOf(stack.Name, stackID(stack)); ok {
+	if review, ok := h.Moves.ReviewOf(stack.ID, stackID(stack)); ok {
 		d.Review = h.moveReviewView(r.Context(), stack, review)
 		d.Polls = !d.Review.Ready
 		if len(d.Choices) == 0 {
@@ -369,7 +369,7 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 	}
 	all, _ := h.Runs.List() // the runs page says that they cannot be read
 	for _, run := range all {
-		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.StackID == id && (m.TargetID != now) == left }) {
+		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.Identity == id && (m.TargetID != now) == left }) {
 			out = append(out, moveLink{"The run " + run.Name, "/runs/" + url.PathEscape(run.ID)})
 		}
 	}
@@ -523,7 +523,7 @@ func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem
 // moveOf is the stack's last move, or nil. A record that cannot be read is an
 // error, since its stack is held.
 func (h *movePages) moveOf(st *store.Stack) (*moves.View, error) {
-	v, err := h.Moves.Get(st.Name, stackID(st))
+	v, err := h.Moves.Get(st.ID, stackID(st))
 	if errors.Is(err, moves.ErrNotFound) {
 		return nil, nil
 	}
@@ -562,7 +562,7 @@ func (h *movePages) moveAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m, err := h.Moves.Get(stack.Name, stackID(stack))
+	m, err := h.Moves.Get(stack.ID, stackID(stack))
 	if err != nil {
 		hooksReply(w, moveStatus(err), map[string]string{"error": err.Error()})
 		return

@@ -27,7 +27,7 @@ func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
 	if offered() {
 		t.Fatal("offered for a connected host")
 	}
-	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", StackID: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().UTC()}
 
 	r.dir.Listed[0].Connected = false
@@ -54,7 +54,7 @@ func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
 func TestAForgottenStacksRequestDoesNotBlockItsName(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	if err := r.svc.Store.Save(&hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+	if err := r.svc.Store.Save(&hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", StackID: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
 		t.Fatal(err)
 	}

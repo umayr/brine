@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Limits on the private copy of a stack's folder. A check reads Pkl and the
@@ -35,6 +37,7 @@ type Copy struct {
 	top        string
 	folder     string // the folder that was copied
 	file       string // the recipe's name in it
+	id         store.StackID
 	stack      string
 	variables  map[string]string
 	// partial says that some files were left out.
@@ -50,7 +53,7 @@ func (r *Runner) Copy(ctx context.Context, pklPath string) (*Copy, error) {
 		return c, err
 	}
 	// Asked once the files are read, so that these are the ones it is about.
-	if err := r.Held(c.stack); err != nil {
+	if err := r.Held(c.id); err != nil {
 		c.Close()
 		return nil, err
 	}
@@ -64,7 +67,7 @@ func (r *Runner) copy(ctx context.Context, pklPath string) (*Copy, error) {
 	if r.InProcess == nil {
 		return nil, errNoHostPackage
 	}
-	stack, variables, err := r.stackOf(pklPath)
+	id, stack, variables, err := r.stackOf(pklPath)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +77,7 @@ func (r *Runner) copy(ctx context.Context, pklPath string) (*Copy, error) {
 	}
 	var repository *Repository
 	if r.Repository != nil {
-		if repository, err = r.Repository(ctx, stack); err != nil {
+		if repository, err = r.Repository(ctx, id); err != nil {
 			return nil, errNoModules
 		}
 	}
@@ -82,10 +85,15 @@ func (r *Runner) copy(ctx context.Context, pklPath string) (*Copy, error) {
 	if err != nil {
 		return nil, errors.New("the stack's files could not be copied for checking")
 	}
-	c := &Copy{runner: r, temp: temp, folder: folder, file: filepath.Base(pklPath), stack: stack, variables: variables, repository: repository}
+	c := &Copy{runner: r, temp: temp, folder: folder, file: filepath.Base(pklPath), id: id, stack: stack, variables: variables, repository: repository}
 	if c.top, err = filepath.EvalSymlinks(temp); err == nil {
-		// Under the folder's own name, which Pkl and Dill may show.
-		c.root = filepath.Join(c.top, filepath.Base(folder))
+		// Under the folder's own name, which Pkl and Dill may show. A stack's own
+		// folder is named by its ID, so the stack's name stands for it.
+		base := filepath.Base(folder)
+		if base == string(id) {
+			base = stack
+		}
+		c.root = filepath.Join(c.top, base)
 		if repository != nil {
 			c.root = filepath.Join(c.top, filepath.FromSlash(repository.Folder))
 		}

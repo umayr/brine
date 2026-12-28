@@ -72,7 +72,7 @@ func (s *Service) publishUpdate(ctx context.Context, st updates.Stack, kind, fou
 	if hooks == nil {
 		return updates.ErrNobodyToTell
 	}
-	id := webhooks.StackID(st.Name, st.Created)
+	id := webhooks.StackID(st.ID, st.Created)
 	sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + found))
 	err := hooks.Publish(ctx, webhooks.Event{ID: "evt_update_" + hex.EncodeToString(sum[:16]), SchemaVersion: 1,
 		Type: kind, OccurredAt: time.Now().UTC(), Stack: webhooks.Resource{ID: id, Name: st.Name, Kind: "stack"}})
@@ -99,11 +99,11 @@ func (u checkSource) Stacks() ([]updates.Stack, error) {
 }
 
 func checkedStack(st *store.Stack) updates.Stack {
-	return updates.Stack{Name: st.Name, Created: st.CreatedAt, Host: st.Host}
+	return updates.Stack{ID: st.ID, Name: st.Name, Created: st.CreatedAt, Host: st.Host}
 }
 
 func (u checkSource) Deploy(st updates.Stack) (updates.Deploy, error) {
-	return u.s.DeployedImages(&store.Stack{Name: st.Name, CreatedAt: st.Created, Host: st.Host})
+	return u.s.DeployedImages(&store.Stack{ID: st.ID, Name: st.Name, CreatedAt: st.Created, Host: st.Host})
 }
 
 // DeployedImages are the images of the stack's newest successful deploy.

@@ -8,7 +8,7 @@ import (
 
 func TestRemoveAbandonedTakesOnlyItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	s, err := NewFSStore(dir)
+	s, err := newNameStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

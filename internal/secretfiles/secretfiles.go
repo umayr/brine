@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
 )
 
 const (
@@ -105,7 +106,7 @@ type Manager struct {
 func NewManager(store *Store) *Manager { return &Manager{Store: store} }
 
 // HasWork reports whether an operation on target has files to write or remove.
-func (m *Manager) HasWork(stack, target string) (bool, error) {
+func (m *Manager) HasWork(stack store.StackID, target string) (bool, error) {
 	if m == nil {
 		return false, nil
 	}
@@ -122,11 +123,11 @@ func (m *Manager) HasWork(stack, target string) (bool, error) {
 // is something to do, so stacks without bindings never reach Dill. It returns
 // the requirements it used, or nil when requirements were not needed. The
 // caller holds the stack's operation lock.
-func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(context.Context) (Writer, error), requirements func(context.Context) ([]Requirement, error)) ([]Requirement, error) {
-	if work, err := m.HasWork(stack, target); err != nil || !work {
+func (m *Manager) Prepare(ctx context.Context, id store.StackID, stack, target string, open func(context.Context) (Writer, error), requirements func(context.Context) ([]Requirement, error)) ([]Requirement, error) {
+	if work, err := m.HasWork(id, target); err != nil || !work {
 		return nil, err
 	}
-	bindings, written, err := m.Store.work(stack, target)
+	bindings, written, err := m.Store.work(id, target)
 	if err != nil {
 		return nil, &Error{Reason: reasonStore}
 	}
@@ -151,7 +152,7 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 		if required, err = normalize(required); err != nil {
 			return nil, err
 		}
-		if err = m.write(ctx, stack, target, writer, bindings, required); err != nil {
+		if err = m.write(ctx, id, stack, target, writer, bindings, required); err != nil {
 			return nil, err
 		}
 	}
@@ -159,7 +160,7 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 		if _, bound := bindings[name]; bound {
 			continue
 		}
-		if err := m.remove(ctx, stack, target, name, writer); err != nil {
+		if err := m.remove(ctx, id, stack, target, name, writer); err != nil {
 			return nil, err
 		}
 	}
@@ -168,31 +169,31 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 
 // RemoveWritten removes every file Brine wrote for the stack on target, bound
 // or not. The caller holds the stack's operation lock.
-func (m *Manager) RemoveWritten(ctx context.Context, stack, target string, writer Writer) error {
-	written, err := m.Store.Written(stack, target)
+func (m *Manager) RemoveWritten(ctx context.Context, id store.StackID, stack, target string, writer Writer) error {
+	written, err := m.Store.Written(id, target)
 	if err != nil {
 		return &Error{Reason: reasonStore}
 	}
 	for _, name := range written {
-		if err := m.remove(ctx, stack, target, name, writer); err != nil {
+		if err := m.remove(ctx, id, stack, target, name, writer); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (m *Manager) remove(ctx context.Context, stack, target, name string, writer Writer) error {
+func (m *Manager) remove(ctx context.Context, id store.StackID, stack, target, name string, writer Writer) error {
 	// A file Dill no longer considers managed is not Brine's to remove.
 	if err := writer.Remove(ctx, stack, name); err != nil && !errors.Is(err, ErrExternal) {
 		return &Error{name, "removal failed: " + writerReason(err)}
 	}
-	if err := m.Store.forget(stack, target, name); err != nil {
+	if err := m.Store.forget(id, target, name); err != nil {
 		return &Error{name, reasonStore}
 	}
 	return nil
 }
 
-func (m *Manager) write(ctx context.Context, stack, target string, writer Writer, bindings map[string]Binding, required []Requirement) error {
+func (m *Manager) write(ctx context.Context, id store.StackID, stack, target string, writer Writer, bindings map[string]Binding, required []Requirement) error {
 	// A binding no service is granted has no owner or mode to write with.
 	var pending []Requirement
 	for _, r := range required {
@@ -203,7 +204,7 @@ func (m *Manager) write(ctx context.Context, stack, target string, writer Writer
 	// The provider's values first: a rewrite after a reboot restores them even
 	// where a typed one is gone.
 	if len(pending) > 0 {
-		if err := m.writeBound(ctx, stack, target, writer, bindings, pending); err != nil {
+		if err := m.writeBound(ctx, id, stack, target, writer, bindings, pending); err != nil {
 			return err
 		}
 	}
@@ -217,7 +218,7 @@ func (m *Manager) write(ctx context.Context, stack, target string, writer Writer
 	return nil
 }
 
-func (m *Manager) writeBound(ctx context.Context, stack, target string, writer Writer, bindings map[string]Binding, pending []Requirement) error {
+func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, target string, writer Writer, bindings map[string]Binding, pending []Requirement) error {
 	if m.Providers == nil {
 		return &Error{pending[0].Name, reasonNoProviders}
 	}
@@ -246,7 +247,7 @@ func (m *Manager) writeBound(ctx context.Context, stack, target string, writer W
 			return &Error{r.Name, "empty value"}
 		}
 		// Recorded first, so an interrupted write is still cleaned up later.
-		if err := m.Store.markWritten(stack, target, r.Name); err != nil {
+		if err := m.Store.markWritten(id, stack, target, r.Name); err != nil {
 			clear(data)
 			return &Error{r.Name, reasonStore}
 		}
@@ -255,7 +256,7 @@ func (m *Manager) writeBound(ctx context.Context, stack, target string, writer W
 		values[i].Close()
 		if err != nil {
 			// The file there is not one Brine wrote.
-			if errors.Is(err, ErrExternal) && m.Store.forget(stack, target, r.Name) != nil {
+			if errors.Is(err, ErrExternal) && m.Store.forget(id, target, r.Name) != nil {
 				return &Error{r.Name, reasonStore}
 			}
 			return &Error{r.Name, "write failed: " + writerReason(err)}

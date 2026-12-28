@@ -127,7 +127,7 @@ func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
 	fake.mu.Lock()
 	fake.image = imageID("c")
 	fake.mu.Unlock()
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: rec.Stack, RequestID: rec.RequestID, Host: rig.hostID, Actor: "owner", TakeOver: true})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: rec.StackID, RequestID: rec.RequestID, Host: rig.hostID, Actor: "owner", TakeOver: true})
 	if err != nil {
 		t.Fatal(err)
 	}

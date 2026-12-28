@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 // ownHost reaches Brine's own agent under one ID, as B5c will.
@@ -112,7 +113,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 	main := fmt.Sprintf("amends \"dill.pkl\"\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    command { \"sleep\"; \"3600\" }\n  }\n}\n", kind)
 	files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
 	svc := ownService(t, own)
-	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: "local", Actor: "owner", Entrypoint: "main.pkl",
+	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: store.StackID(stack), Host: "local", Actor: "owner", Entrypoint: "main.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 		}}})
@@ -154,7 +155,7 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()
 		names := slices.Sorted(maps.Keys(files))
-		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
+		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: store.StackID(stack), Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
 			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 				return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return files[n], nil })
 			}}}, false)

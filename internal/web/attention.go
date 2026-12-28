@@ -1083,7 +1083,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
+		recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}
@@ -1107,7 +1107,7 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 		if !hosted {
 			continue
 		}
-		noted, err := h.Deploys.Requests.Store.Noted(st.Name)
+		noted, err := h.Deploys.Requests.Store.Noted(st.ID)
 		if err != nil {
 			return nil, true
 		}

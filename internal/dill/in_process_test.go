@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const inProcessStack = "brine-parity"
@@ -110,7 +111,7 @@ func inProcessProject(t *testing.T, schema, text string) string {
 func inProcessRunner(t *testing.T, pkl string) *Runner {
 	t.Helper()
 	r := New()
-	r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
+	r.ResolveStack = func(string) (store.StackID, string, error) { return inProcessStack, inProcessStack, nil }
 	r.InProcess = &host.ValidateOptions{PklPath: pkl}
 	return r
 }
@@ -210,7 +211,7 @@ func TestInProcessValidation(t *testing.T) {
 		// The recipe sits in apps/web, whose derived name would be web, but the
 		// CLI deploys the stack as its Brine name, so that is the name Validate
 		// must use.
-		st, err := store.NewFSStore(t.TempDir())
+		st, err := testutil.NewFSStore(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +233,7 @@ func TestInProcessValidation(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte(inProcessCases["valid"]), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		stack, err := st.CreateFromGit("brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
+		stack, err := st.CreateFromGit("brine-parity", "brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,11 +241,11 @@ func TestInProcessValidation(t *testing.T) {
 			t.Fatalf("the recipe is not in the subfolder: %s", stack.PklPath)
 		}
 		r := inProcessRunner(t, pkl)
-		r.ResolveStack = func(path string) (string, error) {
+		r.ResolveStack = func(path string) (store.StackID, string, error) {
 			if path != stack.PklPath {
-				return "", errors.New("unknown stack")
+				return "", "", errors.New("unknown stack")
 			}
-			return stack.Name, nil
+			return stack.ID, stack.Name, nil
 		}
 		write := func(text string) {
 			t.Helper()
@@ -263,7 +264,7 @@ func TestInProcessValidation(t *testing.T) {
 	})
 	t.Run("variables are the stack's and their values are not shown", func(t *testing.T) {
 		data := t.TempDir()
-		st, err := store.NewFSStore(data)
+		st, err := testutil.NewFSStore(data)
 		if err != nil {
 			t.Fatal(err)
 		}

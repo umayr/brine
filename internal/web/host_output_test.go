@@ -24,7 +24,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	sent := time.Now()
 	app := &agentapi.DeployResource{Kind: "container", Name: "web-app"}
 	r.host.Failed = []*agentapi.FailedOutput{{Resource: app, Lines: []string{"boot", "<script>alert(1)</script>"}}}
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up", SentAt: &sent}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up", SentAt: &sent}
 	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "exited",
 		Steps: []*agentapi.DeployStep{hosttest.FailedStep("waiting", "container", "web-app", 3)}})
 	testutil.OK(t, r.svc.Store.Save(rec))
@@ -66,7 +66,7 @@ func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	now := time.Now()
-	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", StackID: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
 	testutil.OK(t, r.svc.Store.Save(rec))
 	running := &agentapi.DeployResult{RequestId: rec.RequestID, Outcome: "running", Steps: []*agentapi.DeployStep{
 		{Kind: "replacing", State: "running", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}, Start: timestamppb.New(now)}}}

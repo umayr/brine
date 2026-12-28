@@ -21,7 +21,7 @@ func TestGitPullFailurePreservesLastCommit(t *testing.T) {
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "test")
 	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
-	if _, err := st.CreateFromGit("test", &store.GitSource{URL: "example"}, ""); err != nil {
+	if _, err := st.CreateFromGit("test", "test", &store.GitSource{URL: "example"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.UpdateGitStatus("test", "previous", "", time.Now()))

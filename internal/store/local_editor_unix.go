@@ -29,16 +29,16 @@ func nestedComponents(filename string) ([]string, error) {
 	return parts, nil
 }
 
-func (s *FSStore) localEditorParent(name, filename string) (int, string, error) {
+func (s *FSStore) localEditorParent(id StackID, filename string) (int, string, error) {
 	parts, err := nestedComponents(filename)
 	if err != nil {
 		return -1, "", err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil || stack.Git != nil {
 		return -1, "", fmt.Errorf("not a local workspace")
 	}
-	fd, err := s.workspaceFD(name, nil)
+	fd, err := s.workspaceFD(id, nil)
 	if err != nil {
 		return -1, "", err
 	}
@@ -53,10 +53,10 @@ func (s *FSStore) localEditorParent(name, filename string) (int, string, error) 
 	return fd, parts[len(parts)-1], nil
 }
 
-func (s *FSStore) ReadLocalEditorFile(name, filename string) (string, error) {
+func (s *FSStore) ReadLocalEditorFile(id StackID, filename string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	fd, leaf, err := s.localEditorParent(name, filename)
+	fd, leaf, err := s.localEditorParent(id, filename)
 	if err != nil {
 		return "", err
 	}
@@ -64,10 +64,10 @@ func (s *FSStore) ReadLocalEditorFile(name, filename string) (string, error) {
 	b, err := readWorkspaceFile(fd, leaf)
 	return string(b), err
 }
-func (s *FSStore) WriteLocalEditorFile(name, filename, content string) (resultErr error) {
+func (s *FSStore) WriteLocalEditorFile(id StackID, filename, content string) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fd, leaf, err := s.localEditorParent(name, filename)
+	fd, leaf, err := s.localEditorParent(id, filename)
 	if err != nil {
 		return err
 	}
@@ -80,12 +80,12 @@ func (s *FSStore) WriteLocalEditorFile(name, filename, content string) (resultEr
 	if err := f.Close(); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return err
 	}
 	stack.UpdatedAt = time.Now()
-	commit, e := s.prepareMetadata(stack, "write", name)
+	commit, e := s.prepareMetadata(stack, "write", id)
 	if e != nil {
 		return e
 	}
@@ -96,17 +96,17 @@ func (s *FSStore) WriteLocalEditorFile(name, filename, content string) (resultEr
 	return s.writeMetaRaw(stack)
 }
 
-func (s *FSStore) LocalEditorFiles(name string) ([]string, error) {
+func (s *FSStore) LocalEditorFiles(id StackID) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	stack, err := s.readMeta(name)
+	stack, err := s.readMeta(id)
 	if err != nil {
 		return nil, err
 	}
 	if stack.Git != nil {
 		return nil, nil
 	}
-	fd, err := s.workspaceFD(name, nil)
+	fd, err := s.workspaceFD(id, nil)
 	if err != nil {
 		return nil, err
 	}

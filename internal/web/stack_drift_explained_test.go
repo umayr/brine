@@ -96,7 +96,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 		revision++
 	}
 	target := secretfiles.RemoteTarget("h1")
-	_, err := m.Prepare(context.Background(), "web", target,
+	_, err := m.Prepare(context.Background(), "web", "web", target,
 		func(context.Context) (secretfiles.Writer, error) { return writesAll{external}, nil },
 		func(context.Context) ([]secretfiles.Requirement, error) { return required, nil })
 	if (err != nil) != (external != "") {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -32,17 +33,17 @@ func (f *fake) step(states map[string]State, stack string, fallback State) Step 
 }
 
 func (f *fake) Plan(_ context.Context, _ Person, _ string, m Member) Step {
-	return f.step(f.plan, m.Stack, Planned)
+	return f.step(f.plan, string(m.Stack), Planned)
 }
 
 func (f *fake) Apply(_ context.Context, _ Person, _ string, m Member, _ Step, sent func(string)) Step {
-	f.sent = append(f.sent, m.Stack)
-	sent("id-" + m.Stack)
+	f.sent = append(f.sent, string(m.Stack))
+	sent("id-" + string(m.Stack))
 	if f.during != nil {
 		f.during()
 	}
-	step := f.step(f.apply, m.Stack, Succeeded)
-	step.RequestID = "id-" + m.Stack
+	step := f.step(f.apply, string(m.Stack), Succeeded)
+	step.RequestID = "id-" + string(m.Stack)
 	return step
 }
 
@@ -79,7 +80,7 @@ func open(t *testing.T, f *fake) (*Service, string) {
 func save(t *testing.T, s *Service, in Run, stacks ...string) Run {
 	t.Helper()
 	for _, name := range stacks {
-		in.Stacks = append(in.Stacks, Member{Stack: name, StackID: "id:" + name})
+		in.Stacks = append(in.Stacks, Member{Stack: store.StackID(name), Identity: "id:" + name})
 	}
 	if in.Name == "" {
 		in.Name = "nightly"

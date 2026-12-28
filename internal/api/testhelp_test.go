@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // whole is an API of d, with a harmless one of whatever d leaves out.
@@ -18,7 +19,7 @@ func whole(t testing.TB, d Deps) *API {
 	t.Helper()
 	var err error
 	if d.Stacks == nil {
-		if d.Stacks, err = store.NewFSStore(t.TempDir()); err != nil {
+		if d.Stacks, err = testutil.NewFSStore(t.TempDir()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -36,9 +37,9 @@ func whole(t testing.TB, d Deps) *API {
 		d.Deploys = newDeployRig(t, d.Stacks).service
 	}
 	if d.Words == nil {
-		d.Words = func(string, error) string { return "" }
+		d.Words = func(store.StackID, error) string { return "" }
 	}
-	d.DataUnknownNote = func(string) string { return "" }
+	d.DataUnknownNote = func(store.StackID) string { return "" }
 	if d.Disk == nil {
 		d.Disk = noDisk{}
 	}
@@ -60,7 +61,8 @@ type noDisk struct{ diskUsage }
 
 type diskUsage = DiskUsage
 
-func (noDisk) StackDeleted(string) error { return nil }
+func (noDisk) StackDeleted(store.StackID) error           { return nil }
+func (noDisk) UnreadableStackDeleted(store.StackID) error { return nil }
 
 // mount serves whole on r.
 func mount(t testing.TB, r chi.Router, d Deps) *API {

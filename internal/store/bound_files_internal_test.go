@@ -12,7 +12,7 @@ import (
 // A new plain file is recorded before it is made, so a failed metadata write
 // leaves no file that Brine would then refuse to touch.
 func TestWorkspaceWriteRecordsANewFileBeforeMakingIt(t *testing.T) {
-	st, err := NewFSStore(t.TempDir())
+	st, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestWorkspaceWriteRecordsANewFileBeforeMakingIt(t *testing.T) {
 // A kept file that is gone, or is a folder now, is a source that cannot be sent,
 // not a file a deploy quietly lacks; it can be written again or forgotten.
 func TestWorkspaceKeptFileThatIsMissingOrAFolderIsNotLeftOut(t *testing.T) {
-	st, err := NewFSStore(t.TempDir())
+	st, err := newNameStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

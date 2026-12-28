@@ -21,8 +21,8 @@ func TestGroupSaysWhichStackLacksItsRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := webhooks.StackID(st.Name, st.CreatedAt)
-	if _, err := h.Groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "web", StackID: id}},
+	id := webhooks.StackID(st.ID, st.CreatedAt)
+	if _, err := h.Groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "web", Identity: id}},
 		Rule: &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "05:00", Zone: "UTC"}}); err != nil {
 		t.Fatal(err)
 	}

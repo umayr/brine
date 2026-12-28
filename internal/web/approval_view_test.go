@@ -18,12 +18,12 @@ func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
 	h := newHandler(t, Deps{Stacks: stacks})
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	for want, by := range map[string][]string{"not recorded": nil, "bob": {"sso:bob"}, "the local owner, bob": {"local", "sso:bob"}} {
-		v := h.deploys.approvalOf(context.Background(), &hostdeploy.Record{Stack: "web", PlannedBy: hostdeploy.AutomaticPlanner, ChangedBy: by})
+		v := h.deploys.approvalOf(context.Background(), &hostdeploy.Record{Stack: "web", StackID: "web", PlannedBy: hostdeploy.AutomaticPlanner, ChangedBy: by})
 		if v == nil || v.ChangedBy != want || v.Git {
 			t.Errorf("%q: %+v", by, v)
 		}
 	}
-	if v := h.deploys.approvalOf(context.Background(), &hostdeploy.Record{Stack: "web", PlannedBy: "sso:bob", ChangedBy: []string{"local"}}); v == nil || v.ChangedBy != "" {
+	if v := h.deploys.approvalOf(context.Background(), &hostdeploy.Record{Stack: "web", StackID: "web", PlannedBy: "sso:bob", ChangedBy: []string{"local"}}); v == nil || v.ChangedBy != "" {
 		t.Errorf("a person's plan: %+v", v)
 	}
 }
@@ -34,7 +34,7 @@ func TestApprovedDeployNamesBothPeople(t *testing.T) {
 	stacks := testutil.Stacks(t, "")
 	h := newHandler(t, Deps{Stacks: stacks})
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
-	rec := &hostdeploy.Record{Stack: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}
+	rec := &hostdeploy.Record{Stack: "web", StackID: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}
 	if v := h.deploys.recordView(rec, nil); v.PlannedBy != "bob" || v.Actor != "sso:alice" {
 		t.Errorf("%+v", v)
 	}

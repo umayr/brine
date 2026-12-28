@@ -157,7 +157,7 @@ func (h *backupPages) backupMetrics() func(e exposition, st *store.Stack, labels
 			e.flag("brine_stack_backup_readable", false, labels...)
 			return
 		}
-		t, ok := schedules[webhooks.StackID(st.Name, st.CreatedAt)]
+		t, ok := schedules[webhooks.StackID(st.ID, st.CreatedAt)]
 		if !ok {
 			return
 		}
@@ -218,7 +218,7 @@ func stackBackupConcern(b stackBackup, now time.Time) (sev, kind, why string, at
 // readStackBackup reads a stack's backup schedule and last run; nil when it has
 // none.
 func (h *backupPages) readStackBackup(ctx context.Context, stack *store.Stack) (*stackBackup, error) {
-	t, err := h.hooks().BackupTrigger(ctx, webhooks.StackID(stack.Name, stack.CreatedAt))
+	t, err := h.hooks().BackupTrigger(ctx, webhooks.StackID(stack.ID, stack.CreatedAt))
 	if err != nil || t == nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (h *backupPages) readStackBackups(ctx context.Context, stacks []*store.Stac
 	schedules := backupSchedules(triggers)
 	var out []stackBackup
 	for _, st := range stacks {
-		t, ok := schedules[webhooks.StackID(st.Name, st.CreatedAt)]
+		t, ok := schedules[webhooks.StackID(st.ID, st.CreatedAt)]
 		if !ok {
 			continue
 		}
@@ -327,7 +327,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -342,7 +342,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
 	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
-		p.Destination = h.stackDestination(stack.Name)
+		p.Destination = h.stackDestination(stack)
 	}
 	if h.hooks() == nil {
 		p.Off = backupsOff
@@ -350,7 +350,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 		p.Off, p.Unread = "The backup schedule and its records cannot be read, so nothing is known about backups.", true
 	} else {
 		if p.CanOwn() {
-			p.Jobs = h.deploys.knownJobs(stack.Name)
+			p.Jobs = h.deploys.knownJobs(stack.ID)
 		}
 		if b != nil {
 			t := b.Schedule
@@ -421,7 +421,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusServiceUnavailable, "This stack's target cannot run a backup.")
 		return
 	}
-	stackID := webhooks.StackID(stack.Name, stack.CreatedAt)
+	stackID := webhooks.StackID(stack.ID, stack.CreatedAt)
 	old, err := h.hooks().BackupTrigger(r.Context(), stackID)
 	if err != nil {
 		refuse(http.StatusServiceUnavailable, "The current schedule cannot be read.")
@@ -439,7 +439,7 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
 		return
 	}
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
@@ -462,12 +462,12 @@ func (h *backupPages) removeStackBackup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer release()
-	made, ok := h.changing(w, r, stack.Name)
+	made, ok := h.changing(w, r, stack.ID)
 	if !ok {
 		return
 	}
 	defer made()
-	t, err := h.hooks().BackupTrigger(r.Context(), webhooks.StackID(stack.Name, stack.CreatedAt))
+	t, err := h.hooks().BackupTrigger(r.Context(), webhooks.StackID(stack.ID, stack.CreatedAt))
 	if err == nil && t != nil {
 		err = h.hooks().DeleteTrigger(r.Context(), t.ID, t.Version)
 	}
@@ -481,7 +481,7 @@ func (h *backupPages) removeStackBackup(w http.ResponseWriter, r *http.Request) 
 // backUpNow queues one run of the stack's backup and says why when it cannot.
 func (h *backupPages) backUpNow(ctx context.Context, stack *store.Stack) (webhooks.IncomingRequest, int, string) {
 	var none webhooks.IncomingRequest
-	t, err := h.hooks().BackupTrigger(ctx, webhooks.StackID(stack.Name, stack.CreatedAt))
+	t, err := h.hooks().BackupTrigger(ctx, webhooks.StackID(stack.ID, stack.CreatedAt))
 	if err != nil {
 		return none, http.StatusServiceUnavailable, "The backup schedule cannot be read."
 	}
