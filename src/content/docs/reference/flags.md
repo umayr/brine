@@ -1,5 +1,105 @@
 ---
 title: Flags
+description: Every flag of the Brine server and the host agent, with its default.
 ---
 
-Not written yet.
+Here is every flag of `brine` and `brine agent`. A flag that is only on or off takes its
+value as `--flag=false`.
+
+Where a default says "Settings", an owner switches it in the page. A flag, or the
+[settings file](/reference/settings-file/), fixes it instead. A flag wins over the file.
+
+## Server
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--port` | `8080` | HTTP port |
+| `--bind` | `127.0.0.1` | IP address to listen on |
+| `--data-dir` | `~/.brine` | Where Brine keeps everything. One Brine for each folder |
+| `--settings` (`BRINE_SETTINGS`) | none | [Settings file](/reference/settings-file/) |
+| `--engine` | `docker` | `docker` or `podman` |
+| `--engine-socket` | found for the engine | Such as `unix:///var/run/docker.sock` |
+| `--secrets-dir` | `/var/lib/dill/secrets` | Secret files |
+| `--secret-providers` | none | Path of the file that connects secret providers |
+| `--keep-images` | `2` | Replaced images kept for each service, to go back to. `0` keeps none |
+| `--network-range` | `10.213.0.0/16` | Private IPv4, `/8` to `/24`, for new networks when the engine has no addresses left |
+| `--console` | off, Settings | Console on Brine's own host. Needs HTTPS or loopback |
+| `--agent-image` | this release's | Image for agents on other hosts |
+
+## Sign-in
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner's user name |
+| `--auth-password` (`BRINE_AUTH_PASSWORD`) | made at first start | Owner's password |
+| `--api-token` (`BRINE_API_TOKEN`) | made at first start | Token of the [API](/reference/api/) |
+| `--session-ttl` | `12h` | How long a sign-in lasts |
+| `--secure-cookies` | off | Use when you serve over HTTPS |
+| `--trusted-proxy` | none | Proxy address or range whose `X-Forwarded-For` is believed. Can repeat |
+| `--public-url` | none | Address people open, for passkeys and a provider |
+| `--no-auth` | off | No sign-in. For development on loopback only |
+| `--oidc-issuer` | off | Provider's address. Turns on [sign-in through it](/access/provider/) |
+| `--oidc-client-id` | none | Brine's client ID there |
+| `--oidc-client-secret-file` | none | File, mode 0600, with the client secret |
+| `--oidc-owner-group`, `--oidc-deployer-group`, `--oidc-viewer-group` | none | Provider groups for the roles |
+| `--oidc-groups-claim` | `groups` | Claim that lists groups |
+
+## Time, history and alerts
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--request-timeout` | `30s` | Ordinary requests |
+| `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
+| `--webhooks-enabled` | on, Settings | Webhooks, schedules, alerts and starting apps again |
+| `--webhooks-max-pending` | `10000` | Waiting deliveries, up to 100000 |
+| `--webhooks-retention` | `168h` | History kept, 24h to 2160h |
+| `--webhooks-allow-private-cidr` | none | Private subnet that may receive. Can repeat |
+| `--audit-dir` | `<data-dir>/audit` | Audit log folder |
+| `--audit-max-bytes` | 4 MiB | 64 KiB to 32 MiB. The oldest entries go first |
+| `--metrics` | off, Settings | `GET /metrics` for Prometheus |
+| `--metrics-history-enabled` | on, Settings | Host charts |
+| `--metrics-history-dir` | the data folder | Existing folder for the chart database |
+| `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
+
+## Backups of Brine
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--backup-dir` | `<data-dir>/backups` | Folder for snapshots of Brine. `""` turns them off |
+| `--backup-interval` | `24h`, Settings | At least `1m`. `0` is by hand only. With `--backup-dir` and `--backup-keep` set and no interval, by hand |
+| `--backup-keep` | `7`, Settings | Snapshots kept |
+
+## Do one thing and exit
+
+| Flag | Meaning |
+|---|---|
+| `--reset-owner-password` | Print a new password. Stop Brine first. Only `--data-dir` may go with it |
+| `--reset-second-factor` | Remove the second factors. Only `--data-dir` and `--audit-dir` may go with it |
+| `--restore-drill FILE`, `--restore-drill-dir DIR` | [Check a snapshot of Brine](/backups/brine/) |
+| `--version` | Version and Pkl |
+| `--print-schema` | The schema new stacks use |
+| `--dev` | Serve pages from the source code |
+
+`brine licenses` prints licences, and `brine healthcheck` asks a running Brine if it is
+well. Other words are [the command line](/automation/command-line/).
+
+## Agent
+
+`brine agent` runs on a [paired host](/hosts/add/). The join command writes these for you.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--state-dir` | `/var/lib/brine-agent` | The agent's key and pairing |
+| `--engine` | `docker` | `docker` or `podman` |
+| `--engine-socket` | `/var/run/docker.sock` or `/run/podman/podman.sock` | Absolute path |
+| `--deploy-dir` | `<state-dir>/deploy` | Deploy state, secret files and uploaded stack files |
+| `--allow-console` | off | Allow consoles |
+| `--self-upgrade` | off | Let Brine upgrade the agent |
+| `--keep-images` | `2` | As for the server |
+| `--network-range` | `10.213.0.0/16` | As for the server |
+| `--shutdown-wait` | `3m` | Wait for running deploys when stopped |
+| `--pkl` | `DILL_PKL_PATH`, else the built-in one | Pkl program |
+
+Mount `--deploy-dir` at the same path in the container and on the host. Give the container
+a stop timeout longer than `--shutdown-wait`, such as `--stop-timeout 200`, or a running
+deploy ends as unknown. The agent reads its pairing code from `BRINE_JOIN`.
