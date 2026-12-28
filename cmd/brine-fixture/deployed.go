@@ -131,7 +131,7 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 		}
 		// Save stamps the record with the time it is saved; a deploy that
 		// finished earlier says so, as the time shown is when it ended.
-		if err := stampUpdated(filepath.Join(dir, "host-deploys", r.stack, rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
+		if err := stampUpdated(filepath.Join(dir, "host-deploys", string(idOf(r.stack)), rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
 			return err
 		}
 	}

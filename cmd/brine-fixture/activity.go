@@ -80,7 +80,7 @@ func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 		}
 	}
 	if mode == "unreadable" {
-		if err := os.WriteFile(filepath.Join(dir, "host-deploys", "edge-docs", hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "host-deploys", string(idOf("edge-docs")), hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			return err
 		}
 	}

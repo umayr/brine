@@ -144,7 +144,7 @@ func main() {
 		bigContainers = syntheticBigStack()
 	}
 	// Existing local nested module for editor browsing checks.
-	moduleDir := filepath.Join(dir, "stacks", "observability", "modules")
+	moduleDir := filepath.Join(dir, "stacks", string(idOf("observability")), "modules")
 	if err := os.Mkdir(moduleDir, 0700); err != nil {
 		log.Fatal(err)
 	}
