@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -138,7 +136,7 @@ func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []
 		if rec == nil || (rec.Expired(now) && rec.PlannedBy != hostdeploy.AutomaticPlanner) {
 			continue
 		}
-		out = append(out, waitingPlan{Stack: s.Name, PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
+		out = append(out, waitingPlan{Stack: h.at(s), PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
 	}
 	return out
 }
@@ -184,8 +182,7 @@ func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 			http.Error(w, "Only an owner, signed in with a browser session, can change this.", http.StatusForbidden)
 			return
 		}
-		name := chi.URLParam(r, "name")
-		id, ok := h.stackAt(w, name)
+		id, ok := h.stackAt(w, r)
 		if !ok {
 			return
 		}

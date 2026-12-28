@@ -100,7 +100,7 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 	g.limit(mayOf(r))
 	if kind == kindContainers {
 		stacks := h.brineStacks()
-		g.Tree = containerTree(g.ID, g.Name, h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
+		g.Tree = containerTree(g.ID, g.Name, h.addressName(g.ID), h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
 	h.renderPacked(w, r, "container-group", g)

@@ -26,7 +26,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	if out.Deploy.Record.NoRollback != why {
 		t.Fatal(out.Deploy.Record.NoRollback)
 	}
-	if page := r.do("GET", "/web/stacks/g/host/history", r.session, nil).Body.String(); !strings.Contains(page, why) {
+	if page := r.do("GET", "/web/stacks/local/g/host/history", r.session, nil).Body.String(); !strings.Contains(page, why) {
 		t.Fatal(page)
 	}
 }
@@ -34,7 +34,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 func TestOnlyTheOwnersSessionSetsAutoRollback(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	const path = "/web/stacks/web/auto-rollback"
+	const path = "/web/stacks/local/web/auto-rollback"
 	on := func() bool {
 		st, err := r.store.Get("web")
 		if err != nil {
@@ -45,7 +45,7 @@ func TestOnlyTheOwnersSessionSetsAutoRollback(t *testing.T) {
 	if !on() {
 		t.Fatal("a new stack does not roll back")
 	}
-	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	if !strings.Contains(page, `hx-post="`+path+`"`) {
 		t.Fatal("the owner is not offered the setting")
 	}

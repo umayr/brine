@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Synthetic hosts behind in-process agents, over the real host manager
 // (cmd/brine-fixture-hosts). Nothing here reaches a real host.
@@ -209,7 +210,7 @@ test('an agent of another version is refused wherever the host is met, with the 
   await expect(upgrade.locator('pre')).toContainText('brine-agent');
   await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
   await expect(upgrade.getByRole('button', { name: 'Copy the command' })).toHaveAttribute('data-copy', await upgrade.locator('pre').textContent());
-  await page.goto(new URL('/stacks/photos', base).href);
+  await page.goto(new URL(stackPath('photos', 'attic'), base).href);
   const refused = page.getByRole('alert').filter({ has: page.getByRole('link', { name: 'attic' }) });
   await refused.getByRole('button', { name: 'was refused' }).click();
   await expect(refused.getByText('Its agent runs Brine v0.43.0 and this Brine is v0.44.0')).toBeVisible();

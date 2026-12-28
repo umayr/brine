@@ -104,8 +104,8 @@ func howOf(r *http.Request) history.How {
 
 // stackAt is the ID of the stack the address names. It answers the request when
 // no stack can be told.
-func (h *Handler) stackAt(w http.ResponseWriter, name string) (store.StackID, bool) {
-	id, status, why := h.lookUp(name)
+func (h *Handler) stackAt(w http.ResponseWriter, r *http.Request) (store.StackID, bool) {
+	id, status, why := h.lookUp(r)
 	if why != "" {
 		http.Error(w, why, status)
 	}
@@ -113,20 +113,20 @@ func (h *Handler) stackAt(w http.ResponseWriter, name string) (store.StackID, bo
 }
 
 // alertStackAt is stackAt for a request whose answer the page shows as a notice.
-func (h *Handler) alertStackAt(w http.ResponseWriter, name string) (store.StackID, bool) {
-	id, _, why := h.lookUp(name)
+func (h *Handler) alertStackAt(w http.ResponseWriter, r *http.Request) (store.StackID, bool) {
+	id, _, why := h.lookUp(r)
 	if why != "" {
 		h.renderAlert(w, "error", why)
 	}
 	return id, why == ""
 }
 
-func (h *Handler) lookUp(name string) (id store.StackID, status int, why string) {
-	stack, err := h.Stacks.Find(name)
+func (h *Handler) lookUp(r *http.Request) (id store.StackID, status int, why string) {
+	stack, err := h.stackNamed(r)
 	switch {
 	case err == nil:
 		return stack.ID, 0, ""
-	case errors.Is(err, store.ErrStackNotFound) || store.ValidateStackName(name) != nil:
+	case errors.Is(err, store.ErrStackNotFound) || store.ValidateStackName(chi.URLParam(r, "name")) != nil:
 		return "", http.StatusNotFound, "Stack not found"
 	}
 	return "", http.StatusInternalServerError, "Stack metadata unavailable"
@@ -204,7 +204,7 @@ func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool)
 		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
+	stack, err := h.stackNamed(r)
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -308,14 +308,14 @@ func (h *Handler) gitDefaults() gitDefaults {
 
 // namedImages gives containers that are named by an image ID the reference it
 // was deployed as, for the pages to show. What no record names stays as it is.
-func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInfo {
+func (h *Handler) namedImages(host string, list []engine.ContainerInfo) []engine.ContainerInfo {
 	out := list
 	for i, c := range list {
 		if c.Stack == "" || !deploys.BareImage(c.Image) {
 			continue
 		}
 		// Records that cannot be read leave the ID, which is true.
-		if ref := h.refsOf(c.Stack)[[2]string{deploys.ServiceOf(c, c.Stack), hostdeploy.ShortImageID(c.Image)}]; ref != "" {
+		if ref := h.refsOf(host, c.Stack)[[2]string{deploys.ServiceOf(c, c.Stack), hostdeploy.ShortImageID(c.Image)}]; ref != "" {
 			if &out[0] == &list[0] {
 				out = slices.Clone(list)
 			}

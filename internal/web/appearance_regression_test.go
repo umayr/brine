@@ -105,7 +105,7 @@ func TestDashboardAvailability(t *testing.T) {
 		},
 		{
 			name: "a stopped stack is shown as stopped, not as an alert", populated: true,
-			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/example-stack"`, "0 of 1 container runs."},
+			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/local/example-stack"`, "0 of 1 container runs."},
 			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{

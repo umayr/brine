@@ -109,11 +109,11 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 		says(call(http.MethodGet, "/api/repositories/homelab/switch?folder=db&stack="+stack, "", 400), "stack: ")
 		says(call(http.MethodPost, "/api/repositories/homelab/switch", `{"stack":"`+stack+`","folder":"db","token":"x"}`, 400), "stack: ")
 	}
-	call(http.MethodPost, "/api/repositories/homelab/switch", `{"stack":"db","folder":"db","token":"stale"}`, 409)
+	call(http.MethodPost, "/api/repositories/homelab/switch", `{"stack":"local/db","folder":"db","token":"stale"}`, 409)
 	var compared struct {
 		Token string `json:"token"`
 	}
-	body := call(http.MethodGet, "/api/repositories/homelab/switch?stack=db&folder=db", "", 200)
+	body := call(http.MethodGet, "/api/repositories/homelab/switch?stack=local%2Fdb&folder=db", "", 200)
 	says(body, `-// workspace`)
 	testutil.OK(t, json.Unmarshal([]byte(body), &compared))
 
@@ -134,23 +134,23 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 		return serve(r)
 	}
 	says(page("/repositories"), `href="/repositories/homelab"`)
-	says(page("/repositories/homelab"), `href="/stacks/web"`, `name="name_0"`, "Switch a workspace stack")
-	says(post("/web/repositories/homelab/switch", url.Values{"stack": {"db"}, "folder": {"db"}}).Body.String(), "Switch to the repository", compared.Token)
+	says(page("/repositories/homelab"), `href="/stacks/local/web"`, `name="name_0"`, "Switch a workspace stack")
+	says(post("/web/repositories/homelab/switch", url.Values{"stack": {"local/db"}, "folder": {"db"}}).Body.String(), "Switch to the repository", compared.Token)
 	says(post("/web/repositories/homelab/stacks", url.Values{}).Body.String(), "Tick the folders")
 	says(post("/web/repositories/homelab/remove", nil).Body.String(), "stacks use this repository")
-	if w := post("/web/repositories/homelab/switch/apply", url.Values{"stack": {"db"}, "folder": {"db"}, "token": {compared.Token}}); w.Header().Get("HX-Redirect") != "/stacks/db" {
+	if w := post("/web/repositories/homelab/switch/apply", url.Values{"stack": {"local/db"}, "folder": {"db"}, "token": {compared.Token}}); w.Header().Get("HX-Redirect") != "/stacks/local/db" {
 		t.Fatal(w.Code, w.Body)
 	}
 	call(http.MethodDelete, "/api/repositories/homelab", "", 409)
 
 	// A person's pull fetches the repository first.
 	commit("web/compose.pkl", recipe+"// pulled\n")
-	call(http.MethodPost, "/api/stacks/web/git/pull", "", 200)
-	says(call(http.MethodGet, "/api/stacks/web/files/compose.pkl", "", 200), "// pulled")
+	call(http.MethodPost, "/api/stacks/local/web/git/pull", "", 200)
+	says(call(http.MethodGet, "/api/stacks/local/web/files/compose.pkl", "", 200), "// pulled")
 	commit("db/compose.pkl", recipe+"// synced\n")
-	says(call(http.MethodPost, "/api/repositories/homelab/sync", "", 200), `"moved":["db"]`)
-	call(http.MethodPatch, "/api/stacks/web/git", `{"branch":"other"}`, 409)
-	call(http.MethodPatch, "/api/stacks/web/git", `{"auto_deploy":true}`, 200)
+	says(call(http.MethodPost, "/api/repositories/homelab/sync", "", 200), `"moved":["local/db"]`)
+	call(http.MethodPatch, "/api/stacks/local/web/git", `{"branch":"other"}`, 409)
+	call(http.MethodPatch, "/api/stacks/local/web/git", `{"auto_deploy":true}`, 200)
 
 	log := auditFile(t, f.s)
 	says(log, "repository.connect", "repository.stacks.add", "repository.stack.switch", "repository.sync", "repository.remove")

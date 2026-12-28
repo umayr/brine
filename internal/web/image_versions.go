@@ -78,7 +78,7 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 // whose repository does not allow changes. A file that stacks share is named.
 func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -144,7 +144,7 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
-		w.Header().Set("HX-Redirect", "/stacks/"+name+"/change")
+		w.Header().Set("HX-Redirect", stackHref(addressed(r))+"/change")
 	case st.Git != nil:
 		say(versionChange{Why: "This stack is from Git, so nothing was written. Commit the change in the repository.", Old: ref, New: next, Places: inRepository(st, places)})
 	default:
@@ -158,7 +158,7 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
-		w.Header().Set("HX-Redirect", "/stacks/"+name)
+		w.Header().Set("HX-Redirect", stackHref(addressed(r)))
 	}
 }
 

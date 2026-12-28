@@ -91,28 +91,28 @@ func mostRight(role Role) Right {
 // it needs. Any other is refused. The stack in the address is checked before the
 // handler runs; a route without one has to leave out what [MayStack] refuses.
 var limitedRoutes = map[string]Right{
-	"GET /api/stacks":                                    RightRead,
-	"GET /api/stacks/{name}/containers":                  RightRead,
-	"GET /api/stacks/{name}/updates":                     RightRead,
-	"GET /api/stacks/{name}/snapshots":                   RightRead,
-	"GET /api/stacks/{name}/backup":                      RightRead,
-	"GET /api/stacks/{name}/requests":                    RightRead,
-	"GET /api/stacks/{name}/requests/{id}":               RightRead,
-	"GET /api/stacks/{name}/containers/{container}/logs": RightRead,
-	"GET /api/runs":                                      RightRead,
-	"GET /api/runs/{id}":                                 RightRead,
+	"GET /api/stacks":                                           RightRead,
+	"GET /api/stacks/{host}/{name}/containers":                  RightRead,
+	"GET /api/stacks/{host}/{name}/updates":                     RightRead,
+	"GET /api/stacks/{host}/{name}/snapshots":                   RightRead,
+	"GET /api/stacks/{host}/{name}/backup":                      RightRead,
+	"GET /api/stacks/{host}/{name}/requests":                    RightRead,
+	"GET /api/stacks/{host}/{name}/requests/{id}":               RightRead,
+	"GET /api/stacks/{host}/{name}/containers/{container}/logs": RightRead,
+	"GET /api/runs":      RightRead,
+	"GET /api/runs/{id}": RightRead,
 
-	"GET /api/stacks/{name}/plan":     RightPlan,
-	"POST /api/stacks/{name}/plan":    RightPlan,
-	"POST /api/stacks/{name}/updates": RightPlan,
+	"GET /api/stacks/{host}/{name}/plan":     RightPlan,
+	"POST /api/stacks/{host}/{name}/plan":    RightPlan,
+	"POST /api/stacks/{host}/{name}/updates": RightPlan,
 
-	"POST /api/stacks/{name}/apply":       RightDeploy,
-	"POST /api/stacks/{name}/update/pull": RightDeploy,
-	"POST /api/stacks/{name}/update":      RightDeploy,
-	"POST /api/stacks/{name}/start":       RightDeploy,
-	"POST /api/stacks/{name}/stop":        RightDeploy,
-	"POST /api/stacks/{name}/restart":     RightDeploy,
-	"POST /api/stacks/{name}/job":         RightDeploy,
+	"POST /api/stacks/{host}/{name}/apply":       RightDeploy,
+	"POST /api/stacks/{host}/{name}/update/pull": RightDeploy,
+	"POST /api/stacks/{host}/{name}/update":      RightDeploy,
+	"POST /api/stacks/{host}/{name}/start":       RightDeploy,
+	"POST /api/stacks/{host}/{name}/stop":        RightDeploy,
+	"POST /api/stacks/{host}/{name}/restart":     RightDeploy,
+	"POST /api/stacks/{host}/{name}/job":         RightDeploy,
 }
 
 // Limit is what a limited token is for. Groups of stacks belong here, beside
@@ -231,10 +231,11 @@ func (a *Authenticator) EnableLimitedTokens(dir string) error {
 	return err
 }
 
-// SetStacks is startup-only: how to tell which stack has a name, and when it was
-// made. Without it a token limited to chosen stacks reaches none. It is not
+// SetStacks is startup-only: how to tell which stack an address's host and name
+// mean, and when it was made. Of one that cannot be read it gives the ID with the
+// error. Without it a token limited to chosen stacks reaches none. It is not
 // given to New, as Brine reads its sign-in before it opens the stacks.
-func (a *Authenticator) SetStacks(find func(name string) (store.StackID, time.Time, error)) {
+func (a *Authenticator) SetStacks(find func(host, name string) (store.StackID, time.Time, error)) {
 	a.stackNamed = find
 }
 
@@ -398,7 +399,7 @@ func (a *Authenticator) permitsLimited(r *http.Request, l *Limit) (status int, w
 	if !ok || !listed {
 		return http.StatusForbidden, "this token is limited to stacks and does not reach this"
 	}
-	if name, inPath := a.routeStack(r); inPath && !l.All && !a.bound(l.Stacks, name) {
+	if host, name, inPath := a.routeStack(r); inPath && !l.All && !a.bound(l.Stacks, host, name) {
 		return http.StatusNotFound, "there is no such stack for this token"
 	}
 	if l.Right < need {
@@ -407,11 +408,11 @@ func (a *Authenticator) permitsLimited(r *http.Request, l *Limit) (status int, w
 	return 0, ""
 }
 
-// bound reports whether the stack that has the name now is one of stacks.
-func (a *Authenticator) bound(stacks []BoundStack, name string) bool {
+// bound reports whether the stack that has the host and name now is one of stacks.
+func (a *Authenticator) bound(stacks []BoundStack, host, name string) bool {
 	if a.stackNamed == nil {
 		return false
 	}
-	id, made, err := a.stackNamed(name)
+	id, made, err := a.stackNamed(host, name)
 	return err == nil && covers(stacks, id, made)
 }

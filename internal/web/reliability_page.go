@@ -108,6 +108,7 @@ func reliabilityProblem(err error) string {
 // stackReliability is what a stack's page says of it.
 type stackReliability struct {
 	Stack string
+	Ref   string
 	Off   string // why it cannot be told or set
 	All   webhooks.Reliability
 	Own   webhooks.StackReliability
@@ -166,7 +167,7 @@ func onOff(on bool) string {
 func (v stackReliability) OnOff(on bool) string { return onOff(on) }
 
 func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
-	v := stackReliability{Stack: st.Name, may: mayOfContext(ctx)}
+	v := stackReliability{Stack: st.Name, Ref: h.at(st), may: mayOfContext(ctx)}
 	if h.hooks() == nil {
 		v.Off, v.offLine, v.Level = "Brine starts and restarts nothing by itself: webhooks are off.", "Off", levelOff
 		return v

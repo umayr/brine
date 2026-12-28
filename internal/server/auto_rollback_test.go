@@ -57,7 +57,7 @@ func TestAPISetsAutoRollbackForTheOwnerOnly(t *testing.T) {
 		{"no choice", `{}`, bearer, http.StatusBadRequest, true},
 		{"owner", `{"auto_rollback":false}`, bearer, http.StatusOK, false},
 	} {
-		r := httptest.NewRequest("PUT", "/api/stacks/example/auto-rollback", strings.NewReader(c.body))
+		r := httptest.NewRequest("PUT", "/api/stacks/h1/example/auto-rollback", strings.NewReader(c.body))
 		for k, v := range c.header {
 			r.Header.Set(k, v)
 		}

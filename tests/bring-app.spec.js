@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The fixture with another tool's Compose project, "shop", on this machine.
 const base = process.env.BRINE_BRING_BASE_URL;
@@ -32,7 +33,7 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
     await page.screenshot({ path: `test-results/bring-${label}-2.png`, fullPage: true });
 
     await result.locator('[data-create-submit]').press('Enter');
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?brought=shop$`));
+    await expect(page).toHaveURL(new RegExp(`${stackPath(name)}\\?brought=shop$`));
     const next = page.getByRole('status').filter({ hasText: 'Next: move the app over' });
     await expect(next).toContainText('docker compose -p shop stop');
     expect(await fits()).toBe(true);

@@ -73,7 +73,7 @@ func secretsAfterRemake(t *testing.T, id store.StackID) string {
 	if result := f.webhook(t, "deploy", "req_before_delete"); result.Status != "completed" {
 		t.Fatalf("deploy: %+v", result)
 	}
-	if w := request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true}`, bearer); w.Code != http.StatusNoContent {
+	if w := request(f.s, http.MethodDelete, "/api/stacks/local/example", `{"remove_containers":true}`, bearer); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	f.st.SetNewID(func(string) store.StackID { return id })
@@ -81,7 +81,7 @@ func secretsAfterRemake(t *testing.T, id store.StackID) string {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
 	f.log(t)
-	if w := request(f.s, http.MethodPost, "/api/stacks/example/plan", "", bearer); w.Code != http.StatusOK {
+	if w := request(f.s, http.MethodPost, "/api/stacks/local/example/plan", "", bearer); w.Code != http.StatusOK {
 		t.Fatalf("plan: %d %s", w.Code, w.Body)
 	}
 	return f.log(t)
@@ -110,7 +110,7 @@ func TestSecretsOfCrossedStacksGoToTheirOwnFolder(t *testing.T) {
 	testutil.Stacks(t, f.s.Config.DataDir, &store.Stack{ID: "web", Name: "api", CreatedAt: made}, &store.Stack{ID: "api", Name: "web", CreatedAt: made})
 	testutil.OK(t, f.s.secrets.Store.Set("web", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}))
 	for _, name := range []string{"web", "api"} {
-		if w := request(f.s, http.MethodPost, "/api/stacks/"+name+"/plan", "", bearer); w.Code != http.StatusOK {
+		if w := request(f.s, http.MethodPost, "/api/stacks/local/"+name+"/plan", "", bearer); w.Code != http.StatusOK {
 			t.Fatalf("plan %s: %d %s", name, w.Code, w.Body)
 		}
 		if got := strings.Join(f.host.stacks, " "); (name == "web" && got != "") || (name == "api" && got != "api") {
@@ -124,7 +124,7 @@ func TestASecondPersonIsNeededForTheNamedStackOnly(t *testing.T) {
 	t.Parallel()
 	rig := newProposeRig(t)
 	rig.crossNames()
-	w := rig.page("POST", "/web/stacks/app/approval/on", url.Values{})
+	w := rig.page("POST", "/web/stacks/local/app/approval/on", url.Values{})
 	a, err := rig.stacks.Get("app")
 	testutil.OK(t, err)
 	b, err := rig.stacks.Get("other")
@@ -149,7 +149,7 @@ func TestAcceptingADraftLeadsToItsOwnStack(t *testing.T) {
 	if !strings.Contains(rig.source("app", "compose.pkl"), "example.test/web:2") {
 		t.Fatal("not accepted", w.Code, w.Body)
 	}
-	if next := w.Header().Get("Location"); next != "/stacks/other?accepted=1" {
+	if next := w.Header().Get("Location"); next != "/stacks/local/other?accepted=1" {
 		t.Errorf("the owner is led to plan %s", next)
 	}
 	if e := lastEntry(t, rig.s, "draft.accept"); e.StackID != "app" {
@@ -199,7 +199,7 @@ func TestAnAgentSeesAStacksOwnDrafts(t *testing.T) {
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": "extra = 1\n"}))
 	rig.crossNames()
 	for name, want := range map[string]bool{"other": true, "app": false} {
-		if w := rig.do(token, "GET", "/api/agent/stacks/"+name, nil); w.Code != 200 || strings.Contains(w.Body.String(), id) != want {
+		if w := rig.do(token, "GET", "/api/agent/stacks/local/"+name, nil); w.Code != 200 || strings.Contains(w.Body.String(), id) != want {
 			t.Errorf("stack %s: %d, its draft shown: %v", name, w.Code, !want)
 		}
 	}
@@ -213,9 +213,9 @@ func TestAPlanIsNotAppliedToTheStackThatTookTheName(t *testing.T) {
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images, rig.host.existing = "succeeded", &agentapi.PlanImages{}, nil
 	token := rig.limited("d", auth.RightDeploy, "app")
-	planned := rig.ok(token, "POST", "/api/stacks/app/plan", nil)["request_id"]
+	planned := rig.ok(token, "POST", "/api/stacks/local/app/plan", nil)["request_id"]
 	rig.crossNames()
-	w := rig.do(token, "POST", "/api/stacks/other/apply", map[string]any{"request": planned})
+	w := rig.do(token, "POST", "/api/stacks/local/other/apply", map[string]any{"request": planned})
 	if w.Code != http.StatusAccepted {
 		return // refused
 	}
@@ -253,12 +253,12 @@ func TestALimitedTokenStaysWithItsStack(t *testing.T) {
 	rig := newLimitedRig(t)
 	token := rig.limited("ci", auth.RightDeploy, "app")
 	rig.crossNames()
-	if w := rig.do(token, "GET", "/api/stacks/other/containers", nil); w.Code != 200 || strings.Contains(w.Body.String(), "app-web") {
+	if w := rig.do(token, "GET", "/api/stacks/local/other/containers", nil); w.Code != 200 || strings.Contains(w.Body.String(), "app-web") {
 		t.Errorf("its own stack: %d %s", w.Code, w.Body)
 	}
 	for _, path := range []string{"GET containers", "POST plan", "POST apply", "POST stop"} {
 		method, what, _ := strings.Cut(path, " ")
-		if w := rig.do(token, method, "/api/stacks/app/"+what, nil); w.Code != http.StatusNotFound {
+		if w := rig.do(token, method, "/api/stacks/local/app/"+what, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s of the other stack: %d %s", path, w.Code, w.Body)
 		}
 	}
@@ -286,7 +286,7 @@ func TestDeletingAnUnreadableStackIsAuditedWithItsID(t *testing.T) {
 	t.Parallel()
 	f := newClassFixture(t)
 	testutil.OK(t, os.MkdirAll(filepath.Join(f.s.Config.DataDir, "stacks", "half"), 0o700))
-	answered(t, f, http.MethodDelete, "/api/stacks/half", asJSON, `{"confirm":"half"}`)
+	answered(t, f, http.MethodDelete, "/api/stacks/local/half", asJSON, `{"confirm":"half"}`)
 	if e := lastEntry(t, f.s, "stack.delete"); e.StackID != "half" {
 		t.Errorf("entry: stack %q, ID %q", e.Stack, e.StackID)
 	}
@@ -303,11 +303,11 @@ func TestADeletedStacksVariablesDoNotStayForGood(t *testing.T) {
 				answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
 			}
 			set := func(value string) {
-				answered(t, f, http.MethodPost, "/stacks/web/variables", asForm, url.Values{"name": {"KEY"}, "value": {value}, "action": {"save"}}.Encode())
+				answered(t, f, http.MethodPost, "/stacks/local/web/variables", asForm, url.Values{"name": {"KEY"}, "value": {value}, "action": {"save"}}.Encode())
 			}
 			made()
 			set(old)
-			answered(t, f, http.MethodDelete, "/api/stacks/web", asJSON, "")
+			answered(t, f, http.MethodDelete, "/api/stacks/local/web", asJSON, "")
 			f.s.Stacks.SetNewID(func(string) store.StackID { return id })
 			made()
 			set("new")
@@ -361,7 +361,7 @@ func TestARunsAnswerShowsNoID(t *testing.T) {
 	f := newClassFixture(t)
 	f.s.Stacks.SetNewID(func(string) store.StackID { return ownID })
 	answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
-	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["web"]}`)
+	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["local/web"]}`)
 	list, err := f.s.runs.List()
 	testutil.OK(t, err)
 	answered(t, f, http.MethodPost, "/api/runs/"+list[0].ID+"/plan", asJSON, `{}`)
@@ -387,7 +387,7 @@ func TestAHalfDeletedNewStackCanBeDeleted(t *testing.T) {
 		w := request(f.s, method, path, body, map[string]string{"Authorization": "Bearer " + f.ownerToken, "Content-Type": asJSON})
 		return w.Code, w.Body.String()
 	}
-	code, body := send(http.MethodDelete, "/api/stacks/"+string(ownID), `{"confirm":"`+string(ownID)+`"}`)
+	code, body := send(http.MethodDelete, "/api/stacks/local/"+string(ownID), `{"confirm":"`+string(ownID)+`"}`)
 	if code != http.StatusNoContent {
 		t.Errorf("delete: %d %s", code, body)
 	}
@@ -412,17 +412,17 @@ func TestFilesLeftUnderANameStopTheNextStackOfIt(t *testing.T) {
 			t.Fatalf("%d, want %d: %s", w.Code, want, w.Body)
 		}
 	}
-	remake(request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true}`, bearer), http.StatusNoContent)
+	remake(request(f.s, http.MethodDelete, "/api/stacks/local/example", `{"remove_containers":true}`, bearer), http.StatusNoContent)
 	f.st.SetNewID(func(string) store.StackID { return ownID })
 	remake(request(f.s, http.MethodPost, "/api/stacks", `{"name":"example","pkl_content":"engine = \"docker\"\n"}`, bearer), http.StatusCreated)
 	f.host.refuseRemove = true
 	f.log(t)
-	w := request(f.s, http.MethodPost, "/api/stacks/example/plan", "", bearer)
+	w := request(f.s, http.MethodPost, "/api/stacks/local/example/plan", "", bearer)
 	if calls := f.log(t); w.Code == http.StatusOK || strings.Contains(calls, "plan") {
 		t.Fatalf("planned with files left of a deleted stack: %d %s\n%s", w.Code, w.Body, calls)
 	}
 	f.host.refuseRemove = false
-	remake(request(f.s, http.MethodDelete, "/api/stacks/example", `{"remove_containers":true,"remove_secret_files":true}`, bearer), http.StatusNoContent)
+	remake(request(f.s, http.MethodDelete, "/api/stacks/local/example", `{"remove_containers":true,"remove_secret_files":true}`, bearer), http.StatusNoContent)
 	if calls := f.log(t); !strings.Contains(calls, "secrets remove db-password") {
 		t.Fatalf("the files are left:\n%s", calls)
 	}
@@ -441,7 +441,7 @@ func TestDeletingAnUnreadableStackWithAnOpenRequestSaysWhatIsKept(t *testing.T) 
 			testutil.OK(t, os.MkdirAll(filepath.Join(f.s.Config.DataDir, "stacks", "half"), 0o700))
 			records := hostdeploy.NewStore(filepath.Join(f.s.Config.DataDir, "host-deploys"))
 			testutil.OK(t, records.Save(&hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "half", StackID: "half", Host: "local", Action: "up", State: tc.state, Outcome: tc.outcome, CreatedAt: time.Now()}))
-			w := request(f.s, http.MethodDelete, "/api/stacks/half", `{"confirm":"half"}`, map[string]string{"Authorization": "Bearer " + f.ownerToken, "Content-Type": asJSON})
+			w := request(f.s, http.MethodDelete, "/api/stacks/local/half", `{"confirm":"half"}`, map[string]string{"Authorization": "Bearer " + f.ownerToken, "Content-Type": asJSON})
 			if w.Code != tc.code || (tc.code == http.StatusOK) != strings.Contains(w.Body.String(), "host-deploys/half") {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
@@ -527,10 +527,10 @@ func TestStacksMadeAndDeletedWhileTheyDeploy(t *testing.T) {
 				source := `engine = \"docker\" // ` + name + `\n`
 				step := [][3]string{
 					{http.MethodPost, "/api/stacks", `{"name":"` + name + `","pkl_content":"` + source + `"}`},
-					{http.MethodPost, "/api/stacks/" + name + "/up", ""},
-					{http.MethodPut, "/api/stacks/" + name, `{"pkl_content":"` + source + `"}`},
+					{http.MethodPost, "/api/stacks/local/" + name + "/up", ""},
+					{http.MethodPut, "/api/stacks/local/" + name, `{"pkl_content":"` + source + `"}`},
 					{http.MethodGet, "/api/stacks", ""},
-					{http.MethodDelete, "/api/stacks/" + name, `{"keep_containers":true,"confirm":"` + name + `"}`},
+					{http.MethodDelete, "/api/stacks/local/" + name, `{"keep_containers":true,"confirm":"` + name + `"}`},
 				}[(w*2+i)%5]
 				code, body := do(step[0], step[1], step[2])
 				verb := step[0] + " " + strings.Replace(step[1], name, "N", 1)

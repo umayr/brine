@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!base, 'Read-only fixture required');
@@ -39,7 +40,7 @@ test('Ctrl/Cmd+K toggles the palette, typing filters and Enter navigates', async
   await expect(palette(page).getByRole('option').first()).toHaveAccessibleName('media stack');
   await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
-  await landed(page, '/stacks/media');
+  await landed(page, stackPath('media'));
   // Toggle closed with the same shortcut.
   await openPalette(page);
   await page.keyboard.press('ControlOrMeta+k');
@@ -77,7 +78,7 @@ test('page actions come from the DOM: only enabled data-palette-action elements'
   await page.keyboard.press('Enter');
   await landed(page, '/stacks/new');
 
-  await open(page, '/stacks/homepage');
+  await open(page, stackPath('homepage'));
   await page.evaluate(() => { document.getElementById('host-plan-button').disabled = true; });
   await openPalette(page);
   await paletteInput(page).fill('plan');
@@ -101,18 +102,18 @@ test('an action typed with a stack presses that stack\'s own button; Teardown is
     await page.keyboard.press('Enter');
   };
   await run('restart homepage');
-  await landed(page, '/stacks/homepage?tab=plan');
-  await expect.poll(() => posts).toEqual(['/web/stacks/homepage/host/plan']);
+  await landed(page, `${stackPath('homepage')}?tab=plan`);
+  await expect.poll(() => posts).toEqual([`${webStackPath('homepage')}/host/plan`]);
   // A later load of the page presses nothing again.
   await page.reload();
   await shellReady(page);
   await run('teardown homepage');
-  await landed(page, '/stacks/homepage');
+  await landed(page, stackPath('homepage'));
   await expect(page.locator('#host-teardown-button')).toBeFocused();
   await run('logs homepage');
-  await landed(page, '/stacks/homepage?tab=logs');
+  await landed(page, `${stackPath('homepage')}?tab=logs`);
   await expect(page.locator('#tab-Logs')).toHaveAttribute('aria-selected', 'true');
-  expect(posts).toEqual(['/web/stacks/homepage/host/plan']);
+  expect(posts).toEqual([`${webStackPath('homepage')}/host/plan`]);
 });
 
 test('the palette switches the theme', async ({ page }) => {
@@ -220,7 +221,7 @@ test('? opens the shortcuts dialog and other keys stay quiet while it is open', 
 });
 
 test('number keys select stack tabs and leave tab arrow keys to the workspace', async ({ page }) => {
-  await open(page, '/stacks/homepage');
+  await open(page, stackPath('homepage'));
   const tabs = page.getByRole('tablist', { name: 'Stack sections' }).getByRole('tab');
   await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('2');
@@ -235,7 +236,7 @@ test('number keys select stack tabs and leave tab arrow keys to the workspace', 
 });
 
 test('the code editor and console keep their own keys', async ({ page }) => {
-  await open(page, '/stacks/homepage/edit');
+  await open(page, `${stackPath('homepage')}/edit`);
   const editor = page.locator('.cm-content').first();
   await expect(editor).toBeVisible();
   await editor.click();
@@ -289,7 +290,7 @@ for (const theme of ['dark', 'light']) {
     await expect(first).toHaveAttribute('aria-selected', 'true');
     expect((await first.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await page.keyboard.press('Enter');
-    await landed(page, '/stacks/observability');
+    await landed(page, stackPath('observability'));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 

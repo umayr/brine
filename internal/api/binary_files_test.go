@@ -33,36 +33,36 @@ func TestAPIKeepsAndServesBinaryFiles(t *testing.T) {
 	for i := range data {
 		data[i] = byte(i)
 	}
-	if w := do("PUT", "/api/stacks/demo/files/certs%2Fserver.p12", "application/octet-stream", data); w.Code != 204 {
+	if w := do("PUT", "/api/stacks/local/demo/files/certs%2Fserver.p12", "application/octet-stream", data); w.Code != 204 {
 		t.Fatalf("put: %d %s", w.Code, w.Body.String())
 	}
-	w := do("GET", "/api/stacks/demo/files", "", nil)
+	w := do("GET", "/api/stacks/local/demo/files", "", nil)
 	if !strings.Contains(w.Body.String(), "certs/server.p12") {
 		t.Fatalf("list: %s", w.Body.String())
 	}
-	w = do("GET", "/api/stacks/demo/files/certs%2Fserver.p12", "", nil)
+	w = do("GET", "/api/stacks/local/demo/files/certs%2Fserver.p12", "", nil)
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["binary"] != true || got["size"] != float64(256) || got["content"] != nil {
 		t.Fatalf("describe: %d %s", w.Code, w.Body.String())
 	}
-	w = do("GET", "/api/stacks/demo/files/certs%2Fserver.p12?raw=1", "", nil)
+	w = do("GET", "/api/stacks/local/demo/files/certs%2Fserver.p12?raw=1", "", nil)
 	if !bytes.Equal(w.Body.Bytes(), data) || w.Header().Get("Content-Type") != "application/octet-stream" || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
 		!strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") {
 		t.Fatalf("raw: %d %v", w.Code, w.Header())
 	}
 	for _, p := range []string{"x.pkl", "meta.json", "conf%2F..%2Fx.bin"} {
-		if w := do("PUT", "/api/stacks/demo/files/"+p, "application/octet-stream", data); w.Code != 400 {
+		if w := do("PUT", "/api/stacks/local/demo/files/"+p, "application/octet-stream", data); w.Code != 400 {
 			t.Errorf("put %s: %d", p, w.Code)
 		}
 	}
-	if w := do("PUT", "/api/stacks/demo/files/big.bin", "application/octet-stream", make([]byte, 5<<20)); w.Code == 204 {
+	if w := do("PUT", "/api/stacks/local/demo/files/big.bin", "application/octet-stream", make([]byte, 5<<20)); w.Code == 204 {
 		t.Errorf("an oversize put was kept")
 	}
 	// A JSON save still refuses text that is not text.
-	if w := do("PUT", "/api/stacks/demo/files/certs%2Fserver.p12", "application/json", []byte(`{"content":"\u0000x"}`)); w.Code != 400 {
+	if w := do("PUT", "/api/stacks/local/demo/files/certs%2Fserver.p12", "application/json", []byte(`{"content":"\u0000x"}`)); w.Code != 400 {
 		t.Errorf("json save over binary: %d", w.Code)
 	}
-	if w := do("DELETE", "/api/stacks/demo/files/certs%2Fserver.p12", "", nil); w.Code != 204 {
+	if w := do("DELETE", "/api/stacks/local/demo/files/certs%2Fserver.p12", "", nil); w.Code != 204 {
 		t.Errorf("delete: %d", w.Code)
 	}
 }

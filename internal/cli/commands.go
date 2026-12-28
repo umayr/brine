@@ -19,7 +19,7 @@ import (
 type stack struct {
 	Name       string `json:"name"`
 	Source     string `json:"source,omitempty"` // workspace or git
-	Host       string `json:"host,omitempty"`   // ID of the paired host, or none
+	Host       string `json:"host,omitempty"`   // as the stack's address names it
 	Unreadable bool   `json:"unreadable,omitempty"`
 }
 
@@ -119,16 +119,17 @@ func stacks(ctx context.Context, c *call) (int, error) {
 		out = append(out, s.stack)
 	}
 	c.print(map[string]any{"stacks": out}, func(w io.Writer) {
-		rows := [][]string{{"NAME", "SOURCE", "RUNS ON"}}
+		rows := [][]string{{"STACK", "SOURCE"}}
 		for _, s := range out {
-			on := "this Brine's host"
-			switch {
-			case s.Unreadable:
-				s.Source, on = "unreadable", "unknown"
-			case s.Host != "":
-				on = "host " + s.Host
+			// The host of one that cannot be read may not be known.
+			name := s.Name
+			if s.Host != "" {
+				name = s.Host + "/" + s.Name
 			}
-			rows = append(rows, []string{s.Name, s.Source, on})
+			if s.Unreadable {
+				s.Source = "unreadable"
+			}
+			rows = append(rows, []string{name, s.Source})
 		}
 		table(w, rows)
 	})

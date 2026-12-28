@@ -182,21 +182,21 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	}
 	apply := func() {
 		t.Helper()
-		review := do("POST", "/web/stacks/example/host/plan", url.Values{})
+		review := do("POST", "/web/stacks/local/example/host/plan", url.Values{})
 		expect("the review", review, "<dt>Saved login</dt><dd>"+registry+"</dd>")
 		id := regexp.MustCompile(`data-request="([^"]+)"`).FindStringSubmatch(review)
 		if id == nil {
 			t.Fatal("no review: ", review)
 		}
-		do("POST", "/web/stacks/example/host/apply", url.Values{"request": {id[1]}, "take_over": {"on"}})
-		do("GET", "/web/stacks/example/host/status?request="+id[1], nil)
+		do("POST", "/web/stacks/local/example/host/apply", url.Values{"request": {id[1]}, "take_over": {"on"}})
+		do("GET", "/web/stacks/local/example/host/status?request="+id[1], nil)
 	}
 
 	do("POST", "/settings/registries", url.Values{"registry": {registry}, "username": {loginUser}, "password": {loginPassword}, "all_hosts": {"on"}})
 	do("POST", "/settings/registries", url.Values{"registry": {"https://not/an/address"}, "username": {loginUser}, "password": {loginPassword}, "all_hosts": {"on"}})
 	test := url.Values{"registry": {registry}, "host": {"local"}}
-	update := func() string { return do("POST", "/web/stacks/example/host/update-pull", url.Values{}) }
-	check := func() string { return do("POST", "/api/stacks/example/updates", nil) }
+	update := func() string { return do("POST", "/web/stacks/local/example/host/update-pull", url.Values{}) }
+	check := func() string { return do("POST", "/api/stacks/local/example/updates", nil) }
 
 	expect("the test", do("POST", "/settings/registries/test", test), "Works")
 	apply()
@@ -227,7 +227,7 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	dill.mode.Store("crash")
 	apply()
 	start() // the agent is back, and is asked what became of it
-	for _, path := range []string{"/settings/registries", "/stacks/example", "/web/stacks/example/host/history", "/settings/audit", "/settings/audit/export", "/activity", "/settings/webhooks", "/api/stacks/example/updates"} {
+	for _, path := range []string{"/settings/registries", "/stacks/local/example", "/web/stacks/local/example/host/history", "/settings/audit", "/settings/audit/export", "/activity", "/settings/webhooks", "/api/stacks/local/example/updates"} {
 		do("GET", path, nil)
 	}
 

@@ -146,7 +146,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	repo := testutil.Repo(t, st, gitName)
 	_ = os.MkdirAll(filepath.Dir(repo), 0o700)
 	runGit("clone", origin, repo)
-	if _, err := st.CreateFromGit(store.StackID(gitName), gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit(store.StackID(gitName), "", gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, st.SetHost(store.StackID(gitName), hostID))
@@ -303,7 +303,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	// Through the real router: no credentials is refused and sends nothing.
 	call := func(action, token string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/api/stacks/"+plain+"/"+action, nil)
+		r := httptest.NewRequest("POST", "/api/stacks/local/"+plain+"/"+action, nil)
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}

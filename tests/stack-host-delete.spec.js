@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { apiStackPath, stackPath } = require('./helpers/stack.cjs');
 
 // Deleting a stack that deploys to a paired host (cmd/brine-fixture-hosts
 // --containers, stack "media" on alpha). The fixture mounts no API, so the
@@ -29,7 +30,7 @@ async function open(browser, url, theme, width) {
   await context.addInitScript(t => localStorage.setItem('theme', t), theme);
   const page = await context.newPage();
   const sent = [];
-  await page.route('**/api/stacks/media', route => {
+  await page.route(`**${apiStackPath('media', 'alpha')}`, route => {
     sent.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: remains, code: 'not_deleted' }) });
   });
@@ -44,7 +45,7 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 for (const theme of ['dark', 'light']) {
   for (const width of [390, 1440]) {
     test(`host stack page Delete, ${theme} ${width}px`, async ({ browser }) => {
-      const { page, context, sent } = await open(browser, '/stacks/media', theme, width);
+      const { page, context, sent } = await open(browser, stackPath('media', 'alpha'), theme, width);
       const remove = page.locator('#stack-delete-button');
       if (width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
       await remove.scrollIntoViewIfNeeded();
@@ -71,7 +72,7 @@ for (const theme of ['dark', 'light']) {
       await noOverflow(page);
       await snap(page, `list-${theme}-${width}`);
       await link.click();
-      await expect(page).toHaveURL(new URL('/stacks/media', base).href);
+      await expect(page).toHaveURL(new URL(stackPath('media', 'alpha'), base).href);
       await expect(page.locator('#stack-delete-button')).toBeAttached();
       expect(sent).toEqual([]);
       await context.close();

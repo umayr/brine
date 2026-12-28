@@ -31,14 +31,14 @@ func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
 		t.Fatalf("list: %d %s", code, body)
 	}
 	for _, refused := range []string{"", `{"confirm":"other"}`, `{"confirm":"half","remove_containers":true}`, `{"confirm":"half","forget":true}`} {
-		if code, body := do(http.MethodDelete, "/api/stacks/half", refused); code < 400 {
+		if code, body := do(http.MethodDelete, "/api/stacks/local/half", refused); code < 400 {
 			t.Fatalf("%q: %d %s", refused, code, body)
 		}
 		if _, err := os.Stat(folder); err != nil {
 			t.Fatalf("%q deleted the folder", refused)
 		}
 	}
-	if code, body := do(http.MethodDelete, "/api/stacks/half", `{"confirm":"half"}`); code != 204 {
+	if code, body := do(http.MethodDelete, "/api/stacks/local/half", `{"confirm":"half"}`); code != 204 {
 		t.Fatalf("delete: %d %s", code, body)
 	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
@@ -94,7 +94,7 @@ func halfDeleted(t *testing.T, id store.StackID) {
 	// list shows.
 	testutil.OK(t, os.Chmod(data, 0o700))
 	name := broken[0].Name
-	if code, body := do(http.MethodDelete, "/api/stacks/"+name, `{"remove_containers":false,"confirm":"`+name+`"}`); code != http.StatusNoContent {
+	if code, body := do(http.MethodDelete, "/api/stacks/local/"+name, `{"remove_containers":false,"confirm":"`+name+`"}`); code != http.StatusNoContent {
 		t.Errorf("it cannot be deleted either: %d %s", code, body)
 	}
 }

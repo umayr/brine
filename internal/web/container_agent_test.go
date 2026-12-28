@@ -64,17 +64,17 @@ func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
 		{Id: id, Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web", Labels: map[string]string{"dill.service": "app"}},
 		{Id: strings.Repeat("c", 64), Name: "other-app", State: "running", Stack: "other"},
 	}
-	w := r.do("GET", "/web/stacks/web/containers", r.session, nil)
+	w := r.do("GET", "/web/stacks/local/web/containers", r.session, nil)
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, `href="/containers/`+id) || strings.Contains(body, "/hosts/") || strings.Contains(body, "other-app") {
 		t.Fatalf("containers: %d %s", w.Code, body)
 	}
 	// Logs are one step from the stack, and near the top where they land.
-	if !strings.Contains(body, `href="/stacks/web?tab=logs&amp;service=web-app"`) || !strings.Contains(body, `data-url="/web/stacks/web/logs?container=web-app"`) {
+	if !strings.Contains(body, `href="/stacks/local/web?tab=logs&amp;service=web-app"`) || !strings.Contains(body, `data-url="/web/stacks/local/web/logs?container=web-app"`) {
 		t.Fatalf("no way to the logs: %s", body)
 	}
 	dir.down = true
-	if w := r.do("GET", "/web/stacks/web/containers", r.session, nil); !strings.Contains(w.Body.String(), "agent could not list the stack") {
+	if w := r.do("GET", "/web/stacks/local/web/containers", r.session, nil); !strings.Contains(w.Body.String(), "agent could not list the stack") {
 		t.Fatalf("unreachable agent: %s", w.Body.String())
 	}
 }

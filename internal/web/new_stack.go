@@ -160,7 +160,7 @@ func (h *stackPages) running(r *http.Request, live *liveRead) []bringHost {
 		for _, of := range on.by {
 			list = append(list, of...)
 		}
-		for _, g := range containerTree(id, host.Name, h.containers.marked(id, stacks, list), stacks, false).Others {
+		for _, g := range containerTree(id, host.Name, h.addressName(id), h.containers.marked(id, stacks, list), stacks, false).Others {
 			if g.Bring != "" && slices.ContainsFunc(g.Members, func(c ctrMember) bool { return c.State == "running" }) {
 				host.Projects = append(host.Projects, g.Name)
 			}
@@ -258,11 +258,12 @@ func midSentence(label string) string {
 	return string(unicode.ToLower(first)) + label[size:]
 }
 
-// freeName is a stack name nothing has yet: the app's own, else with a number.
-func (h *Handler) freeName(id string) string {
+// freeName is a name no stack of host has yet: the app's own, else with a
+// number.
+func (h *Handler) freeName(host, id string) string {
 	name := id
 	for n := 2; n < 100; n++ {
-		if _, err := h.Stacks.Find(name); errors.Is(err, store.ErrStackNotFound) {
+		if err := h.Stacks.NameFree(host, name, ""); err == nil {
 			break
 		}
 		name = fmt.Sprintf("%s-%d", id, n)
@@ -334,8 +335,8 @@ func gitProblem(name string, err error) entryProblem {
 
 // madeLocation is the page of a stack just made. It says what is left to do;
 // with nothing left, a form that asked for a plan gets one.
-func madeLocation(r *http.Request, name string, left url.Values) string {
-	location := "/stacks/" + url.PathEscape(name)
+func madeLocation(r *http.Request, at string, left url.Values) string {
+	location := stackHref(at)
 	switch {
 	case len(left) > 0:
 		return location + "?" + left.Encode()

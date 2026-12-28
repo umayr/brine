@@ -23,14 +23,14 @@ type catalogPages struct{ *Handler }
 func (h *catalogPages) routes(r router) {
 	r.short.Get("/api/catalog", h.apiCatalog)
 	r.short.Post("/api/catalog/stacks", h.apiCatalogCreate)
-	r.short.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
+	r.short.Get("/api/stacks/{host}/{name}/recipe", h.apiStackRecipe)
 	r.short.Get("/web/catalog/{source}/{app}", h.catalogForm)
 	r.short.Post("/web/catalog/{source}/{app}", h.catalogCreate)
 	r.short.Get("/settings/catalogs", h.settingsCatalogs)
-	r.short.Get("/stacks/{name}/recipe", h.recipePage)
-	r.short.Post("/stacks/{name}/recipe", h.recipePreview)
-	r.short.Post("/stacks/{name}/recipe/accept", h.recipeAccept)
-	r.short.Post("/stacks/{name}/recipe/skip", h.recipeSkip)
+	r.short.Get("/stacks/{host}/{name}/recipe", h.recipePage)
+	r.short.Post("/stacks/{host}/{name}/recipe", h.recipePreview)
+	r.short.Post("/stacks/{host}/{name}/recipe/accept", h.recipeAccept)
+	r.short.Post("/stacks/{host}/{name}/recipe/skip", h.recipeSkip)
 	r.short.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
 	r.long.Post("/settings/catalogs", h.catalogChange(addCatalog))
 	r.long.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
@@ -59,7 +59,7 @@ func (h *catalogPages) catalogForm(w http.ResponseWriter, r *http.Request) {
 	secrets := len(app.SecretNames()) > 0
 	form := appForm{
 		ID: partID("app", shelf.ID, app.ID), Post: "/web/catalog/" + url.PathEscape(shelf.ID) + "/" + url.PathEscape(app.ID),
-		About: app.About, Website: app.Website, Name: h.freeName(app.ID), StrictName: secrets, Hosts: h.catalogHostChoices(secrets),
+		About: app.About, Website: app.Website, Name: h.freeName("", app.ID), StrictName: secrets, Hosts: h.catalogHostChoices(secrets),
 	}
 	if shelf.Source != nil {
 		form.From = shelf.Where()
@@ -143,7 +143,7 @@ func (h *catalogPages) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	if len(made.Unwritten) > 0 {
 		left["secret"] = made.Unwritten
 	}
-	w.Header().Set("HX-Redirect", madeLocation(r, made.Name, left))
+	w.Header().Set("HX-Redirect", madeLocation(r, made.Host+"/"+made.Name, left))
 	w.WriteHeader(http.StatusOK)
 }
 

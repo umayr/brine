@@ -44,6 +44,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		route := chi.NewRouteContext()
+		route.URLParams.Add("host", "local")
 		route.URLParams.Add("name", "test")
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()

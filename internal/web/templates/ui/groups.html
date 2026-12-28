@@ -15,9 +15,9 @@
   <div role="status">{{with .Saved}}{{template "ui/alert" (dict "Level" "done" "Text" .)}}{{end}}</div>
   {{if .Members}}<ol class="group-members">
     {{range .Members}}<li>
-      <span class="group-position">{{.Position}}</span><a href="/stacks/{{.Name}}">{{.Name}}</a>
+      <span class="group-position">{{.Position}}</span><a href="/stacks/{{.At}}">{{.Name}}</a>
       {{if not $.FromFile}}<form hx-post="/settings/groups/{{$.ID}}/move" hx-target="#group-{{$.ID}}" hx-swap="outerHTML">
-        <input type="hidden" name="version" value="{{$.Version}}"><input type="hidden" name="stack" value="{{.Name}}">
+        <input type="hidden" name="version" value="{{$.Version}}"><input type="hidden" name="stack" value="{{.Value}}">
         <button type="submit" id="group-up-{{$.ID}}-{{.Name}}" name="to" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} up"{{if .First}} aria-disabled="true"{{end}}>{{icon "arrow-up"}}</button>
         <button type="submit" id="group-down-{{$.ID}}-{{.Name}}" name="to" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} down"{{if .Last}} aria-disabled="true"{{end}}>{{icon "arrow-down"}}</button>
       </form>{{end}}
@@ -31,8 +31,8 @@
   <form id="group-choose-{{.ID}}"{{if .Members}} hidden{{end}} hx-post="/settings/groups/{{.ID}}/stacks" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
     <input type="hidden" name="version" value="{{.Version}}">
     <div class="set-checks" role="group" aria-label="Stacks in {{.Name}}">
-      {{range .Members}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Name}}" checked> {{.Name}}</label>{{end}}
-      {{range .Others}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.}}"> {{.}}</label>{{end}}
+      {{range .Members}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Value}}" checked> {{.Name}}</label>{{end}}
+      {{range .Others}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"> {{.Name}}{{with .Host}} on {{.}}{{end}}</label>{{end}}
     </div>
     {{template "ui/save" (dict "Label" "Save stacks")}}
   </form>

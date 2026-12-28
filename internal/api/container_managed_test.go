@@ -203,7 +203,7 @@ func TestStackActionMarkersFollowTheReportedOutcome(t *testing.T) {
 			f := newManagedFixture(t)
 			tc.host(f.host)
 			w := httptest.NewRecorder()
-			f.router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/restart", nil))
+			f.router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest(http.MethodPost, "/api/stacks/local/demo/restart", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || !strings.Contains(body, tc.want) {
 				t.Fatalf("%d %q lacks %q", w.Code, body, tc.want)

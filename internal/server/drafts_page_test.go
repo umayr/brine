@@ -86,7 +86,7 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 	}
 
 	w = rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id))
-	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/stacks/app") {
+	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/stacks/local/app") {
 		t.Fatal(w.Code, w.Header(), w.Body)
 	}
 	if rig.source("app", "compose.pkl") != changed || rig.source("app", "extra.pkl") != "extra = 1\n" || rig.source("app", "schema.pkl") != proposeSchema {
@@ -122,7 +122,7 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 		t.Fatal(got)
 	}
 	// The token was never bound to the stack it proposed.
-	if w := rig.do(token, "GET", "/api/agent/stacks/fresh", nil); w.Code != 403 && w.Code != 404 {
+	if w := rig.do(token, "GET", "/api/agent/stacks/local/fresh", nil); w.Code != 403 && w.Code != 404 {
 		t.Fatal(w.Code)
 	}
 	if n := rig.host.syntheticHost.sent(); n != 0 {
@@ -292,28 +292,28 @@ func TestOnlyAnOwnerInABrowserReviewsDrafts(t *testing.T) {
 	}
 	// Those who cannot review are not told of a draft either.
 	for who, p := range people {
-		for _, path := range []string{"/stacks/app", "/attention"} {
+		for _, path := range []string{"/stacks/local/app", "/attention"} {
 			if body := rig.send(rig.as(p, false, "GET", path)).Body.String(); strings.Contains(body, id) {
 				t.Errorf("%s sees the draft at %s", who, path)
 			}
 		}
 	}
-	for _, path := range []string{"/stacks/app", "/attention"} {
+	for _, path := range []string{"/stacks/local/app", "/attention"} {
 		if body := rig.page("GET", path, nil).Body.String(); !strings.Contains(body, `href="/drafts/`+id+`"`) {
 			t.Errorf("%s does not name the draft", path)
 		}
 	}
-	if body := rig.page("GET", "/stacks/other", nil).Body.String(); strings.Contains(body, "/drafts/") {
+	if body := rig.page("GET", "/stacks/local/other", nil).Body.String(); strings.Contains(body, "/drafts/") {
 		t.Error("another stack names the draft")
 	}
 
-	if w := rig.page("POST", "/drafts/"+id+"/discard", url.Values{}); w.Code != 303 || w.Header().Get("Location") != "/stacks/app" {
+	if w := rig.page("POST", "/drafts/"+id+"/discard", url.Values{}); w.Code != 303 || w.Header().Get("Location") != "/stacks/local/app" {
 		t.Fatal(w.Code, w.Header())
 	}
 	if _, err := rig.s.agents.Drafts.Get(id); !errors.Is(err, drafts.ErrNotFound) {
 		t.Fatal(err)
 	}
-	if body := rig.page("GET", "/stacks/app", nil).Body.String(); strings.Contains(body, "/drafts/") {
+	if body := rig.page("GET", "/stacks/local/app", nil).Body.String(); strings.Contains(body, "/drafts/") {
 		t.Error("a discarded draft is still named")
 	}
 }
@@ -422,14 +422,14 @@ func TestTheTokenFormMakesAnAgentsToken(t *testing.T) {
 	}
 	for _, form := range []url.Values{
 		{"name": {"a"}, "password": {rig.password}},
-		{"name": {"a"}, "password": {rig.password}, "stack": {"missing"}},
-		{"name": {"a"}, "password": {"wrong"}, "stack": {"app"}},
+		{"name": {"a"}, "password": {rig.password}, "stack": {"local/missing"}},
+		{"name": {"a"}, "password": {"wrong"}, "stack": {"local/app"}},
 	} {
 		if w := create(form); w.Code/100 != 4 {
 			t.Fatal(w.Code, form)
 		}
 	}
-	w := create(url.Values{"name": {"a"}, "password": {rig.password}, "stack": {"app"}})
+	w := create(url.Values{"name": {"a"}, "password": {rig.password}, "stack": {"local/app"}})
 	secret := regexp.MustCompile(`<code>([^<]{20,})</code>`).FindStringSubmatch(w.Body.String())
 	if w.Code != 200 || secret == nil {
 		t.Fatal(w.Code, w.Body)
@@ -437,16 +437,16 @@ func TestTheTokenFormMakesAnAgentsToken(t *testing.T) {
 	if got := rig.ok(secret[1], "GET", "/api/agent/stacks", nil)["stacks"].([]any); len(got) != 1 {
 		t.Fatal(got)
 	}
-	if w := rig.do(secret[1], http.MethodGet, "/api/agent/stacks/other", nil); w.Code != 403 && w.Code != 404 {
+	if w := rig.do(secret[1], http.MethodGet, "/api/agent/stacks/local/other", nil); w.Code != 403 && w.Code != 404 {
 		t.Fatal(w.Code)
 	}
-	if w := rig.do(secret[1], http.MethodGet, "/api/agent/stacks/app/logs?container=id-app", nil); w.Code/100 != 4 {
+	if w := rig.do(secret[1], http.MethodGet, "/api/agent/stacks/local/app/logs?container=id-app", nil); w.Code/100 != 4 {
 		t.Fatal("reads logs without the choice", w.Code)
 	}
 	if got := rig.ok(secret[1], "GET", "/api/agent/stacks", nil); got["may_read_values_of_variables"] != false {
 		t.Fatal("reads variables' values without the choice", got)
 	}
-	w = create(url.Values{"name": {"v"}, "password": {rig.password}, "stack": {"app"}, "values": {"on"}})
+	w = create(url.Values{"name": {"v"}, "password": {rig.password}, "stack": {"local/app"}, "values": {"on"}})
 	secret = regexp.MustCompile(`<code>([^<]{20,})</code>`).FindStringSubmatch(w.Body.String())
 	if secret == nil || !strings.Contains(w.Body.String(), "app; reads variables&#39; values") {
 		t.Fatal(w.Code, w.Body)
@@ -456,7 +456,7 @@ func TestTheTokenFormMakesAnAgentsToken(t *testing.T) {
 	}
 	// A deployer cannot make one.
 	p := rig.session(t, "dan", auth.RoleDeployer)
-	if w := rig.send(rig.submit(p, "/settings/tokens", url.Values{"name": {"b"}, "role": {"propose"}, "days": {"30"}, "stack": {"app"}, "password": {rig.password}})); w.Code/100 != 4 {
+	if w := rig.send(rig.submit(p, "/settings/tokens", url.Values{"name": {"b"}, "role": {"propose"}, "days": {"30"}, "stack": {"local/app"}, "password": {rig.password}})); w.Code/100 != 4 {
 		t.Fatal(w.Code)
 	}
 	if body := rig.send(rig.as(p, false, "GET", "/settings/tokens")).Body.String(); strings.Contains(body, `value="propose"`) {

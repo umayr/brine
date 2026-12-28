@@ -166,7 +166,8 @@ type Store struct {
 	journal
 	deployer, viewer, agent journal
 
-	stacks func(name string) store.StackID // see SetStacks
+	stacks func(host, name string) store.StackID // see SetStacks
+	hostOf func(hostName string) string
 
 	dropped, throttled int
 	writeFailed        bool
@@ -296,15 +297,29 @@ func encode(e Entry) ([]byte, error) {
 
 // Record appends an entry. It never returns an error to the request path: a
 // refusal to record is counted and surfaced through Status instead.
-// SetStacks is startup-only: how to tell the ID of the stack that has a name.
-func (s *Store) SetStacks(id func(name string) store.StackID) { s.stacks = id }
+// SetStacks is startup-only: how to tell which host, by its ID or LocalHost, an
+// address's host name means, and the ID of the stack that has a name on a host.
+func (s *Store) SetStacks(hostOf func(hostName string) string, id func(host, name string) store.StackID) {
+	s.hostOf, s.stacks = hostOf, id
+}
 
-// stackID is the ID of the stack that has the name, or "".
-func (s *Store) stackID(name string) store.StackID {
+// stackID is the ID of the stack that has the name on host, or "".
+func (s *Store) stackID(host, name string) store.StackID {
 	if name == "" || s.stacks == nil {
 		return ""
 	}
-	return s.stacks(name)
+	return s.stacks(host, name)
+}
+
+// place finds the stack a request's address names.
+func (s *Store) place(t *resolved) {
+	if t.hostName != "" {
+		t.host = t.hostName
+		if s.hostOf != nil {
+			t.host = s.hostOf(t.hostName)
+		}
+	}
+	t.stackID = s.stackID(t.host, t.stack)
 }
 
 func (s *Store) Record(e Entry) {

@@ -94,7 +94,7 @@ type scriptedHooks struct {
 
 func (scriptedHooks) Validate(context.Context, webhooks.Trigger) error { return nil }
 func (h scriptedHooks) Execute(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) webhooks.TriggerResult {
-	switch h.stacks[t.StackID] + "/" + t.Action {
+	switch strings.TrimPrefix(h.stacks[t.StackID], "local/") + "/" + t.Action {
 	case "media/deploy":
 		return webhooks.TriggerResult{Status: "completed", Outcome: "success", OperationID: r.ID}
 	case "homepage/restart":
@@ -125,7 +125,7 @@ func activityWebhooks(d *web.Deps, dir string) (func(), error) {
 	}
 	names := map[string]string{}
 	for _, n := range append([]string{"observability", "media", "homepage"}, activityStacks...) {
-		names["hook_"+n] = n
+		names["hook_"+n] = "local/" + n
 	}
 	disp := scriptedHooks{stacks: names}
 	d.Webhooks, d.Triggers = svc, disp

@@ -44,7 +44,7 @@ func TestAPIJobOfAHostStack(t *testing.T) {
 	t.Cleanup(lab.Close)
 	s = remake(t, s, pairedWith(jobDir{syntheticDir{host}, job}, lab.Manager()))
 	hs := hostStacks{s}
-	r := httptest.NewRequest("POST", "/api/stacks/example/job", nil)
+	r := httptest.NewRequest("POST", "/api/stacks/h1/example/job", nil)
 
 	job.refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "unknown job"}
 	if out := hs.RunJob(r, "example", "owner", "nothing", false); out.Refused != "unknown_job" || host.applies != 0 {

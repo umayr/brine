@@ -57,52 +57,52 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
 	data := allBytes()
-	if w := r.upload("/web/stacks/web/files/upload", "certs/server.p12", "any.p12", data, nil); w.Code == 200 {
+	if w := r.upload("/web/stacks/local/web/files/upload", "certs/server.p12", "any.p12", data, nil); w.Code == 200 {
 		t.Fatalf("an upload without a session was accepted: %d", w.Code)
 	}
-	w := r.upload("/web/stacks/web/files/upload", "certs/server.p12", "any.p12", data, r.session)
-	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=certs%2Fserver.p12" {
+	w := r.upload("/web/stacks/local/web/files/upload", "certs/server.p12", "any.p12", data, r.session)
+	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/local/web/edit?file=certs%2Fserver.p12" {
 		t.Fatalf("upload: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
 	// The name defaults to the file's own.
-	if w := r.upload("/web/stacks/web/files/upload", "", `C:\fakepath\ca.crt`, []byte("\xff\xfe"), r.session); w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=ca.crt" {
+	if w := r.upload("/web/stacks/local/web/files/upload", "", `C:\fakepath\ca.crt`, []byte("\xff\xfe"), r.session); w.Header().Get("HX-Redirect") != "/stacks/local/web/edit?file=ca.crt" {
 		t.Fatalf("default name: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
 
-	w = r.do("GET", "/stacks/web/edit?file=certs%2Fserver.p12", r.session, nil)
+	w = r.do("GET", "/stacks/local/web/edit?file=certs%2Fserver.p12", r.session, nil)
 	page := w.Body.String()
 	if w.Code != 200 || !strings.Contains(page, "256 bytes") || !strings.Contains(page, "not text") || !strings.Contains(page, "Download") ||
-		strings.Contains(page, `id="pkl-editor"`) || strings.Contains(page, `id="editor-form"`) || !strings.Contains(page, `hx-delete="/web/stacks/web/files/certs%2Fserver.p12"`) ||
-		!strings.Contains(page, `href="/web/stacks/web/download?file=certs%2Fserver.p12"`) || !strings.Contains(page, `id="replace-file-form"`) {
+		strings.Contains(page, `id="pkl-editor"`) || strings.Contains(page, `id="editor-form"`) || !strings.Contains(page, `hx-delete="/web/stacks/local/web/files/certs%2Fserver.p12"`) ||
+		!strings.Contains(page, `href="/web/stacks/local/web/download?file=certs%2Fserver.p12"`) || !strings.Contains(page, `id="replace-file-form"`) {
 		t.Fatalf("editor: %d %s", w.Code, page)
 	}
 	if !strings.Contains(page, ">certs/server.p12<") && !strings.Contains(page, "certs/server.p12") {
 		t.Fatal("the list does not show the file")
 	}
 
-	w = r.do("GET", "/web/stacks/web/download?file=certs%2Fserver.p12", r.session, nil)
+	w = r.do("GET", "/web/stacks/local/web/download?file=certs%2Fserver.p12", r.session, nil)
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data) || w.Header().Get("Content-Type") != "application/octet-stream" ||
 		!strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("download: %d %v %d bytes", w.Code, w.Header(), w.Body.Len())
 	}
-	if w := r.do("GET", "/web/stacks/web/download?file=certs%2Fserver.p12", nil, nil); w.Code == 200 {
+	if w := r.do("GET", "/web/stacks/local/web/download?file=certs%2Fserver.p12", nil, nil); w.Code == 200 {
 		t.Fatalf("a download without a session: %d", w.Code)
 	}
-	if w := r.do("GET", "/web/stacks/web/download?file=..%2Fmeta.json", r.session, nil); w.Code == 200 {
+	if w := r.do("GET", "/web/stacks/local/web/download?file=..%2Fmeta.json", r.session, nil); w.Code == 200 {
 		t.Fatalf("download of meta.json: %d", w.Code)
 	}
 
 	// Pkl is text; a text file's text editor still refuses bytes that are not.
-	if w := r.upload("/web/stacks/web/files/upload", "x.pkl", "x.pkl", data, r.session); w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Pkl") {
+	if w := r.upload("/web/stacks/local/web/files/upload", "x.pkl", "x.pkl", data, r.session); w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Pkl") {
 		t.Fatalf("a Pkl upload: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.upload("/web/stacks/web/files/upload", "meta.json", "meta.json", []byte("{}"), r.session); w.Header().Get("HX-Redirect") != "" {
+	if w := r.upload("/web/stacks/local/web/files/upload", "meta.json", "meta.json", []byte("{}"), r.session); w.Header().Get("HX-Redirect") != "" {
 		t.Fatalf("meta.json upload: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.upload("/web/stacks/web/files/upload", "big.bin", "big.bin", make([]byte, 5<<20), r.session); w.Header().Get("HX-Redirect") != "" {
+	if w := r.upload("/web/stacks/local/web/files/upload", "big.bin", "big.bin", make([]byte, 5<<20), r.session); w.Header().Get("HX-Redirect") != "" {
 		t.Fatalf("an oversize upload: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.upload("/web/stacks/web/files/upload", "none.bin", "", nil, r.session); w.Header().Get("HX-Redirect") != "" {
+	if w := r.upload("/web/stacks/local/web/files/upload", "none.bin", "", nil, r.session); w.Header().Get("HX-Redirect") != "" {
 		t.Fatalf("an upload without a file: %d", w.Code)
 	}
 
@@ -138,16 +138,16 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	}
 
 	// Replace keeps the name and puts in the new bytes.
-	if w := r.upload("/web/stacks/web/files/upload", "certs/server.p12", "new.p12", []byte{0, 1, 2}, r.session); w.Code != 200 {
+	if w := r.upload("/web/stacks/local/web/files/upload", "certs/server.p12", "new.p12", []byte{0, 1, 2}, r.session); w.Code != 200 {
 		t.Fatalf("replace: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.do("GET", "/web/stacks/web/download?file=certs%2Fserver.p12", r.session, nil); !bytes.Equal(w.Body.Bytes(), []byte{0, 1, 2}) {
+	if w := r.do("GET", "/web/stacks/local/web/download?file=certs%2Fserver.p12", r.session, nil); !bytes.Equal(w.Body.Bytes(), []byte{0, 1, 2}) {
 		t.Fatalf("replaced: %x", w.Body.Bytes())
 	}
-	if w := r.do("DELETE", "/web/stacks/web/files/certs%2Fserver.p12", r.session, nil); w.Code != 200 {
+	if w := r.do("DELETE", "/web/stacks/local/web/files/certs%2Fserver.p12", r.session, nil); w.Code != 200 {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.do("GET", "/web/stacks/web/download?file=certs%2Fserver.p12", r.session, nil); w.Code != 404 {
+	if w := r.do("GET", "/web/stacks/local/web/download?file=certs%2Fserver.p12", r.session, nil); w.Code != 404 {
 		t.Fatalf("after delete: %d", w.Code)
 	}
 }
@@ -177,14 +177,14 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := r.store.CreateFromGit("g", "", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, os.WriteFile(filepath.Join(repo, "certs", "leak.bin"), []byte{9, 9}, 0o600))
 	testutil.OK(t, os.WriteFile(filepath.Join(repo, "cache.bin"), []byte{0, 1, 2}, 0o600))
 	testutil.OK(t, r.store.WriteFile("g", "extra.pkl", "x = 1\n"))
 	get := func(file string) *httptest.ResponseRecorder {
-		return r.do("GET", "/web/stacks/g/download?file="+file, r.session, nil)
+		return r.do("GET", "/web/stacks/local/g/download?file="+file, r.session, nil)
 	}
 	if w := get("compose.pkl"); w.Code != 200 {
 		t.Fatalf("a tracked file: %d", w.Code)
@@ -196,13 +196,13 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if w := get("certs%2Fserver.der"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), allBytes()) {
 		t.Fatalf("a tracked binary file: %d %d bytes", w.Code, w.Body.Len())
 	}
-	w := r.do("GET", "/stacks/g/edit?file=certs%2Fserver.der", r.session, nil)
+	w := r.do("GET", "/stacks/local/g/edit?file=certs%2Fserver.der", r.session, nil)
 	page := w.Body.String()
 	if w.Code != 200 || !strings.Contains(page, "256 bytes") || !strings.Contains(page, "Download") || strings.Contains(page, "replace-file-form") || strings.Contains(page, "Delete file") || !strings.Contains(page, "Read only") {
 		t.Fatalf("editor of a tracked binary file: %d %s", w.Code, page)
 	}
 	// A tracked text file that is not Pkl is shown, read only, with no Save.
-	w = r.do("GET", "/stacks/g/edit?file=certs%2Fnote.txt", r.session, nil)
+	w = r.do("GET", "/stacks/local/g/edit?file=certs%2Fnote.txt", r.session, nil)
 	page = w.Body.String()
 	if w.Code != 200 || !strings.Contains(page, "hello") || !strings.Contains(page, "readonly") || strings.Contains(page, "editor-form") || strings.Contains(page, ">Save<") || !strings.Contains(page, "Read only") {
 		t.Fatalf("editor of a tracked text file: %d %s", w.Code, page)
@@ -213,10 +213,10 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if w := get("cache.bin"); w.Code != 404 || bytes.Contains(w.Body.Bytes(), []byte{0, 1, 2}) {
 		t.Fatalf("a file a container wrote: %d", w.Code)
 	}
-	if w := r.do("GET", "/stacks/g/edit?file=cache.bin", r.session, nil); w.Code != 404 {
+	if w := r.do("GET", "/stacks/local/g/edit?file=cache.bin", r.session, nil); w.Code != 404 {
 		t.Fatalf("the editor read a file a container wrote: %d", w.Code)
 	}
-	if w := r.do("GET", "/stacks/g/edit?file=compose.pkl", r.session, nil); w.Code != 200 {
+	if w := r.do("GET", "/stacks/local/g/edit?file=compose.pkl", r.session, nil); w.Code != 200 {
 		t.Fatalf("the editor read a tracked file: %d", w.Code)
 	}
 }

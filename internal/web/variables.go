@@ -104,12 +104,12 @@ func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, mess
 }
 
 func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {
-	if name := chi.URLParam(r, "name"); name != "" {
-		if _, err := h.Stacks.Find(name); err != nil {
+	if chi.URLParam(r, "name") != "" {
+		if _, err := h.stackNamed(r); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
-		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
+		http.Redirect(w, r, "/stacks/"+addressed(r)+"#variables", http.StatusSeeOther)
 		return
 	}
 	h.variablesRender(w, r, "")
@@ -133,10 +133,10 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	broken, brokenErr := h.Stacks.Unreadable()
 	ids := map[string]store.StackID{}
 	for _, s := range stacks {
-		ids[s.Name] = s.ID
+		ids[h.label(s)] = s.ID
 	}
 	for _, s := range broken {
-		ids[s.Name] = s.ID
+		ids[h.label(&store.Stack{Name: s.Name, Host: s.Host})] = s.ID
 	}
 	names := slices.Sorted(maps.Keys(ids))
 	local := make(map[string]map[string]string, len(names))
@@ -176,7 +176,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	var id store.StackID // empty for a global variable
 	if stack != "" {
 		var ok bool
-		if id, ok = h.alertStackAt(w, stack); !ok {
+		if id, ok = h.alertStackAt(w, r); !ok {
 			return
 		}
 	}
@@ -212,7 +212,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	target := "/variables"
 	if stack != "" {
-		target = "/stacks/" + stack + "#variables"
+		target = stackHref(addressed(r)) + "#variables"
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

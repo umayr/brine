@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -90,7 +91,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			target := resolve(routes, r, cp)
 			// Before the handler runs, as it may delete the stack.
-			target.stackID = store.stackID(target.stack)
+			store.place(&target)
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
@@ -180,7 +181,10 @@ func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.Respon
 	rctx := chi.NewRouteContext()
 	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
 		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
-		t.stackID = store.stackID(t.stack)
+		if strings.Contains(t.object, stackAddress) {
+			t.hostName = rctx.URLParam("host")
+		}
+		store.place(&t)
 	}
 	e := entryFor(r, sink, t, ww.Status(), started)
 	refused(&e)
@@ -227,7 +231,7 @@ type objectNote struct {
 	object                string
 	host, stack, revision string
 	stackID               store.StackID
-	stackIDOf             func(name string) store.StackID
+	stackIDOf             func(host, name string) store.StackID
 	options, volumes      []string
 	unrecorded, stopped   bool
 	repeated              bool
@@ -379,19 +383,24 @@ func NotePath(ctx context.Context, path string) {
 	n.mu.Unlock()
 }
 
+// stackAddress is how a route names a stack.
+const stackAddress = "stacks/{host}/{name}"
+
 // NoteMade names the stack the request being audited made, which had no ID when
 // the request came.
-func NoteMade(ctx context.Context, name string, id store.StackID) {
+func NoteMade(ctx context.Context, host, name string, id store.StackID) {
 	if n, ok := ctx.Value(objectNoteKey{}).(*objectNote); ok {
 		n.mu.Lock()
 		defer n.mu.Unlock()
+		n.host = noteText(cmp.Or(host, LocalHost))
 		n.stack, n.stackID = noteText(name), id
 	}
 }
 
 // NoteTarget names the host, stack and source revision of the request being
 // audited, when its route does not: a stack's host, or the revision a deploy
-// sends. An empty argument leaves that field as it was. Only pass identifiers:
+// sends. An empty argument leaves that field as it was, but a stack's host is ""
+// on this machine. Only pass identifiers:
 // never a secret. Outside an audited request it does nothing.
 func NoteTarget(ctx context.Context, host, stack, revision string) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
@@ -404,7 +413,8 @@ func NoteTarget(ctx context.Context, host, stack, revision string) {
 		n.host = noteText(host)
 	}
 	if stack != "" {
-		n.stack, n.stackID = noteText(stack), n.stackIDOf(stack)
+		n.host = noteText(cmp.Or(host, LocalHost))
+		n.stack, n.stackID = noteText(stack), n.stackIDOf(host, stack)
 	}
 	if revision != "" {
 		n.revision = noteText(revision)
@@ -412,8 +422,10 @@ func NoteTarget(ctx context.Context, host, stack, revision string) {
 }
 
 type resolved struct {
-	rule   Rule
-	object string
+	// hostName is what a stack's address calls its host.
+	hostName string
+	rule     Rule
+	object   string
 	// host and stack are what the route names; options are the flags it asked for.
 	host, stack string
 	stackID     store.StackID
@@ -480,6 +492,9 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	}
 	key := r.Method + " " + pattern
 	out := resolved{rule: rule, stack: rctx.URLParam("name")}
+	if strings.Contains(pattern, stackAddress) {
+		out.hostName = rctx.URLParam("host")
+	}
 	var parts []string
 	// Only the host's ID and the named flags are read from the query, never
 	// anything else in it.
@@ -499,6 +514,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 		}
 	}
 	switch {
+	case out.hostName != "": // Store.place reads the name back.
 	case rctx.URLParam("host") != "":
 		out.host = rctx.URLParam("host")
 	case strings.HasPrefix(pattern, "/hosts/{id}"):

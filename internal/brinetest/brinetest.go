@@ -53,7 +53,7 @@ func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service
 			Service:  &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), Versions: versions, Deploy: func() *hostdeploy.Service { return on.Requests }, Host: on.Host, Variables: on.Variables},
 			Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "test" },
 		},
-		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks)),
+		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks, nil)),
 		Runs:     runs.Open(filepath.Join(dir, "runs.json"), nil),
 		Moves:    moves.Open(filepath.Join(dir, "moves"), nil),
 		Versions: versions,

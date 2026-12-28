@@ -49,17 +49,17 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 		t.Helper()
 		send(method, path, "application/json", body)
 	}
-	form(http.MethodPut, "/web/stacks/web", url.Values{"pkl_content": {"// one\n"}})
-	form(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"more.pkl"}})
-	form(http.MethodPut, "/web/stacks/web/files/more.pkl", url.Values{"pkl_content": {"// two\n"}})
-	form(http.MethodPost, "/web/stacks/web/entrypoint", url.Values{"filename": {"more.pkl"}})
-	form(http.MethodPost, "/web/stacks/web/entrypoint", url.Values{"filename": {"compose.pkl"}})
-	form(http.MethodDelete, "/web/stacks/web/files/more.pkl", nil)
-	json(http.MethodPut, "/api/stacks/web", `{"pkl_content":"// three\n"}`)
-	json(http.MethodPut, "/api/stacks/web/files/more.pkl", `{"content":"// four\n"}`)
-	json(http.MethodPost, "/api/stacks/web/entrypoint", `{"filename":"more.pkl"}`)
-	json(http.MethodPost, "/api/stacks/web/entrypoint", `{"filename":"compose.pkl"}`)
-	json(http.MethodDelete, "/api/stacks/web/files/more.pkl", "")
+	form(http.MethodPut, "/web/stacks/local/web", url.Values{"pkl_content": {"// one\n"}})
+	form(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"more.pkl"}})
+	form(http.MethodPut, "/web/stacks/local/web/files/more.pkl", url.Values{"pkl_content": {"// two\n"}})
+	form(http.MethodPost, "/web/stacks/local/web/entrypoint", url.Values{"filename": {"more.pkl"}})
+	form(http.MethodPost, "/web/stacks/local/web/entrypoint", url.Values{"filename": {"compose.pkl"}})
+	form(http.MethodDelete, "/web/stacks/local/web/files/more.pkl", nil)
+	json(http.MethodPut, "/api/stacks/local/web", `{"pkl_content":"// three\n"}`)
+	json(http.MethodPut, "/api/stacks/local/web/files/more.pkl", `{"content":"// four\n"}`)
+	json(http.MethodPost, "/api/stacks/local/web/entrypoint", `{"filename":"more.pkl"}`)
+	json(http.MethodPost, "/api/stacks/local/web/entrypoint", `{"filename":"compose.pkl"}`)
+	json(http.MethodDelete, "/api/stacks/local/web/files/more.pkl", "")
 
 	// A new stack, from text or from a Compose file.
 	made := func(name string) {
@@ -93,7 +93,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 // all of them, is among its changers, and so is whoever saved the files before.
 func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/stacks/web/variables", "/variables"} {
+	for _, path := range []string{"/stacks/local/web/variables", "/variables"} {
 		f := withStack(t)
 		testutil.OK(t, f.s.Stacks.RecordChange("web", "sso:bob"))
 		r := f.post(f.owner, path, url.Values{"action": {"save"}, "name": {"IMAGE_TAG"}, "value": {"attacker"}})
@@ -135,7 +135,7 @@ func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
 	f := withStack(t)
 	f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
 	dir := f.s.Config.EffectiveAuditDir()
-	f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
+	f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/local/web/restart"))
 	all := func() string {
 		var b strings.Builder
 		files, _ := filepath.Glob(filepath.Join(dir, "audit*"))
@@ -151,7 +151,7 @@ func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
 	other := f.token(t, "other", auth.RoleDeployer)
 	held := 0
 	for range 2000 {
-		if w := f.send(withToken(other, http.MethodPost, "/api/stacks/nope/stop")); w.Code == http.StatusTooManyRequests {
+		if w := f.send(withToken(other, http.MethodPost, "/api/stacks/local/nope/stop")); w.Code == http.StatusTooManyRequests {
 			held++
 		}
 	}
@@ -198,17 +198,17 @@ func journals(dir string) string {
 func TestADeployersSuccessesDoNotPushADeployOut(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, path string }{
-		{"validate the saved entrypoint", "/web/stacks/web/validate/saved"},
-		{"discard a review", "/web/stacks/web/host/discard"},
-		{"cancel", "/web/stacks/web/host/cancel"},
-		{"check for updates", "/web/stacks/web/updates"},
-		{"back up now", "/web/stacks/web/backups/run"},
-		{"pull", "/web/stacks/web/git/pull"},
+		{"validate the saved entrypoint", "/web/stacks/local/web/validate/saved"},
+		{"discard a review", "/web/stacks/local/web/host/discard"},
+		{"cancel", "/web/stacks/local/web/host/cancel"},
+		{"check for updates", "/web/stacks/local/web/updates"},
+		{"back up now", "/web/stacks/local/web/backups/run"},
+		{"pull", "/web/stacks/local/web/git/pull"},
 	} {
 		f := withRealPkl(t)
 		f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
 		dir := f.s.Config.EffectiveAuditDir()
-		f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
+		f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/local/web/restart"))
 		if !strings.Contains(journals(dir), `"action":"stack.restart"`) {
 			t.Fatal("the restart was not recorded: this test would prove nothing")
 		}

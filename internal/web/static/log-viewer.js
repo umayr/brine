@@ -358,7 +358,7 @@
     button.disabled = true;
     note.textContent = 'Saving…';
     try {
-      const response = await fetch(`/web/stacks/${encodeURIComponent(stack)}/logs/save`, {
+      const response = await fetch(`/web/stacks/${stack}/logs/save`, {
         method: 'POST', body, headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
       });
       if (!response.ok || response.redirected) {
@@ -376,7 +376,7 @@
       const file = await response.blob();
       const last = (await file.slice(-600).text()).trimEnd().split('\n').pop();
       if (!last.startsWith('# ')) throw new Error('cut off');
-      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack}-logs.log`;
+      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `${stack.split('/').pop()}-logs.log`;
       download(file, name);
       note.textContent = last.startsWith('# NOT WHOLE') ? last.slice(2) : 'Saved. ' + last.slice(2);
     } catch (_) {

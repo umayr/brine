@@ -54,6 +54,7 @@ type serviceRow struct {
 type rowUpdate struct {
 	updates.Service
 	Stack     string
+	Ref       string
 	MayChange bool
 }
 
@@ -96,6 +97,7 @@ type serviceView struct {
 type stackOverview struct {
 	may
 	Name     string
+	Ref      string // the stack's "host/name"
 	Services []serviceView
 	// Jobs are the containers of jobs that ended well: not services, and still
 	// within reach.
@@ -182,7 +184,7 @@ func (h *stackPages) silentAlert(stack *store.Stack) *stackAlert {
 // stack's row.
 func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hostReading, failure *stackAlert, row stackRow) stackOverview {
 	name := stack.Name
-	v := stackOverview{may: mayOf(r), Name: name, Failure: failure, NotDeployed: row.NotDeployed}
+	v := stackOverview{may: mayOf(r), Name: name, Ref: h.at(stack), Failure: failure, NotDeployed: row.NotDeployed}
 	containers := on.by[name]
 	if !on.known {
 		containers, v.Stale = on.stale[name], on.stale != nil
@@ -194,7 +196,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 			v.Silent = &stackAlert{Level: levelUnknown, Text: "Last reported", Why: "The host was not read now (" + on.words + "), so this may be out of date.", At: on.staleAt}
 		}
 	}
-	containers = h.namedImages(h.Deploys.Marked(stack, containers))
+	containers = h.namedImages(stack.Host, h.Deploys.Marked(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
@@ -205,7 +207,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		attempt = h.stackAttempt(stack)
 	}
 	toRow := func(c engine.ContainerInfo) serviceRow {
-		out := newServiceRow(c, name, v.Stale)
+		out := newServiceRow(c, v.Ref, v.Stale)
 		out.Href = prefix + "/containers/" + url.PathEscape(c.ID)
 		if out.Mark == levelWrong {
 			out.Deployed = row.Deployed
@@ -307,10 +309,12 @@ func (s *serviceView) sum(stale bool) {
 }
 
 // newServiceRow is what one container says of itself.
-func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow {
+// at is the stack's "host/name".
+func newServiceRow(c engine.ContainerInfo, at string, stale bool) serviceRow {
+	_, stack, _ := strings.Cut(at, "/")
 	cv := newContainerView(c, stack)
 	name := strings.TrimPrefix(c.Name, "/")
-	path := "/stacks/" + url.PathEscape(stack)
+	path := stackHref(at)
 	out := serviceRow{ID: c.ID, Name: name, Service: cv.Service, Image: c.Image, Version: imageTag(c.Image), Ports: c.Ports,
 		Label: c.Labels[addressLabel], Address: serviceAddress(c.Labels[addressLabel], c.Ports),
 		Mark: serviceMark(c), Status: strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c)), State: c.State,
@@ -407,7 +411,7 @@ func (h *updatePages) foundFor(r *http.Request, stack *store.Stack) map[string]*
 	}
 	out := make(map[string]*rowUpdate, len(v.Services))
 	for _, s := range v.Services {
-		u := &rowUpdate{Service: s, Stack: stack.Name, MayChange: v.MayChange}
+		u := &rowUpdate{Service: s, Stack: stack.Name, Ref: h.at(stack), MayChange: v.MayChange}
 		if u.To() != "" || s.State == updates.CannotTell || s.Versions != nil && s.Versions.State == updates.CannotTell {
 			out[s.Service] = u
 		}

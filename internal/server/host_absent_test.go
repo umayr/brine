@@ -23,7 +23,7 @@ func TestAStackOfAnAbsentHostIsNeverRunLocally(t *testing.T) {
 		{"POST", "/update", `{"request":"x"}`}, {"POST", "/update/pull", `{}`}, {"POST", "/goback", `{"request":"x"}`},
 		{"DELETE", "", `{"remove_containers":true}`}, {"DELETE", "", `{"remove_containers":false}`},
 	} {
-		r := httptest.NewRequest(c[0], "http://127.0.0.1:8080/api/stacks/demo"+c[1], strings.NewReader(c[2]))
+		r := httptest.NewRequest(c[0], "http://127.0.0.1:8080/api/stacks/h1/demo"+c[1], strings.NewReader(c[2]))
 		r.RemoteAddr = "127.0.0.1:1"
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "http://127.0.0.1:8080")

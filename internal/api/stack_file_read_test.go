@@ -34,7 +34,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 			}
 			mount(t, router, Deps{Stacks: st})
 			w := httptest.NewRecorder()
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/demo/files/compose.pkl", nil))
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/local/demo/files/compose.pkl", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {
 				t.Fatalf("unexpected status or content type: %d %q", w.Code, w.Header().Get("Content-Type"))
 			}

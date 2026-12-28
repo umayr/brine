@@ -237,7 +237,7 @@ func TestHostFilter(t *testing.T) {
 func unsigned(handler http.HandlerFunc, target string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	router := chi.NewRouter()
-	router.Get("/web/stacks/{name}/usage", handler)
+	router.Get("/web/stacks/{host}/{name}/usage", handler)
 	router.NotFound(handler)
 	router.Get("/web/stacks", handler)
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
@@ -301,31 +301,31 @@ func TestStackUsageRoute(t *testing.T) {
 	addStack(t, st, "far", id)
 	addStack(t, st, "bare", "")
 
-	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
+	if w := rig.do("GET", "/web/stacks/local/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
+	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/"+id+"/far/usage"); w.Code != http.StatusUnauthorized {
 		t.Errorf("no account on a paired host's stack: %d", w.Code)
 	}
-	if w := rig.get("/web/stacks/nope/usage"); w.Code != http.StatusNotFound {
+	if w := rig.get("/web/stacks/local/nope/usage"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown stack: %d", w.Code)
 	}
-	w := rig.get("/web/stacks/app/usage")
+	w := rig.get("/web/stacks/local/app/usage")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "1.5%") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("local: %d %s", w.Code, w.Body)
 	}
 	// Podman's readings are shown as Docker's are.
 	rig.handler.Engine = "podman"
-	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
+	if w := rig.get("/web/stacks/local/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
 		t.Errorf("Podman: %s", w.Body)
 	}
 	// An engine that reports no readings is not why a stack with no containers
 	// shows none.
 	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
-	if w := rig.get("/web/stacks/bare/usage"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "data-usage-") {
+	if w := rig.get("/web/stacks/local/bare/usage"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "data-usage-") {
 		t.Errorf("no containers: %s", w.Body)
 	}
-	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
+	if w := rig.get("/web/stacks/local/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no readings: %s", w.Body)
 	}
 	agentHandle.Stop()
@@ -336,7 +336,7 @@ func TestStackUsageRoute(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "disconnected") || strings.Contains(w.Body.String(), "%<") {
+	if w := rig.get("/web/stacks/" + id + "/far/usage"); !strings.Contains(w.Body.String(), "disconnected") || strings.Contains(w.Body.String(), "%<") {
 		t.Errorf("silent host: %d %s", w.Code, w.Body)
 	}
 }
@@ -406,8 +406,8 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 func TestStackRowLastDeploy(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
-	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != http.StatusOK {
+	id := requestID(t, r.post("/web/stacks/local/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code != http.StatusOK {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	row := stackRowOf(t, r.do("GET", "/web/stacks", r.session, nil).Body.String(), "web")
@@ -426,7 +426,7 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"), stackContainer("other", "db", "running", "Up"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
 	addStack(t, st, "far", id)
-	body := rig.get("/web/stacks/far/usage").Body.String()
+	body := rig.get("/web/stacks/" + id + "/far/usage").Body.String()
 	for _, want := range []string{`data-usage-for="web"`, `<span class="sr-only">CPU </span>`, ">1.5%<", `<span class="sr-only">Memory </span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("paired usage lacks %q: %s", want, body)

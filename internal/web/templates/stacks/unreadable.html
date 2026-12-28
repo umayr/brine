@@ -17,14 +17,14 @@
   <script>
   document.getElementById('unreadable-delete')?.addEventListener('click', event => {
     const button = event.currentTarget;
-    const name = {{.Name}};
+    const name = {{.Name}}, at = {{.Ref}};
     const result = document.getElementById('stack-delete-result');
     confirmAction('Delete stack', `Delete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running.`, async typed => {
       button.disabled = true;
       result.textContent = 'Deleting stack…';
       let message = 'Delete could not be confirmed. Check the stack list before retrying.';
       try {
-        const res = await fetch(`/api/stacks/${name}`, {method: 'DELETE', headers: brineHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({remove_containers: false, confirm: typed})});
+        const res = await fetch(`/api/stacks/${at}`, {method: 'DELETE', headers: brineHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({remove_containers: false, confirm: typed})});
         if (res.status === 204 && !res.redirected) {
           sessionStorage.setItem('brine-stack-gone', `Deleted ${name}`);
           location.href = '/stacks';

@@ -38,7 +38,7 @@ func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
 			if got := r.lastPlanned(); !got.GetPrune() || got.GetRollback() {
 				t.Fatalf("planned %v", got)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, chosen)}, "take_over": {"on"}}); w.Code != 200 || !r.host.Applied.GetRequest().GetPrune() {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, chosen)}, "take_over": {"on"}}); w.Code != 200 || !r.host.Applied.GetRequest().GetPrune() {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			plans := len(r.host.PlanReqs)

@@ -126,7 +126,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 			images = append(images, n.Value)
 		}
 	}
-	if hosts, where, err := s.deploy(cmp.Or(got.stack, &store.Stack{Name: got.Stack})); err == nil && len(images) > 0 {
+	if hosts, where, err := s.deploy(cmp.Or(got.stack, &store.Stack{Name: got.Stack, Host: got.Host})); err == nil && len(images) > 0 {
 		out.Logins, out.LoginsErr = hosts.LoginRegistries(ctx, where, images)
 	}
 	return out, nil
@@ -145,7 +145,7 @@ func PlanProblem(err error) (why, detail string) {
 // the draft. digest is that of what they reviewed. It is refused when the draft
 // or the stack's files changed since. saved is called while the stack is still
 // held. Nothing is deployed.
-func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(stack string)) error {
+func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(stack store.StackID)) error {
 	d, err := s.Drafts.Get(id)
 	if err != nil {
 		return err
@@ -168,12 +168,12 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 		d = s.Named(d)
 		var err error
 		if d.New {
-			err = s.create(ctx, d, by)
+			err = s.create(ctx, &d, by)
 		} else {
 			err = s.replace(ctx, d, by)
 		}
 		if err == nil {
-			saved(d.Stack)
+			saved(d.StackID)
 		}
 		return err
 	})
@@ -188,16 +188,16 @@ func (s *Service) recordAuthors(d drafts.Draft, by string) error {
 	return errors.Join(s.Stacks.RecordChange(d.StackID, by), s.Stacks.RecordChange(d.StackID, d.Maker))
 }
 
-func (s *Service) create(ctx context.Context, d drafts.Draft, by string) error {
-	if err := s.nameFree(d.Stack); err != nil {
+func (s *Service) create(ctx context.Context, d *drafts.Draft, by string) error {
+	if err := s.nameFree(d.Host, d.Stack); err != nil {
 		return err
 	}
-	made, err := s.Stacks.CreateAgentFiles(d.Stack, drafts.Entrypoint, d.Files)
+	made, err := s.Stacks.CreateAgentFiles(d.Host, d.Stack, drafts.Entrypoint, d.Files)
 	if err != nil {
 		return &Problem{409, "the stack could not be made: " + err.Error()}
 	}
 	d.StackID = made.ID
-	if s.recordAuthors(d, by) != nil {
+	if s.recordAuthors(*d, by) != nil {
 		if s.Stacks.Delete(d.StackID) != nil {
 			return &Problem{500, "the stack was made, but who made it could not be saved"}
 		}

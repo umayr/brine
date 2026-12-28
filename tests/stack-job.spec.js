@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Planning is an authenticated operation, so this runs against the signed-in fixture.
 const baseURL = process.env.BRINE_VISUAL_BASE_URL;
@@ -32,11 +33,11 @@ for (const theme of ['dark', 'light']) {
         if (size.width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
         await page.locator('#host-job-button').click();
       };
-      await page.goto(new URL('/stacks/observability', baseURL).href);
+      await page.goto(new URL(stackPath('observability'), baseURL).href);
       await runJob();
       await expect(page.locator('#host-job-form [data-jobs-unknown]')).toBeVisible();
       await expect(page.locator('#host-job-form select')).toHaveCount(0);
-      await page.goto(new URL('/stacks/homepage', baseURL).href);
+      await page.goto(new URL(stackPath('homepage'), baseURL).href);
       const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
       const form = page.locator('#host-job-form');
       await expect(form).toBeHidden();

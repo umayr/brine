@@ -67,6 +67,7 @@ type ruleRefusal struct {
 
 // updateRuleView is what is said of a stack's rule.
 type updateRuleView struct {
+	Ref   string          `json:"-"`
 	Stack string          `json:"-"`
 	Rule  *updateRuleForm `json:"rule"`
 	// Off says why no rule can be set, and Idle why the one set does nothing.
@@ -227,7 +228,7 @@ func firstRule() updateRuleForm {
 
 // updateRuleView reads the stack's rule and what came of it.
 func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
-	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []deploys.WaitingUpdate{}, DefaultWait: h.Deploys.WaitDays(nil),
+	v := updateRuleView{Stack: st.Name, Ref: h.at(st), may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []deploys.WaitingUpdate{}, DefaultWait: h.Deploys.WaitDays(nil),
 		Form: firstRule(), Tags: h.tagSteps(st)}
 	if h.hooks() == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
@@ -422,7 +423,7 @@ func (h *updatePages) renderUpdateRule(w http.ResponseWriter, problem string, v 
 	h.render(w, "stack-update-rule", v)
 }
 
-// updateRuleAPI is GET, PUT and DELETE /api/stacks/{name}/update-rule. A change
+// updateRuleAPI is GET, PUT and DELETE /api/stacks/{host}/{name}/update-rule. A change
 // needs an owner's browser session, as on the page.
 func (h *updatePages) updateRuleAPI(w http.ResponseWriter, r *http.Request) {
 	reply := func(code int, problem string, v updateRuleView) {

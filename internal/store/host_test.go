@@ -19,7 +19,7 @@ func gitStack(t *testing.T, st *store.FSStore, name string, auto bool) {
 		t.Fatal(err)
 	}
 	src := &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: auto}
-	if _, err := st.CreateFromGit(store.StackID(name), name, src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit(store.StackID(name), "", name, src, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 }

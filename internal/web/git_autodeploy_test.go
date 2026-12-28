@@ -18,7 +18,7 @@ import (
 func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
-	page := func() string { return r.do("GET", "/stacks/g", r.session, nil).Body.String() }
+	page := func() string { return r.do("GET", "/stacks/local/g", r.session, nil).Body.String() }
 	list := func() string { return r.do("GET", "/web/stacks", r.session, nil).Body.String() }
 	if body := page(); !strings.Contains(body, `id="git-auto-deploy-last"`) || !strings.Contains(body, "None since Brine started") {
 		t.Fatalf("before a pass: %s", body)
@@ -77,8 +77,8 @@ func TestGitAutoDeployTurnedOnAfterAGoBackDeploysTheNewestCommit(t *testing.T) {
 	push := gitAutoDeployStack(t, r)
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
 	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
-	form := url.Values{"take_over": {"on"}, "request": {requestID(t, r.post("/web/stacks/g/host/plan", nil).Body.String())}}
-	if w := r.post("/web/stacks/g/host/apply", form); w.Code != 200 {
+	form := url.Values{"take_over": {"on"}, "request": {requestID(t, r.post("/web/stacks/local/g/host/plan", nil).Body.String())}}
+	if w := r.post("/web/stacks/local/g/host/apply", form); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	records, err := r.svc.Store.List("g")
@@ -90,7 +90,9 @@ func TestGitAutoDeployTurnedOnAfterAGoBackDeploysTheNewestCommit(t *testing.T) {
 	two, err := auto.Now(t.Context(), "g")
 	testutil.OK(t, err)
 	const says = "Turning it on deploys the branch&#39;s newest commit"
-	page := func() string { return html.UnescapeString(r.do("GET", "/stacks/g", r.session, nil).Body.String()) }
+	page := func() string {
+		return html.UnescapeString(r.do("GET", "/stacks/local/g", r.session, nil).Body.String())
+	}
 	if strings.Contains(page(), html.UnescapeString(says)) {
 		t.Fatal("the switch is on already")
 	}
@@ -109,7 +111,7 @@ func TestGitAutoDeployTurnedOnAfterAGoBackDeploysTheNewestCommit(t *testing.T) {
 	testutil.OK(t, r.store.SetApproval("g", false, "owner"))
 
 	applies := r.host.Applies
-	if w := r.do("PUT", "/web/stacks/g/git", r.session, url.Values{"git_branch": {"main"}, "git_auto_deploy": {"on"}, "git_poll_interval": {"5m"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Git settings saved") {
+	if w := r.do("PUT", "/web/stacks/local/g/git", r.session, url.Values{"git_branch": {"main"}, "git_auto_deploy": {"on"}, "git_poll_interval": {"5m"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Git settings saved") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	for pass := range 2 {

@@ -21,17 +21,17 @@ func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
 			r.host.Answer = nil // a plan that only creates
 			r.host.Volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}, {Name: "other_data", Stack: "other"}}
-			review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+			review := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
 			asks := strings.Contains(review, "data-host-volumes") && strings.Contains(review, "web_data") && strings.Contains(review, `name="take_over"`) &&
 				strings.Contains(review, "Use the existing data in these volumes")
 			if !asks || strings.Contains(review, "other_data") || strings.Contains(review, "Not deployed by Brine") {
 				t.Fatalf("review: %s", review)
 			}
 			id := requestID(t, review)
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
 				t.Fatalf("applied without confirmation: %d %s", w.Code, w.Body.String())
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 		})
@@ -43,7 +43,7 @@ func TestReviewSaysWhenVolumesAreUnknown(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Answer = nil
 	r.host.VolumesErr = errors.New("no answer")
-	review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+	review := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
 	for _, want := range []string{"data-host-volumes-unknown", "could not read which volumes", `name="take_over"`, "Continue although existing data is unknown"} {
 		if !strings.Contains(review, want) {
 			t.Fatalf("review lacks %q: %s", want, review)
@@ -96,7 +96,7 @@ func TestReviewWithoutRollbackKeepsTheTakeOverQuestion(t *testing.T) {
 			}
 		}
 		id := requestID(t, review)
-		if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
+		if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
 			t.Fatalf("applied without confirmation: %d %s", w.Code, w.Body.String())
 		}
 	}

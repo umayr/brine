@@ -19,7 +19,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	move := func(confirm string) string {
-		return r.post("/web/stacks/web/host", url.Values{"host": {"h2"}, "move": {"1"}, "confirm": {confirm}}).Body.String()
+		return r.post("/web/stacks/local/web/host", url.Values{"host": {"h2"}, "move": {"1"}, "confirm": {confirm}}).Body.String()
 	}
 	bound := func() string {
 		stack, err := r.store.Get("web")
@@ -48,7 +48,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 		t.Fatal("moved without the typed name")
 	}
 	// Only the owner with a browser session and its CSRF token.
-	if w := r.do("POST", "/web/stacks/web/host", nil, url.Values{"host": {"h2"}, "move": {"1"}, "confirm": {"web"}}); w.Code < 300 || bound() != "h1" {
+	if w := r.do("POST", "/web/stacks/local/web/host", nil, url.Values{"host": {"h2"}, "move": {"1"}, "confirm": {"web"}}); w.Code < 300 || bound() != "h1" {
 		t.Fatalf("signed out: %d", w.Code)
 	}
 	if body := move("web"); bound() != "h2" || !strings.Contains(body, "Target changed") {
@@ -61,7 +61,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
 	// The history still lists what went to the old host, which holds up nothing.
-	if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, `data-host-record="`+unresolved.RequestID) || !strings.Contains(body, "stays unknown") || strings.Contains(body, stillBlocked) || strings.Contains(body, "data-blocks") {
+	if body := r.do("GET", "/web/stacks/local/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, `data-host-record="`+unresolved.RequestID) || !strings.Contains(body, "stays unknown") || strings.Contains(body, stillBlocked) || strings.Contains(body, "data-blocks") {
 		t.Fatalf("history: %s", body)
 	}
 	if content, err := r.store.ReadPkl("web"); err != nil || content == "" {
@@ -75,11 +75,11 @@ func TestMoveTurnsGitAutoDeployOff(t *testing.T) {
 	r := newDeployRig(t)
 	repo := testutil.Repo(t, r.store, "app")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x")
-	if _, err := r.store.CreateFromGit("app", "app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("app", "", "app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, r.store.SetHost("app", "gone"))
-	body := r.post("/web/stacks/app/host", url.Values{"host": {"h1"}, "move": {"1"}, "confirm": {"app"}}).Body.String()
+	body := r.post("/web/stacks/local/app/host", url.Values{"host": {"h1"}, "move": {"1"}, "confirm": {"app"}}).Body.String()
 	stack, err := r.store.Get("app")
 	if err != nil || stack.Host != "h1" || stack.Git.AutoDeploy || !strings.Contains(body, "auto-deploy is now off") {
 		t.Fatalf("%+v %v %s", stack, err, body)

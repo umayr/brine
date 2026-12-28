@@ -1,6 +1,6 @@
 {{/* ui/stack-variables: the Variables tab, as a web.stackDetail: the stack's own and the shared variables, then its secrets,
      which are read when they come into sight. */ -}}
-{{define "ui/stack-variables"}}{{$name := .Stack.Name}}
+{{define "ui/stack-variables"}}{{$name := .Stack.Name}}{{$ref := .Ref}}
 <section id="variables" class="stack-part" aria-labelledby="stack-variables-title">
   <div class="stack-section-head">
     <h2 id="stack-variables-title" class="ui-section-title">Variables</h2>
@@ -15,7 +15,7 @@
     {{with .Variables.Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
     {{range .Variables.Rows}}
       {{if .Local}}
-      <form method="post" action="/stacks/{{$name}}/variables" class="variables-row">
+      <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
         <div class="variables-name"><code>{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}">
@@ -30,14 +30,14 @@
       {{end}}
     {{else}}{{if not .Variables.Offered}}<p class="stack-none">No variables</p>{{end}}{{end}}
     {{range .Variables.Offered}}
-      <form method="post" action="/stacks/{{$name}}/variables" class="variables-row" data-offered="{{.Name}}">
+      <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row" data-offered="{{.Name}}">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
         <div class="variables-name"><code>{{.Name}}</code><span class="stack-help">Not set{{if .HasDefault}} · default {{if .Default}}{{.Default}}{{else}}(empty){{end}}{{end}}</span></div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" placeholder="{{.Default}}" required>
         <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button></div>
       </form>
     {{end}}
-    <form method="post" action="/stacks/{{$name}}/variables" class="variables-row variables-add">
+    <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row variables-add">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _" placeholder="Name">
       <input class="ui-input ui-input-sm ui-mono" aria-label="Value of the new variable" name="value" placeholder="Value">
@@ -49,6 +49,6 @@
 {{if .ManagedSecrets}}
 <section class="stack-part" aria-labelledby="stack-secrets-title">
   <div class="stack-section-head"><h2 id="stack-secrets-title" class="ui-section-title">Secrets</h2><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Providers</a></div>
-  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$name}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="stack-none" role="status">Loading secrets…</p></div>
+  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$ref}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="stack-none" role="status">Loading secrets…</p></div>
 </section>
 {{end}}{{end}}

@@ -183,17 +183,17 @@ It can deploy nothing.
 
 | Step | Tool | API |
 |---|---|---|
-| 1. Read | `list_stacks`, `read_stack`, `read_logs` | `GET /api/agent/stacks`, `…/stacks/<name>`, `…/stacks/<name>/logs?container=<name>` |
+| 1. Read | `list_stacks`, `read_stack`, `read_logs` | `GET /api/agent/stacks`, `…/stacks/<host>/<name>`, `…/stacks/<host>/<name>/logs?container=<name>` |
 | 2. Check | `check_draft` | `POST /api/agent/check` |
 | 3. Save | `save_draft` | `POST /api/agent/drafts`, or `PUT …/drafts/<id>` to replace yours |
 | 4. Plan | `plan_draft` | `POST /api/agent/drafts/<id>/plan` |
 
-Send whole files, only those you change, as `{"stack":"web","files":{"compose.pkl":"…"},"source_digest":"…"}`,
+Send whole files, only those you change, as `{"host":"local","stack":"web","files":{"compose.pkl":"…"},"source_digest":"…"}`,
 with `source_digest` from step 1 and a `note` that says what changes and why. For
 a stack that does not exist yet add `"new":true`. Then give the person the
 `review` address from the answer.
 
-A check of a stack that exists takes the same `stack` and `files`; at least one
+A check of a stack that exists takes the same `host`, `stack` and `files`; at least one
 file must differ from the saved one. Its answer's `changed_files` has a diff of
 each against the saved file: see that only what you meant changed. A diff marked
 `cut` is not whole.
@@ -224,7 +224,7 @@ repository or your answer.
 | Deployer | Also read source, validate and plan what is saved | **Can deploy too**: rule 1 is all that holds you back |
 | Owner | Also write recipes | Full control of every host. Do not ask for it |
 
-A plan over the API is `GET /api/stacks/<name>/plan`. It changes no container.
+A plan over the API is `GET /api/stacks/<host>/<name>/plan`. It changes no container.
 
 **Tell the person**, in a few lines:
 
@@ -236,7 +236,7 @@ A plan over the API is `GET /api/stacks/<name>/plan`. It changes no container.
 
 ## Afterwards
 
-With a viewer's token, `GET /api/stacks/<name>/containers` shows each container's
+With a viewer's token, `GET /api/stacks/<host>/<name>/containers` shows each container's
 `state`, `status` and `health_status`, and
 `GET /api/containers/<id>/logs?tail=50` its log, as a stream: set a time limit.
 Look before you say it works.

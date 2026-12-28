@@ -122,8 +122,8 @@ func TestAToolThatIsOffIsNotThere(t *testing.T) {
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
 	args := map[string]any{
-		"guide": map[string]any{}, "list_stacks": map[string]any{}, "read_stack": map[string]any{"stack": "app"},
-		"read_logs":   map[string]any{"stack": "app", "container": "app-web"},
+		"guide": map[string]any{}, "list_stacks": map[string]any{}, "read_stack": map[string]any{"host": "local", "stack": "app"},
+		"read_logs":   map[string]any{"host": "local", "stack": "app", "container": "app-web"},
 		"check_draft": draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}),
 		"save_draft":  draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}),
 		"plan_draft":  map[string]any{"draft": ""},

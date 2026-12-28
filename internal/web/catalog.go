@@ -157,6 +157,7 @@ func (h *catalogPages) catalogHost(ctx context.Context, id string) (catalogTarge
 // madeStack is a stack made from an app. Unwritten are the secrets it needs
 // that have no file yet.
 type madeStack struct {
+	Host      string   `json:"host"` // as its address names it
 	Name      string   `json:"name"`
 	Unwritten []string `json:"secrets_needed"`
 }
@@ -173,7 +174,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 		return refuse("stack", err.Error())
 	}
 	// The route names the app; the record names the stack too.
-	audit.NoteTarget(r.Context(), host, name, "")
+	audit.NoteTarget(r.Context(), storedHost(host), name, "")
 	needs := app.SecretNames()
 	if len(needs) > 0 && !secretfiles.ValidName(name) {
 		return refuse("stack", "This app uses secrets: the stack name starts with a letter and has no “_”.")
@@ -204,25 +205,19 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 	if source == catalog.BuiltinSource {
 		recipe = pkl.AmendingNewest(recipe)
 	}
-	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(host), name, catalog.RecipeFile,
 		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
 	if err != nil {
 		return refuseAll([]entryProblem{nameProblem("stack", name, err)})
 	}
 	defer h.Agent.Dill().LockStack(stack.ID)()
-	if host != "" {
-		err = h.Stacks.SetHost(stack.ID, host)
-	}
-	if err == nil {
-		err = h.Stacks.RecordChange(stack.ID, auth.By(r.Context()))
-	}
-	if err != nil {
+	if err = h.Stacks.RecordChange(stack.ID, auth.By(r.Context())); err != nil {
 		if h.Agent.Dill().Variables.Forget(context.WithoutCancel(r.Context()), stack.ID) != nil || h.Stacks.Delete(stack.ID) != nil {
 			return refuse("", "The stack was made, but its host or author could not be saved. Check it before deploying.")
 		}
 		return refuse("", "The stack's host or author could not be saved, so no stack was made.")
 	}
-	audit.NoteMade(r.Context(), name, stack.ID)
+	audit.NoteMade(r.Context(), stack.Host, name, stack.ID)
 	audit.NoteObject(r.Context(), name)
 	h.created(r, stack.ID)
 	h.keepTie(stack.ID, source, app)
@@ -233,7 +228,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 			session = leased
 		}
 	}
-	return madeStack{Name: name, Unwritten: h.writeSecrets(r, session, stack.ID, answers.Secrets)}, nil, true
+	return madeStack{Host: h.addressName(stack.Host), Name: name, Unwritten: h.writeSecrets(r, session, stack.ID, answers.Secrets)}, nil, true
 }
 
 // keepTie keeps with a stack just made which app it is of. Without it the stack

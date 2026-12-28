@@ -30,7 +30,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
 	}
-	names := activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"}
+	names := activityNames{Stacks: map[string]string{"s_1": "local/alpha"}, LocalTarget: "t_local"}
 	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "cancelled": outRefused, "weird": outUnknown}
 	for status, want := range cases {
 		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, webhooks.RequestStatus(status), "")}, names)[0]
@@ -323,7 +323,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
 	t.Parallel()
-	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
+	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, recordHref, time.Now().UTC(), time.Hour)[0]
 	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}

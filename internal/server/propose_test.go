@@ -142,7 +142,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"app", "other"} {
-		if _, err := rig.stacks.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_IMAGE")`), "schema.pkl": proposeSchema}); err != nil {
+		if _, err := rig.stacks.CreateFiles("", name, "compose.pkl", map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_IMAGE")`), "schema.pkl": proposeSchema}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -302,7 +302,7 @@ func (rig *proposeRig) rpc(token, method string, params map[string]any, change f
 }
 
 func draftOf(stack string, files map[string]string) map[string]any {
-	return map[string]any{"stack": stack, "files": files}
+	return map[string]any{"host": "local", "stack": stack, "files": files}
 }
 
 // A draft goes from the agent to the host's plan and changes nothing on the way.
@@ -316,7 +316,7 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 	if got := fmt.Sprint(list["stacks"]); !strings.Contains(got, "name:app") || strings.Contains(got, "other") {
 		t.Fatal(got)
 	}
-	w := rig.do(token, "GET", "/api/agent/stacks/app", nil)
+	w := rig.do(token, "GET", "/api/agent/stacks/local/app", nil)
 	var read struct {
 		Digest     string `json:"source_digest"`
 		Variables  []string
@@ -330,7 +330,7 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 			t.Errorf("reading the stack shows %s", hidden)
 		}
 	}
-	logs := rig.ok(token, "GET", "/api/agent/stacks/app/logs?container=web&lines=1", nil)
+	logs := rig.ok(token, "GET", "/api/agent/stacks/local/app/logs?container=web&lines=1", nil)
 	if fmt.Sprint(logs["untrusted_lines"]) != "["+logText+"]" || !strings.Contains(fmt.Sprint(logs["note"]), "data") {
 		t.Fatal(logs)
 	}
@@ -427,13 +427,13 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"GET", "/api/agent/stacks/other", nil},
-		{"GET", "/api/agent/stacks/absent", nil},
-		{"GET", "/api/agent/stacks/other/logs?container=other-web", nil},
-		{"GET", "/api/agent/stacks/app/logs?container=other-web", nil},
-		{"GET", "/api/agent/stacks/app/logs?container=id-other", nil},
-		{"GET", "/api/agent/stacks/app/logs?container=loose", nil},
-		{"GET", "/api/agent/stacks/app/logs", nil},
+		{"GET", "/api/agent/stacks/local/other", nil},
+		{"GET", "/api/agent/stacks/local/absent", nil},
+		{"GET", "/api/agent/stacks/local/other/logs?container=other-web", nil},
+		{"GET", "/api/agent/stacks/local/app/logs?container=other-web", nil},
+		{"GET", "/api/agent/stacks/local/app/logs?container=id-other", nil},
+		{"GET", "/api/agent/stacks/local/app/logs?container=loose", nil},
+		{"GET", "/api/agent/stacks/local/app/logs", nil},
 		{"POST", "/api/agent/check", draftOf("other", files)},
 		{"POST", "/api/agent/drafts", draftOf("other", files)},
 		{"POST", "/api/agent/drafts", fresh},
@@ -453,14 +453,14 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 		tool string
 		args any
 	}{
-		{"read_stack", map[string]any{"stack": "other"}},
-		{"read_logs", map[string]any{"stack": "other", "container": "other-web"}},
-		{"read_logs", map[string]any{"stack": "app", "container": "id-other"}},
-		{"read_logs", map[string]any{"stack": "app", "container": "loose"}},
+		{"read_stack", map[string]any{"host": "local", "stack": "other"}},
+		{"read_logs", map[string]any{"host": "local", "stack": "other", "container": "other-web"}},
+		{"read_logs", map[string]any{"host": "local", "stack": "app", "container": "id-other"}},
+		{"read_logs", map[string]any{"host": "local", "stack": "app", "container": "loose"}},
 		{"check_draft", draftOf("other", files)},
 		{"save_draft", draftOf("other", files)},
 		{"save_draft", fresh},
-		{"save_draft", map[string]any{"stack": "other", "files": files, "draft": id}},
+		{"save_draft", map[string]any{"host": "local", "stack": "other", "files": files, "draft": id}},
 		{"plan_draft", map[string]any{"draft": id}},
 		{"plan_draft", map[string]any{"draft": newID}},
 	} {
@@ -469,8 +469,8 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 		}
 	}
 	// A stack that is not there and one that is not the token's look the same.
-	absent, _ := rig.tool(token, "read_stack", map[string]any{"stack": "absent"})
-	other, _ := rig.tool(token, "read_stack", map[string]any{"stack": "other"})
+	absent, _ := rig.tool(token, "read_stack", map[string]any{"host": "local", "stack": "absent"})
+	other, _ := rig.tool(token, "read_stack", map[string]any{"host": "local", "stack": "other"})
 	if absent != other {
 		t.Errorf("%q and %q", absent, other)
 	}
@@ -484,7 +484,7 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 	// A token stays with the stack it was made for, not with the name.
 	testutil.OK(t, rig.stacks.Delete("app"))
 	testutil.Create(t, rig.stacks, "app", "// another one\n")
-	if w := rig.do(token, "GET", "/api/agent/stacks/app", nil); w.Code != 404 {
+	if w := rig.do(token, "GET", "/api/agent/stacks/local/app", nil); w.Code != 404 {
 		t.Errorf("a later stack of the name: %d %s", w.Code, w.Body)
 	}
 }
@@ -495,10 +495,10 @@ func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
-	if w := rig.do(token, "GET", "/api/agent/stacks/app/logs?container=app-web", nil); w.Code != 403 {
+	if w := rig.do(token, "GET", "/api/agent/stacks/local/app/logs?container=app-web", nil); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if text, failed := rig.tool(token, "read_logs", map[string]any{"stack": "app", "container": "app-web"}); !failed {
+	if text, failed := rig.tool(token, "read_logs", map[string]any{"host": "local", "stack": "app", "container": "app-web"}); !failed {
 		t.Fatal(text)
 	}
 	if list := rig.rpc(token, "tools/list", nil, nil).Body.String(); strings.Contains(list, "read_logs") {
@@ -508,10 +508,10 @@ func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
 		t.Fatal("the host was asked")
 	}
 	may := rig.agent("may", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
-	if text, failed := rig.tool(may, "read_logs", map[string]any{"stack": "app", "container": "app-web"}); failed || !strings.Contains(text, "untrusted_lines") {
+	if text, failed := rig.tool(may, "read_logs", map[string]any{"host": "local", "stack": "app", "container": "app-web"}); failed || !strings.Contains(text, "untrusted_lines") {
 		t.Fatal(text)
 	}
-	if w := rig.do(may, "GET", "/api/agent/stacks/app/logs?container=app-web&lines=501", nil); w.Code != 400 {
+	if w := rig.do(may, "GET", "/api/agent/stacks/local/app/logs?container=app-web&lines=501", nil); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
 }
@@ -633,7 +633,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	// Deleting the stack removes its drafts.
-	if w := rig.send(withToken(rig.ownerToken, "DELETE", "/api/stacks/app")); w.Code/100 != 2 {
+	if w := rig.send(withToken(rig.ownerToken, "DELETE", "/api/stacks/local/app")); w.Code/100 != 2 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if left, _, err := rig.s.agents.Drafts.List(); err != nil || len(left) != 1 || left[0].Stack != "fresh" {
@@ -650,7 +650,7 @@ func TestAgentCallsAreRecordedWithoutContents(t *testing.T) {
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
 	in := draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"` + draftText + `"`), draftText + ".pkl": "x = 1"})
 	in["note"] = draftText
-	rig.ok(token, "GET", "/api/agent/stacks/app/logs?container=app-web", nil)
+	rig.ok(token, "GET", "/api/agent/stacks/local/app/logs?container=app-web", nil)
 	rig.ok(token, "POST", "/api/agent/check", in)
 	text, failed := rig.tool(token, "save_draft", in)
 	if failed {
@@ -693,9 +693,9 @@ func TestAgentLimits(t *testing.T) {
 	big := strings.Repeat("x", drafts.MaxBytes)
 	for name, in := range map[string]any{
 		"too large":     draftOf("app", map[string]string{"compose.pkl": big + "x"}),
-		"unknown field": map[string]any{"stack": "app", "files": map[string]string{"a.pkl": "x"}, "deploy": true},
+		"unknown field": map[string]any{"host": "local", "stack": "app", "files": map[string]string{"a.pkl": "x"}, "deploy": true},
 		"no object":     "[]",
-		"two objects":   `{"stack":"app"} {}`,
+		"two objects":   `{"host":"local","stack":"app"} {}`,
 		"no files":      draftOf("app", nil),
 	} {
 		if w := rig.do(token, "POST", "/api/agent/drafts", in); w.Code != 400 {

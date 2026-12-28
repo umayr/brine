@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const root = process.env.BRINE_AGENTS_BASE_URL;
 const password = 'fixture-only-not-a-secret';
 
@@ -125,7 +126,7 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
 test('The stack and Attention lead to a draft, which shows what it asks for and is accepted', async ({ page }) => {
   await signIn(page, '/attention');
   await expect(page.getByRole('main').getByText('Drafts to review').first()).toBeVisible();
-  await page.goto(`${root}/stacks/homepage`);
+  await page.goto(`${root}${stackPath('homepage')}`);
   const alert = page.locator('#stack-drafts');
   await expect(alert).toContainText('2 drafts to review');
   // The check is held back, to see the page before it answers.
@@ -160,7 +161,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
 
   await accept.focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL('**/stacks/homepage?accepted=1');
+  await page.waitForURL(`**${stackPath('homepage')}?accepted=1`);
   const wrote = page.locator('#stack-agent-source');
   await expect(wrote).toContainText('until a person has applied its plan');
   await expect(wrote.getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
@@ -182,7 +183,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
 });
 
 test('What could not be checked or planned is said', async ({ page }) => {
-  await signIn(page, '/stacks/status');
+  await signIn(page, stackPath('status'));
   // A check that gives nothing leaves the warnings, and says so beside the button.
   await page.route('**/drafts/*/review', route => route.abort());
   await page.locator('#stack-drafts').getByRole('link', { name: 'Review' }).click();
@@ -201,7 +202,7 @@ test('What could not be checked or planned is said', async ({ page }) => {
   const ask = page.getByRole('dialog');
   await expect(ask).toContainText('cannot be brought back');
   await ask.getByRole('button', { name: 'Discard draft' }).click();
-  await page.waitForURL('**/stacks/status');
+  await page.waitForURL(`**${stackPath('status')}`);
   await expect(page.locator('#stack-drafts')).toHaveCount(0);
 
   await page.goto(`${root}/attention`);

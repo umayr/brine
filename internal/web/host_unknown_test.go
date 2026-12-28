@@ -39,7 +39,7 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := foreignUnknown(t, target, "web")
 			review := r.plan(nil)
-			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/web")} {
+			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/local/web")} {
 				for _, want := range []string{`data-data-unknown="web"`, "Brine has no record of that restore", "data-unknown-may-be-writing", "data-unknown-retry", "data-unknown-safety", "data-unknown-accept", "99999999"} {
 					if !strings.Contains(page, want) {
 						t.Fatalf("%s lacks %q: %s", name, want, page)
@@ -56,13 +56,13 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 				t.Fatalf("accept: %s", review)
 			}
 			applies := r.host.Applies
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			if got := r.host.Applied.GetRequest().GetAcceptData(); len(got) != 1 || got[0] != "web" {
 				t.Fatalf("applied: %v", got)
 			}
-			if page := r.page("/stacks/web"); strings.Contains(page, "data-data-unknown") {
+			if page := r.page("/stacks/local/web"); strings.Contains(page, "data-data-unknown") {
 				t.Fatalf("after the accept: %s", page)
 			}
 		})
@@ -77,7 +77,7 @@ func TestDeletedDataStartsFresh(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := foreignUnknown(t, target, "web")
 			review := r.plan(nil)
-			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/web")} {
+			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/local/web")} {
 				for _, want := range []string{"data-unknown-fresh", "The old data was deleted, start fresh", "data-unknown-fresh-help", "nothing is saved first"} {
 					if !strings.Contains(page, want) {
 						t.Fatalf("%s lacks %q: %s", name, want, page)
@@ -96,10 +96,10 @@ func TestDeletedDataStartsFresh(t *testing.T) {
 				}
 			}
 			id, applies := requestID(t, review), r.host.Applies
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code == 200 || r.host.Applies != applies {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}}); w.Code == 200 || r.host.Applies != applies {
 				t.Fatalf("without the name: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
+			if w := r.post("/web/stacks/local/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			sent := r.host.Applied.GetRequest()
@@ -130,7 +130,7 @@ func TestStartFreshOverTheAPI(t *testing.T) {
 	r = foreignUnknown(t, "paired", "web")
 	r.host.DataUnknown[0].ServiceCreated = true
 	r.plan(nil)
-	if page := r.page("/stacks/web"); strings.Contains(page, "data-unknown-fresh") {
+	if page := r.page("/stacks/local/web"); strings.Contains(page, "data-unknown-fresh") {
 		t.Fatalf("page: %s", page)
 	}
 	applies = r.host.Applies
@@ -188,7 +188,7 @@ func TestNotedUnknownDataIsForgottenOnceTheHostDropsIt(t *testing.T) {
 	r.plan(nil)
 	r.host.DataUnknown = nil
 	r.plan(nil)
-	if page := r.page("/stacks/web"); strings.Contains(page, "data-data-unknown") {
+	if page := r.page("/stacks/local/web"); strings.Contains(page, "data-data-unknown") {
 		t.Fatalf("page: %s", page)
 	}
 }

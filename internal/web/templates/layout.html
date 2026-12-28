@@ -306,10 +306,10 @@
   // What a delete question says of the stack's volumes. Anything but Brine's
   // own sentence is unknown, never "none". A second press waits for the first.
   let askingVolumes = false;
-  function withStackVolumes(name, ask) {
+  function withStackVolumes(at, ask) {
     if (askingVolumes) return;
     askingVolumes = true;
-    fetch(`/web/stacks/${name}/volumes`, { signal: AbortSignal.timeout(15000) })
+    fetch(`/web/stacks/${at}/volumes`, { signal: AbortSignal.timeout(15000) })
       .then(async res => res.status === 409 ? [null, await res.text()] : res.ok && !res.redirected ? [await res.text(), res.headers.has('X-Brine-Secret-Files')] : Promise.reject())
       .catch(() => ['Which volumes stay is unknown.', false])
       .then(([note, secrets]) => {

@@ -165,7 +165,7 @@ func TestFSStore_ReadOnly(t *testing.T) {
 	}
 
 	src := &store.GitSource{URL: "https://example.com/repo.git", Branch: "main", ReadOnly: true}
-	if _, err := st.CreateFromGit("ro-git", "ro-git", src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("ro-git", "", "ro-git", src, "compose.pkl"); err != nil {
 		t.Fatalf("CreateFromGit: %v", err)
 	}
 

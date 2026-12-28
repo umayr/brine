@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const big = process.env.BRINE_BIG_FIXTURE_BASE_URL;
@@ -35,7 +36,7 @@ for (const theme of ['dark', 'light']) {
       await expect(row.locator('[data-stack-words]')).toHaveText('2 down');
       await expect(row.getByRole('img', { name: /46 containers/ })).toBeVisible();
       await row.getByRole('link', { name: 'ingest' }).click();
-      await expect(page).toHaveURL(/\/stacks\/ingest$/);
+      await expect(page).toHaveURL(/\/stacks\/local\/ingest$/);
     });
 
     test('the view and the sort are chosen with the keyboard; the view is kept by the browser', async ({ page }) => {
@@ -78,7 +79,7 @@ for (const theme of ['dark', 'light']) {
       await page.goto(`${base}/stacks`);
       await page.locator('#stack-open-media').focus();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/stacks\/media$/);
+      await expect(page).toHaveURL(/\/stacks\/local\/media$/);
     });
   });
 
@@ -88,7 +89,7 @@ for (const theme of ['dark', 'light']) {
     });
 
     test('action bar is visible, Overview is the default tab, disabled controls say why', async ({ page }) => {
-      await page.goto(`${base}/stacks/media`);
+      await page.goto(`${base}${stackPath('media')}`);
       const actions = page.getByRole('group', { name: 'Stack actions' });
       for (const name of ['Plan', 'Update', 'Start', 'Stop', 'Restart', 'Down', 'Teardown', 'Delete']) {
         await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
@@ -101,7 +102,7 @@ for (const theme of ['dark', 'light']) {
     });
 
     test('a big stack is grouped by service on the Overview, problems first and shown', async ({ page }) => {
-      await page.goto(`${big}/stacks/ingest?tab=containers`);
+      await page.goto(`${big}${stackPath('ingest')}?tab=containers`);
       await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
       const inventory = page.locator('#stack-containers');
       const worker = inventory.locator('li[data-group="worker"]');
@@ -122,7 +123,7 @@ for (const theme of ['dark', 'light']) {
     });
 
     test('unavailable inventory is shown as unknown on the stack page', async ({ page }) => {
-      await page.goto(`${down}/stacks/homepage`);
+      await page.goto(`${down}${stackPath('homepage')}`);
       await expect(page.locator('#stack-state').getByRole('img')).toHaveAccessibleName(/unavailable.*unknown/i);
       await expect(page.locator('#stack-state [data-observed]')).not.toHaveAttribute('data-total');
       await expect(page.locator('#stack-containers').getByRole('alert')).toContainText('Containers not readable');
@@ -141,7 +142,7 @@ test('phone stack list shows two-line rows with the stack in reach', async ({ pa
 
 test('phone stack detail keeps lifecycle actions visible without overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
-  await page.goto(`${base}/stacks/media`);
+  await page.goto(`${base}${stackPath('media')}`);
   // Plan is on the bar; the others are one tap away, words and all.
   const actions = page.getByRole('group', { name: 'Stack actions' });
   await expect(actions.getByRole('button', { name: /^Plan( p)?$/ })).toBeInViewport();
@@ -155,7 +156,7 @@ test('phone stack detail keeps lifecycle actions visible without overflow', asyn
 });
 
 test('Plan keyboard shortcut and palette actions exist; the other actions have no single key', async ({ page }) => {
-  await page.goto(`${base}/stacks/media`);
+  await page.goto(`${base}${stackPath('media')}`);
   const plan = page.locator('#host-plan-button');
   await expect(plan).toHaveAttribute('data-key', 'p');
   await expect(plan).toHaveAttribute('aria-keyshortcuts', 'p');

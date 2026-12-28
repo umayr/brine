@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -141,7 +142,7 @@ func New(d Deps) (_ *Server, err error) {
 	if err := s.openDeploys(); err != nil {
 		return nil, err
 	}
-	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks))
+	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, s.Hosts.Paired))
 	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
 	s.agents = s.openAgents()
@@ -237,11 +238,24 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
-	s.audit.SetStacks(s.Stacks.FolderOf)
-	authn.SetStacks(func(name string) (store.StackID, time.Time, error) {
-		stack, err := s.Stacks.Find(name)
+	// An address says a stack's host and name; audit and sign-in go by the ID.
+	hostOf := func(hostName string) string {
+		if host, ok := hosts.ByAddressName(s.Hosts.Paired, hostName); ok {
+			return cmp.Or(host, audit.LocalHost)
+		}
+		return hostName
+	}
+	folderOf := func(host, name string) store.StackID {
+		if host == audit.LocalHost {
+			host = ""
+		}
+		return s.Stacks.FolderOf(host, name)
+	}
+	s.audit.SetStacks(hostOf, folderOf)
+	authn.SetStacks(func(hostName, name string) (store.StackID, time.Time, error) {
+		stack, err := hosts.FindStack(s.Stacks, s.Hosts.Paired, hostName, name)
 		if err != nil {
-			return "", time.Time{}, err
+			return folderOf(hostOf(hostName), name), time.Time{}, err
 		}
 		return stack.ID, stack.CreatedAt, nil
 	})

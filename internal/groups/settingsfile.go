@@ -58,8 +58,9 @@ func (s *Service) withFile(saved []Group) []Group {
 				g.Missing = append(g.Missing, stack)
 				continue
 			}
-			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.Name == stack && m.Chosen })
-			g.Stacks = append(g.Stacks, Member{Stack: id, Name: stack, Identity: identity, Chosen: chosen, Unreadable: err != nil})
+			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.At == stack && m.Chosen })
+			_, name, _ := strings.Cut(stack, "/")
+			g.Stacks = append(g.Stacks, Member{Stack: id, Name: name, At: stack, Identity: identity, Chosen: chosen, Unreadable: err != nil})
 			ids = append(ids, identity)
 		}
 		s.resolved[g.ID] = ids

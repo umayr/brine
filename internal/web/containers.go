@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -81,7 +82,7 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stacks := h.brineStacks()
-	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, stacks, containers), stacks, false)
+	tree := containerTree(localGroupID, h.machineName(r.Context()), hosts.LocalName, h.marked(localGroupID, stacks, containers), stacks, false)
 	tree.offerBring(mayOf(r))
 	h.renderPacked(w, r, "container-tree", tree)
 }
@@ -126,7 +127,7 @@ func (h *containerPages) managedContainerAction(w http.ResponseWriter, r *http.R
 // then apply that plan, saved before it is sent and never resent. What a person
 // would have to review first is refused, as for the API, and nothing is sent.
 func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
-	stack, err := h.Stacks.Find(t.Stack)
+	stack, err := h.Stacks.Find("", t.Stack)
 	if err != nil {
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
 		return
@@ -137,7 +138,7 @@ func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, hostdeploy.Action(action))
+	rec, refusal := h.serviceRun(ctx, r, hostdeploy.LocalHost, t.Stack, t.Service, hostdeploy.Action(action))
 	if refusal != "" {
 		http.Error(w, refusal, http.StatusConflict)
 		return

@@ -228,12 +228,12 @@ func TestComposeCreateSaysWhatIsNext(t *testing.T) {
 		"compose_project": {"oldshop"}, "compose_var": {"API_TOKEN", "bad name"},
 	}.Encode(), map[string]string{"Authorization": "Bearer " + auditToken, "Content-Type": "application/x-www-form-urlencoded"})
 	location := w.Header().Get("HX-Redirect")
-	if location != "/stacks/shop?compose=oldshop&var=API_TOKEN" {
+	if location != "/stacks/local/shop?compose=oldshop&var=API_TOKEN" {
 		t.Fatalf("redirect %q: %s", location, w.Body)
 	}
 	body := request(f.s, http.MethodGet, location, "", f.owner).Body.String()
 	contains(t, body, "Next: move from Compose", `>oldshop</span>`, "docker compose down -v", `>API_TOKEN</span>`)
-	body = request(f.s, http.MethodGet, "/stacks/shop?compose=%3Cb%3E&var=%3Ci%3E", "", f.owner).Body.String()
+	body = request(f.s, http.MethodGet, "/stacks/local/shop?compose=%3Cb%3E&var=%3Ci%3E", "", f.owner).Body.String()
 	if strings.Contains(body, "move from Compose") || strings.Contains(body, "reads these variables") {
 		t.Error("a malformed name is shown")
 	}
@@ -344,7 +344,7 @@ func TestComposeEnvFilesPage(t *testing.T) {
 
 	w := request(f.s, http.MethodPost, "/web/compose/stacks", createForm(composeEnv).Encode(),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Bearer " + auditToken})
-	if w.Header().Get("HX-Redirect") != "/stacks/shop?var=OWN" {
+	if w.Header().Get("HX-Redirect") != "/stacks/local/shop?var=OWN" {
 		t.Fatalf("%s %s", w.Header().Get("HX-Redirect"), w.Body)
 	}
 	if recipe, err := f.s.Stacks.ReadPkl("shop"); err != nil || !strings.Contains(recipe, "// edited") || strings.Contains(recipe, "sentinel") {
@@ -538,7 +538,7 @@ func TestQuadletPageAndAPI(t *testing.T) {
 		{"unit": {"db.service"}, "file": {"/etc/passwd"}},
 		{"unit": {"db.service"}},
 	} {
-		body = request(f.s, http.MethodGet, "/stacks/shop?"+query.Encode(), "", f.owner).Body.String()
+		body = request(f.s, http.MethodGet, "/stacks/local/shop?"+query.Encode(), "", f.owner).Body.String()
 		if strings.Contains(body, "move from Quadlet") || strings.Contains(body, "sentinel-cmd") {
 			t.Errorf("%v is shown", query)
 		}

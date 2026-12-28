@@ -18,7 +18,7 @@ func TestActivityNamesAScheduledRunOnce(t *testing.T) {
 	refused := webhooks.IncomingRequest{ID: "two", Binding: schedule, Status: "rejected", CreatedAt: attentionNow}
 
 	records := oncePerRun(append(
-		deployRecords([]*hostdeploy.Record{deploy}, func(string) string { return "this machine" }, attentionNow, time.Hour),
+		deployRecords([]*hostdeploy.Record{deploy}, func(string) string { return "this machine" }, recordHref, attentionNow, time.Hour),
 		webhookRecords([]webhooks.IncomingRequest{ran, refused}, activityNames{})...))
 	if len(records) != 2 {
 		t.Fatalf("records: %+v", records)

@@ -37,7 +37,7 @@ func TestPagesAskForStaticFilesByContent(t *testing.T) {
 	r.router.(chi.Router).Get("/login", r.handler.Auth.HandleLogin)
 
 	pages := []string{
-		"/login", "/", "/stacks", "/stacks/new", "/stacks/web", "/stacks/web?tab=compose", "/containers", "/resources/images", "/resources/networks",
+		"/login", "/", "/stacks", "/stacks/new", "/stacks/local/web", "/stacks/local/web?tab=compose", "/containers", "/resources/images", "/resources/networks",
 		"/hosts", "/activity", "/attention", "/runs", "/recipes", "/settings", "/settings/live-updates", "/settings/logs",
 	}
 	seen := map[string]bool{}

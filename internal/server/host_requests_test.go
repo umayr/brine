@@ -18,7 +18,7 @@ import (
 func (rig *proposeRig) followed(token, id, state string) map[string]any {
 	rig.t.Helper()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		got := rig.ok(token, "GET", "/api/stacks/app/requests/"+id, nil)
+		got := rig.ok(token, "GET", "/api/stacks/local/app/requests/"+id, nil)
 		if got["state"] == state {
 			return got
 		}
@@ -41,7 +41,7 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images, rig.host.existing = "succeeded", &agentapi.PlanImages{}, nil
 	reads, plans, deploys := rig.limited("r", auth.RightRead, "app"), rig.limited("p", auth.RightPlan, "app"), rig.limited("d", auth.RightDeploy, "app")
-	const planned, apply = "/api/stacks/app/plan", "/api/stacks/app/apply"
+	const planned, apply = "/api/stacks/local/app/plan", "/api/stacks/local/app/apply"
 	plan := func() map[string]any {
 		t.Helper()
 		got := rig.ok(plans, "POST", planned, nil)
@@ -58,10 +58,10 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	if w := rig.do(plans, "POST", apply, first); w.Code != http.StatusForbidden {
 		t.Fatal("a token that plans applied:", w.Code)
 	}
-	if got := rig.ok(reads, "GET", "/api/stacks/app/requests/"+first["request"].(string), nil); got["state"] != "planned" {
+	if got := rig.ok(reads, "GET", "/api/stacks/local/app/requests/"+first["request"].(string), nil); got["state"] != "planned" {
 		t.Fatal(got)
 	}
-	if w := rig.do(reads, "GET", "/api/stacks/app/requests", nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
+	if w := rig.do(reads, "GET", "/api/stacks/local/app/requests", nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatal("a plan that was not sent is listed:", w.Body)
 	}
 	second := plan()
@@ -90,7 +90,7 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	}
 	rig.refusedWith("review_replaced", deploys, apply, third)
 	var listed []map[string]any
-	w = rig.do(reads, "GET", "/api/stacks/app/requests", nil)
+	w = rig.do(reads, "GET", "/api/stacks/local/app/requests", nil)
 	if json.Unmarshal(w.Body.Bytes(), &listed) != nil || len(listed) != 1 || listed[0]["id"] != id {
 		t.Fatal(w.Body)
 	}
@@ -102,14 +102,14 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	}
 	// An update's plan is sent the same way.
 	rig.host.verb = "recreate"
-	pulled := rig.ok(deploys, "POST", "/api/stacks/app/update/pull", map[string]any{"rollback": true})
+	pulled := rig.ok(deploys, "POST", "/api/stacks/local/app/update/pull", map[string]any{"rollback": true})
 	if w := rig.do(deploys, "POST", apply, map[string]any{"request": pulled["request_id"]}); w.Code != http.StatusAccepted {
 		t.Fatal(w.Code, w.Body)
 	}
 	if got := rig.followed(reads, pulled["request_id"].(string), "ended"); got["action"] != "update" {
 		t.Fatal(got)
 	}
-	if w := rig.do(reads, "GET", "/api/stacks/app/requests/absent", nil); w.Code != http.StatusNotFound {
+	if w := rig.do(reads, "GET", "/api/stacks/local/app/requests/absent", nil); w.Code != http.StatusNotFound {
 		t.Fatal(w.Code, w.Body)
 	}
 }
@@ -120,8 +120,8 @@ func TestALostAnswerIsUnconfirmedUntilTheHostSays(t *testing.T) {
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.existing = "", nil
 	token := rig.limited("d", auth.RightDeploy, "app")
-	id := rig.ok(token, "POST", "/api/stacks/app/plan", nil)["request_id"].(string)
-	if w := rig.do(token, "POST", "/api/stacks/app/apply", map[string]any{"request": id}); w.Code != http.StatusAccepted {
+	id := rig.ok(token, "POST", "/api/stacks/local/app/plan", nil)["request_id"].(string)
+	if w := rig.do(token, "POST", "/api/stacks/local/app/apply", map[string]any{"request": id}); w.Code != http.StatusAccepted {
 		t.Fatal(w.Code, w.Body)
 	}
 	if got := rig.followed(token, id, "unconfirmed"); got["outcome"] != nil {

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"sort"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // activityPages are what happened, and the audit log.
@@ -94,7 +96,13 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 			recs = append(recs, rows...)
 		}
-		rows := deployRecords(recs, hostName, now, pendingAfter)
+		rows := deployRecords(recs, hostName, func(rec *hostdeploy.Record) string {
+			// Where the stack is now, which a move changes.
+			if st, err := h.Stacks.Get(cmp.Or(rec.StackID, store.StackID(rec.Stack))); err == nil {
+				return stackHref(h.at(st))
+			}
+			return stackHref(h.atOf(rec.Host, rec.Stack))
+		}, now, pendingAfter)
 		if len(unread) > 0 {
 			add(srcDeploys, "Some deploys", "unavailable", "Not every deploy record of "+andWords(unread)+" could be read.", rows)
 		} else {

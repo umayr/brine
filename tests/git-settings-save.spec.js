@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 
 for (const failure of ['network', 'HTTP']) {
@@ -6,7 +7,7 @@ for (const failure of ['network', 'HTTP']) {
     let writes = 0, started, release;
     const begun = new Promise(resolve => { started = resolve; });
     const held = new Promise(resolve => { release = resolve; });
-    await page.route('**/web/stacks/media/git', async route => {
+    await page.route(`**${webStackPath('media')}/git`, async route => {
       expect(route.request().method()).toBe('PUT');
       expect(new URLSearchParams(route.request().postData()).get('git_branch')).toBe('kept-draft');
       if (++writes === 1) {
@@ -17,7 +18,7 @@ for (const failure of ['network', 'HTTP']) {
       }
       return route.fulfill({ contentType: 'text/html', body: '<div>Git settings saved</div>' });
     });
-    await page.goto(new URL('/stacks/media?tab=compose', base).href);
+    await page.goto(new URL(`${stackPath('media')}?tab=compose`, base).href);
     const disclosure = page.locator('#git-source-panel summary', { hasText: 'Git settings' });
     await disclosure.focus();
     await page.keyboard.press('Enter');

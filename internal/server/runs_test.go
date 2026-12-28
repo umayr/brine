@@ -221,7 +221,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		return r
 	}
-	good := `{"name":"nightly","action":"restart","stacks":["web"]}`
+	good := `{"name":"nightly","action":"restart","stacks":["local/web"]}`
 	for name, r := range map[string]*http.Request{
 		"signed out": fixtureRequest(http.MethodPost, "/api/runs", good),
 		"viewer":     api(viewer, true, http.MethodPost, "/api/runs", good),
@@ -232,19 +232,19 @@ func TestRunRequestsAreChecked(t *testing.T) {
 			t.Errorf("%s saved a run: %d", name, code)
 		}
 	}
-	if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["gone"]}`)); code != http.StatusBadRequest {
+	if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["local/gone"]}`)); code != http.StatusBadRequest {
 		t.Errorf("a stack that is not there: %d %s", code, body)
 	}
 	token := f.token(t, "ci", auth.RoleOwner)
 	scheduled := withToken(token, http.MethodPost, "/api/runs")
-	body := `{"name":"x","action":"restart","stacks":["web"],"at":"02:00","zone":"UTC"}`
+	body := `{"name":"x","action":"restart","stacks":["local/web"],"at":"02:00","zone":"UTC"}`
 	scheduled.Body, scheduled.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
 	scheduled.Header.Set("Content-Type", "application/json")
 	if code, out := send(scheduled); code != http.StatusForbidden {
 		t.Errorf("a token set a schedule: %d %s", code, out)
 	}
 
-	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"web"}})); code != http.StatusSeeOther {
+	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"local/web"}})); code != http.StatusSeeOther {
 		t.Fatalf("save: %d %s", code, out)
 	}
 	all, err := f.s.runs.List()

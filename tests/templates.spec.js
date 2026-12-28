@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { testPort, testURL } = require('./helpers/ports.cjs');
+import { stackPath } from './helpers/stack.cjs';
 
 // A real Brine, signed in to as planning needs, over a repository with one template and two
 // stacks, and an engine that holds nothing but the volumes made in it.
@@ -126,14 +127,14 @@ test('add one stack of a template, set its variable and plan', async ({ page }) 
   await expect(page.locator('#panel-Variables')).toContainText('DOMAIN');
   await expect(unset).toHaveCount(0);
 
-  await page.goto(base + '/stacks/blog');
+  await page.goto(base + stackPath('blog'));
   await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Plan', exact: true }).click();
   await expect(page.locator('#plan-result')).toContainText('nginx:1.27', { timeout: 60000 });
 });
 
 test('the editor completes a setting of the template', async ({ page }) => {
   await signIn(page);
-  await page.goto(base + '/stacks/site/edit');
+  await page.goto(base + `${stackPath('site')}/edit`);
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('amends "web.pkl"\n\napp');

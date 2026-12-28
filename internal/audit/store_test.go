@@ -285,11 +285,11 @@ func TestMiddlewareResultsAndUnmapped(t *testing.T) {
 	s := Open(t.TempDir(), 0)
 	r := chi.NewRouter()
 	r.Use(Middleware(s, r))
-	for path, status := range map[string]int{"/api/stacks/{name}/up": 200, "/api/stacks/{name}/stop": 403, "/api/stacks/{name}/down": 409, "/api/stacks/{name}/start": 500} {
+	for path, status := range map[string]int{"/api/stacks/{host}/{name}/up": 200, "/api/stacks/{host}/{name}/stop": 403, "/api/stacks/{host}/{name}/down": 409, "/api/stacks/{host}/{name}/start": 500} {
 		r.Post(path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
 	}
 	r.Post("/brand-new-route", func(http.ResponseWriter, *http.Request) {})
-	for _, p := range []string{"/api/stacks/a/up", "/api/stacks/a/stop", "/api/stacks/a/down", "/api/stacks/a/start", "/brand-new-route", "/nowhere"} {
+	for _, p := range []string{"/api/stacks/local/a/up", "/api/stacks/local/a/stop", "/api/stacks/local/a/down", "/api/stacks/local/a/start", "/brand-new-route", "/nowhere"} {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", p, nil))
 	}
 	page, _ := s.Read("", 0, 10)
@@ -317,8 +317,8 @@ func TestMiddlewareRecordsAPanicAsAnError(t *testing.T) {
 		})
 	})
 	r.Use(Middleware(s, r))
-	r.Post("/api/stacks/{name}/up", func(http.ResponseWriter, *http.Request) { panic("boom") })
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/stacks/a/up", nil))
+	r.Post("/api/stacks/{host}/{name}/up", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/stacks/local/a/up", nil))
 	if page, _ := s.Read("", 0, 1); len(page.Entries) != 1 || page.Entries[0].Result != ResultError {
 		t.Fatalf("%+v", page)
 	}

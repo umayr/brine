@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,16 +26,17 @@ import (
 type versionPages struct{ *Handler }
 
 func (h *versionPages) routes(r router) {
-	r.short.Get("/web/stacks/{name}/versions/{number}", h.versionChanges)
-	r.short.Post("/web/stacks/{name}/versions/clear", h.clearVersions)
-	r.short.Get("/stacks/{name}/restore", h.restoreReview)
-	r.short.Post("/stacks/{name}/restore", h.restore)
+	r.short.Get("/web/stacks/{host}/{name}/versions/{number}", h.versionChanges)
+	r.short.Post("/web/stacks/{host}/{name}/versions/clear", h.clearVersions)
+	r.short.Get("/stacks/{host}/{name}/restore", h.restoreReview)
+	r.short.Post("/stacks/{host}/{name}/restore", h.restore)
 }
 
 // versionRow is a version in the History tab.
 type versionRow struct {
 	history.Version
 	may
+	Ref              string
 	Stack            string
 	Who              string // as the requests beside it name them
 	Newest, Deployed bool
@@ -110,7 +110,7 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 		if who != "" {
 			who = personName(who)
 		}
-		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Who: who, Newest: i == 0, First: i == len(versions)-1})
+		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Who: who, Newest: i == 0, First: i == len(versions)-1})
 	}
 	now, _, err := h.Versions.Now(stack)
 	switch {
@@ -153,7 +153,7 @@ func historyProblem(stack string, err error) string {
 func (h *versionPages) versionChanges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -169,13 +169,13 @@ func (h *versionPages) versionChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := struct {
-		Stack          string
+		Stack, Ref     string
 		Number         int
 		Now            bool
 		Title, Problem string
 		From, To       string // the entrypoints, where they differ
 		Files          []sourceDiff
-	}{Stack: name, Number: number, Now: r.URL.Query().Get("against") == "now"}
+	}{Stack: name, Ref: addressed(r), Number: number, Now: r.URL.Query().Get("against") == "now"}
 	v, files, err := h.Versions.Read(r.Context(), stack, number)
 	if errors.Is(err, history.ErrNoVersion) {
 		http.Error(w, "Version not found", http.StatusNotFound)
@@ -226,6 +226,7 @@ func versionDiffs(before, after map[string]history.File) []sourceDiff {
 
 type restoreData struct {
 	pageData
+	Ref     string
 	Stack   string
 	Version versionRow
 	// Refused is why there is nothing to restore, and Note what came of a restore
@@ -244,12 +245,12 @@ type restoreData struct {
 
 // restoreOf reads what restoring a version would change. The caller has the stack.
 func (h *versionPages) restoreOf(ctx context.Context, stack *store.Stack, number int) (d restoreData, err error) {
-	d.Stack = stack.Name
+	d.Stack, d.Ref = stack.Name, h.at(stack)
 	v, files, err := h.Versions.Read(ctx, stack, number)
 	if err != nil {
 		return d, err
 	}
-	d.Version, d.files = versionRow{Version: v}, files
+	d.Version, d.files = versionRow{Version: v, Ref: d.Ref}, files
 	newest, err := h.Versions.List(ctx, stack, 0, 1)
 	if err != nil {
 		return d, err
@@ -281,7 +282,7 @@ func (h *versionPages) restoreStack(w http.ResponseWriter, r *http.Request) (*st
 }
 
 func (h *versionPages) restoreReview(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.stackAt(w, chi.URLParam(r, "name"))
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -306,7 +307,7 @@ func (h *versionPages) showRestore(w http.ResponseWriter, r *http.Request, stack
 		d.Refused = historyProblem(stack.Name, err)
 		d.Version.Number = number
 	}
-	d.pageData, d.Note = h.head(r, "stacks").under("/stacks/"+url.PathEscape(stack.Name)), note
+	d.pageData, d.Note = h.head(r, "stacks").under(stackHref(h.at(stack))), note
 	if status != http.StatusOK {
 		audit.Failed(w)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -330,7 +331,7 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -397,7 +398,7 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		// The tab says that the files are not a version yet.
 		log.Printf("restored version %d of %s is not kept as a new one: %v", number, name, err)
 	}
-	http.Redirect(w, r, "/stacks/"+url.PathEscape(name)+"?tab=history", http.StatusSeeOther)
+	http.Redirect(w, r, stackHref(addressed(r))+"?tab=history", http.StatusSeeOther)
 }
 
 // ---------------------------------------------------------------- Clear
@@ -410,7 +411,7 @@ func (h *versionPages) clearVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}

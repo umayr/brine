@@ -85,7 +85,7 @@ def update(case):
 
     def pulled():
         def answered():
-            status, body = brine.api("POST", f"/api/stacks/{s.name}/update/pull")
+            status, body = brine.api("POST", f"/api/stacks/{s.at}/update/pull")
             return None if "(host_not_ready" in body else (status, body)  # as op does
         status, body = wait_for(answered, 90, f"the host of {s.name} to be ready to pull")
         ensure(status == 200, "Update pulled", (status, body))
@@ -356,7 +356,7 @@ def remade(case):
 
     def make_again(dill=case.options.dill_pkl, deploy=True):
         s.teardown()
-        status, body = brine.api("DELETE", f"/api/stacks/{s.name}")
+        status, body = brine.api("DELETE", f"/api/stacks/{s.at}")
         ensure(status in (200, 204), "deleted the stack", (status, body))
         ensure(s.checksums() == data, "teardown and delete keep the volume")
         s.build(1)
@@ -464,7 +464,7 @@ def git(case):
     s.write("state1")
     # Committed before auto-deploy is on, so that its first pass finds it.
     second = commit(f"localhost/{s.name}:c2")
-    status, body = brine.api("PATCH", f"/api/stacks/{s.name}/git",
+    status, body = brine.api("PATCH", f"/api/stacks/{s.at}/git",
                              {"auto_deploy": True, "poll_interval": "1m", "read_only": True})
     ensure(status in (200, 204), "turned auto-deploy on", (status, body))
 
@@ -784,7 +784,7 @@ def upgrade(case):
     if host:
         wait_for(host.connected, 120, "the released agent to connect to the new Brine", every=2)
     for s, data, container in stacks:
-        ensure(brine.api("GET", f"/api/stacks/{s.name}")[0] == 200, "the stack is still there")
+        ensure(brine.api("GET", f"/api/stacks/{s.at}")[0] == 200, "the stack is still there")
         ensure(s.succeeded_in_history(), "its history is still there", s.history()[:500])
         ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == container,
                "upgrading Brine recreated nothing")
@@ -824,10 +824,10 @@ def backup(case):
             'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
             f'command {{ "sh"; "-c"; "{script}" }} mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
     s, _ = deployed(case, brine, jobs=jobs)
-    path = f"/api/stacks/{s.name}/backup"
+    path = f"/api/stacks/{s.at}/backup"
     # Half a day away, so that only "Back up now" runs it.
     later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
-    status, body, _ = brine.post(f"/web/stacks/{s.name}/backups",
+    status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
                                  {"job": "backup", "at": later, "zone": "UTC", "max_age_hours": "36"})
     ensure(status == 200, "saved the backup schedule", (status, page_text(body)[:600]))
 
@@ -965,12 +965,12 @@ def rule(case):
         engine.run("rmi", refs[version])
 
     def in_recipe():
-        status, body = brine.api("GET", f"/api/stacks/{s.name}/files/compose.pkl")
+        status, body = brine.api("GET", f"/api/stacks/{s.at}/files/compose.pkl")
         ensure(status == 200, "read the recipe", (status, body))
         return [v for v, ref in refs.items() if ref in body]
 
     def check(version):
-        status, body = brine.api("POST", f"/api/stacks/{s.name}/updates")
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/updates")
         ensure(status == 200 and refs[version].rsplit(":", 1)[1] in body, f"the check finds v{version}", (status, body))
 
     release(1)
@@ -981,7 +981,7 @@ def rule(case):
     s.write("state1")
     data = s.checksums()
     def save_rule(wait):
-        status, body, _ = brine.post(f"/web/stacks/{s.name}/update-rule", {
+        status, body, _ = brine.post(f"/web/stacks/{s.at}/update-rule", {
             "steps": "minor", "wait": wait, "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             "from": "00:00", "until": "00:00", "zone": "UTC"})
         ensure(status == 200 and "minor; every day" in page_text(body), "saved the rule", (status, page_text(body)[:600]))
@@ -989,7 +989,7 @@ def rule(case):
     save_rule("3")
     release(2, writes=False)
     check(2)
-    status, body = brine.api("GET", f"/api/stacks/{s.name}/update-rule")
+    status, body = brine.api("GET", f"/api/stacks/{s.at}/update-rule")
     ensure(status == 200 and [w["image"] for w in json.loads(body)["waiting"]] == [refs[2]], "v2 waits", (status, body))
     # As if it had been first seen years ago.
     brine.kill()
@@ -1060,20 +1060,21 @@ services {{
                  90, f"the database on {s.engine.kind}")
 
     def post(action, **form):
-        status, body, _ = brine.post(f"/web/stacks/{old.name}/move/{action}", form)
+        status, body, _ = brine.post(f"/web/stacks/{old.at}/move/{action}", form)
         ensure(status == 200, f"{action} is accepted", (status, page_text(body)[:600]))
 
     def last():
-        return json.loads(brine.api("GET", f"/api/stacks/{old.name}/move")[1])
+        return json.loads(brine.api("GET", f"/api/stacks/{old.at}/move")[1])
 
     def ends(state):
         wait_for(lambda: last()["state"] == state or last().get("waits_for_person"), 300, f"the move to be {state}", every=0.5)
         ensure(last()["state"] == state, f"the move is {state}", last())
 
     def target(at):
-        status, body, _ = brine.post(f"/web/stacks/{old.name}/host", {"host": at})
+        status, body, _ = brine.post(f"/web/stacks/{old.at}/host", {"host": at})
         ensure(status in (200, 204), "changed the target", (status, page_text(body)[:300]))
-        page = brine.get(f"/stacks/{old.name}")
+        old.host = at or "local"
+        page = brine.get(f"/stacks/{old.at}")
         ensure(re.search(rf'<option value="{at}" selected', page), "the page shows the new target")
 
     old.ok()
@@ -1085,7 +1086,7 @@ services {{
     blob = old.checksums("bak")
 
     post("review", host=host.host)
-    page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{old.name}/move")), 120, "the review")
+    page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{old.at}/move")), 120, "the review")
     review = re.search(r'name="review" value="([^"]+)"', page)
     ensure(review, "the review offers to move", page_text(page)[:1500])
     post("start", review=review.group(1), confirm=old.name)
@@ -1098,6 +1099,7 @@ services {{
     brine.kill()
     brine.resume()
     ends("done")
+    old.host = new.host = host.host
     ensure(not old.containers() and not new.containers(), "neither host has started it")
 
     target("")  # this machine
@@ -1112,6 +1114,7 @@ services {{
 
     post("return", move=last()["id"], confirm=old.name)
     ends("returned")
+    old.host = "local"
     ensure(not old.containers() and not new.containers(), "it is down on both")
     old.ok()
     serves(old)

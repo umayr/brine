@@ -182,21 +182,26 @@ func (rig *answerRig) keepFiles(stack string) {
 
 // actions is every deploying route of a stack, as a caller sends it.
 func actions(stack string) []string {
-	at := "POST /api/stacks/" + stack + "/"
+	// The stack "paired" is on the host h1, and every other on this machine.
+	on := "/api/stacks/local/" + stack
+	if stack == "paired" {
+		on = "/api/stacks/h1/" + stack
+	}
+	at := "POST " + on + "/"
 	return []string{
 		at + "up", at + `up {"rollback":true}`, at + `up {"remove_snapshots":true}`,
 		at + "stop", at + "start", at + "restart", at + "down",
 		at + `teardown {"confirm":"` + stack + `"}`,
 		at + `job {"job":"seed"}`, at + `job {"job":"seed","retry_job":true}`,
 		at + `recover {"choice":"previous"}`, at + `recover {"choice":"current"}`,
-		"GET /api/stacks/" + stack + "/plan",
-		"GET /api/stacks/" + stack + "/snapshots",
+		"GET " + on + "/plan",
+		"GET " + on + "/snapshots",
 		at + `restore-data {"service":"db","snapshot":"s1","confirm":"` + stack + `","restore_unrecorded":true}`,
 		at + `accept-data {"services":["db"],"confirm":"` + stack + `"}`,
 		at + "plan", at + `apply {"request":"$last"}`,
-		"GET /api/stacks/" + stack + "/requests",
-		"GET /api/stacks/" + stack + "/requests/$last",
-		"GET /api/stacks/" + stack + "/requests/absent",
+		"GET " + on + "/requests",
+		"GET " + on + "/requests/$last",
+		"GET " + on + "/requests/absent",
 		at + "update/pull", at + `update {"request":"$last"}`,
 		at + `goback {"request":"$first"}`,
 	}
@@ -215,7 +220,7 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 	data := func(h *answerHost) {
 		h.Saved, h.EngineImages = saved, []string{"sha256:here"}
 	}
-	removeLocal := `DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}`
+	removeLocal := `DELETE /api/stacks/local/local {"remove_containers":true,"confirm":"local"}`
 	const keep, change, settled, again = "the host keeps the files", "a variable changes", "nothing is left to change", "a new server"
 	restart := "POST /api/containers/" + hosttest.ContainerID("local-web") + "/restart"
 	halt := "POST /api/containers/" + hosttest.ContainerID("local-web") + "/stop"
@@ -225,7 +230,7 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 		h.Volumes = []*agentapi.Volume{{Name: "paired_data", Stack: "paired"}}
 	}
 	takeOver := func(extra string) []string {
-		at := "POST /api/stacks/paired/"
+		at := "POST /api/stacks/h1/paired/"
 		body := func(fields string) string { return "{" + strings.Trim(fields+","+extra, ",") + "}" }
 		return []string{
 			at + "up " + body(""), again, at + "up " + body(`"rollback":true`), again,
@@ -246,15 +251,15 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 			data(h)
 			h.EngineImages = []string{"sha256:gone", "sha256:here"}
 			images(h)
-		}, []string{"POST /api/stacks/paired/up", keep, change, `POST /api/stacks/paired/goback {"request":"$first"}`,
-			`POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}`}},
+		}, []string{"POST /api/stacks/h1/paired/up", keep, change, `POST /api/stacks/h1/paired/goback {"request":"$first"}`,
+			`POST /api/stacks/h1/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}`}},
 		{"data a restore left unknown", func(h *answerHost) {
 			images(h)
 			h.DataUnknown = []*agentapi.UnknownData{{Service: "db"}}
-		}, []string{"POST /api/stacks/paired/up", keep, `POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}`,
-			`POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired","may_be_writing":true}`}},
+		}, []string{"POST /api/stacks/h1/paired/up", keep, `POST /api/stacks/h1/paired/accept-data {"services":["db"],"confirm":"paired"}`,
+			`POST /api/stacks/h1/paired/accept-data {"services":["db"],"confirm":"paired","may_be_writing":true}`}},
 		{"nothing to change", nil,
-			[]string{"POST /api/stacks/paired/up", settled, "POST /api/stacks/paired/plan", "POST /api/stacks/paired/update/pull", "GET /api/stacks/paired/requests"}},
+			[]string{"POST /api/stacks/h1/paired/up", settled, "POST /api/stacks/h1/paired/plan", "POST /api/stacks/h1/paired/update/pull", "GET /api/stacks/h1/paired/requests"}},
 		{"succeeded", data, actions("paired")},
 		{"succeeded on this machine", data, append(actions("local"), restart, halt, removeLocal)},
 		{"read-only host", func(h *answerHost) { h.ReadOnly = true }, append(actions("paired"), restart, halt, removeLocal)},
@@ -263,7 +268,7 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 		}, append(actions("paired"), restart, halt, removeLocal)},
 		{"the host refuses to apply", func(h *answerHost) {
 			h.ApplyRefusal = &agentapi.Refusal{Reason: "busy", Detail: "synthetic detail"}
-		}, []string{"POST /api/stacks/paired/up", "POST /api/stacks/paired/plan", `POST /api/stacks/paired/apply {"request":"$last"}`, restart, halt, removeLocal}},
+		}, []string{"POST /api/stacks/h1/paired/up", "POST /api/stacks/h1/paired/plan", `POST /api/stacks/h1/paired/apply {"request":"$last"}`, restart, halt, removeLocal}},
 		{"failed", func(h *answerHost) {
 			h.Outcome, h.Reason, h.Detail = "failed", "execution_failed", "synthetic detail"
 			h.Did = []*agentapi.DeployStep{hosttest.FailedStep("job", "job", "seed", 2)}
@@ -274,23 +279,23 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 				{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "db", Service: "db"}, Verb: "save", State: "failed", Stopped: true},
 				{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "s0", Service: "db"}, Verb: "remove", State: "failed"},
 			}
-		}, []string{"POST /api/stacks/paired/up", `POST /api/stacks/paired/job {"job":"seed"}`, "POST /api/stacks/paired/plan",
-			`POST /api/stacks/paired/apply {"request":"$last"}`, "GET /api/stacks/paired/requests/$last", restart, halt, removeLocal}},
+		}, []string{"POST /api/stacks/h1/paired/up", `POST /api/stacks/h1/paired/job {"job":"seed"}`, "POST /api/stacks/h1/paired/plan",
+			`POST /api/stacks/h1/paired/apply {"request":"$last"}`, "GET /api/stacks/h1/paired/requests/$last", restart, halt, removeLocal}},
 		{"failed, with only the host's words", func(h *answerHost) {
 			h.Outcome, h.Reason, h.Detail = "failed", "execution_failed", "synthetic detail"
-		}, []string{"POST /api/stacks/paired/up"}},
+		}, []string{"POST /api/stacks/h1/paired/up"}},
 		{"a check failed", func(h *answerHost) {
 			h.Outcome, h.Reason = "declined", "check_failed"
 			h.ResultChecks = []*agentapi.PlanCheck{{Id: "ports", Status: "failed", Detail: "synthetic detail", Remedy: "synthetic remedy",
 				Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}}}
-		}, []string{"POST /api/stacks/paired/up", `POST /api/stacks/paired/job {"job":"seed"}`, removeLocal}},
+		}, []string{"POST /api/stacks/h1/paired/up", `POST /api/stacks/h1/paired/job {"job":"seed"}`, removeLocal}},
 		{"declined", func(h *answerHost) { h.Outcome, h.Reason, h.Detail = "declined", "stale", "synthetic\n  detail" },
-			[]string{"POST /api/stacks/paired/up", removeLocal}},
+			[]string{"POST /api/stacks/h1/paired/up", removeLocal}},
 		{"no result", func(h *answerHost) { h.NoResult = true },
-			[]string{"POST /api/stacks/paired/up", "POST /api/stacks/paired/stop", `POST /api/stacks/paired/job {"job":"seed"}`,
-				"POST /api/stacks/paired/update/pull", "GET /api/stacks/paired/requests", "DELETE /api/stacks/paired", restart, halt, removeLocal}},
+			[]string{"POST /api/stacks/h1/paired/up", "POST /api/stacks/h1/paired/stop", `POST /api/stacks/h1/paired/job {"job":"seed"}`,
+				"POST /api/stacks/h1/paired/update/pull", "GET /api/stacks/h1/paired/requests", "DELETE /api/stacks/h1/paired", restart, halt, removeLocal}},
 		{"a connection lost", func(h *answerHost) { h.ApplyErr = errors.New("synthetic") },
-			[]string{"POST /api/stacks/paired/up", "POST /api/stacks/paired/stop", removeLocal}},
+			[]string{"POST /api/stacks/h1/paired/up", "POST /api/stacks/h1/paired/stop", removeLocal}},
 		{"no answer to a restart", func(h *answerHost) { h.NoResult = true }, []string{restart, restart}},
 		{"volumes to take over, none named", volumes, takeOver("")},
 		{"volumes to take over, named", volumes, takeOver(`"take_over_volumes":["paired_data"]`)},
@@ -298,8 +303,8 @@ func TestAPIAnswersOfStackActions(t *testing.T) {
 		{"no volumes, some named", data, takeOver(`"take_over_volumes":["paired_data"]`)},
 		{"a job of the stack has no known exit", func(h *answerHost) {
 			h.Refusal = &agentapi.Refusal{Reason: "job_retry_required", Detail: "seed"}
-		}, []string{`POST /api/stacks/paired/job {"job":"seed"}`}},
-		{"deleted", nil, []string{"DELETE /api/stacks/paired", removeLocal}},
+		}, []string{`POST /api/stacks/h1/paired/job {"job":"seed"}`}},
+		{"deleted", nil, []string{"DELETE /api/stacks/h1/paired", removeLocal}},
 	} {
 		fmt.Fprintf(&out, "== %s\n", sc.name)
 		rig := newAnswerRig(t, &out)

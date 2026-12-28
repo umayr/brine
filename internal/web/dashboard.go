@@ -47,13 +47,13 @@ func andWords(words []string) string {
 // attentionOn keeps the items of one host, and those that belong to no host,
 // such as Brine's own backup. An item whose host is not known is kept: hiding
 // it could make a problem look like none.
-func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack) []attentionItem {
+func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack, at func(*store.Stack) string) []attentionItem {
 	if scope.ID == "" {
 		return items
 	}
 	of := map[string]string{}
 	for _, s := range stacks {
-		of[stackHref(s.Name)] = cmp.Or(s.Host, hostdeploy.LocalHost)
+		of[at(s)] = cmp.Or(s.Host, hostdeploy.LocalHost)
 	}
 	return slices.DeleteFunc(slices.Clone(items), func(item attentionItem) bool {
 		u, err := url.Parse(item.Href)
@@ -63,8 +63,8 @@ func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack) 
 		id := ""
 		parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
 		switch {
-		case parts[0] == "stacks" && len(parts) > 1:
-			id = of["/stacks/"+parts[1]]
+		case stackOf(u.EscapedPath()) != "":
+			id = of[stackOf(u.EscapedPath())]
 		case parts[0] == "hosts" && len(parts) > 1:
 			id = parts[1]
 		case parts[0] == "containers" && len(parts) > 1:
@@ -78,8 +78,8 @@ func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack) 
 
 // scopedQueue is the queue of the hosts the filter covers.
 func (h *homePages) scopedQueue(snap attentionSnapshot, scope hostScope) attentionQueue {
-	snap.Items = attentionOn(snap.Items, scope, snap.Stacks)
-	snap.Others = attentionOn(snap.Others, scope, snap.Stacks)
+	snap.Items = attentionOn(snap.Items, scope, snap.Stacks, h.at)
+	snap.Others = attentionOn(snap.Others, scope, snap.Stacks, h.at)
 	if scope.ID != "" {
 		snap.NotRead = slices.DeleteFunc(slices.Clone(snap.NotRead), func(name string) bool { return name != scope.Name })
 		snap.Reread = snap.Reread && scope.ID != hostdeploy.LocalHost

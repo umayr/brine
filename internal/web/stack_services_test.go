@@ -11,7 +11,7 @@ import (
 // wrong, why, and where its last log lines are read.
 func TestServiceRowWords(t *testing.T) {
 	health := func(s string) *string { return &s }
-	const lines = "/web/stacks/web/logs?follow=0&tail=8&container=web-app-1"
+	const lines = "/web/stacks/local/web/logs?follow=0&tail=8&container=web-app-1"
 	for name, c := range map[string]struct {
 		container                engine.ContainerInfo
 		stale                    bool
@@ -25,7 +25,7 @@ func TestServiceRowWords(t *testing.T) {
 		"last crashed": {container: ci("web-app-1", "app", "exited", "Exited (1) 18 minutes ago"), stale: true, mark: levelUnknown, words: "last reported crashed 18 min ago", why: "Exit 1."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			row := newServiceRow(c.container, "web", c.stale)
+			row := newServiceRow(c.container, "local/web", c.stale)
 			if row.Mark != c.mark || row.Words != c.words || row.Why != c.why || row.Lines != c.linked {
 				t.Errorf("got mark %q, words %q, why %q, lines %q", row.Mark, row.Words, row.Why, row.Lines)
 			}
@@ -33,7 +33,7 @@ func TestServiceRowWords(t *testing.T) {
 	}
 	sick := ci("web-app-1", "app", "running", "Up 2 days (unhealthy)")
 	sick.HealthStatus = health("unhealthy")
-	if row := newServiceRow(sick, "web", false); row.Mark != levelWrong || row.Words != "unhealthy" || row.Health != "unhealthy" || row.Up != "2 days" {
+	if row := newServiceRow(sick, "local/web", false); row.Mark != levelWrong || row.Words != "unhealthy" || row.Health != "unhealthy" || row.Up != "2 days" {
 		t.Errorf("unhealthy: %+v", row)
 	}
 }

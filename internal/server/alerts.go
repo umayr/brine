@@ -16,9 +16,12 @@ import (
 // be named is left for the message to say so.
 func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) webhooks.AlertName {
 	out := webhooks.AlertName{Stack: stack.Name, Host: target.Name}
-	if out.Stack == "" && stack.ID != "" {
+	if stack.ID != "" {
 		if names, _, err := (&webhookDispatcher{s: s}).ActivityNames(); err == nil {
-			out.Stack = names[stack.ID]
+			out.At = names[stack.ID]
+			if _, name, ok := strings.Cut(out.At, "/"); ok && out.Stack == "" {
+				out.Stack = name
+			}
 		}
 	}
 	if id, ok := strings.CutPrefix(target.ID, hostTargetPrefix); ok {

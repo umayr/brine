@@ -141,12 +141,12 @@ func testTargetRoutes(t *testing.T, kind string) {
 	// Cleanup is still a mutation and must not be accessible without
 	// authentication merely because it needs no recipe.
 	for _, action := range []string{"stop", "down", "up"} {
-		w := send("POST", "/api/stacks/demo/"+action, "", "")
+		w := send("POST", "/api/stacks/local/demo/"+action, "", "")
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated %s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	for _, path := range []string{"/stacks/demo", "/containers/ordinary", "/resources/images"} {
+	for _, path := range []string{"/stacks/local/demo", "/containers/ordinary", "/resources/images"} {
 		w := call("GET", path, "")
 		if w.Code != 200 || !strings.Contains(w.Body.String(), sockets[1]) || strings.Contains(w.Body.String(), sockets[0]) || !strings.Contains(w.Body.String(), `aria-label="Unknown"`) {
 			t.Fatalf("identity %s: %d %s", path, w.Code, w.Body.String())
@@ -159,7 +159,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 		}
 		// Without Brine's own agent nothing on this machine can be run, and
 		// no engine is asked.
-		w := call("POST", "/api/stacks/demo/"+action, body)
+		w := call("POST", "/api/stacks/local/demo/"+action, body)
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "Nothing was run") {
 			t.Fatalf("lifecycle %s: %d %s", action, w.Code, w.Body.String())
 		}
@@ -179,7 +179,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 			t.Fatalf("direct %s: %d %s", p, w.Code, w.Body.String())
 		}
 	}
-	for _, route := range []struct{ method, path, body string }{{"GET", "/web/stacks/demo/containers", ""}, {"GET", "/api/containers", ""}, {"GET", "/api/images", ""}, {"GET", "/api/containers/ordinary/logs", ""}, {"GET", "/web/containers/ordinary/logs", ""}} {
+	for _, route := range []struct{ method, path, body string }{{"GET", "/web/stacks/local/demo/containers", ""}, {"GET", "/api/containers", ""}, {"GET", "/api/images", ""}, {"GET", "/api/containers/ordinary/logs", ""}, {"GET", "/web/containers/ordinary/logs", ""}} {
 		w := call(route.method, route.path, route.body)
 		if w.Code != 200 {
 			t.Fatalf("read %s: %d %s", route.path, w.Code, w.Body.String())

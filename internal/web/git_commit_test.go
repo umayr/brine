@@ -14,7 +14,7 @@ func TestGitStackPageShowsWhatIsNotPushed(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
 	page := func() string {
-		w := r.do(http.MethodGet, "/stacks/g", r.session, nil)
+		w := r.do(http.MethodGet, "/stacks/local/g", r.session, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("page = %d", w.Code)
 		}

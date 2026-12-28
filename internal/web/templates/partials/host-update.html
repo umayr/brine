@@ -1,4 +1,4 @@
-<section class="stack-plan stack-host-review" aria-label="Images to pull" data-host-update data-stack="{{.Stack}}">
+<section class="stack-plan stack-host-review" aria-label="Images to pull" data-host-update data-stack="{{.Ref}}">
   <h2 class="sr-only" tabindex="-1" data-plan-heading>Update</h2>
   <p class="ui-note">{{len .Images}} image{{if ne (len .Images) 1}}s{{end}} to pull on {{.HostName}}</p>
   <ul class="stack-help" data-host-update-images>{{range .Images}}<li class="stack-mono stack-break">{{.}}</li>{{end}}</ul>

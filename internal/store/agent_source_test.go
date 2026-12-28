@@ -37,7 +37,7 @@ func TestAgentUnseen(t *testing.T) {
 			t.Fatalf("%s: unseen %v, %v", why, got, err)
 		}
 	}
-	_, err = s.CreateFiles("app", "compose.pkl", map[string]string{"compose.pkl": "a", "other.pkl": "o"})
+	_, err = s.CreateFiles("", "app", "compose.pkl", map[string]string{"compose.pkl": "a", "other.pkl": "o"})
 	ok(err)
 	unseen(false, "a person's stack")
 
@@ -118,7 +118,7 @@ func TestCreateAgentFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAgentFiles("app", "compose.pkl", map[string]string{"compose.pkl": "a"}); err != nil {
+	if _, err := s.CreateAgentFiles("", "app", "compose.pkl", map[string]string{"compose.pkl": "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.AgentUnseen("app"); err != nil || !got {

@@ -52,9 +52,13 @@ func viewOf(r *http.Request, page string) string {
 // stackItem is one stack of a list or a table. A value Brine did not read is
 // marked as not known, never left looking empty.
 type stackItem struct {
-	Name, Href       string
-	HostID, HostName string
-	Level, Words     string
+	Name, Href string
+	// At is the stack's "host/name", and Key tells it in the list's element ids:
+	// the name, with the host where another stack listed has it too. ShowHost is
+	// the host written beside the name where no head says it.
+	At, Key, ShowHost string
+	HostID, HostName  string
+	Level, Words      string
 	// Told is set where a notice on the page already says the words.
 	Told bool
 	// Pips are drawn where not every container runs.
@@ -156,7 +160,7 @@ func (i stackItem) Sentence() string {
 
 func itemOf(row stackRow) stackItem {
 	i := stackItem{
-		Name: row.Name, Href: stackHref(row.Name), HostID: row.HostID, HostName: row.HostName,
+		Name: row.Name, Href: stackHref(row.At), At: row.At, HostID: row.HostID, HostName: row.HostName,
 		Level: row.Level, Words: row.Words,
 		Address: row.Address, Version: row.Version, Deployed: row.Deployed, DeployKnown: row.Recorded, Update: row.Updates > 0,
 		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level], Reading: row.Reading,
@@ -196,7 +200,7 @@ func itemOf(row stackRow) stackItem {
 func (v *stacksView) tell(told map[string]bool) {
 	for _, list := range append([][]stackItem{v.Items}, groupItems(v.Groups)...) {
 		for i := range list {
-			list[i].Told = told[list[i].Name]
+			list[i].Told = told[list[i].At]
 		}
 	}
 }
@@ -208,20 +212,22 @@ func groupItems(groups []stackGroup) (out [][]stackItem) {
 	return out
 }
 
-func unreadableItem(name string) stackItem {
+func unreadableItem(at string) stackItem {
+	_, name, _ := strings.Cut(at, "/")
 	return stackItem{
-		Name: name, Href: stackHref(name), Level: levelUnknown, Words: "unreadable", Unreadable: true, Rank: levelRank[levelUnknown],
+		Name: name, Href: stackHref(at), At: at, Level: levelUnknown, Words: "unreadable", Unreadable: true, Rank: levelRank[levelUnknown],
 		Tags: "attention", Filter: name + " unreadable",
 	}
 }
 
 // buildStacks arranges the rows for a page. groups name the hosts in view, in
 // order; one with no stacks is left out.
-func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []stackGroup, view string, role may) (v stacksView) {
+// at is the "host/name" of a stack whose data cannot be read.
+func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, at func(host, name string) string, groups []stackGroup, view string, role may) (v stacksView) {
 	v = stacksView{View: view, may: role}
 	defer func() { v.TableGroups = []stackGroup{{Items: v.Items}} }()
 	for _, s := range unreadable {
-		v.Items = append(v.Items, unreadableItem(s.Name))
+		v.Items = append(v.Items, unreadableItem(at(s.Host, s.Name)))
 	}
 	for _, row := range rows {
 		v.Items = append(v.Items, itemOf(row))
@@ -232,6 +238,16 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 	})
 	if len(v.Items) == 0 {
 		return v
+	}
+	count := map[string]int{}
+	for _, i := range v.Items {
+		count[i.Name]++
+	}
+	for n, i := range v.Items {
+		v.Items[n].Key = i.Name
+		if count[i.Name] > 1 {
+			v.Items[n].Key = strings.Replace(i.At, "/", "-", 1)
+		}
 	}
 	byName := slices.Clone(v.Items)
 	slices.SortStableFunc(byName, func(a, b stackItem) int { return strings.Compare(a.Name, b.Name) })
@@ -419,51 +435,54 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 	on := map[string]string{}
 	for _, row := range rows {
 		if multi {
-			on[row.Name] = "on " + row.HostName
+			on[row.At] = "on " + row.HostName
 		}
 	}
 	for n, item := range items {
-		named[item.Title] = true
+		// A stack's item is known by the stack's "host/name", any other by its
+		// title.
+		key := cmp.Or(stackOf(item.Href), item.Title)
+		named[key] = true
 		if id, ok := strings.CutPrefix(item.Href, hostsPath+"/"); ok && !strings.Contains(id, "/") {
 			hostItem[id] = true
 		}
 		// An inventory that was not read is said by the headline itself.
 		if item.Level() == levelWaiting {
-			waiting[item.Title] = true
+			waiting[key] = true
 		} else if item.Kind != kindUnavailable {
-			needed[item.Title] = true
+			needed[key] = true
 		}
 		if n < attentionPanelLimit {
 			alert := alertOf(item)
-			alert.On = cmp.Or(alert.On, on[item.Title])
+			alert.On = cmp.Or(alert.On, on[key])
 			alerts = append(alerts, alert)
-			told[item.Title] = true
+			told[key] = true
 		}
 	}
 	more = max(len(items)-attentionPanelLimit, 0)
 	for _, row := range rows {
 		// A silent host's own item speaks for its stacks.
 		if row.Level == levelUnknown && hostItem[row.HostID] {
-			told[row.Name] = true
+			told[row.At] = true
 			continue
 		}
-		if named[row.Name] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
+		if named[row.At] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
 			continue
 		}
-		action, href := "Open", stackHref(row.Name)
+		action, href := "Open", stackHref(row.At)
 		switch {
 		case role.CanRun() && row.Updates > 0:
 			action = "Review"
 		case role.CanOwn() && row.Words == wordsPinned && row.EditHref != "":
 			action, href = "Edit", row.EditHref
 		}
-		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), On: on[row.Name], Text: row.Words,
+		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.At), On: on[row.At], Text: row.Words,
 			Actions: []alertAction{{Label: action, Href: href, Aria: action + ": " + row.Name}}})
-		told[row.Name] = true
+		told[row.At] = true
 		if row.Level == levelWaiting {
-			waiting[row.Name] = true
+			waiting[row.At] = true
 		} else {
-			needed[row.Name] = true
+			needed[row.At] = true
 		}
 	}
 	slices.SortStableFunc(alerts, func(a, b dashAlert) int { return alertRank[a.Level] - alertRank[b.Level] })
@@ -553,7 +572,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 			host.setNotRead()
 		}
 	}
-	v.Stacks = buildStacks(rows, in.Unreadable, groups, viewOf(r, "dashboard"), role)
+	v.Stacks = buildStacks(rows, in.Unreadable, h.atOf, groups, viewOf(r, "dashboard"), role)
 	for _, name := range readingNames {
 		snap.NotRead = slices.DeleteFunc(snap.NotRead, func(n string) bool { return n == name })
 	}

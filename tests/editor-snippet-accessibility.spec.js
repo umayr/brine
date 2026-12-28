@@ -1,7 +1,8 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 
-for (const path of ['/stacks/homepage/edit', '/stacks/new']) {
+for (const path of [`${stackPath('homepage')}/edit`, '/stacks/new']) {
   test(`snippet controls are named and keyboard usable on ${path}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 850 });
     await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture snippet' } }));
@@ -23,7 +24,7 @@ for (const path of ['/stacks/homepage/edit', '/stacks/new']) {
 }
 
 test('editor exposes active file and keyboard-accessible add file dialog', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage/edit', baseURL).href);
+  await page.goto(new URL(`${stackPath('homepage')}/edit`, baseURL).href);
   await expect(page.locator('a[href*="/edit?file="][aria-current="page"]')).toHaveCount(1);
   const add = page.getByRole('button', { name: 'Add file' });
   await add.focus();
@@ -38,7 +39,7 @@ test('editor exposes active file and keyboard-accessible add file dialog', async
 
 test('failed snippet fetch reports an error without changing the draft', async ({ page }) => {
   await page.route('**/api/recipes/*', route => route.fulfill({ status: 503 }));
-  await page.goto(new URL('/stacks/homepage/edit', baseURL).href);
+  await page.goto(new URL(`${stackPath('homepage')}/edit`, baseURL).href);
   const editor = page.locator('.cm-content');
   const original = await editor.innerText();
   await page.getByRole('button', { name: 'Insert block' }).click();

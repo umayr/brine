@@ -28,7 +28,7 @@ func ruleRig(t *testing.T) (r *deployRig, after *[]*agentapi.PlannedChange) {
 	r, read := versionRig(t, nil)
 	_, after = r.host.OffersLater()
 	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)))
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	return r, after
 }
 
@@ -68,7 +68,7 @@ var waitForm = url.Values{"steps": {"same", "minor"}, "days": {"mon"}, "from": {
 
 func (r *deployRig) waiting(t *testing.T) (out []deploys.WaitingUpdate) {
 	t.Helper()
-	w := r.do("GET", "/api/stacks/web/update-rule", hostsBearer(), nil)
+	w := r.do("GET", "/api/stacks/local/web/update-rule", hostsBearer(), nil)
 	var view struct{ Waiting []deploys.WaitingUpdate }
 	if err := json.Unmarshal(w.Body.Bytes(), &view); err != nil {
 		t.Fatal(err, w.Body.String())
@@ -113,13 +113,13 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	// Checked while no rule waits, which records when this was first seen.
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9"}}
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	setDefault := func(days int) {
 		t.Helper()
 		testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(days))
 	}
 	setDefault(3)
-	if w := r.post("/web/stacks/web/update-rule", waitForm); !strings.Contains(w.Body.String(), "waits 3 days, as in Settings") {
+	if w := r.post("/web/stacks/local/web/update-rule", waitForm); !strings.Contains(w.Body.String(), "waits 3 days, as in Settings") {
 		t.Fatal(w.Body.String())
 	}
 	rows, _ := svc.Triggers(t.Context())
@@ -138,7 +138,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	if len(waiting) != 3 || waiting[0].Until.Sub(waiting[0].Since) != 72*time.Hour {
 		t.Fatalf("%+v", waiting)
 	}
-	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 	for _, want := range []string{"first seen", "waits until", "Update web to 9.9 now", `data-press="host-update-button"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q", want)
@@ -150,7 +150,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	}
 	// A tag that changed in place starts again.
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9-rebuilt"}}
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	if got := due(); !slices.Equal(got, []string{"same"}) {
 		t.Fatal("a rebuilt tag is taken at once", got)
 	}
@@ -162,7 +162,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	// A rule's own days win over the default.
 	form := url.Values{"wait": {"20"}}
 	maps.Copy(form, waitForm)
-	if w := r.post("/web/stacks/web/update-rule", form); !strings.Contains(w.Body.String(), "waits 20 days<") {
+	if w := r.post("/web/stacks/local/web/update-rule", form); !strings.Contains(w.Body.String(), "waits 20 days<") {
 		t.Fatal(w.Body.String())
 	}
 	rows, _ = svc.Triggers(t.Context())
@@ -172,7 +172,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	}
 	for _, bad := range []string{"-1", "31", "soon"} {
 		form.Set("wait", bad)
-		if w := r.post("/web/stacks/web/update-rule", form); !strings.Contains(w.Body.String(), "Nothing was changed") {
+		if w := r.post("/web/stacks/local/web/update-rule", form); !strings.Contains(w.Body.String(), "Nothing was changed") {
 			t.Fatal(bad, w.Body.String())
 		}
 	}
@@ -184,20 +184,20 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	t.Parallel()
 	r, _ := waitRig(t)
 	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
-	r.post("/web/stacks/web/update-rule", waitForm)
+	r.post("/web/stacks/local/web/update-rule", waitForm)
 	rule := webhooks.Trigger{Steps: []string{"minor"}}
 	tag := func(tag string) *agentapi.NewerTag {
 		return &agentapi.NewerTag{Step: "minor", Tag: tag, Digest: "sha256:" + tag}
 	}
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_CURRENT
 	r.host.Newer = []*agentapi.NewerTag{tag("9.9")}
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	r.age(t, 10)
 	if got := offered(r.handler.Deploys.Offers(mustStack(t, r), rule).Due); !slices.Equal(got, []string{"minor 9.9"}) {
 		t.Fatal(got)
 	}
 	r.host.Newer, r.host.Also = []*agentapi.NewerTag{tag("9.10")}, []*agentapi.NewerTag{{Tag: "9.9", Digest: "sha256:9.9"}}
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	if last := r.host.Asked[len(r.host.Asked)-1]; !slices.Equal(last.GetAlsoTags(), []string{"9.9"}) {
 		t.Fatal(last.GetAlsoTags())
 	}
@@ -209,7 +209,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	}
 	// Withdrawn, it is offered no more.
 	r.host.Also = nil
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	if got := r.handler.Deploys.Offers(mustStack(t, r), rule).Due; got != nil {
 		t.Fatal("a withdrawn version is taken", got)
 	}
@@ -221,10 +221,10 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 	t.Parallel()
 	r, _ := waitRig(t)
 	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
-	r.post("/web/stacks/web/update-rule", waitForm)
+	r.post("/web/stacks/local/web/update-rule", waitForm)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	r.host.Moved = map[string]bool{}
-	r.post("/web/stacks/web/updates", nil)
+	r.post("/web/stacks/local/web/updates", nil)
 	r.age(t, 4)
 	rule := webhooks.Trigger{Steps: []string{"same"}}
 	due := r.handler.Deploys.Offers(mustStack(t, r), rule).Due

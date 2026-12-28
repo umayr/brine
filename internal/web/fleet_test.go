@@ -330,7 +330,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	if _, ok := got["unread"]; ok {
 		t.Error("a host not read has an item")
 	}
-	if it := got["shop"]; it.Kind != "db crashed" || it.Meta != "on ok" || it.Since != "1 minute ago" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/shop" || it.AtLabel != "" || !it.At.IsZero() {
+	if it := got["shop"]; it.Kind != "db crashed" || it.Meta != "on ok" || it.Since != "1 minute ago" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/h-ok/shop" || it.AtLabel != "" || !it.At.IsZero() {
 		t.Errorf("stack on a paired host: %+v", it)
 	}
 	if len(got) != 5 {

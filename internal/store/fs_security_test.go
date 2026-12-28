@@ -44,7 +44,7 @@ func TestEngineNetworkNames(t *testing.T) {
 			t.Errorf("create %s: %v", name, err)
 		}
 		cloned := false
-		if _, err := st.CreateGitAttempt(t.Context(), name, &store.GitSource{}, "", func(context.Context, string) error { cloned = true; return nil }); err == nil || cloned {
+		if _, err := st.CreateGitAttempt(t.Context(), "", name, &store.GitSource{}, "", func(context.Context, string) error { cloned = true; return nil }); err == nil || cloned {
 			t.Errorf("create %s from Git: %v, cloned %v", name, err, cloned)
 		}
 	}
@@ -108,17 +108,17 @@ func TestFSStore_RejectsTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := &store.GitSource{URL: "https://example.com/r.git", Branch: "main", Folder: "../../etc"}
-	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "compose.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "", "git-stack", src, "compose.pkl"); err == nil {
 		t.Error("CreateFromGit with traversal folder = nil error, want rejection")
 	}
 	src.Folder = ""
-	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "../../../etc/passwd.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "", "git-stack", src, "../../../etc/passwd.pkl"); err == nil {
 		t.Error("CreateFromGit with traversal entrypoint = nil error, want rejection")
 	}
-	if _, err := st.CreateFromGit("git-stack", "git-stack", src, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("git-stack", "", "git-stack", src, "compose.pkl"); err != nil {
 		t.Fatalf("CreateFromGit valid: %v", err)
 	}
-	if _, err := st.CreateFromGit("git-stack", "git-stack", &store.GitSource{URL: "u", Branch: "b", Folder: "/abs"}, "compose.pkl"); err == nil {
+	if _, err := st.CreateFromGit("git-stack", "", "git-stack", &store.GitSource{URL: "u", Branch: "b", Folder: "/abs"}, "compose.pkl"); err == nil {
 		t.Error("CreateFromGit with absolute folder = nil error, want rejection")
 	}
 }

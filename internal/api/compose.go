@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
@@ -146,6 +147,10 @@ func composeEnvFiles(files []host.ComposeEnvFile) []composeEnvFile {
 // convertCompose converts a file or a running app, or writes why it cannot.
 func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, req composeRequest) (dill.Running, bool) {
 	if req.Host != "" {
+		// A paired host goes by the name a stack's address gives it, or its ID.
+		if id, ok := hosts.ByAddressName(h.Paired, req.Host); ok && id != "" {
+			req.Host = id
+		}
 		if req.Compose != "" || req.Folder != "" || len(req.EnvFiles) > 0 || req.Running {
 			writeError(w, http.StatusBadRequest, "a running app is read from its host: give only name, host, project and services")
 			return dill.Running{}, false
@@ -193,6 +198,14 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	req.Name = name
+	target, known := "", true
+	if req.Host != "" && req.Host != hostdeploy.LocalHost {
+		target, known = hosts.ByAddressName(h.Paired, req.Host)
+	}
+	if !known {
+		writeError(w, http.StatusBadRequest, "host: there is no such host")
+		return
+	}
 	converted, ok := h.convertCompose(w, r, req)
 	if !ok {
 		return
@@ -202,7 +215,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 	if content == "" {
 		content = string(result.Pkl)
 	}
-	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), target, name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(content, name)}, result.Values, nil)
 	if err != nil {
 		status := http.StatusBadRequest
@@ -212,24 +225,17 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, status, err.Error())
 		return
 	}
-	audit.NoteMade(r.Context(), name, stack.ID)
+	audit.NoteMade(r.Context(), stack.Host, name, stack.ID)
 	// Held so that nothing deploys it before its target is set.
 	unlock, admitted := h.admitStack(w, r, stack.ID)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	if paired := req.Host; paired != "" && paired != hostdeploy.LocalHost {
-		if err := h.Stacks.SetHost(stack.ID, paired); err != nil {
-			writeError(w, http.StatusInternalServerError, "The stack was created, but its target could not be set. Set it before you plan.")
-			return
-		}
-		stack.Host = paired
-	}
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	h.Versions.Saved(r.Context(), stack.ID, auth.By(r.Context()), history.API)
-	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
+	writeJSON(w, http.StatusCreated, h.stackReadMetadata(stack))
 }

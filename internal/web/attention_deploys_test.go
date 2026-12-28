@@ -38,7 +38,7 @@ func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.O
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
 	}
-	return stackDeploy{Stack: stack, HostName: host, Record: rec}
+	return stackDeploy{Stack: "local/" + stack, HostName: host, Record: rec}
 }
 
 // Deploy records through a paired host or Brine's own agent are in the queue
@@ -67,7 +67,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	for _, item := range items {
-		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/failed?tab=history" || item.Meta != "") {
+		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/local/failed?tab=history" || item.Meta != "") {
 			t.Errorf("failed item: %+v", item)
 		}
 		if item.Title == "acked" && !strings.Contains(item.Reason, "acknowledged") {
@@ -109,16 +109,16 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"paired@h1"}) {
+	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"h1/paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
 	enableDeploys(t, h, h.Deploys.Requests.Deps, true)
 	got, bad := h.home.readDeploys(stacks)
-	if bad || !reflect.DeepEqual(names(got), []string{"local@local", "paired@h1"}) {
+	if bad || !reflect.DeepEqual(names(got), []string{"h1/paired@h1", "local/local@local"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
 	for _, d := range got {
-		if want := map[string]string{"local": "this host", "paired": "alpha"}[d.Stack]; d.HostName != want {
+		if want := map[string]string{"local/local": "this host", "h1/paired": "alpha"}[d.Stack]; d.HostName != want {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}
@@ -138,7 +138,7 @@ func TestInterruptedUpdateAttention(t *testing.T) {
 		t.Fatalf("%+v", items)
 	}
 	sent := now.Add(-time.Second)
-	running := map[string]stackDeploy{"web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
+	running := map[string]stackDeploy{"local/web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
 	if items := interruptedAttention(in, running); len(items) != 0 {
 		t.Fatalf("a running update is not interrupted: %+v", items)
 	}

@@ -78,7 +78,7 @@ func TestEachAppIsLinkedAndFoundByName(t *testing.T) {
 		t.Errorf("one port: %s", row)
 	}
 
-	detail := rig.get("/stacks/media").Body.String()
+	detail := rig.get("/stacks/local/media").Body.String()
 	for _, want := range []string{`data-key="o"`, "<span>2 apps</span>", `aria-label="Open sonarr, sonarr.example.com"`, "data-service-port>:9117<"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("stack page lacks %q", want)

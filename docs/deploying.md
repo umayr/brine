@@ -368,7 +368,7 @@ images stay on the host** if you cancel. A successful update is a deploy.
 
 Brine says when the registry has another image under a service's tag than the one
 that runs: on the stack list and stack page, in
-`GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
+`GET /api/stacks/{host}/{name}/updates` and on [/metrics](metrics.md). Act on it with
 **Update**. Nothing is pulled or deployed by the check. The Dashboard and the
 stack's page say **image update waiting**; **Review** on the stack's page plans
 the update.

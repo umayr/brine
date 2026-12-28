@@ -45,7 +45,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			git("init", "-q")
 			git("add", ".")
 			git("commit", "-q", "-m", "source")
-			if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+			if _, err := r.store.CreateFromGit("g", "", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			outside := filepath.Join(t.TempDir(), "outside")
@@ -59,7 +59,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			}
 
 			// Deploy refuses before the host is asked anything.
-			w := r.post("/web/stacks/g/host/plan", nil)
+			w := r.post("/web/stacks/local/g/host/plan", nil)
 			body := w.Body.String()
 			if strings.Contains(body, "Apply to this host") || r.host.Applies != 0 {
 				t.Fatalf("up: %d %s", w.Code, body)
@@ -80,7 +80,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			// A reviewed stop and down name the labels and send no project.
 			for _, action := range []hostdeploy.Action{hostdeploy.ActionStop, hostdeploy.ActionDown} {
 				before := r.host.Applies
-				w = r.post("/web/stacks/g/host/plan", url.Values{"action": {string(action)}})
+				w = r.post("/web/stacks/local/g/host/plan", url.Values{"action": {string(action)}})
 				body := w.Body.String()
 				if w.Code != 200 || !strings.Contains(body, "without the project") || !strings.Contains(body, wantText) || strings.Contains(body, "Not deployed by Brine") {
 					t.Fatalf("%s plan: %d %s", action, w.Code, body)
@@ -89,7 +89,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 					t.Fatalf("%s sent a project: %+v", action, req)
 				}
 				id := requestID(t, body)
-				w = r.post("/web/stacks/g/host/apply", url.Values{"request": {id}})
+				w = r.post("/web/stacks/local/g/host/apply", url.Values{"request": {id}})
 				if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || r.host.Applies != before+1 {
 					t.Fatalf("%s apply: %d %s", action, w.Code, w.Body.String())
 				}
@@ -99,7 +99,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 				}
 				// The host is asked about the finished request before the next.
 				r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
-				r.do("GET", "/web/stacks/g/host/status?request="+id, r.session, nil)
+				r.do("GET", "/web/stacks/local/g/host/status?request="+id, r.session, nil)
 			}
 
 			// Nobody is there to review it, so an unattended trigger sends nothing.
@@ -129,7 +129,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 				t.Fatal(err)
 			}
 			testutil.Write(t, entry, "amends \"dill.pkl\"\n")
-			if w = r.post("/web/stacks/g/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to this host") {
+			if w = r.post("/web/stacks/local/g/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to this host") {
 				t.Fatalf("repaired: %d %s", w.Code, w.Body.String())
 			}
 		})
@@ -160,18 +160,18 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err := r.store.CreateFromGit("g", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("g", "", "g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	testutil.OK(t, os.Remove(entry))
 	testutil.OK(t, os.Symlink(outside, entry))
 	r.store.SetHost("g", "h1")
-	w := r.post("/web/stacks/g/host/plan", nil)
+	w := r.post("/web/stacks/local/g/host/plan", nil)
 	body := w.Body.String()
 	if !strings.Contains(body, "compose.pkl is a link that is absolute") || strings.Contains(body, outside) || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("up: %d %s", w.Code, body)
 	}
-	w = r.post("/web/stacks/g/host/plan", url.Values{"action": {"stop"}})
+	w = r.post("/web/stacks/local/g/host/plan", url.Values{"action": {"stop"}})
 	if body = w.Body.String(); w.Code != 200 || !strings.Contains(body, "without the project") {
 		t.Fatalf("stop: %d %s", w.Code, body)
 	}
@@ -191,13 +191,13 @@ func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside-synthetic")
 	testutil.Write(t, outside, "sensitive-synthetic")
 	testutil.OK(t, os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "shared.pkl")))
-	w := r.post("/web/stacks/web/host/plan", nil)
+	w := r.post("/web/stacks/local/web/host/plan", nil)
 	body := w.Body.String()
 	if strings.Contains(body, "Apply to this host") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.PlanReqs) != 0 || strings.Contains(body, "synthetic") {
 		t.Fatalf("up: %d %s (host asked %d times)", w.Code, body, len(r.host.PlanReqs))
 	}
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionStop, hostdeploy.ActionDown} {
-		w = r.post("/web/stacks/web/host/plan", url.Values{"action": {string(action)}})
+		w = r.post("/web/stacks/local/web/host/plan", url.Values{"action": {string(action)}})
 		body = w.Body.String()
 		if w.Code != 200 || !strings.Contains(body, "without the project") {
 			t.Fatalf("%s: %d %s", action, w.Code, body)

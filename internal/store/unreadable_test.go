@@ -27,7 +27,7 @@ func TestUnreadableStacksAreNamedAndCanBeDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Unreadable()
-	if err != nil || len(got) != 2 || got[0] != (UnreadableStack{"damaged", "damaged", true}) || got[1] != (UnreadableStack{"half", "half", true}) {
+	if err != nil || len(got) != 2 || got[0] != (UnreadableStack{"damaged", "damaged", "", true}) || got[1] != (UnreadableStack{"half", "half", "", true}) {
 		t.Fatalf("unreadable: %+v %v", got, err)
 	}
 	if err := s.DeleteUnreadable("good"); err == nil {

@@ -23,7 +23,7 @@ func (h *catalogPages) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName(recipe.ID), StrictName: recipe.UsesSecrets()}
+	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName("", recipe.ID), StrictName: recipe.UsesSecrets()}
 	for _, f := range recipe.Fields {
 		in := catalog.Input{Name: f.Name, Label: f.Label, Type: catalog.TypeText, Default: f.Value(), Required: true}
 		if f.IsPort() {
@@ -62,12 +62,12 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.refuseEntries(w, "No stack was created", refused...)
 		return
 	}
-	made, err := h.Stacks.CreateFiles(name, recipes.MainFile, files)
+	made, err := h.Stacks.CreateFiles("", name, recipes.MainFile, files)
 	if err != nil {
 		h.refuseEntries(w, "No stack was created", nameProblem("stack", name, err))
 		return
 	}
-	audit.NoteMade(r.Context(), name, made.ID)
+	audit.NoteMade(r.Context(), made.Host, name, made.ID)
 	defer h.Agent.Dill().LockStack(made.ID)()
 	if err := h.Stacks.RecordMaker(made.ID, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
@@ -78,7 +78,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 	if len(secrets) > 0 {
 		left["secret"] = secrets
 	}
-	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
+	w.Header().Set("HX-Redirect", madeLocation(r, h.at(made), left))
 	w.WriteHeader(http.StatusOK)
 }
 

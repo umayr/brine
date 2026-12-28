@@ -13,13 +13,15 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://localhost:8080/api/stack
 
 ## Stacks
 
-All `{name}` routes start with `/api/stacks/{name}`.
+A stack is addressed by its host and its name: `/api/stacks/{host}/{name}`, where
+`local` is Brine's own host. The list gives each stack's `host`. All `.../` routes below
+start with that address.
 
 | Route | Does |
 |---|---|
 | `GET/POST /api/stacks` | List, create with `{"name":"…","pkl_content":"…"}` |
 | `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`, and `"submodules":true` fetches its [submodules](git.md#submodules). An unknown or missing field is named |
-| `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
+| `GET/PUT/DELETE /api/stacks/{host}/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
 | `GET .../containers/{container}/logs` | A container of the stack, by name or ID: its logs as [events](containers.md), `?tail=100&follow=true` |
 | `GET .../requests`, `/{id}` | [Requests to the host](#plan-then-apply) |
@@ -135,9 +137,9 @@ deployed), `waiting` ([versions too new](deploying.md#waiting-before-a-new-versi
 With the role of a teardown ([snapshots](snapshots.md)).
 
 ```text
-GET  /api/stacks/{name}/snapshots      image_missing: the image is gone
-POST /api/stacks/{name}/restore-data   {"service":"db","snapshot":"<id>","confirm":"<stack>"}
-POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
+GET  /api/stacks/{host}/{name}/snapshots      image_missing: the image is gone
+POST /api/stacks/{host}/{name}/restore-data   {"service":"db","snapshot":"<id>","confirm":"<stack>"}
+POST /api/stacks/{host}/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 ```
 
 - `restore-data` takes `"restore_unrecorded":true` for snapshots Brine has no
@@ -149,7 +151,7 @@ POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 
 ## Delete
 
-`DELETE /api/stacks/{name}`. On Brine's own host it answers `409` while a container
+`DELETE /api/stacks/{host}/{name}`. On Brine's own host it answers `409` while a container
 of the stack remains, and an error when that cannot be read. Say what happens to them:
 
 - `{"remove_containers": true}` removes them first. Add `"confirm":"<stack name>"`
@@ -174,7 +176,7 @@ stacks.
 |---|---|
 | `GET /api/catalog` | The [apps](catalog.md) with their inputs, and what could not be read |
 | `POST /api/catalog/stacks` | `{"source","app","name","host"?,"values"?}` makes a stack: `201` with `name` and `secrets_needed`, or `400` with `problems`. `values` is input name to text; a secret is refused. Nothing is deployed. Owner only |
-| `GET /api/stacks/{name}/recipe` | Whether the app a stack was made from has a [newer recipe](catalog.md#a-newer-recipe): `state` is `none`, `unavailable`, `current`, `newer`, `skipped` or `unknown`, with `refused`, `difference`, `conflicts` and `new_inputs`. Accepting is in the browser. Owner only |
+| `GET /api/stacks/{host}/{name}/recipe` | Whether the app a stack was made from has a [newer recipe](catalog.md#a-newer-recipe): `state` is `none`, `unavailable`, `current`, `newer`, `skipped` or `unknown`, with `refused`, `difference`, `conflicts` and `new_inputs`. Accepting is in the browser. Owner only |
 
 ## Containers and images
 
@@ -223,9 +225,9 @@ credential gets `403`. The MCP server at `/mcp` does the same.
 | Route | Does |
 |---|---|
 | `GET /api/agent/stacks` | The token's stacks |
-| `GET /api/agent/stacks/{name}` | Files, names of variables, containers, waiting drafts and `source_digest` |
-| `GET /api/agent/stacks/{name}/logs?container=&lines=` | The last 1 to 500 lines, at most 64 KiB, as `untrusted_lines`. Needs the token's right to logs |
-| `POST /api/agent/check` | Checks `{"stack","files","new"?,"source_digest"?}` and saves nothing |
+| `GET /api/agent/stacks/{host}/{name}` | Files, names of variables, containers, waiting drafts and `source_digest` |
+| `GET /api/agent/stacks/{host}/{name}/logs?container=&lines=` | The last 1 to 500 lines, at most 64 KiB, as `untrusted_lines`. Needs the token's right to logs |
+| `POST /api/agent/check` | Checks `{"host","stack","files","new"?,"source_digest"?}` and saves nothing |
 | `GET/POST /api/agent/drafts` | List, or save one: the same body with an optional `note`. Answers its `id` and the `review` address |
 | `GET/PUT/DELETE /api/agent/drafts/{id}` | Read, replace or discard. Only the token that saved it changes it |
 | `POST /api/agent/drafts/{id}/plan` | What deploying it would change. It cannot be applied |

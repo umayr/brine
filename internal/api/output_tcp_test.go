@@ -28,7 +28,7 @@ func TestLifecycleNonreadingTCPClient(t *testing.T) {
 	h.Deploys = host.service
 	joined := make(chan struct{})
 	router := chi.NewRouter()
-	router.Post("/api/stacks/{name}/stop", func(w http.ResponseWriter, r *http.Request) {
+	router.Post("/api/stacks/{host}/{name}/stop", func(w http.ResponseWriter, r *http.Request) {
 		defer close(joined)
 		h.lifecycle(w, r, "stop")
 	})
@@ -51,7 +51,7 @@ func TestLifecycleNonreadingTCPClient(t *testing.T) {
 		tcp.SetReadBuffer(1024)
 	}
 	c.SetWriteDeadline(time.Now().Add(time.Second))
-	if _, err = io.WriteString(c, "POST /api/stacks/demo/stop HTTP/1.1\r\nHost: synthetic\r\nContent-Length: 0\r\n\r\n"); err != nil {
+	if _, err = io.WriteString(c, "POST /api/stacks/local/demo/stop HTTP/1.1\r\nHost: synthetic\r\nContent-Length: 0\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	// Deliberately never read response headers or body.

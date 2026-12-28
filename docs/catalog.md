@@ -48,7 +48,7 @@ already has stays, also when the app's default changed.
   [an agent's source](security.md#agents) nobody has applied.
 - New secrets need the same host as making the stack does.
 
-`GET /api/stacks/{name}/recipe` (owner) says whether there is one and what it
+`GET /api/stacks/{host}/{name}/recipe` (owner) says whether there is one and what it
 would change. Accepting needs a browser session.
 
 ## Other catalogs

@@ -22,6 +22,7 @@ import (
 // hostRecordView is one request as the pages tell it: a line, and what the line
 // opens to.
 type hostRecordView struct {
+	Ref                        string
 	Stack, HostName, RequestID string
 	// In is "history" for the copy in the History tab, whose parts have other IDs
 	// than those of the copy on the Overview.
@@ -124,7 +125,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 // with many views reads once: it decodes every record.
 func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdeploy.Record, refs map[[2]string]string) *hostRecordView {
 	v := &hostRecordView{
-		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Fallback: fallbackText(rec.Fallback),
+		Stack: rec.Stack, Ref: h.refOf(rec.StackID, rec.Host, rec.Stack), HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Fallback: fallbackText(rec.Fallback),
 		Outcome: string(rec.Outcome), Reason: string(rec.Reason), Actor: rec.Actor, At: rec.Sent(),
 		Acknowledged: rec.Acknowledged, TakeOver: rec.TakeOver, NoRollback: rec.NoRollback, Restored: RestoredNote(rec),
 		Course: courseOf(rec), Poll: rec.Unresolved() || rec.State == hostdeploy.StateReviewed, Follows: h.Deploys.Following(rec.StackID, rec.RequestID),
@@ -442,6 +443,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	data := struct {
 		Stack    string
+		Ref      string
 		Blocking *hostRecordView
 		// Unreadable names the records that are not among Entries.
 		Unreadable string
@@ -454,7 +456,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 		Older    int
 		Versions *versionList
 		CanClear bool
-	}{Stack: stack.Name}
+	}{Stack: stack.Name, Ref: h.at(stack)}
 	if unreadable != nil {
 		data.Unreadable = h.hostMessage(err).Text
 	}
@@ -463,6 +465,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	refs := deploys.ImageRefs(whole)
 	view := func(rec *hostdeploy.Record, unasked error) *hostRecordView {
 		v := h.recordViewNamed(rec, whole, refs)
+		v.Ref = data.Ref
 		if unasked != nil && rec.Unresolved() {
 			v.unanswered(rec, h.hostMessage(unasked), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
 		}

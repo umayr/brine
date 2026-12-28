@@ -3,6 +3,7 @@ package auth
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -27,16 +28,16 @@ var proposeRoutes = map[string]bool{
 	"GET /mcp":    true,
 	"DELETE /mcp": true,
 
-	"GET /api/agent/stacks":             true,
-	"GET /api/agent/stacks/{name}":      true,
-	"GET /api/agent/stacks/{name}/logs": true,
-	"POST /api/agent/check":             true,
-	"GET /api/agent/drafts":             true,
-	"POST /api/agent/drafts":            true,
-	"GET /api/agent/drafts/{id}":        true,
-	"PUT /api/agent/drafts/{id}":        true,
-	"DELETE /api/agent/drafts/{id}":     true,
-	"POST /api/agent/drafts/{id}/plan":  true,
+	"GET /api/agent/stacks":                    true,
+	"GET /api/agent/stacks/{host}/{name}":      true,
+	"GET /api/agent/stacks/{host}/{name}/logs": true,
+	"POST /api/agent/check":                    true,
+	"GET /api/agent/drafts":                    true,
+	"POST /api/agent/drafts":                   true,
+	"GET /api/agent/drafts/{id}":               true,
+	"PUT /api/agent/drafts/{id}":               true,
+	"DELETE /api/agent/drafts/{id}":            true,
+	"POST /api/agent/drafts/{id}/plan":         true,
 }
 
 // maxBoundStacks bounds the stacks of one token.
@@ -129,19 +130,23 @@ func (a *Authenticator) permitsProposal(r *http.Request, p *Proposer) bool {
 	if !a.proposing(r) {
 		return false
 	}
-	name, inPath := a.routeStack(r)
-	return !inPath || a.listed(p.Stacks, name)
+	host, name, inPath := a.routeStack(r)
+	return !inPath || a.listed(p.Stacks, host, name)
 }
 
-// listed reports whether the stack that has the name is one of stacks. Where
-// none can be told, the name they were listed by counts, and reading says so.
-func (a *Authenticator) listed(stacks []BoundStack, name string) bool {
-	if a.stackNamed != nil {
-		if id, _, err := a.stackNamed(name); err == nil {
-			return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Ref() == id })
-		}
+// listed reports whether the stack that has the host and name is one of stacks.
+// Where the host has no such stack, the name they were listed by counts, and
+// reading says that there is none.
+func (a *Authenticator) listed(stacks []BoundStack, host, name string) bool {
+	if a.stackNamed == nil {
+		return false
 	}
-	return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name })
+	// One that cannot be read still has its ID, and reading says what is wrong.
+	id, _, err := a.stackNamed(host, name)
+	if errors.Is(err, store.ErrStackNotFound) {
+		return slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name })
+	}
+	return id != "" && slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Ref() == id })
 }
 
 // CreateProposeToken makes a token that only proposes changes, as CreateToken

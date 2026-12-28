@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/auth"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
@@ -20,8 +18,7 @@ func (h *editorPages) gitRemoteStack(w http.ResponseWriter, r *http.Request) (st
 		http.Error(w, "Only the owner, signed in with a browser session, can do this", http.StatusForbidden)
 		return nil, "", nil, false
 	}
-	name := chi.URLParam(r, "name")
-	id, ok := h.alertStackAt(w, name)
+	id, ok := h.alertStackAt(w, r)
 	if !ok {
 		return
 	}
@@ -61,7 +58,7 @@ func (h *editorPages) stackGitRemoteReview(w http.ResponseWriter, r *http.Reques
 		h.renderAlert(w, "error", "The remote's version cannot be used: "+err.Error())
 		return
 	}
-	h.render(w, "git-remote", map[string]any{"Stack": stack.Name, "Review": review, "AutoDeploy": stack.Git.AutoDeploy})
+	h.render(w, "git-remote", map[string]any{"Stack": stack.Name, "Ref": h.at(stack), "Review": review, "AutoDeploy": stack.Git.AutoDeploy})
 }
 
 // stackGitRemoteApply takes the remote's version that was reviewed. It deploys

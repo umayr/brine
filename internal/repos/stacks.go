@@ -29,12 +29,13 @@ const (
 type Row struct {
 	Folder
 	State  string   `json:"state"`
-	Stacks []string `json:"stacks,omitempty"`
-	Name   string   `json:"name,omitempty"` // the name offered when adding
+	Stacks []string `json:"stacks,omitempty"` // each as address names it
+	Name   string   `json:"name,omitempty"`   // the name offered when adding
 }
 
-// Rows lists the folders found, and those of stacks already added.
-func (s *Service) Rows(r Repository) ([]Row, error) {
+// Rows lists the folders found, and those of stacks already added, which address
+// names as their addresses do.
+func (s *Service) Rows(r Repository, address func(*store.Stack) string) ([]Row, error) {
 	using, err := s.Using(r.ID)
 	if err != nil {
 		return nil, err
@@ -53,7 +54,7 @@ func (s *Service) Rows(r Repository) ([]Row, error) {
 			rows = append(rows, Row{Folder: Folder{st.Git.Folder, st.EffectiveEntrypoint()}})
 		}
 		rows[i].State, rows[i].Name = s.holds(r.ID, st), ""
-		rows[i].Stacks = append(rows[i].Stacks, st.Name)
+		rows[i].Stacks = append(rows[i].Stacks, address(st))
 	}
 	slices.SortFunc(rows, func(a, b Row) int { return strings.Compare(a.Path, b.Path) })
 	return rows, nil
@@ -121,10 +122,10 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.stacks.Find(name); err == nil {
+	if _, err := s.stacks.Find(host, name); err == nil {
 		return nil, &FieldError{"name", "a stack of that name already exists"}
 	}
-	st, err := s.stacks.CreateGitAttempt(ctx, name, r.source(f.Path), f.File, func(ctx context.Context, dest string) error {
+	st, err := s.stacks.CreateGitAttempt(ctx, host, name, r.source(f.Path), f.File, func(ctx context.Context, dest string) error {
 		return s.copyFolder(ctx, r, f, dest)
 	})
 	if err != nil {
@@ -138,12 +139,6 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*
 	defer unlock()
 	if err := s.stacks.RecordMaker(st.ID, by); err != nil {
 		return nil, err
-	}
-	if host != "" {
-		if err := s.stacks.SetHost(st.ID, host); err != nil {
-			return nil, errors.New("the stack was created, but its host could not be saved; set it on the stack's page before deploying")
-		}
-		st.Host = host
 	}
 	return st, nil
 }
@@ -161,9 +156,9 @@ const (
 	maxCompareBytes = 4 << 20
 )
 
-// Compare reads what a switch of the workspace stack name to folder would change.
-func (s *Service) Compare(ctx context.Context, id, name, folder string) (Comparison, error) {
-	mine, err := s.stacks.Find(name)
+// Compare reads what a switch of a workspace stack to folder would change.
+func (s *Service) Compare(ctx context.Context, id string, stack store.StackID, folder string) (Comparison, error) {
+	mine, err := s.stacks.Get(stack)
 	if err != nil {
 		return Comparison{}, &FieldError{"stack", "no such stack can be read"}
 	}
@@ -267,8 +262,8 @@ func (s *Service) folderFiles(ctx context.Context, checkout, folder string) (map
 // Switch changes a workspace stack's source to the repository folder, if it
 // still compares as token says. The workspace's files stay in the stack's
 // folder. Nothing is deployed, and auto-deploy is off.
-func (s *Service) Switch(ctx context.Context, id, name, folder, token string) error {
-	mine, err := s.stacks.Find(name)
+func (s *Service) Switch(ctx context.Context, id string, stack store.StackID, folder, token string) error {
+	mine, err := s.stacks.Get(stack)
 	if err != nil {
 		return &FieldError{"stack", "no such stack can be read"}
 	}

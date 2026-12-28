@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,12 +162,13 @@ func (s *FSStore) List() ([]*Stack, error) {
 }
 
 // Find is the one place that turns what a person or an address says, a stack's
-// name, into the stack. Everything else is by ID.
-func (s *FSStore) Find(name string) (*Stack, error) {
+// host ("" for this machine) and name, into the stack. Everything else is by ID.
+func (s *FSStore) Find(host, name string) (*Stack, error) {
+	notFound := fmt.Errorf("stack %q %w", name, ErrStackNotFound)
 	// No stack has a name that is none, such as a network's "proxy.internal".
 	// A folder whose name is lost goes by its ID, so that it can be deleted.
 	if ValidateStackID(StackID(name)) != nil {
-		return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
+		return nil, notFound
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -174,17 +176,23 @@ func (s *FSStore) Find(name string) (*Stack, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One that says it is on this host goes before one that may be on any.
+	var unsure error
 	for _, one := range folders {
-		if one.label() == name {
+		switch {
+		case one.label() != name || !one.on(host):
+		case one.anyHost:
+			unsure = one.err
+		default:
 			return one.stack, one.err
 		}
 	}
-	return nil, fmt.Errorf("stack %q %w", name, ErrStackNotFound)
+	return nil, cmp.Or(unsure, notFound)
 }
 
-// FolderOf is the ID of the stack Unreadable or List calls name, also of one
-// that cannot be read, or empty where that is not one folder.
-func (s *FSStore) FolderOf(name string) (id StackID) {
+// FolderOf is the ID of the stack Unreadable or List calls name on host, also of
+// one that cannot be read, or empty where that is not one folder.
+func (s *FSStore) FolderOf(host, name string) (id StackID) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	folders, err := s.scan()
@@ -192,7 +200,7 @@ func (s *FSStore) FolderOf(name string) (id StackID) {
 		return ""
 	}
 	for _, one := range folders {
-		if one.label() != name {
+		if one.label() != name || !one.on(host) {
 			continue
 		}
 		if id != "" {
@@ -225,10 +233,10 @@ func (s *FSStore) Get(id StackID) (*Stack, error) {
 	return stack, nil
 }
 
-// Create registers a stack with its compose.pkl. Like CreateFiles, it is never
+// Create registers a stack of this machine with its compose.pkl. Like CreateFiles, it is never
 // seen half made.
 func (s *FSStore) Create(name, pklContent string) (*Stack, error) {
-	return s.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": pklContent})
+	return s.CreateFiles("", name, "compose.pkl", map[string]string{"compose.pkl": pklContent})
 }
 
 func (s *FSStore) Update(id StackID, pklContent string) (result *Stack, resultErr error) {
@@ -798,7 +806,7 @@ func (s *FSStore) SetAutoRollback(id StackID, on bool) error {
 
 // CreateFromGit registers a new git-backed stack. The repo must already be
 // cloned at RepoDir(id) by the caller.
-func (s *FSStore) CreateFromGit(id StackID, name string, src *GitSource, entrypoint string) (*Stack, error) {
+func (s *FSStore) CreateFromGit(id StackID, host, name string, src *GitSource, entrypoint string) (*Stack, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackID(id); err != nil {
@@ -824,7 +832,7 @@ func (s *FSStore) CreateFromGit(id StackID, name string, src *GitSource, entrypo
 	if _, err := os.Stat(s.metaPath(id)); err == nil {
 		return nil, &ExistsError{name}
 	}
-	if err := s.nameFree(name, id); err != nil {
+	if err := s.nameFree(host, name, id); err != nil {
 		return nil, err
 	}
 	stackFD, err := s.stackFD(id)
@@ -849,6 +857,7 @@ func (s *FSStore) CreateFromGit(id StackID, name string, src *GitSource, entrypo
 	stack := &Stack{
 		ID:         id,
 		Name:       name,
+		Host:       host,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 		PklPath:    pklPath,

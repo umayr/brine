@@ -28,7 +28,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "exited",
 		Steps: []*agentapi.DeployStep{hosttest.FailedStep("waiting", "container", "web-app", 3)}})
 	testutil.OK(t, r.svc.Store.Save(rec))
-	path := "/web/stacks/web/host/status?request=" + rec.RequestID
+	path := "/web/stacks/local/web/host/status?request=" + rec.RequestID
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()
 	// The reason is said once, and not that there is none.
@@ -71,7 +71,7 @@ func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
 	running := &agentapi.DeployResult{RequestId: rec.RequestID, Outcome: "running", Steps: []*agentapi.DeployStep{
 		{Kind: "replacing", State: "running", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}, Start: timestamppb.New(now)}}}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: running}}
-	path := "/web/stacks/web/host/status?request=" + rec.RequestID
+	path := "/web/stacks/local/web/host/status?request=" + rec.RequestID
 	read := func() string { return r.do("GET", path, r.session, nil).Body.String() }
 	if body := read(); !strings.Contains(body, "<span>Replacing web</span>") || strings.Contains(body, "Connection lost") || !strings.Contains(body, `every 3s"`) {
 		t.Fatalf("running: %s", body)

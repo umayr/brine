@@ -117,7 +117,7 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	for _, g := range all {
 		stacks := []string{}
 		for _, m := range g.Stacks {
-			stacks = append(stacks, m.Name)
+			stacks = append(stacks, m.Value())
 		}
 		// One of the file also names stacks that are not there yet.
 		if g.FromFile {

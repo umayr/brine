@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Preflight checks, and going back to an earlier version, on this machine
 // against the rollback fixture's synthetic agent. "library" has two deploys
@@ -12,14 +13,14 @@ let cookies;
 async function open(page) {
   if (cookies) {
     await page.context().addCookies(cookies);
-    await page.goto(`${base}/stacks/library`);
+    await page.goto(`${base}${stackPath('library')}`);
     return;
   }
-  await page.goto(`${base}/login?next=%2Fstacks%2Flibrary`);
+  await page.goto(`${base}/login?next=%2Fstacks%2Flocal%2Flibrary`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL('**/stacks/library');
+  await page.waitForURL(`**${stackPath('library')}`);
   cookies = await page.context().cookies();
 }
 

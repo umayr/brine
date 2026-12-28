@@ -98,13 +98,13 @@ func (rig *holdRig) held(why string) {
 		if method == "POST" {
 			body = map[string]any{}
 		}
-		w := rig.do(rig.api, method, "/api/stacks/app/"+path, body)
+		w := rig.do(rig.api, method, "/api/stacks/local/app/"+path, body)
 		if text := w.Body.String(); w.Code/100 == 2 || !strings.Contains(text, why) && (path != "plan" || !strings.Contains(text, unresolved)) {
 			rig.t.Errorf("a token's %s: %d %s", path, w.Code, w.Body)
 		}
 	}
 	// A session that calls the API has no plan before it either.
-	if w := rig.send(rig.post(rig.owner, "/api/stacks/app/up", url.Values{})); w.Code/100 == 2 || !strings.Contains(w.Body.String(), why) {
+	if w := rig.send(rig.post(rig.owner, "/api/stacks/local/app/up", url.Values{})); w.Code/100 == 2 || !strings.Contains(w.Body.String(), why) {
 		rig.t.Errorf("a session's up: %d %s", w.Code, w.Body)
 	}
 	if n := rig.host.syntheticHost.sent(); n != sent {
@@ -123,7 +123,7 @@ func (rig *proposeRig) plan() (request string) {
 
 func (rig *proposeRig) review(form url.Values) string {
 	rig.t.Helper()
-	return rig.send(rig.post(rig.owner, "/web/stacks/app/host/plan", form)).Body.String()
+	return rig.send(rig.post(rig.owner, "/web/stacks/local/app/host/plan", form)).Body.String()
 }
 
 func (rig *proposeRig) request(review string) string {
@@ -138,7 +138,7 @@ func (rig *proposeRig) request(review string) string {
 func (rig *proposeRig) apply(request string) {
 	rig.t.Helper()
 	before := rig.host.appliesNow()
-	w := rig.send(rig.post(rig.owner, "/web/stacks/app/host/apply", url.Values{"request": {request}, "take_over": {"on"}}))
+	w := rig.send(rig.post(rig.owner, "/web/stacks/local/app/host/apply", url.Values{"request": {request}, "take_over": {"on"}}))
 	if rig.host.appliesNow() != before+1 {
 		rig.t.Fatal("not applied:", w.Body)
 	}
@@ -152,7 +152,9 @@ func (rig *holdRig) deploys(tr webhooks.Trigger) {
 	}
 }
 
-func (rig *holdRig) stackPage() string { return rig.page("GET", "/stacks/app", nil).Body.String() }
+func (rig *holdRig) stackPage() string {
+	return rig.page("GET", "/stacks/local/app", nil).Body.String()
+}
 
 // restart starts another Brine on what the first one left.
 func (rig *holdRig) restart() {
@@ -211,12 +213,12 @@ func TestATokenCannotApplyAnAgentsPlan(t *testing.T) {
 	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
 	request := rig.plan()
 	applied := rig.host.appliesNow()
-	r := fixtureRequest("POST", "/web/stacks/app/host/apply", url.Values{"request": {request}, "take_over": {"on"}}.Encode())
+	r := fixtureRequest("POST", "/web/stacks/local/app/host/apply", url.Values{"request": {request}, "take_over": {"on"}}.Encode())
 	r.Header.Set("Authorization", "Bearer "+rig.api)
 	if w := rig.send(r); rig.host.appliesNow() != applied {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := rig.do(rig.api, "POST", "/api/stacks/app/update", map[string]any{"request": request}); rig.host.appliesNow() != applied {
+	if w := rig.do(rig.api, "POST", "/api/stacks/local/app/update", map[string]any{"request": request}); rig.host.appliesNow() != applied {
 		t.Fatal(w.Code, w.Body)
 	}
 	rig.held(agentHeld)
@@ -310,7 +312,7 @@ func TestAHeldStackCanBeStoppedAndDeleted(t *testing.T) {
 	if w := rig.send(rig.post(rig.owner, "/containers/id-app/stop", url.Values{})); w.Code/100 == 2 && !strings.Contains(w.Body.String(), "Stop on the stack") {
 		t.Error("one container's stop:", w.Code, w.Body)
 	}
-	if w := rig.do(rig.api, "DELETE", "/api/stacks/app", map[string]any{"remove_containers": true, "confirm": "app"}); w.Code/100 != 2 {
+	if w := rig.do(rig.api, "DELETE", "/api/stacks/local/app", map[string]any{"remove_containers": true, "confirm": "app"}); w.Code/100 != 2 {
 		t.Fatal("delete:", w.Code, w.Body)
 	}
 	bare("down")
@@ -339,7 +341,7 @@ func TestOnlyASuccessfulApplyEndsTheHold(t *testing.T) {
 				rig.host.syntheticHost.mu.Lock()
 				rig.host.status = status
 				rig.host.syntheticHost.mu.Unlock()
-				rig.page("GET", "/web/stacks/app/host/status?request="+request, nil)
+				rig.page("GET", "/web/stacks/local/app/host/status?request="+request, nil)
 			}
 			ask("unknown")
 			rig.held(agentHeld)
@@ -363,7 +365,7 @@ func TestALateSuccessIsOfItsOwnSource(t *testing.T) {
 	rig.host.syntheticHost.mu.Lock()
 	rig.host.outcome, rig.host.status = "succeeded", "succeeded"
 	rig.host.syntheticHost.mu.Unlock()
-	rig.page("GET", "/web/stacks/app/host/status?request="+request, nil)
+	rig.page("GET", "/web/stacks/local/app/host/status?request="+request, nil)
 	rig.held(agentHeld)
 }
 
@@ -454,21 +456,21 @@ func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 	recipe := proposeRecipe(`read("https://` + ln.Addr().String() + `/" + read("env:DILL_VAR_IMAGE")).text`)
 	ways := map[string]func() *httptest.ResponseRecorder{
 		"a token's validate": func() *httptest.ResponseRecorder {
-			return rig.do(rig.api, "GET", "/api/stacks/app/validate", nil)
+			return rig.do(rig.api, "GET", "/api/stacks/local/app/validate", nil)
 		},
 		"the page's saved check": func() *httptest.ResponseRecorder {
-			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate/saved", url.Values{}))
+			return rig.send(rig.post(rig.owner, "/web/stacks/local/app/validate/saved", url.Values{}))
 		},
 		"the page's own saved check": func() *httptest.ResponseRecorder {
-			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate/saved", url.Values{"live": {"1"}}))
+			return rig.send(rig.post(rig.owner, "/web/stacks/local/app/validate/saved", url.Values{"live": {"1"}}))
 		},
 		"the editor's Validate": func() *httptest.ResponseRecorder {
-			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate", url.Values{"pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
+			return rig.send(rig.post(rig.owner, "/web/stacks/local/app/validate", url.Values{"pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
 		},
 		"the editor's live check": func() *httptest.ResponseRecorder {
-			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate", url.Values{"live": {"1"}, "pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
+			return rig.send(rig.post(rig.owner, "/web/stacks/local/app/validate", url.Values{"live": {"1"}, "pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
 		},
-		"the list of jobs": func() *httptest.ResponseRecorder { return rig.page("GET", "/web/stacks/app/jobs", nil) },
+		"the list of jobs": func() *httptest.ResponseRecorder { return rig.page("GET", "/web/stacks/local/app/jobs", nil) },
 	}
 	// They do evaluate a person's own.
 	for name, ask := range ways {
@@ -490,7 +492,7 @@ func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 			before = n
 		}
 	}
-	for _, path := range []string{"/stacks/app", "/stacks"} {
+	for _, path := range []string{"/stacks/local/app", "/stacks"} {
 		if w := rig.page("GET", path, nil); w.Code != http.StatusOK || started() != before {
 			t.Errorf("%s: %d, evaluated %d times", path, w.Code, started()-before)
 		}

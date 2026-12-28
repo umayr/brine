@@ -33,7 +33,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
 	token := f.token(t, "ci", auth.RoleOwner)
-	good := `{"name":"media","note":"","stacks":["db","web"]}`
+	good := `{"name":"media","note":"","stacks":["local/db","local/web"]}`
 	tokened := withToken(token, http.MethodPost, "/api/groups")
 	tokened.Body, tokened.ContentLength = io.NopCloser(strings.NewReader(good)), int64(len(good))
 	tokened.Header.Set("Content-Type", "application/json")
@@ -43,7 +43,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 		"deployer":                  jsonAs(f, deployer, true, http.MethodPost, "/api/groups", good),
 		"no CSRF":                   jsonAs(f, owner, false, http.MethodPost, "/api/groups", good),
 		"a token":                   tokened,
-		"a stack that is not there": jsonAs(f, owner, true, http.MethodPost, "/api/groups", `{"name":"x","stacks":["gone"]}`),
+		"a stack that is not there": jsonAs(f, owner, true, http.MethodPost, "/api/groups", `{"name":"x","stacks":["local/gone"]}`),
 	} {
 		if w := f.send(r); w.Code < 300 {
 			t.Errorf("%s saved a group: %d", name, w.Code)
@@ -83,7 +83,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	}
 
 	// Moved, then shown by the page, the list and a new run.
-	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
+	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"local/web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", w.Code, w.Body)
 	}
 	if names, err := f.s.groups.Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
@@ -99,7 +99,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if page := get("/settings/groups"); !strings.Contains(page, "Move db up") || !strings.Contains(page, "Remove the group media?") {
 		t.Error("the groups page")
 	}
-	if page := get("/runs?group=" + id + "&action=stop"); !strings.Contains(page, `value="web" checked`) || strings.Index(page, `value="web" checked`) > strings.Index(page, `value="db" checked`) || !strings.Contains(page, `value="Stop media"`) {
+	if page := get("/runs?group=" + id + "&action=stop"); !strings.Contains(page, `value="local/web" checked`) || strings.Index(page, `value="local/web" checked`) > strings.Index(page, `value="local/db" checked`) || !strings.Contains(page, `value="Stop media"`) {
 		t.Error("the new run is not the group's")
 	}
 	only := get("/web/stacks?group=" + id)

@@ -109,7 +109,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	if !has(p, "Dill outcome", "failed") || !has(p, "Dill reason", "boom: raw reason") || !has(p, "Source revision", hosttest.RevID(2)) || !has(p, "Stack source", "git") {
 		t.Errorf("raw values missing: %+v", p.Fields)
 	}
-	if p.Links[0].Href != "/stacks/other?tab=history" {
+	if p.Links[0].Href != "/stacks/local/other?tab=history" {
 		t.Errorf("history link %q", p.Links[0].Href)
 	}
 	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "this host") {
@@ -149,12 +149,12 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	for _, c := range cases {
-		got := deployRecords([]*hostdeploy.Record{c.rec}, func(string) string { return "x" }, now, 15*time.Minute)
+		got := deployRecords([]*hostdeploy.Record{c.rec}, func(string) string { return "x" }, recordHref, now, 15*time.Minute)
 		if len(got) != 1 || got[0].Outcome != c.outcome || got[0].Label != c.lbl {
 			t.Errorf("%s: %+v, want %s / %s", c.name, got, c.outcome, c.lbl)
 		}
 	}
-	ack := deployRecords([]*hostdeploy.Record{cases[5].rec}, func(string) string { return "x" }, now, time.Hour)[0]
+	ack := deployRecords([]*hostdeploy.Record{cases[5].rec}, func(string) string { return "x" }, recordHref, now, time.Hour)[0]
 	found := false
 	for _, f := range ack.Fields {
 		found = found || f.Label == "Acknowledged"
@@ -162,7 +162,7 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 	if !found {
 		t.Error("acknowledged is not in the fields")
 	}
-	if fenced := deployRecords([]*hostdeploy.Record{cases[6].rec}, func(string) string { return "x" }, now, time.Hour)[0]; fenced.Tone() == "ok" {
+	if fenced := deployRecords([]*hostdeploy.Record{cases[6].rec}, func(string) string { return "x" }, recordHref, now, time.Hour)[0]; fenced.Tone() == "ok" {
 		t.Error("fenced must not look like success")
 	}
 }
@@ -221,7 +221,7 @@ func TestActivityDeployOpensToItsRecord(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome not known, acknowledged", `id="record-` + r.ID + `"`, "/stacks/demo?tab=history"} {
+	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome not known, acknowledged", `id="record-` + r.ID + `"`, "/stacks/local/demo?tab=history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the record lacks %q", want)
 		}
@@ -238,7 +238,7 @@ func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 		recs = append(recs, rec)
 	}
 	var got []string
-	for _, r := range deployRecords(recs, func(string) string { return "this machine" }, time.Now(), time.Minute) {
+	for _, r := range deployRecords(recs, func(string) string { return "this machine" }, recordHref, time.Now(), time.Minute) {
 		got = append(got, r.Actor+"="+r.Source)
 	}
 	if want := []string{"admin=Browser", "api: ci=API", "webhook: nightly=Webhook", "git: abc1234=Git auto-deploy"}; strings.Join(got, ",") != strings.Join(want, ",") {
@@ -257,7 +257,7 @@ func TestActivityNamesTheServicesOfAPerServiceAction(t *testing.T) {
 	}
 	scoped.Request = req
 	whole := hosttest.Record("local", "restart", "succeeded", "workspace", "", time.Hour, "")
-	got := deployRecords([]*hostdeploy.Record{scoped, whole}, func(string) string { return "this machine" }, time.Now(), time.Minute)
+	got := deployRecords([]*hostdeploy.Record{scoped, whole}, func(string) string { return "this machine" }, recordHref, time.Now(), time.Minute)
 	if len(got) != 2 {
 		t.Fatalf("%d records", len(got))
 	}
@@ -279,4 +279,9 @@ func TestActivityNamesTheServicesOfAPerServiceAction(t *testing.T) {
 	if field != "web, db" {
 		t.Fatalf("fields %+v", s.Fields)
 	}
+}
+
+// recordHref is a record's stack's page, as the handler gives it.
+func recordHref(rec *hostdeploy.Record) string {
+	return stackHref(hosts.StackAt(nil, storedHost(rec.Host), rec.Stack))
 }

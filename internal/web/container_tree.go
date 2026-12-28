@@ -32,7 +32,7 @@ func (h *containerPages) brineStacks() []*store.Stack {
 
 // marked is what one host's engine said, with what Brine knows in it.
 func (h *containerPages) marked(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
-	return h.namedImages(h.Deploys.MarkedOn(host, stacks, list))
+	return h.namedImages(host, h.Deploys.MarkedOn(host, stacks, list))
 }
 
 type ctrTree struct {
@@ -78,7 +78,7 @@ var ctrClassWords = map[string]string{
 
 // containerTree groups a host's containers. stale marks them as the last ones a
 // host reported, which never look current. stacks are Brine's, on every host.
-func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []*store.Stack, stale bool) ctrTree {
+func containerTree(host, hostName, address string, list []engine.ContainerInfo, stacks []*store.Stack, stale bool) ctrTree {
 	mine := map[string]bool{}
 	for _, s := range stacks {
 		if cmp.Or(s.Host, localGroupID) == host {
@@ -104,7 +104,7 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 			g.Bring = bringLink(host, k.name, members, stale)
 			tree.Others = append(tree.Others, g)
 		} else {
-			g.Href = "/stacks/" + k.name
+			g.Href = stackHref(address + "/" + k.name)
 			tree.Mine = append(tree.Mine, g)
 		}
 	}

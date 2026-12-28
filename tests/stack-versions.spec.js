@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The versions of a stack's files: in History, compared, restored and cleared. The
 // fixture's agent is synthetic; the files and their history are its own.
@@ -7,7 +8,7 @@ const overflow = page => page.evaluate(() => document.documentElement.scrollWidt
 
 // One sign-in for the file: the fixture limits them.
 let cookies;
-async function open(page, path = '/stacks/wiki?tab=history') {
+async function open(page, path = `${stackPath('wiki')}?tab=history`) {
   if (cookies) {
     await page.context().addCookies(cookies);
     await page.goto(base + path);
@@ -22,7 +23,7 @@ async function open(page, path = '/stacks/wiki?tab=history') {
 }
 
 async function save(page, text) {
-  await open(page, '/stacks/wiki/edit');
+  await open(page, `${stackPath('wiki')}/edit`);
   await page.locator('.cm-content').focus();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(text);
@@ -30,7 +31,7 @@ async function save(page, text) {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await saved).ok()).toBe(true);
   // The editor leaves for the stack's page by itself.
-  await page.waitForURL('**/stacks/wiki');
+  await page.waitForURL(`**${stackPath('wiki')}`);
 }
 
 const version = (page, n) => page.locator(`[data-version="${n}"]`);
@@ -42,7 +43,7 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await expect(page.locator('[data-versions-note]')).toContainText('not a version yet');
   await expect(page.getByRole('button', { name: 'Clear history' })).toHaveCount(0);
   await save(page, '\n// first ');
-  await open(page, '/stacks/wiki');
+  await open(page, stackPath('wiki'));
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-review] [data-host-apply-button]').click();
   await expect(page.locator('#stack-deploy [data-level="done"]')).toBeVisible();
@@ -65,7 +66,7 @@ for (const theme of ['dark', 'light']) {
       const shot = name => page.screenshot({ path: `.shots/versions-${name}-${theme}-${width}.png`, fullPage: true });
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      await open(page, '/stacks/wiki');
+      await open(page, stackPath('wiki'));
       // Restore among the stack's actions leads to the versions.
       const more = page.locator('#stack-restore-button');
       if (!await more.isVisible()) await page.getByRole('button', { name: /^(More|Actions|All actions)/ }).first().click();
@@ -110,7 +111,7 @@ for (const theme of ['dark', 'light']) {
 }
 
 test('a restore is refused when the files changed since its review', async ({ page }) => {
-  await open(page, '/stacks/wiki/restore?version=1');
+  await open(page, `${stackPath('wiki')}/restore?version=1`);
   const other = await page.context().newPage();
   await save(other, '\n// third ');
   await other.close();
@@ -123,9 +124,9 @@ for (const width of [1440, 390]) {
   test(`${width}px: a restore is a new version, deploys nothing and offers Plan`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const [from, made] = width === 1440 ? [1, 5] : [2, 6];
-    await open(page, `/stacks/wiki/restore?version=${from}`);
+    await open(page, `${stackPath('wiki')}/restore?version=${from}`);
     await page.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
-    await page.waitForURL('**/stacks/wiki?tab=history');
+    await page.waitForURL(`**${stackPath('wiki')}?tab=history`);
     await expect(version(page, made)).toContainText(`Version ${from} restored`);
     await expect(version(page, made).locator('[data-version-newest]')).toBeVisible();
     await expect(page.locator('#stack-host-history [data-host-record]')).toHaveCount(1);
@@ -154,13 +155,13 @@ test('clearing says what stays and leaves one version', async ({ page }) => {
 });
 
 test('deleting says that the history goes too', async ({ page }) => {
-  await open(page, '/stacks/wiki');
+  await open(page, stackPath('wiki'));
   await page.locator('#stack-delete-button').click();
   await expect(page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true })).toContainText('The history of its files is deleted too.');
 });
 
 test('a stack from Git has no versions here', async ({ page }) => {
-  await open(page, '/stacks/media?tab=history');
+  await open(page, `${stackPath('media')}?tab=history`);
   await expect(page.locator('#stack-host-history')).toContainText('Nothing deployed yet');
   await expect(page.locator('#stack-host-history')).not.toContainText('Versions');
   await expect(page.locator('#stack-restore-button')).toHaveCount(0);

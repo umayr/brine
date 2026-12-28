@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // A stack on this machine, on the signed-in fixture whose synthetic agent
 // answers an update's two plans and its pull. Nothing is fetched or applied.
@@ -7,11 +8,11 @@ const image = 'registry.example.com/synthetic/dashboard:stable';
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 async function open(page) {
-  await page.goto(`${base}/login?next=%2Fstacks%2Fhomepage`);
+  await page.goto(`${base}/login?next=%2Fstacks%2Flocal%2Fhomepage`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL('**/stacks/homepage');
+  await page.waitForURL(`**${stackPath('homepage')}`);
 }
 
 for (const theme of ['dark', 'light']) {
@@ -67,7 +68,7 @@ for (const theme of ['dark', 'light']) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(value => localStorage.setItem('theme', value), theme);
     const posts = [];
-    await page.route('**/web/stacks/homepage/auto-rollback', route => {
+    await page.route(`**${webStackPath('homepage')}/auto-rollback`, route => {
       posts.push([route.request().method(), route.request().postData() || '', !!route.request().headers()['x-csrf-token']]);
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
@@ -116,7 +117,7 @@ test('unticking delete data stops the review on screen from being sent', async (
   await expect(send).toBeEnabled();
   const old = await send.elementHandle();
   // The new plan never comes.
-  await page.route('**/web/stacks/homepage/host/plan', () => {});
+  await page.route(`**${webStackPath('homepage')}/host/plan`, () => {});
   // A click, not uncheck(): the box goes away with the review.
   await choice.click();
   expect(await old.evaluate(button => button.disabled)).toBe(true);

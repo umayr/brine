@@ -22,8 +22,8 @@ backup {
 
 groups {
   ["home"] {
-    "files"
-    "photos"
+    "local/files" // host/name; local is Brine's own host
+    "local/photos"
   }
 }
 

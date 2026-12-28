@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const { apiStackPath, stackPath, webStackPath } = require('./helpers/stack.cjs');
 const base=process.env.BRINE_FIXTURE_BASE_URL;
 test('Live updates is a sibling of Appearance; settings persist and reach open stack tabs',async({page,context})=>{
  await page.goto(base+'/settings');
@@ -9,8 +10,8 @@ test('Live updates is a sibling of Appearance; settings persist and reach open s
  await interval.selectOption('30');await enabled.uncheck();await expect(interval).toBeHidden();
  await page.reload();await expect(enabled).not.toBeChecked();await expect(interval).toBeHidden();
  const stack=await context.newPage();
- let reads=0;await stack.route('**/web/stacks/homepage/containers',route=>{reads++;return route.fulfill({contentType:'text/html',body:'<p>Inventory sample '+reads+'</p>'})});
- await stack.goto(base+'/stacks/homepage?tab=compose'); await stack.clock.install();
+ let reads=0;await stack.route(`**${webStackPath('homepage')}/containers`,route=>{reads++;return route.fulfill({contentType:'text/html',body:'<p>Inventory sample '+reads+'</p>'})});
+ await stack.goto(base+`${stackPath('homepage')}?tab=compose`); await stack.clock.install();
  await stack.clock.fastForward(60000); expect(reads).toBe(0);
  await stack.getByRole('tab',{name:'Overview'}).click();
  await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 1');
@@ -24,8 +25,8 @@ test('Live updates is a sibling of Appearance; settings persist and reach open s
 });
 test('an unconfirmed deletion holds the stack actions while it is pending, then releases them with the message',async({page})=>{
  let del; const plan=page.locator('#host-plan-button');
- await page.route('**/api/stacks/media',r=>{del=r});
- await page.goto(base+'/stacks/media');
+ await page.route(`**${apiStackPath('media')}`,r=>{del=r});
+ await page.goto(base+stackPath('media'));
  await expect(plan).toBeEnabled();
  await page.locator('#stack-delete-button').click();
  await page.locator('#confirm-modal').getByRole('textbox').fill('media');

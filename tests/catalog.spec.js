@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The fixture that lets a stack be created from a form.
 const base = process.env.BRINE_RECIPES_BASE_URL;
@@ -29,7 +30,7 @@ for (const [label, width, theme] of [['desktop', 1280, 'light'], ['narrow', 390,
     expect(await fits()).toBe(true);
     await apps.getByLabel('Name', { exact: true }).fill(name);
     await apps.getByLabel('Port').press('Enter');
-    await expect(page).toHaveURL(new URL(`/stacks/${name}`, base).href);
+    await expect(page).toHaveURL(new URL(stackPath(name), base).href);
 
     // The same name again is refused under its entry, which opens and keeps what was typed.
     await page.goto(new URL('/stacks/new', base).href);

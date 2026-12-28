@@ -72,6 +72,9 @@ type Draft struct {
 	// does not have yet.
 	Stack   string        `json:"stack"`
 	StackID store.StackID `json:"stack_id,omitempty"`
+	// Host is the ID of the stack's paired host, "" on this machine. A new stack
+	// is made there.
+	Host string `json:"host,omitempty"`
 	// New is a stack Brine does not have yet.
 	New bool `json:"new,omitempty"`
 	// Made tells the stack from another one of its name, and Base is the digest
@@ -96,7 +99,7 @@ type Draft struct {
 // sameStack reports whether two drafts are for one stack: by the ID, whatever
 // it was named when each was saved, and a new one by its name.
 func (d Draft) sameStack(o Draft) bool {
-	return d.StackID == o.StackID && (d.StackID != "" || d.Stack == o.Stack)
+	return d.StackID == o.StackID && (d.StackID != "" || d.Stack == o.Stack && d.Host == o.Host)
 }
 
 // Digest names everything of a draft that a person reviews.
@@ -104,6 +107,10 @@ func (d Draft) Digest() string {
 	h := sha256.New()
 	for _, part := range []string{d.ID, d.Stack, fmt.Sprint(d.New), d.Made, d.Base, d.Note, d.Author, d.Maker} {
 		fmt.Fprintf(h, "%d:%s", len(part), part)
+	}
+	// A draft made before it had a host keeps its digest.
+	if d.Host != "" {
+		fmt.Fprintf(h, "host%d:%s", len(d.Host), d.Host)
 	}
 	hashFiles(h, d.Files)
 	return hex.EncodeToString(h.Sum(nil))
@@ -223,6 +230,7 @@ type Ref struct {
 	StackID           store.StackID
 	New               bool
 	Saved, Expires    time.Time
+	Host              string
 }
 
 // Waiting is List without the files, the newest first. Pages ask for it every
@@ -240,7 +248,7 @@ func (s *Store) Waiting() (live []Ref, damaged []string, err error) {
 		}
 		s.waiting = &waiting{damaged: damaged}
 		for _, d := range all {
-			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires})
+			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires, d.Host})
 		}
 	}
 	for _, d := range s.waiting.drafts {

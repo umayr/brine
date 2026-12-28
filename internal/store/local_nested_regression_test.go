@@ -77,7 +77,7 @@ func TestLocalEditorRejectsGitWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreateFromGit("gitstack", "gitstack", &store.GitSource{URL: "synthetic", Branch: "main"}, "compose.pkl"); err != nil {
+	if _, err := st.CreateFromGit("gitstack", "", "gitstack", &store.GitSource{URL: "synthetic", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := st.LocalEditorFiles("gitstack"); err != nil || len(files) != 0 {

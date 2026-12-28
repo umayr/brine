@@ -133,7 +133,8 @@ func plainAction(action hostdeploy.Action) string {
 // agent. A reviewed record was never sent, so it is not activity. Dill's outcome
 // and reason are shown as reported; a running or unanswered send older than
 // pendingAfter is unknown, not in progress.
-func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now time.Time, pendingAfter time.Duration) []activityRecord {
+// link is the page of the stack a record is of.
+func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link func(*hostdeploy.Record) string, now time.Time, pendingAfter time.Duration) []activityRecord {
 	out := make([]activityRecord, 0, len(recs))
 	for _, r := range recs {
 		if r.State == hostdeploy.StateReviewed {
@@ -250,8 +251,8 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		addField(&rec.Fields, "Stack source", r.Source)
 		addField(&rec.Fields, "Source revision", r.Revision)
 		rec.Links = append(rec.Links,
-			activityLink{"History for this stack", stackHref(r.Stack) + "?tab=history"},
-			activityLink{"Open stack", stackHref(r.Stack)})
+			activityLink{"History for this stack", link(r) + "?tab=history"},
+			activityLink{"Open stack", link(r)})
 		out = append(out, rec)
 	}
 	return out
@@ -260,6 +261,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 // activityNames resolves the opaque webhook stack and local target IDs from local
 // inventory only. It must not contact remote hosts.
 type activityNames struct {
+	// Stacks names a stack by its "host/name".
 	Stacks      map[string]string
 	LocalTarget string
 	// HostNames names a paired host by ID. It may be nil.
@@ -277,7 +279,8 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 	out := make([]activityRecord, 0, len(reqs))
 	for _, r := range reqs {
 		b := r.Binding
-		stack := names.Stacks[b.StackID]
+		at := names.Stacks[b.StackID]
+		_, stack, _ := strings.Cut(at, "/")
 		if stack == "" {
 			stack = unknownStack
 		}
@@ -356,7 +359,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		addField(&rec.Fields, "Last updated", stamp(r.UpdatedAt))
 		rec.Links = append(rec.Links, activityLink{"Webhook requests", "/settings/webhooks"})
 		if stack != unknownStack {
-			rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(stack)})
+			rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(at)})
 		}
 		out = append(out, rec)
 	}
