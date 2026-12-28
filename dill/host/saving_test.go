@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -347,30 +348,33 @@ func TestSaveCancelled(t *testing.T) {
 
 func TestSaveOfAServiceThatDoesNotStartAgain(t *testing.T) {
 	t.Parallel()
-	for name, arrange := range map[string]func(*upRig){
-		"the engine refuses": func(r *upRig) {
+	for name, test := range map[string]struct {
+		arrange func(*upRig)
+		starts  int // how often it is tried
+	}{
+		"the engine refuses": {starts: 3, arrange: func(r *upRig) {
 			id := r.container("api").id
 			r.engine.refuse = func(method, path string) bool { return method == "POST" && strings.HasSuffix(path, id+"/start") }
-		},
-		"it exits at once": func(r *upRig) {
+		}},
+		"it exits at once": {starts: 1, arrange: func(r *upRig) {
 			r.engine.ends = func(c *upContainer) *upEnd {
 				if c.name == "app_api" {
 					return &upEnd{code: 1}
 				}
 				return nil
 			}
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := upSaveRig(t)
-			arrange(r)
+			test.arrange(r)
 			events := r.watch(nil)
 			res, err := r.save()
 			if err == nil || res.Outcome != host.OutcomeFailed {
 				t.Fatal(err, res)
 			}
-			wantEvents(t, events(), "stop api", "run api", "start api")
+			wantEvents(t, events(), append([]string{"stop api", "run api"}, slices.Repeat([]string{"start api"}, test.starts)...)...)
 			if got := resource(t, res, host.Container, "api"); got.State != host.ResourceFailed || !strings.Contains(got.Detail, "not running again") {
 				t.Errorf("api: %+v", got)
 			}
@@ -382,6 +386,25 @@ func TestSaveOfAServiceThatDoesNotStartAgain(t *testing.T) {
 				t.Error("db was touched")
 			}
 		})
+	}
+}
+
+// A start that the engine refuses once is tried again, and the save goes on.
+func TestSaveTriesToStartAgain(t *testing.T) {
+	t.Parallel()
+	r := upSaveRig(t)
+	id, refused := r.container("api").id, atomic.Bool{}
+	r.engine.refuse = func(method, path string) bool {
+		return method == "POST" && strings.HasSuffix(path, id+"/start") && refused.CompareAndSwap(false, true)
+	}
+	events := r.watch(nil)
+	res, err := r.save()
+	if err != nil || res.Outcome != host.OutcomeSucceeded || !refused.Load() {
+		t.Fatal(err, res)
+	}
+	wantEvents(t, events(), "stop api", "run api", "start api", "start api", "stop db", "run db", "start db")
+	if r.container("api").status != "running" || r.container("db").status != "running" {
+		t.Error("a service was left down")
 	}
 }
 

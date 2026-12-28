@@ -488,6 +488,31 @@ func (r *snapshotRun) stop(ctx context.Context, id string) bool {
 	return errors.Is(err, orchestrator.ErrNotFound) || err == nil && !state.Running && (state.Exited || state.Created)
 }
 
+// startPauses are the waits before starting a container is tried again.
+var startPauses = []time.Duration{time.Second, 3 * time.Second}
+
+// startAgain starts a container that was stopped for its save. A busy engine can
+// refuse once what it takes a moment later, and the service would stay down.
+func (r *snapshotRun) startAgain(ctx context.Context, id string, running func(string) bool) error {
+	err := r.engine.StartExisting(ctx, id)
+	for _, pause := range startPauses {
+		if err == nil || errors.Is(err, orchestrator.ErrNotFound) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pause):
+		}
+		// The start may have been done although it was answered with an error.
+		if running(id) {
+			return nil
+		}
+		err = r.engine.StartExisting(ctx, id)
+	}
+	return err
+}
+
 // restart starts again what was stopped for a save and not replaced. A service
 // whose snapshot may still be writing stays down.
 func (r *snapshotRun) restart(ctx context.Context) error {
@@ -521,7 +546,7 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 			up[name] = true
 			continue
 		}
-		if err := r.engine.StartExisting(ctx, id); err != nil {
+		if err := r.startAgain(ctx, id, running); err != nil {
 			errs = append(errs, fmt.Errorf("service %q was stopped for its save and could not be started again: %w", name, err))
 			continue
 		}
