@@ -669,5 +669,5 @@ func (h *homePages) dashboardBody(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render(w, "dashboard-body", h.dashboardRead(r, scope))
+	h.renderPacked(w, r, "dashboard-body", h.dashboardRead(r, scope))
 }

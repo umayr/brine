@@ -64,7 +64,7 @@ func TestBrineCanBeAddedToAHomeScreen(t *testing.T) {
 		for _, want := range []string{
 			`viewport-fit=cover`, `<meta name="theme-color"`,
 			`<link rel="manifest" href="/static/phone/app.webmanifest">`,
-			`<link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png">`,
+			`<link rel="apple-touch-icon" href="/static/phone/apple-touch-icon.png?v=`,
 		} {
 			if !strings.Contains(head, want) {
 				t.Errorf("%s: the head lacks %s", path, want)

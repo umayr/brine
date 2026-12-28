@@ -213,15 +213,15 @@
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>{{end}}
 
-<script src="/static/live-updates.js" defer></script>
-{{if .Drift}}<script src="/static/stack-drift.js" defer></script>{{end}}
-<script src="/static/stack-page.js" defer></script>
-<script src="/static/stack-workspace.js" defer></script>
-{{if .CanOwn}}<script src="/static/stack-variables.js" defer></script>{{end}}
-{{if .Stack.Git}}<script src="/static/stack-push.js" defer></script>{{end}}
-{{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
+<script src="{{static "live-updates.js"}}" defer></script>
+{{if .Drift}}<script src="{{static "stack-drift.js"}}" defer></script>{{end}}
+<script src="{{static "stack-page.js"}}" defer></script>
+<script src="{{static "stack-workspace.js"}}" defer></script>
+{{if .CanOwn}}<script src="{{static "stack-variables.js"}}" defer></script>{{end}}
+{{if .Stack.Git}}<script src="{{static "stack-push.js"}}" defer></script>{{end}}
+{{if or .Stack.Host .LocalDeploy}}<script src="{{static "host-deploy.js"}}" defer></script>{{end}}
 {{if and .HostDeploy .CanRun}}{{template "network-slot"}}{{end}}
-<script src="/static/stack-containers-view.js" defer></script>
-<script src="/static/log-prefs.js" defer></script>
-<script src="/static/log-viewer.js" defer></script>
+<script src="{{static "stack-containers-view.js"}}" defer></script>
+<script src="{{static "log-prefs.js"}}" defer></script>
+<script src="{{static "log-viewer.js"}}" defer></script>
 {{end}}

@@ -181,7 +181,7 @@ func (h *objectPages) imageRows(w http.ResponseWriter, r *http.Request) {
 	}
 	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
 	rows, unsure := imageUsers(images, containers)
-	h.render(w, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
+	h.renderPacked(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.

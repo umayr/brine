@@ -67,7 +67,7 @@ test('source styles use Brine tokens and not DaisyUI selectors or theme variable
     assert.match(theme, new RegExp(`--${token}\\s*:`), `missing --${token}`);
   }
   const layout = read('internal/web/templates/layout.html');
-  assert.ok(layout.indexOf('/static/theme.css') >= 0 && layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
+  assert.ok(layout.indexOf('static "theme.css"') >= 0 && layout.indexOf('static "theme.css"') < layout.indexOf('static "vendor/brine.css"'));
 });
 
 // Exercise preference behavior without a browser, server or third-party DOM.
@@ -356,7 +356,7 @@ test('every ui-* class used by templates, Go and JS is defined in the stylesheet
 
 test('layout loads theme tokens before the bundled stylesheet', () => {
   const layout = read('internal/web/templates/layout.html');
-  assert.ok(layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
+  assert.ok(layout.indexOf('static "theme.css"') >= 0 && layout.indexOf('static "theme.css"') < layout.indexOf('static "vendor/brine.css"'));
   assert.doesNotMatch(layout, /vendor\/app\.css/);
 });
 
