@@ -93,7 +93,10 @@ engine = %q
 secrets { "api"; "app" }
 local api = new dill.SecretGrant { target = "/run/secrets/api"; uid = %d; gid = %d; variable = "APP_PASSWORD" }
 local probe = %q
-jobs { ["once"] { image = probe; command { "once" }; secrets { ["api"] = api } } }
+jobs {
+  ["once"] { image = probe; command { "once" }; secrets { ["api"] = api } }
+  ["denied"] { image = probe; command { "once" }; trigger = "manual"; user = "12345:12345"; secrets { ["api"] = api } }
+}
 services {
   default { restart = "no"; stopGracePeriod = 20.s }
   ["shell"] {
@@ -105,7 +108,6 @@ services {
   ["command"] { image = probe; command { "from-recipe" }; secrets { ["api"] = api } }
   ["init"] { image = probe; init = true; secrets { ["api"] = api } }
   ["user"] { image = probe; user = "%d:%d"; secrets { ["app"] { uid = %d; gid = %d; variable = "APP_PASSWORD" } } }
-  ["denied"] { image = probe; user = "12345:12345"; secrets { ["api"] = api } }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, uid, gid, image, applyImage, plainVariable, user, group, user, group)
 		body = strings.Replace(body, "\nname = ", "\nimport "+fmt.Sprintf("%q", filepath.ToSlash(filepath.Join(root, "dill.pkl")))+" as dill\nname = ", 1)
@@ -205,18 +207,26 @@ services {
 		t.Fatal("init is not PID 1:", logs(stack+"_init"))
 	}
 	says(stack+"_user", fmt.Sprintf("uid=%d pid=1 %s", user, got))
-	says(stack+"_denied", "dill: secret api: cannot read /run/secrets/api: permission denied")
-	job := runEngine(t, env.engine, "ps", "-a", "--filter", "label=dill.job-stack="+stack, "--format", "{{.Names}}")
+	// A user that cannot read the file is told so, and the app does not start.
+	if out, err := run(bin, "job", "denied"); err == nil || !strings.Contains(out, "126") {
+		t.Fatalf("job denied: %v\n%s", err, out)
+	}
+	jobContainer := func(job string) string {
+		t.Helper()
+		return runEngine(t, env.engine, "ps", "-a", "--filter", "label=dill.job-stack="+stack, "--filter", "label=dill.job-name="+job, "--format", "{{.Names}}")
+	}
+	job, denied := jobContainer("once"), jobContainer("denied")
 	says(job, `args=["once"] uid=0 pid=1 `+got)
+	says(denied, "dill: secret api: cannot read /run/secrets/api: permission denied")
 	inspect := func(container, format string) string {
 		t.Helper()
 		return runEngine(t, env.engine, "inspect", "--format", format, container)
 	}
-	if code := inspect(stack+"_denied", "{{.State.ExitCode}}"); code != "126" {
+	if code := inspect(denied, "{{.State.ExitCode}}"); code != "126" {
 		t.Fatal("denied exited", code)
 	}
 
-	names := []string{stack + "_shell", stack + "_plain", stack + "_command", stack + "_init", stack + "_user", stack + "_denied", job}
+	names := []string{stack + "_shell", stack + "_plain", stack + "_command", stack + "_init", stack + "_user", job, denied}
 	for _, name := range names {
 		all := inspect(name, "{{json .}}")
 		if strings.Contains(all, "SENTINEL") {
@@ -226,7 +236,7 @@ services {
 			t.Fatal(name, "has no helper:", all)
 		}
 	}
-	if out := dill("plan", "--format", "json"); !strings.Contains(out, `"noop": 6`) || !strings.Contains(out, `"recreate": 0`) {
+	if out := dill("plan", "--format", "json"); !strings.Contains(out, `"noop": 5`) || !strings.Contains(out, `"recreate": 0`) {
 		t.Fatalf("an unchanged recipe is not a no-op:\n%s", out)
 	}
 

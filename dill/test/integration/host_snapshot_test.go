@@ -373,7 +373,11 @@ func TestHostApplySnapshotBlockRemoved(t *testing.T) {
 
 // A snapshot command gets a secret as a variable, as a service and a job do.
 func TestHostApplySnapshotSecretVariable(t *testing.T) {
-	f := snapshotFixture{applyFixture: newApplyFixture(t)}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })}
 	f.removeVolumes()
 	runEngine(t, f.env, "pull", snapshotOtherImage)
 	grant := host.SecretGrant{Name: "token", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
