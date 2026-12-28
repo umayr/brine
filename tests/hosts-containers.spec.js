@@ -69,10 +69,8 @@ test('the list is one group for each host, this host first, with no Host column'
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
-  // What is wrong is open without being asked, and comes first.
-  const first = group(page, 'alpha').locator('[data-ctr-list] > li').first();
-  await expect(first.locator('[data-ctr-open]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(first.locator('[data-inventory-row]').first()).toBeVisible();
+  // What is wrong shows without being asked, and comes first. A container of no project is a plain row of its own.
+  await expect(group(page, 'alpha').locator('[data-ctr-list] > li').first()).toHaveAttribute('data-name', 'api');
   await expect(rowOf(page, 'alpha', 'api')).toBeVisible();
   await expect(rowOf(page, 'alpha', 'crashloop')).toBeVisible();
   await settled(page, 'gone', 'disconnected');

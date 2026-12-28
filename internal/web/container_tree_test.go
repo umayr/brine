@@ -32,8 +32,12 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 	if got := treeNames(tree.Mine); !slices.Equal(got, []string{"zulu", "alpha"}) {
 		t.Fatalf("Brine's stacks: %v", got)
 	}
-	if got := treeNames(tree.Others); !slices.Equal(got, []string{"media", "byhand", "remote", noGroupName}) {
+	if got := treeNames(tree.Others); !slices.Equal(got, []string{"media", "byhand", "remote", "loose"}) {
 		t.Fatalf("other tools: %v", got)
+	}
+	// One of no stack and no project is a row of its own, not a group.
+	if loose := tree.Others[3]; !loose.Alone || len(loose.Members) != 1 || !loose.Members[0].Other {
+		t.Fatalf("loose: %+v", loose)
 	}
 	zulu := tree.Mine[0]
 	if !zulu.Open || zulu.Level != levelWrong || zulu.Href != "/stacks/zulu" || len(zulu.Words) != 1 || zulu.Words[0].Text != "1 killed" || zulu.Members[0].Name != "z-db" {

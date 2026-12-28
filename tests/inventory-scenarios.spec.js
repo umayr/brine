@@ -234,12 +234,14 @@ test('containers: groups with a problem come first and open, each state is said 
   await page.goto(fixtures.urls.busy + '/containers');
   await expect(chip(page, 'All').locator('.ui-chip-count')).toHaveText('13');
   // A group holding something wrong or unknown is open; every other one starts closed.
-  const groups = await page.locator('#containers-body [data-ctr-list] > li').evaluateAll(els => els.map(el => ({
+  const groups = await page.locator('#containers-body [data-ctr-list] > li:has([data-ctr-open])').evaluateAll(els => els.map(el => ({
     open: el.querySelector('[data-ctr-open]').getAttribute('aria-expanded') === 'true',
     bad: !!el.querySelector('ul .ui-mark-wrong, ul .ui-mark-unknown'),
   })));
   expect(groups.some(g => g.bad)).toBe(true);
   for (const group of groups) if (group.bad) expect(group.open).toBe(true);
+  // What is of no stack or project stands in the list itself, under Other tools, without a group to open.
+  await expect(page.locator('#containers-body [data-ctr-list] > li[data-inventory-row][data-name="worker"]')).toBeVisible();
   await openGroups(page);
   const expected = {
     prometheus: ['killed', 'Exited (137) 18 minutes ago'],

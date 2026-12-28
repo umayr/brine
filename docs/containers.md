@@ -4,7 +4,9 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 
 ## Containers
 
-**Containers** lists containers by stack. A line opens with the engine's own status,
+**Containers** lists containers by stack. What other tools run is under **Other
+tools**, by Compose project; a container started on its own is a line of its own
+there. A line opens with the engine's own status,
 the image, the ports and a link to the container's page, which starts, stops and
 restarts it and streams its [logs](#logs). Its name there opens the rest: networks,
 mounts, labels and ID. A long image reference shows its digest cut short; hover, focus
