@@ -29,10 +29,10 @@ Where a recipe has a `remove` command, automatic deploys delete expired saved da
 | `request journal unavailable; inspection required` | The disk is full | Free space, check the host, then **Unblock** |
 | `the request was already sent or no longer exists` | The clock was ahead when the stack was made | Plan again after the clock passes that time, or make the stack again |
 | `secret files need a rootful engine without user namespace remapping` | Rootless engine, or user namespaces | Use a rootful engine, or a variable, which others on the host can read |
-| `permission denied` on a folder | The folder's SELinux label (**may**) | Set [`relabel`](/recipes/fields/#mount); for system folders use a folder of the app |
+| `permission denied` on a folder | Perhaps the folder's SELinux label | Set [`relabel`](/recipes/fields/#mount); for system folders use a folder of the app |
 | Saved data is listed as **expired** | The host's clock is far ahead | Fix the clock before the next deploy |
 | **Backup schedule is for another target**, and incoming webhooks stop | The engine socket path changed | Use the old path, or save each schedule and trigger again |
-| No saved data is listed after you reinstall the engine or restore Brine | Brine files records under the engine's ID (**may**) | Check the copies by hand before you deploy |
+| No saved data is listed after you reinstall the engine or restore Brine | Perhaps the engine has a new ID, which Brine files records under | Check the copies by hand before you deploy |
 
 ## Apps
 
@@ -45,7 +45,7 @@ Where a recipe has a `remove` command, automatic deploys delete expired saved da
 | Answers only sometimes | Another machine uses the fixed address | Keep it out of the router's pool |
 | **Killed** though you stopped it | Docker does not record who; Podman 5 forgets at reboot | Nothing is wrong |
 | **Stopped** though it crashed | You once sent it a signal with `docker kill`, which counts as a stop | Start it |
-| A host shows **Engine unavailable** after a Docker restart | Live restore replaced the socket file (**may**) | `docker restart brine-agent` |
+| A host shows **Engine unavailable** after a Docker restart | Perhaps live restore replaced the socket file | `docker restart brine-agent` |
 
 ## Images
 
