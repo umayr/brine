@@ -1,5 +1,5 @@
 {{/* ui/host-dialog: the dialog that creates a join command. Mode (add|edit); for edit also
-     Console (whether the agent offers consoles), Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill.
+     Console (whether the agent offers consoles), SelfUpgrade (whether a read-only one upgrades itself), Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill.
      LoopbackOnly (bool): Brine listens on this computer only. The command is shown in the dialog once and removed when
      it closes: it is a secret. */ -}}
 {{define "ui/host-dialog"}}
@@ -21,6 +21,9 @@
         </fieldset>
         <div class="ui-field ui-dialog-field" data-console-field{{if ne .Access "deploy"}} hidden{{end}}>
           <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets you open a shell in this host's containers. Closing a console does not stop commands already started.</span></label>
+        </div>
+        <div class="ui-field ui-dialog-field" data-upgrade-field{{if eq .Access "deploy"}} hidden{{end}}>
+          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="self_upgrade" value="1"{{if .SelfUpgrade}} checked{{end}}><span class="ui-label-text">Upgrade by itself</span><span class="ui-label-hint">Lets Brine replace this agent with its own version after Brine is upgraded. With deploy access this is always on.</span></label>
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Engine</span></label>

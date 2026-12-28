@@ -23,11 +23,17 @@
       {{if and .PairingOff (not $h.Local)}}<p class="ui-note">{{.PairingOff}}</p>{{end}}
     </div>
     {{if $h.Why}}{{template "ui/alert-open" (dict "Level" $h.Level "Role" "alert" "Attr" (attr "data-host-state" $h.Words))}}
-    {{- if $h.Upgrade}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
+    {{- $open := or $h.Upgrade $h.UpgradeFailed $h.UpgradeNote $h.CanUpgrade}}
+    {{- if $open}}<b class="hosts-state">{{$h.Words}}</b>{{else}}{{template "ui/opens-start" (dict "ID" "host-why")}}<span class="hosts-state">{{$h.Words}}</span></button>{{end}}
     {{- if and $h.LastSeen.ISO (not $h.Connected)}} <small>last seen {{template "ui/time" $h.LastSeen}}</small>{{end}}
     {{- if $h.WhyAt.ISO}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-sm ui-button-outline" href="/images/disk?host={{$h.ID}}">Disk usage</a>{{end}}
-    {{- if $h.Upgrade}}{{template "ui/alert-more"}}{{else}}{{template "ui/alert-more" "host-why"}}{{end}}{{template "host-why" $h}}
-    {{- with $h.Upgrade}}<div class="hosts-command-wrap" data-host-upgrade>
+    {{- if $open}}{{template "ui/alert-more"}}{{else}}{{template "ui/alert-more" "host-why"}}{{end}}
+    {{- with $h.UpgradeFailed}}<p data-host-upgrade-failed>{{.}}{{if $h.UpgradeRetries}} Brine tries again by itself.{{end}}</p>{{end}}
+    {{- template "host-why" $h}}
+    {{- with $h.UpgradeNote}}<p data-host-upgrade-note>{{.}}</p>{{end}}
+    {{- if and $h.CanUpgrade $change}}<p><button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-upgrade-run="/hosts/{{$h.ID}}/upgrade">{{if $h.UpgradeFailed}}Try again{{else}}Upgrade{{end}}</button></p>
+    <div data-host-upgrade-error role="alert" hidden></div>{{end}}
+    {{- with $h.Upgrade}}{{if $h.CanUpgrade}}{{template "ui/opens" (dict "ID" "host-command" "Text" "Command")}}{{end}}<div class="hosts-command-wrap" data-host-upgrade{{if $h.CanUpgrade}} id="host-command" hidden{{end}}>
       <p>Run this on the host. It replaces the agent and keeps its pairing and access. An agent you started another way, such as with Compose, needs only the new image.</p>
       <pre class="hosts-command" tabindex="0" aria-label="Command that upgrades the agent">{{.}}</pre><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.}}"><span>Copy</span><span class="sr-only"> the command</span></button>
     </div>{{end}}{{template "ui/alert-end"}}{{end}}
@@ -61,7 +67,7 @@
 </div>
 
 {{if and .CSRF .CanOwn (not $h.Local)}}
-{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole)}}
+{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole "SelfUpgrade" $h.EditSelfUpgrade)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-revoke-title" class="ui-dialog-title">Remove {{$h.Name}}</h3>
