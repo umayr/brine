@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/schema"
 )
 
@@ -126,6 +127,7 @@ func run(args []string) (retErr error) {
 	addStackFlags(fs, &opts)
 	fs.StringVar(&opts.Engine, "engine", "", "container engine override: podman or docker")
 	addEngineSocketFlag(fs, &opts)
+	addNetworkRangeFlag(fs, &opts)
 	fs.DurationVar(&opts.Timeout, "timeout", 5*time.Minute, "timeout for the entire stack to become ready")
 	fs.StringVar(&opts.EnvFile, "env-file", "", "path to an env file to load before running")
 	fs.BoolVar(&opts.ForceRecreate, "force-recreate", false, "force recreate containers even if nothing changed")
@@ -167,5 +169,8 @@ func run(args []string) (retErr error) {
 	if cmd.secretFiles {
 		opts.secretFiles = &secretFileState{}
 	}
+	ctx = orchestrator.ReportNetworkRanges(ctx, func(network, note string) {
+		fmt.Fprintf(os.Stderr, "network %s: %s\n", network, note)
+	})
 	return cmd.run(ctx, opts, rest)
 }

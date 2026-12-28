@@ -41,5 +41,5 @@ func (m *Manager) upgradeCommand(d *agentapi.DescribeResponse) string {
 	if err != nil {
 		return ""
 	}
-	return command
+	return command + m.rangeFlag()
 }
