@@ -72,6 +72,12 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .sl-markdown-content :is(th, td) { vertical-align: top; }
 @media (max-width: 40rem) { .sl-markdown-content table { display: block; overflow-x: auto; } }
 
+/* A table that sets many tools side by side: a wider page, and the names of its rows stay in sight. */
+body:has(.sl-markdown-content th:nth-child(6)) { --sl-content-width: 64rem; }
+.sl-markdown-content table:has(th:nth-child(6)) { display: block; overflow-x: auto; font-size: 0.875rem; }
+.sl-markdown-content table:has(th:nth-child(6)) :is(th, td) { min-width: 6.25rem; }
+.sl-markdown-content table:has(th:nth-child(6)) :is(th, td):first-child { position: sticky; inset-inline-start: 0; min-width: 8.5rem; background: var(--sl-color-bg); }
+
 /* The page that you are on: a mark at rest, not a filled button. */
 .sidebar-content a[aria-current='page'], .sidebar-content a[aria-current='page']:is(:hover, :focus) { background: var(--sl-color-gray-6); color: var(--sl-color-white); }
 

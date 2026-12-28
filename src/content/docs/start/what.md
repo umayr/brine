@@ -31,6 +31,8 @@ Brine is experimental. Try it on something you can afford to lose, and keep your
 - you build images, or run Swarm or Kubernetes.
 - you need software that has been proven for years.
 
+[Compare it with other tools](/start/compare/).
+
 ## Start
 
 1. [Install Brine](/start/install/).

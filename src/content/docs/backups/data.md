@@ -105,7 +105,7 @@ A restore first keeps a safety copy of the current data. It stops the service an
 Each copy keeps its image on the host, even after Down and Teardown. For a stack that is gone for good, remove them on the host (`podman` works the same):
 
 ```sh
-printf %s notes | shasum -a 256 | cut -c1-16        # STACK below
+printf %s notes | sha256sum | cut -c1-16        # STACK below
 docker images | grep localhost/dill-snapshot/STACK
 docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
 ```

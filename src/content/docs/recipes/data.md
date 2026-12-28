@@ -62,7 +62,7 @@ A NAS that is not mounted looks like an empty folder. A marker file on it stops 
    }
    ```
 
-Read [what happens when storage is late](/stacks/keep-running/#storage-that-is-late-after-a-reboot) before you rely on it.
+Read [what happens when storage is late](/stacks/keep-running/#wait-for-late-storage) before you rely on it.
 
 ## Save data before updates
 

@@ -48,7 +48,7 @@ Do not retry at once, and do not prune the engine. Check the stack's **Overview*
 - A stack that needs a second person cannot be deleted.
 - On Brine's own host, the stack is deleted only if taking it down succeeds.
 - On a paired host, it must be connected, show none of the stack's containers and have no open request.
-- For a host that is gone, see [hosts](/hosts/add/).
+- For a host that is gone, [free the stack from it](/hosts/settings/#free-a-stack-from-a-dead-host).
 - The deploy records stay in Brine, but a new stack of the name starts without them.
 
 </details>
