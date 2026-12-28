@@ -40,6 +40,8 @@ disappear.
 | Metric | Labels | Value |
 | --- | --- | --- |
 | `brine_build_info` | `version` | 1 |
+| `brine_findings` | `kind`, `severity` (`err`, `unknown`, `warn`) | How many [Needs attention](api.md#needs-attention) findings there are. No series for a kind with none. |
+| `brine_findings_not_judged` | `source` | How many reads of it gave nothing to judge |
 | `brine_stacks_readable` | | 0 leaves out all stack metrics |
 | `brine_stack_info` | `host`, `stack` | 1 |
 | `brine_stack_records_readable` | `host`, `stack` | 0 leaves out record metrics |
@@ -66,6 +68,17 @@ disappear.
 | `brine_host_last_seen_timestamp_seconds` | `host` | Since Brine started |
 | `brine_host_containers_timestamp_seconds` | `host` | Last container read |
 
+### Findings
+
+Read `brine_findings` and `brine_findings_not_judged` together: **no findings
+series is all clear only for what was looked at.** `source` is what was not read
+or could not be, such as `containers` or `deploys`, counted once for each host
+where each host has its own. What is switched off is left out. `disk` readings come
+from [Metrics history](#metrics-history), so with that off `disk` is counted here.
+
+As on the page, containers in none of Brine's stacks are not counted, and neither
+are drafts, people waiting or the switches. No series names a stack or a host.
+
 ## Example alert rules
 
 In Grafana use each `expr` as an alert query.
@@ -80,6 +93,12 @@ groups:
       - alert: BrineCannotReadItsState
         expr: brine_stacks_readable == 0 or brine_stack_records_readable == 0 or brine_stack_backup_readable == 0
         for: 5m
+      - alert: BrineFindsSomethingWrong
+        expr: brine_findings{severity="err"} > 0
+        for: 5m
+      - alert: BrineCannotJudge
+        expr: brine_findings_not_judged{source!="disk"} > 0
+        for: 15m
       - alert: BrineDeployFailed
         expr: brine_stack_last_deploy_info{result=~"failed|unknown|no_answer"}
       - alert: BrineStackNeedsAttention
