@@ -1,11 +1,14 @@
 package server
 
 import (
+	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -102,4 +105,52 @@ func TestAnAgentHasNoAccessToTheSameNameOnAnotherHost(t *testing.T) {
 	if len(rig.host.logs) != 0 {
 		t.Error("the host was asked")
 	}
+}
+
+// namedHosts are paired hosts whose names a test changes, as an owner does.
+type namedHosts struct {
+	hosts.Directory
+	names map[string]string
+}
+
+func (d namedHosts) Get(id string) (hosts.Host, bool) {
+	name, ok := d.names[id]
+	return hosts.Host{ID: id, Name: name, Connected: true}, ok
+}
+
+func (d namedHosts) List() []hosts.Host {
+	var out []hosts.Host
+	for _, id := range slices.Sorted(maps.Keys(d.names)) {
+		host, _ := d.Get(id)
+		out = append(out, host)
+	}
+	return out
+}
+
+// A token's limit is to a stack, not to an address: it keeps it when the host is
+// renamed, and gains nothing on a host that takes the old name.
+func TestALimitedTokenKeepsItsStackWhenTheHostIsRenamed(t *testing.T) {
+	t.Parallel()
+	rig := newLimitedRig(t)
+	twins(t, rig)
+	names := map[string]string{"h1": "edge", "h2": "spare"}
+	rig.s = remake(t, rig.s, func(d *Deps) {
+		d.Hosts.Paired, d.Pairing = namedHosts{names: names}, struct{ hosts.Pairing }{}
+	})
+	token := rig.limited("app", auth.RightDeploy, "app-of-h1")
+	rig.stacks.SetNewID(func(string) store.StackID { return "app-of-h2" })
+	_, err := rig.stacks.CreateFiles("h2", "app", "compose.pkl", map[string]string{"compose.pkl": "// a third\n"})
+	testutil.OK(t, err)
+	reaches := func(want string) {
+		t.Helper()
+		for _, at := range []string{"local", "edge", "spare", "attic", "h1", "h2"} {
+			got := rig.admits(withToken(token, "GET", "/api/stacks/"+at+"/app/containers"))
+			if got != (at == want || at == "h1") {
+				t.Errorf("%s/app is admitted: %v", at, got)
+			}
+		}
+	}
+	reaches("edge")
+	names["h1"], names["h2"] = "attic", "edge"
+	reaches("attic")
 }
