@@ -41,7 +41,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 		if err != nil {
 			return err
 		}
-		bot.Stacks = append(bot.Stacks, auth.BoundStack{Name: name, Made: st.CreatedAt})
+		bot.Stacks = append(bot.Stacks, auth.BoundStack{ID: st.ID, Name: name, Made: st.CreatedAt})
 	}
 	recipe := func(name, more string) string { return fixturePkl(name) + more }
 	for _, in := range []agents.Input{

@@ -152,11 +152,11 @@ func (h *accountPages) createLimitedToken(r *http.Request, name string, life tim
 // boundStacks are the stacks of those names as they are now.
 func (h *accountPages) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 	for _, name := range names {
-		st, err := h.Stacks.Get(name)
+		st, err := h.Stacks.Find(name)
 		if err != nil {
 			return nil, false
 		}
-		out = append(out, auth.BoundStack{Name: st.Name, Made: st.CreatedAt})
+		out = append(out, auth.BoundStack{ID: st.ID, Name: st.Name, Made: st.CreatedAt})
 	}
 	return out, true
 }

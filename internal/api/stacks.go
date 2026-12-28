@@ -78,7 +78,7 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	metadata := slices.Clone(stacks)[:0]
 	for _, stack := range stacks {
-		if auth.MayStack(r.Context(), stack.Name, stack.CreatedAt) {
+		if auth.MayStack(r.Context(), stack.ID, stack.CreatedAt) {
 			metadata = append(metadata, stackReadMetadata(stack))
 		}
 	}

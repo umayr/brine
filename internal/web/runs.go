@@ -561,7 +561,7 @@ func runFor(ctx context.Context, v runs.View) (runs.View, bool) {
 		return v, true
 	}
 	for _, m := range v.Stacks {
-		if !slices.ContainsFunc(stacks, func(s auth.BoundStack) bool { return webhooks.StackID(store.TmpID(s.Name), s.Made) == m.Identity }) {
+		if !slices.ContainsFunc(stacks, func(s auth.BoundStack) bool { return webhooks.StackID(s.Ref(), s.Made) == m.Identity }) {
 			return runs.View{}, false
 		}
 	}

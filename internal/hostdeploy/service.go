@@ -294,7 +294,7 @@ func (s *Service) mayAct(ctx context.Context, stack store.StackID) (born time.Ti
 	if born, err = s.known(stack); err != nil {
 		return born, err
 	}
-	if !auth.MayStack(ctx, store.TmpName(stack), born) {
+	if !auth.MayStack(ctx, stack, born) {
 		return born, ErrStackGone
 	}
 	return born, s.NotMoving(ctx, stack)

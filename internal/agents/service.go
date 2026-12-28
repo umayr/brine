@@ -155,7 +155,9 @@ func (s *Service) Stacklist(p auth.Proposer) (*StackList, error) {
 func (s *Service) ListStacks(p auth.Proposer) ([]StackRef, error) {
 	out := []StackRef{}
 	for _, bound := range p.Stacks {
-		st, err := s.stack(context.Background(), p, bound.Name)
+		noteStack(context.Background(), bound.Name)
+		st, err := s.Stacks.Get(store.TmpName(bound.Ref()))
+		st, err = covered(p, st, err, true)
 		if errors.Is(err, ErrNoStack) {
 			continue
 		}
@@ -179,18 +181,21 @@ func refOf(st *store.Stack) StackRef {
 // name.
 func (s *Service) stack(ctx context.Context, p auth.Proposer, name string) (*store.Stack, error) {
 	noteStack(ctx, name)
-	i := slices.IndexFunc(p.Stacks, func(b auth.BoundStack) bool { return b.Name == name })
-	if i < 0 {
-		return nil, ErrNoStack
-	}
-	st, err := s.Stacks.Get(name)
-	if errors.Is(err, store.ErrStackNotFound) {
+	st, err := s.Stacks.Find(name)
+	listed := slices.ContainsFunc(p.Stacks, func(b auth.BoundStack) bool { return b.Name == name })
+	return covered(p, st, err, listed)
+}
+
+// covered is the stack that was read, if the token is bound to this very one.
+// Only of one the token lists is it told that it cannot be read.
+func covered(p auth.Proposer, st *store.Stack, err error, listed bool) (*store.Stack, error) {
+	if errors.Is(err, store.ErrStackNotFound) || err != nil && !listed {
 		return nil, ErrNoStack
 	}
 	if err != nil {
 		return nil, errUnavailable
 	}
-	if !p.Covers(st.Name, st.CreatedAt) {
+	if !p.Covers(st.ID, st.CreatedAt) {
 		return nil, ErrNoStack
 	}
 	return st, nil
@@ -421,7 +426,7 @@ func (s *Service) sees(p auth.Proposer, d drafts.Draft) bool {
 		return p.New && d.AuthorID == p.TokenID
 	}
 	made, err := time.Parse(time.RFC3339Nano, d.Made)
-	return err == nil && p.Covers(d.Stack, made)
+	return err == nil && p.Covers(d.StackID, made)
 }
 
 // ListDrafts are the drafts the token may read.
