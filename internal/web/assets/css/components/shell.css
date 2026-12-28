@@ -11,15 +11,18 @@
 .ui-shell-brand:hover { text-decoration: none; }
 .ui-shell-mark { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-sm); background: var(--accent); color: var(--text-on-accent); font-size: var(--font-size-base); }
 
-.ui-shell-navrow { display: flex; align-items: stretch; align-self: stretch; min-width: 0; gap: var(--space-1); }
-.ui-shell-nav { display: flex; align-items: stretch; gap: var(--shell-gap); min-width: 0; }
+/* It takes the room that is left. Pages that do not fit on its one line are cut off here and moved behind More (nav.js). */
+.ui-shell-navrow { display: flex; flex: 1 1 0; align-items: stretch; align-self: stretch; min-width: 0; gap: var(--space-1); }
+.ui-shell-nav { display: flex; flex-wrap: wrap; gap: 0 var(--shell-gap); min-width: 0; height: var(--shell-h); margin-bottom: calc(-1 * var(--border-width)); overflow: hidden; }
 .ui-shell-nav a {
-  display: flex; align-items: center; color: var(--shell-link); font-size: var(--font-size-base); white-space: nowrap;
-  border-bottom: var(--border-emphasis) solid transparent; margin-bottom: calc(-1 * var(--border-width));
+  display: flex; align-items: center; height: var(--shell-h); color: var(--shell-link); font-size: var(--font-size-base); white-space: nowrap;
+  border-bottom: var(--border-emphasis) solid transparent; outline-offset: calc(-1 * var(--focus-width));
 }
 .ui-shell-nav a:hover { color: var(--shell-link-on); text-decoration: none; }
 .ui-shell-nav a[aria-current="page"] { color: var(--shell-link-on); border-bottom-color: var(--accent); }
 .ui-shell-more { align-self: center; }
+.ui-shell-more[hidden] { display: none; }
+.ui-shell-more:has([aria-current]) > button { color: var(--accent); }
 .ui-shell-more .ui-menu-pop { left: 0; right: auto; }
 
 .ui-shell-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }

@@ -35,7 +35,7 @@ func links(body, landmark string) []string {
 func TestShellNavigation(t *testing.T) {
 	t.Parallel()
 	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Settings /settings"}
+	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Settings /settings", "Building blocks /recipes", "Repositories /repositories", "Runs /runs"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
 	}
@@ -47,12 +47,9 @@ func TestShellNavigation(t *testing.T) {
 			t.Errorf("old More menu remains: %q", gone)
 		}
 	}
-	if got := strings.Join(links(body, "More pages"), "|"); got != "Building blocks /recipes|Repositories /repositories|Runs /runs" {
-		t.Errorf("overflow links %q", got)
-	}
 	for _, want := range []string{
 		`id="attention-pill"`, `data-palette-open`, `Search or run…`, `id="palette"`, `id="keys-dialog"`,
-		`<script src="/static/vendor/app.js?v=shell-3" type="module" defer>`,
+		`<script src="` + staticURL("vendor/app.js") + `" type="module" defer>`,
 		`href="#main-content"`, `id="main-content"`, `id="toasts"`, `id="confirm-modal"`, `data-theme-toggle`,
 	} {
 		if !strings.Contains(body, want) {

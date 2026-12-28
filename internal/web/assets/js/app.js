@@ -4,6 +4,7 @@
 // control the page already exposes (data-palette-action).
 
 import { reason } from './bar.js';
+import './nav.js';
 import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';

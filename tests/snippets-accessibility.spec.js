@@ -31,7 +31,7 @@ for (const { label, saved } of [
 
 for (const enhanced of [true, false]) {
   test(`the ${enhanced ? 'enhanced' : 'fallback'} snippet body is named for what it is`, async ({ page }) => {
-    if (!enhanced) await page.route('**/static/vendor/editor.js', route => route.abort());
+    if (!enhanced) await page.route('**/static/vendor/editor.js*', route => route.abort());
     await page.goto(new URL('/recipes/new', process.env.BRINE_FIXTURE_BASE_URL).href);
     const body = page.locator(enhanced ? '.cm-content' : '#recipe-body');
     await expect(body).toBeVisible();

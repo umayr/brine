@@ -52,6 +52,9 @@ type Source struct {
 	copied func(path string) error // test-only fault and race injection
 }
 
+// syncFile is replaced by tests, which see what is waited for.
+var syncFile = durable.Sync
+
 const (
 	typeDir     = "dir"
 	typeFile    = "file"
@@ -279,7 +282,7 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 				if destination != "" {
 					target = filepath.Join(destination, filepath.FromSlash(name))
 				}
-				if entry.Size, entry.SHA256, err = copyFile(path, target); err != nil {
+				if entry.Size, entry.SHA256, err = copyFile(path, target, true); err != nil {
 					return fmt.Errorf("%s: %w", name, err)
 				}
 				if destination != "" && src.copied != nil {
@@ -300,8 +303,9 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 	return entries, nil
 }
 
-// copyFile hashes source and, with a destination, writes a private synced copy.
-func copyFile(source, destination string) (int64, string, error) {
+// copyFile hashes source and, with a destination, writes a private copy, which
+// is on the disk when it returns if durably is set.
+func copyFile(source, destination string, durably bool) (int64, string, error) {
 	in, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, "", errChanged
@@ -325,8 +329,14 @@ func copyFile(source, destination string) (int64, string, error) {
 	if err != nil {
 		return 0, "", errors.New("copy failed")
 	}
-	if out != nil && errors.Join(durable.Sync(out), out.Close()) != nil {
-		return 0, "", errors.New("cannot write the snapshot")
+	if out != nil {
+		var synced error
+		if durably {
+			synced = syncFile(out)
+		}
+		if errors.Join(synced, out.Close()) != nil {
+			return 0, "", errors.New("cannot write the snapshot")
+		}
 	}
 	return size, hex.EncodeToString(hash.Sum(nil)), nil
 }
@@ -363,7 +373,7 @@ func capture(ctx context.Context, src Source, destination string) ([]Entry, erro
 		if err := online(ctx, target); err != nil || os.Chmod(target, 0600) != nil {
 			return nil, fmt.Errorf("online copy of %s failed", name)
 		}
-		size, sum, err := copyFile(target, "")
+		size, sum, err := copyFile(target, "", false)
 		if err != nil {
 			return nil, fmt.Errorf("online copy of %s failed", name)
 		}
@@ -435,7 +445,8 @@ func take(ctx context.Context, destination string, src Source) (string, error) {
 	}
 	unlock()
 	// Verify by restoring the staged copy and loading it before it counts.
-	if err := materialize(staging, manifest, check); err != nil {
+	// That copy is removed again, so it is not waited for.
+	if err := materialize(staging, manifest, check, false); err != nil {
 		return "", err
 	}
 	if src.Inventory != nil {
@@ -472,7 +483,7 @@ func writeFile(path string, data []byte) error {
 		return errors.New("cannot write the snapshot")
 	}
 	_, err = f.Write(data)
-	if errors.Join(err, durable.Sync(f), f.Close()) != nil {
+	if errors.Join(err, syncFile(f), f.Close()) != nil {
 		return errors.New("cannot write the snapshot")
 	}
 	return nil
@@ -483,7 +494,7 @@ func syncDir(path string) error {
 	if err != nil {
 		return errors.New("cannot sync the snapshot")
 	}
-	if errors.Join(durable.Sync(d), d.Close()) != nil {
+	if errors.Join(syncFile(d), d.Close()) != nil {
 		return errors.New("cannot sync the snapshot")
 	}
 	return nil
@@ -560,7 +571,7 @@ func verify(snapshot string, contents bool) (Manifest, error) {
 			info, err := d.Info()
 			ok := err == nil && info.Size() == e.Size
 			if ok && contents {
-				size, sum, err := copyFile(path, "")
+				size, sum, err := copyFile(path, "", false)
 				ok = err == nil && size == e.Size && sum == e.SHA256
 			}
 			if !ok {
@@ -588,10 +599,10 @@ func Restore(snapshot, target string) (Manifest, error) {
 	if entries, err := os.ReadDir(target); err == nil && len(entries) != 0 {
 		return manifest, errors.New("restore target must be new or empty")
 	}
-	return manifest, materialize(snapshot, manifest, target)
+	return manifest, materialize(snapshot, manifest, target, true)
 }
 
-func materialize(snapshot string, manifest Manifest, target string) error {
+func materialize(snapshot string, manifest Manifest, target string, durably bool) error {
 	if err := os.MkdirAll(target, 0700); err != nil {
 		return errors.New("cannot create the restore target")
 	}
@@ -607,7 +618,7 @@ func materialize(snapshot string, manifest Manifest, target string) error {
 			err = os.Symlink(e.Target, path)
 		case typeFile:
 			var sum string
-			_, sum, err = copyFile(filepath.Join(snapshot, filesName, filepath.FromSlash(e.Path)), path)
+			_, sum, err = copyFile(filepath.Join(snapshot, filesName, filepath.FromSlash(e.Path)), path, durably)
 			if err == nil && sum != e.SHA256 {
 				err = errors.New("hash mismatch")
 			}

@@ -47,7 +47,7 @@ document.addEventListener('invalid', event => {
 
 // Escape closes the innermost open part around the focus, and gives its button the focus.
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest?.('input, textarea, select, .cm-editor')) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest?.('input:not([type="checkbox"]), textarea, select, .cm-editor')) return;
   for (let at = event.target; at instanceof Element; at = at.parentElement) {
     const button = at.matches(OPENS) ? at : at.id && openerOf(at.id);
     if (!button || button.getAttribute('aria-expanded') !== 'true') continue;

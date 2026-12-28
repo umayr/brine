@@ -64,9 +64,8 @@ services {
 secrets { "api-key" }
 ```
 
-Add those lines inside what the recipe already has. Type the value on the
-stack's **Variables** tab, under **Secrets**: press the name, then **Type
-value**. Plan refuses until it is there. The app reads `/run/secrets/api-key`; an
+Add those lines inside what the recipe already has. On the stack's **Variables**
+tab, under **Secrets**, press **Set** and type the value. Plan refuses until it is there. The app reads `/run/secrets/api-key`; an
 app that reads another path, or runs as another user, needs `target`, `uid` or
 `gid` ([secrets](secrets.md)).
 
@@ -243,7 +242,7 @@ remove one.
 ## A missing shared network
 
 A plan of a recipe that names an external network the host does not have is
-refused, with **Make this network** ([shared networks](containers.md#shared-networks)).
+refused, with **Create network** ([shared networks](containers.md#shared-networks)).
 
 ## A container with its own address
 

@@ -144,7 +144,7 @@ for (const [button, request] of [['#validate-btn', 'validate'], ['#fmt-btn', 'fm
 
 test('a keyboard save before the editor has loaded is sent once it has', async ({ page }) => {
   let load;
-  await page.route('**/static/vendor/editor.js', async route => {
+  await page.route('**/static/vendor/editor.js*', async route => {
     await new Promise(resolve => { load = resolve; });
     await route.continue();
   });
