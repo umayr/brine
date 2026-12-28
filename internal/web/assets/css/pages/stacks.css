@@ -97,7 +97,6 @@
 #panel-Overview, .stack-main { gap: 0; }
 /* Notices come from three places and stand as one list, clear of the containers. */
 #stack-news { margin: 0; }
-#stack-news:has(> *), .stack-main > div > .ui-alert:last-child, #stack-container-action-result { margin-bottom: var(--space-1); }
 .stack-main:has(> :not(#stack-containers, #stack-usage) > .ui-alert, > .ui-alert:not([hidden])) > #stack-containers { margin-top: var(--space-4); }
 .stack-rows { margin: 0; padding: 0; list-style: none; }
 .stack-row, .stack-rows-head { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) 4.5rem 5.5rem 12.25rem; align-items: center; column-gap: var(--space-3); }
