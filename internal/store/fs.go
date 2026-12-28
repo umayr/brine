@@ -99,7 +99,7 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 	if err := json.Unmarshal(data, &stack); err != nil {
 		return nil, fmt.Errorf("%w: parse meta: %w", ErrStackUnreadable, err)
 	}
-	stack.Name = name
+	stack.ID, stack.Name = StackID(name), name
 	if err := validateFilename(entrypointOrDefault(stack.Entrypoint)); err != nil {
 		return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
 	}
@@ -803,6 +803,7 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 	f.Close()
 	now := time.Now()
 	stack := &Stack{
+		ID:         StackID(name),
 		Name:       name,
 		CreatedAt:  now,
 		UpdatedAt:  now,

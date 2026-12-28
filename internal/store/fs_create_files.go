@@ -54,7 +54,7 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 		}
 	}
 	now := time.Now()
-	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
+	stack := &Stack{ID: StackID(name), Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
 	if agent {
 		stack.agentWrote("")
 	}
