@@ -457,11 +457,14 @@ func (p *PodmanEngine) StopService(ctx context.Context, name string) error {
 	logger.Debug("stopping service", "service", name)
 	// No timeout: Podman waits for the container's own stop grace period
 	// (10 seconds when none was set).
-	//
+	return p.stop(ctx, name, nil)
+}
+
+func (p *PodmanEngine) stop(ctx context.Context, name string, options *containers.StopOptions) error {
 	// Podman can start a crash-looping container again just as it is stopped, and
 	// then answers that it had stopped already. Stopped means seen not running.
 	for range podmanStopTries {
-		if err := containers.Stop(p.operationContext(ctx), name, nil); podmanNotFound(err) {
+		if err := containers.Stop(p.operationContext(ctx), name, options); podmanNotFound(err) {
 			return nil
 		} else if err != nil {
 			return err

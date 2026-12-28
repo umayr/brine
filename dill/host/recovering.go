@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 // recovering is what a recover does: the containers an interrupted update set
@@ -79,6 +80,11 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	if out.found, err = dag.FindPrevious(ctx, engine, stack); err != nil {
 		return fail(err)
 	}
+	rec, err := takeover.Read(h.stateDir, engineID, stack)
+	if err != nil {
+		return nil, &Error{Reason: ReasonStateUnavailable, Detail: err.Error()}
+	}
+	out.found = append(out.found, rec.Previous()...)
 	// Putting a container back starts it, and there is no recipe to say which
 	// services save their data.
 	if request.Recover != RecoverCurrent {
@@ -129,6 +135,32 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 		previous, current = VerbRemove, VerbKeep
 	}
 	for _, p := range out.found {
+		if p.Taken != nil {
+			// By its ID: the take-over may have ended before it was renamed.
+			live, err := engine.InspectConfig(ctx, p.ID)
+			if errors.Is(err, orchestrator.ErrNotFound) {
+				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the container " + p.Name + " that was being taken over is gone"}
+			}
+			if err != nil {
+				return fail(err)
+			}
+			id, err := orchestrator.OwnedID(ctx, engine, p.Taken.New, stack, p.Service)
+			if err != nil && !errors.Is(err, orchestrator.ErrOwnershipConflict) {
+				return fail(err)
+			}
+			if id == "" && request.Recover == RecoverCurrent {
+				return nil, &Error{Reason: ReasonInvalidRequest, Detail: "service " + p.Service + " has no current container to keep: recover the previous ones"}
+			}
+			add(orchestrator.TakenName(p.Name), p.Service, previous, live)
+			if id == "" {
+				continue
+			}
+			if live, err = engine.InspectConfig(ctx, id); err != nil {
+				return fail(err)
+			}
+			add(p.Taken.New, p.Service, current, live)
+			continue
+		}
 		aside := orchestrator.PreviousName(p.Name, p.Running)
 		live, err := engine.InspectConfig(ctx, aside)
 		if err != nil {
@@ -326,6 +358,13 @@ func (a *applyRun) recoverFiles(ctx context.Context, found *recovering) error {
 	if err := a.restartAll(ctx, found.restart); err != nil {
 		return err
 	}
+	if slices.ContainsFunc(found.found, func(p dag.Previous) bool { return p.Taken != nil }) {
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if err := takeover.Settle(c, a.engine, a.h.stateDir, a.engineID, a.stack, current); err != nil {
+			return &Error{Reason: ReasonStateUnavailable, Detail: a.text(err)}
+		}
+	}
 	if found.kept != nil {
 		if err := a.h.dropKept(a.stack); err != nil {
 			return err
@@ -392,18 +431,39 @@ func (a *applyRun) recoverAll(ctx context.Context, found []dag.Previous) error {
 	c, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	engine := a.wrap(a.engine)
-	var errs []error
+	current := a.req.Request.Recover == RecoverCurrent
+	// What was taken over goes back together: no old one starts while another
+	// service's new one still runs.
+	var groups [][]dag.Previous
+	var taken []dag.Previous
 	for _, p := range found {
-		err := dag.RecoverUpdate(c, engine, a.stack, []dag.Previous{p}, a.req.Request.Recover == RecoverCurrent)
+		if p.Taken != nil {
+			taken = append(taken, p)
+		} else {
+			groups = append(groups, []dag.Previous{p})
+		}
+	}
+	if len(taken) > 0 {
+		groups = append(groups, taken)
+	}
+	var errs []error
+	for _, group := range groups {
+		err := dag.RecoverUpdate(c, engine, a.stack, group, current)
 		a.with(func() {
-			for _, name := range []string{orchestrator.PreviousName(p.Name, p.Running), p.Name} {
-				it := a.byKey[key(Container, name)]
-				if it == nil {
-					continue
+			for _, p := range group {
+				names := []string{orchestrator.PreviousName(p.Name, p.Running), p.Name}
+				if p.Taken != nil {
+					names = []string{orchestrator.TakenName(p.Name), p.Taken.New}
 				}
-				// A replacement that was removed is, whatever came after.
-				if _, there := a.known[it.res.ContainerID]; err == nil || it.res.Verb == VerbRemove && !there {
-					a.done(it)
+				for _, name := range names {
+					it := a.byKey[key(Container, name)]
+					if it == nil {
+						continue
+					}
+					// A replacement that was removed is, whatever came after.
+					if _, there := a.known[it.res.ContainerID]; err == nil || it.res.Verb == VerbRemove && !there {
+						a.done(it)
+					}
 				}
 			}
 		})

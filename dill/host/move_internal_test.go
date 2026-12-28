@@ -881,6 +881,9 @@ func (bareEngine) PlanVolume(_ context.Context, _, _ string, d config.VolumeDecl
 }
 
 func (bareEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (bareEngine) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
+	return nil, nil
+}
 func (bareEngine) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }

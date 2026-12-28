@@ -52,6 +52,9 @@ func (Empty) HostIdentity(context.Context) (string, string, error) { return "", 
 func (Empty) EngineName() string                                   { return "podman" }
 func (Empty) CLIEndpoint() string                                  { return "" }
 func (Empty) DiagnosticVersion(context.Context) string             { return "unknown" }
+func (Empty) ListHostContainers(context.Context) ([]orchestrator.HostContainer, error) {
+	return nil, nil
+}
 func (Empty) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }

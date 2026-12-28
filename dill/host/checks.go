@@ -309,6 +309,12 @@ func portChecks(cfg *config.DillConfig, stack string, changes []Change, found ob
 	for _, l := range found.live {
 		live[l.Name] = l.Live
 	}
+	for _, t := range found.taken {
+		replaced.names[t.Name] = true
+		if found.takenHost[t.Name] {
+			live[t.Name] = &orchestrator.LiveConfig{NetworkMode: "host"}
+		}
+	}
 	var ports []wanted
 	for _, c := range changes {
 		service := cfg.Services[c.Resource.Service]

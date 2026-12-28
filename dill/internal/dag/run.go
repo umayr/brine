@@ -74,6 +74,13 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 			return fmt.Errorf("creating stack network: %w", err)
 		}
 	}
+	// Everything that can refuse has, and the images are here.
+	if len(o.TakeOver) > 0 {
+		if err := r.takeOver(r.ctx); err != nil {
+			r.failures = append(r.failures, err)
+			return r.finish(ctx, err)
+		}
+	}
 	// A detached consumer is created anew; until then nothing holds its data.
 	for _, n := range g.nodes {
 		n.unmoored = o.Actions[n.name] == ActionCreate && len(n.carried) > 0
@@ -88,6 +95,11 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 	if err == nil && ctx.Err() != nil {
 		err = fmt.Errorf("deployment canceled after readiness: %w", ctx.Err())
 		r.failures = append(r.failures, err)
+	}
+	if err == nil && len(r.failures) == 0 && len(o.TakeOver) > 0 {
+		if err = r.stayedUp(ctx); err != nil {
+			r.failures = append(r.failures, err)
+		}
 	}
 	return r.finish(ctx, err)
 }

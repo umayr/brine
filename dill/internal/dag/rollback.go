@@ -82,6 +82,9 @@ func (e *RollbackError) Unwrap() error { return e.Err }
 type replaced struct {
 	service, name, id string
 	running           bool
+	// taken is set for a container Dill did not make that gives way to the
+	// service's. It is kept, and its own restart policy goes back with it.
+	taken *Taken
 }
 
 // observeReplaced notes a container before it is stopped.
@@ -95,7 +98,7 @@ func observeReplaced(ctx context.Context, engine orchestrator.Engine, service, n
 	}
 	// A paused container, or one between two restarts, is not one that ended.
 	running := status.State == "running" || status.State == "restarting" || status.State == "paused"
-	return replaced{service, name, id, running}, nil
+	return replaced{service: service, name: name, id: id, running: running}, nil
 }
 
 // setAside renames a stopped container out of the way of its replacement.
@@ -109,7 +112,15 @@ func (r replaced) setAside(ctx context.Context, engine orchestrator.Engine) erro
 // not, both sorted.
 func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced) (back, missing []string, _ error) {
 	var errs []error
+	// Every container made for one that was taken over goes before any of those
+	// starts: old and new never run at once on the same data.
+	blocked := removeTakers(ctx, engine, stack, all)
 	for _, r := range all {
+		if r.taken != nil && blocked != nil {
+			missing = append(missing, r.service)
+			errs = append(errs, fmt.Errorf("service %q: %s is not started, as a new container could not be removed: %w", r.service, r.name, blocked))
+			continue
+		}
 		if err := r.putBack(ctx, engine, stack); err != nil {
 			missing = append(missing, r.service)
 			errs = append(errs, fmt.Errorf("service %q: %w", r.service, err))
@@ -123,6 +134,9 @@ func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all 
 }
 
 func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack string) error {
+	if r.taken != nil {
+		return r.giveBack(ctx, engine)
+	}
 	id, err := orchestrator.OwnedID(ctx, engine, r.name, stack, r.service)
 	if err != nil {
 		return err
@@ -186,6 +200,9 @@ func settle(ctx context.Context, engine orchestrator.Engine, stack string, all [
 	}
 	var errs []error
 	for _, r := range all {
+		if r.taken != nil {
+			continue // kept until someone removes it
+		}
 		if err := engine.RemoveService(c, r.id); err != nil {
 			errs = append(errs, fmt.Errorf("the update is live, but the previous container %s was not removed; run dill recover --current: %w",
 				orchestrator.PreviousName(r.name, r.running), err))
@@ -200,6 +217,8 @@ type Previous struct {
 	Name    string // the container's own name, without the suffix
 	Running bool   // it was running when it was set aside
 	ID      string
+	// Taken is set for a container that was taken over.
+	Taken *Taken
 }
 
 // FindPrevious lists the containers of a stack that updates set aside.
@@ -241,7 +260,7 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	if !current {
 		all := make([]replaced, 0, len(found))
 		for _, p := range found {
-			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running})
+			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running, p.Taken})
 		}
 		_, _, err := putBack(ctx, engine, stack, all)
 		return err
@@ -249,7 +268,11 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	// Check all of them first: without a replacement, the previous container is
 	// the only one the service has.
 	for _, p := range found {
-		id, err := orchestrator.OwnedID(ctx, engine, p.Name, stack, p.Service)
+		name := p.Name
+		if p.Taken != nil {
+			name = p.Taken.New
+		}
+		id, err := orchestrator.OwnedID(ctx, engine, name, stack, p.Service)
 		if err != nil {
 			return err
 		}
@@ -259,6 +282,9 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	}
 	var errs []error
 	for _, p := range found {
+		if p.Taken != nil {
+			continue // it stays, stopped, as after any take-over
+		}
 		aside := orchestrator.PreviousName(p.Name, p.Running)
 		if err := orchestrator.RemoveContainer(ctx, engine, aside, p.ID); err != nil {
 			errs = append(errs, err)

@@ -1,0 +1,206 @@
+package orchestrator
+
+// What a take-over needs of containers Dill did not make: reading all of them,
+// switching their restart policy and stopping them within a limit.
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"path"
+	"strings"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/containers/podman/v5/pkg/bindings/containers"
+	"github.com/containers/podman/v5/pkg/domain/entities/types"
+	"github.com/docker/docker/api/types/container"
+
+	"github.com/umayr/brine/dill/internal/config"
+)
+
+// HostContainer is a container of the engine, whoever made it.
+type HostContainer struct {
+	ID, Name, Image string
+	Labels          map[string]string
+	// Running is also true of a paused or restarting one.
+	Running, AutoRemove bool
+	StartedAt           time.Time
+	Restarts            int           // times the engine has restarted it
+	StopTimeout         time.Duration // ten seconds, as the engines do, when none was set
+	Restart             string
+	RestartRetries      int
+	NetworkMode         string
+	// Mounts have as Source the volume's name or the bind's path.
+	Mounts []config.VolumeMount
+}
+
+// takenSuffix marks a container that gave way to a service's. Its labels cannot
+// be changed, so the name says it.
+const takenSuffix = ".dill-taken-over"
+
+// TakenName is the name a taken over container has.
+func TakenName(name string) string { return name + takenSuffix }
+
+// IsTakenName reports whether a container was set aside by a take-over.
+func IsTakenName(name string) bool { return strings.HasSuffix(name, takenSuffix) }
+
+// SystemdUnit is the unit that runs a container, such as a Quadlet one, or "".
+// podman-compose names a unit on every container, installed or not.
+func SystemdUnit(labels map[string]string) string {
+	if unit := labels[systemdUnitLabel]; !strings.HasPrefix(unit, "podman-compose@") {
+		return unit
+	}
+	return ""
+}
+
+// Hiding is an engine as it is to plan a take-over with: the containers that
+// are taken over are not there, so their services are created.
+type Hiding struct {
+	Engine
+	IDs map[string]bool
+}
+
+// InspectConfig says of a hidden container that there is none.
+func (h Hiding) InspectConfig(ctx context.Context, name string) (*LiveConfig, error) {
+	live, err := h.Engine.InspectConfig(ctx, name)
+	if err == nil && live != nil && h.IDs[live.ID] {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
+	}
+	return live, err
+}
+
+func (d *DockerEngine) ListHostContainers(ctx context.Context) ([]HostContainer, error) {
+	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+	var out []HostContainer
+	for _, c := range list {
+		info, err := d.cli.ContainerInspect(ctx, c.ID)
+		if cerrdefs.IsNotFound(err) {
+			continue // gone since the list
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.Config == nil || info.State == nil || info.HostConfig == nil {
+			return nil, fmt.Errorf("container %s: the engine's answer is incomplete", c.ID)
+		}
+		item := HostContainer{ID: info.ID, Name: strings.TrimPrefix(info.Name, "/"), Image: info.Config.Image, Labels: info.Config.Labels,
+			Running:    info.State.Running || info.State.Restarting || info.State.Paused,
+			AutoRemove: info.HostConfig.AutoRemove, StopTimeout: stopGrace(info.Config.StopTimeout), Restarts: info.RestartCount,
+			Restart: string(info.HostConfig.RestartPolicy.Name), RestartRetries: info.HostConfig.RestartPolicy.MaximumRetryCount,
+			NetworkMode: string(info.HostConfig.NetworkMode)}
+		item.StartedAt, _ = time.Parse(time.RFC3339Nano, info.State.StartedAt)
+		for _, m := range info.Mounts {
+			item.Mounts = append(item.Mounts, hostMount(string(m.Type), m.Name, m.Source, m.Destination, m.RW))
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (p *PodmanEngine) ListHostContainers(ctx context.Context) ([]HostContainer, error) {
+	all := true
+	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{All: &all})
+	if err != nil {
+		return nil, err
+	}
+	var out []HostContainer
+	for _, c := range list {
+		data, err := p.inspectListed(ctx, c.ID)
+		if podmanNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if data.Config == nil || data.State == nil || data.HostConfig == nil {
+			return nil, fmt.Errorf("container %s: the engine's answer is incomplete", c.ID)
+		}
+		timeout := int(data.Config.StopTimeout)
+		item := HostContainer{ID: data.ID, Name: data.Name, Image: data.ImageName, Labels: data.Config.Labels,
+			Running:    data.State.Running || data.State.Restarting || data.State.Paused,
+			AutoRemove: data.HostConfig.AutoRemove, StartedAt: data.State.StartedAt, StopTimeout: stopGrace(&timeout),
+			NetworkMode: data.HostConfig.NetworkMode, Restarts: int(data.RestartCount)}
+		if policy := data.HostConfig.RestartPolicy; policy != nil {
+			item.Restart, item.RestartRetries = policy.Name, int(policy.MaximumRetryCount)
+		}
+		for _, m := range data.Mounts {
+			item.Mounts = append(item.Mounts, hostMount(m.Type, m.Name, m.Source, m.Destination, m.RW))
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func stopGrace(seconds *int) time.Duration {
+	if seconds == nil || *seconds <= 0 {
+		return 10 * time.Second
+	}
+	return time.Duration(*seconds) * time.Second
+}
+
+func hostMount(kind, name, source, target string, writable bool) config.VolumeMount {
+	if kind != "volume" {
+		// An engine in a virtual machine reports the machine's folders under /host_mnt.
+		name = path.Clean(strings.TrimPrefix(source, "/host_mnt"))
+	}
+	return config.VolumeMount{Type: kind, Source: name, Target: target, ReadOnly: !writable}
+}
+
+// SetRestartPolicy changes when the engine starts a container by itself. An
+// empty policy is "no".
+func (d *DockerEngine) SetRestartPolicy(ctx context.Context, id, policy string, retries int) error {
+	restart := container.RestartPolicy{Name: container.RestartPolicyMode(cmp.Or(policy, "no"))}
+	if restart.Name == container.RestartPolicyOnFailure {
+		restart.MaximumRetryCount = retries
+	}
+	_, err := d.cli.ContainerUpdate(ctx, id, container.UpdateConfig{RestartPolicy: restart})
+	return err
+}
+
+// SetRestartPolicy needs Podman 5.1. An older one ignores the change, which is
+// an error here: its container would start again at the next boot.
+func (p *PodmanEngine) SetRestartPolicy(ctx context.Context, id, policy string, retries int) error {
+	policy = cmp.Or(policy, "no")
+	options := &types.ContainerUpdateOptions{NameOrID: id, RestartPolicy: &policy}
+	if policy == "on-failure" {
+		n := uint(retries)
+		options.RestartRetries = &n
+	}
+	if _, err := containers.Update(p.operationContext(ctx), options); err != nil {
+		return err
+	}
+	data, err := containers.Inspect(p.operationContext(ctx), id, nil)
+	if err != nil {
+		return err
+	}
+	now := ""
+	if data.HostConfig != nil && data.HostConfig.RestartPolicy != nil {
+		now = data.HostConfig.RestartPolicy.Name
+	}
+	if cmp.Or(now, "no") != policy {
+		return fmt.Errorf("the engine did not change the restart policy; Podman 5.1 or later can")
+	}
+	return nil
+}
+
+// StopWithin stops a container that has at most limit to end by itself.
+func (d *DockerEngine) StopWithin(ctx context.Context, id string, limit time.Duration) error {
+	seconds := int(limit / time.Second)
+	err := d.cli.ContainerStop(ctx, id, container.StopOptions{Timeout: &seconds})
+	if cerrdefs.IsNotFound(err) || cerrdefs.IsNotModified(err) {
+		return nil
+	}
+	return err
+}
+
+func (p *PodmanEngine) StopWithin(ctx context.Context, id string, limit time.Duration) error {
+	seconds := uint(limit / time.Second)
+	return p.stop(ctx, id, &containers.StopOptions{Timeout: &seconds})
+}
+
+// Unnamed reports a volume the engine named itself.
+func Unnamed(volume string) bool { return dockerAnonymous(volume, nil) }

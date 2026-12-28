@@ -323,6 +323,14 @@ type Engine interface {
 	// ListComposeContainers lists every container of a Compose project.
 	ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error)
 
+	// ListHostContainers lists every container, whoever made it.
+	ListHostContainers(context.Context) ([]HostContainer, error)
+	// SetRestartPolicy changes when the engine starts the container with this
+	// ID by itself; "" and "no" are never.
+	SetRestartPolicy(ctx context.Context, id, policy string, retries int) error
+	// StopWithin stops a container, killing it after limit.
+	StopWithin(ctx context.Context, id string, limit time.Duration) error
+
 	// HostIdentity is the hostname and kernel release of the engine's machine.
 	HostIdentity(context.Context) (hostname, kernel string, err error)
 	// EngineName is "docker" or "podman", and CLIEndpoint where its command

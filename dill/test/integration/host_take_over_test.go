@@ -1,0 +1,388 @@
+//go:build integration
+
+package integration
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/dill/host"
+)
+
+// oldApp is a two-service app as Compose would have made it: a database that
+// writes into a named volume and a web server that publishes a port and serves
+// what the volume holds.
+type oldApp struct {
+	f        *applyFixture
+	db, web  string
+	data     string
+	hostPort int
+}
+
+func startOldApp(f *applyFixture) *oldApp {
+	f.t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	app := &oldApp{f: f, db: f.stack + "-db", web: f.stack + "-web", data: f.stack + "_old-data", hostPort: listener.Addr().(*net.TCPAddr).Port}
+	listener.Close()
+	f.t.Cleanup(func() {
+		for _, name := range []string{app.db, app.web, app.db + ".dill-taken-over", app.web + ".dill-taken-over"} {
+			_ = exec.Command(engineBinaryName(f.env), "rm", "-f", "-t", "0", name).Run()
+		}
+		_ = exec.Command(engineBinaryName(f.env), "volume", "rm", app.data).Run()
+	})
+	runEngine(f.t, f.env, "pull", applyImage)
+	f.volume(f.t, app.data)
+	labels := func(service string) []string {
+		return []string{"--label", "com.docker.compose.project=" + f.stack, "--label", "com.docker.compose.service=" + service, "--restart", "unless-stopped"}
+	}
+	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.db}, labels("db"), []string{"-v", app.data + ":/data", applyImage,
+		"sh", "-c", "[ -f /data/index.html ] || echo old-data > /data/index.html; trap 'exit 0' TERM; while true; do sleep 1; done"})...)
+	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.web}, labels("web"), []string{"-v", app.data + ":/www", "-p", fmt.Sprintf("127.0.0.1:%d:80", app.hostPort), applyImage,
+		"sh", "-c", webServer})...)
+	app.serves("old-data")
+	return app
+}
+
+// recipe writes the app's recipe; web is the web server's command.
+func (a *oldApp) recipe(web string) {
+	a.f.t.Helper()
+	db := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; mounts { ["/data"] { volume = "data" } }`, a.db, applyImage)
+	server := fmt.Sprintf(`containerName = %q; image = %q; pullPolicy = "never"; %s; mounts { ["/www"] { volume = "data" } }; ports { ["web"] { target = 80; published = %d; hostIp = "127.0.0.1" } }; dependsOn { ["db"] {} }`, a.web, applyImage, web, a.hostPort)
+	a.f.recipeWith(fmt.Sprintf(`volumes { ["data"] { ownership = "external"; engineName = %q } };`, a.data), map[string]string{"db": db, "web": server})
+}
+
+// webServer serves the volume and ends when told to, so that the tests do not
+// sit out stop timeouts.
+const webServer = `trap 'exit 0' TERM; httpd -f -p 80 -h /www & wait`
+
+var serve = `command { "sh"; "-c"; "` + webServer + `" }`
+
+// serves waits until the published port answers with what is wanted.
+func (a *oldApp) serves(want string) {
+	a.f.t.Helper()
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	var last string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		response, err := client.Get("http://127.0.0.1:" + strconv.Itoa(a.hostPort) + "/")
+		if err != nil {
+			last = err.Error()
+			continue
+		}
+		buffer := make([]byte, 64)
+		n, _ := response.Body.Read(buffer)
+		response.Body.Close()
+		if last = strings.TrimSpace(string(buffer[:n])); last == want {
+			return
+		}
+	}
+	a.f.t.Fatalf("the published port answers %q, want %q", last, want)
+}
+
+// container reads an old or new container's state by name.
+func (a *oldApp) container(name string) (id, state, restart string) {
+	a.f.t.Helper()
+	out := runEngine(a.f.t, a.f.env, "inspect", "--format", "{{.Id}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}", name)
+	fields := strings.Fields(out)
+	if len(fields) == 2 {
+		fields = append(fields, "no")
+	}
+	return fields[0], fields[1], fields[2]
+}
+
+// restored checks that the old app is as it was before the take-over.
+func (a *oldApp) restored(ids [2]string) {
+	a.f.t.Helper()
+	for i, name := range []string{a.db, a.web} {
+		id, state, restart := a.container(name)
+		if id != ids[i] || state != "running" || restart != "unless-stopped" {
+			a.f.t.Fatalf("%s: id %s state %s restart %s", name, id, state, restart)
+		}
+	}
+	a.serves("old-data")
+}
+
+// request is an apply of the recipe that takes the old containers over, with
+// the plan that reviewed it.
+func (a *oldApp) request() (host.Request, host.Plan, [2]string) {
+	a.f.t.Helper()
+	r := a.f.request()
+	// A web server that is a container's first process takes its whole stop
+	// timeout, and the new containers then have to stay up.
+	r.Timeout = time.Minute
+	_, err := a.f.h.Plan(a.f.ctx, r)
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || len(failure.Held) != 2 {
+		a.f.t.Fatalf("planning without take-over: %v %+v", err, failure)
+	}
+	var ids [2]string
+	for _, held := range failure.Held {
+		switch held.Name {
+		case a.db:
+			ids[0] = held.ID
+		case a.web:
+			ids[1] = held.ID
+		default:
+			a.f.t.Fatalf("held %+v", held)
+		}
+		if held.Refused != "" {
+			a.f.t.Fatalf("refused %+v", held)
+		}
+	}
+	r.TakeOver = ids[:]
+	return r, a.f.plan(r), ids
+}
+
+func TestHostTakeOverMovesARunningApp(t *testing.T) {
+	f := newApplyFixture(t)
+	app := startOldApp(f)
+	app.recipe(serve)
+	r, p, ids := app.request()
+	app.serves("old-data")
+	taking := 0
+	for _, change := range p.Changes {
+		if change.Verb == host.VerbTakeOver {
+			taking++
+		}
+	}
+	if taking != 2 {
+		t.Fatalf("plan changes %+v", p.Changes)
+	}
+
+	started := time.Now()
+	result, err := f.apply(r, p)
+	if err != nil || result.Outcome != host.OutcomeSucceeded {
+		t.Fatal(err, failureDetail(err), result.Outcome)
+	}
+	t.Logf("applied in %s", time.Since(started).Round(100*time.Millisecond))
+	app.serves("old-data")
+	for i, name := range []string{app.db, app.web} {
+		if id, state, _ := app.container(name); id == ids[i] || state != "running" {
+			t.Fatalf("%s is still %s %s", name, id, state)
+		}
+		id, state, restart := app.container(name + ".dill-taken-over")
+		if id != ids[i] || state != "exited" || restart != "no" {
+			t.Fatalf("old %s: %s %s %s", name, id, state, restart)
+		}
+	}
+
+	// The kept containers are not asked about again, and the app is Dill's.
+	again := f.plan(f.request())
+	for _, change := range again.Changes {
+		if change.Verb != host.VerbNone {
+			t.Fatalf("plan after the take-over %+v", again.Changes)
+		}
+	}
+	kept, err := f.h.KeptContainers(f.ctx, f.stack)
+	if err != nil || len(kept) != 2 {
+		t.Fatal(kept, err)
+	}
+
+	removed, err := f.h.RemoveKept(f.ctx, f.stack, []string{ids[0], ids[1]})
+	if err != nil || len(removed) != 2 {
+		t.Fatal(removed, err)
+	}
+	if kept, err := f.h.KeptContainers(f.ctx, f.stack); err != nil || len(kept) != 0 {
+		t.Fatal(kept, err)
+	}
+	if !volumeExists(t, f.env, app.data) {
+		t.Fatal("the volume went with the kept containers")
+	}
+	app.serves("old-data")
+}
+
+func TestHostTakeOverGoesBackWhenUnhealthy(t *testing.T) {
+	for name, web := range map[string]string{
+		"exits":     `command { "sh"; "-c"; "sleep 1; exit 3" }; restart = "no"`,
+		"unhealthy": serve + `; healthcheck { test { "CMD"; "false" }; interval = 1.s; retries = 2 }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			app := startOldApp(f)
+			app.recipe(web)
+			r, p, ids := app.request()
+			result, err := f.apply(r, p)
+			if reasonOf(t, err) != host.ReasonUnhealthy || result.Outcome != host.OutcomeFailed {
+				t.Fatal(result.Outcome, err, failureDetail(err))
+			}
+			app.restored(ids)
+			for _, name := range []string{app.db, app.web} {
+				if out, err := runEngineRaw(t, f.env, "inspect", name+".dill-taken-over"); err == nil {
+					t.Fatal("renamed container left", out)
+				}
+			}
+			if kept, err := f.h.KeptContainers(f.ctx, f.stack); err != nil || len(kept) != 0 {
+				t.Fatal(kept, err)
+			}
+			// Nothing is left to recover.
+			app.request()
+		})
+	}
+}
+
+// neverBoth checks that old and new containers, which share the data, are not
+// running at once.
+func (a *oldApp) neverBoth(ids [2]string) {
+	a.f.t.Helper()
+	old, taken := 0, 0
+	for line := range strings.Lines(runEngine(a.f.t, a.f.env, "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}")) {
+		switch id, name, _ := strings.Cut(strings.TrimSpace(line), " "); {
+		case slices.Contains(ids[:], id):
+			old++
+		case name == a.db || name == a.web:
+			taken++
+		}
+	}
+	if old > 0 && taken > 0 {
+		a.f.t.Fatalf("%d old and %d new containers run at once", old, taken)
+	}
+}
+
+// killDuring applies in a process of its own and kills it while the engine call
+// that stop chooses is held, so that the call never happens. false means the
+// apply finished without making such a call.
+func (a *oldApp) killDuring(proxy *faultProxy, id string, r host.Request, p host.Plan, stop func(*http.Request) bool) bool {
+	a.f.t.Helper()
+	rule := proxy.add(stop, false, 1)
+	rule.armed.Store(true)
+	defer rule.armed.Store(false)
+	child := a.f.startChild(id, r, p)
+	finished := make(chan struct{})
+	go func() { _ = child.Wait(); close(finished) }()
+	select {
+	case <-rule.hit:
+	case <-finished:
+		return false
+	case <-time.After(2 * time.Minute):
+		a.f.t.Fatal("the apply neither made the call nor finished")
+	}
+	if err := child.Process.Kill(); err != nil {
+		a.f.t.Fatal(err)
+	}
+	<-finished
+	return true
+}
+
+// recovers settles a killed request and, if the take-over had begun, puts back
+// the state asked for.
+func (a *oldApp) recovers(id string, r host.Request, to host.RecoverChoice) {
+	a.f.t.Helper()
+	f := a.f
+	got, err := f.h.Status(f.ctx, id)
+	if err != nil {
+		a.f.t.Fatal(err)
+	}
+	if got.Outcome == host.OutcomeUnknown {
+		if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+			a.f.t.Fatal(err)
+		}
+	}
+	// Nothing had been renamed or stopped yet where the plan still goes ahead.
+	if _, err := f.h.Plan(f.ctx, r); err == nil {
+		return
+	}
+	recovery := host.Request{Action: host.Recover, Stack: f.stack, Recover: to, Timeout: time.Minute}
+	result, err := f.apply(recovery, f.plan(recovery))
+	if err != nil || result.Outcome != host.OutcomeSucceeded {
+		a.f.t.Fatal(err, failureDetail(err), result.Outcome, result.Resources)
+	}
+}
+
+// The apply is killed before each call to the engine that changes something,
+// one after another until it gets through. Recovering brings the old app back.
+func TestHostTakeOverKilledAtEachStep(t *testing.T) {
+	f, proxy := proxied(t)
+	app := startOldApp(f)
+	app.recipe(serve)
+	for n := int32(1); ; n++ {
+		if n > 60 {
+			t.Fatal("too many calls")
+		}
+		r, p, ids := app.request()
+		id := f.id()
+		var seen atomic.Int32
+		var at atomic.Value
+		killed := app.killDuring(proxy, id, r, p, func(request *http.Request) bool {
+			if request.Method == http.MethodGet || request.Method == http.MethodHead || seen.Add(1) != n {
+				return false
+			}
+			at.Store(request.Method + " " + request.URL.Path)
+			return true
+		})
+		if !killed {
+			app.serves("old-data")
+			t.Logf("killed at %d calls", n-1)
+			return
+		}
+		t.Logf("killed before call %d: %s", n, at.Load())
+		app.neverBoth(ids)
+		app.recovers(id, r, host.RecoverPrevious)
+		app.restored(ids)
+	}
+}
+
+// Killed while waiting for the new containers, the take-over can be finished
+// instead of undone.
+func TestHostTakeOverKilledAndKept(t *testing.T) {
+	f, proxy := proxied(t)
+	app := startOldApp(f)
+	app.recipe(serve)
+	r, p, ids := app.request()
+	id := f.id()
+	var started atomic.Int32
+	start := call(http.MethodPost, `/containers/[^/]+/start$`)
+	if !app.killDuring(proxy, id, r, p, func(request *http.Request) bool {
+		if start(request) {
+			started.Add(1)
+			return false
+		}
+		return started.Load() == 2 && request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/containers/")
+	}) {
+		t.Fatal("the apply finished without waiting")
+	}
+	app.neverBoth(ids)
+	app.recovers(id, r, host.RecoverCurrent)
+	app.serves("old-data")
+	for i, name := range []string{app.db, app.web} {
+		if now, state, _ := app.container(name); now == ids[i] || state != "running" {
+			t.Fatalf("%s is %s %s", name, now, state)
+		}
+	}
+	if kept, err := f.h.KeptContainers(f.ctx, f.stack); err != nil || len(kept) != 2 {
+		t.Fatal(kept, err)
+	}
+}
+
+func TestHostTakeOverRefusesAContainerThatWouldVanish(t *testing.T) {
+	f := newApplyFixture(t)
+	app := startOldApp(f)
+	runEngine(t, f.env, "rm", "-f", app.db)
+	runEngine(t, f.env, "run", "-d", "--rm", "--name", app.db, applyImage, "sleep", "600")
+	app.recipe(serve)
+	r := f.request()
+	_, err := f.h.Plan(f.ctx, r)
+	failure, ok := errors.AsType[*host.Error](err)
+	if !ok || len(failure.Held) != 2 {
+		t.Fatal(err)
+	}
+	for _, held := range failure.Held {
+		r.TakeOver = append(r.TakeOver, held.ID)
+	}
+	_, err = f.h.Plan(f.ctx, r)
+	failure, ok = errors.AsType[*host.Error](err)
+	if !ok || len(failure.Checks) != 1 || failure.Checks[0].Resource.Name != app.db || !strings.Contains(failure.Checks[0].Detail, "--rm") {
+		t.Fatalf("%v %+v", err, failure)
+	}
+	app.serves("old-data")
+}

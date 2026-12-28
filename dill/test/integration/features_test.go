@@ -25,8 +25,8 @@ var features = map[string][]string{
 	},
 	"deploys": {
 		"cutover", "dag_order", "dependency_conditions", "dependency_policy", "dill_integration", "host", "host_apply", "host_checks",
-		"host_cli_lock", "host_creates", "host_login", "host_pinned", "host_steps", "idempotency", "image_lock", "lifecycle_hooks",
-		"ownership", "parallel_instance", "realstack",
+		"host_cli_lock", "host_creates", "host_login", "host_pinned", "host_steps", "host_take_over", "idempotency", "image_lock",
+		"lifecycle_hooks", "ownership", "parallel_instance", "realstack",
 	},
 	"networks": {
 		"network_addressing", "network_attachments", "network_modes", "network_owner", "network_owner_removal", "network_owner_restart",

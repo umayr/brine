@@ -64,10 +64,16 @@ func (e recorded) RemoveService(ctx context.Context, id string) error {
 }
 func (e recorded) RenameContainer(ctx context.Context, id, name string) error {
 	what := "rename"
-	if _, _, aside := orchestrator.ParsePreviousName(name); !aside {
+	if _, _, aside := orchestrator.ParsePreviousName(name); !aside && !orchestrator.IsTakenName(name) {
 		what = "put back"
 	}
 	return e.a.step(ctx, e.Engine, id, what, func(c context.Context) error { return e.Engine.RenameContainer(c, id, name) })
+}
+func (e recorded) SetRestartPolicy(ctx context.Context, id, policy string, retries int) error {
+	return e.a.step(ctx, e.Engine, id, "restart policy", func(c context.Context) error { return e.Engine.SetRestartPolicy(c, id, policy, retries) })
+}
+func (e recorded) StopWithin(ctx context.Context, id string, limit time.Duration) error {
+	return e.a.step(ctx, e.Engine, id, "stop", func(c context.Context) error { return e.Engine.StopWithin(c, id, limit) })
 }
 func (e recorded) StartExisting(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.Engine, id, "start", func(c context.Context) error { return e.Engine.StartExisting(c, id) })
@@ -195,6 +201,7 @@ func (a *applyRun) stopDeadline(it *item) time.Duration {
 	} else if service := a.ev.cfg.Services[it.res.Resource.Service]; service != nil && service.StopGracePeriod != nil {
 		grace = max(grace, time.Duration(*service.StopGracePeriod)*time.Second)
 	}
+	grace = max(grace, it.grace)
 	for _, live := range a.live {
 		if live.Name == it.res.Resource.Name && live.Live != nil && live.Live.StopTimeout != nil {
 			grace = max(grace, time.Duration(*live.Live.StopTimeout)*time.Second)
@@ -210,15 +217,14 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 		return err
 	}
 	var (
-		name  string
 		known bool
 		it    *item
 		mine  bool
 		limit time.Duration
 	)
 	a.with(func() {
-		name, known = a.known[id]
-		it = a.byKey[key(Container, name)]
+		_, known = a.known[id]
+		it = a.itemOf(id)
 		mine = a.created[id]
 		limit = changeDeadline
 		if what == "stop" {
@@ -410,11 +416,21 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 	}
 	var seen string
 	var lookErr error
+	var left string
 	if err != nil && id == "" && answered(err) {
 		// A failed create can leave a container: say what is under the name.
 		seen, lookErr = a.look(inner, it.nameOr(service))
+		if a.ev.takes(service) {
+			// It goes before the old one starts again.
+			lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			left, _ = orchestrator.OwnedID(lookCtx, inner, it.nameOr(service), a.stack, service)
+			cancel()
+		}
 	}
 	a.with(func() {
+		if left != "" && it != nil {
+			a.known[left], a.created[left] = it.res.Resource.Name, true
+		}
 		if id != "" && it != nil {
 			a.known[id] = it.res.Resource.Name
 			a.created[id] = true
