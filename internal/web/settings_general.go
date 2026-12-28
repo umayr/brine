@@ -23,7 +23,7 @@ type generalSettingsData struct {
 	Start   *bringStartView
 	Factors auth.FactorState
 
-	MetricsSwitch, ConsoleSwitch featureSwitch
+	MetricsSwitch featureSwitch
 }
 
 func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +43,6 @@ func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) 
 		MetricsOn:      h.metricsOn(),
 		Factors:        h.Auth.Factors(),
 		MetricsSwitch:  h.switchOf(r, switches.Metrics, h.Metrics),
-		ConsoleSwitch:  h.switchOf(r, switches.Console, h.console.local != nil && h.console.local.local),
 	})
 }
 

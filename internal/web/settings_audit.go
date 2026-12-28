@@ -20,6 +20,9 @@ type auditRow struct {
 	auditWords
 	Tone, Label string
 	ISO, Exact  string
+	// NoHost leaves the host out of the list: it is Brine's own, or the
+	// subject already names it.
+	NoHost bool
 }
 
 type auditPageData struct {
@@ -82,13 +85,14 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 		for _, e := range page.Entries {
 			tone, label := auditTone(e.Result)
 			// The log keeps the stable ID; only the page names it.
-			if e.Host == audit.LocalHost {
+			local := e.Host == audit.LocalHost
+			if local {
 				e.Host = h.machineName(r.Context())
 			}
-			data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
+			data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label, NoHost: local,
 				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC")})
 		}
-		h.inWords(data.Rows)
+		h.inWords(r.Context(), data.Rows)
 	}
 	data.Shown = len(data.Rows)
 	link := func(page int) string {

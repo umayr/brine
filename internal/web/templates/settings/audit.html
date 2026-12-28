@@ -21,7 +21,7 @@
     {{range $i, $row := .Rows}}{{with $row}}{{$more := printf "audit-%d" $i}}<li class="ui-lines-row ui-line" data-row data-result="{{.Result}}">
       {{template "ui/mark" (dict "Kind" (markKind .Tone) "Label" (and (eq .Label "Accepted") .Label))}}
       {{template "ui/opens-start" (dict "ID" $more "Row" true)}}<span class="ui-lines-says"><b data-audit-words>{{.Words}}</b>{{with .Subject}} <bdi data-audit-subject>{{.}}</bdi>{{end}}{{range .Marks}} <span class="ui-word ui-word-waiting">{{.}}</span>{{end}}{{if ne .Label "Accepted"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}{{if gt .Count 1}} <span class="ui-lines-version">{{.Count}} times</span>{{end}}</span></button>
-      <span class="ui-lines-fig ui-lines-wide">{{if ne .Host "this host"}}<bdi>{{.Host}}</bdi>{{end}}</span>
+      <span class="ui-lines-fig ui-lines-wide">{{if not .NoHost}}<bdi>{{.Host}}</bdi>{{end}}</span>
       <span class="ui-lines-fig ui-lines-wide"><bdi>{{.Actor}}</bdi></span>
       <span class="ui-lines-fig ui-lines-num">{{template "ui/time" .}}</span>
       <div class="ui-lines-more" id="{{$more}}" hidden>

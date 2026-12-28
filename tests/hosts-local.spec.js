@@ -15,7 +15,8 @@ for (const theme of ['dark', 'light']) {
       await expect(page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Hosts', exact: true })).toHaveAttribute('aria-current', 'page');
       const row = page.locator('[data-host]').first();
       await expect(row.getByRole('img', { name: 'Connected' })).toBeVisible();
-      await expect(row.locator('.ui-here')).toBeVisible();
+      // One host needs no tag to tell it from others.
+      await expect(row.locator('.ui-here')).toHaveCount(0);
       await row.locator('.ui-opens-row').click();
       await expect(row).toContainText('Docker');
       await expect(row).toContainText('unused.sock');

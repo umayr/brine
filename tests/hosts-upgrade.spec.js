@@ -30,6 +30,9 @@ const fits = async page => expect(await page.evaluate(() => document.documentEle
 test('a host is upgraded by keyboard, and is back', async ({ page }) => {
   await open(page, 'cabin');
   await expect(state(page, 'refused')).toBeVisible();
+  // The alert says what is wrong; its Agent button leads to what is done about it.
+  await state(page, 'refused').getByRole('link', { name: 'Agent' }).press('Enter');
+  await expect(page.locator('#host-agent')).toBeInViewport();
   await run(page).focus();
   await page.keyboard.press('Enter');
   await expect(state(page, 'upgrading')).toBeVisible();

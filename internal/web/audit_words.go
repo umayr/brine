@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"slices"
 	"strings"
@@ -15,7 +16,8 @@ type auditWords struct {
 
 // inWords says each row's action and names what it was done to. The log, its
 // export and the API keep the recorded values.
-func (h *activityPages) inWords(rows []auditRow) {
+func (h *activityPages) inWords(ctx context.Context, rows []auditRow) {
+	var hosts map[string]string // read when a row needs it
 	groups := map[string]string{}
 	if h.Groups != nil {
 		all, err := h.Groups.List()
@@ -40,6 +42,18 @@ func (h *activityPages) inWords(rows []auditRow) {
 		row.Subject = cmp.Or(row.Stack, row.Object)
 		if strings.HasPrefix(row.Action, "group.") {
 			row.Subject = cmp.Or(groups[row.Object], row.Subject)
+		}
+		// What was done to a host names it, and shows its ID once it is gone.
+		if strings.HasPrefix(row.Action, "host.") && row.Host != "" {
+			if row.NoHost { // Brine's own: Host is its name already
+				row.Subject = row.Host
+			} else {
+				if hosts == nil {
+					hosts = h.hostNames(ctx)
+				}
+				row.Subject = cmp.Or(hosts[row.Host], row.Object, row.Host)
+				row.NoHost = true
+			}
 		}
 	}
 }
@@ -112,6 +126,7 @@ var auditActions = map[string]string{
 	"group.update-rule": "Change update rule of group",
 
 	"host.join.create":     "Create join command",
+	"host.rename":          "Rename host",
 	"host.revoke":          "Remove host",
 	"host.upgrade":         "Upgrade host",
 	"host.upgrade.request": "Ask to upgrade host",

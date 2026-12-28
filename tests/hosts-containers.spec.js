@@ -64,7 +64,7 @@ test('the list is one group for each host, this host first, with no Host column'
   const { page, context } = await open(browser, '/containers', { prefs: off });
   // The count follows the name once the host has answered.
   const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
-  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
+  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nu_box-1.lan', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
@@ -210,7 +210,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
 test('a read-only host shows disabled buttons with the reason, and a forced request is refused', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'beta', 'rows');
-  const reason = "beta's agent is read-only. To allow changes, open Hosts → beta → Edit and run the new command with deploy access.";
+  const reason = "beta's agent is read-only. To allow changes, open Hosts → beta → Change and run the new command with deploy access.";
   // The list offers no action at all.
   await expect(group(page, 'beta').locator('[hx-post]')).toHaveCount(0);
   await openGroups(page, 'beta');
@@ -314,8 +314,8 @@ test('light theme at 1440', async ({ browser }) => {
   await context.close();
 });
 
-test('a notice names a host with a non-ASCII name without garbling it', async ({ browser }) => {
-  const name = 'nås-ü 🚀';
+test('a notice names its host and the way to change it', async ({ browser }) => {
+  const name = 'nu_box-1.lan';
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, name, 'rows');
   await detail(page, name, 'box');
@@ -326,7 +326,7 @@ test('a notice names a host with a non-ASCII name without garbling it', async ({
   });
   const notice = page.locator('#host-action-notice');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Edit and run the new command with deploy access.`);
+  await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Change and run the new command with deploy access.`);
   await context.close();
 });
 

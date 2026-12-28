@@ -22,7 +22,8 @@ func (s *Server) openDeploys() error {
 		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting,
 		Limits: &hostdeploy.LimitStore{Dir: s.Config.DataDir}}
 	s.limits = requests.Limits
-	// The moves are opened after this, once there is a Service that they can ask.
+	// The pages, which name the hosts, and the moves are opened after this.
+	requests.HostName = func(host string) string { return s.web.HostName(host) }
 	requests.Moving = func(stack store.StackID) error { return s.moves.Held(stack) }
 	requests.Moved = func(stack store.StackID, host string) string { return s.moves.Arrived(stack, host) }
 	requests.BackupJob = func(ctx context.Context, stack store.StackID) (string, error) {

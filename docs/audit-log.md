@@ -10,7 +10,8 @@ that was recorded.
 
 The page says each action in the words of its button and names what it was for,
 such as **Deploy** and the stack. That is what was asked: an accepted deploy can
-still fail, and **Activity** says how it ended. The opened entry has the recorded
+still fail, and **Activity** says how it ended. A host is shown by what it is
+called now, and by its ID once it is removed. The opened entry has the recorded
 `action`, which the filter finds; the export and the API have only the recorded
 values.
 

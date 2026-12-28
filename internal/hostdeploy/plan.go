@@ -371,6 +371,9 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 		Unrecorded:     p.chosen.unrecorded,
 		NoRollback:     in.noRollback,
 	}
+	if p.HostName != nil {
+		rec.HostName = p.HostName(in.Host)
+	}
 	if planner, byToken, person := auth.Who(ctx); person {
 		rec.PlannedBy, rec.ByToken = planner, byToken
 	}

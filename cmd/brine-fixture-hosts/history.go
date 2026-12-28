@@ -20,6 +20,7 @@ func fixtureDeploys(d *web.Deps, hosts *deploys.Hosts, root string) (err error) 
 	if d.Moves != nil {
 		requests.Moving, requests.Moved = d.Moves.Held, d.Moves.Arrived
 	}
+	requests.Limits = &hostdeploy.LimitStore{Dir: root}
 	d.Deploys, err = deploys.New(deploys.Deps{Stacks: d.Stacks, Requests: requests, Hosts: hosts, Dill: d.Agent.Dill(), Git: d.Git, Timeout: d.DeployTimeout})
 	return err
 }

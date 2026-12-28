@@ -191,6 +191,9 @@ type Deps struct {
 
 	// The rest is nil where a Brine has none of it.
 
+	// HostName is what a host is called now, which its records keep.
+	HostName func(host string) string
+
 	Secrets *secretfiles.Manager
 	// Journal hears each request Apply sends.
 	Journal Journal

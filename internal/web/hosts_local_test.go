@@ -40,7 +40,7 @@ func localEngineHandler(t *testing.T, eng containerListEngine) *Handler {
 func TestThisMachineRow(t *testing.T) {
 	t.Parallel()
 	row, body := thisMachineRow(t, localEngineHandler(t, containerListEngine{}))
-	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", `aria-label="Connected"`, `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
+	for _, want := range []string{`data-href="/containers"`, ">local<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", `aria-label="Connected"`, `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("row lacks %q: %s", want, row)
 		}

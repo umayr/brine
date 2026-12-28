@@ -166,7 +166,8 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if _, err := rig.lab.Pair("own", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-own"), true)); err != nil {
 		t.Fatal(err)
 	}
-	if w := rig.do("GET", "/hosts/local", hostsBearer(), nil); w.Code != http.StatusNotFound {
+	// Without Brine's own agent it has its page, with nothing to measure.
+	if w := rig.do("GET", "/hosts/local", hostsBearer(), nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `data-host-metrics="none"`) || strings.Contains(w.Body.String(), "data-range=") {
 		t.Fatalf("without Brine's own agent: %d", w.Code)
 	}
 	if w := rig.do("GET", "/web/hosts/stream?host=local&interval=5", hostsBearer(), nil); w.Code != http.StatusNotFound {
@@ -178,7 +179,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
-	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Cannot add a host") || !strings.Contains(body, `data-href="/hosts/local"`) || !strings.Contains(body, "/static/hosts.js") {
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">local<") || !strings.Contains(body, "Cannot add a host") || !strings.Contains(body, `data-href="/hosts/local"`) || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
 	// A live figure without a sample yet says so to a screen reader.
@@ -193,7 +194,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if n := strings.Count(body, `<dt>Agent</dt>`); n != 1 {
 		t.Errorf("/hosts/local names its agent %d times", n)
 	}
-	for _, want := range []string{">this host<", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers?host=local"`} {
+	for _, want := range []string{">local<", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers?host=local"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/hosts/local lacks %q", want)
 		}
@@ -217,10 +218,10 @@ func TestThisMachineIsAHost(t *testing.T) {
 	// and a paired host is unaffected.
 	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	if strings.Index(body, "<bdi>this host<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>this host<") {
+	if strings.Index(body, "<bdi>local<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>local<") {
 		t.Error("Brine's own host is not listed first")
 	}
-	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {">this host<"}}); w.Code != http.StatusNotFound {
+	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {">local<"}}); w.Code != http.StatusNotFound {
 		t.Fatalf("revoke local: %d", w.Code)
 	}
 	if _, ok := rig.lab.Manager().Get(pairedID(t, rig.lab.Manager(), "own")); !ok {

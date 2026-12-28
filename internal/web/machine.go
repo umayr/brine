@@ -3,32 +3,24 @@ package web
 import (
 	"context"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 )
-
-// thisHost is how the pages name Brine's own machine while its engine has not
-// said what it is called. A name that may be wrong is never shown instead.
-const thisHost = "this host"
 
 var containerIDName = regexp.MustCompile(`^(?:[0-9a-f]{12}|[0-9a-f]{64})$`)
 
-// machineNameOf is the name an engine reported, or thisHost when it reported
-// nothing usable. An engine running in a container reports the container's ID,
-// which names no machine.
+// machineNameOf is the name an engine reported, or "" when it reported nothing
+// usable. An engine running in a container reports the container's ID, which
+// names no machine.
 func machineNameOf(reported string) string {
 	name := strings.TrimSpace(reported)
-	if name == "" || len(name) > 253 || containerIDName.MatchString(name) ||
+	if len(name) > 253 || containerIDName.MatchString(name) ||
 		strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) }) {
-		return thisHost
+		return ""
 	}
 	return name
 }
@@ -44,13 +36,23 @@ type machineCache struct {
 	at   time.Time
 }
 
-// machineName is the name of Brine's own machine as its engine reports it.
+// machineName is the name of Brine's own host: the saved one, and until there is
+// one, what its engine calls the machine, saved then.
 func (h *Handler) machineName(ctx context.Context) string {
+	if name := h.ownName.saved(); name != "" {
+		return name
+	}
+	// Asking the agent saves what it says.
 	if host, ok := h.localHost(ctx); ok {
 		return host.Name
 	}
+	return h.ownName.first(h.engineMachine(ctx))
+}
+
+// engineMachine is the name of the machine as the engine reports it, or "".
+func (h *Handler) engineMachine(ctx context.Context) string {
 	if !engine.Offers[hostDetailsReader](h.Agent.Engine()) {
-		return thisHost
+		return ""
 	}
 	e := h.Agent.Engine()
 	if guard, ok := e.(*engine.LifecycleGuard); ok {
@@ -64,7 +66,7 @@ func (h *Handler) machineName(ctx context.Context) string {
 	// Kept for others too, so a reader that leaves does not make it a failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	h.machine.name, h.machine.at = thisHost, time.Now()
+	h.machine.name, h.machine.at = "", time.Now()
 	if d, err := e.(hostDetailsReader).ReadHostDetails(ctx); err == nil {
 		h.machine.name = machineNameOf(d.Hostname)
 	}
@@ -72,40 +74,13 @@ func (h *Handler) machineName(ctx context.Context) string {
 }
 
 // machineIsHere is whether the engine Brine reads is on the machine Brine runs
-// on, which the "here" tag says. An engine reached over the network is not.
+// on. An engine reached over the network is not.
 func (h *Handler) machineIsHere() bool {
 	return h.Agent.Dill().TargetIdentity().Location() != "Network endpoint"
 }
 
-// pairedNames is what the pages call each paired host. Names need not be
-// unique, so a name already taken, by Brine's own machine or a host paired
-// earlier, gets a number.
-func pairedNames(local string, paired []hosts.Host) map[string]string {
-	paired = slices.Clone(paired)
-	slices.SortStableFunc(paired, func(a, b hosts.Host) int { return a.PairedAt.Compare(b.PairedAt) })
-	out, taken := map[string]string{}, map[string]bool{strings.ToLower(local): true}
-	for _, host := range paired {
-		base := host.Name
-		if base == "" {
-			base = host.ID
-		}
-		name := base
-		for n := 2; taken[strings.ToLower(name)]; n++ {
-			name = base + " #" + strconv.Itoa(n)
-		}
-		out[host.ID], taken[strings.ToLower(name)] = name, true
-	}
-	return out
-}
-
-// hostNames is the display name of every host, Brine's own included.
-func (h *Handler) hostNames(ctx context.Context) map[string]string {
-	local := h.machineName(ctx)
-	var paired []hosts.Host
-	if h.fleet != nil {
-		paired = h.fleet.dir.List()
-	}
-	names := pairedNames(local, paired)
-	names[hostdeploy.LocalHost] = local
-	return names
+// marksHere is whether the "here" tag is put on Brine's own host: where there
+// are other hosts to tell it from.
+func (h *Handler) marksHere() bool {
+	return len(h.pairedHosts()) > 0 && h.machineIsHere()
 }
