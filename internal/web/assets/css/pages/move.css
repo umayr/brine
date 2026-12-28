@@ -1,7 +1,6 @@
 /* Moving a stack: one column of short sections. */
-.move, .move-panel, .move-now, .move-panel > section, .move-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.move-now, .move-panel > section, .move-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .move { max-width: var(--width-text); }
-.move-panel, .move { gap: var(--space-4); }
 .move p, .move .ui-section-title { margin: 0; }
 .move code { overflow-wrap: anywhere; }
 .move-status, .move-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

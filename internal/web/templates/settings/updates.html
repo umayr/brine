@@ -4,7 +4,7 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "updates")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Updates</h1></div>
-  {{if not .Available}}<p class="ui-note" role="status">Nothing checks for newer images on this server.</p>
+  {{if not .Available}}<p class="ui-note" role="status">Update checks unavailable</p>
   {{else if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Settings not readable" "Why" "Nothing is checked, and no agent is upgraded by itself, until update-checks.json is repaired. It was not changed." "Role" "alert")}}
   {{else}}
   <form hx-post="/settings/updates" hx-target="#updates-result" hx-disabled-elt="find button[type=submit]">

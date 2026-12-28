@@ -85,7 +85,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(made.getByRole('listitem')).toHaveCount(4);
       await expect(made).toContainText('A stack named media exists.');
       await expect(made.getByRole('link', { name: `shop-${width}` })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Review the rest again' })).toHaveAttribute('href', /project=lab&project=media/);
+      await expect(page.getByRole('link', { name: 'Review rest' })).toHaveAttribute('href', /project=lab&project=media/);
       expect(await fits(page)).toBe(true);
       await shot(page, 'made');
 

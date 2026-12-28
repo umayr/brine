@@ -8,7 +8,7 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// The page offers Commit and push only while there is something to commit, and
+// The page offers Push only while there is something to commit, and
 // says what is not pushed.
 func TestGitStackPageShowsWhatIsNotPushed(t *testing.T) {
 	r, _ := newLocalDeployRig(t)

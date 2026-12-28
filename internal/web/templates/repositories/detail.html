@@ -3,7 +3,7 @@
 {{define "back"}}{{template "ui/back" (dict "Href" "/repositories" "Label" "Repositories")}}{{end}}
 {{define "content"}}
 {{$repo := .Repository}}{{$hosts := .Hosts}}
-<div class="inv repo">
+<div class="inv repo ui-flow">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     {{if $repo.SyncError}}{{template "ui/mark" (dict "Kind" "unknown" "Label" "Not read")}}{{else}}{{template "ui/mark" (dict "Kind" "ok" "Label" "Read from its remote")}}{{end}}
@@ -47,7 +47,7 @@
   </form>
   <section class="repo-section" aria-labelledby="repo-place">
     <h2 id="repo-place" class="ui-section-title">Address</h2>
-    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place/review" hx-target="#repo-place-review" hx-disabled-elt="find button">
+    <form hx-post="/web/repositories/{{$repo.ID}}/place/review" hx-target="#repo-place-review" hx-disabled-elt="find button">
       {{template "ui/row" (dict "For" "repo-place-url" "Label" "Address")}}
       <input class="ui-input ui-mono" id="repo-place-url" name="url" value="{{$repo.URL}}" required autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
@@ -60,15 +60,15 @@
       {{template "ui/row" (dict "For" "repo-place-submodules" "Label" "Fetch submodules" "Help" "Fetched from the repository's own host, and the hosts in Settings → Git.")}}
       <input type="hidden" name="submodules" value="off"><input type="checkbox" class="ui-switch" id="repo-place-submodules" aria-describedby="repo-place-submodules-help" name="submodules" value="on"{{if $repo.Submodules}} checked{{end}}>
       {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Review</button></div>
+      <div class="ui-save"><button type="submit" class="ui-button ui-button-outline">Review</button></div>
     </form>
     <div id="repo-place-review" aria-live="polite"></div>
-    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place" hx-target="#repo-interval-result" hx-disabled-elt="find button">
+    <form hx-post="/web/repositories/{{$repo.ID}}/place" hx-target="#repo-interval-result" hx-disabled-elt="find button">
       {{template "ui/row" (dict "For" "repo-interval" "Label" "Poll interval")}}
       <input class="ui-input ui-mono" id="repo-interval" name="poll_interval" value="{{.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save interval</button></div>
-      <div id="repo-interval-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+      <div class="ui-save"><button type="submit" class="ui-button ui-button-outline">Save interval</button></div>
+      <div id="repo-interval-result" role="status" aria-live="polite"></div>
     </form>
   </section>
   <section class="repo-section" aria-labelledby="repo-changes">
@@ -82,14 +82,14 @@
   </section>
   {{if and .Workspace $repo.Found}}<section class="repo-section" aria-labelledby="repo-switch">
     <h2 id="repo-switch" class="ui-section-title">Switch a workspace stack to a folder</h2>
-    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/switch" hx-target="#repo-switch-review">
+    <form hx-post="/web/repositories/{{$repo.ID}}/switch" hx-target="#repo-switch-review">
       {{template "ui/row" (dict "For" "repo-switch-stack" "Label" "Stack")}}
       <select class="ui-select" id="repo-switch-stack" name="stack">{{range .Workspace}}<option>{{.}}</option>{{end}}</select>
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "repo-switch-folder" "Label" "Folder")}}
       <select class="ui-select ui-mono" id="repo-switch-folder" name="folder">{{range $repo.Found}}<option value="{{.Path}}">{{or .Path "(top)"}}</option>{{end}}</select>
       {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Show difference</button></div>
+      <div class="ui-save"><button type="submit" class="ui-button ui-button-outline">Show difference</button></div>
     </form>
     <div id="repo-switch-review" aria-live="polite"></div>
   </section>{{end}}

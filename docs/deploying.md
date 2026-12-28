@@ -263,8 +263,7 @@ remove one.
 - **Cancel** asks Dill to stop. A service it has stopped is still replaced or
   started again; no other is touched. The request may keep running.
 - **Outcome unknown** means Dill cannot tell what happened. The stack is
-  blocked until you check the host, open the line and choose **Unblock this
-  stack**. The outcome stays unknown, and nothing is retried.
+  blocked until you check the host, open the line and choose **Unblock**. The outcome stays unknown, and nothing is retried.
 - A request the host has no record of can be refused for ever with **Mark as not
   received**, in the same place.
 - The steps say what was checked, pulled, saved, replaced, started, waited for
@@ -297,7 +296,7 @@ already uses an address.
 
 An owner turns this on for a stack, under its name, with **Change** beside
 **Approval**. Whoever applies a plan must then not be whoever made it, owners
-included: the review says **Approve and deploy**.
+included: the review says **Approve**.
 
 - It covers deploy, update, go back, recover, jobs, down, teardown, restore and
   accept data. A stack that has it on cannot be deleted.

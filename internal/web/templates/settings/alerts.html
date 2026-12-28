@@ -14,7 +14,7 @@
       <h3><bdi>{{$d.Name}}</bdi></h3>
       {{if not $d.Broken}}<p>{{if ne $d.Name $d.Label}}{{$d.Label}}{{end}}{{if $d.Address}}{{if ne $d.Name $d.Label}} · {{end}}<bdi>{{$d.Address}}</bdi>{{if $d.Private}} · private network{{end}}{{end}}{{with $d.Mail}} · to <bdi>{{.ToList}}</bdi>{{end}}</p>{{end}}
       {{if $.BrowserSession}}<div class="set-item-acts">
-        {{if not $d.Broken}}<form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Send a test to {{$d.Name}}"{{if eq $d.ID $.Added}} autofocus{{end}}>Send a test</button></form>
+        {{if not $d.Broken}}<form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Test to {{$d.Name}}"{{if eq $d.ID $.Added}} autofocus{{end}}>Test</button></form>
         {{if not $d.FromFile}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" data-opens aria-expanded="false" aria-controls="{{$d.ID}}-edit" aria-label="Edit {{$d.Name}}">Edit</button>{{end}}{{end}}
         {{if not $d.FromFile}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" data-ask="Remove destination" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>{{end}}
       </div>{{end}}
@@ -33,7 +33,7 @@
     </article>{{end}}
   </section>
   {{end}}
-  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change destinations.</p>
+  {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>
   {{else if .Available}}
   <section aria-labelledby="alerts-add">
     <h2 id="alerts-add" class="ui-section-title">Add a destination</h2>

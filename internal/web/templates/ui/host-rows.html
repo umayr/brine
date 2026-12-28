@@ -22,7 +22,7 @@
   {{end}}
 </ul>{{end}}{{end}}
 
-{{define "host-line"}}<span class="ui-lines-says"><b><bdi>{{.Title}}</bdi></b>{{if .Here}} {{template "ui/here"}}{{end}}{{if and .Words (not .Told)}} <span class="ui-word ui-word-{{.Level}}">{{.State}}</span>{{end}}{{if .Shared}} <span class="ui-word ui-word-wrong">name used twice</span>{{end}} <span class="ui-word ui-word-unknown" data-live-note hidden></span></span>{{end}}
+{{define "host-line"}}<span class="ui-lines-says"><b><bdi>{{.Title}}</bdi></b>{{if .Here}} {{template "ui/here" .Title}}{{end}}{{if and .Words (not .Told)}} <span class="ui-word ui-word-{{.Level}}">{{.State}}</span>{{end}}{{if .Shared}} <span class="ui-word ui-word-wrong">name used twice</span>{{end}} <span class="ui-word ui-word-unknown" data-live-note hidden></span></span>{{end}}
 
 {{define "host-why"}}{{if .Why}}<p>{{.Why}}{{if .WhyAt.ISO}} Read {{template "ui/time" .WhyAt}}.{{end}}</p>{{end}}{{end}}
 

@@ -1,7 +1,6 @@
 <dialog class="ui-dialog" aria-labelledby="network-dialog-title" data-network-dialog{{if .Replan}} data-replan-after{{end}}>
   <form class="ui-dialog-panel" hx-post="/web/networks" hx-target="#network-dialog-result" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
-    <h3 id="network-dialog-title" class="ui-dialog-title">New network</h3>
-    <p class="ui-dialog-text">A bridge network{{if not .Hosts}} on {{.HostName}}{{end}} that stacks can share.</p>
+    <h3 id="network-dialog-title" class="ui-dialog-title">New network{{if and (not .Hosts) (ne .HostName "this host")}} on {{.HostName}}{{end}}</h3>
     {{if .Hosts}}<div class="ui-field ui-dialog-field">
       <label class="ui-label" for="network-host"><span class="ui-label-text">Host</span></label>
       <select id="network-host" name="host" class="ui-select">{{range .Hosts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>

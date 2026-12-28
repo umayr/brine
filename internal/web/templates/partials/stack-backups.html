@@ -7,7 +7,7 @@
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
       <button type="button" class="ui-live" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
-      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
+      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
     </div>
   </div>
   {{if .Schedule}}
@@ -21,7 +21,7 @@
     {{else}}<div><dt>Result</dt><dd>No run yet</dd></div>{{end}}
     {{with .Schedule}}<div data-backup-schedule><dt>Schedule</dt><dd><span class="stack-mono stack-break">{{.Job}}</span> daily at {{.Schedule.At}} ({{.Schedule.Zone}})</dd></div>{{end}}
   </dl>
-  {{else}}<p class="stack-none" data-backup-schedule>No backup scheduled</p>{{end}}
+  {{else}}<p class="ui-none" data-backup-schedule>No backup scheduled</p>{{end}}
 </section>
 {{if .CanOwn}}
 <section class="stack-part" aria-labelledby="backup-schedule-title">
@@ -59,7 +59,7 @@
     {{range .Secrets}}<li class="stack-break">Secret <span class="stack-mono">{{.Name}}</span>: {{.From}}</li>{{end}}
   </ul></div>{{end}}
   {{end}}
-  {{if not .Options}}<p class="stack-none">No destinations <a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Add in Settings</a></p>{{end}}
+  {{if not .Options}}<p class="ui-none">No destinations <a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Add destination</a></p>{{end}}
   {{end}}
 </section>
 {{end}}

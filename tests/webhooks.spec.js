@@ -20,7 +20,7 @@ test('Webhooks manages real persisted configuration without executing or fabrica
  const csrf=await page.locator('meta[name=csrf-token]').getAttribute('content');
  expect((await context.request.post(root+'/api/webhooks/endpoints',{data:{name:'No CSRF'}})).status()).toBe(403);
  const inventory=await context.request.get(root+'/api/webhooks/');expect(inventory.status()).toBe(200);expect((await inventory.text()).includes(secret)).toBe(false);
- await page.getByRole('button',{name:'Send a test to Browser receiver'}).click();await dialog.getByRole('button',{name:'Send a test'}).click();
+ await page.getByRole('button',{name:'Test to Browser receiver'}).click();await dialog.getByRole('button',{name:'Test'}).click();
  const deliveries=page.getByRole('table',{name:'Deliveries, newest first'});await expect(deliveries).toContainText('pending');await deliveries.getByRole('button',{name:'A test',exact:true}).click();await expect(deliveries).toContainText('No attempts yet');await expect(deliveries).toContainText('webhook.test');
  // One that will be tried again says so in words.
  await page.route('**/api/webhooks/',async route=>{const response=await route.fetch(),body=await response.json();for(const d of body.deliveries)Object.assign(d,{status:'pending',attempts:1,http_status:0,error_category:'network_unavailable'});await route.fulfill({response,json:body});});
@@ -40,11 +40,11 @@ test('Webhooks manages real persisted configuration without executing or fabrica
   await page.getByRole('button',{name:'Rotate secret of Browser receiver'}).click();await dialog.getByRole('button',{name:/^Rotate/}).click();await ready;
   if(boundary==='navigation')await page.locator('#hooks-tabs').getByRole('link',{name:'Deliveries',exact:true}).click();
   if(boundary==='draft'){await page.getByRole('button',{name:'Add endpoint',exact:true}).click();await page.getByLabel('Name',{exact:true}).fill('Preserve this newer draft');await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();await expect(page.locator('#hooks-form-error')).toContainText('What you typed stays here');await page.locator('#hooks-form').evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));await expect(page.locator('#hooks-status')).toContainText('Another change is still being saved');}
-  if(boundary==='dialog'){await page.getByRole('button',{name:'Send a test to Browser receiver'}).click();await expect(dialog.getByRole('heading',{name:'Send a test'})).toBeVisible();}
+  if(boundary==='dialog'){await page.getByRole('button',{name:'Test to Browser receiver'}).click();await expect(dialog.getByRole('heading',{name:'Test'})).toBeVisible();}
   if(boundary==='pagehide')await page.evaluate(()=>{window.dispatchEvent(new PageTransitionEvent('pagehide'));window.dispatchEvent(new PageTransitionEvent('pageshow'));});
   await held.fulfill({response});await expect(page.locator('#hooks-status')).toContainText('The new secret was not shown');await expect(page.locator('#hooks-secret')).toHaveCount(0);expect((await page.content()).includes(signingKey)).toBe(false);
   if(boundary==='draft'){await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Preserve this newer draft');await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();}
-  if(boundary==='dialog')await expect(dialog.getByRole('heading',{name:'Send a test'})).toBeVisible();
+  if(boundary==='dialog')await expect(dialog.getByRole('heading',{name:'Test'})).toBeVisible();
   await page.unroute('**/api/webhooks/endpoints/*/rotate');if(await dialog.isVisible())await page.keyboard.press('Escape');
  }
  await page.goto(root+'/settings/webhooks#incoming');await page.getByRole('link',{name:'Unresolved requests',exact:true}).click();await expect(page.getByRole('heading',{name:'Unresolved requests',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'No unresolved requests',exact:true})).toBeVisible();

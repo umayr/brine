@@ -6,7 +6,7 @@
  {{template "ui/switch" (dict "S" .Switch "Label" "Webhooks, alerts and starting apps again" "Weakens" "off" "Help" "Sends Brine's events to your own address and alerts you, lets a signed request or a daily time start an action on a stack, and starts an app again when it is in trouble.")}}
  {{if .On}}
  <noscript><p class="ui-note">This page needs JavaScript.</p></noscript>
- <nav class="hooks-tabs" id="hooks-tabs" aria-label="Webhook sections"><a href="#outgoing">Outgoing</a><a href="#incoming">Incoming</a><a href="#deliveries">Deliveries</a></nav>
+ <nav class="ui-tabs" id="hooks-tabs" aria-label="Webhook sections"><a href="#outgoing">Outgoing</a><a href="#incoming">Incoming</a><a href="#deliveries">Deliveries</a></nav>
  <div id="hooks-health"></div>
  <p id="hooks-status" role="status" aria-live="polite"></p>
  <div id="hooks-view" aria-busy="true"><span class="sr-only">Loading webhooks</span><div class="ui-lines-wait" aria-hidden="true"><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span></div></div>

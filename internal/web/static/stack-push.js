@@ -1,4 +1,4 @@
-// Commit and push of a Git stack. The dialog lists what would be committed; the push is bound to that list by its token.
+// Push of a Git stack. The dialog lists what would be committed; the push is bound to that list by its token.
 (() => {
   const name = document.querySelector('.stack-page').dataset.stackName;
   const byId = id => document.getElementById(id);
@@ -19,7 +19,7 @@
     const review = ++pushReviews;
     pushToken = '';
     confirm.disabled = true;
-    confirm.textContent = 'Commit and push';
+    confirm.textContent = 'Push';
     const message = byId('push-message-field');
     message.hidden = false;
     files.textContent = 'Comparing with the remote…';

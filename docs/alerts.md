@@ -14,7 +14,7 @@ session, and `GET /api/alerts` lists them without their keys.
 | Webhook | your URL | bearer token, optional |
 
 A webhook gets `{title, message, link, alerts: [{kind, stack, host, message, link}]}`.
-**Send a test** sends one message at once and says why it failed.
+**Test** sends one message at once and says why it failed.
 
 Addresses follow the [webhook rules](webhooks.md#outgoing-events): HTTPS only, and
 public. For an ntfy or webhook receiver at home, switch on **On this machine or a
