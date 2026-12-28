@@ -3,7 +3,7 @@ title: Ready-made stacks and blocks
 description: Start from a ready-made PostgreSQL, Redis or web stack, keep your own snippets, and use the backup blocks.
 ---
 
-Here you find parts of a recipe that are written for you.
+Start from parts of a recipe that are already written.
 
 | You want | Use |
 |---|---|
@@ -19,8 +19,9 @@ Here you find parts of a recipe that are written for you.
 ![New stack, with the ways to start](shot:new-stack)
 
 1. Pick one and fill in the short form, then press **Create**.
-2. Set the secret it names. PostgreSQL and Redis need a password; Redis takes one line.
-3. Press **Plan**, then **Apply**.
+2. PostgreSQL and Redis need a password. In the line **1 secret missing** on the stack's
+   page, press **Set**. The Redis password must be one line.
+3. Press **Plan**, check the changes, then press **Apply to …**.
 
 | Stack | Port on the host | Data |
 |---|---|---|
@@ -40,16 +41,18 @@ uses it.
 
 ## Building blocks
 
-A building block is a piece of a recipe that you keep. In the editor, press
-**Insert block** and pick one. It is put at the cursor, so put the cursor inside
-`services` first.
+A building block is a piece of a recipe that you keep. Only an owner has them. In the
+editor, put the cursor where the piece belongs, press **Insert block** and pick one:
+
+| Block | Put the cursor |
+|---|---|
+| **Simple Web Service**, **PostgreSQL Database**, **Redis Cache** | inside `services` |
+| **Health Check**, **Resource Limits**, **Traefik Labels** | inside one service |
 
 To make one, open **Building blocks**, press **New**, fill in **Name**, **Category**,
 **Description** and **Pkl fragment**, then press **Create**.
 
-Brine starts you with these: **Simple Web Service**, **PostgreSQL Database**,
-**Redis Cache**, **Health Check**, **Resource Limits** and **Traefik Labels**. A deleted
-one does not come back.
+Brine starts you with the six above. A deleted one does not come back.
 
 A block is a copy. Changing it later changes no stack. For one definition that many
 stacks follow, [share a file](/recipes/sharing/).
@@ -59,10 +62,10 @@ The **PostgreSQL Database** block holds the password `changeme`. Use a
 [secret](/stacks/secrets/) before you deploy it.
 :::
 
-A block with a volume also needs the volume declared:
+The PostgreSQL and Redis blocks also need their volume declared, beside `services`:
 
 ```pkl
-volumes { ["pgdata"] {} }
+volumes { ["pgdata"] {} } // Redis: ["redisdata"]
 ```
 
 ## Backup blocks

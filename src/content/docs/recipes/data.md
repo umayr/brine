@@ -3,7 +3,7 @@ title: Keep data
 description: Volumes, host folders, storage markers and snapshots in a recipe.
 ---
 
-Here you learn where to put data so that it survives an update, and how to guard it.
+Put data where it survives an update.
 
 ## Volumes and folders
 
@@ -35,9 +35,9 @@ secrets { "db-password" }
 | `bind = "./config"` | A folder beside the recipe |
 | `tmpfs = true` | Temporary files in memory |
 
-A `bind` folder must exist, or the deploy fails. The exception is a `./` folder that
-Brine sends to a host: it makes it, owned by root. For another owner, add
-`owner { uid = 999; gid = 999 }`.
+A folder you name by its full path must exist, or the deploy fails. Brine makes a
+missing `./` folder, owned by root. For another owner, add
+`owner { uid = 999; gid = 999 }` to the mount.
 
 To use a volume that exists already, write
 `["database"] { ownership = "external"; engineName = "old_data" }`.
@@ -50,61 +50,29 @@ next deploy starts them empty, so mount a volume for all data you care about.
 
 ## Storage markers
 
-A NAS that is not mounted looks like an empty folder. A marker stops an app from
-starting on it.
+A NAS that is not mounted looks like an empty folder. A marker file on the storage stops
+an app from starting on it. Make the file once, then require it on the mount:
 
-1. Mount the storage, then make the file on it once:
-
-   ```sh
-   printf nas-photos > /mnt/nas/photos/.dill-storage
-   ```
-
-2. Require it in the recipe:
-
-   ```pkl
-   mounts {
-     ["/data"] {
-       bind = "/mnt/nas/photos"
-       expect { id = "nas-photos" }
-     }
-   }
-   ```
-
-A deploy stops with nothing changed if the file is missing or holds another text. After a
-reboot, the engine does not start the app while the file is missing, and
-[Brine starts it later](/stacks/keep-running/).
-
-A volume takes `expect` too. It cannot be new: create and mark it first. A marker does
-not notice storage that disappears while the app runs.
-
-This reboot guard is not for stacks with a privileged or shared-network service, or for
-volumes before Podman 5.4. On Podman, `expect` fails on an NFS volume: mount it on the
-host and use `bind`.
-
-## Snapshots
-
-A `snapshot` block saves a service's data before an update changes its image. You write
-the command; it runs in a container of its own.
+```sh
+printf nas-photos > /mnt/nas/photos/.dill-storage
+```
 
 ```pkl
-snapshot {
-  image = "docker.io/library/alpine:3.22"
-  save { "sh"; "-c"; "tar -cf /copies/${DILL_SNAPSHOT_ID:?}.tar -C /data ." }
-  restore { "sh"; "-c"; "tar -tf /copies/${DILL_SNAPSHOT_ID:?}.tar >/dev/null && find /data -mindepth 1 -delete && tar -xf /copies/${DILL_SNAPSHOT_ID:?}.tar -C /data" }
-  mounts {
-    ["/data"] { volume = "data" }
-    ["/copies"] { bind = "/srv/copies" }
+mounts {
+  ["/data"] {
+    bind = "/mnt/nas/photos"
+    expect { id = "nas-photos" }
   }
-  keep { count = 5 }
 }
 ```
 
-The service stops while `save` runs, unless `saveWhile = "running"`, as for a database
-dump. If `save` fails, the update stops and the old container stays.
+A volume takes `expect` too, but it must exist and hold the file already.
+[What happens when the storage is late](/stacks/keep-running/#storage-that-is-late-after-a-reboot)
+lists the limits.
 
-Without `restore` you cannot restore. If the folder has a marker, `restore` must not
-delete that file.
+## Snapshots
 
-`keep` only marks old snapshots as expired. A `remove` command deletes their stored
-copies for good, and must succeed only when nothing is left of that ID. To restore, see
-[back up data](/backups/data/). Plain `dill` takes no snapshots.
+A `snapshot` block saves a service's data before an update changes its image, with a
+command that you write. Plain `dill up` saves nothing and refuses such an update unless
+you pass `--skip-snapshots` with the service's name.
+[Save data before updates](/backups/data/) shows the whole block, and how to restore.

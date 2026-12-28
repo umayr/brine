@@ -3,8 +3,8 @@ title: Flags
 description: Every flag of the Brine server and the host agent, with its default.
 ---
 
-Here is every flag of `brine` and `brine agent`. A flag that is only on or off takes its
-value as `--flag=false`.
+Look up any flag of `brine` and `brine agent`. To turn a flag off, write `--flag=false`,
+with the `=`.
 
 Where a default says "Settings", an owner switches it in the page. A flag, or the
 [settings file](/reference/settings-file/), fixes it instead. A flag wins over the file.
@@ -37,7 +37,7 @@ Where a default says "Settings", an owner switches it in the page. A flag, or th
 | `--secure-cookies` | off | Use when you serve over HTTPS |
 | `--trusted-proxy` | none | Proxy address or range whose `X-Forwarded-For` is believed. Can repeat |
 | `--public-url` | none | Address people open, for passkeys and a provider |
-| `--no-auth` | off | No sign-in. For development on loopback only |
+| `--no-auth` | off | No sign-in, for development. Refused unless `--bind` is a loopback address |
 | `--oidc-issuer` | off | Provider's address. Turns on [sign-in through it](/access/provider/) |
 | `--oidc-client-id` | none | Brine's client ID there |
 | `--oidc-client-secret-file` | none | File, mode 0600, with the client secret |
@@ -73,11 +73,11 @@ Where a default says "Settings", an owner switches it in the page. A flag, or th
 
 | Flag | Meaning |
 |---|---|
-| `--reset-owner-password` | Print a new password. Stop Brine first. Only `--data-dir` may go with it |
-| `--reset-second-factor` | Remove the second factors. Only `--data-dir` and `--audit-dir` may go with it |
+| `--reset-owner-password` | Print a new password. Stop Brine first. Give `--data-dir` and no other flag |
+| `--reset-second-factor` | Remove the second factors. Stop Brine first. Give `--data-dir`, and `--audit-dir` if you use it |
 | `--restore-drill FILE`, `--restore-drill-dir DIR` | [Check a snapshot of Brine](/backups/brine/) |
 | `--version` | Version and Pkl |
-| `--print-schema` | The schema new stacks use |
+| `--print-schema` | The address that new stacks `amends` |
 | `--dev` | Serve pages from the source code |
 
 `brine licenses` prints licences, and `brine healthcheck` asks a running Brine if it is
@@ -93,7 +93,7 @@ well. Other words are [the command line](/automation/command-line/).
 | `--engine` | `docker` | `docker` or `podman` |
 | `--engine-socket` | `/var/run/docker.sock` or `/run/podman/podman.sock` | Absolute path |
 | `--deploy-dir` | `<state-dir>/deploy` | Deploy state, secret files and uploaded stack files |
-| `--allow-console` | off | Allow consoles |
+| `--allow-console` | off | Let Brine open a shell in this host's containers |
 | `--self-upgrade` | off | Let Brine upgrade the agent |
 | `--keep-images` | `2` | As for the server |
 | `--network-range` | `10.213.0.0/16` | As for the server |

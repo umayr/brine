@@ -3,8 +3,8 @@ title: Move from Compose with Dill
 description: Convert a Compose file, check it, and switch a running app to dill with its volumes.
 ---
 
-Here you move a running Compose app to `dill` and keep its data. The app is down for a
-short time while the containers are replaced. With Brine, use
+Move a running Compose app to `dill` and keep its data. The app is down for a short time
+while the containers are replaced. With Brine, use
 [its Compose import](/start/from-compose/) instead.
 
 You need `dill` and `dill-import`. A release has only `dill`, so build both from the

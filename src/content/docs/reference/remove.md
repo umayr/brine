@@ -3,7 +3,7 @@ title: Remove Brine
 description: Uninstall Brine and its agents without losing your apps or their data.
 ---
 
-Here you take Brine off your machines. Your apps keep running unless you remove them.
+Take Brine off your machines. Your apps keep running unless you remove them.
 
 :::danger
 Brine's data folder can hold your apps' data, in `local-agent/stacks`, and on another host
@@ -47,11 +47,12 @@ Use `podman` on a Podman host, with `sudo` if it runs as root.
   moved your apps' data elsewhere.
 - Secret files are in `/var/lib/dill/secrets`, or the agent's `deploy` folder. Apps that
   use them cannot start again without them.
-- Kept and snapshot images, named `localhost/dill-snapshot/…`, use disk until you remove
-  them.
+- Images that Brine kept for going back and for saved data, named `localhost/dill-kept/…`
+  and `localhost/dill-snapshot/…`, use disk until you remove them.
 
 ## What changes afterwards
 
 The engine still starts your containers by their restart policy. Nothing updates or backs
-up your apps, nothing sends alerts, and an app that waits for [storage](/recipes/data/#storage-markers)
-after a reboot needs `dill start`.
+up your apps, and nothing sends alerts. An app that waits for
+[storage](/recipes/data/#storage-markers) after a reboot stays stopped until you start it,
+with `docker start` or `podman start`.

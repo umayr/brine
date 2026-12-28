@@ -3,8 +3,8 @@ title: How a recipe is written
 description: The shape of a Brine recipe, the first line, variables, and enough Pkl for someone who knows YAML.
 ---
 
-A recipe is one file that says what a stack runs. Here you learn to read and write one,
-even if you only know YAML.
+A recipe is one file that says what a stack runs. You can read and write one even if
+you only know YAML.
 
 ## A whole recipe
 
@@ -48,20 +48,30 @@ The editor completes field names and underlines mistakes as you type.
 
 ![The editor with a completion list open on a field](shot:editor)
 
-To repeat something, define it once with `local`:
+## Write a thing once
 
-```pkl
-local restartAlways: Service = new {
-  image = "unset"
+Two pieces of Pkl let services share settings:
+
+- `local` names a value for this file only. It is not part of the stack.
+- `(name) { … }` is a copy of `name` with the changes in the braces.
+
+```pkl title="compose.pkl"
+amends "dill:schema@%VERSION%"
+
+name = "library"
+
+local base: Service = new {
+  image = "unset" // each copy sets its own
   restart = "always"
 }
 
 services {
-  ["books"] = (restartAlways) { image = "ghcr.io/example/books:2.4" }
+  ["books"] = (base) { image = "ghcr.io/example/books:2.4" }
+  ["music"] = (base) { image = "ghcr.io/example/music:1.8" }
 }
 ```
 
-`(restartAlways) { … }` means a copy of it with these changes.
+A `Service` must have an `image`, so `base` holds one that both copies replace.
 
 ## The first line
 
@@ -101,8 +111,9 @@ services {
 | `dill.required("DOMAIN")` | The variable. Without it the recipe is refused |
 | `dill.optional("TZ")` | The variable, or `null` |
 
-Names are capital letters, digits and `_`. Anyone who can inspect a container can read
-its environment, so keep passwords in [secrets](/stacks/secrets/).
+A variable's name starts with a capital letter, then capital letters, digits or `_`.
+Anyone who can inspect a container can read its environment, so keep passwords in
+[secrets](/stacks/secrets/).
 
 ## What a recipe can read
 

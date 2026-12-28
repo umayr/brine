@@ -3,8 +3,8 @@ title: Known limits
 description: What Brine and Dill do not do, and where Docker and Podman differ.
 ---
 
-Here is what Brine does not do, so that you know before you rely on it. **May** marks what
-has not been confirmed on a real system.
+Know what Brine does not do before you rely on it. **May** marks what has not been
+confirmed on a real system.
 
 ## Stacks, groups and runs
 
@@ -21,8 +21,8 @@ has not been confirmed on a real system.
 - A waiting time counts from when Brine first saw a version.
 - A rule knows an update is bad only when the deploy fails, so add health checks. A
   rollback does not undo changes to data.
-- Saved registry logins serve deploys, updates and update checks, not pulls from the
-  images page or `dill`. A Docker Hub login is not used with registry mirrors, and on
+- Saved registry logins serve deploys, updates and update checks, not pulls from
+  **Resources → Images** or `dill`. A Docker Hub login is not used with registry mirrors, and on
   Podman only for images that start with `docker.io/`.
 
 ## Git
@@ -67,9 +67,12 @@ hard links can make a folder larger than on disk.
 | `macvlan`, `ipvlan` | rootless engines, Podman before 5 |
 | Privileged settings and secret files | rootless engines; secret files also with user namespaces |
 
-A change made outside Brine to some settings does not show in a Podman plan: the platform
-variant, `capDrop`, `sysctls`, `relabel` and, when rootless, devices. On Podman,
-`host-gateway` means `host.containers.internal`, and your own `dns` can break name lookup
-between services. Shared and slave bind mounts may be refused without root.
+On Podman:
+
+- A plan does not show a change made outside Brine to the platform variant, `capDrop`,
+  `sysctls`, `relabel` or, when rootless, devices.
+- `host-gateway` means `host.containers.internal`.
+- Your own `dns` can break name lookup between services.
+- Shared and slave bind mounts may be refused without root.
 
 `dill caps --engine podman` lists the engine's limits.
