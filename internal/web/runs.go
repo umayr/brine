@@ -300,7 +300,7 @@ type runPanelData struct {
 }
 
 func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
-	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r), Zone: "UTC"}
+	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r)}
 	if run.ID != "" {
 		f.Action += "/" + run.ID
 	}

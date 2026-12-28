@@ -694,7 +694,7 @@
           "Update pulls newer images, saves data as a review would, then deploys, with the stack’s rollback setting. Deploy does not fetch newer images, unless the recipe’s pull policy is always.",
         ) +
         (!t || t.schedule
-          ? `<div id="hooks-daily">${input("Daily at", "schedule_at", t?.schedule?.at || "", 'type="time"' + (t ? " required" : ""), "Empty: it takes signed requests instead. A time missed while Brine is down runs up to an hour late, or not at all.")}${input("Time zone", "schedule_zone", t?.schedule?.zone || "UTC", 'maxlength="100"', "A name such as Europe/London.")}</div>`
+          ? `<div id="hooks-daily">${input("Daily at", "schedule_at", t?.schedule?.at || "", 'type="time"' + (t ? " required" : ""), "Empty: it takes signed requests instead. A time missed while Brine is down runs up to an hour late, or not at all.")}${input("Time zone", "schedule_zone", t?.schedule?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", 'maxlength="100"', "A name such as Europe/London.")}</div>`
           : "") +
         input(
           "Requests a minute",

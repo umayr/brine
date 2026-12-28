@@ -222,7 +222,7 @@ func (f updateRuleForm) DayChoices() []ruleChoice {
 
 // firstRule is what the form of a stack without a rule offers.
 func firstRule() updateRuleForm {
-	return updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}
+	return updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00"}
 }
 
 // updateRuleView reads the stack's rule and what came of it.

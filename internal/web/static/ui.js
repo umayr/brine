@@ -231,6 +231,14 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.querySelector('details[open]'))) event.preventDefault();
   });
 
+  // A new schedule starts with the browser's time zone. An input that asks for it
+  // holds UTC, which stays where the browser says none.
+  document.addEventListener('htmx:load', event => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone || zone === 'Etc/Unknown') return;
+    for (const input of event.detail.elt.querySelectorAll('[data-own-zone]')) input.value = input.defaultValue = zone;
+  });
+
   document.addEventListener('click', event => {
     const button = event.target.closest?.('[data-dialog-open], [data-dialog-close]');
     if (!button) return;
