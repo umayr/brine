@@ -6,6 +6,7 @@ package web
 // changing the destination later changes no stack.
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"net/http"
@@ -47,7 +48,7 @@ type destinationView struct {
 	destinations.Destination
 	Secrets []destinationSecret
 	// Stacks chose it.
-	Stacks []string
+	Stacks []stackLink
 	// Form is what a form for it starts from.
 	Form destinationForm
 }
@@ -90,21 +91,21 @@ func (h *backupPages) stackVariablesOf(stack store.StackID) (map[string]string, 
 
 // destinationUses says which stacks chose each destination, and whether that
 // could not be read of some.
-func (h *backupPages) destinationUses() (map[string][]string, bool) {
+func (h *backupPages) destinationUses() (map[string][]stackLink, bool) {
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
 	unknown := err != nil || brokenErr != nil || len(broken) > 0
-	uses := map[string][]string{}
+	uses := map[string][]stackLink{}
 	for _, st := range stacks {
 		vars, err := h.stackVariablesOf(st.ID)
 		if err != nil {
 			unknown = true
 		} else if name := vars[destinations.VarName]; name != "" {
-			uses[name] = append(uses[name], st.Name)
+			uses[name] = append(uses[name], h.link(st))
 		}
 	}
 	for _, names := range uses {
-		slices.Sort(names)
+		slices.SortFunc(names, func(a, b stackLink) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.At, b.At)) })
 	}
 	return uses, unknown
 }
@@ -210,6 +211,7 @@ func (h *backupPages) destinationDelete(w http.ResponseWriter, r *http.Request) 
 
 type stackDestination struct {
 	Stack   string
+	Ref     string
 	Options []destinationView
 	// Chosen is what the stack's variables name, and Differs how the stack is
 	// no longer what choosing it would make it.
@@ -219,7 +221,7 @@ type stackDestination struct {
 }
 
 func (h *backupPages) stackDestination(stack *store.Stack) *stackDestination {
-	d := &stackDestination{Stack: stack.Name}
+	d := &stackDestination{Stack: stack.Name, Ref: h.at(stack)}
 	list, err := h.Destinations.List()
 	vars, varsErr := h.stackVariablesOf(stack.ID)
 	if err != nil || varsErr != nil {

@@ -23,7 +23,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
 	testutil.Create(t, r.store, "pod", "amends \"x\"\nengine = \"podman\"\n")
 	testutil.OK(t, r.store.SetHost("pod", "h1"))
-	body := r.do("GET", "/stacks/pod", r.session, nil).Body.String()
+	body := r.do("GET", "/stacks/local/pod", r.session, nil).Body.String()
 	if !strings.Contains(body, `<dt>Engine</dt><dd>podman</dd>`) || strings.Contains(body, "Engine mismatch") || strings.Contains(body, "Deploy unavailable") {
 		t.Fatalf("podman stack on a podman host: %s", body)
 	}
@@ -31,7 +31,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	// The file says docker, the host runs podman: Plan is off, with the host named.
 	testutil.Create(t, r.store, "dock", "amends \"x\"\nengine = \"docker\"\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
-	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
+	body = r.do("GET", "/stacks/local/dock", r.session, nil).Body.String()
 	if !strings.Contains(body, "This Pkl declares docker, but edge runs podman.") || !strings.Contains(body, "Plan is disabled until the file matches the host's engine.") {
 		t.Fatalf("docker stack on a podman host: %s", body)
 	}
@@ -44,13 +44,13 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	}
 
 	// The page's Plan is refused by the server too, before anything is sent.
-	if w := r.post("/web/stacks/dock/host/plan", url.Values{}); !strings.Contains(w.Body.String(), "Engine mismatch") || !strings.Contains(w.Body.String(), "Nothing was sent.") {
+	if w := r.post("/web/stacks/local/dock/host/plan", url.Values{}); !strings.Contains(w.Body.String(), "Engine mismatch") || !strings.Contains(w.Body.String(), "Nothing was sent.") {
 		t.Fatalf("plan of a mismatch: %s", w.Body.String())
 	}
 
 	// Stop and down are not gated, as locally: a wrong recipe can still be taken
 	// down. Plan is the one that is refused.
-	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
+	body = r.do("GET", "/stacks/local/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-stop-button", "host-down-button"} {
 		button := body[strings.Index(body, `id="`+id+`"`):]
 		if strings.Contains(button[:strings.Index(button, ">")], " disabled") {
@@ -58,7 +58,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 		}
 	}
 	for _, action := range []string{"stop", "down"} {
-		w := r.post("/web/stacks/dock/host/plan", url.Values{"action": {action}})
+		w := r.post("/web/stacks/local/dock/host/plan", url.Values{"action": {action}})
 		if strings.Contains(w.Body.String(), "Engine mismatch") || len(r.host.PlanReqs) == 0 {
 			t.Fatalf("%s of a mismatched stack was refused: %s", action, w.Body.String())
 		}
@@ -67,7 +67,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 
 	// A host that has not reported its engine is unknown, never a mismatch.
 	r.dir.Listed[0].Description = nil
-	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
+	body = r.do("GET", "/stacks/local/dock", r.session, nil).Body.String()
 	if !strings.Contains(body, `<dt>Engine</dt><dd>unknown`) || strings.Contains(body, "Engine mismatch") {
 		t.Fatalf("host engine unknown: %s", body)
 	}
@@ -82,7 +82,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 		{Grant: &agentapi.SecretGrant{Name: "api-token", Mode: 0o400}, Status: "owner_mismatch"},
 		{Grant: &agentapi.SecretGrant{Name: "db-password", Mode: 0o400}, Status: "missing"},
 	}}
-	body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+	body := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
 	if !strings.Contains(body, "Secret files the host cannot use: api-token (owner_mismatch), db-password (missing)") || !strings.Contains(body, ">secret_file_unavailable<") ||
 		!strings.Contains(body, "a provider binding or a typed value, or fix each file named on the host as its status says") {
 		t.Fatalf("refusal: %s", body)
@@ -108,7 +108,7 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 		{&agentapi.Refusal{Reason: "secret_file_external"}, []string{"not written by Dill", "Move or delete that file on the host, then plan again", ">secret_file_external<"}},
 	} {
 		r.host.Refusal = tc.refusal
-		body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+		body := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
 		for _, want := range tc.want {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q: %s", tc.refusal.GetReason(), want, body)
@@ -124,7 +124,7 @@ func TestAnEngineErrorIsSaidInItsOwnWords(t *testing.T) {
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	r.host.Refusal = &agentapi.Refusal{Reason: "engine_error", Detail: "listing volumes: no such volume"}
 	const want = "Reason: engine error. Listing volumes: no such volume"
-	if body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String(); !strings.Contains(body, want) {
+	if body := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page: %s", body)
 	}
 	_, err := r.handler.Deploys.Plan(context.Background(), "web", "api: admin", "up")

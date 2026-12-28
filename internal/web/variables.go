@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -104,12 +105,12 @@ func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, mess
 }
 
 func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {
-	if name := chi.URLParam(r, "name"); name != "" {
-		if _, err := h.Stacks.Find(name); err != nil {
+	if chi.URLParam(r, "name") != "" {
+		if _, err := h.stackNamed(r); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
-		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
+		http.Redirect(w, r, "/stacks/"+addressed(r)+"#variables", http.StatusSeeOther)
 		return
 	}
 	h.variablesRender(w, r, "")
@@ -131,31 +132,34 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 	out := make(map[string]string, len(values))
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
-	ids := map[string]store.StackID{}
+	labels := map[store.StackID]string{}
 	for _, s := range stacks {
-		ids[s.Name] = s.ID
+		labels[s.ID] = h.label(s)
 	}
 	for _, s := range broken {
-		ids[s.Name] = s.ID
+		labels[s.ID] = h.label(&store.Stack{Name: s.Name, Host: s.Host})
 	}
-	names := slices.Sorted(maps.Keys(ids))
-	local := make(map[string]map[string]string, len(names))
-	for _, stack := range names {
-		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(ids[stack])
+	// By ID: two damaged folders can be shown under one label.
+	ids := slices.SortedFunc(maps.Keys(labels), func(a, b store.StackID) int {
+		return cmp.Or(cmp.Compare(labels[a], labels[b]), cmp.Compare(a, b))
+	})
+	local := make(map[store.StackID]map[string]string, len(ids))
+	for _, stack := range ids {
+		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(stack)
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
 	for name := range values {
 		var losers []string
-		for _, stack := range names {
+		for _, stack := range ids {
 			if _, own := local[stack][name]; !own {
-				losers = append(losers, stack)
+				losers = append(losers, labels[stack])
 			}
 		}
 		switch {
 		case errors.Join(err, brokenErr) != nil:
 			out[name] = "Which stacks lose it is unknown."
-		case len(names) == 0:
+		case len(ids) == 0:
 			out[name] = "There are no stacks, so none loses it."
 		case len(losers) == 0:
 			out[name] = "No stack loses it: each has its own value."
@@ -176,7 +180,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	var id store.StackID // empty for a global variable
 	if stack != "" {
 		var ok bool
-		if id, ok = h.alertStackAt(w, stack); !ok {
+		if id, ok = h.alertStackAt(w, r); !ok {
 			return
 		}
 	}
@@ -212,7 +216,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	target := "/variables"
 	if stack != "" {
-		target = "/stacks/" + stack + "#variables"
+		target = stackHref(addressed(r)) + "#variables"
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

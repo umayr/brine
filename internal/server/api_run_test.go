@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/store"
 )
 
 // hostStacks asks s's API for an action and reads its answer back as the run it
@@ -42,7 +43,12 @@ var (
 )
 
 func (h hostStacks) send(method, path, body string) (run api.HostRun) {
-	r := fixtureRequest(method, "/api/stacks/"+path, body)
+	name, _, _ := strings.Cut(path, "/")
+	host := "local"
+	if st, err := h.s.Stacks.Get(store.StackID(name)); err == nil && st.Host != "" {
+		host = st.Host
+	}
+	r := fixtureRequest(method, "/api/stacks/"+host+"/"+path, body)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer fixture-token")
 	w := httptest.NewRecorder()

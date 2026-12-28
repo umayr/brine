@@ -149,10 +149,10 @@ func (h *accountPages) createLimitedToken(r *http.Request, name string, life tim
 	return h.Auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
 }
 
-// boundStacks are the stacks of those names as they are now.
-func (h *accountPages) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
-	for _, name := range names {
-		st, err := h.Stacks.Find(name)
+// boundStacks are the stacks at those "host/name" as they are now.
+func (h *accountPages) boundStacks(refs []string) (out []auth.BoundStack, ok bool) {
+	for _, at := range refs {
+		st, err := h.findAt(at)
 		if err != nil {
 			return nil, false
 		}

@@ -124,7 +124,7 @@ func at(path string) url.Values {
 }
 
 func (rig *dataRig) post(path string, form url.Values) *httptest.ResponseRecorder {
-	return rig.send(rig.submit(rig.owner, "/web/stacks/app"+path, form))
+	return rig.send(rig.submit(rig.owner, "/web/stacks/local/app"+path, form))
 }
 
 var dataRoutes = []string{"/data", "/data/view", "/data/download"}
@@ -137,7 +137,7 @@ func TestStackDataIsForAnOwnersBrowser(t *testing.T) {
 	token := rig.token(t, "owner-token", auth.RoleOwner)
 	propose := rig.proposeToken(t, "bot", "app")
 	for _, route := range append(slices.Clone(dataRoutes), "settings") {
-		path := "/web/stacks/app" + route
+		path := "/web/stacks/local/app" + route
 		if route == "settings" {
 			path = "/settings/files"
 		}
@@ -164,7 +164,7 @@ func TestStackDataIsForAnOwnersBrowser(t *testing.T) {
 		}
 	}
 	for _, p := range []principal{viewer, deployer} {
-		if w := rig.send(rig.as(p, false, "GET", "/stacks/app")); w.Code != 200 || strings.Contains(w.Body.String(), "panel-Files") {
+		if w := rig.send(rig.as(p, false, "GET", "/stacks/local/app")); w.Code != 200 || strings.Contains(w.Body.String(), "panel-Files") {
 			t.Error("the tab is shown to an account that cannot use it:", w.Code)
 		}
 	}
@@ -179,11 +179,11 @@ func TestStackDataIsClosedUntilItIsAllowed(t *testing.T) {
 	closed := func(what, stack string) {
 		t.Helper()
 		for _, route := range dataRoutes {
-			if w := rig.send(rig.submit(rig.owner, "/web/stacks/"+stack+route, at("a"))); w.Code != 404 {
+			if w := rig.send(rig.submit(rig.owner, "/web/stacks/local/"+stack+route, at("a"))); w.Code != 404 {
 				t.Errorf("%s: %s %d", what, route, w.Code)
 			}
 		}
-		if w := rig.send(rig.as(rig.owner, false, "GET", "/stacks/"+stack)); strings.Contains(w.Body.String(), "panel-Files") {
+		if w := rig.send(rig.as(rig.owner, false, "GET", "/stacks/local/"+stack)); strings.Contains(w.Body.String(), "panel-Files") {
 			t.Errorf("%s: the tab is shown", what)
 		}
 	}
@@ -207,7 +207,7 @@ func TestStackDataIsClosedUntilItIsAllowed(t *testing.T) {
 		t.Error("the agent was asked")
 	}
 	rig.open()
-	if w := rig.send(rig.as(rig.owner, false, "GET", "/stacks/app")); !strings.Contains(w.Body.String(), "panel-Files") {
+	if w := rig.send(rig.as(rig.owner, false, "GET", "/stacks/local/app")); !strings.Contains(w.Body.String(), "panel-Files") {
 		t.Error("no tab once it is allowed")
 	}
 }
@@ -279,9 +279,9 @@ func TestStackDataIsDownloadedWholeOrNotAtAll(t *testing.T) {
 	defer server.Close()
 	get := func(path string) (*http.Response, string, error) {
 		t.Helper()
-		r := rig.submit(rig.owner, "/web/stacks/app/data/download", at(path))
+		r := rig.submit(rig.owner, "/web/stacks/local/app/data/download", at(path))
 		r.RequestURI, r.Host = "", ""
-		r.URL, _ = url.Parse(server.URL + "/web/stacks/app/data/download")
+		r.URL, _ = url.Parse(server.URL + "/web/stacks/local/app/data/download")
 		r.Header.Del("HX-Request")
 		res, err := http.DefaultClient.Do(r)
 		if err != nil {
@@ -313,7 +313,7 @@ func TestStackDataIsDownloadedWholeOrNotAtAll(t *testing.T) {
 		}
 	}
 	res, body, err := get("over")
-	if err != nil || res.StatusCode != 409 || res.Header.Get("Content-Disposition") != "" || !strings.Contains(body, "larger than the limit") || !strings.Contains(body, "/stacks/app?tab=files") {
+	if err != nil || res.StatusCode != 409 || res.Header.Get("Content-Disposition") != "" || !strings.Contains(body, "larger than the limit") || !strings.Contains(body, "/stacks/local/app?tab=files") {
 		t.Error(res.StatusCode, body, err)
 	}
 }

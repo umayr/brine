@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -36,6 +37,14 @@ func newDeleteRig(t *testing.T) *deleteRig {
 	return &deleteRig{hostsAPIRig: rig, host: id, eng: eng, agnt: agnt}
 }
 
+// address is where the API has the stack, on whichever host it is now.
+func (d *deleteRig) address(t *testing.T) string {
+	t.Helper()
+	st, err := d.stacks.Get("demo")
+	testutil.OK(t, err)
+	return "/api/stacks/" + cmp.Or(st.Host, "local") + "/demo"
+}
+
 // stillThere reports whether the stack record is kept, which every refusal must do.
 func (d *deleteRig) stillThere(t *testing.T) {
 	t.Helper()
@@ -46,7 +55,7 @@ func (d *deleteRig) stillThere(t *testing.T) {
 
 func (d *deleteRig) remove(t *testing.T, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return d.do("DELETE", "/api/stacks/demo", body, true)
+	return d.do("DELETE", d.address(t), body, true)
 }
 
 // hold has a request for the stack in the making, until release or the test ends.
@@ -60,8 +69,8 @@ func (d *deleteRig) hold(t *testing.T) (release func()) {
 }
 
 // removeWithin is remove by a caller who waits no longer than ctx allows.
-func (d *deleteRig) removeWithin(ctx context.Context, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequestWithContext(ctx, "DELETE", "/api/stacks/demo", strings.NewReader(body))
+func (d *deleteRig) removeWithin(t *testing.T, ctx context.Context, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, "DELETE", d.address(t), strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+hostsAPIToken)
 	w := httptest.NewRecorder()
@@ -152,7 +161,7 @@ func TestDeleteHostStackNeedsCSRFForASession(t *testing.T) {
 	d := newDeleteRig(t)
 	cookie, csrf := d.session(t)
 	send := func(token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("DELETE", "/api/stacks/demo", strings.NewReader(`{}`))
+		req := httptest.NewRequest("DELETE", d.address(t), strings.NewReader(`{}`))
 		req.Header.Set("Cookie", cookie)
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
@@ -181,7 +190,7 @@ func TestDeleteHostStackHoldsTheStack(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	// It says that it cannot hold the stack, not what its records hold.
-	if resp := d.removeWithin(ctx, ""); resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "being planned or sent") {
+	if resp := d.removeWithin(t, ctx, ""); resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "being planned or sent") {
 		t.Fatalf("status %d %s", resp.Code, resp.Body)
 	}
 	d.stillThere(t)
@@ -248,7 +257,7 @@ func TestForgetStack(t *testing.T) {
 			tc.setup(t, d)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			resp := d.removeWithin(ctx, tc.body)
+			resp := d.removeWithin(t, ctx, tc.body)
 			if resp.Code != tc.status || !strings.Contains(resp.Body.String(), tc.says) {
 				t.Fatalf("status %d, want %d: %s", resp.Code, tc.status, resp.Body)
 			}
@@ -272,11 +281,11 @@ func TestForgetStackNeedsAuthenticationAndCSRF(t *testing.T) {
 	d := newDeleteRig(t)
 	testutil.OK(t, d.lab.Manager().Revoke(context.Background(), d.host))
 	const body = `{"forget":true,"confirm":"demo"}`
-	if w := d.do("DELETE", "/api/stacks/demo", body, false); w.Code != http.StatusUnauthorized {
+	if w := d.do("DELETE", d.address(t), body, false); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", w.Code)
 	}
 	cookie, _ := d.session(t)
-	req := httptest.NewRequest("DELETE", "/api/stacks/demo", strings.NewReader(body))
+	req := httptest.NewRequest("DELETE", d.address(t), strings.NewReader(body))
 	req.Header.Set("Cookie", cookie)
 	w := httptest.NewRecorder()
 	d.router.ServeHTTP(w, req)

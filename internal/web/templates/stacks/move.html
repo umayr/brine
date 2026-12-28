@@ -1,12 +1,12 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Move {{.Panel.Stack}} — Brine{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" (print "/stacks/" .Panel.Stack) "Label" .Panel.Stack)}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (print "/stacks/" .Panel.Ref) "Label" .Panel.Stack)}}{{end}}
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
 <div class="move ui-flow">
-  {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Panel.Stack (print "/stacks/" .Panel.Stack) "Move" ""))}}
+  {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Panel.Stack (print "/stacks/" .Panel.Ref) "Move" ""))}}
   <h1 class="ui-head-title">Move {{.Panel.Stack}} to another host</h1>
   {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
   {{template "move-panel" .Panel}}

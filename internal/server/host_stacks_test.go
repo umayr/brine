@@ -20,7 +20,7 @@ func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
 	run := func(action string) (string, string, string) {
-		r := httptest.NewRequest("POST", "/api/stacks/example/"+action, nil)
+		r := httptest.NewRequest("POST", "/api/stacks/local/example/"+action, nil)
 		out := hs.Run(r, "example", "owner", action, "")
 		return out.Refused, out.Outcome, out.RequestID
 	}
@@ -60,7 +60,7 @@ func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
 	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
-	r := httptest.NewRequest("POST", "/api/stacks/example/down", nil)
+	r := httptest.NewRequest("POST", "/api/stacks/local/example/down", nil)
 	if out := hs.Run(r, "example", "owner", "down", ""); out.Refused != "not_deployed_by_brine" || host.applies != 0 {
 		t.Fatalf("down: %+v applies=%d", out, host.applies)
 	}
@@ -82,7 +82,7 @@ func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
 	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
-	r := httptest.NewRequest("POST", "/api/stacks/example/teardown", nil)
+	r := httptest.NewRequest("POST", "/api/stacks/local/example/teardown", nil)
 	if out := hs.Run(r, "example", "owner", "up", ""); out.Refused != "" || out.Outcome != "success" {
 		t.Fatalf("up: %+v", out)
 	}
@@ -107,7 +107,7 @@ func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
 	enable()
 	host.unevaluable = true
 	hs := hostStacks{s}
-	r := httptest.NewRequest("DELETE", "/api/stacks/example", nil)
+	r := httptest.NewRequest("DELETE", "/api/stacks/h1/example", nil)
 	for _, typed := range []string{"", "Example"} {
 		if out := hs.Remove(r, "example", "owner", typed); out.Refused != "project_does_not_evaluate" || host.applies != 0 {
 			t.Fatalf("typed %q: %+v applies=%d", typed, out, host.applies)

@@ -21,9 +21,9 @@ func TestAPIRefusesAStaleSave(t *testing.T) {
 	r := chi.NewRouter()
 	mount(t, r, Deps{Stacks: st})
 	for _, c := range []struct{ path, body, kind string }{
-		{"/api/stacks/demo", `{"pkl_content":"b"}`, "application/json"},
-		{"/api/stacks/demo/files/compose.pkl", `{"content":"c"}`, "application/json"},
-		{"/api/stacks/demo/files/compose.pkl", "d", "application/octet-stream"},
+		{"/api/stacks/local/demo", `{"pkl_content":"b"}`, "application/json"},
+		{"/api/stacks/local/demo/files/compose.pkl", `{"content":"c"}`, "application/json"},
+		{"/api/stacks/local/demo/files/compose.pkl", "d", "application/octet-stream"},
 	} {
 		before, err := st.ReadPkl("demo")
 		if err != nil {

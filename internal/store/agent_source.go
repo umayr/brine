@@ -43,8 +43,8 @@ func (s *Stack) agentWrote(before string) {
 
 // CreateAgentFiles is CreateFiles of files an agent wrote. The stack is never
 // there unmarked.
-func (s *FSStore) CreateAgentFiles(name, entrypoint string, files map[string]string) (*Stack, error) {
-	return s.createFiles(name, entrypoint, files, true, nil)
+func (s *FSStore) CreateAgentFiles(host, name, entrypoint string, files map[string]string) (*Stack, error) {
+	return s.createFiles(host, name, entrypoint, files, true, nil)
 }
 
 // SourceDigest is a digest of everything a deploy sends of the stack: which file

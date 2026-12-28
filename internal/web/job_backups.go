@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -30,13 +28,13 @@ type backupPages struct {
 }
 
 func (h *backupPages) routes(r router) {
-	r.Get("/web/stacks/{name}/backups", h.stackBackups)
-	r.Post("/web/stacks/{name}/backups", h.saveStackBackup)
-	r.Post("/web/stacks/{name}/backups/run", h.runStackBackup)
-	r.Post("/web/stacks/{name}/backups/remove", h.removeStackBackup)
-	r.Post("/web/stacks/{name}/backups/destination", h.chooseDestination)
-	r.Get("/api/stacks/{name}/backup", h.backupAPI)
-	r.Post("/api/stacks/{name}/backup", h.backupAPI)
+	r.Get("/web/stacks/{host}/{name}/backups", h.stackBackups)
+	r.Post("/web/stacks/{host}/{name}/backups", h.saveStackBackup)
+	r.Post("/web/stacks/{host}/{name}/backups/run", h.runStackBackup)
+	r.Post("/web/stacks/{host}/{name}/backups/remove", h.removeStackBackup)
+	r.Post("/web/stacks/{host}/{name}/backups/destination", h.chooseDestination)
+	r.Get("/api/stacks/{host}/{name}/backup", h.backupAPI)
+	r.Post("/api/stacks/{host}/{name}/backup", h.backupAPI)
 	r.short.Get("/settings/backup", h.settingsBackup)
 	r.long.Post("/settings/backup/run", h.backupRun)
 	r.long.Post("/settings/backup/destinations", h.destinationSave)
@@ -260,7 +258,7 @@ func (h *backupPages) stackBackupOf(ctx context.Context, stack *store.Stack, t w
 	if err != nil {
 		return nil, err
 	}
-	b := &stackBackup{Stack: stack.Name, Schedule: t, Last: last}
+	b := &stackBackup{Stack: h.at(stack), Schedule: t, Last: last}
 	if targets, ok := h.Triggers.(backupTargets); ok {
 		b.Moved = targets.BackupTargetID(stack) != t.TargetID
 	}
@@ -289,6 +287,7 @@ func (h *backupPages) readStackBackups(ctx context.Context, stacks []*store.Stac
 // ---------------------------------------------------------------- page
 
 type backupPanel struct {
+	Ref   string
 	Stack string
 	// Off says why backups cannot be shown or set; nothing else is then known.
 	Off      string
@@ -327,7 +326,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.Stacks.Find(chi.URLParam(r, "name"))
+	stack, err := h.stackNamed(r)
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -340,7 +339,7 @@ func (h *backupPages) backupAccess(w http.ResponseWriter, r *http.Request, write
 }
 
 func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
-	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	p := backupPanel{may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
 		p.Destination = h.stackDestination(stack)
 	}
@@ -515,7 +514,7 @@ func (h *backupPages) runStackBackup(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- API
 
-// backupAPI is GET and POST /api/stacks/{name}/backup: the stack's backup as
+// backupAPI is GET and POST /api/stacks/{host}/{name}/backup: the stack's backup as
 // the page shows it, and "Back up now". The owner's session and token may use
 // it, as they may run a job.
 func (h *backupPages) backupAPI(w http.ResponseWriter, r *http.Request) {

@@ -128,7 +128,7 @@ func (c *usageCache[V]) read(ctx context.Context, key string, ttl, timeout time.
 func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}

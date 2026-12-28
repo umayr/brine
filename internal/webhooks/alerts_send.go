@@ -34,6 +34,8 @@ const (
 type AlertName struct {
 	Stack, Host, HostID string
 	Gone                bool
+	// At is the stack's "host/name", which its page's address ends in.
+	At string
 	// Note is added to the words of a host that is gone.
 	Note string
 }
@@ -81,11 +83,11 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		who = host
 	}
 	page := "/attention"
-	if name.Stack != "" {
-		page = "/stacks/" + url.PathEscape(name.Stack)
+	if name.At != "" {
+		page = "/stacks/" + name.At
 	}
 	history := page
-	if name.Stack != "" {
+	if name.At != "" {
 		history += "?tab=history"
 	}
 	action := item.Action

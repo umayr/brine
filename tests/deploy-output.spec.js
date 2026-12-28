@@ -2,6 +2,7 @@
 // is streamed by the test; the page script is real.
 const { test, expect } = require('@playwright/test');
 const { record } = require('./host-parts');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks');
@@ -9,7 +10,7 @@ test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks'
 const running = record('running', 'Deploying')
   .replace('<div data-host-lines>', '<div data-host-lines><button type="button" class="ui-opens" aria-expanded="false" aria-controls="output">Output</button>')
   .replace('<pre data-host-log>', '<pre class="ui-log" id="output" data-host-log tabindex="0" aria-label="Output" hidden>')
-  .replace('data-words="Deploying"', 'data-words="Deploying" hx-get="/web/stacks/observability/host/status" hx-trigger="brine:ask" hx-swap="outerHTML"');
+  .replace('data-words="Deploying"', `data-words="Deploying" hx-get="${webStackPath('observability')}/host/status" hx-trigger="brine:ask" hx-swap="outerHTML"`);
 
 // open draws a running record and opens its Output, whose stream the test then writes.
 async function open(page) {
@@ -19,8 +20,8 @@ async function open(page) {
       ? Promise.resolve(new Response(new ReadableStream({ start: stream => { window.output = stream; } })))
       : real(url, options);
   });
-  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: running }));
-  await page.goto(new URL('/stacks/observability', baseURL).href);
+  await page.route(`**${webStackPath('observability')}/host/status**`, route => route.fulfill({ contentType: 'text/html', body: running }));
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
   await page.evaluate(html => {
     const slot = document.getElementById('stack-deploy');
     slot.innerHTML = html;

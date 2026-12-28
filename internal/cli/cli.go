@@ -101,6 +101,9 @@ var commands = []command{
 var (
 	requestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	runID     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// hostName is a host as a stack's address names it: no dots alone, which
+	// would leave the path.
+	hostName = regexp.MustCompile(`^[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
 )
 
 func usage(w io.Writer) {
@@ -109,6 +112,7 @@ func usage(w io.Writer) {
 		fmt.Fprintf(w, "  %-22s %s\n", strings.TrimSpace(c.name+" "+c.args), c.does)
 	}
 	fmt.Fprintf(w, `
+STACK is host/name, as "brine stacks" lists it; "local" is Brine's own machine.
 Every command takes --json and --insecure-http; "brine COMMAND --help" lists the rest.
 The address and token come from BRINE_URL and BRINE_TOKEN_FILE (or BRINE_TOKEN),
 or from ~/%s.
@@ -181,8 +185,8 @@ func (c *call) start(ctx context.Context, cmd command, args []string) (int, erro
 	}
 	if strings.HasPrefix(cmd.args, "STACK") {
 		c.stack = c.args[0]
-		if store.ValidateStackName(c.stack) != nil {
-			return 0, wrongUse("%q is not a stack's name", c.stack)
+		if host, name, ok := strings.Cut(c.stack, "/"); !ok || !hostName.MatchString(host) || store.ValidateStackName(name) != nil {
+			return 0, wrongUse("%q is not a stack: write host/name, as brine stacks lists it", c.stack)
 		}
 	}
 	if c.timeout < 0 || c.tail < 0 {

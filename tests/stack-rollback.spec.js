@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // Rollback and recovery on this machine, against a synthetic agent that reports
 // both. Its apply answers a failed update with the previous containers back.
@@ -12,14 +13,14 @@ let cookies;
 async function open(page, stack) {
   if (cookies) {
     await page.context().addCookies(cookies);
-    await page.goto(`${base}/stacks/${stack}`);
+    await page.goto(`${base}${stackPath(stack)}`);
     return;
   }
-  await page.goto(`${base}/login?next=%2Fstacks%2F${stack}`);
+  await page.goto(`${base}/login?next=%2Fstacks%2Flocal%2F${stack}`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(`**/stacks/${stack}`);
+  await page.waitForURL(`**${stackPath(stack)}`);
   cookies = await page.context().cookies();
 }
 
@@ -65,7 +66,7 @@ for (const theme of ['dark', 'light']) {
         await expect(result.locator('time[data-relative]').first()).toHaveText(/ago|just now|in /);
         await expect(result.locator('time[data-relative]').first()).toHaveAttribute('title', /\d/);
         // History keeps the steps, and asks for the output when the record is opened.
-        await page.goto(`${base}/stacks/homepage?tab=history`);
+        await page.goto(`${base}${stackPath('homepage')}?tab=history`);
         await page.waitForLoadState('networkidle'); // htmx minds a new button only once it settled
         const record = page.locator('#stack-host-history [data-host-record]').first();
         await expect(record.getByRole('list', { name: 'Steps' })).toBeHidden();

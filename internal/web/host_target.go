@@ -85,7 +85,10 @@ func (h *deployPages) targetRefusal(stack *store.Stack, err error) string {
 		here := h.hostName(hostdeploy.LocalHost)
 		has, unread = "The stack has containers on "+here, "The containers on "+here+" cannot be read"
 	}
+	var exists *store.ExistsError
 	switch {
+	case errors.As(err, &exists):
+		return "That host already has a stack named " + exists.Name + "."
 	case errors.As(err, &blocked):
 		return "An earlier deploy request on this stack is not resolved."
 	case errors.Is(err, deploys.ErrHasContainers):

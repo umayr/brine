@@ -347,6 +347,7 @@ func shortDuration(d time.Duration) string {
 // unknownView is a service whose data is unknown, with the ways on.
 type unknownView struct {
 	hostdeploy.Unknown
+	Ref             string
 	Stack, HostName string
 	// Blocked means an earlier request has to be resolved first.
 	Blocked    bool
@@ -393,7 +394,7 @@ func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string
 	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	var out []unknownView
 	for _, u := range unknown {
-		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
+		v := unknownView{Unknown: u, Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(host), Blocked: blocking != nil,
 			CanRestore: !u.ServiceCreated}
 		restore := func(id string) string {
 			if !v.CanRestore || id == "" {
@@ -473,6 +474,7 @@ var removalTexts = map[string]string{
 }
 
 type snapshotList struct {
+	Ref             string
 	Stack, HostName string
 	Rows            []snapshotRow
 	// Unavailable says why the host could not be asked; it is not an empty list.
@@ -491,7 +493,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	if !deploys {
 		return
 	}
-	data := snapshotList{Stack: stack.Name, HostName: h.hostName(host)}
+	data := snapshotList{Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(host)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	list, err := h.Deploys.Requests.Snapshots(ctx, stack.ID, host)
@@ -516,7 +518,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	var refs map[[2]string]string
 	if len(list) > 0 {
-		refs = h.refsOf(stack.Name)
+		refs = h.refsOf(host, stack.Name)
 	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL, 'Read-only fixture required');
@@ -89,7 +90,7 @@ test('Building blocks and Volumes filter their rows', async ({ page }) => {
   await expect(page.locator('#resources-lists [data-row]').filter({ visible: true })).toHaveCount(1);
 });
 
-for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['networks', '/resources/networks'], ['volumes', '/resources/volumes']]) {
+for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', `${stackPath('homepage')}/edit`], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['networks', '/resources/networks'], ['volumes', '/resources/volumes']]) {
   test(`${name} fits a 390px screen in both themes`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const theme of ['light', 'dark']) {

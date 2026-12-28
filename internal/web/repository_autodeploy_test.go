@@ -141,8 +141,8 @@ func (r *repoDeployRig) move(to string) repos.StackMove {
 
 func (r *repoDeployRig) apply(sends int) {
 	r.t.Helper()
-	id := requestID(r.t, r.post("/web/stacks/g/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != sends {
+	id := requestID(r.t, r.post("/web/stacks/local/g/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/local/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != sends {
 		r.t.Fatal(w.Code, w.Body)
 	}
 }
@@ -190,14 +190,14 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 	held()
 	r.commit(other, "g/compose.pkl", text+"// later\n")
 	held()
-	if page := r.page("/stacks/g"); !strings.Contains(page, `id="stack-moved-source"`) {
+	if page := r.page("/stacks/local/g"); !strings.Contains(page, `id="stack-moved-source"`) {
 		t.Fatal("the stack's page does not say so")
 	}
 
 	// Nor is there a plan while the new place is only half there.
 	unfinished := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), "repositories", r.repo, "next")
 	testutil.OK(t, os.Mkdir(unfinished, 0o700))
-	if w := r.post("/web/stacks/g/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") {
+	if w := r.post("/web/stacks/local/g/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") {
 		t.Fatal("planned", w.Body)
 	}
 	testutil.OK(t, os.Remove(unfinished))
@@ -248,7 +248,7 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 		last++
 		r.origin = other
 	}
-	if page := r.page("/stacks/g"); strings.Contains(page, `id="stack-moved-source"`) {
+	if page := r.page("/stacks/local/g"); strings.Contains(page, `id="stack-moved-source"`) {
 		t.Fatal("it is held")
 	}
 

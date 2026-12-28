@@ -120,16 +120,16 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	}
 
 	observed := map[string][]engine.ContainerInfo{}
-	add := func(host, href string, rows []engine.ContainerInfo) {
+	add := func(on, host, href string, rows []engine.ContainerInfo) {
 		for stack, list := range byStack(rows) {
-			observed[stack] = append(observed[stack], list...)
+			observed[on+"/"+stack] = append(observed[on+"/"+stack], list...)
 		}
 		for _, c := range rows[:min(len(rows), paletteLimit-len(out.Containers))] {
 			out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: host, Href: href + url.PathEscape(c.ID)})
 		}
 	}
 	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-		add("", "/containers/", rows)
+		add("", "", "/containers/", rows)
 	} else {
 		out.Unavailable = append(out.Unavailable, "containers")
 	}
@@ -138,7 +138,7 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
 			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
-				add(names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
 			}
@@ -150,14 +150,14 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
 		for _, s := range stacks[:min(len(stacks), paletteLimit)] {
-			containers := deploys.ServiceContainers(s.Name, observed[s.Name])
+			containers := deploys.ServiceContainers(s.Name, observed[s.Host+"/"+s.Name])
 			words := serviceNames(s.Name, containers)
 			address := addressOf(s.Name, containers)
 			words = append(words, address.Text)
 			for _, app := range address.Apps {
 				words = append(words, app.Text)
 			}
-			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, Href: "/stacks/" + url.PathEscape(s.Name), Also: strings.TrimSpace(strings.Join(words, " "))})
+			out.Stacks = append(out.Stacks, paletteStack{Name: h.label(s), Href: stackHref(h.at(s)), Also: strings.TrimSpace(strings.Join(words, " "))})
 		}
 	}
 

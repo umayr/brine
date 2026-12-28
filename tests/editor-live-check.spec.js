@@ -1,14 +1,15 @@
 const fs = require('fs');
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = () => process.env.BRINE_FIXTURE_BASE_URL;
 const shots = process.env.BRINE_SHOT_DIR;
 const GOOD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n\nname = "homepage"\nengine = "docker"\nservices {\n  ["web"] {\n    image = "nginx:alpine"\n  }\n}\n';
 
 // The checks the page sends; answer stands in for the server when given.
-async function open(page, answer, path = '/stacks/homepage/edit') {
+async function open(page, answer, path = `${stackPath('homepage')}/edit`) {
   const sent = [];
-  await page.route('**/web/stacks/*/validate', async route => {
+  await page.route('**/web/stacks/*/*/validate', async route => {
     const body = new URLSearchParams(route.request().postData() || '');
     if (body.get('live') !== '1') return route.continue();
     sent.push({ body, csrf: route.request().headers()['x-csrf-token'] });
@@ -132,7 +133,7 @@ test('Validate takes over from a check that is waiting, and other files are not 
   await page.waitForTimeout(1500);
   expect(sent).toHaveLength(0);
 
-  await open(page, undefined, '/stacks/observability/edit?file=' + encodeURIComponent('modules/settings & local.pkl'));
+  await open(page, undefined, `${stackPath('observability')}/edit?file=` + encodeURIComponent('modules/settings & local.pkl'));
   const other = [];
   page.on('request', request => { if (request.method() === 'POST') other.push(request.url()); });
   await page.locator('.cm-content').click();
@@ -146,7 +147,7 @@ test('a signed-in edit is checked', async ({ page }) => {
   const auth = process.env.BRINE_VISUAL_BASE_URL, password = process.env.BRINE_VISUAL_PASSWORD;
   test.skip(!auth || !password, 'Sign-in fixture required');
   await page.request.post(new URL('/login', auth).href, { form: { user: 'admin', password } });
-  const sent = await open(page, undefined, new URL('/stacks/homepage/edit', auth).href);
+  const sent = await open(page, undefined, new URL(`${stackPath('homepage')}/edit`, auth).href);
   await write(page, GOOD);
   await expect(said(page)).toHaveText('Checked by Dill.');
   expect(sent).toHaveLength(1);

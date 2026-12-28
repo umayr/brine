@@ -11,7 +11,7 @@ import (
 
 func forgetPage(t *testing.T, r *deployRig) string {
 	t.Helper()
-	w := r.do("GET", "/stacks/web", r.session, nil)
+	w := r.do("GET", "/stacks/local/web", r.session, nil)
 	if w.Code != 200 {
 		t.Fatalf("page: %d %s", w.Code, w.Body)
 	}

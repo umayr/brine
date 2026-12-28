@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const full = process.env.BRINE_ACTIVITY_FIXTURE_BASE_URL;
 const unreadable = process.env.BRINE_ACTIVITY_UNREADABLE_BASE_URL;
@@ -136,7 +137,7 @@ test('a record says what is not known, every recorded field, and offers no recov
   await expect(record.locator('[data-activity-fields]')).toContainText('Request ID');
   // No retry, replay or fence control is added here.
   await expect(record.locator('button, form, input[type=submit]')).toHaveCount(0);
-  await expect(record.getByRole('link', { name: 'History for this stack' })).toHaveAttribute('href', '/stacks/media?tab=history');
+  await expect(record.getByRole('link', { name: 'History for this stack' })).toHaveAttribute('href', `${stackPath('media')}?tab=history`);
   await context.close();
 });
 
@@ -159,7 +160,7 @@ test('an unreadable source is listed as unavailable while the others render', as
 });
 
 test('reachable from the nav, the palette and the stack page', async ({ browser }) => {
-  const { page, context } = await open(browser, 'full', '/stacks/media');
+  const { page, context } = await open(browser, 'full', stackPath('media'));
   await page.locator('h1 .ui-opens').click();
   await page.getByRole('link', { name: 'All activity for this stack' }).click();
   await expect(page).toHaveURL(/\/activity\?stack=media$/);

@@ -33,7 +33,7 @@ func TestCreateGitAttempt(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			stack, err := st.CreateGitAttempt(ctx, "demo", &GitSource{URL: "test", Folder: "nested"}, "custom.pkl", func(ctx context.Context, dest string) error {
+			stack, err := st.CreateGitAttempt(ctx, "", "demo", &GitSource{URL: "test", Folder: "nested"}, "custom.pkl", func(ctx context.Context, dest string) error {
 				if err := os.MkdirAll(filepath.Join(dest, "nested"), 0700); err != nil {
 					return err
 				}
@@ -101,7 +101,7 @@ func TestGitAttemptCancelsWhileStoreLockHeld(t *testing.T) {
 	cloneDone := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		_, err := st.CreateGitAttempt(ctx, "demo", &GitSource{URL: "synthetic"}, "", func(ctx context.Context, dest string) error {
+		_, err := st.CreateGitAttempt(ctx, "", "demo", &GitSource{URL: "synthetic"}, "", func(ctx context.Context, dest string) error {
 			if err := os.MkdirAll(dest, 0700); err != nil {
 				return err
 			}

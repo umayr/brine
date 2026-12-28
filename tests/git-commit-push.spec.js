@@ -1,16 +1,17 @@
 const { test, expect } = require('@playwright/test');
+const { apiStackPath, stackPath } = require('./helpers/stack.cjs');
 // The "repo" stack is a real checkout with a changed file, a file the editor
 // made and an untracked file it did not.
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
 test('Push lists the files by name and sends the reviewed token', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  let sent;  await page.route('**/api/stacks/repo/git/push', route => {
+  let sent;  await page.route(`**${apiStackPath('repo')}/git/push`, route => {
     if (route.request().method() === 'GET') return route.continue();
     sent = route.request().postDataJSON();
     return route.fulfill({ contentType: 'text/plain', body: '[brine:done] git push complete\n' });
   });
-  await page.goto(new URL('/stacks/repo', base).href);
+  await page.goto(new URL(stackPath('repo'), base).href);
   await expect(page.locator('[data-git-unpushed]')).toContainText('Not pushed: 2 files.');
   const review = page.waitForResponse(res => res.url().endsWith('/git/push') && res.request().method() === 'GET');
   await page.getByRole('button', { name: 'Push', exact: true }).click();
@@ -30,8 +31,8 @@ test('Push lists the files by name and sends the reviewed token', async ({ page 
 
 test('a review that lists a secret, or cannot be read, leaves the push disabled', async ({ page }) => {
   let answer = { status: 200, json: { token: 'synthetic', files: [{ status: 'changed', path: '.env' }], secrets: ['.env'] } };
-  await page.route('**/api/stacks/repo/git/push', route => route.fulfill(answer));
-  await page.goto(new URL('/stacks/repo', base).href);
+  await page.route(`**${apiStackPath('repo')}/git/push`, route => route.fulfill(answer));
+  await page.goto(new URL(stackPath('repo'), base).href);
   const opener = page.getByRole('button', { name: 'Push', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Push' });
   const confirm = dialog.getByRole('button', { name: 'Push', exact: true });

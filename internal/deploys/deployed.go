@@ -342,7 +342,7 @@ type Facts struct {
 // list that is read every few seconds does not parse them every time.
 type factsCache struct {
 	mu sync.Mutex
-	by map[string]Facts
+	by map[store.StackID]Facts
 }
 
 // Facts reads the records of a stack for host.
@@ -360,7 +360,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	}
 	s.facts.mu.Lock()
 	defer s.facts.mu.Unlock()
-	if c, ok := s.facts.by[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
+	if c, ok := s.facts.by[st.ID]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c, nil
 	}
 	recs, err := records.ListSince(st.ID, st.CreatedAt)
@@ -384,14 +384,14 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	if d.Last != nil {
 		out.DriftKey = d.Last.RequestID + " " + d.Newest
 	}
-	delete(s.facts.by, st.Name)
+	delete(s.facts.by, st.ID)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
 	if time.Since(stamp) > 2*time.Second {
 		if s.facts.by == nil {
-			s.facts.by = map[string]Facts{}
+			s.facts.by = map[store.StackID]Facts{}
 		}
-		s.facts.by[st.Name] = out
+		s.facts.by[st.ID] = out
 	}
 	return out, nil
 }

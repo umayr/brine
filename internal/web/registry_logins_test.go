@@ -47,11 +47,11 @@ func TestADeployCarriesTheSavedLogin(t *testing.T) {
 			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 				return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web"), hosttest.PullChange(dbImage, "db")}
 			}
-			review := r.post("/web/stacks/web/host/plan", nil).Body.String()
+			review := r.post("/web/stacks/local/web/host/plan", nil).Body.String()
 			if strings.Contains(review, "<dt>Saved login</dt><dd>registry.example.com</dd>") != c.want {
 				t.Errorf("review: %s", review)
 			}
-			r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
+			r.post("/web/stacks/local/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
 			sent := r.host.Applied.GetLogins()
 			if (len(sent) == 1) != c.want || (c.want && (sent[0].GetRegistry() != "registry.example.com" || sent[0].GetPassword() != "saved-password")) {
 				t.Errorf("%d logins sent", len(sent))
@@ -67,7 +67,7 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 	r.svc.Login = func(string, string) (*agentapi.RegistryCredentials, error) {
 		return nil, registrylogin.ErrUnreadable
 	}
-	for _, path := range []string{"/web/stacks/web/host/plan", "/web/stacks/web/host/update-pull"} {
+	for _, path := range []string{"/web/stacks/local/web/host/plan", "/web/stacks/local/web/host/update-pull"} {
 		r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 			return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web")}
 		}
@@ -83,11 +83,11 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 	t.Parallel()
 	r := loginRig(t, true)
-	form := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
+	form := r.post("/web/stacks/local/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(form, "<dt>Saved login</dt><dd>registry.example.com</dd>") || strings.Contains(form, `name="registry_password"`) {
 		t.Errorf("the form: %s", form)
 	}
-	r.post("/web/stacks/web/host/update-pull", url.Values{})
+	r.post("/web/stacks/local/web/host/update-pull", url.Values{})
 	if len(r.host.Pulled) != 2 {
 		t.Fatalf("%d pulls", len(r.host.Pulled))
 	}
@@ -105,7 +105,7 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 		r.host.PullLines = func(string) ([]string, error) {
 			return []string{`{"error":"` + agentapi.PullNotSentText + sent + `"}`}, errors.New("internal")
 		}
-		if out := html.UnescapeString(r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()); !strings.Contains(out, want) || strings.Contains(out, "own") {
+		if out := html.UnescapeString(r.post("/web/stacks/local/web/host/update-pull", url.Values{}).Body.String()); !strings.Contains(out, want) || strings.Contains(out, "own") {
 			t.Errorf("no %q: %s", want, out)
 		}
 	}
@@ -119,7 +119,7 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 		"registry.example.com refused the saved login":    {},
 		"registry.example.com refused the login you gave": pullForm("registry.example.com", "u", "typed"),
 	} {
-		if out := r.post("/web/stacks/web/host/update-pull", given).Body.String(); !strings.Contains(out, want) || strings.Contains(out, "typed") {
+		if out := r.post("/web/stacks/local/web/host/update-pull", given).Body.String(); !strings.Contains(out, want) || strings.Contains(out, "typed") {
 			t.Errorf("no %q: %s", want, out)
 		}
 	}
@@ -153,7 +153,7 @@ func TestListingTagsSendsTheSavedLogin(t *testing.T) {
 	r := loginRig(t, true)
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 	deployOnce(t, r)
-	page := r.post("/web/stacks/web/updates", nil).Body.String()
+	page := r.post("/web/stacks/local/web/updates", nil).Body.String()
 	if len(r.host.Asked) != 2 {
 		t.Fatalf("%d listings: %s", len(r.host.Asked), page)
 	}

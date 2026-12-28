@@ -85,8 +85,8 @@ func cut(w http.ResponseWriter, r *http.Request) {
 
 func TestWrongUse(t *testing.T) {
 	b := serve(t, nil)
-	for _, args := range [][]string{{"nosuch"}, {"stacks", "x"}, {"status"}, {"status", "../x"}, {"apply", "app"}, {"apply", "app", "latest"},
-		{"plan", "app", "--token=x"}, {"logs", "app", "--tail=-1"}, {"run", "a/b"}, {"restart", "app", "--wait"}} {
+	for _, args := range [][]string{{"nosuch"}, {"stacks", "x"}, {"status"}, {"status", "../x"}, {"status", "app"}, {"status", "local/../x"}, {"status", "../app"}, {"status", "local/a/b"}, {"apply", "local/app"}, {"apply", "local/app", "latest"},
+		{"plan", "local/app", "--token=x"}, {"logs", "local/app", "--tail=-1"}, {"run", "a/b"}, {"restart", "local/app", "--wait"}} {
 		if got := b.run(args...); got.code != exitUse || got.out != "" || !strings.HasPrefix(got.err, "error: ") {
 			t.Errorf("%v: %+v", args, got)
 		}
@@ -162,7 +162,7 @@ func TestARedirectIsNotFollowed(t *testing.T) {
 		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	}
 	b := serve(t, map[string]http.HandlerFunc{"/": to})
-	for _, args := range [][]string{{"stacks"}, {"restart", "app"}, {"apply", "app", planID}} {
+	for _, args := range [][]string{{"stacks"}, {"restart", "local/app"}, {"apply", "local/app", planID}} {
 		if got := b.run(args...); got.code != exitFailed || !strings.Contains(got.err, "redirect") {
 			t.Errorf("%v: %+v", args, got)
 		}
@@ -178,13 +178,13 @@ const aPlan = `{"request_id":"` + planID + `","up_to_date":false,"rollback":true
 
 func TestPlan(t *testing.T) {
 	b := serve(t, map[string]http.HandlerFunc{
-		"POST /api/stacks/app/plan":  says(200, aPlan),
-		"POST /api/stacks/same/plan": says(200, `{"up_to_date":true,"plan":{}}`),
-		"POST /api/stacks/held/plan": says(409, `{"error":"plan was refused (agent_source_not_planned)"}`),
-		"POST /api/stacks/slow/plan": says(504, ""),
+		"POST /api/stacks/local/app/plan":  says(200, aPlan),
+		"POST /api/stacks/local/same/plan": says(200, `{"up_to_date":true,"plan":{}}`),
+		"POST /api/stacks/local/held/plan": says(409, `{"error":"plan was refused (agent_source_not_planned)"}`),
+		"POST /api/stacks/local/slow/plan": says(504, ""),
 	})
-	got := b.run("plan", "app")
-	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "run job pre: migrate", "Plan ID: " + planID, "brine apply app " + planID} {
+	got := b.run("plan", "local/app")
+	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "run job pre: migrate", "Plan ID: " + planID, "brine apply local/app " + planID} {
 		if got.code != 0 || !strings.Contains(got.out, want) {
 			t.Errorf("no %q: %+v", want, got)
 		}
@@ -193,11 +193,11 @@ func TestPlan(t *testing.T) {
 		t.Error(got.out)
 	}
 	var doc planned
-	if got := b.run("plan", "--json", "app"); json.Unmarshal([]byte(got.out), &doc) != nil || doc.RequestID != planID || len(doc.Changes) != 1 || doc.Changes[0].Service != "web" || strings.Contains(got.out, "hidden") {
+	if got := b.run("plan", "--json", "local/app"); json.Unmarshal([]byte(got.out), &doc) != nil || doc.RequestID != planID || len(doc.Changes) != 1 || doc.Changes[0].Service != "web" || strings.Contains(got.out, "hidden") {
 		t.Errorf("%+v", got)
 	}
 	for stack, want := range map[string]int{"same": exitNothing, "held": exitRefused, "gone": exitRefused, "slow": exitFailed} {
-		if got := b.run("plan", stack); got.code != want {
+		if got := b.run("plan", "local/"+stack); got.code != want {
 			t.Errorf("%s: %+v", stack, got)
 		}
 	}
@@ -218,7 +218,7 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 	}{
 		{"done", says(202, sent), says(200, ended("success")), nil, exitDone, "apply done"},
 		{"failed", says(202, sent), says(200, ended("failure")), nil, exitFailed, "apply failed (why)"},
-		{"unknown at the end", says(202, sent), says(200, ended("unknown")), nil, exitUnknown, "brine status app"},
+		{"unknown at the end", says(202, sent), says(200, ended("unknown")), nil, exitUnknown, "brine status local/app"},
 		{"never confirmed", says(202, sent), says(200, `{"state":"unconfirmed"}`), []string{"--timeout=1500ms"}, exitUnknown, "the host has not said"},
 		{"Brine away", says(202, sent), says(502, "bad"), []string{"--timeout=1500ms"}, exitUnknown, "502"},
 		{"token revoked", says(202, sent), says(401, `{"error":"no"}`), nil, exitUnknown, "unknown"},
@@ -234,7 +234,7 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var posts atomic.Int32
-			routes := map[string]http.HandlerFunc{"POST /api/stacks/app/apply": func(w http.ResponseWriter, r *http.Request) {
+			routes := map[string]http.HandlerFunc{"POST /api/stacks/local/app/apply": func(w http.ResponseWriter, r *http.Request) {
 				posts.Add(1)
 				if data, _ := io.ReadAll(r.Body); string(data) != `{"request":"`+planID+`"}` {
 					t.Errorf("sent %s", data)
@@ -242,17 +242,17 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 				tc.apply(w, r)
 			}}
 			if tc.follow != nil {
-				routes["GET /api/stacks/app/requests/"+planID] = tc.follow
+				routes["GET /api/stacks/local/app/requests/"+planID] = tc.follow
 			}
 			b := serve(t, routes)
-			args := append([]string{"apply", "app", planID}, tc.flags...)
+			args := append([]string{"apply", "local/app", planID}, tc.flags...)
 			got := b.run(args...)
 			if got.code != tc.code || !strings.Contains(got.out+got.err, tc.says) || posts.Load() != 1 {
 				t.Errorf("sent %d: %+v", posts.Load(), got)
 			}
 			var doc change
 			got = b.run(append(args, "--json")...)
-			if got.code != tc.code || got.err != "" || json.Unmarshal([]byte(got.out), &doc) != nil || doc.Stack != "app" || doc.RequestID != planID || doc.Outcome == "" {
+			if got.code != tc.code || got.err != "" || json.Unmarshal([]byte(got.out), &doc) != nil || doc.Stack != "local/app" || doc.RequestID != planID || doc.Outcome == "" {
 				t.Errorf("%+v", got)
 			}
 		})
@@ -260,7 +260,7 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 
 	b := serve(t, nil)
 	b.Close()
-	if got := b.run("restart", "app"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was sent") {
+	if got := b.run("restart", "local/app"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was sent") {
 		t.Errorf("no connection: %+v", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	asked := make(chan string, 9)
 	b := serve(t, map[string]http.HandlerFunc{
-		"POST /api/stacks/{name}/update/pull": func(w http.ResponseWriter, r *http.Request) {
+		"POST /api/stacks/{host}/{name}/update/pull": func(w http.ResponseWriter, r *http.Request) {
 			data, _ := io.ReadAll(r.Body)
 			asked <- r.PathValue("name") + string(data)
 			switch r.PathValue("name") {
@@ -280,15 +280,15 @@ func TestUpdate(t *testing.T) {
 				cut(w, r)
 			}
 		},
-		"POST /api/stacks/app/apply": says(202, `{"state":"ended","outcome":"success"}`),
+		"POST /api/stacks/local/app/apply": says(202, `{"state":"ended","outcome":"success"}`),
 	})
-	if got := b.run("update", "app"); got.code != 0 || !strings.Contains(got.out, "a:1 -> a:2") || !strings.Contains(got.out, "update done") {
+	if got := b.run("update", "local/app"); got.code != 0 || !strings.Contains(got.out, "a:1 -> a:2") || !strings.Contains(got.out, "update done") {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("update", "same", "--no-rollback"); got.code != 0 || !strings.Contains(got.out, "already up to date") {
+	if got := b.run("update", "local/same", "--no-rollback"); got.code != 0 || !strings.Contains(got.out, "already up to date") {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("update", "lost"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was deployed") {
+	if got := b.run("update", "local/lost"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was deployed") {
 		t.Errorf("%+v", got)
 	}
 	for _, want := range []string{`app{"rollback":true}`, `same{"rollback":false}`, `lost{"rollback":true}`} {
@@ -304,31 +304,31 @@ func TestUpdate(t *testing.T) {
 func TestLifecycleReadsTheAnswersEnd(t *testing.T) {
 	const head = "[brine] request " + planID + "\n[brine] output [brine:done] stop complete\n"
 	b := serve(t, map[string]http.HandlerFunc{
-		"POST /api/stacks/done/stop":   says(200, head+"\n[brine:done] stop complete\n"),
-		"POST /api/stacks/failed/stop": says(200, head+"[brine] check {\"id\":\"p\",\"status\":\"fail\",\"kind\":\"port\",\"name\":\"80\",\"detail\":\"in use\"}\n\n[brine:error] stop failed: check_failed\n"),
-		"POST /api/stacks/lost/stop":   says(200, head+"\n[brine:unknown] stop outcome unknown: execution_unconfirmed\n"),
-		"POST /api/stacks/short/stop":  says(200, head),
-		"POST /api/stacks/cut/stop":    cut,
+		"POST /api/stacks/local/done/stop":   says(200, head+"\n[brine:done] stop complete\n"),
+		"POST /api/stacks/local/failed/stop": says(200, head+"[brine] check {\"id\":\"p\",\"status\":\"fail\",\"kind\":\"port\",\"name\":\"80\",\"detail\":\"in use\"}\n\n[brine:error] stop failed: check_failed\n"),
+		"POST /api/stacks/local/lost/stop":   says(200, head+"\n[brine:unknown] stop outcome unknown: execution_unconfirmed\n"),
+		"POST /api/stacks/local/short/stop":  says(200, head),
+		"POST /api/stacks/local/cut/stop":    cut,
 	})
 	for stack, want := range map[string]int{"done": exitDone, "failed": exitFailed, "lost": exitUnknown, "short": exitUnknown, "cut": exitUnknown} {
-		if got := b.run("stop", stack); got.code != want {
+		if got := b.run("stop", "local/"+stack); got.code != want {
 			t.Errorf("%s: %+v", stack, got)
 		}
 	}
-	if got := b.run("stop", "failed"); !strings.Contains(got.out, "check fail: port 80: in use") || !strings.Contains(got.out, "(check_failed)") {
+	if got := b.run("stop", "local/failed"); !strings.Contains(got.out, "check fail: port 80: in use") || !strings.Contains(got.out, "(check_failed)") {
 		t.Errorf("%+v", got)
 	}
 }
 
 func TestStatusSaysWhatCouldNotBeRead(t *testing.T) {
 	b := serve(t, map[string]http.HandlerFunc{
-		"GET /api/stacks/app/requests":   says(200, `[{"id":"`+planID+`","action":"up","state":"unconfirmed"}]`),
-		"GET /api/stacks/app/containers": says(503, `{"error":"the host is away"}`),
+		"GET /api/stacks/local/app/requests":   says(200, `[{"id":"`+planID+`","action":"up","state":"unconfirmed"}]`),
+		"GET /api/stacks/local/app/containers": says(503, `{"error":"the host is away"}`),
 	})
-	if got := b.run("status", "app"); got.code != exitFailed || !strings.Contains(got.out, "up "+planID+" unconfirmed") || !strings.Contains(got.err, "the host is away") || strings.Contains(got.out, "No containers") {
+	if got := b.run("status", "local/app"); got.code != exitFailed || !strings.Contains(got.out, "up "+planID+" unconfirmed") || !strings.Contains(got.err, "the host is away") || strings.Contains(got.out, "No containers") {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("status", "app", "--json"); got.code != exitFailed || !strings.Contains(got.out, `"containers": null`) {
+	if got := b.run("status", "local/app", "--json"); got.code != exitFailed || !strings.Contains(got.out, `"containers": null`) {
 		t.Errorf("%+v", got)
 	}
 }
@@ -336,8 +336,8 @@ func TestStatusSaysWhatCouldNotBeRead(t *testing.T) {
 func TestLogs(t *testing.T) {
 	const end = "event: done\ndata: stream ended\n\n"
 	b := serve(t, map[string]http.HandlerFunc{
-		"GET /api/stacks/app/containers": says(200, `[{"name":"app-web","service":"web"},{"name":"app-db","service":"db"}]`),
-		"GET /api/stacks/app/containers/{name}/logs": func(w http.ResponseWriter, r *http.Request) {
+		"GET /api/stacks/local/app/containers": says(200, `[{"name":"app-web","service":"web"},{"name":"app-db","service":"db"}]`),
+		"GET /api/stacks/local/app/containers/{name}/logs": func(w http.ResponseWriter, r *http.Request) {
 			if r.PathValue("name") == "app-db" {
 				says(200, "data: from db\n\nevent: done\ndata: the log could not be read to its end\n\n")(w, r)
 				return
@@ -348,26 +348,26 @@ func TestLogs(t *testing.T) {
 			}
 		},
 	})
-	if got := b.run("logs", "app", "web", "--tail", "5"); got.code != 0 || got.out != `red \x1b]0;title\x07 follow=false&tail=5`+"\n" {
+	if got := b.run("logs", "local/app", "web", "--tail", "5"); got.code != 0 || got.out != `red \x1b]0;title\x07 follow=false&tail=5`+"\n" {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("logs", "app"); got.code != exitFailed || !strings.Contains(got.out, "app-db | from db\n") || !strings.Contains(got.err, "to its end") {
+	if got := b.run("logs", "local/app"); got.code != exitFailed || !strings.Contains(got.out, "app-db | from db\n") || !strings.Contains(got.err, "to its end") {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("logs", "app", "db", "--json"); got.code != exitFailed || !strings.HasPrefix(got.out, `{"container":"app-db","line":"from db"}`+"\n") || strings.Count(got.out, "\n") != 2 {
+	if got := b.run("logs", "local/app", "db", "--json"); got.code != exitFailed || !strings.HasPrefix(got.out, `{"container":"app-db","line":"from db"}`+"\n") || strings.Count(got.out, "\n") != 2 {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("logs", "app", "cache"); got.code != exitRefused {
+	if got := b.run("logs", "local/app", "cache"); got.code != exitRefused {
 		t.Errorf("%+v", got)
 	}
-	if got := b.run("logs", "app", "web", "--follow"); got.code != 0 || !strings.Contains(got.out, "follow=true") {
+	if got := b.run("logs", "local/app", "web", "--follow"); got.code != 0 || !strings.Contains(got.out, "follow=true") {
 		t.Errorf("%+v", got)
 	}
 }
 
 func TestAnInterruptedChangeIsUnknown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	b := serve(t, map[string]http.HandlerFunc{"POST /api/stacks/app/restart": func(_ http.ResponseWriter, r *http.Request) {
+	b := serve(t, map[string]http.HandlerFunc{"POST /api/stacks/local/app/restart": func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		cancel()
 		select {
@@ -375,7 +375,7 @@ func TestAnInterruptedChangeIsUnknown(t *testing.T) {
 		case <-time.After(5 * time.Second):
 		}
 	}})
-	if got := with(t, ctx, map[string]string{"BRINE_URL": b.URL, "BRINE_TOKEN": token}, "restart", "app"); got.code != exitUnknown || !strings.Contains(got.err, "interrupted") {
+	if got := with(t, ctx, map[string]string{"BRINE_URL": b.URL, "BRINE_TOKEN": token}, "restart", "local/app"); got.code != exitUnknown || !strings.Contains(got.err, "interrupted") {
 		t.Errorf("%+v", got)
 	}
 }

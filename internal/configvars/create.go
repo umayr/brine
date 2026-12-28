@@ -15,7 +15,7 @@ import (
 // makes neither: they are saved while the stack is still being staged, so a
 // failure or a crash before it is published leaves no stack. authority is as for
 // SetContext. An error never holds a value.
-func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files, values map[string]string, authority func(context.Context) (context.Context, func(), error)) (*store.Stack, error) {
+func (s *Store) CreateStack(ctx context.Context, host, name, entrypoint string, files, values map[string]string, authority func(context.Context) (context.Context, func(), error)) (*store.Stack, error) {
 	for key, value := range values {
 		if err := validate(key, value); err != nil {
 			return nil, fmt.Errorf("variable %s: %w", key, err)
@@ -53,7 +53,7 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 	var made store.StackID
 	var previous stackValues
 	had, saved := false, ""
-	stack, err := s.stacks.CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
+	stack, err := s.stacks.CreateFilesPrepared(host, name, entrypoint, files, func(staged *store.Stack) error {
 		id := stackIdentity(staged)
 		made = staged.ID
 		previous, had = d.Stacks[made]

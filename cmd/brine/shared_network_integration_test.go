@@ -227,7 +227,7 @@ services {
   ["indexer"] ` + sharer + `
 }
 `})
-	s.post("/api/stacks/"+sharingStack+"/up", map[string]any{})
+	s.post("/api/stacks/local/"+sharingStack+"/up", map[string]any{})
 	s.eventually(30*time.Second, "deployed", s.all("downloader", "indexer"))
 
 	failed := func() {
@@ -271,7 +271,7 @@ services {
 
 	// Brine has now started them twice, so it pauses before a third time. A
 	// deploy starts that count over.
-	s.post("/api/stacks/"+sharingStack+"/up", map[string]any{})
+	s.post("/api/stacks/local/"+sharingStack+"/up", map[string]any{})
 
 	// The engine restarts vpn alone, which leaves the others without a network.
 	s.engine("restart", s.name("vpn"))

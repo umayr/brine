@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // CPU and memory of a stack's services, on the fixture whose stacks deploy
 // through a synthetic agent. It is read only while the Overview shows.
@@ -10,7 +11,7 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     let asked = 0;
     page.on('request', request => { if (request.url().endsWith('/usage')) asked++; });
-    await page.goto(base + '/stacks/observability?tab=compose');
+    await page.goto(base + `${stackPath('observability')}?tab=compose`);
     await page.waitForTimeout(2500);
     expect(asked, 'nothing is read while the tab is hidden').toBe(0);
     await page.getByRole('tab', { name: 'Overview' }).click();

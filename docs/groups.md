@@ -59,7 +59,7 @@ A rule it could not save is said beside the stack in the group, with the reason.
 | `GET /api/groups` | List, with stacks in order; any signed-in role |
 | `POST /api/groups`, `PUT /api/groups/{id}` | Save `{"name","note","stacks":["…"],"update_rule","version"}`; `version` is the group's, for `PUT` |
 | `DELETE /api/groups/{id}?version=N` | Remove |
-| `PUT /api/stacks/{name}/update-rule/group` | Choose `{"group":"…"}` for a stack in two |
+| `PUT /api/stacks/{host}/{name}/update-rule/group` | Choose `{"group":"…"}` for a stack in two |
 
 Changes need an owner's browser session. `update_rule` is `null` or as for a
 stack's [rule](deploying.md#updates-by-themselves).

@@ -36,7 +36,7 @@ func TestDiagnosticSentinelGitFailurePersisted(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic-never-fetched"}, ""); err != nil {
+	if _, err = st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic-never-fetched"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "git")

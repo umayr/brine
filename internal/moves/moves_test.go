@@ -200,6 +200,8 @@ func (w *world) Client(host string) (agentapi.HostServiceClient, error) {
 
 func (w *world) Against(context.Context, Move) ([]Reason, bool) { return w.against, true }
 
+func (w *world) Claim(_ Move, _ string, take func() error) error { return take() }
+
 func (w *world) Survey(_ context.Context, m Move, measuring func(*agentapi.MoveItem)) (*agentapi.MoveSurvey, error) {
 	if err := w.at("before survey"); err != nil {
 		return nil, err

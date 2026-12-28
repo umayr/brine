@@ -65,7 +65,7 @@ func countedStackRig(t *testing.T) (*deployRig, *countedHost) {
 }
 
 func (r *deployRig) stackPage() string {
-	return r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	return r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
 }
 
 var hostActionButtons = []string{`id="host-update-button"`, `id="host-stop-button"`, `id="host-down-button"`, "Recover previous containers"}

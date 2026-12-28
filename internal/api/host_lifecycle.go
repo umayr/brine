@@ -133,7 +133,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +163,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -205,7 +205,7 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
@@ -400,7 +400,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}

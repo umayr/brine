@@ -59,6 +59,7 @@ func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
 	}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
 	h.lifecycle(&deadlineRecorder{httptest.NewRecorder()}, r, "up")

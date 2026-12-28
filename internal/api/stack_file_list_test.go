@@ -38,7 +38,7 @@ func TestStackFileListUnavailableDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/"+tc.name+"/files", nil))
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/local/"+tc.name+"/files", nil))
 			if w.Code != tc.status {
 				t.Errorf("status = %d, want %d", w.Code, tc.status)
 			}

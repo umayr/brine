@@ -48,7 +48,7 @@
         {{template "ui/row" (dict "For" "token-stacks" "Group" true "Label" "Stacks")}}
         <div class="set-checks" role="group" aria-labelledby="token-stacks-label">
           <label class="limit-all"><input type="checkbox" class="ui-checkbox" name="all_stacks"> All stacks, later ones too</label>
-          {{range .Stacks}}<label class="token-stack"><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Name}}"><span>{{.Name}}{{if .Git}} <span class="ui-cell-sub agent-only">from Git: reads only</span>{{end}}</span></label>
+          {{range .Stacks}}<label class="token-stack"><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"><span>{{.Name}}{{with .Host}} <span class="ui-cell-sub">{{.}}</span>{{end}}{{if .Git}} <span class="ui-cell-sub agent-only">from Git: reads only</span>{{end}}</span></label>
           {{else}}<span class="token-stack">No stacks</span>{{end}}
         </div>
         {{template "ui/row-end"}}

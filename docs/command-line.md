@@ -14,6 +14,9 @@ running Brine over its [API](api.md). With flags only, it is the server.
 | `brine restart STACK`, `stop`, `start` | |
 | `brine runs`, `brine run ID` | List [runs](runs.md); show one and how it last went. Neither starts one |
 
+`STACK` is `host/name`, as `brine stacks` lists it; `local` is always Brine's own
+host.
+
 `apply` takes only the stack's latest plan, and refuses it when the files or variables it
 was made from changed. No command plans and applies without the ID, but `update` applies
 what it pulled. It puts the previous containers back if it fails; `--no-rollback` leaves
@@ -56,7 +59,7 @@ Nothing is sent twice. After a 4, look with `brine status STACK` before you try 
 
 | Command | Fields |
 |---|---|
-| `stacks` | `stacks`: `name`, `source` (`workspace`, `git`), `host` (absent for Brine's own), `unreadable` |
+| `stacks` | `stacks`: `name`, `source` (`workspace`, `git`), `host` (its name), `unreadable` |
 | `status` | `stack`, `containers` (`name`, `service`, `image`, `state`, `status`, `health_status`; `null` when unreadable, with `error`), `last_request` (`id`, `action`, `actor`, `state`, `outcome`, `reason`, `sent_at`, or `null`) |
 | `plan` | `stack`, `request_id`, `up_to_date`, `rollback`, `changes` (`action`, `kind`, `name`, `service`, `fields`: `name`, `before`, `after`, `redacted`), `jobs`, `snapshots`, `checks` |
 | `apply`, `update`, `restart`, `stop`, `start` | `stack`, `action`, `request_id`, `outcome` (`success`, `up_to_date`, `sent`, `failure`, `unknown`), `reason`, `note`, `jobs`, `snapshots`, `checks`, `output` |

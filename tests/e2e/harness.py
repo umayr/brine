@@ -289,6 +289,7 @@ class Brine:
         self.password = secret("e2e-" + secrets.token_hex(16))
         self.token = secret("e2e-" + secrets.token_hex(16))
         self._opener = self._csrf = None
+        self.by_host = True  # a release from before that addresses a stack by name alone
         case.brines.append(self)
 
     def run_args(self):
@@ -344,7 +345,7 @@ class Brine:
         """the same data folder under another build"""
         self.engine.run("stop", self.name)
         self.engine.run("rm", "-v", self.name)
-        self.image, self._opener = image, None
+        self.image, self._opener, self.by_host = image, None, True
         self.start()
 
     def exec(self, *args):
@@ -456,6 +457,12 @@ class Stack:
         self.images = {}  # version -> image id
         self.options = {}  # recipe options of the last put
         self.applied = None  # the answer to the last reviewed apply
+        self.host = "local"
+
+    @property
+    def at(self):
+        """the stack in an address: its host and name"""
+        return f"{self.host}/{self.name}" if getattr(self.brine, "by_host", True) else self.name
 
     # -- images
 
@@ -480,24 +487,26 @@ class Stack:
     def create(self, dill_pkl, host=None, **options):
         status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": self.recipe(**options)})
         ensure(status == 201, "created the stack", (status, body))
+        self.brine.by_host = self.brine.api("GET", f"/api/stacks/local/{self.name}")[0] == 200
         if dill_pkl:
             self.schema(dill_pkl)
         if host:
-            status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host", {"host": host})
+            status, body, _ = self.brine.post(f"/web/stacks/{self.at}/host", {"host": host})
             ensure(status in (200, 204), "gave the stack to the paired host", (status, page_text(body)[:300]))
+            self.host = host
 
     def schema(self, dill_pkl):
         with open(dill_pkl) as f:
-            status, body = self.brine.api("PUT", f"/api/stacks/{self.name}/files/dill.pkl", {"content": f.read()})
+            status, body = self.brine.api("PUT", f"/api/stacks/{self.at}/files/dill.pkl", {"content": f.read()})
         ensure(status == 204, "added dill.pkl", (status, body))
 
     def put(self, **options):
-        status, body = self.brine.api("PUT", f"/api/stacks/{self.name}", {"pkl_content": self.recipe(**options)})
+        status, body = self.brine.api("PUT", f"/api/stacks/{self.at}", {"pkl_content": self.recipe(**options)})
         ensure(status == 200, "saved the stack's recipe", (status, body))
 
     def op(self, action="up", body=None):
         def answered():
-            got = operation(*self.brine.api("POST", f"/api/stacks/{self.name}/{action}", body))
+            got = operation(*self.brine.api("POST", f"/api/stacks/{self.at}/{action}", body))
             # Brine says so when the host's agent has not yet said that it can
             # deploy, and that nothing started: ask again, as a person would.
             # The released Brine that upgrade starts from says not_deployable.
@@ -514,7 +523,7 @@ class Stack:
         form.setdefault("action", "up")
 
         def answered():
-            status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host/plan", form)
+            status, body, _ = self.brine.post(f"/web/stacks/{self.at}/host/plan", form)
             # As op does: nothing was sent, so ask again, as the page says to.
             return None if NOT_READY in page_text(body) else (status, body)
         status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to review {form['action']}")
@@ -527,7 +536,7 @@ class Stack:
         if confirm:
             form["confirm"] = self.name
         def answered():
-            status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
+            status, body, headers = self.brine.post(f"/web/stacks/{self.at}/host/apply", form)
             sent = headers.get("X-Brine-Host-Apply") if headers else None
             self.applied = applied(status, body, sent, self.record(plan["request"]) if sent == "sent" else "")
             # As plan does. Brine says that nothing was sent, and the review is
@@ -538,7 +547,7 @@ class Stack:
     def record(self, request):
         """what the page shows of a request that was sent, once it has ended; it starts with the record's level, which is "done" only for one that succeeded"""
         def ended():
-            body = self.brine.get(f"/web/stacks/{self.name}/host/status?request={request}")
+            body = self.brine.get(f"/web/stacks/{self.at}/host/status?request={request}")
             found = re.search(r'data-host-record="[^"]*" data-level="([^"]*)"(?:[^>]*? data-result="([^"]*)")?', body)
             ensure(found, "the page shows the request's record", page_text(body)[:300])
             level, result = found.groups()
@@ -564,21 +573,21 @@ class Stack:
         return answer
 
     def page(self):
-        return self.brine.get(f"/stacks/{self.name}")
+        return self.brine.get(f"/stacks/{self.at}")
 
     def offers(self):
         body = self.page()
         return [x for x in ("retry", "safety", "accept") if f"data-unknown-{x}" in body]
 
     def history(self):
-        return page_text(self.brine.get(f"/web/stacks/{self.name}/host/history"))
+        return page_text(self.brine.get(f"/web/stacks/{self.at}/host/history"))
 
     def succeeded_in_history(self):
-        return 'data-level="done"' in self.brine.get(f"/web/stacks/{self.name}/host/history")
+        return 'data-level="done"' in self.brine.get(f"/web/stacks/{self.at}/host/history")
 
     def snapshots(self):
         def answered():
-            status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
+            status, body = self.brine.api("GET", f"/api/stacks/{self.at}/snapshots")
             return None if re.search(r"\(host_not_(ready|deployable)", body) else (status, body)  # as op does
         status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to list snapshots")
         ensure(status == 200, "listed the snapshots", (status, body))
@@ -593,10 +602,10 @@ class Stack:
     def acknowledge(self):
         """acknowledge every request that offers it; there must be one"""
         def offered():
-            body = self.brine.get(f"/web/stacks/{self.name}/host/history")
+            body = self.brine.get(f"/web/stacks/{self.at}/host/history")
             return re.findall(r"""/host/acknowledge\?[^"]*" hx-vals='\{"request":"([^"]+)"\}""", body)
         for request in wait_for(offered, 30, "a request to acknowledge"):
-            self.brine.post(f"/web/stacks/{self.name}/host/acknowledge", {"request": request})
+            self.brine.post(f"/web/stacks/{self.at}/host/acknowledge", {"request": request})
 
     # -- what is really there
 

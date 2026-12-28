@@ -9,7 +9,7 @@
   <header class="ui-head">
     {{$k := containerClass .Container}}<span id="container-mark">{{template "ui/mark" (dict "Kind" $k.Mark "Label" $k.Label)}}</span>
     <h1 class="ui-head-title">{{template "ui/opens" (dict "ID" "container-details" "Text" .Container.Name)}}</h1>
-    {{if .Container.Stack}}<span class="cd-stack">in {{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
+    {{if .Container.Stack}}<span class="cd-stack">in {{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/local/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span id="container-status" class="ui-lines-version">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
     <span class="ui-head-spacer"></span>

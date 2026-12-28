@@ -144,7 +144,7 @@ func TestMetricsKeyReadsMetricsAndNothingElse(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/metrics"}, {"HEAD", "/metrics"}, {"GET", "/metrics/"}, {"GET", "/metrics?x=1"}, {"GET", "//metrics"},
 		{"GET", "/"}, {"GET", "/api/stacks"}, {"GET", "/api/recipes"}, {"GET", "/api/containers?host=abc"},
-		{"POST", "/api/stacks/media/stop"}, {"DELETE", "/api/stacks/media"}, {"POST", "/settings/general"}, {"GET", "/settings/audit/export"},
+		{"POST", "/api/stacks/local/media/stop"}, {"DELETE", "/api/stacks/local/media"}, {"POST", "/settings/general"}, {"GET", "/settings/audit/export"},
 	} {
 		if got := status(a, key, tc.method, tc.path); got != http.StatusForbidden {
 			t.Errorf("metrics key %s %s: %d", tc.method, tc.path, got)

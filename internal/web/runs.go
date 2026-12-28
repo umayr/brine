@@ -115,7 +115,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	defer cancel()
 	targets, _ := h.Triggers.(backupTargets)
 	for _, name := range in.Stacks {
-		st, err := h.Stacks.Find(name)
+		st, err := h.findAt(name)
 		if err != nil {
 			return run, runs.Invalid("There is no stack named " + strconv.Quote(name) + ".")
 		}
@@ -218,6 +218,7 @@ func runReason(reason, words string) string {
 // ---------------------------------------------------------------- pages
 
 type runStepView struct {
+	At string // the stack's "host/name"
 	runs.Step
 	Tone, Label, Why string
 }
@@ -279,6 +280,7 @@ type apiRun struct {
 
 type apiMember struct {
 	Stack    string `json:"stack"`
+	Host     string `json:"host,omitempty"`
 	Identity string `json:"stack_id"`
 	TargetID string `json:"target_id,omitempty"`
 }
@@ -286,7 +288,11 @@ type apiMember struct {
 func (h *runPages) api(v runs.View) apiRun {
 	out := apiRun{View: v, Stacks: []apiMember{}}
 	for _, m := range h.named(v.Run).Stacks {
-		out.Stacks = append(out.Stacks, apiMember{m.Name, m.Identity, m.TargetID})
+		member := apiMember{Stack: m.Name, Identity: m.Identity, TargetID: m.TargetID}
+		if st, err := h.Stacks.Get(m.Stack); err == nil {
+			member.Host = h.addressName(st.Host)
+		}
+		out.Stacks = append(out.Stacks, member)
 	}
 	// A step is by the name it had, and its ID is Brine's own.
 	out.Executions = slices.Clone(out.Executions)
@@ -307,9 +313,10 @@ type runForm struct {
 	Stacks []runPick
 }
 
+// runPick is a stack of the form: At is its "host/name", which the form sends.
 type runPick struct {
-	Name   string
-	Picked bool
+	At, Label string
+	Picked    bool
 }
 
 type runListData struct {
@@ -330,6 +337,7 @@ type runPageData struct {
 	Panel   runPanelData
 	History []runExecutionView
 	Form    runForm
+	Order   []stackLink
 }
 
 type runPanelData struct {
@@ -354,11 +362,14 @@ func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
 	names := make([]string, len(run.Stacks))
 	for i, m := range run.Stacks {
 		names[i] = m.Name
+		if st, err := h.Stacks.Get(m.Stack); err == nil {
+			names[i] = h.at(st)
+		}
 	}
 	var others []string
 	if all, err := h.Stacks.List(); err == nil {
 		for _, st := range all {
-			others = append(others, st.Name)
+			others = append(others, h.at(st))
 		}
 		slices.Sort(others)
 	}
@@ -369,12 +380,44 @@ func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
 // picks is the picked names in their order and then the others.
 func picks(picked, others []string) (out []runPick) {
 	for _, name := range picked {
-		out = append(out, runPick{name, true})
+		out = append(out, runPick{At: name, Picked: true})
 	}
 	for _, name := range others {
 		if !slices.Contains(picked, name) {
-			out = append(out, runPick{Name: name})
+			out = append(out, runPick{At: name})
 		}
+	}
+	return out
+}
+
+// labelPicks names each stack of the form as pages name it.
+func (h *runPages) labelPicks(picked []runPick) {
+	for i := range picked {
+		picked[i].Label = picked[i].At
+		if st, err := h.findAt(picked[i].At); err == nil {
+			picked[i].Label = h.label(st)
+		}
+	}
+}
+
+// stepLinks gives each step the "host/name" its stack has now.
+func (h *runPages) stepLinks(e runExecutionView) runExecutionView {
+	for i := range e.Rows {
+		row := &e.Rows[i]
+		row.At = h.refOf(row.Step.Ref(), row.Host, row.Stack)
+	}
+	return e
+}
+
+// order is the run's stacks in its order, each with its link; one that is gone
+// has none.
+func (h *runPages) order(run runs.Run) (out []stackLink) {
+	for _, m := range h.named(run).Order() {
+		link := stackLink{Name: m.Name}
+		if st, err := h.Stacks.Get(m.Stack); err == nil {
+			link = h.link(st)
+		}
+		out = append(out, link)
 	}
 	return out
 }
@@ -383,7 +426,7 @@ func picks(picked, others []string) (out []runPick) {
 func (f runForm) typed(in runInput) runForm {
 	others := make([]string, len(f.Stacks))
 	for i, s := range f.Stacks {
-		others[i] = s.Name
+		others[i] = s.At
 	}
 	f.Name, f.RunAction, f.Stacks, f.At, f.Zone = in.Name, in.Action, picks(in.Stacks, others), in.At, in.Zone
 	return f
@@ -412,6 +455,7 @@ func (h *runPages) renderRunList(w http.ResponseWriter, r *http.Request, code in
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
+	h.labelPicks(d.Form.Stacks)
 	h.render(w, "runs/index.html", d)
 }
 
@@ -424,7 +468,7 @@ func (h *runPages) runList(w http.ResponseWriter, r *http.Request) {
 func (h *runPages) panel(r *http.Request, v runs.View) runPanelData {
 	p := runPanelData{ID: v.ID, Version: v.Version, Active: v.Active(), CSRF: h.csrf(r), may: mayOf(r)}
 	if len(v.Executions) > 0 {
-		e := executionView(v.Executions[0])
+		e := h.stepLinks(executionView(v.Executions[0]))
 		p.Current = &e
 		p.CanStart = p.CanRun() && e.State == runs.Planned && e.RunVersion == v.Version && e.Person.By == auth.By(r.Context())
 	}
@@ -437,9 +481,9 @@ func (h *runPages) renderRun(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(runs.View{Run: h.named(v.Run), Executions: v.Executions}), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
+	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(runs.View{Run: h.named(v.Run), Executions: v.Executions}), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run), Order: h.order(v.Run)}
 	for i := 1; i < len(v.Executions); i++ {
-		d.History = append(d.History, executionView(v.Executions[i]))
+		d.History = append(d.History, h.stepLinks(executionView(v.Executions[i])))
 	}
 	if typed != nil {
 		d.Form = d.Form.typed(*typed)
@@ -448,6 +492,7 @@ func (h *runPages) renderRun(w http.ResponseWriter, r *http.Request, id string, 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
+	h.labelPicks(d.Form.Stacks)
 	h.render(w, "runs/show.html", d)
 }
 

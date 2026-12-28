@@ -44,8 +44,7 @@ func versionOf(v history.Version) apiVersion {
 // versioned holds the workspace stack that r names, to read its versions.
 func (h *stackHandler) versioned(w http.ResponseWriter, r *http.Request) (*store.Stack, func(), bool) {
 	privateResponse(w)
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, name)
+	id, ok := h.stackAt(w, r)
 	if !ok {
 		return nil, nil, false
 	}

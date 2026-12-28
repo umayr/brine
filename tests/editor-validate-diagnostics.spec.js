@@ -1,5 +1,6 @@
 const fs = require('fs');
 const { test, expect } = require('@playwright/test');
+const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const base = () => process.env.BRINE_FIXTURE_BASE_URL;
 const shots = process.env.BRINE_SHOT_DIR;
@@ -11,7 +12,7 @@ for (const theme of ['dark', 'light']) {
     test(`draft validation marks Dill lines (${theme}, ${label})`, async ({ page, context }) => {
       await context.addInitScript(value => localStorage.setItem('theme', value), theme);
       await page.setViewportSize(viewport);
-      await page.goto(new URL('/stacks/homepage/edit', base()).href);
+      await page.goto(new URL(`${stackPath('homepage')}/edit`, base()).href);
       await expect(page.locator('.cm-content')).toBeVisible();
       await page.locator('#validate-btn').click();
 
@@ -52,7 +53,7 @@ for (const theme of ['dark', 'light']) {
 }
 
 test('list items are keyboard reachable and F8 steps through marked lines', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage/edit', base()).href);
+  await page.goto(new URL(`${stackPath('homepage')}/edit`, base()).href);
   await page.locator('#validate-btn').click();
   await page.getByRole('button', { name: '2 more' }).press('Enter');
   const buttons = page.locator('.ed-problems button.ui-diag-item');
@@ -79,11 +80,11 @@ test('list items are keyboard reachable and F8 steps through marked lines', asyn
 });
 
 test('a failure without a place is listed with no line, and a new run clears marks', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage/edit', base()).href);
+  await page.goto(new URL(`${stackPath('homepage')}/edit`, base()).href);
   await page.locator('#validate-btn').click();
   const problems = page.locator('.ed-problems > li');
   await expect(problems).toHaveCount(3);
-  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<span data-problem data-file="" data-line="0"><span>plain words</span></span><pre data-output>the whole report</pre>' }));
+  await page.route(`**${webStackPath('homepage')}/validate`, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<span data-problem data-file="" data-line="0"><span>plain words</span></span><pre data-output>the whole report</pre>' }));
   await page.locator('#validate-btn').click();
   await expect(problems).toHaveCount(1);
   await expect(problems.locator('.ui-diag-item')).toHaveText('plain words');
@@ -93,7 +94,7 @@ test('a failure without a place is listed with no line, and a new run clears mar
 });
 
 test('saved entrypoint validation lists locations without editor controls', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage?tab=compose', base()).href);
+  await page.goto(new URL(`${stackPath('homepage')}?tab=compose`, base()).href);
   await page.locator('#compose-validate').click();
   const found = page.locator('#compose-diagnostic [data-problem]');
   await expect(found).toHaveCount(3);

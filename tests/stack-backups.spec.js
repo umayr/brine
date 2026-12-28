@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The fixture saves and queues a backup; nothing runs it.
 const root = process.env.BRINE_STACK_BACKUPS_BASE_URL;
@@ -25,7 +26,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     page.on('pageerror', error => errors.push(error.message));
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize(size);
-    await page.goto(root + '/stacks/homepage');
+    await page.goto(root + stackPath('homepage'));
     const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
     await page.locator('[data-more-tab="Backups"]:visible, [role="tab"]#tab-Backups:visible').first().click();
     const panel = page.locator('[data-stack-backups]');
@@ -65,7 +66,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(row).toContainText('Daily');
     await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
     await row.getByRole('link', { name: 'Backups' }).click();
-    await expect(page).toHaveURL(root + '/stacks/homepage?tab=backups');
+    await expect(page).toHaveURL(root + `${stackPath('homepage')}?tab=backups`);
 
     await panel.getByRole('button', { name: 'Remove' }).click();
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
@@ -77,7 +78,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
 
 // The answer replaces the panel, button and all.
 test('saving the schedule and backing up keep the keyboard where it was', async ({ page }) => {
-  await page.goto(root + '/stacks/homepage?tab=backups');
+  await page.goto(root + `${stackPath('homepage')}?tab=backups`);
   const panel = page.locator('[data-stack-backups]');
   await panel.getByLabel('Job').fill('backup');
   await panel.getByLabel('Daily at').fill('03:00');
@@ -116,7 +117,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await fits();
     await page.screenshot({ path: testInfo.outputPath(`destinations-${theme}-${label}.png`), fullPage: true });
 
-    await page.goto(root + '/stacks/homepage?tab=backups');
+    await page.goto(root + `${stackPath('homepage')}?tab=backups`);
     const panel = page.locator('[data-backup-destination]');
     await panel.getByText(`What ${name} sets`).press('Enter');
     await expect(panel.locator(`[data-destination-sets="${name}"]`)).toContainText('BACKUP_ADDRESS = rest:http://nas:8000/app');
@@ -133,7 +134,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove destination' }).click();
     await expect(saved).toHaveCount(0);
 
-    await page.goto(root + '/stacks/homepage?tab=backups');
+    await page.goto(root + `${stackPath('homepage')}?tab=backups`);
     await expect(panel.locator('[data-destination-differs]')).toContainText('no longer in Settings');
     await panel.getByLabel('Destination').selectOption('');
     await panel.getByRole('button', { name: 'Choose' }).click();

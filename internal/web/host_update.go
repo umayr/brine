@@ -14,6 +14,7 @@ import (
 )
 
 type hostUpdateData struct {
+	Ref             string
 	Stack, HostName string
 	Images          []string
 	// Registries are those of the images that can take credentials here, and
@@ -97,7 +98,7 @@ func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, sta
 		h.renderUpdateReview(w, r, stack, rec, u.Pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(u.In.Host), Kept: u.Pulls.NotPulled, Rollback: rollback, Remove: r.PostFormValue("remove"), Prune: r.PostFormValue("prune")}
+	d := hostUpdateData{Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(u.In.Host), Kept: u.Pulls.NotPulled, Rollback: rollback, Remove: r.PostFormValue("remove"), Prune: r.PostFormValue("prune")}
 	for _, pull := range u.Pulls.Images {
 		d.Images = append(d.Images, pull.Name())
 	}

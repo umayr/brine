@@ -26,6 +26,7 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	route := chi.NewRouteContext()
+	route.URLParams.Add("host", "local")
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()

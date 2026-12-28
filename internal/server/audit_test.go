@@ -92,9 +92,9 @@ func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
 	s := auditServer(t)
 	const secret = "synthetic-secret-value-123"
 	// Unauthenticated, bad token, and an authenticated request carrying secrets.
-	request(s, http.MethodPost, "/api/stacks/web/up?token="+secret, `{"password":"`+secret+`"}`, nil)
-	request(s, http.MethodDelete, "/api/stacks/web", secret, map[string]string{"Authorization": "Bearer wrong-" + secret})
-	request(s, http.MethodPost, "/api/stacks/web/stop", `{"value":"`+secret+`"}`, map[string]string{"Authorization": "Bearer " + auditToken, "X-Request-Id": "req-42"})
+	request(s, http.MethodPost, "/api/stacks/local/web/up?token="+secret, `{"password":"`+secret+`"}`, nil)
+	request(s, http.MethodDelete, "/api/stacks/local/web", secret, map[string]string{"Authorization": "Bearer wrong-" + secret})
+	request(s, http.MethodPost, "/api/stacks/local/web/stop", `{"value":"`+secret+`"}`, map[string]string{"Authorization": "Bearer " + auditToken, "X-Request-Id": "req-42"})
 	request(s, http.MethodGet, "/api/stacks", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	log := auditFile(t, s)
 	if strings.Contains(log, secret) || strings.Contains(log, auditToken) || strings.Contains(log, "wrong-") || strings.Contains(log, "password") {
@@ -130,7 +130,7 @@ func TestAuditRecordsCSRFRefusalWithSessionActor(t *testing.T) {
 	if cookie == "" {
 		t.Fatalf("login failed: %d", login.Code)
 	}
-	w := request(s, http.MethodPost, "/web/stacks/web/validate", "", map[string]string{"Cookie": cookie})
+	w := request(s, http.MethodPost, "/web/stacks/local/web/validate", "", map[string]string{"Cookie": cookie})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("missing CSRF accepted: %d", w.Code)
 	}
@@ -159,7 +159,7 @@ func TestAuditRecordsCSRFRefusalWithSessionActor(t *testing.T) {
 func TestAuditViewAndExportAreOwnerOnly(t *testing.T) {
 	t.Parallel()
 	s := auditServer(t)
-	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	request(s, http.MethodPost, "/api/stacks/local/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	for _, path := range []string{"/settings/audit", "/settings/audit/export"} {
 		if w := request(s, http.MethodGet, path, "", nil); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "stack.stop") {
 			t.Fatalf("%s served without authentication: %d", path, w.Code)
@@ -181,7 +181,7 @@ func TestAuditViewAndExportAreOwnerOnly(t *testing.T) {
 func TestAuditBackupCapturesTheLog(t *testing.T) {
 	t.Parallel()
 	s := auditServer(t)
-	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	request(s, http.MethodPost, "/api/stacks/local/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	dst := t.TempDir() + "/copy.jsonl"
 	testutil.OK(t, s.audit.BackupTo(t.Context(), dst))
 	b, _ := os.ReadFile(dst)
@@ -197,8 +197,8 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
 	t.Parallel()
 	s := auditServer(t)
-	request(s, http.MethodPost, "/api/stacks/web/up", "", map[string]string{"Authorization": "Bearer " + auditToken})
-	request(s, http.MethodPost, "/api/stacks/web/up", "", nil) // refused before admission: no started entry
+	request(s, http.MethodPost, "/api/stacks/local/web/up", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	request(s, http.MethodPost, "/api/stacks/local/web/up", "", nil) // refused before admission: no started entry
 	page, _ := s.audit.Read("", 0, 10)
 	if len(page.Entries) != 3 {
 		t.Fatalf("%+v", page.Entries)
@@ -291,7 +291,7 @@ func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
 	for _, c := range login.Result().Cookies() {
 		cookie = c.Name + "=" + c.Value
 	}
-	paths := []string{"/api/stacks/web/up", "/api/backup", "/web/stacks", "/settings/general", "/variables", "/hosts/join"}
+	paths := []string{"/api/stacks/local/web/up", "/api/backup", "/web/stacks", "/settings/general", "/variables", "/hosts/join"}
 	for _, base := range paths {
 		for _, p := range variants(base) {
 			for name, headers := range map[string]map[string]string{

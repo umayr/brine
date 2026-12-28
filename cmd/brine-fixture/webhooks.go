@@ -21,12 +21,12 @@ type fixtureHookDispatcher struct{ stacks *store.FSStore }
 
 // ActivityNames names the stacks that records and schedules are about.
 func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error) {
-	st, err := d.stacks.Find("homepage")
+	st, err := d.stacks.Find("", "homepage")
 	if err != nil {
 		return nil, "", err
 	}
 	// The options bind "fixture-homepage", so it names the stack too.
-	return map[string]string{webhooks.StackID(st.ID, st.CreatedAt): st.Name, "fixture-homepage": st.Name}, "fixture-local", nil
+	return map[string]string{webhooks.StackID(st.ID, st.CreatedAt): "local/" + st.Name, "fixture-homepage": "local/" + st.Name}, "fixture-local", nil
 }
 
 func (fixtureHookDispatcher) BackupTargetID(*store.Stack) string { return "fixture-local" }

@@ -46,8 +46,8 @@ func offerTakeOver(stack string, held []*agentapi.HeldContainer, chosen bool) *t
 
 // keptView is Overview's line about the containers a take-over left stopped.
 type keptView struct {
-	Stack, HostName string
-	Containers      []*agentapi.KeptContainer
+	Ref, HostName string // Ref is the stack's "host/name"
+	Containers    []*agentapi.KeptContainer
 	// CanRemove is an owner's. Unread says why there is no list, and Failed why
 	// a removal did not remove all.
 	CanRemove      bool
@@ -67,7 +67,7 @@ func (h *deployPages) writeKept(w http.ResponseWriter, r *http.Request, stack *s
 	if !deploys {
 		return
 	}
-	view := keptView{Stack: stack.Name, HostName: h.hostName(host), CanRemove: mayOf(r).CanOwn(), Failed: failed}
+	view := keptView{Ref: h.at(stack), HostName: h.hostName(host), CanRemove: mayOf(r).CanOwn(), Failed: failed}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	var err error

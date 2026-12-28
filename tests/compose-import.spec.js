@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // The fixture that stores the stacks it is asked to create.
 const base = process.env.BRINE_RECIPES_BASE_URL;
@@ -122,7 +123,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await editor.press('ControlOrMeta+Home');
     await page.keyboard.type('// Reviewed in the browser');
     await result.locator('[data-create-submit]').click();
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?${running ? 'compose=oldshop&' : ''}secret=api-token&var=API_TOKEN&var=SHOP_VERSION$`));
+    await expect(page).toHaveURL(new RegExp(`${stackPath(name)}\\?${running ? 'compose=oldshop&' : ''}secret=api-token&var=API_TOKEN&var=SHOP_VERSION$`));
     await expect(page.locator('#stack-source')).toContainText('// Reviewed in the browser');
     await expect(page.getByRole('status').filter({ hasText: 'reads these variables' })).toContainText('API_TOKEN, SHOP_VERSION');
     const next = page.getByRole('status').filter({ hasText: 'Next: move from Compose' });
@@ -191,9 +192,9 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
 
     await result.locator('[data-create-submit]').click();
     // The fixture's agent says every stack grants a secret, which this one lacks.
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?secret=api-token$`));
+    await expect(page).toHaveURL(new RegExp(`${stackPath(name)}\\?secret=api-token$`));
     expect(page.url()).not.toContain('synthetic');
-    await page.goto(new URL(`/stacks/${name}#variables`, base).href);
+    await page.goto(new URL(`${stackPath(name)}#variables`, base).href);
     const more = page.locator('.stack-more-tabs > summary');
     if (await more.isVisible()) await more.click();
     await page.locator('[data-more-tab="Variables"]:visible, #tab-Variables:visible').first().click();
@@ -251,7 +252,7 @@ for (const [label, width, theme, how] of [['chosen, wide', 1280, 'light', 'chose
     expect(await fits()).toBe(true);
 
     await result.locator('[data-create-submit]').click();
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?`));
+    await expect(page).toHaveURL(new RegExp(`${stackPath(name)}\\?`));
     expect(page.url()).not.toContain('synthetic');
     const next = page.getByRole('status').filter({ hasText: 'Next: move from Quadlet' });
     await expect(next).toContainText('sudo systemctl stop db.service');

@@ -1,7 +1,8 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const base=process.env.BRINE_FIXTURE_BASE_URL;
 for(const width of [320,390,768,1440])test('stack sections, dates and actions fit '+width+'px', async({page})=>{
- await page.setViewportSize({width,height:844});await page.goto(base+'/stacks/homepage');
+ await page.setViewportSize({width,height:844});await page.goto(base+stackPath('homepage'));
  await page.locator('h1 .ui-opens').click();
  const stamp=page.locator('#stack-facts time').first(),exact=page.locator('#stack-facts .exact-time').first();
  await expect(stamp).toHaveText(/ago|in |just now/);await stamp.focus();await expect(exact).toBeVisible();

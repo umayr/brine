@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const parts = require('./host-parts');
+const { apiStackPath, stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const stack = 'observability';
@@ -12,14 +13,14 @@ const review = action => parts.review(stack, { button: 'Apply', fields: action =
 for (const action of ['start', 'stop', 'restart', 'down', 'teardown']) {
   test(`${action} opens a review and sends nothing until it is applied`, async ({ page }) => {
     const planned = [], lifecycle = [];
-    await page.route(`**/api/stacks/${stack}/**`, route => { lifecycle.push(route.request().url()); return route.abort(); });
-    await page.route(`**/web/stacks/${stack}/host/plan`, route => {
+    await page.route(`**${apiStackPath(stack)}/**`, route => { lifecycle.push(route.request().url()); return route.abort(); });
+    await page.route(`**${webStackPath(stack)}/host/plan`, route => {
       planned.push(route.request().postData());
       return route.fulfill({ contentType: 'text/html', body: review(action) });
     });
     // A container read would put the fixture's own state back.
-    await page.route(`**/web/stacks/${stack}/containers`, route => route.fulfill({ contentType: 'text/html', body: '' }));
-    await page.goto(new URL(`/stacks/${stack}`, base).href);
+    await page.route(`**${webStackPath(stack)}/containers`, route => route.fulfill({ contentType: 'text/html', body: '' }));
+    await page.goto(new URL(stackPath(stack), base).href);
     // Everything runs in the fixture, where Start is off: tell the page that a part does.
     await page.evaluate(() => { document.getElementById('stack-state').innerHTML = '<span data-observed data-total="2" data-up="1">1 of 2 running</span>'; });
     const button = page.locator(`#host-${action}-button`);
@@ -39,16 +40,16 @@ for (const action of ['start', 'stop', 'restart', 'down', 'teardown']) {
 for (const outcome of ['an unterminated stream', 'network loss']) {
   test(`${outcome} while a down is applied leaves the outcome unknown and is not sent again`, async ({ page }) => {
     let applies = 0;
-    await page.route(`**/web/stacks/${stack}/host/plan`, route => route.fulfill({ contentType: 'text/html', body: review('down') }));
-    await page.route(`**/web/stacks/${stack}/host/apply`, route => {
+    await page.route(`**${webStackPath(stack)}/host/plan`, route => route.fulfill({ contentType: 'text/html', body: review('down') }));
+    await page.route(`**${webStackPath(stack)}/host/apply`, route => {
       applies++;
       if (outcome === 'network loss') return route.abort();
       return route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'Synthetic progress without a terminal result\n' });
     });
-    await page.route(`**/web/stacks/${stack}/host/status**`, route => route.fulfill({
+    await page.route(`**${webStackPath(stack)}/host/status**`, route => route.fulfill({
       contentType: 'text/html', body: parts.record('unknown', 'Down outcome unknown'),
     }));
-    await page.goto(new URL(`/stacks/${stack}`, base).href);
+    await page.goto(new URL(stackPath(stack), base).href);
     await page.locator('#host-down-button').click();
     await page.locator('[data-host-apply-button]').click();
     await expect(parts.line(page).locator('[data-host-outcome]')).toHaveText('Down outcome unknown');

@@ -23,7 +23,7 @@ func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 		if name == "" {
 			name = "compose.pkl"
 		}
-		page := r.do("GET", "/stacks/web/edit?file="+url.QueryEscape(name), r.session, nil).Body.String()
+		page := r.do("GET", "/stacks/local/web/edit?file="+url.QueryEscape(name), r.session, nil).Body.String()
 		found := regexp.MustCompile(`name="base" value="([0-9a-f]{64})"`).FindStringSubmatch(page)
 		if found == nil {
 			t.Fatal("the editor does not say what it opened")
@@ -31,7 +31,7 @@ func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 		opened := found[1]
 		testutil.OK(t, r.store.WriteFile("web", name, "from another tab\n"))
 		save := func(base, content string) (string, string) {
-			w := r.do("PUT", "/web/stacks/web", r.session, url.Values{"active_file": {file}, "base": {base}, "pkl_content": {content}})
+			w := r.do("PUT", "/web/stacks/local/web", r.session, url.Values{"active_file": {file}, "base": {base}, "pkl_content": {content}})
 			return w.Header().Get("HX-Redirect"), w.Body.String()
 		}
 		read := func() string {

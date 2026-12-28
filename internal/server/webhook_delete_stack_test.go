@@ -32,13 +32,13 @@ func TestDeletedStackKeepsNoTriggers(t *testing.T) {
 	orphan := save("orphan", "stack_of_nothing")
 	token := map[string]string{"Authorization": "Bearer fixture-token"}
 
-	if w := request(s, http.MethodDelete, "/api/stacks/gone", "", nil); w.Code != http.StatusUnauthorized {
+	if w := request(s, http.MethodDelete, "/api/stacks/local/gone", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous delete: %d", w.Code)
 	}
 	if list, _ := s.webhooks.Triggers(ctx); len(list) != 3 {
 		t.Fatalf("a refused delete changed triggers: %v", list)
 	}
-	if w := request(s, http.MethodDelete, "/api/stacks/gone", `{"keep_containers":true}`, token); w.Code != http.StatusNoContent {
+	if w := request(s, http.MethodDelete, "/api/stacks/local/gone", `{"keep_containers":true}`, token); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	list, err := s.webhooks.Triggers(ctx)

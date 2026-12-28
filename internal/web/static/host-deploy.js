@@ -114,8 +114,8 @@ const hostRecords = (() => {
     const id = record?.dataset.hostRecord;
     if (!id || lines.has(id)) return;
     lines.set(id, '');
-    const stack = document.querySelector('[data-stack-name]').dataset.stackName;
-    fetch(`/web/stacks/${encodeURIComponent(stack)}/host/output?request=${encodeURIComponent(id)}`)
+    const stack = document.querySelector('[data-stack-ref]').dataset.stackRef;
+    fetch(`/web/stacks/${stack}/host/output?request=${encodeURIComponent(id)}`)
       .then(response => response.ok ? keepLines(id, response) : Promise.reject())
       .catch(() => { lines.set(id, 'The output could not be read.'); showLines(document.getElementById(record.id)); });
   });
@@ -128,7 +128,7 @@ const hostRecords = (() => {
     record.className = 'stack-record';
     record.tabIndex = -1;
     Object.assign(record.dataset, { hostRecord: id, level: 'running', words: 'Sending', blocks: 'A deploy is being sent. Wait for it to finish.' });
-    record.setAttribute('hx-get', `/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`);
+    record.setAttribute('hx-get', `/web/stacks/${stack}/host/status?request=${encodeURIComponent(id)}`);
     record.setAttribute('hx-trigger', 'load, brine:ask, every 3s');
     record.setAttribute('hx-swap', 'outerHTML');
     record.setAttribute('hx-sync', 'this:drop');
@@ -342,7 +342,7 @@ const hostRecords = (() => {
     // rest is a line that is not whole yet, which may be the start of the marker, and after the marker the page part.
     let answer = false, rest = '';
     try {
-      const res = await fetch(`/web/stacks/${encodeURIComponent(section.dataset.stack)}/host/update-pull`, {
+      const res = await fetch(`/web/stacks/${section.dataset.stack}/host/update-pull`, {
         method: 'POST',
         headers: brineHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
         body,
@@ -414,7 +414,7 @@ const hostRecords = (() => {
       hostRecords.start(stack, id);
     };
     try {
-      const res = await fetch(`/web/stacks/${encodeURIComponent(stack)}/host/apply`, {
+      const res = await fetch(`/web/stacks/${stack}/host/apply`, {
         method: 'POST',
         headers: brineHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
         body: new URLSearchParams(new FormData(form)),

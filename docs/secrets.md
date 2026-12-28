@@ -171,6 +171,10 @@ box on the stack page.** Otherwise they stay, on Brine's machine or a paired hos
 until you remove them or a new stack of that name runs there. Its next operation
 first removes those it has no source for, and does not run if it cannot.
 
+A stack that was moved leaves its files on the old host for the old copy. A new
+stack of its name there writes and removes none until the move is ended on that
+host; after that its next operation removes or writes over them.
+
 When a plan fails for a file, the page names it and why (`owner_mismatch`,
 `missing`). A file that Brine or Dill did not write is refused by name. When
 Brine cannot name it, run `dill secrets status` on the target.

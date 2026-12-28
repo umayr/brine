@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/moves"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -130,6 +132,63 @@ func (r *moveRig) form(p principal, path string, form url.Values) *httptest.Resp
 	return r.serve(req)
 }
 
+// at is the address of the stack's page, on the host it is on now.
+func (r *moveRig) at() string {
+	st, err := r.s.Stacks.Get("example")
+	testutil.OK(r.t, err)
+	return "/stacks/" + cmp.Or(st.Host, "local") + "/example"
+}
+
+// The move page reads itself again while the move changes the address it was
+// read from.
+func TestTheMovePageFollowsItsStack(t *testing.T) {
+	t.Parallel()
+	r := newMoveRig(t)
+	r.start()
+	r.until("done", func() bool { return r.last().State == moves.Done })
+	panel := r.serve(r.as(r.owner, false, http.MethodGet, "/web/stacks/local/example/move"))
+	if to := panel.Header().Get("HX-Redirect"); panel.Code != http.StatusOK || to != "/stacks/edge/example/move" {
+		t.Errorf("the panel: %d %q", panel.Code, to)
+	}
+	page := r.serve(r.as(r.owner, false, http.MethodGet, "/stacks/local/example/move"))
+	if to := page.Header().Get("Location"); page.Code != http.StatusSeeOther || to != "/stacks/edge/example/move" {
+		t.Errorf("the page: %d %q", page.Code, to)
+	}
+	api := r.serve(r.as(r.owner, false, http.MethodGet, "/api/stacks/local/example/move"))
+	if api.Code != http.StatusOK || !strings.Contains(api.Body.String(), `"state":"done"`) {
+		t.Errorf("the API: %d %s", api.Code, api.Body)
+	}
+	// The host said by its ID is the same host.
+	if w := r.serve(r.as(r.owner, false, http.MethodGet, "/api/stacks/h1/example/move")); w.Code != http.StatusOK {
+		t.Errorf("by ID: %d %s", w.Code, w.Body)
+	}
+	// Another host and another name lead nowhere.
+	for _, at := range []string{"/stacks/other/example/move", "/stacks/local/absent/move"} {
+		if w := r.serve(r.as(r.owner, false, http.MethodGet, at)); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", at, w.Code)
+		}
+	}
+}
+
+// A return takes the stack off the host it went to, so that address follows too.
+func TestTheMovePageFollowsAReturn(t *testing.T) {
+	t.Parallel()
+	r := newMoveRig(t)
+	r.start()
+	r.until("done", func() bool { return r.last().State == moves.Done })
+	if w := r.form(r.owner, "/web"+r.at()+"/move/return", url.Values{"move": {r.last().ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("return: %d %s", w.Code, w.Body)
+	}
+	r.until("returned", func() bool { return r.last().State == moves.Returned })
+	if w := r.serve(r.as(r.owner, false, http.MethodGet, "/api/stacks/h1/example/move")); w.Code != http.StatusOK {
+		t.Errorf("the API, by the ID of the host it left: %d %s", w.Code, w.Body)
+	}
+	panel := r.serve(r.as(r.owner, false, http.MethodGet, "/web/stacks/edge/example/move"))
+	if to := panel.Header().Get("HX-Redirect"); to != "/stacks/local/example/move" {
+		t.Errorf("the panel: %d %q", panel.Code, to)
+	}
+}
+
 func (r *moveRig) page(path string) string {
 	w := r.serve(r.as(r.owner, false, http.MethodGet, path))
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "template error") {
@@ -161,7 +220,7 @@ func (r *moveRig) until(what string, ok func() bool) {
 	r.t.Fatalf("not %s: %+v", what, r.last())
 }
 
-const moveAt = "/web/stacks/example/move"
+const moveAt = "/web/stacks/local/example/move"
 
 // review reviews the move to the paired host and returns its ID.
 func (r *moveRig) review() string {
@@ -200,10 +259,10 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/local/example"), `href="/stacks/local/example/move"`)
 	r.new.move.Spoil = 1
 	r.review()
-	contains(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Move")
+	contains(t, r.page("/stacks/local/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Move")
 	r.start()
 	r.until("waiting", func() bool { return r.last().Waits() })
 	if v := r.last(); v.Step != moves.Copy || v.Why.Code != "copy_differs" || r.old.appliesNow() != 1 {
@@ -213,14 +272,14 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if got := run(d, trigger, "held"); got.Status != "rejected" || got.Reason != "stack_moving" {
 		t.Errorf("a trigger was not held: %+v", got)
 	}
-	if w := r.form(r.owner, "/web/stacks/example/host/plan", url.Values{"action": {"up"}}); !strings.Contains(w.Body.String(), "being moved") {
+	if w := r.form(r.owner, "/web/stacks/local/example/host/plan", url.Values{"action": {"up"}}); !strings.Contains(w.Body.String(), "being moved") {
 		t.Errorf("plan: %s", w.Body)
 	}
-	if w := r.form(r.owner, "/web/stacks/example/host", url.Values{"host": {"h1"}}); !strings.Contains(w.Body.String(), "being moved") {
+	if w := r.form(r.owner, "/web/stacks/local/example/host", url.Values{"host": {"h1"}}); !strings.Contains(w.Body.String(), "being moved") {
 		t.Errorf("set target: %s", w.Body)
 	}
 	for _, body := range []string{`{}`, `{"remove_containers":true,"confirm":"example"}`} {
-		req := fixtureRequest(http.MethodDelete, "/api/stacks/example", body)
+		req := fixtureRequest(http.MethodDelete, "/api/stacks/local/example", body)
 		req.AddCookie(r.owner.cookie)
 		req.Header.Set("X-CSRF-Token", r.owner.csrf)
 		req.Header.Set("Content-Type", "application/json")
@@ -241,34 +300,34 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if r.old.appliesNow() != 1 || r.new.appliesNow() != 0 {
 		t.Error("something was sent")
 	}
-	contains(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
-	contains(t, r.page("/stacks/example"), "waits for you", "Open move")
-	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example"`)
-	contains(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/local/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
+	contains(t, r.page("/stacks/local/example"), "waits for you", "Open move")
+	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/local/example"`)
+	contains(t, r.page("/attention"), "Move waits for you", `href="/stacks/local/example/move"`)
 
 	id := r.last().ID
-	if w := r.form(r.owner, moveAt+"/continue", url.Values{"move": {id}}); w.Code != http.StatusSeeOther {
+	if w := r.form(r.owner, "/web"+r.at()+"/move/continue", url.Values{"move": {id}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("continue: %d %s", w.Code, w.Body)
 	}
 	r.until("done", func() bool { return r.last().State == moves.Done })
 	if st, _ = r.s.Stacks.Get("example"); st.Host != "h1" || r.new.appliesNow() != 0 {
 		t.Fatalf("target %q, %d applied on the new host", st.Host, r.new.appliesNow())
 	}
-	contains(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Move back", "is lost to it")
+	contains(t, r.page(r.at()+"/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Move back", "is lost to it")
 	if got := run(d, trigger, "tied"); got.Status != "rejected" {
 		t.Errorf("a trigger of the old host ran: %+v", got)
 	}
 
 	var api struct{ ID, State string }
-	w := r.serve(r.as(r.owner, false, http.MethodGet, "/api/stacks/example/move"))
+	w := r.serve(r.as(r.owner, false, http.MethodGet, "/api"+r.at()+"/move"))
 	if json.Unmarshal(w.Body.Bytes(), &api) != nil || api.ID != id || api.State != "done" || strings.Contains(w.Body.String(), "survey") {
 		t.Errorf("the API says %s", w.Body)
 	}
 
-	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {id}, "confirm": {"exampl"}}); w.Code != http.StatusBadRequest {
+	if w := r.form(r.owner, "/web"+r.at()+"/move/return", url.Values{"move": {id}, "confirm": {"exampl"}}); w.Code != http.StatusBadRequest {
 		t.Errorf("returned without the name: %d", w.Code)
 	}
-	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {id}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
+	if w := r.form(r.owner, "/web"+r.at()+"/move/return", url.Values{"move": {id}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}
 	r.until("returned", func() bool { return r.last().State == moves.Returned })
@@ -306,8 +365,8 @@ func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
 	if st, _ := r.s.Stacks.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
 		t.Fatalf("on %q: %+v", st.Host, v)
 	}
-	contains(t, r.page("/stacks/example/move"), "Move back")
-	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
+	contains(t, r.page(r.at()+"/move"), "Move back")
+	if w := r.form(r.owner, "/web"+r.at()+"/move/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}
 	r.until("returned", func() bool { return r.last().State == moves.Returned })
@@ -338,7 +397,7 @@ func TestMoveRefusals(t *testing.T) {
 			r := newMoveRig(t)
 			tc.set(r)
 			id := r.review()
-			page := r.page("/stacks/example/move")
+			page := r.page(r.at() + "/move")
 			contains(t, page, "cannot be moved yet", tc.want)
 			if strings.Contains(page, `id="move-start"`) {
 				t.Error("the page offers to start")
@@ -363,7 +422,7 @@ func TestMoveRoutesDeny(t *testing.T) {
 	}
 	for name, form := range forms {
 		at := moveAt + "/" + name
-		if w := r.serve(fixtureRequest(http.MethodPost, at, form.Encode())); w.Code < 300 || w.Header().Get("Location") == "/stacks/example/move" {
+		if w := r.serve(fixtureRequest(http.MethodPost, at, form.Encode())); w.Code < 300 || w.Header().Get("Location") == "/stacks/local/example/move" {
 			t.Errorf("%s signed out: %d", name, w.Code)
 		}
 		for who, p := range map[string]principal{"viewer": viewer, "deployer": deployer} {
@@ -381,14 +440,14 @@ func TestMoveRoutesDeny(t *testing.T) {
 		if w := r.serve(req); w.Code != http.StatusForbidden {
 			t.Errorf("%s with an API token: %d", name, w.Code)
 		}
-		if w := r.form(r.owner, "/web/stacks/other/move/"+name, form); w.Code != http.StatusNotFound {
+		if w := r.form(r.owner, "/web/stacks/local/other/move/"+name, form); w.Code != http.StatusNotFound {
 			t.Errorf("%s of another stack: %d", name, w.Code)
 		}
 	}
 	if r.last().ID != "" || r.old.appliesNow() != 0 {
 		t.Error("a refused request started the move")
 	}
-	for _, at := range []string{"/stacks/example/move", moveAt, "/api/stacks/example/move"} {
+	for _, at := range []string{"/stacks/local/example/move", moveAt, "/api/stacks/local/example/move"} {
 		if w := r.serve(fixtureRequest(http.MethodGet, at, "")); w.Code == http.StatusOK {
 			t.Errorf("%s signed out: %d", at, w.Code)
 		}
@@ -396,12 +455,12 @@ func TestMoveRoutesDeny(t *testing.T) {
 			t.Errorf("%s of another stack: %d", at, w.Code)
 		}
 	}
-	if page := r.serve(r.as(viewer, false, http.MethodGet, "/stacks/example/move")); page.Code != http.StatusOK || strings.Contains(page.Body.String(), "<form method=\"post\" action=\"/web/stacks") {
+	if page := r.serve(r.as(viewer, false, http.MethodGet, "/stacks/local/example/move")); page.Code != http.StatusOK || strings.Contains(page.Body.String(), "<form method=\"post\" action=\"/web/stacks") {
 		t.Errorf("a viewer's page: %d", page.Code)
 	}
 	r.start()
 	r.until("done", func() bool { return r.last().State == moves.Done })
-	if page := r.serve(r.as(viewer, false, http.MethodGet, "/stacks/example/move")).Body.String(); !strings.Contains(page, "Moved") || strings.Contains(page, "move/return") {
+	if page := r.serve(r.as(viewer, false, http.MethodGet, r.at()+"/move")).Body.String(); !strings.Contains(page, "Moved") || strings.Contains(page, "move/return") {
 		t.Error("a viewer does not see the move, or may return")
 	}
 }

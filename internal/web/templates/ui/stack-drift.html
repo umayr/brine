@@ -1,15 +1,15 @@
 {{/* ui/stack-drift: whether the stack still runs its last deploy, as a web.driftView. It is a notice when it does not, or
      when nobody can tell; while it is being checked, and when it does, there is nothing to say. */ -}}
-{{define "ui/stack-drift"}}<div id="stack-drift" class="stack-drift" data-drift="{{if .Pending}}pending{{else}}{{.Running}}{{end}}" data-source="{{.Source}}" hx-get="/web/stacks/{{.Stack}}/drift" hx-trigger="{{if .Pending}}load, {{end}}stack-drift" hx-swap="outerHTML" hx-sync="this:drop">
+{{define "ui/stack-drift"}}<div id="stack-drift" class="stack-drift" data-drift="{{if .Pending}}pending{{else}}{{.Running}}{{end}}" data-source="{{.Source}}" hx-get="/web/stacks/{{.Ref}}/drift" hx-trigger="{{if .Pending}}load, {{end}}stack-drift" hx-swap="outerHTML" hx-sync="this:drop">
 {{- if .Pending}}
 {{- else if eq .Running "changed"}}{{template "stack-drift-notice" (dict "View" . "Level" "wrong" "Text" "Changed outside Brine" "Plan" .CanRun)}}
 {{- else if eq .Running "unknown"}}{{template "stack-drift-notice" (dict "View" . "Level" "unknown" "Text" "Not compared with the last deploy")}}
 {{- else if eq .Running "pulled"}}{{template "stack-drift-notice" (dict "View" . "Level" "waiting" "Text" "Pulled image not deployed" "Plan" .CanRun)}}
 {{- end}}
-{{- with .Ahead}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-drift-source" "data-stack-news" ""))}}{{template "ui/opens" (dict "ID" "stack-drift-source-more" "Text" "Changes not deployed")}}{{if $.CanRun}}{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" $.Stack)}}{{end}}{{template "ui/alert-more" "stack-drift-source-more"}}<p>Changed since the last deploy: {{.}}.</p>{{template "ui/alert-end"}}{{end -}}
+{{- with .Ahead}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-drift-source" "data-stack-news" ""))}}{{template "ui/opens" (dict "ID" "stack-drift-source-more" "Text" "Changes not deployed")}}{{if $.CanRun}}{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" $.Stack "Ref" $.Ref)}}{{end}}{{template "ui/alert-more" "stack-drift-source-more"}}<p>Changed since the last deploy: {{.}}.</p>{{template "ui/alert-end"}}{{end -}}
 </div>{{end}}
 {{define "stack-drift-notice"}}{{$v := .View}}{{template "ui/alert-open" (dict "Level" .Level "Role" "status" "Attr" (attr "data-stack-news" ""))}}
-{{- template "ui/opens" (dict "ID" "stack-drift-note" "Text" .Text)}}{{if .Plan}}{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" $v.Stack)}}{{end}}{{template "ui/alert-more" "stack-drift-note"}}
+{{- template "ui/opens" (dict "ID" "stack-drift-note" "Text" .Text)}}{{if .Plan}}{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" $v.Stack "Ref" $v.Ref)}}{{end}}{{template "ui/alert-more" "stack-drift-note"}}
   {{with $v.Changes}}<p>A plan of the last deploy would change:</p><ul class="stack-drift-changes">{{range .}}<li>{{.}}</li>{{end}}{{if $v.More}}<li>and {{$v.More}} more</li>{{end}}</ul>{{end}}
   {{with $v.Why}}<p>{{.}}</p>{{end}}
   {{if eq $v.Source "unknown"}}<p>Whether the source changed is unknown: its files or variables could not be read.</p>{{end}}

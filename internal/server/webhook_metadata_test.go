@@ -43,7 +43,7 @@ func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 	if e = st.DeleteFile("observed", "extra.pkl"); e != nil {
 		t.Fatal(e)
 	}
-	req := httptest.NewRequest("GET", "/api/stacks/observed", nil)
+	req := httptest.NewRequest("GET", "/api/stacks/local/observed", nil)
 	req.Header.Set("Authorization", "Bearer fixture-token")
 	response := httptest.NewRecorder()
 	s.router.ServeHTTP(response, req)
@@ -82,7 +82,7 @@ func TestStagedGitCreatePublishesOnlyFinalRegistration(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	ep := metadataEndpoint(t, s)
-	stack, e := st.CreateGitAttempt(ctx, "new-git", &store.GitSource{URL: "https://source.example.test/repo?fixture-private-token", Branch: "main"}, "compose.pkl", func(_ context.Context, dir string) error {
+	stack, e := st.CreateGitAttempt(ctx, "", "new-git", &store.GitSource{URL: "https://source.example.test/repo?fixture-private-token", Branch: "main"}, "compose.pkl", func(_ context.Context, dir string) error {
 		if e := os.MkdirAll(dir, 0700); e != nil {
 			return e
 		}

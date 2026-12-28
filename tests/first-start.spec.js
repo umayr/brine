@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A signed-in Brine without stacks, beside three Compose projects of another tool.
 const base = process.env.BRINE_FIRST_BASE_URL;
@@ -51,7 +52,7 @@ test('an app is made and planned from the first page', async ({ page }) => {
   await page.locator('[data-create-submit]:visible').press('Enter');
   await planned;
   // The address holds nothing that a reload would do again.
-  await expect(page).toHaveURL(`${base}/stacks/uptime-kuma?tab=plan`);
+  await expect(page).toHaveURL(`${base}${stackPath('uptime-kuma')}?tab=plan`);
   await page.goto(`${base}/`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 stopped');
 });
@@ -60,7 +61,7 @@ test('an address asks for no plan by itself', async ({ page }) => {
   await open(page, '/');
   const posts = [];
   page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()); });
-  await page.goto(`${base}/stacks/uptime-kuma?plan=1`);
+  await page.goto(`${base}${stackPath('uptime-kuma')}?plan=1`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('uptime-kuma');
   await page.waitForLoadState('networkidle');
   expect(posts.filter(url => url.includes('plan'))).toEqual([]);

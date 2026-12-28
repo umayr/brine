@@ -230,7 +230,7 @@ func TestAcceptLeadsToPlan(t *testing.T) {
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)}))
 	w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id))
 	next := w.Header().Get("Location")
-	if body := rig.page("GET", next, nil).Body.String(); next != "/stacks/app?accepted=1" || !strings.Contains(body, `id="stack-agent-source"`) || !strings.Contains(body, "until a person has applied its plan") {
+	if body := rig.page("GET", next, nil).Body.String(); next != "/stacks/local/app?accepted=1" || !strings.Contains(body, `id="stack-agent-source"`) || !strings.Contains(body, "until a person has applied its plan") {
 		t.Fatal(next, "does not lead to Plan")
 	}
 }
@@ -411,7 +411,7 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 	ada, _ := people.sso(t, "u-a", "ada", "owners")
 	carol, _ := people.sso(t, "u-c", "carol", "owners")
 	// Ada makes the token and the local owner accepts.
-	made := rig.send(rig.submit(ada, "/settings/tokens", url.Values{"name": {"bot"}, "role": {"propose"}, "days": {"30"}, "stack": {"app"}}))
+	made := rig.send(rig.submit(ada, "/settings/tokens", url.Values{"name": {"bot"}, "role": {"propose"}, "days": {"30"}, "stack": {"local/app"}}))
 	found := regexp.MustCompile(`<code>([^<]{20,})</code>`).FindStringSubmatch(made.Body.String())
 	if found == nil {
 		t.Fatal(made.Code, made.Body)
@@ -436,7 +436,7 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 		t.Fatal("the trigger's plan does not wait", waiting, err)
 	}
 	apply := func(p principal) string {
-		return rig.send(rig.submit(p, "/web/stacks/app/host/apply", url.Values{"request": {waiting.RequestID}})).Body.String()
+		return rig.send(rig.submit(p, "/web/stacks/local/app/host/apply", url.Values{"request": {waiting.RequestID}})).Body.String()
 	}
 	for who, p := range map[string]principal{"the token's maker": ada, "who accepted": rig.owner} {
 		if got := apply(p); !strings.Contains(got, "another person has to approve it") || rig.host.appliesNow() != applied {
@@ -558,11 +558,11 @@ func TestAnAgentsReadsDoNotFillTheLog(t *testing.T) {
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": "x = 1\n"}))
 	for range 30 {
-		rig.ok(token, "GET", "/api/agent/stacks/app", nil)
-		rig.tool(token, "read_stack", map[string]any{"stack": "app"})
+		rig.ok(token, "GET", "/api/agent/stacks/local/app", nil)
+		rig.tool(token, "read_stack", map[string]any{"host": "local", "stack": "app"})
 		rig.unlimited()
 	}
-	rig.ok(token, "GET", "/api/agent/stacks/other", nil)
+	rig.ok(token, "GET", "/api/agent/stacks/local/other", nil)
 	rig.ok(token, "PUT", "/api/agent/drafts/"+id, draftOf("app", map[string]string{"extra.pkl": "x = 2\n"}))
 	rig.ok(token, "DELETE", "/api/agent/drafts/"+id, nil)
 	count := func() map[string]int {

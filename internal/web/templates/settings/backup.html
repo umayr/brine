@@ -74,7 +74,7 @@
           <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button>
         </form>
       </div>{{end}}
-      <p data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s}}#backups">{{$s}}</a>{{end}}{{else if $.Destinations.UsesUnknown}}Use not known{{end}}</p>
+      <p data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s.At}}#backups">{{$s.Name}}</a>{{with $s.Host}} on {{.}}{{end}}{{end}}{{else if $.Destinations.UsesUnknown}}Use not known{{end}}</p>
       {{if $d.Secrets}}<div>{{template "ui/opens" (dict "ID" $keys "Text" (printf "%d secret%s" (len $d.Secrets) (or (and (ne (len $d.Secrets) 1) "s") "")))}}<ul id="{{$keys}}" hidden>{{range $d.Secrets}}<li><code>{{.Name}}</code>: {{.From}}</li>{{end}}</ul></div>{{end}}
       {{if $.Destinations.BrowserSession}}<div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>
       {{if not $byFile}}<div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}{{end}}

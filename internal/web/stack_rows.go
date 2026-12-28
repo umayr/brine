@@ -81,6 +81,8 @@ type stackFacts struct {
 // stackRow is one stack of a list.
 type stackRow struct {
 	*store.Stack
+	// At is the stack's "host/name".
+	At string
 	StackSummary
 	stackFacts
 	// AutoDeploys is set when Git auto-deploy runs for the stack, and
@@ -157,7 +159,7 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 // stackRowOf is one stack's row from one reading of the host it is on.
 func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
 	containers, stale := h.Deploys.Marked(stack, on.by[stack.Name]), false
-	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
+	row := stackRow{Stack: stack, At: h.at(stack), AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, containers, on.known)}
 	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
 	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.marksHere()
@@ -173,7 +175,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = h.namedImages(deploys.ServiceContainers(stack.Name, containers))
+	containers = h.namedImages(stack.Host, deploys.ServiceContainers(stack.Name, containers))
 	row.Pips, said = pipsOf(stack.Name, containers, stale, said)
 	var running []saying
 	if on.known {
@@ -209,7 +211,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 		said = append(said, saying{levelWaiting, words})
 	}
 	if row.PinOutdated > 0 && !h.readOnly(stack) {
-		row.EditHref = stackHref(stack.Name) + "/edit"
+		row.EditHref = stackHref(row.At) + "/edit"
 	}
 	// Only a stack that needs a second person has plans that wait, and asking
 	// reads its setting and records again.
@@ -398,7 +400,7 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 		}
 		read, err := h.Deploys.Facts(st, host)
 		if v, seen := h.Deploys.LastDrift(st.ID, read.DriftKey); err == nil && seen && v.Running == "changed" {
-			out = append(out, st.Name)
+			out = append(out, h.at(st))
 		}
 	}
 	return out

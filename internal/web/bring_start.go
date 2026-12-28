@@ -120,28 +120,23 @@ func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) 
 // makeBrought saves a recipe with all of the app's variables as a stack, or
 // nothing. problem beside a stack that was made is what is left to do by hand.
 func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
-	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(on), name, "compose.pkl",
 		map[string]string{"compose.pkl": recipe}, running.Result.Values, h.variableAuthority(r))
 	if err != nil {
 		return false, err.Error()
 	}
-	audit.NoteMade(r.Context(), name, stack.ID)
+	audit.NoteMade(r.Context(), stack.Host, name, stack.ID)
 	defer h.Agent.Dill().LockStack(stack.ID)()
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."
 	}
 	h.created(r, stack.ID)
-	return true, h.startBrought(r, on, stack, start)
+	return true, h.startBrought(r, stack, start)
 }
 
-// startBrought gives a stack just made its target and its settings,
-// and returns what it could not.
-func (h *bringPages) startBrought(r *http.Request, on string, stack *store.Stack, start *bringStart) string {
-	if on != "" {
-		if err := h.Stacks.SetHost(stack.ID, on); err != nil {
-			return "Its target could not be set. Set it under Details before you plan."
-		}
-	}
+// startBrought gives a stack just made its settings, and returns what it could
+// not.
+func (h *bringPages) startBrought(r *http.Request, stack *store.Stack, start *bringStart) string {
 	if start == nil {
 		return ""
 	}

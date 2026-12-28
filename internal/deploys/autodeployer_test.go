@@ -55,7 +55,7 @@ func (r *rig) gitStack(t *testing.T, name, interval string, on bool) {
 	repo := testutil.Repo(t, r.stacks, name)
 	testutil.OK(t, errors.Join(os.MkdirAll(repo, 0o700), os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600)))
 	src := &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: on, PollInterval: interval}
-	if _, err := r.stacks.CreateFromGit(store.StackID(name), name, src, "compose.pkl"); err != nil {
+	if _, err := r.stacks.CreateFromGit(store.StackID(name), "", name, src, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
 }

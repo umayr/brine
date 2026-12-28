@@ -31,6 +31,7 @@ func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
 			h := newHandler(t, Deps{Stacks: st, Recipes: testutil.Recipes(t, ""), Git: git.New()})
 			r := httptest.NewRequest(http.MethodGet, "/"+tc.query, nil)
 			route := chi.NewRouteContext()
+			route.URLParams.Add("host", "local")
 			route.URLParams.Add("name", "demo")
 			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 			w := httptest.NewRecorder()

@@ -31,14 +31,14 @@ func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
 		t.Fatalf("list: %d %s", code, body)
 	}
 	for _, refused := range []string{"", `{"confirm":"other"}`, `{"confirm":"half","remove_containers":true}`, `{"confirm":"half","forget":true}`} {
-		if code, body := do(http.MethodDelete, "/api/stacks/half", refused); code < 400 {
+		if code, body := do(http.MethodDelete, "/api/stacks/local/half", refused); code < 400 {
 			t.Fatalf("%q: %d %s", refused, code, body)
 		}
 		if _, err := os.Stat(folder); err != nil {
 			t.Fatalf("%q deleted the folder", refused)
 		}
 	}
-	if code, body := do(http.MethodDelete, "/api/stacks/half", `{"confirm":"half"}`); code != 204 {
+	if code, body := do(http.MethodDelete, "/api/stacks/local/half", `{"confirm":"half"}`); code != 204 {
 		t.Fatalf("delete: %d %s", code, body)
 	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
@@ -94,7 +94,73 @@ func halfDeleted(t *testing.T, id store.StackID) {
 	// list shows.
 	testutil.OK(t, os.Chmod(data, 0o700))
 	name := broken[0].Name
-	if code, body := do(http.MethodDelete, "/api/stacks/"+name, `{"remove_containers":false,"confirm":"`+name+`"}`); code != http.StatusNoContent {
+	if code, body := do(http.MethodDelete, "/api/stacks/local/"+name, `{"remove_containers":false,"confirm":"`+name+`"}`); code != http.StatusNoContent {
 		t.Errorf("it cannot be deleted either: %d %s", code, body)
+	}
+}
+
+// Two hosts can each have a damaged stack of one name, or one a damaged and one a
+// healthy one: a delete takes the one the address names, and the other stays.
+func TestAPIDeletesTheUnreadableStackOfTheAddressedHost(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		own, other string // each folder's metadata
+		at         string // the address of the one deleted
+		gone, kept string
+	}{
+		"both damaged, the other host's": {`{"name":"web","entrypoint":"../x"}`, `{"name":"web","host":"h1","entrypoint":"../x"}`, "h1", "web-of-h1", "web"},
+		"both damaged, this machine's":   {`{"name":"web","entrypoint":"../x"}`, `{"name":"web","host":"h1","entrypoint":"../x"}`, "local", "web", "web-of-h1"},
+		"the old one says nothing":       {"{", "", "local", "web", "web-of-h1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			st := testutil.Stacks(t, root)
+			testutil.Create(t, st, "web", "// old\n")
+			st.SetNewID(func(string) store.StackID { return "web-of-h1" })
+			_, err := st.CreateFiles("h1", "web", "compose.pkl", map[string]string{"compose.pkl": "// h1\n"})
+			testutil.OK(t, err)
+			for id, meta := range map[string]string{"web": c.own, "web-of-h1": c.other} {
+				if meta != "" {
+					testutil.Write(t, filepath.Join(root, "stacks", id, "meta.json"), meta)
+				}
+			}
+			r := chi.NewRouter()
+			mount(t, r, Deps{Stacks: st})
+			do := func(method, path, body string) (int, string) {
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+				return w.Code, w.Body.String()
+			}
+			// A healthy namesake stays usable all the time.
+			healthy := func(when string) {
+				if c.other != "" {
+					return
+				}
+				if code, body := do(http.MethodGet, "/api/stacks/h1/web", ""); code != 200 {
+					t.Errorf("%s, the healthy one: %d %s", when, code, body)
+				}
+			}
+			healthy("before")
+			// The list says which host, where that is known.
+			code, list := do(http.MethodGet, "/api/stacks", "")
+			want := `{"host":"h1","name":"web","unreadable":true}`
+			if c.other == "" {
+				want = `{"name":"web","unreadable":true}`
+			}
+			if code != 200 || !strings.Contains(list, want) {
+				t.Errorf("list: %d %s", code, list)
+			}
+			if code, body := do(http.MethodDelete, "/api/stacks/"+c.at+"/web", `{"confirm":"web"}`); code != http.StatusNoContent {
+				t.Fatalf("delete: %d %s", code, body)
+			}
+			if _, err := os.Stat(filepath.Join(root, "stacks", c.gone)); !os.IsNotExist(err) {
+				t.Error("the addressed one is still there", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, "stacks", c.kept, "meta.json")); err != nil {
+				t.Error("the other was deleted", err)
+			}
+			healthy("after")
+		})
 	}
 }

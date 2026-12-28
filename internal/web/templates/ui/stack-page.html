@@ -3,15 +3,15 @@
 {{define "ui/stack-head-mark"}}{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span data-observed{{if .Known}} data-total="{{.Total}}" data-up="{{.Up}}"{{end}} hidden></span>{{end}}
 {{/* ui/stack-alert: one web.stackAlert with .Stack, the stack's name, optional Role, and Retry where it is that the
      containers cannot be read. */ -}}
-{{define "ui/stack-alert"}}{{$a := .Alert}}{{$name := .Stack}}{{$words := dict "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "Why" $a.Why "At" $a.At "AtLabel" $a.AtLabel}}
+{{define "ui/stack-alert"}}{{$a := .Alert}}{{$name := .Stack}}{{$ref := .Ref}}{{$words := dict "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "Why" $a.Why "At" $a.At "AtLabel" $a.AtLabel}}
 {{- $attr := attr "data-stack-news" ""}}{{with $a.ID}}{{$attr = attr "id" . "data-stack-news" ""}}{{end -}}
 {{template "ui/alert-open" (dict "Level" $a.Level "Role" (or .Role "status") "Href" $a.Href "Attr" $attr)}}{{template "ui/alert-head" $words}}
 {{- if or $a.Buttons $a.Links .Retry}}{{template "ui/alert-buttons"}}
-{{- if .Retry}}<button type="button" id="stack-containers-retry" class="ui-button ui-button-outline ui-button-xs" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" hx-sync="#stack-containers:replace" hx-request='{"timeout":10000}' hx-disabled-elt="this" aria-label="Retry reading the containers">Retry</button>{{end}}
+{{- if .Retry}}<button type="button" id="stack-containers-retry" class="ui-button ui-button-outline ui-button-xs" hx-get="/web/stacks/{{$ref}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" hx-sync="#stack-containers:replace" hx-request='{"timeout":10000}' hx-disabled-elt="this" aria-label="Retry reading the containers">Retry</button>{{end}}
 {{- range $a.Buttons}}
-{{- if eq .Kind "review"}}<a class="ui-button ui-button-outline ui-button-xs" href="?review=waiting" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>{{.Label}}</a>
-{{- else}}{{template "ui/stack-plan" (dict "Stack" $name "Label" .Label "Action" (and (eq .Kind "update") "update"))}}{{end}}{{end}}
+{{- if eq .Kind "review"}}<a class="ui-button ui-button-outline ui-button-xs" href="?review=waiting" hx-get="/web/stacks/{{$ref}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>{{.Label}}</a>
+{{- else}}{{template "ui/stack-plan" (dict "Stack" $name "Ref" $ref "Label" .Label "Action" (and (eq .Kind "update") "update"))}}{{end}}{{end}}
 {{- range $a.Links}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}"{{if .Aria}} aria-label="{{.Aria}}"{{end}}>{{.Label}}</a>{{end}}{{end}}
 {{- template "ui/alert-why" $words}}{{template "ui/alert-end"}}{{end}}
 {{/* ui/stack-plan: a notice's button that plans .Stack. */ -}}
-{{define "ui/stack-plan"}}<button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button hx-post="/web/stacks/{{.Stack}}/host/plan"{{with .Action}} hx-vals='{"action":"{{.}}"}'{{end}} hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{or .Label "Plan"}}</button>{{end}}
+{{define "ui/stack-plan"}}<button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button hx-post="/web/stacks/{{.Ref}}/host/plan"{{with .Action}} hx-vals='{"action":"{{.}}"}'{{end}} hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{or .Label "Plan"}}</button>{{end}}

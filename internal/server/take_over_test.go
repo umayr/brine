@@ -52,8 +52,8 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 		}
 	}
 	viewer, deployer, owner := as(auth.RoleViewer), as(auth.RoleDeployer), as(auth.RoleOwner)
-	const plan, apply = "/web/stacks/paired/host/plan", "/web/stacks/paired/host/apply"
-	const kept, remove = "/web/stacks/paired/host/kept", "/web/stacks/paired/host/kept/remove"
+	const plan, apply = "/web/stacks/h1/paired/host/plan", "/web/stacks/h1/paired/host/apply"
+	const kept, remove = "/web/stacks/h1/paired/host/kept", "/web/stacks/h1/paired/host/kept/remove"
 
 	// A plan refused for what runs there offers to take it over.
 	rig.host.Refusal = &agentapi.Refusal{Reason: "check_failed", Held: rig.host.Held}
@@ -84,7 +84,7 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 		t.Fatalf("no request in the review: %s", review.Body)
 	}
 
-	w := rig.send("POST", "/api/stacks/paired/apply", `{"request":"`+request[1]+`"}`)
+	w := rig.send("POST", "/api/stacks/h1/paired/apply", `{"request":"`+request[1]+`"}`)
 	if !strings.Contains(w.Body.String(), "take_over_needs_person") || rig.host.Applies != 0 {
 		t.Fatalf("a token applied a take-over: %d %s", w.Code, w.Body)
 	}
@@ -108,10 +108,10 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 			}
 		}
 	}
-	audited("", "take over", "shop-web-1")
+	audited("", "take over", `"object":"shop-web-1"`, `"stack":"paired"`)
 
 	// Deleting the stack leaves them on the host, and its question names them.
-	const note = "/web/stacks/paired/volumes"
+	const note = "/web/stacks/h1/paired/volumes"
 	if w := viewer("GET", note, nil); !strings.Contains(w.Body.String(), "take-over stay on") || !strings.Contains(w.Body.String(), "shop-web-1.dill-taken-over") {
 		t.Fatalf("the delete question: %d %s", w.Code, w.Body)
 	}
@@ -143,7 +143,7 @@ func TestTakeOverAndKeptContainersArePermissioned(t *testing.T) {
 	if w := owner("POST", remove, ids); w.Code != http.StatusOK || len(rig.host.Kept) != 0 {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
-	audited("stack.remove_kept", "shop-web-1")
+	audited("stack.remove_kept", `"object":"shop-web-1"`, `"stack":"paired"`)
 }
 
 // The containers a take-over left stopped and renamed have no labels of Dill's,

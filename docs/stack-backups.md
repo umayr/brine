@@ -130,8 +130,8 @@ overdue backups; [metrics](metrics.md) carry the last result and last success.
 Owner session or API token:
 
 ```sh
-curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stacks/app/backup
-curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stacks/app/backup
+curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stacks/local/app/backup
+curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stacks/local/app/backup
 ```
 
 `GET` returns the schedule, last run and `restore_proven: false`. `POST` is Back

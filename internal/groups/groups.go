@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
@@ -43,6 +44,8 @@ type Member struct {
 	Stack store.StackID `json:"stack"`
 	// Name is the stack's name now, filled in as the group is read.
 	Name string `json:"-"`
+	// At is its "host/name" now, "" for one that cannot be read.
+	At string `json:"-"`
 	// Identity is the stack's in triggers, webhooks.StackID.
 	Identity string `json:"stack_id"`
 	// Chosen says a person chose this group's update rule for the stack, where
@@ -51,6 +54,10 @@ type Member struct {
 	// Unreadable says the stack is there and cannot be read.
 	Unreadable bool `json:"-"`
 }
+
+// Value is what a form sends to name the member: its "host/name", or the name of
+// one that cannot be read.
+func (m Member) Value() string { return cmp.Or(m.At, m.Name) }
 
 // Rule is the update rule each stack of a group has unless it has its own.
 type Rule struct {
@@ -86,18 +93,21 @@ func (g Group) index(stackID string) int {
 
 // Lookup is what groups ask of the stacks.
 type Lookup interface {
-	// Stack is the identity and name of the stack with an ID now. There is none
-	// with "" and no error; an error is a stack that cannot be read.
-	Stack(id store.StackID) (identity, name string, err error)
-	// Find is the ID of the stack that has a name now, "" with no error without
+	// Stack is the identity and "host/name" of the stack with an ID now. There is
+	// none with "" and no error; an error is a stack that cannot be read.
+	Stack(id store.StackID) (identity, at string, err error)
+	// Find is the ID of the stack at a "host/name" now, "" with no error without
 	// one.
-	Find(name string) (store.StackID, error)
+	Find(at string) (store.StackID, error)
 }
 
-// Stacks is a Lookup over the stacks.
-func Stacks(stacks *store.FSStore) Lookup { return storeLookup{stacks} }
+// Stacks is a Lookup over the stacks, on hosts called names.
+func Stacks(stacks *store.FSStore, names hosts.Names) Lookup { return storeLookup{stacks, names} }
 
-type storeLookup struct{ stacks *store.FSStore }
+type storeLookup struct {
+	stacks *store.FSStore
+	names  hosts.Names
+}
 
 func (l storeLookup) Stack(id store.StackID) (string, string, error) {
 	st, err := l.stacks.Get(id)
@@ -107,11 +117,11 @@ func (l storeLookup) Stack(id store.StackID) (string, string, error) {
 	case err != nil:
 		return "", "", err
 	}
-	return webhooks.StackID(st.ID, st.CreatedAt), st.Name, nil
+	return webhooks.StackID(st.ID, st.CreatedAt), hosts.StackAt(l.names, st.Host, st.Name), nil
 }
 
-func (l storeLookup) Find(name string) (store.StackID, error) {
-	st, err := l.stacks.Find(name)
+func (l storeLookup) Find(at string) (store.StackID, error) {
+	st, err := hosts.FindAt(l.stacks, l.names, at)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
 		return "", nil
@@ -144,8 +154,8 @@ func (s *Service) read() ([]Group, error) {
 		return nil, ErrUnreadable
 	}
 	type found struct {
-		identity, name string
-		err            error
+		identity, at string
+		err          error
 	}
 	known := map[store.StackID]found{}
 	for i := range all {
@@ -153,12 +163,13 @@ func (s *Service) read() ([]Group, error) {
 		for _, m := range all[i].Stacks {
 			now, ok := known[m.Stack]
 			if !ok {
-				now.identity, now.name, now.err = s.lookup.Stack(m.Stack)
+				now.identity, now.at, now.err = s.lookup.Stack(m.Stack)
 				known[m.Stack] = now
 			}
 			m.Unreadable = now.err != nil
 			// One that cannot be read has no name to show but its ID.
-			m.Name = cmp.Or(now.name, string(m.Stack))
+			_, name, _ := strings.Cut(now.at, "/")
+			m.At, m.Name = now.at, cmp.Or(name, string(m.Stack))
 			if m.Unreadable || now.identity == m.Identity {
 				kept = append(kept, m)
 			}

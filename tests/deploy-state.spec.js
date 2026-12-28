@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 
 const base = process.env.BRINE_DEPLOYED_FIXTURE_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
@@ -32,7 +33,7 @@ const ahead = page => page.locator('#stack-ahead');
 
 test.describe('what the last deploy left', () => {
   test('source changed since the deploy links to Plan', async ({ page }) => {
-    await page.goto(base + '/stacks/homepage');
+    await page.goto(base + stackPath('homepage'));
     await expect(ahead(page)).toContainText('Changes not deployed');
     await ahead(page).getByRole('button', { name: 'Plan' }).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -40,14 +41,14 @@ test.describe('what the last deploy left', () => {
   });
 
   test('the ahead link works from the keyboard', async ({ page }) => {
-    await page.goto(base + '/stacks/homepage');
+    await page.goto(base + stackPath('homepage'));
     await ahead(page).getByRole('button', { name: 'Plan' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
   test('never deployed says so', async ({ page }) => {
-    await page.goto(base + '/stacks/archive');
+    await page.goto(base + stackPath('archive'));
     await expect(ahead(page)).toHaveCount(0);
     // It opens where its source is read before the first Plan.
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();
@@ -56,7 +57,7 @@ test.describe('what the last deploy left', () => {
   });
 
   test('a failed deploy is one line, and the source it did not deploy is not a second', async ({ page }) => {
-    await page.goto(base + '/stacks/billing');
+    await page.goto(base + stackPath('billing'));
     const line = page.locator('#stack-deploy [data-host-record]');
     await expect(line).toHaveAttribute('data-level', 'wrong');
     await expect(ahead(page)).toHaveCount(0);
@@ -79,10 +80,10 @@ test.describe('restart counts', () => {
 
   test('the stack Overview tells a count and not-reported, and leaves out a real zero', async ({ page }) => {
     const restarts = name => page.locator(`#container-${name}-more dt`, { hasText: 'Restarts' }).locator('..').locator('dd');
-    await page.goto(base + '/stacks/observability');
+    await page.goto(base + stackPath('observability'));
     await expect(restarts('prometheus')).toHaveText('12');
     await expect(restarts('grafana')).toHaveCount(0);
-    await page.goto(base + '/stacks/media');
+    await page.goto(base + stackPath('media'));
     await expect(restarts('jellyfin')).toHaveText('Not reported');
   });
 
@@ -102,13 +103,13 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
   test(`${colorScheme} ${viewport.width}px: status line, history and containers fit`, async ({ browser }) => {
     const context = await browser.newContext({ colorScheme, viewport, storageState: state });
     const page = await context.newPage();
-    for (const path of ['/stacks/homepage', '/stacks/mailer', '/stacks/homepage?tab=history', '/stacks/homepage?tab=compose', '/containers']) {
+    for (const path of [stackPath('homepage'), stackPath('mailer'), `${stackPath('homepage')}?tab=history`, `${stackPath('homepage')}?tab=compose`, '/containers']) {
       await page.goto(base + path);
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       await expect(page.locator('#stack-head-name, #containers-body').first()).toBeVisible();
       await noOverflow(page);
     }
-    await page.goto(base + '/stacks/homepage');
+    await page.goto(base + stackPath('homepage'));
     await expect(ahead(page)).toBeVisible();
     await page.locator('h1 .ui-opens').click();
     await expect(page.locator('#stack-deploy-facts')).toBeVisible();

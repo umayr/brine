@@ -375,13 +375,34 @@ func (s *Store) records(d document, stack store.StackID, target string) (out []*
 		if id == stack || r == nil || len(r.Written) == 0 || cmp.Or(r.Name, string(id)) != now.Name {
 			continue
 		}
-		// Two folders of one name, as copied by hand, leave each other's alone.
-		if other, err := s.stacks.Get(id); err == nil && other.Name == now.Name {
+		// Two folders of one name on one host, as copied by hand, leave each
+		// other's alone. One that is on another host left these here.
+		if other, err := s.stacks.Get(id); err == nil && other.Name == now.Name && targetOf(other.Host) == target {
 			continue
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+func targetOf(host string) string {
+	if host == "" {
+		return LocalTarget
+	}
+	return RemoteTarget(host)
+}
+
+// Left reports whether files that another stack wrote under this one's name are
+// on target: one that was deleted, or moved away.
+func (s *Store) Left(stack store.StackID, target string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return false, err
+	}
+	own := d.Targets[stack][target]
+	return slices.ContainsFunc(s.records(d, stack, target), func(r *targetRecord) bool { return r != own && len(r.Written) > 0 }), nil
 }
 
 func (s *Store) update(stack store.StackID, target string, change func(*targetRecord) bool) error {

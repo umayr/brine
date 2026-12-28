@@ -53,6 +53,6 @@ In `<data-dir>/history`, as private Git repositories that Brine's backups
 include. It needs Git 2.36 or later, which the container image has. Without it
 Brine works as before, and **History** says that no versions are kept.
 
-API: [`GET /api/stacks/{name}/versions`](api.md), for whoever may read the
+API: [`GET /api/stacks/{host}/{name}/versions`](api.md), for whoever may read the
 stack's files. `how` is `browser`, `api`, `agent`, `update-rule`, `restore` or
 `outside`. A token cannot restore or clear.

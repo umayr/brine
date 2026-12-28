@@ -56,14 +56,14 @@ func CreateContext(ctx context.Context, timeout time.Duration) (context.Context,
 }
 
 // CreateStack uses the caller's bounded creation context.
-func CreateStack(ctx context.Context, st *store.FSStore, runner *Runner, name string, src *store.GitSource, entrypoint string) (*store.Stack, error) {
+func CreateStack(ctx context.Context, st *store.FSStore, runner *Runner, host, name string, src *store.GitSource, entrypoint string) (*store.Stack, error) {
 	if runner == nil {
 		return nil, errors.New("Git stack creation unavailable")
 	}
 	if err := gitcred.CheckURL(src.URL); err != nil {
 		return nil, err
 	}
-	return st.CreateGitAttempt(ctx, name, src, entrypoint, func(ctx context.Context, dest string) error {
+	return st.CreateGitAttempt(ctx, host, name, src, entrypoint, func(ctx context.Context, dest string) error {
 		if err := runner.Clone(SourceContext(ctx, src), src.URL, src.Branch, dest); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()

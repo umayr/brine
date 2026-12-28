@@ -222,7 +222,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 		t.Fatalf("items %v", summarize(items))
 	}
 	got := items[0]
-	if got.Reason != "indexer: Exited (137) 18 minutes ago. cache: Restarting. 1 of 3 running." || got.Meta != "" || got.Since != "" || got.Href != "/stacks/media" || got.Action != "Open" {
+	if got.Reason != "indexer: Exited (137) 18 minutes ago. cache: Restarting. 1 of 3 running." || got.Meta != "" || got.Since != "" || got.Href != "/stacks/local/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
 	}
 }

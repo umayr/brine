@@ -140,6 +140,12 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 	}
 	return &agentapi.WriteSecretResponse{}, nil
 }
+
+// No stack was moved off this host.
+func (h *secretHost) MoveStatus(context.Context, *agentapi.MoveStatusRequest, ...grpc.CallOption) (*agentapi.MoveStatusResponse, error) {
+	return &agentapi.MoveStatusResponse{Answer: &agentapi.MoveAnswer{Answer: &agentapi.MoveAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}}, nil
+}
+
 func (h *secretHost) RemoveSecret(_ context.Context, in *agentapi.RemoveSecretRequest, _ ...grpc.CallOption) (*agentapi.RemoveSecretResponse, error) {
 	h.record("secrets remove " + in.GetName())
 	if h.refuseRemove {
@@ -344,7 +350,7 @@ func secretsLogin(t *testing.T, s *Server) (cookie, csrf string) {
 	if cookie == "" {
 		t.Fatal("login failed")
 	}
-	page := request(s, http.MethodGet, "/stacks/example", "", map[string]string{"Cookie": cookie})
+	page := request(s, http.MethodGet, "/stacks/local/example", "", map[string]string{"Cookie": cookie})
 	match := csrfInput.FindStringSubmatch(page.Body.String())
 	if match == nil {
 		t.Fatal("no CSRF token on the page")
@@ -370,7 +376,7 @@ func operateOn(t *testing.T, s *Server, stack, verb string) (int, string) {
 	if verb == "plan" {
 		method = http.MethodGet
 	}
-	req, err := http.NewRequest(method, server.URL+"/api/stacks/"+stack+"/"+verb, nil)
+	req, err := http.NewRequest(method, server.URL+"/api/stacks/local/"+stack+"/"+verb, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +397,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 	f := secretsServer(t)
 	logs := captureLog(t)
 	cookie, csrf := secretsLogin(t, f.s)
-	const path = "/stacks/example/managed-secrets"
+	const path = "/stacks/local/example/managed-secrets"
 	form := func(values url.Values, headers map[string]string) (int, string) {
 		if headers == nil {
 			headers = map[string]string{"Cookie": cookie}
@@ -427,9 +433,9 @@ func TestManagedSecretRoutes(t *testing.T) {
 	if code, _ := form(save, nil); code != http.StatusConflict {
 		t.Fatalf("stale revision: %d", code)
 	}
-	page := request(f.s, http.MethodGet, "/stacks/example", "", map[string]string{"Cookie": cookie})
-	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": cookie})
-	if !strings.Contains(page.Body.String(), `hx-get="/web/stacks/example/managed-secrets"`) || strings.Contains(page.Body.String(), "Reference-only bindings") {
+	page := request(f.s, http.MethodGet, "/stacks/local/example", "", map[string]string{"Cookie": cookie})
+	panel := request(f.s, http.MethodGet, "/web/stacks/local/example/managed-secrets", "", map[string]string{"Cookie": cookie})
+	if !strings.Contains(page.Body.String(), `hx-get="/web/stacks/local/example/managed-secrets"`) || strings.Contains(page.Body.String(), "Reference-only bindings") {
 		t.Fatal("stack page does not load the managed secrets panel")
 	}
 	for _, want := range []string{"db-password", "Managed by Brine · vault", "Vault · app/db / password · current version", "<code>present</code>"} {
@@ -446,7 +452,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := request(f.s, http.MethodGet, "/api/stacks/example", "", bearer)
+	api := request(f.s, http.MethodGet, "/api/stacks/local/example", "", bearer)
 	seen := page.Body.String() + panel.Body.String() + api.Body.String() + string(raw) + auditFile(t, f.s) + logs.String()
 	if strings.Contains(seen, sentinel) {
 		t.Fatal("value exposed")
@@ -466,12 +472,12 @@ func TestStackNameThatCannotUseSecrets(t *testing.T) {
 		if _, err := f.st.Create(name, "\n"); err != nil {
 			t.Fatal(err)
 		}
-		panel := request(f.s, http.MethodGet, "/web/stacks/"+name+"/managed-secrets", "", map[string]string{"Cookie": cookie})
+		panel := request(f.s, http.MethodGet, "/web/stacks/local/"+name+"/managed-secrets", "", map[string]string{"Cookie": cookie})
 		if body := panel.Body.String(); !strings.Contains(body, "cannot use secrets") || strings.Contains(body, "Save binding") {
 			t.Fatalf("%s panel: %s", name, body)
 		}
 		save := url.Values{"_csrf": {csrf}, "revision": {"0"}, "action": {"save"}, "name": {"db-password"}, "connection": {"vault"}, "vaultPath": {"app/db"}, "property": {"password"}}
-		w := request(f.s, http.MethodPost, "/stacks/"+name+"/managed-secrets", save.Encode(), map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
+		w := request(f.s, http.MethodPost, "/stacks/local/"+name+"/managed-secrets", save.Encode(), map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "cannot use secrets") {
 			t.Fatalf("%s save: %d %s", name, w.Code, w.Body)
 		}

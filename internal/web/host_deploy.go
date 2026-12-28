@@ -33,26 +33,26 @@ type deployPages struct{ *Handler }
 
 func (h *deployPages) routes(r router) {
 	// The output stream must not be cut by a request timeout.
-	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
-	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
-	r.Post("/web/stacks/{name}/host/update-pull", h.hostUpdatePull)
-	r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
-	r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
-	r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
-	r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
-	r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
-	r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
-	r.Post("/web/stacks/{name}/host", h.hostSetTarget)
-	r.Get("/web/stacks/{name}/host/status", h.hostStatus)
-	r.Get("/web/stacks/{name}/host/history", h.hostHistory)
-	r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
-	r.Get("/web/stacks/{name}/host/kept", h.hostKept)
-	r.Post("/web/stacks/{name}/host/kept/remove", h.hostRemoveKept)
-	r.Get("/web/stacks/{name}/drift", h.stackDrift)
-	r.Get("/web/stacks/{name}/jobs", h.stackJobs)
-	r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
-	r.short.Post("/web/stacks/{name}/approval/on", h.stackApproval(true))
-	r.short.Post("/web/stacks/{name}/approval/off", h.stackApproval(false))
+	r.Post("/web/stacks/{host}/{name}/host/apply", h.hostApply)
+	r.Get("/web/stacks/{host}/{name}/host/output", h.hostOutput)
+	r.Post("/web/stacks/{host}/{name}/host/update-pull", h.hostUpdatePull)
+	r.Post("/web/stacks/{host}/{name}/host/plan", h.hostPlan)
+	r.Post("/web/stacks/{host}/{name}/host/discard", h.hostRecordAction("discard"))
+	r.Get("/web/stacks/{host}/{name}/host/review", h.hostWaiting)
+	r.Post("/web/stacks/{host}/{name}/host/cancel", h.hostRecordAction("cancel"))
+	r.Post("/web/stacks/{host}/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
+	r.Post("/web/stacks/{host}/{name}/host/fence", h.hostRecordAction("fence"))
+	r.Post("/web/stacks/{host}/{name}/host", h.hostSetTarget)
+	r.Get("/web/stacks/{host}/{name}/host/status", h.hostStatus)
+	r.Get("/web/stacks/{host}/{name}/host/history", h.hostHistory)
+	r.Get("/web/stacks/{host}/{name}/host/snapshots", h.hostSnapshots)
+	r.Get("/web/stacks/{host}/{name}/host/kept", h.hostKept)
+	r.Post("/web/stacks/{host}/{name}/host/kept/remove", h.hostRemoveKept)
+	r.Get("/web/stacks/{host}/{name}/drift", h.stackDrift)
+	r.Get("/web/stacks/{host}/{name}/jobs", h.stackJobs)
+	r.Get("/web/stacks/{host}/{name}/volumes", h.stackVolumeNote)
+	r.short.Post("/web/stacks/{host}/{name}/approval/on", h.stackApproval(true))
+	r.short.Post("/web/stacks/{host}/{name}/approval/off", h.stackApproval(false))
 }
 
 // Deploying a stack to a paired host. The stack's target is the host named in
@@ -174,6 +174,7 @@ type goneService struct {
 }
 
 type hostReviewData struct {
+	Ref                                string
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
 	planDiff
@@ -314,7 +315,8 @@ type hostResourceRow struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
-	// SecretsOf names the stack whose Secrets panel settles the refusal.
+	// SecretsOf is the "host/name" of the stack whose Secrets panel settles the
+	// refusal.
 	SecretsOf string
 	// RetryJob names the job whose retry the page may offer: set only when Dill
 	// refused it for having no known exit.
@@ -343,7 +345,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	if err != nil {
 		return nil, err
 	}
-	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
+	d := &hostReviewData{Stack: rec.Stack, Ref: h.refOf(rec.StackID, rec.Host, rec.Stack), HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
@@ -506,7 +508,7 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 		return n
 	}
 	if refused.Reason() == "secret_file_unavailable" {
-		n.SecretsOf = stack.Name
+		n.SecretsOf = h.at(stack)
 	}
 	if refused.Reason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)

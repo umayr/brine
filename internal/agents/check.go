@@ -97,7 +97,7 @@ func (s *Service) check(ctx context.Context, p proposal, values bool) (checked, 
 
 // plan asks the draft's host what deploying it would do.
 func (s *Service) plan(ctx context.Context, p proposal, given map[string]string) (*agentapi.DeployPlan, error) {
-	st := cmp.Or(p.stack, &store.Stack{Name: p.Stack})
+	st := cmp.Or(p.stack, &store.Stack{Name: p.Stack, Host: p.Host})
 	hosts, where, err := s.deploy(st)
 	if err != nil {
 		return nil, err

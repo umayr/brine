@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -273,7 +274,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 	names := make(map[string]string, len(stacks))
 	for _, st := range stacks {
 		if id := webhookStackID(st); id != "" {
-			names[id] = st.Name
+			names[id] = hosts.StackAt(d.s.web, st.Host, st.Name)
 		}
 	}
 	return names, d.localTargetID(), nil

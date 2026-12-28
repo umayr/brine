@@ -83,7 +83,7 @@ func hostAttention(in attentionInput) []attentionItem {
 		if known[s.Host] == nil {
 			known[s.Host] = map[string]bool{}
 		}
-		known[s.Host][s.Name] = true
+		known[s.Host][in.at(s.Host, s.Name)] = true
 	}
 	for _, host := range in.Hosts {
 		v := buildHostView(host)
@@ -110,6 +110,7 @@ func hostAttention(in attentionInput) []attentionItem {
 			if read.Read && !in.StacksUnavailable {
 				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
 					Host: host.Name, Told: in.toldJobs, Ours: in.ours,
+					Prefix: in.at(host.ID, ""), Title: in.title,
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
 				})...)
 			}

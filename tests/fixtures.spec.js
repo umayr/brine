@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { apiStackPath, stackPath } = require('./helpers/stack.cjs');
 
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks');
@@ -11,7 +12,7 @@ for (const theme of ['light', 'dark']) {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      for (const [name, route] of [['overview', '/'], ['stacks', '/stacks'], ['stack', '/stacks/observability'], ['editor', '/stacks/observability/edit'], ['containers', '/containers'], ['images', '/resources/images'], ['settings', '/settings']]) {
+      for (const [name, route] of [['overview', '/'], ['stacks', '/stacks'], ['stack', stackPath('observability')], ['editor', `${stackPath('observability')}/edit`], ['containers', '/containers'], ['images', '/resources/images'], ['settings', '/settings']]) {
         const response = await page.goto(new URL(route, baseURL).href);
         expect(response.status(), route).toBe(200);
         await expect(page.locator('main')).toBeVisible();
@@ -33,6 +34,6 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('fixture refuses writes', async ({ request }) => {
-  const response = await request.post(new URL('/api/stacks/observability/up', baseURL).href);
+  const response = await request.post(new URL(`${apiStackPath('observability')}/up`, baseURL).href);
   expect(response.status()).toBe(405);
 });

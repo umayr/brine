@@ -16,7 +16,7 @@ func TestAnswersLimitTheBrowser(t *testing.T) {
 	nonces := map[string]bool{}
 	for path, as := range map[string]*principal{
 		"/": &f.owner, "/stacks": &f.owner, "/resources/images": &f.owner, "/settings/git": &f.owner, // pages
-		"/login": nil, "/login/oidc": nil, "/api/v1/stacks": nil, "/stacks/none": &f.owner, "/static/ui.js": nil,
+		"/login": nil, "/login/oidc": nil, "/api/v1/stacks": nil, "/stacks/local/none": &f.owner, "/static/ui.js": nil,
 	} {
 		w := f.get(path, as)
 		h := w.Header()

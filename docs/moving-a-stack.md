@@ -20,6 +20,11 @@ data**, in an owner's browser session. Both hosts need deploy access.
    new host, and save again the triggers, schedules, update rule and backup that
    were for the old one. The move turns Git auto-deploy off.
 
+The stack's address changes to the new host's, and its history goes with it. A
+move to a host that has a stack of the name is refused at **Review**. While it
+runs, no other stack can take the name on either host, and **Return to the old
+copy** needs the name free on the old one.
+
 The page of the move shows each step, what has been copied, and what went wrong.
 Anyone who may read the stack can open it. You can close it: the move goes on, also
 after Brine restarts.
@@ -46,6 +51,11 @@ hand, and the old host does not start the stack meanwhile
 takes the app down on the new host and sets the target back. The old host has the
 data as it was at the move: **what was written since is lost to it**, and stays on
 the new host.
+
+A new stack of the same name on the old host does not start there either, and can
+change or delete nothing: the old data is kept under that name. Only **End the
+unfinished move**, offered when such a stack reviews a move, hands it the data,
+and says so first. Delete or copy the data before that, or choose another name.
 
 Brine refuses, before anything is changed:
 

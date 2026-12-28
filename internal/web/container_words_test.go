@@ -56,7 +56,7 @@ func TestAContainerStateHasOneWord(t *testing.T) {
 			t.Errorf("%s: the row says %q", name, words)
 		}
 
-		items := containerAttention([]engine.ContainerInfo{c}, map[string]bool{"shop": true}, containerPlace{Href: func(engine.ContainerInfo) string { return "" }})
+		items := containerAttention([]engine.ContainerInfo{c}, map[string]bool{"local/shop": true}, containerPlace{Prefix: "local/", Href: func(engine.ContainerInfo) string { return "" }})
 		if !tc.attention {
 			if len(items) != 0 || len(said) != 0 {
 				t.Errorf("%s: is a problem: %v %v", name, items, said)

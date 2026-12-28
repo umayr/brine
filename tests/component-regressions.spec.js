@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const { stackPath } = require('./helpers/stack.cjs');
 const baseURL=process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL,'Read-only fixture required');
 
@@ -36,7 +37,7 @@ test('editing the served theme file customizes every palette without regeneratin
 });
 
 test('editor typography and colors use the same live theme without replacing content',async({page})=>{
-  await page.goto(new URL('/stacks/observability/edit',baseURL).href);
+  await page.goto(new URL(`${stackPath('observability')}/edit`,baseURL).href);
   await expect(page.locator('.cm-editor')).toBeVisible();
   const dimensions=await page.evaluate(()=>{
     const root=getComputedStyle(document.documentElement),body=getComputedStyle(document.body),editor=getComputedStyle(document.querySelector('.cm-editor'));

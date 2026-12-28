@@ -120,6 +120,10 @@ folders: `/var/lib/brine-agent` (`~/brine-agent` rootless) holds the key.
 A Brine you built yourself without a release version uses an agent of any
 version and upgrades none, so keep them alike yourself.
 
+**Names.** A stack's name is unique on its host only, so two hosts can each have a
+stack `dns`, at `/stacks/<host>/dns`. A new stack is made on the host you choose,
+and a change of target is refused when that host has a stack of the name.
+
 **Move a stack to another target.** Press the stack's name, then **Change**
 beside **Target**, and **Set target**. It moves and removes nothing; to take the
 data along, use **Move with its data** there ([how](moving-a-stack.md)). Git
@@ -261,7 +265,12 @@ stacks. A full disk is known from live figures or the
 [metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: a paired
 host by the one you gave it, Brine's own by the machine name its engine reports,
 made to fit (`local` until it has). That name is saved the first time and stays
-when the machine is renamed. In addresses `local` always means Brine's own host.
+when the machine is renamed. A stack's addresses, `/stacks/<host>/<name>`, use
+this name, so renaming a host changes them and nothing else: links and scripts
+with the old name stop working. `local` in an address always means Brine's own
+host. A stack's page does nothing once its address is another stack's, as after
+two hosts swapped names or a new stack took the address of one that moved: it says
+so and has to be reloaded.
 Where there are several hosts, it is marked **here**. Two hosts that already share a name both say so and the later one is
 shown with a number; give one another name. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -117,7 +119,7 @@ func (f *changeFixture) goes(w *httptest.ResponseRecorder, to string) {
 func (f *changeFixture) token(stack string) string {
 	f.t.Helper()
 	var change struct{ Token string }
-	if err := json.Unmarshal([]byte(f.api(http.MethodGet, "/api/stacks/"+stack+"/change", "", 200)), &change); err != nil || change.Token == "" {
+	if err := json.Unmarshal([]byte(f.api(http.MethodGet, "/api/stacks/local/"+stack+"/change", "", 200)), &change); err != nil || change.Token == "" {
 		f.t.Fatal(change, err)
 	}
 	return change.Token
@@ -130,46 +132,46 @@ func TestChangeOfARepositorysStackInTheBrowser(t *testing.T) {
 
 	// Off is as it was.
 	f.web(http.MethodGet, "/repositories/homelab", nil, "Allow changes from Brine", "needs write access")
-	f.web(http.MethodGet, "/stacks/web/edit", nil, "Read only")
-	f.says(f.web(http.MethodPut, "/web/stacks/web", save).Body.String(), "ui-alert-wrong")
-	f.web(http.MethodGet, "/stacks/web/change", nil, "no pending change")
+	f.web(http.MethodGet, "/stacks/local/web/edit", nil, "Read only")
+	f.says(f.web(http.MethodPut, "/web/stacks/local/web", save).Body.String(), "ui-alert-wrong")
+	f.web(http.MethodGet, "/stacks/local/web/change", nil, "no pending change")
 
 	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
 	f.web(http.MethodGet, "/repositories/homelab", nil, `name="allow_changes" aria-describedby="repo-changes-note" checked`)
-	f.goes(f.web(http.MethodPut, "/web/stacks/web", save), "/stacks/web")
-	f.web(http.MethodPut, "/web/stacks/web", url.Values{"active_file": {"compose.pkl"}, "pkl_content": {"x"}, "base": {"stale"}}, "Not saved: file changed")
-	f.goes(f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"more.pkl"}}), "/stacks/web/edit?file=more.pkl")
-	f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"part.pkl"}}, "already a file")
-	f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"../db/compose.pkl"}}, "ui-alert-wrong")
-	f.goes(f.web(http.MethodDelete, "/web/stacks/web/files/part.pkl", nil), "/stacks/web/edit")
+	f.goes(f.web(http.MethodPut, "/web/stacks/local/web", save), "/stacks/local/web")
+	f.web(http.MethodPut, "/web/stacks/local/web", url.Values{"active_file": {"compose.pkl"}, "pkl_content": {"x"}, "base": {"stale"}}, "Not saved: file changed")
+	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"more.pkl"}}), "/stacks/local/web/edit?file=more.pkl")
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"part.pkl"}}, "already a file")
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"../db/compose.pkl"}}, "ui-alert-wrong")
+	f.goes(f.web(http.MethodDelete, "/web/stacks/local/web/files/part.pkl", nil), "/stacks/local/web/edit")
 
 	// The editor goes on from the change, and everything else from the
 	// repository's files.
-	edit := f.web(http.MethodGet, "/stacks/web/edit", nil, "// typed", "more.pkl", "Review the pending change").Body.String()
+	edit := f.web(http.MethodGet, "/stacks/local/web/edit", nil, "// typed", "more.pkl", "Review the pending change").Body.String()
 	if strings.Contains(edit, "file=part.pkl") || strings.Contains(edit, "Upload a file") {
 		t.Error("the editor lists a deleted file or offers an upload")
 	}
-	page := f.web(http.MethodGet, "/stacks/web", nil, "Change not pushed", `href="/stacks/web/change"`).Body.String()
+	page := f.web(http.MethodGet, "/stacks/local/web", nil, "Change not pushed", `href="/stacks/local/web/change"`).Body.String()
 	if strings.Contains(page, "// typed") {
 		t.Error("the stack's page shows typed text as its source")
 	}
-	if strings.Contains(f.api(http.MethodGet, "/api/stacks/web/files/compose.pkl", "", 200), "typed") {
+	if strings.Contains(f.api(http.MethodGet, "/api/stacks/local/web/files/compose.pkl", "", 200), "typed") {
 		t.Error("the stack's source changed")
 	}
-	if strings.Contains(f.web(http.MethodGet, "/stacks/db", nil).Body.String(), "Pending change") {
+	if strings.Contains(f.web(http.MethodGet, "/stacks/local/db", nil).Body.String(), "Pending change") {
 		t.Error("another stack has the change")
 	}
 
-	f.web(http.MethodGet, "/stacks/web/change", nil, "web/compose.pkl", "// typed", "new file", "deleted", `value="Update web from Brine"`, f.token("web"))
+	f.web(http.MethodGet, "/stacks/local/web/change", nil, "web/compose.pkl", "// typed", "new file", "deleted", `value="Update web from Brine"`, f.token("web"))
 	// Git refuses a push to the branch a work tree has.
 	before := f.git("rev-parse", "main")
 	push := url.Values{"token": {f.token("web")}, "message": {"words for the log only"}}
-	f.web(http.MethodPost, "/web/stacks/web/change/push", push, "refused the push", "Nothing was changed")
+	f.web(http.MethodPost, "/web/stacks/local/web/change/push", push, "refused the push", "Nothing was changed")
 	if f.git("rev-parse", "main") != before {
 		t.Error("a refused push moved the branch")
 	}
 	f.git("config", "receive.denyCurrentBranch", "ignore")
-	f.goes(f.web(http.MethodPost, "/web/stacks/web/change/push", push), "/stacks/web")
+	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/change/push", push), "/stacks/local/web")
 	if got := f.git("log", "-1", "--format=%s|%P", "main"); got != "words for the log only|"+before {
 		t.Errorf("the commit is %q", got)
 	}
@@ -179,13 +181,13 @@ func TestChangeOfARepositorysStackInTheBrowser(t *testing.T) {
 	if strings.Join(f.moved, " ") != "web" {
 		t.Errorf("moved: %q", f.moved)
 	}
-	f.api(http.MethodGet, "/api/stacks/web/files/compose.pkl", "", 200, "// typed")
-	f.web(http.MethodGet, "/stacks/web/change", nil, "no pending change")
+	f.api(http.MethodGet, "/api/stacks/local/web/files/compose.pkl", "", 200, "// typed")
+	f.web(http.MethodGet, "/stacks/local/web/change", nil, "no pending change")
 
 	// Only this one's button discards it.
-	f.goes(f.web(http.MethodDelete, "/web/stacks/web/files/more.pkl", nil), "/stacks/web/edit")
-	f.goes(f.web(http.MethodPost, "/web/stacks/web/change/discard", nil), "/stacks/web")
-	f.api(http.MethodGet, "/api/stacks/web/change", "", 404)
+	f.goes(f.web(http.MethodDelete, "/web/stacks/local/web/files/more.pkl", nil), "/stacks/local/web/edit")
+	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/change/discard", nil), "/stacks/local/web")
+	f.api(http.MethodGet, "/api/stacks/local/web/change", "", 404)
 
 	log := auditFile(t, f.s)
 	f.says(log, "repository.changes.set", "stack.change.push", "stack.change.discard")
@@ -196,7 +198,7 @@ func TestChangeOfARepositorysStackInTheBrowser(t *testing.T) {
 
 func TestChangeOfARepositorysStackByAPI(t *testing.T) {
 	f := newChangeFixture(t)
-	const file, change = "/api/stacks/web/change/files/compose.pkl", "/api/stacks/web/change"
+	const file, change = "/api/stacks/local/web/change/files/compose.pkl", "/api/stacks/local/web/change"
 	body := func(text string) string {
 		b, _ := json.Marshal(map[string]string{"content": changeRecipe + text})
 		return string(b)
@@ -212,8 +214,8 @@ func TestChangeOfARepositorysStackByAPI(t *testing.T) {
 	f.api(http.MethodPut, file, `{"contents":"x"}`, 400, "unknown field")
 	f.api(http.MethodPut, file, `{}`, 400, "ontent")
 	f.api(http.MethodDelete, file, "", 400, "entrypoint")
-	f.api(http.MethodPut, "/api/stacks/web/change/files/nginx.conf", body(""), 400)
-	f.api(http.MethodPut, "/api/stacks/web/change/files/..%2Fdb%2Fcompose.pkl", body(""), 400)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/nginx.conf", body(""), 400)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/..%2Fdb%2Fcompose.pkl", body(""), 400)
 	stale := withToken(f.ownerToken, http.MethodPut, file)
 	stale.Header.Set("If-Match", store.ContentHash([]byte(changeRecipe)))
 	stale.Body, stale.ContentLength = io.NopCloser(strings.NewReader(body("// two\n"))), int64(len(body("// two\n")))
@@ -234,7 +236,7 @@ func TestChangeOfARepositorysStackByAPI(t *testing.T) {
 	f.git("config", "receive.denyCurrentBranch", "ignore")
 	f.api(http.MethodPost, change+"/push", `{"token":"`+token+`"}`, 409, "also changed in the repository")
 	f.api(http.MethodGet, change, "", 200, `"state":"conflict"`, `"conflict":true`, `"-// theirs"`)
-	f.web(http.MethodGet, "/stacks/web/change", nil, "The repository changed the same files", "Keep mine")
+	f.web(http.MethodGet, "/stacks/local/web/change", nil, "The repository changed the same files", "Keep mine")
 	if f.git("rev-parse", "main") != head {
 		t.Error("a conflict moved the branch")
 	}
@@ -244,19 +246,19 @@ func TestChangeOfARepositorysStackByAPI(t *testing.T) {
 	if got := f.git("log", "-1", "--format=%s", "main"); got != "Update web from Brine\n" {
 		t.Errorf("the message is %q", got)
 	}
-	f.api(http.MethodGet, "/api/stacks/web/files/compose.pkl", "", 200, "// one")
+	f.api(http.MethodGet, "/api/stacks/local/web/files/compose.pkl", "", 200, "// one")
 
 	f.api(http.MethodPut, file, body("// off\n"), 204)
 	f.web(http.MethodPost, "/web/repositories/homelab/changes", nil, "Saved")
 	f.api(http.MethodPost, change+"/push", `{"token":"x"}`, 403)
-	f.web(http.MethodGet, "/stacks/web/change", nil, "not allowed", "Discard")
+	f.web(http.MethodGet, "/stacks/local/web/change", nil, "not allowed", "Discard")
 	f.api(http.MethodDelete, change, "", 204)
 }
 
 func TestChangeRoutesRefuse(t *testing.T) {
 	f := newChangeFixture(t)
 	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
-	f.api(http.MethodPut, "/api/stacks/web/change/files/compose.pkl", `{"content":"kept = 1"}`, 204)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/compose.pkl", `{"content":"kept = 1"}`, 204)
 	head := f.git("rev-parse", "main")
 	f.git("config", "receive.denyCurrentBranch", "ignore")
 	token := `{"token":"` + f.token("web") + `"}`
@@ -267,16 +269,16 @@ func TestChangeRoutesRefuse(t *testing.T) {
 	for _, route := range []struct{ method, path, body string }{
 		{http.MethodPost, "/web/repositories/homelab/changes", ""},
 		{http.MethodPut, "/api/repositories/homelab/changes", `{"allow_changes":false}`},
-		{http.MethodGet, "/stacks/NAME/change", ""},
-		{http.MethodPost, "/web/stacks/NAME/change/push", ""},
-		{http.MethodPost, "/web/stacks/NAME/change/keep", ""},
-		{http.MethodPost, "/web/stacks/NAME/change/discard", ""},
-		{http.MethodGet, "/api/stacks/NAME/change", ""},
-		{http.MethodDelete, "/api/stacks/NAME/change", ""},
-		{http.MethodPost, "/api/stacks/NAME/change/push", token},
-		{http.MethodPost, "/api/stacks/NAME/change/keep", token},
-		{http.MethodPut, "/api/stacks/NAME/change/files/compose.pkl", `{"content":"x = 1"}`},
-		{http.MethodDelete, "/api/stacks/NAME/change/files/part.pkl", ""},
+		{http.MethodGet, "/stacks/local/NAME/change", ""},
+		{http.MethodPost, "/web/stacks/local/NAME/change/push", ""},
+		{http.MethodPost, "/web/stacks/local/NAME/change/keep", ""},
+		{http.MethodPost, "/web/stacks/local/NAME/change/discard", ""},
+		{http.MethodGet, "/api/stacks/local/NAME/change", ""},
+		{http.MethodDelete, "/api/stacks/local/NAME/change", ""},
+		{http.MethodPost, "/api/stacks/local/NAME/change/push", token},
+		{http.MethodPost, "/api/stacks/local/NAME/change/keep", token},
+		{http.MethodPut, "/api/stacks/local/NAME/change/files/compose.pkl", `{"content":"x = 1"}`},
+		{http.MethodDelete, "/api/stacks/local/NAME/change/files/part.pkl", ""},
 	} {
 		send := func(r *http.Request) *httptest.ResponseRecorder {
 			r.Body, r.ContentLength = io.NopCloser(strings.NewReader(route.body)), int64(len(route.body))
@@ -314,9 +316,45 @@ func TestChangeRoutesRefuse(t *testing.T) {
 			}
 		}
 	}
-	f.api(http.MethodGet, "/api/stacks/web/change", "", 200, "+kept = 1")
+	f.api(http.MethodGet, "/api/stacks/local/web/change", "", 200, "+kept = 1")
 	f.api(http.MethodGet, "/api/repositories/homelab", "", 200, `"allow_changes":true`)
 	if f.git("rev-parse", "main") != head {
 		t.Error("something was pushed")
+	}
+}
+
+// A change is to the stack that was locked, also when its address says something
+// else by the time the lock is had.
+func TestAChangeIsToTheStackThatWasLocked(t *testing.T) {
+	f := newChangeFixture(t)
+	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
+	unlock, err := f.s.Agent.Dill().LockStackContext(t.Context(), "web")
+	testutil.OK(t, err)
+	body, _ := json.Marshal(map[string]string{"content": changeRecipe + "// waited\n"})
+	r := withToken(f.ownerToken, http.MethodPut, "/api/stacks/local/web/change/files/compose.pkl")
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answer <- f.send(r) }()
+	waiting := func() bool {
+		all := make([]byte, 1<<22)
+		for _, one := range strings.Split(string(all[:runtime.Stack(all, true)]), "\n\n") {
+			if strings.Contains(one, "LockStackContext") && strings.Contains(one, ".editChange(") {
+				return true
+			}
+		}
+		return false
+	}
+	for !waiting() {
+		select {
+		case w := <-answer:
+			t.Fatal("answered without the lock:", w.Code, w.Body)
+		default:
+			runtime.Gosched()
+		}
+	}
+	testutil.OK(t, f.s.Stacks.SetHost("web", "h1"))
+	unlock()
+	if w := <-answer; w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, w.Body)
 	}
 }

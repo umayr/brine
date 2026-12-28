@@ -20,7 +20,7 @@ func TestUnsafeOrMissingEntrypointRemainsDiscoverableAndRecoverable(t *testing.T
 			testutil.OK(t, os.MkdirAll(repo, 0700))
 			entry := filepath.Join(repo, "compose.pkl")
 			testutil.Write(t, entry, "original")
-			stack, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic"}, "")
+			stack, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic"}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestUnsafeOrMissingWorkspaceCanBeReconfigured(t *testing.T) {
 			folder := filepath.Join(repo, "nested")
 			testutil.Write(t, filepath.Join(folder, "compose.pkl"), "old")
 			testutil.Write(t, filepath.Join(repo, "compose.pkl"), "repaired")
-			if _, err := st.CreateFromGit("demo", "demo", &store.GitSource{URL: "synthetic", Folder: "nested"}, ""); err != nil {
+			if _, err := st.CreateFromGit("demo", "", "demo", &store.GitSource{URL: "synthetic", Folder: "nested"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			testutil.OK(t, os.RemoveAll(folder))

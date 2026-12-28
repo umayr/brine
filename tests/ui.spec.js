@@ -56,7 +56,7 @@ test('editor warns about unsaved changes and clears warning after save', async (
     const form = document.querySelector('#editor-form');
     form.dispatchEvent(new CustomEvent('htmx:beforeRequest', { bubbles: true }));
     form.dispatchEvent(new CustomEvent('htmx:beforeOnLoad', { bubbles: true, detail: {
-      xhr: { status: 200, getResponseHeader: name => (name === 'Brine-File-Hash' ? 'saved' : '/stacks/example') }
+      xhr: { status: 200, getResponseHeader: name => (name === 'Brine-File-Hash' ? 'saved' : '/stacks/local/example') }
     }}));
   });
   await expect(page.locator('[name="base"]')).toHaveValue('saved');

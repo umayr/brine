@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { testPort, testURL } = require('./helpers/ports.cjs');
+const { stackPath } = require('./helpers/stack.cjs');
 
 // A real Brine, without sign-in or an engine, over a repository made here.
 const root = path.resolve(__dirname, '..');
@@ -118,7 +119,7 @@ test('another address is reviewed and then changed, by keyboard', async ({ page 
   await place.getByLabel('Address', { exact: true }).fill('https://user:synthetic@example.invalid/x.git');
   await place.getByLabel('Address', { exact: true }).press('Enter');
   await expect(place.locator('#repo-place-review')).toContainText('password');
-  await page.goto(base + '/stacks/web');
+  await page.goto(base + stackPath('web'));
   await page.screenshot({ path: info.outputPath('stack-moved.png'), fullPage: true });
 });
 
@@ -150,7 +151,7 @@ test('a workspace stack is switched after its difference is shown', async ({ pag
   await fits(page);
   await page.screenshot({ path: info.outputPath('phone-switch.png'), fullPage: true });
   await page.getByRole('button', { name: 'Switch to the repository' }).press('Enter');
-  await expect(page).toHaveURL(base + '/stacks/notes');
+  await expect(page).toHaveURL(base + stackPath('notes'));
   await page.getByRole('tab', { name: 'Compose' }).click();
   await expect(page.locator('#panel-Compose').getByRole('link', { name: /homelab/ })).toBeVisible();
 });

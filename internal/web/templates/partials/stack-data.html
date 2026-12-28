@@ -1,4 +1,4 @@
-{{$post := printf "/web/stacks/%s/data" .Stack}}
+{{$post := printf "/web/stacks/%s/data" .Ref}}
 {{if .Crumbs}}
 <form method="post" action="{{$post}}/download">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="name" value="{{.Place}}">

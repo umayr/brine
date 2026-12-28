@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -265,5 +269,64 @@ func TestDownByLabelsNeedsTheTypedName(t *testing.T) {
 	}
 	if f.lastReq.GetRequest().GetRecipe() != nil || f.lastReq.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
 		t.Fatalf("sent %v", f.lastReq.GetRequest())
+	}
+}
+
+// movedFrom is a host that a stack was moved off: it has the move's state, and
+// says which secret files it is told to remove.
+type movedFrom struct {
+	secretHost
+	state   string
+	removed []string
+}
+
+func (h *movedFrom) MoveStatus(context.Context, *agentapi.MoveStatusRequest, ...grpc.CallOption) (*agentapi.MoveStatusResponse, error) {
+	return &agentapi.MoveStatusResponse{Answer: &agentapi.MoveAnswer{Answer: &agentapi.MoveAnswer_State{State: &agentapi.MoveState{State: h.state}}}}, nil
+}
+
+func (h *movedFrom) RemoveSecret(_ context.Context, in *agentapi.RemoveSecretRequest, _ ...grpc.CallOption) (*agentapi.RemoveSecretResponse, error) {
+	h.removed = append(h.removed, in.GetName())
+	return &agentapi.RemoveSecretResponse{}, nil
+}
+
+// A new stack of the name on the host one was moved off gets none of its secret
+// files. While the move's mark is there nothing is written or removed, and after
+// that they are removed before the new one's next operation.
+func TestAMovedStacksSecretFilesAreNotTheNextOnes(t *testing.T) {
+	t.Parallel()
+	f := lifecycleHost()
+	h := &movedFrom{secretHost: secretHost{f}, state: host.MoveMarked}
+	s, in := setup(t, f)
+	dataDir := t.TempDir()
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
+	records := secretfiles.NewStore(dataDir, stacks)
+	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
+	s.Secrets = secretfiles.NewManager(records)
+	s.Secrets.Providers = oneValue{}
+	s.Dir, s.Known = dir{h}, stacks.Get
+	testutil.OK(t, stacks.SetHost("web", "h1"))
+	in.Action = ActionStart
+	if _, err := s.Plan(context.Background(), in); err != nil || f.written == 0 {
+		t.Fatal(err, f.written)
+	}
+	// It moves to h2, and h1 gets a new stack of its name.
+	testutil.OK(t, stacks.SetHost("web", "h2"))
+	stacks.SetNewID(func(string) store.StackID { return "new-web" })
+	_, err := stacks.CreateFiles("h1", "web", "compose.pkl", map[string]string{"compose.pkl": "value = 2\n"})
+	testutil.OK(t, err)
+	in.Stack, f.written = "new-web", 0
+	refused := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "moved off this host") || f.written != 0 || len(h.removed) != 0 {
+			t.Errorf("%s: %v, written %d, removed %v", what, err, f.written, h.removed)
+		}
+	}
+	_, err = s.Plan(context.Background(), in)
+	refused("plan", err)
+	refused("removal with the stack", s.RemoveSecretFiles(context.Background(), "new-web", "h1"))
+	h.state = host.MoveCancelled
+	if _, err := s.Plan(context.Background(), in); err != nil || f.written != 0 || !slices.Equal(h.removed, []string{"db"}) {
+		t.Errorf("once the mark is ended: %v, written %d, removed %v", err, f.written, h.removed)
 	}
 }
