@@ -1,6 +1,6 @@
 {{/* host-kept is Overview's line about the containers a take-over left stopped. */ -}}
 {{define "host-kept"}}<div data-host-kept>
-{{if .Unread}}<p class="stack-help" data-host-kept-unknown>Whether old containers are kept on {{.HostName}} is unknown. {{.Unread}}</p>
+{{if .Unread}}<div data-host-kept-unknown>{{template "ui/opens" (dict "ID" "host-kept-why" "Text" "Old containers unknown")}}<div id="host-kept-why" class="stack-help" hidden>{{.Unread}}</div></div>
 {{else}}{{with .Failed}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Not all removed</b>{{template "ui/alert-more"}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
 {{if .Containers}}<form hx-post="/web/stacks/{{.Ref}}/host/kept/remove" hx-target="#stack-kept" hx-swap="innerHTML" hx-disabled-elt="find button"{{if .CanRemove}} data-ask="Remove old containers" hx-confirm="Remove the old containers? Volumes, networks and images stay."{{end}}>
   <p class="stack-help">{{len .Containers}} old container{{if ne (len .Containers) 1}}s{{end}} kept{{if .CanRemove}} <button type="submit" class="ui-button ui-button-ghost ui-button-xs">Remove</button>{{end}}</p>

@@ -613,6 +613,7 @@ def shared(case):
         {"folder": "here", "name": here.name}, {"folder": "there", "name": there.name, "host": host.host},
         {"folder": "alone", "name": alone.name}]})
     ensure(status in (200, 201) and '"error"' not in body, "added the stacks", (status, body))
+    there.host = host.host
 
     for s in (here, there, alone):
         s.ok()
@@ -624,7 +625,7 @@ def shared(case):
 
     commit({"shared/web.pkl": module("America/Halifax")})
     status, body = brine.api("POST", path + "/sync")
-    ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
+    ensure(status == 200 and sorted(m.split("/")[1] for m in json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
     for s in (here, there):
         plan = s.plan()
         ensure("data-host-nothing" not in plan["html"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
@@ -980,7 +981,7 @@ def runs(case):
         ensure(status == want, f"{method} {path}", (status, text))
         return json.loads(text)
 
-    run = ask("POST", "/api/runs", {"name": "both", "action": "restart", "stacks": [one.name, two.name]}, 200)
+    run = ask("POST", "/api/runs", {"name": "both", "action": "restart", "stacks": [one.at, two.at]}, 200)
     path = "/api/runs/" + run["id"]
 
     def latest(state):
@@ -1000,7 +1001,7 @@ def runs(case):
     ensure(go() == ["succeeded", "succeeded"], "both restarted")
     wait_for(lambda: (one.starts(), two.starts()) == (starts[0] + 1, starts[1] + 1), 60, "one more start each")
     ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
-                      "stacks": [one.name, two.name]}, 200)
+                      "stacks": [one.at, two.at]}, 200)
     one.build(2, writes=False)
     ensure(go() == ["succeeded", "up_to_date"], "only the stack with a newer image is sent")
     one.expect(2)

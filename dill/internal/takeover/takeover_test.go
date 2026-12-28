@@ -295,6 +295,10 @@ func TestRefused(t *testing.T) {
 			c.AutoRemove = true
 			return nil
 		}},
+		"fixed restart policy": {want: "restart policy always", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
+			c.Restart, c.RestartFixed = "always", true
+			return nil
+		}},
 		"brine": {want: "Brine", change: func(c *orchestrator.HostContainer) []orchestrator.HostContainer {
 			c.Name = "shop-db"
 			c.Image = "ghcr.io/umayr/brine:1.0"

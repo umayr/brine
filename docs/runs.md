@@ -91,7 +91,7 @@ the run is working.
 | Route | Does |
 |---|---|
 | `GET /api/runs`, `/{id}` | List or read, with their executions |
-| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"deploy\|update\|restart\|stop\|start\|backup","stacks":["…"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
+| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"deploy\|update\|restart\|stop\|start\|backup","stacks":["host/name"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
 | `DELETE /api/runs/{id}?version=N` | Delete |
 | `POST /api/runs/{id}/plan` | `202` with `{"execution":"…"}`; read the run until it is `planned` |
 | `POST /api/runs/{id}/start` | `{"execution":"…"}` |

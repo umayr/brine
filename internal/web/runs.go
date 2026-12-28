@@ -117,7 +117,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	for _, name := range in.Stacks {
 		st, err := h.findAt(name)
 		if err != nil {
-			return run, runs.Invalid("There is no stack named " + strconv.Quote(name) + ".")
+			return run, runs.Invalid(noStackAt(name) + ".")
 		}
 		m := runs.Member{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
 		if targets != nil {
@@ -443,7 +443,7 @@ func (h *runPages) renderRunList(w http.ResponseWriter, r *http.Request, code in
 	if id := r.URL.Query().Get("group"); id != "" && typed == nil {
 		from, err := h.groups.groupRun(id, r.URL.Query().Get("action"), all)
 		if err != nil {
-			d.Error = sentence(err.Error()) + "."
+			d.Error = strings.TrimSuffix(sentence(err.Error()), ".") + "."
 		} else {
 			d.Form, d.Open = h.runForm(r, from), true
 		}
@@ -601,7 +601,7 @@ func (h *runPages) runStartForm(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- API
 
 func runsError(w http.ResponseWriter, err error) {
-	hooksReply(w, runsStatus(err), map[string]string{"error": sentence(err.Error()) + "."})
+	hooksReply(w, runsStatus(err), map[string]string{"error": strings.TrimSuffix(sentence(err.Error()), ".") + "."})
 }
 
 // runFor is v as ctx's request may see it. A token for chosen stacks sees a run

@@ -232,8 +232,10 @@ func TestRunRequestsAreChecked(t *testing.T) {
 			t.Errorf("%s saved a run: %d", name, code)
 		}
 	}
-	if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["local/gone"]}`)); code != http.StatusBadRequest {
-		t.Errorf("a stack that is not there: %d %s", code, body)
+	for at, want := range map[string]string{"local/gone": `There is no stack \"local/gone\"."`, "gone": `Write the stack \"gone\" as host/name."`} {
+		if code, body := send(api(owner, true, http.MethodPost, "/api/runs", `{"name":"x","action":"restart","stacks":["`+at+`"]}`)); code != http.StatusBadRequest || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s", at, code, body)
+		}
 	}
 	token := f.token(t, "ci", auth.RoleOwner)
 	scheduled := withToken(token, http.MethodPost, "/api/runs")

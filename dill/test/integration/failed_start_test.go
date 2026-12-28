@@ -26,7 +26,8 @@ func TestDillRealEngineFailedStartKeepsSiblings(t *testing.T) {
 	runDillDown(t, env.engine, stack, bin, "-f", cfg, "down")
 	blocker := stack + "-blocker"
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "rm", "-f", blocker) })
-	runEngine(t, env.engine, "run", "-d", "--name", blocker, "-p", "127.0.0.1::8080", "docker.io/library/busybox:1.36", "sleep", "300")
+	// Another image: one of the service's own on its port is a second copy of it.
+	runEngine(t, env.engine, "run", "-d", "--name", blocker, "-p", "127.0.0.1::8080", "docker.io/library/alpine:3.20", "sleep", "300")
 	address := runEngine(t, env.engine, "port", blocker, "8080/tcp")
 	_, port, err := net.SplitHostPort(strings.TrimSpace(strings.Split(address, "\n")[0]))
 	if err != nil {

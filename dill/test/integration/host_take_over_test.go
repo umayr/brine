@@ -34,6 +34,23 @@ type oldApp struct {
 	worker bool
 	// conf is a folder the database mounts beside its volume, or "".
 	conf string
+	// restart is the policy both containers have.
+	restart string
+}
+
+// keepsRestart reports whether the engine cannot change a restart policy, as
+// Podman before 5.1.
+func keepsRestart(t *testing.T, env string) bool {
+	t.Helper()
+	if env != "podman" {
+		return false
+	}
+	var major, minor int
+	v := runEngine(t, env, "version", "--format", "{{.Server.Version}}")
+	if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
+		t.Fatalf("Podman's version %q: %v", v, err)
+	}
+	return major < 5 || major == 5 && minor < 1
 }
 
 // removeNow removes a container, if there is one, without waiting for it to
@@ -53,7 +70,10 @@ func startOldApp(f *applyFixture, dbArgs ...string) *oldApp {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	app := &oldApp{f: f, db: f.stack + "-db", web: f.stack + "-web", data: f.stack + "_old-data", hostPort: listener.Addr().(*net.TCPAddr).Port}
+	app := &oldApp{f: f, db: f.stack + "-db", web: f.stack + "-web", data: f.stack + "_old-data", hostPort: listener.Addr().(*net.TCPAddr).Port, restart: "unless-stopped"}
+	if keepsRestart(f.t, f.env) {
+		app.restart = "no"
+	}
 	listener.Close()
 	f.t.Cleanup(func() {
 		for _, name := range []string{app.db, app.web, app.db + ".dill-taken-over", app.web + ".dill-taken-over"} {
@@ -64,7 +84,7 @@ func startOldApp(f *applyFixture, dbArgs ...string) *oldApp {
 	runEngine(f.t, f.env, "pull", applyImage)
 	f.volume(f.t, app.data)
 	labels := func(service string) []string {
-		return []string{"--label", "com.docker.compose.project=" + f.stack, "--label", "com.docker.compose.service=" + service, "--restart", "unless-stopped"}
+		return []string{"--label", "com.docker.compose.project=" + f.stack, "--label", "com.docker.compose.service=" + service, "--restart", app.restart}
 	}
 	runEngine(f.t, f.env, slices.Concat([]string{"run", "-d", "--name", app.db}, labels("db"), dbArgs, []string{"-v", app.data + ":/data", applyImage,
 		"sh", "-c", "[ -f /data/index.html ] || echo old-data > /data/index.html; trap 'exit 0' TERM; while true; do sleep 1; done"})...)
@@ -134,7 +154,7 @@ func (a *oldApp) restored(ids [2]string) {
 	a.f.t.Helper()
 	for i, name := range []string{a.db, a.web} {
 		id, state, restart := a.container(name)
-		if id != ids[i] || state != "running" || restart != "unless-stopped" {
+		if id != ids[i] || state != "running" || restart != a.restart {
 			a.f.t.Fatalf("%s: id %s state %s restart %s", name, id, state, restart)
 		}
 	}
@@ -442,6 +462,19 @@ func (a *oldApp) refusedFor(r host.Request, name, why string) {
 	a.serves("old-data")
 }
 
+func TestHostTakeOverRefusesAFixedRestartPolicy(t *testing.T) {
+	f := newApplyFixture(t)
+	if !keepsRestart(t, f.env) {
+		t.Skip("this engine can change a restart policy")
+	}
+	app := startOldApp(f)
+	app.recipe(serve)
+	runEngine(t, f.env, "rm", "-f", "-t", "0", app.db)
+	runEngine(t, f.env, "run", "-d", "--name", app.db, "--label", "com.docker.compose.project="+f.stack, "--label", "com.docker.compose.service=db",
+		"--restart", "always", "-v", app.data+":/data", applyImage, "sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+	app.refusedFor(f.request(), app.db, "restart policy always")
+}
+
 func TestHostTakeOverRefusesAnotherWriter(t *testing.T) {
 	f := newApplyFixture(t)
 	app := startOldApp(f)
@@ -615,6 +648,10 @@ func TestHostTakeOverHoldsAStoppedContainerThatStartsAgain(t *testing.T) {
 	}) {
 		t.Fatalf("planning beside it: %v %+v", err, failure)
 	}
-	runEngine(t, f.env, "update", "--restart", "no", backup)
+	if keepsRestart(t, f.env) {
+		removeNow(f.env, backup)
+	} else {
+		runEngine(t, f.env, "update", "--restart", "no", backup)
+	}
 	f.plan(f.request())
 }
