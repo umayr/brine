@@ -462,6 +462,8 @@ func doneWords(rec *hostdeploy.Record) string {
 		return "Torn down"
 	case hostdeploy.ActionRecover:
 		return "Recovered " + string(rec.Recover()) + " containers"
+	case hostdeploy.ActionSave:
+		return "Backed up"
 	}
 	return "Deployed"
 }
@@ -484,6 +486,8 @@ func actionLabel(a hostdeploy.Action) string {
 		return "Run job"
 	case hostdeploy.ActionRecover:
 		return "Recover"
+	case hostdeploy.ActionSave:
+		return "Backup"
 	}
 	return "Deploy"
 }
@@ -717,7 +721,8 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := hostdeploy.Action(r.PostFormValue("action"))
-	if !hostdeploy.KnownAction(action) {
+	// A save is only Brine's backup, never reviewed.
+	if !hostdeploy.KnownAction(action) || action == hostdeploy.ActionSave {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}

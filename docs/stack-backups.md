@@ -1,7 +1,8 @@
 # Scheduled stack backups
 
 A stack can name one of its **jobs** as its backup. Brine runs it daily
-and on **Backup** and records how it ended. This is not
+and on **Backup** and records how it ended. The schedule can instead
+[save the stack's data](#save-the-stacks-data). This is not
 [Brine's own backup](control-plane-recovery.md) or
 [snapshots](snapshots.md). Needs [webhooks](webhooks.md) on.
 
@@ -27,6 +28,28 @@ Owner only, in a signed-in browser. The schedule has no credential and does not
 expire. It is bound to the stack's target: after moving the stack, save it again.
 The job runs like [Run job](deploying.md#jobs), with current files, variables and
 secrets; the services it depends on must be running.
+
+## Save the stack's data
+
+A schedule can have no job: it then saves the data of the services with a
+[snapshot block](snapshots.md), daily or on one weekday, and changes nothing
+else. The **Backups** tab cannot set one up yet. A stack has one backup
+schedule, of either kind.
+
+- It runs the files of the last successful deploy on the stack's present host,
+  never newer ones.
+- Nothing is sent without such a deploy, when the newest deploy did not succeed,
+  its files are gone, the engine changed, variables or secrets changed since, or
+  it has no snapshot block: deploy the stack. Where approval is required, that
+  deploy must have been approved; the save needs no second person.
+- When none of the services to save is running, the run is **Skipped**. It
+  raises no alert, but the backup is late once the age limit passes (by default
+  36 hours, or 180 for a weekly schedule).
+- Brine waits up to 24 hours for it.
+- Expired snapshots are [deleted](snapshots.md#deleting-expired-snapshots) after
+  a successful save, where they have a remove command.
+- History lists it as a backup, and its snapshots are restored like any other.
+  A failed one alerts as a failed job backup does.
 
 ## Add a job
 
@@ -125,8 +148,8 @@ read-only backups, then removes it, so the live database is untouched.
 |---|---|
 | Succeeded, Failed | What the host reported |
 | Did not run | Refused before sending (host not connected, stack busy) |
-| Skipped | Not started within an hour of its time, last outcome unknown, or Brine was not running |
-| Unknown | No final answer (also after 2 hours). **Never sent again** |
+| Skipped | Not started within an hour of its time, last outcome unknown, Brine was not running, or no service to save was running |
+| Unknown | No final answer (also after 2 hours, or 24 for saved data). **Never sent again** |
 
 A run waits for other work on the stack and may start up to an hour late. An
 unknown run holds later ones until you check the target and resolve it under
@@ -145,6 +168,7 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stack
 curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/stacks/local/app/backup
 ```
 
-`GET` returns the schedule, last run and `restore_proven: false`. `POST` is Back
-up now: `202` with request and backup IDs, or `409` if nothing started, such as
-when the stack file no longer has the job.
+`GET` returns the schedule, last run and `restore_proven: false`; `job` is empty
+for saved data, and `day` (`mon` to `sun`) is there for a weekly schedule.
+`POST` is Back up now, of either kind: `202` with request and backup IDs, or
+`409` if nothing started, such as when the stack file no longer has the job.

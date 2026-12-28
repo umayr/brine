@@ -55,6 +55,10 @@ const (
 	// ActionRecover keeps the previous or the current containers of an update
 	// that was interrupted. It needs no project.
 	ActionRecover = host.Recover
+	// ActionSave saves the data of the stack's services and changes nothing
+	// else: see save.go. It is not a deploy. Only Brine's backup asks for it,
+	// never a review.
+	ActionSave = host.Save
 )
 
 // Dill's reasons that the pages act on.

@@ -167,8 +167,9 @@ func StateFrom(mine []*hostdeploy.Record, host string, pendingAfter time.Duratio
 	d := deriveDeployed(attempts, time.Now().UTC(), pendingAfter)
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
-		// A job changes neither what is deployed nor whether it is stopped.
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.ActionName() == hostdeploy.ActionJob {
+		// Neither a job nor a save changes what is deployed or whether it is
+		// stopped.
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || !mayChange(rec) {
 			continue
 		}
 		if newest == nil || rec.Sent().After(newest.Sent()) {
@@ -180,6 +181,12 @@ func StateFrom(mine []*hostdeploy.Record, host string, pendingAfter time.Duratio
 		d.Stopped = d.Last != nil && newest != d.Last && newest.ActionName() == hostdeploy.ActionStop && newest.Sent().After(d.Last.Sent())
 	}
 	return d
+}
+
+// mayChange reports whether the request's action can change what the stack
+// runs or whether it does.
+func mayChange(r *hostdeploy.Record) bool {
+	return r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
@@ -369,7 +376,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	}
 	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Same: records.SameSource(st.ID), Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
 	for _, r := range recs {
-		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
+		if r.Host != host || r.State == hostdeploy.StateReviewed || !mayChange(r) {
 			continue
 		}
 		if out.Newest == nil || r.Sent().After(out.Newest.Sent()) {

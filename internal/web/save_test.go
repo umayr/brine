@@ -1,0 +1,316 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/registrylogin"
+	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// saveRig is the rig with "web" deployed on h1, a service of it to save and
+// running, and the deploy's files kept on the host.
+func saveRig(t *testing.T) (*deployRig, *hostdeploy.Record) {
+	t.Helper()
+	r := newDeployRig(t)
+	r.post("/web/stacks/local/web/host", url.Values{"host": {"h1"}})
+	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+	// Its snapshot commands run in the same image.
+	r.host.Images[0].Snapshots = []string{"web"}
+	deployed := r.apply(t, r.plan(nil))
+	r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: deployed.SnapshotID, Stack: "web", Digest: deployed.ArchiveDigest}}
+	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running",
+		Labels: map[string]string{"dill.stack": "web", "dill.service": "web"}}}
+	return r, deployed
+}
+
+func (r *deployRig) save() (hostdeploy.AutomateResult, error) {
+	return r.handler.Deploys.SaveData(context.Background(), "web", nil)
+}
+
+// A save runs the files of the last deploy, not the source as it is now, and
+// is no deploy itself.
+func TestSaveSendsTheDeployedFiles(t *testing.T) {
+	t.Parallel()
+	r, deployed := saveRig(t)
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// never deployed\n"))
+	uploads := r.host.Uploads
+	got, err := r.save()
+	if err != nil || !got.Sent || got.Record.Outcome != hostdeploy.OutcomeSucceeded || got.Record.Succeeded() {
+		t.Fatalf("save: %v %+v", err, got.Record)
+	}
+	sent := r.host.Applied.GetRequest()
+	if sent.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_SAVE || r.host.Uploads != uploads ||
+		sent.GetRecipe().GetSnapshotId() != deployed.SnapshotID || len(sent.GetImages()) != 0 ||
+		sent.GetRecipe().GetEntrypoint() != r.host.PlanReqs[0].GetRequest().GetRecipe().GetEntrypoint() {
+		t.Fatalf("sent: %v, %d uploads", sent, r.host.Uploads-uploads)
+	}
+	if got.Record.ActionName() != hostdeploy.ActionSave || got.Record.Base != deployed.RequestID {
+		t.Fatalf("record: %+v", got.Record)
+	}
+	hasAll(t, "history", r.history(), "Backed up", "stack backup")
+	// What it saved is offered for restore as other snapshots are.
+	r.host.Saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "scheduled", RequestId: got.Record.RequestID}}
+	hasAll(t, "snapshots", r.savedPage(), "data-snapshot-restore", "web:"+savedID)
+	// The next one still takes the deploy, not the save.
+	if got, err = r.save(); err != nil || got.Record.Base != deployed.RequestID {
+		t.Fatalf("second save: %v %+v", err, got.Record)
+	}
+	// Nobody reviews a save.
+	plans := len(r.host.PlanReqs)
+	if body := r.plan(url.Values{"action": {"save"}}); strings.Contains(body, "data-request=") || len(r.host.PlanReqs) != plans {
+		t.Fatalf("a save was reviewed: %s", body)
+	}
+}
+
+func TestSaveRefusals(t *testing.T) {
+	t.Parallel()
+	change := func(t *testing.T, r *deployRig, rec *hostdeploy.Record, f func(*hostdeploy.Record)) {
+		t.Helper()
+		f(rec)
+		testutil.OK(t, r.svc.Store.Save(rec))
+	}
+	for name, c := range map[string]struct {
+		set  func(*testing.T, *deployRig, *hostdeploy.Record)
+		want error // nil for any error
+	}{
+		"deploy failed": {func(t *testing.T, r *deployRig, _ *hostdeploy.Record) {
+			r.host.Outcome = hostdeploy.OutcomeFailed
+			r.apply(t, r.plan(nil))
+		}, hostdeploy.ErrSaveDeployFailed},
+		"files gone": {func(_ *testing.T, r *deployRig, _ *hostdeploy.Record) { r.host.Snapshots = nil }, hostdeploy.ErrSaveFilesGone},
+		"other engine": {func(t *testing.T, r *deployRig, rec *hostdeploy.Record) {
+			change(t, r, rec, func(rec *hostdeploy.Record) { rec.EngineID = "docker:two" })
+		}, hostdeploy.ErrEngineChanged},
+		"variables changed": {func(t *testing.T, r *deployRig, rec *hostdeploy.Record) {
+			change(t, r, rec, func(rec *hostdeploy.Record) { rec.VariablesDigest = "other" })
+		}, hostdeploy.ErrSaveVariables},
+		"secrets changed": {func(t *testing.T, r *deployRig, rec *hostdeploy.Record) {
+			change(t, r, rec, func(rec *hostdeploy.Record) { rec.BindingsRevision++ })
+		}, hostdeploy.ErrSaveSecrets},
+		"no snapshot block": {func(_ *testing.T, r *deployRig, _ *hostdeploy.Record) {
+			r.host.Refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "no service of the recipe has a snapshot block, so there is nothing to save"}
+		}, hostdeploy.ErrNoSnapshotBlock},
+		"nothing running": {func(_ *testing.T, r *deployRig, _ *hostdeploy.Record) { r.host.Existing[0].State = "exited" }, hostdeploy.ErrNothingRunning},
+		"approval required of the deploy": {func(t *testing.T, r *deployRig, rec *hostdeploy.Record) {
+			testutil.OK(t, r.store.SetApproval("web", true, "local"))
+			change(t, r, rec, func(rec *hostdeploy.Record) { at := rec.SentAt.Add(48 * 60 * 60 * 1e9); rec.SentAt = &at })
+		}, hostdeploy.ErrBackupWaits},
+		"read-only host": {func(_ *testing.T, r *deployRig, _ *hostdeploy.Record) { r.host.ReadOnly = true }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, deployed := saveRig(t)
+			c.set(t, r, deployed)
+			applies := r.host.Applies
+			got, err := r.save()
+			if err == nil || got.Sent || r.host.Applies != applies || c.want != nil && !errors.Is(err, c.want) {
+				t.Fatalf("%v sent=%v applies=%d", err, got.Sent, r.host.Applies-applies)
+			}
+		})
+	}
+	t.Run("never deployed", func(t *testing.T) {
+		t.Parallel()
+		r := newDeployRig(t)
+		r.post("/web/stacks/local/web/host", url.Values{"host": {"h1"}})
+		if got, err := r.save(); !errors.Is(err, hostdeploy.ErrSaveNeverDeployed) || got.Sent || r.host.Applies != 0 {
+			t.Fatal(err, got.Sent)
+		}
+	})
+}
+
+// Where approval is required, a save of an approved deploy needs no second
+// person of its own.
+func TestSaveOfAnApprovedDeployNeedsNobody(t *testing.T) {
+	t.Parallel()
+	r, deployed := saveRig(t)
+	testutil.OK(t, r.store.SetApproval("web", true, "local"))
+	at := deployed.SentAt.Add(48 * 60 * 60 * 1e9)
+	deployed.SentAt, deployed.ApprovedBy = &at, "sso:alice"
+	testutil.OK(t, r.svc.Store.Save(deployed))
+	got, err := r.save()
+	if err != nil || !got.Sent || got.Record.ApprovedBy != "" {
+		t.Fatal(err, got.Sent)
+	}
+}
+
+// A save whose answer was lost is neither succeeded nor failed, and nothing is
+// sent over it.
+func TestSaveWithALostAnswerIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	r, _ := saveRig(t)
+	r.host.NoResult = true
+	got, _ := r.save()
+	if !got.Sent || got.Record.Outcome == hostdeploy.OutcomeSucceeded || got.Record.Outcome == hostdeploy.OutcomeFailed {
+		t.Fatalf("%+v", got)
+	}
+	applies := r.host.Applies
+	r.host.NoResult = false
+	if again, err := r.save(); err == nil || again.Sent || r.host.Applies != applies {
+		t.Fatal("sent again", err)
+	}
+}
+
+// The stack's own data is scheduled on its page only, with no job, and each run
+// is shown and measured as it ended.
+func TestSaveSchedule(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	d := &backupOnceDispatcher{}
+	r.handler.Webhooks, r.handler.Triggers = svc, d
+	r.handler.Metrics = true
+	backupRecipe(t, r).Jobs(t, "backup")
+
+	const tab = "/web/stacks/local/web/backups"
+	form := func(of, job, day string) url.Values {
+		return url.Values{"of": {of}, "job": {job}, "day": {day}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"200"}}
+	}
+	for who, headers := range map[string]map[string]string{"signed out": nil, "token": hostsBearer(), "no CSRF": {"Cookie": r.session["Cookie"]}} {
+		if w := r.do("POST", tab, headers, form("data", "", "")); w.Code < 400 {
+			t.Fatalf("%s: %d", who, w.Code)
+		}
+	}
+	for name, f := range map[string]url.Values{
+		"no job, not said to be data": form("", "", ""),
+		"data with a job":             form("data", "backup", ""),
+		"no such day":                 form("data", "", "monday"),
+	} {
+		if w := r.post(tab, f); w.Code < 400 {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	stack, err := r.handler.Stacks.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := webhooks.StackID("web", stack.CreatedAt)
+	// The settings and API of triggers make no backup, with a job or without.
+	body, err := json.Marshal(webhooks.Trigger{Name: "data", StackID: id, TargetID: "local_fixture", Action: webhooks.ActionBackup, Enabled: true,
+		Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}})
+	testutil.OK(t, err)
+	req := httptest.NewRequest("POST", "/api/webhooks/triggers", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range r.session {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	r.router.ServeHTTP(w, req)
+	if w.Code < 400 {
+		t.Fatalf("a trigger of the API: %d %s", w.Code, w.Body.String())
+	}
+	if rows, err := svc.Triggers(context.Background()); err != nil || len(rows) != 0 {
+		t.Fatal("a refused request saved", rows, err)
+	}
+
+	if w := r.post(tab, form("data", "", "sun")); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	hasAll(t, "API", r.do("GET", "/api/stacks/local/web/backup", hostsBearer(), nil).Body.String(), `"job":""`, `"day":"sun"`)
+	schedule, err := svc.BackupTrigger(context.Background(), id)
+	if err != nil || schedule == nil || !schedule.SavesData() {
+		t.Fatal(schedule, err)
+	}
+	// Skipped is said without a concern while the limit has not passed.
+	for _, c := range []struct {
+		result        webhooks.TriggerResult
+		shown, metric string
+	}{
+		{webhooks.TriggerResult{Status: "rejected", Reason: webhooks.ReasonNothingRunning}, "Skipped", "skipped"},
+		{webhooks.TriggerResult{Status: "completed", Outcome: "failure", Reason: "execution_failed"}, "Saving failed. See History.", "failed"},
+		{webhooks.TriggerResult{Status: "rejected", Reason: "variables_changed_since_deploy"}, "variables changed", "did_not_run"},
+		{webhooks.TriggerResult{Status: "completed", Outcome: "success"}, "Saved", "succeeded"},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		d.result, d.ran = c.result, cancel
+		stopped := make(chan error, 1)
+		go func() { stopped <- svc.RunTriggers(ctx, d) }()
+		r.post(tab+"/run", nil)
+		for running := true; running; {
+			select {
+			case err := <-stopped:
+				testutil.OK(t, err)
+				running = false
+			case <-time.After(20 * time.Millisecond):
+				// A worker may drop what was queued before it started.
+				if last, err := svc.LastBackup(context.Background(), schedule.ID); ctx.Err() == nil && err == nil && (last == nil || last.Status != "accepted" && last.Status != "running") {
+					r.post(tab+"/run", nil)
+				}
+			}
+		}
+		cancel()
+		page := r.do("GET", tab, r.session, nil).Body.String()
+		hasAll(t, c.metric, page, c.shown)
+		hasAll(t, c.metric, r.scrape(), `brine_stack_last_backup_info{host="local",stack="web",result="`+c.metric+`"} 1`)
+	}
+}
+
+// A skipped run is no concern until the last backup is older than the limit.
+func TestSkippedSaveIsLateInTheEnd(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
+	at := func(age time.Duration, status webhooks.RequestStatus, reason string) *webhooks.IncomingRequest {
+		return &webhooks.IncomingRequest{Status: status, Outcome: "success", Reason: reason, CreatedAt: now.Add(-age)}
+	}
+	skipped := at(time.Hour, "rejected", webhooks.ReasonNothingRunning)
+	for name, c := range map[string]struct {
+		success *webhooks.IncomingRequest
+		created time.Duration
+		kind    string
+	}{
+		"new":         {nil, time.Hour, ""},
+		"never saved": {nil, 48 * time.Hour, "No backup recorded"},
+		"fresh":       {at(2*time.Hour, "completed", ""), 90 * time.Hour, ""},
+		"late":        {at(40*time.Hour, "completed", ""), 90 * time.Hour, "Backup overdue"},
+	} {
+		b := stackBackup{Stack: "web", Last: skipped, Success: c.success,
+			Schedule: webhooks.Trigger{Enabled: true, Action: webhooks.ActionBackup, MaxAgeHours: 36, CreatedAt: now.Add(-c.created)}}
+		got := ""
+		if items := stackBackupAttention(attentionInput{Now: now, StackBackups: []stackBackup{b}}); len(items) > 0 {
+			got = items[0].Kind
+		}
+		if got != c.kind {
+			t.Errorf("%s: %q, want %q", name, got, c.kind)
+		}
+	}
+}
+
+// A save's own plan lists no images, so the login its snapshot commands may
+// need comes from the images of the deploy. A save is never the running version.
+func TestSaveCarriesTheSavedLogin(t *testing.T) {
+	t.Parallel()
+	r, deployed := saveRig(t)
+	store := registrylogin.Open(t.TempDir())
+	login, err := registrylogin.New("registry.example.com", "reader", "saved-password", true, nil)
+	testutil.OK(t, err)
+	testutil.OK(t, store.Save(login))
+	r.svc.Login = store.For
+	got, err := r.save()
+	if err != nil || !got.Sent {
+		t.Fatal(err)
+	}
+	if sent := r.host.Applied.GetLogins(); len(sent) != 1 || sent[0].GetRegistry() != "registry.example.com" {
+		t.Fatalf("%d logins sent", len(sent))
+	}
+	records, err := r.svc.Store.List("web")
+	testutil.OK(t, err)
+	if now := hostdeploy.RunningNow(records); now == nil || now.RequestID != deployed.RequestID || hostdeploy.Unsettled(records) {
+		t.Fatalf("running: %+v", now)
+	}
+}
