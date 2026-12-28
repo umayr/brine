@@ -67,6 +67,12 @@ are under a name. A service without `restart` gets `unless-stopped`, where it
 had `no`: write `restart = "no"` to leave it as it was, or let the plan recreate
 it.
 
+**From 0.46 or older: turning webhooks off turns off less.** The switch and
+`--webhooks-enabled=false` now stop only events and signed requests. Where it was
+off, alerts, schedules, updates by themselves and starting apps again **act
+again** after the upgrade, as they were set up. Before upgrading, remove or pause
+what should not.
+
 **From 0.42 or older: more is on without options.** Webhooks and alerts, metrics
 history and a daily snapshot are on unless an option or the settings file says
 otherwise, and an owner switches each one in Settings. Triggers and schedules set

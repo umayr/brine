@@ -361,7 +361,7 @@
       ep.name,
       `<bdi>${esc(ep.url)}</bdi>`,
       manage
-        ? action("Test", "test", ep.id, "outline", `to ${ep.name}`) +
+        ? (data.on ? action("Test", "test", ep.id, "outline", `to ${ep.name}`) : "") +
             action("Edit", "edit-endpoint", ep.id, "ghost", ep.name) +
             action(
               ep.enabled ? "Pause" : "Enable",
@@ -507,7 +507,7 @@
           : `<ul>${read.map((a) => `<li>Attempt ${a.number} · ${a.http_status ? "HTTP " + a.http_status : esc(a.error_category)} · ${esc(new Date(a.at).toLocaleString())} · ${a.duration_ms} ms</li>`).join("") || "<li>No attempts yet</li>"}</ul>`) +
       opens(`hooks-payload-${esc(d.id)}`, "<span>What was sent</span>") +
       `<pre id="hooks-payload-${esc(d.id)}" hidden>${esc(JSON.stringify(d.event, null, 2))}</pre>` +
-      (data.can_manage
+      (data.can_manage && data.on
         ? `<div>${action("Send again", "redeliver", d.id, "outline")}</div>`
         : "")
     );

@@ -38,8 +38,8 @@ type bringStartView struct {
 	bringStart
 	// DefaultWait is how many days a rule waits that does not say.
 	DefaultWait int
-	// RuleOff says that Brine was started without what a rule needs.
-	RuleOff bool
+	// RuleOff says why there can be no rule.
+	RuleOff string
 	// Unreadable says that the saved choice is not known.
 	Unreadable bool
 }
@@ -55,7 +55,10 @@ func (v bringStartView) Form() updateRuleForm {
 // bringStartView reads the choice. Without one, or when it cannot be read, a
 // stack starts as any new one does and nothing updates by itself.
 func (h *bringPages) bringStartView() bringStartView {
-	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.Deploys.WaitDays(nil), RuleOff: h.hooks() == nil}
+	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.Deploys.WaitDays(nil)}
+	if h.Webhooks == nil {
+		v.RuleOff = h.noWebhooks()
+	}
 	data, err := os.ReadFile(h.startFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return v
@@ -69,7 +72,7 @@ func (h *bringPages) bringStartView() bringStartView {
 		return v
 	}
 	v.bringStart = saved
-	if v.RuleOff {
+	if v.RuleOff != "" {
 		v.Rule = nil
 	}
 	return v
@@ -147,7 +150,7 @@ func (h *bringPages) startBrought(r *http.Request, stack *store.Stack, start *br
 		return ""
 	}
 	ctx, release, ok := h.Auth.SubmissionLease(r)
-	if !ok || h.hooks() == nil {
+	if !ok || h.Webhooks == nil {
 		return "It does not update by itself: the rule could not be set."
 	}
 	defer release()

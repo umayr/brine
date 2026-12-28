@@ -69,6 +69,10 @@ type Trigger struct {
 // stack.
 func (t Trigger) stackOwn() bool { return t.Action == ActionBackup || t.Action == ActionAutoUpdate }
 
+// signed is whether a signed request runs the trigger, and not Brine by itself or
+// a person.
+func (t Trigger) signed() bool { return t.Schedule == nil && !t.Step }
+
 // Expired is the one test of a trigger's end date.
 func (t Trigger) Expired(now time.Time) bool {
 	return !t.NoEndDate && !now.Before(t.ExpiresAt)

@@ -81,7 +81,7 @@ func (s *Server) applyAlerts() error {
 	f := s.Settings
 	if s.webhooks == nil {
 		if len(f.Alerts) > 0 || f.Reliability != (settingsfile.Reliability{}) {
-			return fmt.Errorf("%s: alerts and reliability need webhooks: set webhooks = true, or start with --webhooks-enabled", f.Path)
+			return fmt.Errorf("%s: alerts and reliability need sign-in, and storage that can be opened; Brine's log says more", f.Path)
 		}
 		return nil
 	}

@@ -150,17 +150,6 @@ func (k *keeper) forget(targetID string) {
 	}
 }
 
-// forgetAll is forget for every target.
-func (k *keeper) forgetAll() {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	for key, a := range k.apps {
-		if !a.busy {
-			delete(k.apps, key)
-		}
-	}
-}
-
 // waiting is the services of a stack that wait for storage, and since when.
 func (k *keeper) waiting(targetID, stackID string) ([]string, time.Time) {
 	k.mu.Lock()

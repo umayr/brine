@@ -60,7 +60,7 @@ type Deps struct {
 	// checked without one.
 	Checks string
 	// Webhooks is the store of update rules and events, once it is open. It is
-	// nil where webhooks are off.
+	// nil where it could not be opened, and without sign-in.
 	Webhooks func() *webhooks.Service
 	// Timeout bounds one deploy, and a pull of a checkout. Zero is no bound.
 	Timeout time.Duration

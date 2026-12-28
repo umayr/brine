@@ -37,7 +37,7 @@ func (s *Server) withWebhookIngress(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if webhookIngressPath(r) && s.hooks() != nil {
+		if webhookIngressPath(r) && s.on(switches.Webhooks) {
 			s.webhooks.Ingress(s.webhookDispatcher).ServeHTTP(w, r)
 			return
 		}
@@ -45,15 +45,14 @@ func (s *Server) withWebhookIngress(next http.Handler) http.Handler {
 	})
 }
 
-// openWebhooks opens the webhooks, their alerts and what keeps apps running,
-// where they are on or can be switched on.
+// openWebhooks opens the store of webhooks, alerts, schedules and what keeps apps
+// running, whether or not the webhooks themselves are on. It needs sign-in.
 func (s *Server) openWebhooks() error {
-	state := s.switches.State(switches.Webhooks)
-	if state.Unavailable || state.By != "" && !state.On {
-		return nil
-	}
 	if !s.Auth.Enabled() {
-		return errors.New("webhooks require authentication")
+		if s.on(switches.Webhooks) {
+			return errors.New("webhooks require authentication")
+		}
+		return nil
 	}
 	dir := s.Config.WebhooksDir()
 	if e := webhooks.Provision(dir); e != nil {
@@ -103,5 +102,5 @@ func (s *Server) workWebhooks() {
 			log.Print("webhook trigger worker stopped; inspect request records and targets; do not retry uncertain operations")
 		}
 	})
-	s.workers.start("the update rules of groups", func(ctx context.Context) { s.follow(ctx, switches.Webhooks, s.syncGroupRules) })
+	s.workers.start("the update rules of groups", s.syncGroupRules)
 }

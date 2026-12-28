@@ -15,7 +15,7 @@ import (
 type Name string
 
 const (
-	// Webhooks is webhooks, alerts and starting apps again.
+	// Webhooks is the events sent to endpoints and the signed requests taken.
 	Webhooks       Name = "webhooks"
 	MetricsHistory Name = "metrics-history"
 	// Backup is the snapshots of Brine's own data.

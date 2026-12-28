@@ -490,7 +490,7 @@ Off for every stack. An owner turns it on for one stack under its name, with
 zone. A major version is never made by itself. **What its tags can take** there
 lists it for each service, by the number of its parts: `1.4.2` patch and minor,
 `17.2` minor only, and `17` or `latest` only a newer image of the same tag.
-Below 1.0, a minor step may break the app. It needs [webhooks](webhooks.md) on, and
+Below 1.0, a minor step may break the app. It needs sign-in, and
 [background checks](#newer-images) on. A
 [group](groups.md#update-rule-of-a-group) can give its stacks a rule.
 

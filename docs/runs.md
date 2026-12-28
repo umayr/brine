@@ -58,7 +58,7 @@ affected.
 
 A scheduled run follows [the rules of a schedule](webhooks.md#schedules) for
 each stack: what such a schedule may not do, the run may not either, and it
-needs webhooks enabled. A stack that moved to another target since the run was
+needs sign-in. A stack that moved to another target since the run was
 saved is refused. A **back up** step needs the stack's
 [backup schedule](stack-backups.md) to be on; the run is an extra backup. By hand
 or on a schedule, a stack whose file no longer has that job is refused.

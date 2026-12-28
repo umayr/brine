@@ -2,8 +2,7 @@
 
 **Settings → Reliability** says what Brine does by itself for an app in
 trouble. A stack can differ: on its page, press its name, then **Change** beside
-**Reliability**. An owner's browser session changes both. It needs
-[webhooks](webhooks.md) on, and works on this machine and on paired hosts, with
+**Reliability**. An owner's browser session changes both. It needs sign-in, and works on this machine and on paired hosts, with
 Docker and Podman.
 
 | Setting | Default |

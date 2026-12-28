@@ -37,7 +37,7 @@ func (s *Server) forgetStack(ctx context.Context, st *store.Stack) error {
 	// A stack whose data could not be read has no creation time, and so no
 	// identity that a trigger could name.
 	id := webhookStackID(st)
-	if s.hooks() == nil || id == "" {
+	if s.webhooks == nil || id == "" {
 		return nil
 	}
 	return s.webhooks.DeleteStackTriggers(ctx, id)

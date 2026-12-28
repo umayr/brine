@@ -2,7 +2,7 @@
 
 **Settings → Alerts** sends a short message when something needs you: to
 [ntfy](https://ntfy.sh), Pushover, Discord, Slack, [e-mail](#e-mail) or a plain
-webhook. Alerts need [webhooks](webhooks.md) on; changing destinations needs a browser
+webhook. Alerts need sign-in; changing destinations needs a browser
 session, and `GET /api/alerts` lists them without their keys.
 
 | Kind | Address | Key |

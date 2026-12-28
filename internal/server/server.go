@@ -94,10 +94,11 @@ type Server struct {
 	switches       *switches.Switches
 
 	// Each of these is nil where Brine was started without it. Whether it is on
-	// is for switches to say: see hooks.
+	// is for switches to say. webhooks also holds the alerts and the schedules,
+	// which no switch turns off.
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
-	keeper            *keeper // starts and restarts apps by itself; with webhooks
+	keeper            *keeper // starts and restarts apps by itself; with sign-in
 	health            healthMemory
 	backup            *backup.Runner
 	history           metricshistory.History
@@ -157,7 +158,7 @@ func New(d Deps) (_ *Server, err error) {
 		if s.on(switches.Webhooks) {
 			return nil, err
 		}
-		log.Printf("webhooks are off, and cannot be opened: %v", err)
+		log.Printf("alerts, schedules and starting apps again do not work: %v", err)
 		s.closeWebhooks()
 	}
 	s.openMetricsHistory()
@@ -191,7 +192,7 @@ func (s *Server) route() error {
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
-		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
+		Webhooks: s.webhooks, WebhooksFailed: s.webhooks == nil && authn.Enabled(), Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
 		Switches: s.switches,
 		File:     s.Settings, Started: startedSettings(cfg),
 	}

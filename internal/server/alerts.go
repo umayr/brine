@@ -44,7 +44,7 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 // alertAutoDeploy records that Git auto-deploy of a stack was refused for
 // reason before anything was sent, or with no reason that it was not.
 func (s *Server) alertAutoDeploy(ctx context.Context, id store.StackID, reason string) {
-	if s.hooks() == nil {
+	if s.webhooks == nil {
 		return
 	}
 	st, err := s.Stacks.Get(id)
@@ -73,7 +73,7 @@ func (s *Server) alertAutoDeploy(ctx context.Context, id store.StackID, reason s
 
 // alertBackup records how a backup of Brine's own state ended.
 func (s *Server) alertBackup(record backup.Record) {
-	if s.hooks() == nil {
+	if s.webhooks == nil {
 		return
 	}
 	event := webhooks.Event{ID: webhooks.NewOperationID(), SchemaVersion: 1, Type: "brine.backup_failed", OccurredAt: time.Now().UTC()}

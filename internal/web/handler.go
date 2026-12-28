@@ -77,8 +77,11 @@ type Deps struct {
 	LoopbackOnly bool
 	Console      *Console
 	Webhooks     *webhooks.Service
-	Triggers     webhooks.TriggerDispatcher // with Webhooks
-	Backup       BackupControl
+	// WebhooksFailed says the store of webhooks, alerts and schedules is there and
+	// could not be opened.
+	WebhooksFailed bool
+	Triggers       webhooks.TriggerDispatcher // with Webhooks
+	Backup         BackupControl
 	// History is what the host pages chart over time.
 	History metricshistory.History
 	// Versions keeps the versions of workspace stacks' files.
@@ -171,15 +174,16 @@ func New(d Deps) (*Handler, error) {
 	return h, nil
 }
 
-// hooks, history and backup are what is given of each while it is on, and nil
-// while it is off.
-func (h *Handler) hooks() *webhooks.Service {
-	if !h.Switches.On(switches.Webhooks) {
-		return nil
+// noWebhooks says why there is no store of webhooks, alerts and schedules.
+func (h *Handler) noWebhooks() string {
+	if h.WebhooksFailed {
+		return "Its storage could not be opened when Brine started. Brine's log says why."
 	}
-	return h.Webhooks
+	return "This needs sign-in, which Brine was started without."
 }
 
+// history and backup are what is given of each while it is on, and nil while it
+// is off.
 func (h *Handler) history() metricshistory.History {
 	if !h.Switches.On(switches.MetricsHistory) {
 		return nil

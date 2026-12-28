@@ -150,7 +150,7 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key (default: off, switched in Settings)")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
-	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "webhooks, alerts and starting apps again; --webhooks-enabled=false turns them off (default: on, switched in Settings)")
+	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "events to your own address and signed requests; --webhooks-enabled=false turns them off, and leaves alerts and schedules on (default: on, switched in Settings)")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
 	flag.DurationVar(&cfg.WebhooksRetention, "webhooks-retention", 0, "webhook event/delivery retention (0: 168h; range 24h–2160h)")
 	flag.Func("webhooks-allow-private-cidr", "explicit private receiver subnet; repeatable; metadata, loopback and link-local remain forbidden", func(value string) error {

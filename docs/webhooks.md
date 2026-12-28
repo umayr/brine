@@ -4,11 +4,20 @@ Incoming triggers let a signed request or a daily schedule plan, deploy, start,
 stop or restart a stack, or sync its Git checkout. Outgoing endpoints send signed
 events. They are on by default (never with `--no-auth`). Manage them, and turn
 them off, under **Settings → Webhooks**; changes and secrets need a browser
-session. While off, nothing is sent or started, and what was set up stays.
+session.
+
+**The switch covers events and signed requests only.** While it is off, no event
+is sent, a signed request is refused, and what was set up stays. An event of that
+time is not kept for later; a delivery that was waiting goes out once it is on
+again, unless it is over a day old. [Alerts](alerts.md), schedules,
+[stack backups](stack-backups.md), [updates by themselves](deploying.md#updates-by-themselves)
+and [starting apps again](reliability.md) go on, and each has settings of its own.
 
 State is in `<data-dir>/webhooks`, with its encryption key beside the database,
 so **any backup of the data folder holds the signing secrets**. If the key,
-database or lock is missing or readable by others, Brine does not start. For the
+database or lock is missing or readable by others, Brine does not start. With the
+switch off it starts without them: no alert is sent, no schedule runs and no app is
+started again, and Needs attention says so. For the
 flags see the [flag table](../README.md#flags).
 
 ## Triggers

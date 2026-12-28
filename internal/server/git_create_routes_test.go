@@ -126,10 +126,10 @@ func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	st := testutil.Stacks(t, root)
-	testutil.Forgetful(st)
 	bin := filepath.Join(t.TempDir(), "fake-git")
 	testutil.OK(t, os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700))
 	router := gitServer(t, Deps{Stacks: st, Git: &git.Runner{Binary: bin}})
+	testutil.Forgetful(st) // in place of the server's own observer
 	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()

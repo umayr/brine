@@ -43,8 +43,8 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 	form := url.Values{"steps": {"same", "minor"}, "days": {"mon", "sat"}, "from": {"23:00"}, "until": {"02:00"}, "zone": {"Europe/London"}}
 	asJSON := `{"steps":["patch"],"days":["sun"],"from":"01:00","until":"02:00","zone":"UTC"}`
 
-	if w := r.post(at, form); !strings.Contains(w.Body.String(), "Nothing was changed") && !strings.Contains(w.Body.String(), "need webhooks to be enabled") {
-		t.Fatalf("without webhooks: %s", w.Body.String())
+	if w := r.post(at, form); !strings.Contains(w.Body.String(), "Nothing was changed") && !strings.Contains(w.Body.String(), "needs sign-in") {
+		t.Fatalf("without storage: %s", w.Body.String())
 	}
 	d := &backupFixtureDispatcher{}
 	r.handler.Webhooks, r.handler.Triggers = svc, d

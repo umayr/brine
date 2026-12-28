@@ -341,7 +341,7 @@ Where a flag says "Settings", an owner switches it there; a flag or the
 | `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
-| `--webhooks-enabled` | on, Settings | [Webhooks](docs/webhooks.md), schedules, [alerts](docs/alerts.md) and [starting apps again](docs/reliability.md) |
+| `--webhooks-enabled` | on, Settings | [Events and signed requests](docs/webhooks.md). Alerts and schedules go on without it |
 | `--webhooks-max-pending` | `10000` | Pending deliveries, 1–100000 |
 | `--webhooks-retention` | `168h` | History kept, 24h–2160h |
 | `--webhooks-allow-private-cidr` | none | Private receiver subnet; repeatable |

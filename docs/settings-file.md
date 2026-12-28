@@ -65,7 +65,7 @@ over the default.
 
 | Setting | Default |
 | --- | --- |
-| `webhooks` (with alerts and starting apps again) | on |
+| `webhooks` (events and signed requests; not alerts, schedules or starting apps again) | on |
 | `metricsHistory.enabled` | on |
 | `backup.enabled`, `every`, `keep` | on, `24.h`, 7 |
 | `metrics` (the Prometheus page) | off |
@@ -96,7 +96,7 @@ where there is none.
 `groups`, `alerts`, `destinations` (backups of stacks), `backup` (Brine's own),
 `agents`, `tokens`, `metricsHistory`, `metrics`, `webhooks`, `console` and
 `signIn`. Pkl's own `pkl eval` does not know `brine:settings`; `brine` does.
-Alerts and reliability need `webhooks` on.
+Alerts and reliability need sign-in.
 
 ## What it cannot set
 
