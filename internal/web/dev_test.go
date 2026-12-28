@@ -64,7 +64,7 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 			t.Fatalf("partial: got %q, want %q", out.String(), partial)
 		}
 		w := httptest.NewRecorder()
-		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/example.txt", nil))
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/example.txt?v=any", nil))
 		if w.Code != http.StatusOK || w.Body.String() != static {
 			t.Fatalf("static: status %d, body %q, want %q", w.Code, w.Body.String(), static)
 		}

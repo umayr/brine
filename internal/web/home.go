@@ -444,12 +444,15 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 		if named[row.Name] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
 			continue
 		}
-		action := "Open"
-		if role.CanRun() && row.Updates > 0 {
+		action, href := "Open", stackHref(row.Name)
+		switch {
+		case role.CanRun() && row.Updates > 0:
 			action = "Review"
+		case role.CanOwn() && row.Words == wordsPinned && row.EditHref != "":
+			action, href = "Edit", row.EditHref
 		}
 		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.Name), On: on[row.Name], Text: row.Words,
-			Actions: []alertAction{{Label: action, Href: stackHref(row.Name), Aria: action + ": " + row.Name}}})
+			Actions: []alertAction{{Label: action, Href: href, Aria: action + ": " + row.Name}}})
 		told[row.Name] = true
 		if row.Level == levelWaiting {
 			waiting[row.Name] = true
@@ -666,5 +669,5 @@ func (h *homePages) dashboardBody(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.render(w, "dashboard-body", h.dashboardRead(r, scope))
+	h.renderPacked(w, r, "dashboard-body", h.dashboardRead(r, scope))
 }

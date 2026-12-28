@@ -43,7 +43,8 @@ for (const theme of ['dark', 'light']) {
       await expect(line).toContainText('checked');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await page.keyboard.press('Escape');
-      // The container's row names it, without a reload.
+      // The page's notice and the container's row name it, without a reload.
+      await expect(page.locator('#stack-update')).toContainText('Image update waiting');
       await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });

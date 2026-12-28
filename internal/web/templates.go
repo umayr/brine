@@ -31,6 +31,7 @@ var funcMap = template.FuncMap{
 	"dict":             dict,
 	"crumbs":           crumbs,
 	"icon":             icon,
+	"static":           staticURL,
 	"markKind":         markKind,
 	"levelName":        levelName,
 	"noticeLevel":      noticeLevel,
@@ -274,6 +275,17 @@ func parseTemplatesFS(source fs.FS) (templateSet, error) {
 // fails half way is an error, never the first half of a page. The data of a page
 // has a head.
 func (h *Handler) render(w http.ResponseWriter, name string, data any) {
+	h.answer(w, nil, name, data)
+}
+
+// renderPacked is render, gzipped for a browser that takes it. It is only for a
+// part of a page that shows no secret (pack says why), answered before anything
+// else was written.
+func (h *Handler) renderPacked(w http.ResponseWriter, r *http.Request, name string, data any) {
+	h.answer(w, r, name, data)
+}
+
+func (h *Handler) answer(w http.ResponseWriter, r *http.Request, name string, data any) {
 	var body bytes.Buffer
 	ts, err := h.templates()
 	if err == nil {
@@ -290,7 +302,11 @@ func (h *Handler) render(w http.ResponseWriter, name string, data any) {
 	nonce := rand.Text()
 	w.Header().Set("Content-Security-Policy", httpx.ContentPolicy(nonce))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(bytes.ReplaceAll(body.Bytes(), []byte(scriptNonce), []byte(nonce)))
+	out := bytes.ReplaceAll(body.Bytes(), []byte(scriptNonce), []byte(nonce))
+	if r != nil {
+		out = h.pack(w, r, out)
+	}
+	_, _ = w.Write(out)
 }
 
 // ownEngineState is what the header says of this machine's engine, from what

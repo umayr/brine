@@ -17,5 +17,5 @@
   <div id="hosts-region" data-region{{if .Reading}} data-still-reading{{end}}>{{template "ui/host-rows" .Hosts}}</div>
 </div>
 {{if and $change (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add" "LoopbackOnly" .LoopbackOnly)}}{{end}}
-<script src="/static/hosts.js" defer></script>
+<script src="{{static "hosts.js"}}" defer></script>
 {{end}}

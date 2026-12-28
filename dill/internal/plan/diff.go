@@ -137,9 +137,14 @@ func (c *comparison) compareImage() {
 	pinnedReference := c.gotHash != "" && c.gotHash == c.wantHash &&
 		immutableImageID(live.Image) && immutableImageID(got) && immutableImageID(want) &&
 		normalizeImageID(live.Image) == got
+	// Podman reports the name it resolved a reference to, alpine:3.21 perhaps as
+	// docker.io/library/alpine:3.21. Where the hash shows the reference to be as
+	// written, the two local IDs alone say whether its content still runs.
+	resolvedName := live.NameResolved && c.gotHash != "" && c.gotHash == c.wantHash &&
+		immutableImageID(got) && immutableImageID(want)
 	// Only the content of a pinned image matters: a container may have been
 	// created from the reference or from an ID, and the hash covers the reference.
-	if svc.PinnedImage == "" && svc.Image != live.Image && !pinnedReference {
+	if svc.PinnedImage == "" && svc.Image != live.Image && !pinnedReference && !resolvedName {
 		c.add("image", live.Image, svc.Image)
 		return
 	}
