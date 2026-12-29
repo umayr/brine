@@ -26,7 +26,8 @@ func nullableSchemaField(t reflect.Type, name string) bool {
 	case reflect.TypeFor[VolumeDeclaration]():
 		return name != "ownership"
 	case reflect.TypeFor[Job]():
-		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout" || name == "entrypoint"
+		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout" || name == "entrypoint" ||
+			name == "networks" || name == "extraHosts" || name == "memLimit" || name == "cpus" || name == "pidsLimit" || name == "devices" || name == "init" || name == "logging"
 	case reflect.TypeFor[NetworkDeclaration]():
 		return name == "engineName" || name == "driver" || name == "parent" || name == "mode" || name == "ipv4" || name == "ipv6"
 	case reflect.TypeFor[NetworkAttachment]():

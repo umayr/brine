@@ -36,9 +36,20 @@ type Job struct {
 	Mounts  []json.RawMessage `json:"mounts,omitempty"`
 	Secrets []SecretGrant     `json:"secrets,omitempty"`
 
+	// As a service's. Omitted when unset, so digests stay stable.
+	Networks   []NetworkAttachment `json:"networks,omitempty"`
+	ExtraHosts []ExtraHost         `json:"extraHosts,omitempty"`
+	MemLimit   *int64              `json:"memLimit,omitempty"` // bytes
+	CPUs       *float64            `json:"cpus,omitempty"`
+	PidsLimit  *int                `json:"pidsLimit,omitempty"`
+	Devices    []Device            `json:"devices,omitempty"`
+	Init       *bool               `json:"init,omitempty"`
+	Logging    *Logging            `json:"logging,omitempty"`
+
 	// Set by the loader, as on a service.
-	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
-	BaseDir         string                       `json:"-"`
+	DeclaredVolumes  map[string]VolumeDeclaration  `json:"-"`
+	DeclaredNetworks map[string]NetworkDeclaration `json:"-"`
+	BaseDir          string                        `json:"-"`
 
 	// PinnedImage is as a service's.
 	PinnedImage string `json:"-"`
@@ -143,10 +154,35 @@ func validateSnapshots(cfg *DillConfig) error {
 func (j *Job) HasStorage() bool { return j != nil && len(j.Mounts)+len(j.Secrets) > 0 }
 
 // Workload is the job's container as a service's, for the checks and engine
-// code that mounts and secrets share.
+// code that the two share. It has what the recipe says, without the host's
+// defaults.
 func (j *Job) Workload() *Service {
 	return &Service{Image: j.Image, PinnedImage: j.PinnedImage, User: j.User, Environment: j.Environment, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges,
-		Mounts: j.Mounts, Secrets: j.Secrets, DeclaredVolumes: j.DeclaredVolumes, BaseDir: j.BaseDir}
+		Mounts: j.Mounts, Secrets: j.Secrets, DeclaredVolumes: j.DeclaredVolumes, BaseDir: j.BaseDir,
+		Networks: j.Networks, DeclaredNetworks: j.DeclaredNetworks, ExtraHosts: j.ExtraHosts, Devices: j.Devices, Init: j.Init,
+		MemLimit: j.MemLimit, CPUs: j.CPUs, PidsLimit: j.PidsLimit, Logging: j.Logging}
+}
+
+// Container is what the job's container gets: the recipe's settings, and the
+// host's defaults where it sets none.
+func (j *Job) Container() *Service {
+	w := j.Workload()
+	if l := j.Limits; l.Memory != 0 {
+		w.MemLimit = &l.Memory
+	}
+	if l := j.Limits; l.PidsLimit != 0 {
+		w.PidsLimit = &l.PidsLimit
+	}
+	if j.Limits.Logging != nil {
+		w.Logging = j.Limits.Logging
+	}
+	return w
+}
+
+// ResolveNetworks is Service.ResolveNetworks for a job, which is not resolved
+// by its name: only the aliases it declares are.
+func (j *Job) ResolveNetworks(stack string) ([]ResolvedNetwork, error) {
+	return j.Workload().ResolveNetworks(stack, "")
 }
 
 // StorageWorkload is one service or job that can mount volumes and secrets.
@@ -284,10 +320,14 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 	if j.NoVolumes != nil {
 		return fmt.Errorf("job %q: volumes are unsupported; use mounts", name)
 	}
-	if _, err := j.Workload().NormalizedVolumes(); err != nil {
+	w := j.Workload()
+	if _, err := w.NormalizedVolumes(); err != nil {
 		return fmt.Errorf("job %q: %w", name, err)
 	}
-	if err := validateCapDrop(nil, j.CapDrop); err != nil {
+	if _, err := NormalizeResources(w); err != nil {
+		return fmt.Errorf("job %q: %w", name, err)
+	}
+	if err := ValidateServiceFields(w); err != nil {
 		return fmt.Errorf("job %q: %w", name, err)
 	}
 	if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {

@@ -462,6 +462,53 @@
     }
   },
   "jobs": {
+    "audit": {
+      "image": "example/audit:1",
+      "command": [
+        "audit"
+      ],
+      "environment": null,
+      "volumes": null,
+      "user": "",
+      "pullPolicy": "missing",
+      "dependsOn": null,
+      "afterJobs": null,
+      "trigger": "manual",
+      "networks": [
+        {
+          "network": "back",
+          "aliases": [
+            "auditor"
+          ]
+        },
+        {
+          "network": "proxy",
+          "aliases": []
+        }
+      ],
+      "extraHosts": [
+        {
+          "hostname": "host.docker.internal",
+          "address": "host-gateway"
+        }
+      ],
+      "memLimit": 268435456,
+      "cpus": 1.5,
+      "pidsLimit": 100,
+      "devices": [
+        {
+          "hostPath": "/dev/fuse",
+          "permissions": "rwm"
+        }
+      ],
+      "init": true,
+      "logging": {
+        "driver": "json-file",
+        "maxSize": 10485760,
+        "maxFile": 3,
+        "compress": null
+      }
+    },
     "migrate": {
       "image": "example/app:1",
       "command": [
