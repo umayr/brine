@@ -275,7 +275,7 @@ export const pictures = {
 
   'backups-tab': async ({ page }) => {
     await page.go('/stacks/nas/rss?tab=backups');
-    await page.getByText(/^Succeeded/).filter({ visible: true }).first().waitFor();
+    await page.getByText(/^Saved/).filter({ visible: true }).first().waitFor();
     return { height: await downTo(page, page.locator('main').getByText('Add destination', { exact: true }).filter({ visible: true }).first(), 28) };
   },
 

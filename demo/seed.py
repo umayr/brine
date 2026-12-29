@@ -193,6 +193,9 @@ def backed_up():
 
 
 print(json.dumps(backed_up())[:600])
+# The save started the database again, and a job wants it healthy.
+wait_for(lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Health.Status}}", "rss_db"],
+                                capture_output=True, text=True).stdout.strip() == "healthy", "the database after its save")
 answer("POST", "/api/stacks/local/rss/job", {"job": "backup"})
 
 
