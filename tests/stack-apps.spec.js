@@ -175,6 +175,13 @@ for (const width of [1440, 390]) {
     await open(page, stackPath('media'));
     for (const name of names) await expect(page.locator(`#container-media-${name} [data-service-address]`)).toBeVisible();
     await expect(page.locator('#container-media-indexer [data-service-port]')).toHaveText(':9117');
+    // The mark stands beside the name, with the address close under it or on its line.
+    const middle = async (part) => { const box = await page.locator('#container-media-radarr').locator(part).first().boundingBox(); return box.y + box.height / 2; };
+    const name = await middle('b');
+    expect(Math.abs(await middle('.ui-mark') - name)).toBeLessThanOrEqual(3);
+    const under = await middle('[data-service-address]') - name;
+    if (width === 390) expect(under).toBeGreaterThan(16);
+    expect(under).toBeLessThanOrEqual(width === 390 ? 36 : 3);
     const button = page.locator('#stack-apps-button');
     await expect(button).toHaveText('3 apps');
     await button.click();

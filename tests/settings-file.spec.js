@@ -110,6 +110,8 @@ test('what the file sets is marked and refused, and the export starts Brine', as
   }
   expect(text).not.toContain(password);
 
+  // An open page goes to the sign-in page by itself once Brine is back, in the way of the test's own visit.
+  await page.goto('about:blank');
   await stop();
   await start(exported);
   await signIn(page);

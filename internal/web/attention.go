@@ -47,6 +47,15 @@ type attentionItem struct {
 	Other bool
 }
 
+// On is Meta, or nothing where the title already ends with it: a stack that is
+// named with its host does not name it twice.
+func (i attentionItem) On() string {
+	if strings.HasSuffix(i.Title, " "+i.Meta) {
+		return ""
+	}
+	return i.Meta
+}
+
 func severityRank(sev string) int {
 	switch sev {
 	case attentionErr:
@@ -148,6 +157,10 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 	}
 	return item, true
 }
+
+// saveKey marks a stack's saves of its data apart from its deploys and jobs.
+// No job's name has a NUL.
+const saveKey = "\x00\x00save"
 
 // hookOutcome is one webhook delivery as persisted.
 type hookOutcome struct {
@@ -302,21 +315,27 @@ func buildAttention(in attentionInput) []attentionItem {
 
 	latestDeploy := map[string]stackDeploy{}
 	for _, d := range in.Deploys {
-		// A job is not a deploy: neither hides the other's failure.
+		// Neither a job nor a save is a deploy: none hides another's failure.
 		key := d.Stack
 		if job, _ := d.Record.Job(); job != "" {
 			key += "\x00" + job
+		} else if d.Record.ActionName() == hostdeploy.ActionSave {
+			key += saveKey
 		}
 		if cur, ok := latestDeploy[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
 			latestDeploy[key] = d
 		}
 	}
-	// A backup's own item stands for the record of the job it ran.
+	// A backup's own item stands for the record of what it ran.
 	backupItems := stackBackupAttention(in)
 	covered := map[string]bool{}
 	for _, b := range in.StackBackups {
 		if _, _, _, _, ok := stackBackupConcern(b, in.Now); ok {
-			covered[b.Stack+"\x00"+b.Schedule.Job] = true
+			if b.Schedule.SavesData() {
+				covered[b.Stack+saveKey] = true
+			} else {
+				covered[b.Stack+"\x00"+b.Schedule.Job] = true
+			}
 		}
 	}
 	in.toldJobs = map[string]bool{}
@@ -1151,7 +1170,11 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 	}
 	for _, b := range in.StackBackups {
 		if sev, kind, why, at, ok := stackBackupConcern(b, in.Now); ok {
-			items = append(items, attentionItem{Sev: sev, Title: in.title(b.Stack), Kind: kind, Reason: why, Meta: "Job " + b.Schedule.Job, Href: stackHref(b.Stack) + "?tab=backups", Action: "Open", At: at})
+			meta := "Job " + b.Schedule.Job
+			if b.Schedule.SavesData() {
+				meta = "Stack data"
+			}
+			items = append(items, attentionItem{Sev: sev, Title: in.title(b.Stack), Kind: kind, Reason: why, Meta: meta, Href: stackHref(b.Stack) + "?tab=backups", Action: "Open", At: at})
 		}
 	}
 	return items

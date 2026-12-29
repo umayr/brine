@@ -41,6 +41,8 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           # Dill's schema was published up to 0.31.0 from its old repository.
           test "$(printf 'v0.32.0\n%s\n' "$VERSION" | sort -V | head -n 1)" = v0.32.0
+      - name: Require the documentation of this version
+        run: node scripts/site-check.mjs "$VERSION"
       - name: Require the registry's deploy key
         env:
           PRESENT: ${{ secrets.PKL_REGISTRY_DEPLOY_KEY != '' }}

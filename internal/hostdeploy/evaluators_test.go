@@ -22,7 +22,7 @@ import (
 // They are found by the type they are of, called or only named. Not seen are a
 // call by reflection, and another function of its own package that evaluates under
 // a name not among these: what it uses itself is listed instead.
-var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
+var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs Backable CheckLive CheckDraft ConfinedSecrets evaluate
 	Plan Apply PlanDraft SecretRequirements SurveyMove CheckMoveTarget upload
 	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
@@ -105,7 +105,8 @@ var evaluators = map[string]string{
 	// What the above go through. Runner.Copy and Service.upload ask whether the
 	// source is held, so a caller that forgot to is refused.
 	"dill.Runner.Copy":                     "refuses it",
-	"dill.Runner.Jobs":                     "goes through Runner.Copy",
+	"dill.Runner.Backable":                 "goes through Runner.Copy",
+	"dill.Runner.Jobs":                     "goes through Runner.Backable",
 	"dill.Runner.validate":                 "goes through Runner.Copy",
 	"dill.Copy.Validate":                   "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.CheckLive":                  "evaluates a copy that Runner.Copy gave",

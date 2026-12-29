@@ -23,7 +23,7 @@ func recordAction(rec *hostdeploy.Record) string {
 	if job, _ := rec.Job(); job != "" {
 		return "job " + job
 	}
-	return string(rec.ActionName())
+	return plainAction(rec.ActionName())
 }
 
 // underWay is what a record's action is doing while it runs, after the stack's
@@ -35,7 +35,7 @@ func underWay(rec *hostdeploy.Record) string {
 	return map[hostdeploy.Action]string{
 		hostdeploy.ActionUpdate: "updating", hostdeploy.ActionStart: "starting", hostdeploy.ActionStop: "stopping",
 		hostdeploy.ActionRestart: "restarting", hostdeploy.ActionDown: "going down", hostdeploy.ActionTeardown: "being removed",
-		hostdeploy.ActionRecover: "recovering", hostdeploy.ActionUp: "deploying",
+		hostdeploy.ActionRecover: "recovering", hostdeploy.ActionUp: "deploying", hostdeploy.ActionSave: "backing up",
 	}[rec.ActionName()]
 }
 
@@ -49,22 +49,31 @@ func (h *stackPages) lastHostAttempt(stack store.StackID, on string) *hostdeploy
 	if err != nil {
 		return nil
 	}
-	var succeeded time.Time
+	// A save that succeeded changed nothing, so it supersedes only a save.
+	var succeeded, saved time.Time
 	var ended []*hostdeploy.Record
 	for _, rec := range recs {
 		if rec.Host != on || rec.State == hostdeploy.StateReviewed {
 			continue
 		}
+		last := &succeeded
+		if rec.ActionName() == hostdeploy.ActionSave {
+			last = &saved
+		}
 		if rec.Outcome != hostdeploy.OutcomeSucceeded || rec.Fenced {
 			ended = append(ended, rec)
-		} else if at := rec.Sent(); at.After(succeeded) {
-			succeeded = at
+		} else if at := rec.Sent(); at.After(*last) {
+			*last = at
 		}
 	}
 	var newest *hostdeploy.Record
 	for _, rec := range ended {
+		over := succeeded
+		if rec.ActionName() == hostdeploy.ActionSave && saved.After(over) {
+			over = saved
+		}
 		// What someone still has to settle stays named.
-		if (rec.Unresolved() || !succeeded.After(rec.Sent())) && (newest == nil || rec.Sent().After(newest.Sent())) {
+		if (rec.Unresolved() || !over.After(rec.Sent())) && (newest == nil || rec.Sent().After(newest.Sent())) {
 			newest = rec
 		}
 	}
@@ -115,7 +124,8 @@ func whatIsLeft(rec *hostdeploy.Record) string {
 	}
 	touched, done := false, false
 	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
-		if r.GetVerb() == "pull" {
+		// Of a save only its saves count: a service started again is as it was.
+		if r.GetVerb() == "pull" || rec.ActionName() == hostdeploy.ActionSave && r.GetResource().GetKind() != "snapshot" {
 			continue
 		}
 		switch host.ResourceState(r.GetState()) {

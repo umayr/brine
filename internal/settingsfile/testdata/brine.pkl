@@ -1,0 +1,30 @@
+amends "brine:settings"
+
+updates {
+  check = true
+  waitDays = 3
+  upgradeAgents = false
+}
+
+backup {
+  folder = "/srv/brine-backups"
+  every = 1.d
+  keep = 7
+}
+
+groups {
+  ["home"] {
+    "local/files" // host/name; local is Brine's own host
+    "local/photos"
+  }
+}
+
+metrics = true
+
+alerts {
+  ["phone"] {
+    kind = "ntfy"
+    address = "https://ntfy.example.com/homelab"
+    tokenFile = "/run/secrets/ntfy"
+  }
+}

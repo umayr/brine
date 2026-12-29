@@ -26,13 +26,13 @@ func (r *Record) Succeeded() bool {
 }
 
 // RunningNow is the record that last may have changed which version the stack
-// runs, or nil. A review, a declined or fenced request, a job, a start, stop or
-// restart, and a request that failed without leaving a change do not.
+// runs, or nil. A review, a declined or fenced request, a job, a save, a start,
+// stop or restart, and a request that failed without leaving a change do not.
 func RunningNow(records []*Record) *Record {
 	var out *Record
 	for _, r := range records {
 		switch r.ActionName() {
-		case ActionJob, ActionStart, ActionStop, ActionRestart:
+		case ActionJob, ActionSave, ActionStart, ActionStop, ActionRestart:
 			continue
 		}
 		if r.State == StateReviewed || r.LeftNoChange() {
@@ -117,18 +117,33 @@ func (s *Service) GoBacks(ctx context.Context, stack store.StackID, host string)
 	if err != nil {
 		return nil, err
 	}
-	list, err := client.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: name})
+	kept, err := keptFiles(ctx, client, name)
 	if err != nil {
 		return nil, err
 	}
 	// Images that could not be read rule nothing out: the plan asks Dill.
-	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), snapshots: map[string]string{}, images: s.HostImages(ctx, host)}
+	return &GoBacks{host: host, engine: desc.GetEngine().GetId(), snapshots: kept, images: s.HostImages(ctx, host)}, nil
+}
+
+// keptFiles are the project uploads the host still has of the stack: ID to
+// digest.
+func keptFiles(ctx context.Context, c agentapi.HostServiceClient, stack string) (map[string]string, error) {
+	list, err := c.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: stack})
+	if err != nil {
+		return nil, err
+	}
+	kept := map[string]string{}
 	for _, snapshot := range list.GetSnapshots() {
-		if snapshot.GetStack() == name {
-			g.snapshots[snapshot.GetSnapshotId()] = snapshot.GetDigest()
+		if snapshot.GetStack() == stack {
+			kept[snapshot.GetSnapshotId()] = snapshot.GetDigest()
 		}
 	}
-	return g, nil
+	return kept, nil
+}
+
+// filesKept reports whether the files the record sent are among those kept.
+func (r *Record) filesKept(kept map[string]string) bool {
+	return r.SnapshotID != "" && r.ArchiveDigest != "" && kept[r.SnapshotID] == r.ArchiveDigest
 }
 
 // Images returns the image ID each service and hook job of the deploy ran, or a
@@ -141,7 +156,7 @@ func (g *GoBacks) Images(r *Record) (services, jobs map[string]string, err error
 		return nil, nil, &GoBackError{"it was deployed to another host"}
 	case r.EngineID != g.engine:
 		return nil, nil, &GoBackError{"the host's engine changed since then"}
-	case r.SnapshotID == "" || r.ArchiveDigest == "" || g.snapshots[r.SnapshotID] != r.ArchiveDigest:
+	case !r.filesKept(g.snapshots):
 		return nil, nil, &GoBackError{"the host no longer has the files of that deploy"}
 	}
 	if services, jobs, err = recordedImages(r); err != nil {

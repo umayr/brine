@@ -159,13 +159,13 @@ func TestStackBackupJobs(t *testing.T) {
 
 	recipe.Jobs(t)
 	body := get()
-	hasAll(t, "backups", body, "This stack has no backup job.", "docs/stack-backups.md#add-a-job")
+	hasAll(t, "backups", body, "data-backup-nothing", "No backup job or snapshot block", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
 	lacks(t, body, "<select class=\"ui-select ui-mono\" id=\"backup-job\"", "Save schedule")
 
 	recipe.Jobs(t, "backup")
 	body = get()
 	hasAll(t, "backups", body, `<option value="backup" selected>backup</option>`, "Save schedule")
-	lacks(t, body, "Choose a job", "data-backup-no-job")
+	lacks(t, body, "Choose a job", "data-backup-nothing")
 
 	recipe.Jobs(t, "backup", "migrate")
 	body = get()
@@ -181,7 +181,7 @@ func TestStackBackupJobs(t *testing.T) {
 	recipe.Unreadable(t)
 	body = page("POST", tab, form("backup"), http.StatusServiceUnavailable)
 	hasAll(t, "backups", body, "jobs are unknown. Nothing was saved.", "data-jobs-unknown")
-	lacks(t, body, "Save schedule", "data-backup-no-job")
+	lacks(t, body, "Save schedule", "data-backup-nothing")
 	if job := saved(); job != "" {
 		t.Fatal("saved", job)
 	}
@@ -216,14 +216,14 @@ func TestStackBackupJobs(t *testing.T) {
 	// No job left at all: still the schedule, and the way to remove it.
 	recipe.Jobs(t)
 	body = get()
-	hasAll(t, "backups", body, "data-backup-job-gone", "data-backup-no-job", "backups/remove")
+	hasAll(t, "backups", body, "data-backup-job-gone", "data-backup-nothing", "backups/remove")
 	lacks(t, body, "Choose another", "Save schedule")
 
 	// Unknown jobs are not gone ones, and save nothing.
 	recipe.Unreadable(t)
 	body = get()
 	hasAll(t, "backups", body, "data-jobs-unknown", "backups/remove")
-	lacks(t, body, "data-backup-job-gone", "data-backup-no-job", "Save schedule")
+	lacks(t, body, "data-backup-job-gone", "data-backup-nothing", "Save schedule")
 	if job := saved(); job != "migrate" {
 		t.Fatal("the schedule changed", job)
 	}

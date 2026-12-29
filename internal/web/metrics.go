@@ -31,7 +31,7 @@ type metricPages struct {
 // what its connections and background reads last saw, and the last drift check.
 // It asks no host or engine anything and takes no stack lock. What Brine does
 // not know has no series, or says so in a label: never a zero that reads as
-// fine. Metric names and labels are a public contract; see docs/metrics.md.
+// fine. Metric names and labels are a public contract.
 
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {
@@ -143,7 +143,7 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 
 func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host string, born time.Time, pendingAfter time.Duration) stackSummary {
 	s := stackSummary{services: map[string]*serviceSaves{}}
-	var newest, deployed *hostdeploy.Record // any request but a job; the newest deploy that succeeded
+	var newest, deployed *hostdeploy.Record // any request but a job or save; the newest deploy that succeeded
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed {
 			continue
@@ -156,7 +156,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Outcome == hostdeploy.OutcomeUnknown && r.Unresolved() {
 			s.outcomeUnknown = true
 		}
-		if r.ActionName() != hostdeploy.ActionJob && (newest == nil || at.After(newest.Sent())) {
+		if r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave && (newest == nil || at.After(newest.Sent())) {
 			newest = r
 		}
 		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced {
