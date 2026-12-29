@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 )
 
@@ -172,11 +173,122 @@ func TestHostWatcherNeverTellsOfThisMachine(t *testing.T) {
 	}
 }
 
+// thisMachineWithEverything is a rig whose own engine has something on each
+// list: a Compose project that could be brought in, an image nothing uses, and a
+// network and a volume.
+func thisMachineWithEverything(t *testing.T) *groupsRig {
+	t.Helper()
+	rig := newGroupsRig(t)
+	c := running("shop-web")
+	c.Labels = map[string]string{composeProjectLabel: "shop"}
+	rig.local.Add(c)
+	rig.local.AddImage(image("nginx:1", 2<<20)) // what the containers run
+	rig.local.AddImage(image("idle:1", 1<<20))
+	rig.local.SetResources(engine.ResourceInventory{
+		Networks:            []engine.NetworkResource{{ID: "abcdef0123456789", Name: "appnet", Driver: "bridge"}},
+		Volumes:             []engine.VolumeResource{{Name: "appdata", Driver: "local"}},
+		AttachmentsComplete: true,
+	})
+	return rig
+}
+
+// shadowLocal answers for this machine with a paired agent that serves its
+// engine, which makes an agent of Brine's own that can change networks.
+type shadowLocal struct {
+	hosts.Directory
+	id string
+}
+
+func (d shadowLocal) Client(id string) (agentapi.HostServiceClient, error) {
+	if id == hostdeploy.LocalHost {
+		id = d.id
+	}
+	return d.Directory.Client(id)
+}
+
+// This machine's lists by host: the address, what is in the rows, and what only
+// rows that are current offer.
+var localGroups = []struct{ query, row, offer, noun string }{
+	{"", "shop-web", "Bring shop into Brine", "Containers"},
+	{"?kind=images", "idle", "data-image-remove", "Images"},
+	{"?kind=resources&list=networks", "appnet", `hx-post="/web/networks/remove"`, "Networks"},
+	{"?kind=resources&list=volumes", "appdata", "", "Volumes"},
+}
+
+// Once the engine's ID is known, a later read that fails leaves this machine's
+// last rows, out of date and offering no change, as a paired host's are.
+func TestThisMachinesGroupsOutOfDate(t *testing.T) {
+	t.Parallel()
+	rig := thisMachineWithEverything(t)
+	id, _ := rig.pair("shadow", agentapi.Access_ACCESS_DEPLOY, rig.local, func(s *hosttest.Service) { s.Networks = true })
+	enableDeploys(t, rig.handler, hosttest.Requests(shadowLocal{rig.lab.Manager(), id}, hostdeploy.NewStore(t.TempDir())), true)
+	get := func(query string) string { return rig.get("/web/host-groups/local" + query).Body.String() }
+	for _, g := range localGroups {
+		body := get(g.query)
+		if !strings.Contains(body, `data-host-state="rows"`) || !strings.Contains(body, g.row) || !strings.Contains(body, g.offer) || strings.Contains(body, "Not refreshed since") {
+			t.Fatalf("%s read: %s", g.noun, body)
+		}
+	}
+	rig.local.SetDown(true)
+	for _, g := range localGroups {
+		body := get(g.query)
+		for _, want := range []string{`data-host-state="stale"`, "Not refreshed since", "ui-host-group-dim", "did not answer the last read", ">Retry</button>", "ui-host-group-count", g.row} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s out of date lacks %q: %s", g.noun, want, body)
+			}
+		}
+		if g.offer != "" && strings.Contains(body, g.offer) {
+			t.Errorf("%s out of date offers a change: %s", g.noun, body)
+		}
+	}
+	if body := get(""); !strings.Contains(body, "Last reported: Running") {
+		t.Errorf("containers out of date look current: %s", body)
+	}
+	if body := get("?kind=images"); !strings.Contains(body, "These may be out of date.") || strings.Contains(body, `data-tags="unused"`) {
+		t.Errorf("an image out of date is called unused: %s", body)
+	}
+	// Another engine's rows are not this one's.
+	rig.handler.localCache.engineID.Store("another-engine")
+	for _, g := range localGroups {
+		if body := get(g.query); strings.Contains(body, g.row) {
+			t.Errorf("%s of a replaced engine: %s", g.noun, body)
+		}
+	}
+}
+
+// Without the engine's ID nothing is kept: a read that fails leaves this
+// machine's list not readable.
+func TestThisMachinesGroupsWithoutItsEngineID(t *testing.T) {
+	t.Parallel()
+	rig := thisMachineWithEverything(t)
+	get := func(query string) string { return rig.get("/web/host-groups/local" + query).Body.String() }
+	for _, g := range localGroups {
+		if body := get(g.query); !strings.Contains(body, `data-host-state="rows"`) || !strings.Contains(body, g.row) {
+			t.Fatalf("%s read: %s", g.noun, body)
+		}
+	}
+	rig.local.SetDown(true)
+	for _, g := range localGroups {
+		body := get(g.query)
+		if !strings.Contains(body, `data-host-state="failed"`) || !strings.Contains(body, g.noun+" not readable") || !strings.Contains(body, "could not be read.") || strings.Contains(body, g.row) || strings.Contains(body, "ui-host-group-count") {
+			t.Errorf("%s not read: %s", g.noun, body)
+		}
+	}
+}
+
 // What reads this machine is given to nobody who is not signed in.
 func TestThisMachinesPagesNeedSignIn(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
-	for _, path := range []string{"/attention", "/web/attention/count", "/web/attention/hosts", "/web/dashboard", "/web/palette"} {
+	paths := []string{"/attention", "/web/attention/count", "/web/attention/hosts", "/web/dashboard", "/web/palette",
+		"/containers", "/web/containers", "/resources/images", "/web/images", "/resources/networks", "/resources/volumes", "/hosts", "/hosts/local"}
+	for _, g := range localGroups {
+		paths = append(paths, "/web/host-groups/local"+g.query)
+	}
+	// A kept reading is not given out either.
+	rig.handler.localCache.engineID.Store("local-engine")
+	rig.get("/web/containers")
+	for _, path := range paths {
 		calls := rig.local.Calls()
 		w := rig.do("GET", path, nil, nil)
 		if w.Code == 200 || strings.Contains(w.Body.String(), "local-web") || rig.local.Calls() != calls {

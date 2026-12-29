@@ -77,11 +77,12 @@ func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request)
 // --- HTMX partials ---
 
 func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
-	containers, err := h.Agent.Engine().ListContainers(r.Context())
+	read, err := h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		h.render(w, "container-list-error", err.Error())
 		return
 	}
+	containers := read.Containers
 	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	stacks := h.brineStacks()
 	tree := containerTree(localGroupID, h.machineName(r.Context()), h.addressName(localGroupID), h.marked(localGroupID, stacks, containers), stacks, false)
