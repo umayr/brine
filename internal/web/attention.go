@@ -55,7 +55,11 @@ type attentionItem struct {
 	code    findings.Kind
 	about   findings.Subject
 	sinceIs findings.When
+	// Stacks are those that one row stands for, each with where it leads.
+	Stacks []attentionStack
 }
+
+type attentionStack struct{ Name, On, Href string }
 
 // peopleHref is where the items about people lead. None of them is a failure.
 const peopleHref = "/settings/people"
@@ -71,7 +75,7 @@ func (i attentionItem) Level() string {
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired", "No backup":
 		return "waiting"
 	}
 	return "wrong"
@@ -161,6 +165,28 @@ func (in attentionInput) title(at string) string {
 // buildAttention turns what was read into the severity-ordered queue.
 func buildAttention(in attentionInput) []attentionItem {
 	return in.queue(findings.Judge(in.Facts, in.Now).Findings)
+}
+
+// oneRowOfNoBackup is items as a page lists them: the stacks with no backup are
+// one row, so that they do not fill the page, unless there is only one. A
+// program is told of each.
+func oneRowOfNoBackup(items []attentionItem) []attentionItem {
+	of := func(i attentionItem) bool { return i.code == findings.StackNoBackup }
+	first := slices.IndexFunc(items, of)
+	var stacks []attentionStack
+	for _, item := range items {
+		if of(item) {
+			stacks = append(stacks, attentionStack{Name: item.Title, On: item.Meta, Href: item.Href})
+		}
+	}
+	if len(stacks) < 2 {
+		return items
+	}
+	row := items[first]
+	row.Title, row.Meta, row.Reason, row.Href, row.Action = fmt.Sprintf("%d stacks", len(stacks)), "", "", "", ""
+	row.about, row.Stacks = findings.Subject{}, stacks
+	out := slices.DeleteFunc(slices.Clone(items), of)
+	return slices.Insert(out, first, row)
 }
 
 // queue is found and what a page adds to it, in the order of the queue.
@@ -307,7 +333,7 @@ func linkOf(f findings.Finding) (href, action string) {
 		return stack, "Open"
 	case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 		return stack + "?tab=history", "Open"
-	case findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
+	case findings.StackNoBackup, findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
 		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
 		return stack + "?tab=backups", "Open"
 	case findings.ContainersSetAside:
@@ -697,10 +723,11 @@ func (h *homePages) attentionPage(w http.ResponseWriter, r *http.Request) {
 func (h *homePages) attentionCount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	snap := h.readAttention(r)
+	items := oneRowOfNoBackup(snap.Items)
 	h.render(w, "attention-pill", struct {
 		Count int
 		Level string
-	}{len(snap.Items), highestLevel(snap.Items)})
+	}{len(items), highestLevel(items)})
 }
 
 // readDeploys reads the sent deploy records of the host that deploys each stack.

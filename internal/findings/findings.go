@@ -98,6 +98,7 @@ const (
 	StackBackupOff          Kind = "stack_backup_off"
 	StackBackupMoved        Kind = "stack_backup_other_target"
 	StackBackupsUnavailable Kind = "stack_backups_unavailable"
+	StackNoBackup           Kind = "stack_no_backup"
 
 	// Brine's backup of itself.
 	BackupFailed             Kind = "backup_failed"
@@ -386,6 +387,7 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.triggerFindings()...)
 	out = append(out, j.backupFindings()...)
 	out = append(out, j.stackBackupFindings()...)
+	out = append(out, j.noBackupFindings()...)
 	out = append(out, j.hostFindings()...)
 	j.identify(out)
 	return Result{Findings: out, NotJudged: j.notJudged()}

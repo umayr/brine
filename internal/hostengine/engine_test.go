@@ -565,3 +565,27 @@ func TestListHealthLocalAndThroughTheAgent(t *testing.T) {
 		})
 	}
 }
+
+// What a paired host's containers can write to reaches Brine as a yes or no,
+// and no path of the host does.
+func TestAPairedHostSaysWhichContainersWriteStorage(t *testing.T) {
+	r := newRig(t)
+	if r.fake == nil {
+		t.Skip("needs the fake engine")
+	}
+	for _, tc := range []struct {
+		mount map[string]any
+		want  bool
+	}{
+		{map[string]any{"Type": "bind", "Source": "/srv/app", "Destination": "/data", "RW": true}, true},
+		{map[string]any{"Type": "bind", "Source": "/srv/app", "Destination": "/data", "RW": false}, false},
+		{map[string]any{"Type": "volume", "Name": "data", "Destination": "/data", "RW": true}, true},
+	} {
+		r.fake.Set(func(f *enginefake.Engine) { f.Mounts = []map[string]any{tc.mount} })
+		list := containers(t, r.remote)
+		if len(list) != 1 || list[0].WritesStorage != tc.want || list[0].Mounts != nil {
+			t.Errorf("%v: %+v", tc.mount, list)
+		}
+		same(t, "containers", containers(t, r.local), list)
+	}
+}

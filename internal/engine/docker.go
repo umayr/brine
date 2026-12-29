@@ -536,26 +536,28 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 		created = time.Unix(c.Created, 0)
 	}
 	var mounted []string
-	holds := false
+	holds, writes := false, false
 	for _, m := range c.Mounts {
 		holds = holds || holdsStorage(m.Destination)
+		writes = writes || writesStorage(m)
 		if m.Type == mount.TypeImage {
 			mounted = append(mounted, cmp.Or(m.Name, m.Source))
 		}
 	}
 	return ContainerInfo{
-		Created:      created,
-		ImageID:      c.ImageID,
-		ImageMounts:  mounted,
-		HoldsStorage: holds,
-		ID:           c.ID,
-		Name:         name,
-		Image:        c.Image,
-		State:        c.State,
-		Status:       c.Status,
-		Ports:        ports,
-		Labels:       c.Labels,
-		Stack:        c.Labels["dill.stack"],
+		Created:       created,
+		ImageID:       c.ImageID,
+		ImageMounts:   mounted,
+		HoldsStorage:  holds,
+		WritesStorage: writes,
+		ID:            c.ID,
+		Name:          name,
+		Image:         c.Image,
+		State:         c.State,
+		Status:        c.Status,
+		Ports:         ports,
+		Labels:        c.Labels,
+		Stack:         c.Labels["dill.stack"],
 		// This API version's list has no health field; Docker puts it in
 		// Status.
 		HealthStatus: healthOfStatus(c.Status),
