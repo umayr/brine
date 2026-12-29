@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -171,15 +172,18 @@ func (a *applyRun) secretValues() ([]string, bool) {
 	return values, true
 }
 
-// tailWriter keeps the end of what is written to it.
+// tailWriter keeps the end of what is written to it: limit bytes, or
+// outputReadBytes without one.
 type tailWriter struct {
-	data []byte
-	cut  bool
+	data  []byte
+	limit int
+	cut   bool
 }
 
 func (w *tailWriter) Write(p []byte) (int, error) {
-	if w.data = append(w.data, p...); len(w.data) > outputReadBytes {
-		w.data, w.cut = append([]byte(nil), w.data[len(w.data)-outputReadBytes:]...), true
+	limit := cmp.Or(w.limit, outputReadBytes)
+	if w.data = append(w.data, p...); len(w.data) > limit {
+		w.data, w.cut = append([]byte(nil), w.data[len(w.data)-limit:]...), true
 	}
 	return len(p), nil
 }

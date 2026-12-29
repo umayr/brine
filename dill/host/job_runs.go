@@ -49,46 +49,67 @@ const (
 	JobWait JobOnDeploy = "wait"
 )
 
+// JobLogState is whether what a run wrote is kept.
+type JobLogState string
+
+const (
+	// JobLogNone is a run that has not ended, or that never ran.
+	JobLogNone JobLogState = ""
+	JobLogKept JobLogState = "kept"
+	// JobLogCut is one of which only the end is kept.
+	JobLogCut JobLogState = "cut"
+	// JobLogUnavailable is one that could not be read, or not be made safe to
+	// keep, which is not the same as a run that wrote nothing.
+	JobLogUnavailable JobLogState = "unavailable"
+)
+
 // JobRunRecord is one run of a job, with all of its attempts. Dill keeps it on
-// the host, apart from the container, which the next run removes.
+// the host, apart from the container, which the next run removes. Its form in
+// JSON is the one on the disk, and only gets new fields.
 type JobRunRecord struct {
-	ID    string // the request that asked for it
-	Stack string
-	Job   string
-	Cause JobRunCause
+	ID    string      `json:"id"` // the request that asked for it
+	Job   string      `json:"job"`
+	Cause JobRunCause `json:"cause"`
 	// Actor is who asked, as the caller named them. Of a schedule it is empty.
-	Actor string
-	State JobRunState
+	Actor string      `json:"actor,omitempty"`
+	State JobRunState `json:"state"`
 	// Reason is why it failed. One that ran has ReasonExited, ReasonTimeout or
 	// ReasonOutOfMemory. One that could not start has ReasonImageUnavailable,
 	// ReasonSecretFileUnavailable, ReasonJobFailed for a job it needs,
 	// ReasonUnhealthy for a service it needs, ReasonCheckFailed for a volume, folder
 	// or network that is missing, or the engine's ReasonEngineError.
-	Reason Reason
+	Reason Reason `json:"reason,omitempty"`
 	// About is what Reason is about, where that is not the job itself: the image,
 	// volume, folder, network, secret file, service or other job.
-	About *Resource
+	About *Resource `json:"about,omitempty"`
 	// Detail is one line in plain words, without secret values, at most
-	// [MaxDetailBytes].
-	Detail string
+	// [MaxJobDetailBytes].
+	Detail string `json:"detail,omitempty"`
 	// Deploy is the request whose recipe it runs.
-	Deploy string
+	Deploy string `json:"deploy,omitempty"`
 	// Attempt is the one that runs or ran last, from 1, of Attempts.
-	Attempt, Attempts int
+	Attempt  int `json:"attempt,omitempty"`
+	Attempts int `json:"attempts,omitempty"`
 	// Asked is when it was asked for. Started and Ended are the engine's times of
 	// the last attempt, and zero where it has none.
-	Asked, Started, Ended time.Time
+	Asked   time.Time `json:"asked"`
+	Started time.Time `json:"started,omitzero"`
+	Ended   time.Time `json:"ended,omitzero"`
 	// ExitCode is nil unless the engine told it.
-	ExitCode  *int
-	Container string // the last attempt's full ID
+	ExitCode  *int   `json:"exitCode,omitempty"`
+	Container string `json:"container,omitempty"` // the last attempt's full ID
 	// WaitsFor is what holds back a waiting run: a service, a job or a request.
-	WaitsFor *Resource
+	WaitsFor *Resource `json:"waitsFor,omitempty"`
 	// StoppedBy is who stopped it, or, with StoppedByDeploy, which request.
 	// Replacement is the run that was started in its place.
-	StoppedBy, StoppedByDeploy, Replacement string
-	// Log is whether its output is kept, and LogCut whether only its end is.
-	Log, LogCut bool
+	StoppedBy       string      `json:"stoppedBy,omitempty"`
+	StoppedByDeploy string      `json:"stoppedByDeploy,omitempty"`
+	Replacement     string      `json:"replacement,omitempty"`
+	Log             JobLogState `json:"log,omitempty"`
 }
+
+// MaxJobDetailBytes bounds the Detail of a run.
+const MaxJobDetailBytes = 512
 
 // Length is how long the last attempt ran by the engine's times, or 0 where
 // they do not say.
