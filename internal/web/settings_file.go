@@ -157,11 +157,11 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	if err := h.presentLimits(f); err != nil {
 		return nil, err
 	}
-	if h.hooks() == nil {
+	if h.Webhooks == nil {
 		return f, nil
 	}
 
-	kept, err := h.hooks().Reliability(ctx)
+	kept, err := h.Webhooks.Reliability(ctx)
 	if err != nil {
 		return nil, errors.New("the reliability settings cannot be read")
 	}
@@ -237,7 +237,7 @@ func exportedDestination(d destinations.Destination) settingsfile.Destination {
 }
 
 func (h *settingsPages) exportAlerts(ctx context.Context, f *settingsfile.File) error {
-	list, err := h.hooks().AlertDestinations(ctx)
+	list, err := h.Webhooks.AlertDestinations(ctx)
 	if err != nil {
 		return errors.New("the alert destinations cannot be read")
 	}

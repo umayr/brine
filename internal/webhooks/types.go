@@ -15,6 +15,7 @@ var (
 	ErrInvalid          = errors.New("invalid webhook configuration")
 	ErrCapacity         = errors.New("webhook capacity exhausted")
 	ErrConflict         = errors.New("webhook record changed")
+	ErrOff              = errors.New("webhooks are off")
 )
 
 type Resource struct {
@@ -124,8 +125,9 @@ type Config struct {
 	// Sample is a read-only observation of what runs here, taken again and again
 	// while Run runs.
 	Sample func(context.Context) error
-	// On is whether webhooks are on now; nil is always. While they are not,
-	// nothing is sent, run or sampled. Wake says that it changed.
+	// On is whether webhooks are on now; nil is always. While they are not, no
+	// event is sent to an endpoint or kept for one, and no signed request is
+	// taken or run. Alerts, schedules and samples go on. Wake says it changed.
 	On func() bool
 	// Watch is whether there is something to sample for although nothing is set
 	// up, as an app that Brine would start again; nil is always.

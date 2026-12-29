@@ -10,7 +10,6 @@ import (
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // switchStart is what the options and the settings file set of the switches.
@@ -77,14 +76,6 @@ func (s *Server) openSwitches() {
 // on is whether a feature is on now.
 func (s *Server) on(name switches.Name) bool { return s.switches.On(name) }
 
-// hooks are the webhooks while they are on, and nil while they are off.
-func (s *Server) hooks() *webhooks.Service {
-	if s.webhooks == nil || !s.on(switches.Webhooks) {
-		return nil
-	}
-	return s.webhooks
-}
-
 // watchesApps is whether a stack of this machine could be started again, which
 // takes samples although nothing else is set up.
 func (s *Server) watchesApps() bool {
@@ -94,13 +85,9 @@ func (s *Server) watchesApps() bool {
 
 // switched does what a change of a switch needs at once.
 func (s *Server) switched() {
-	if s.webhooks == nil {
-		return
+	if s.webhooks != nil {
+		s.webhooks.Wake()
 	}
-	if s.hooks() == nil && s.keeper != nil {
-		s.keeper.forgetAll()
-	}
-	s.webhooks.Wake()
 }
 
 // follow runs run for as long as name is on, again after each time it was off,

@@ -2,8 +2,8 @@ package webhooks
 
 import "context"
 
-// The loops come back on their own only while the webhooks are on and there is
-// something to come back for. Otherwise each waits for Wake, or for a write.
+// The loops come back on their own only while there is something to come back
+// for. Otherwise each waits for Wake, or for a write.
 
 // changes is closed at the next write or Wake. A loop asks for it before it
 // looks whether to wait, so that nothing is missed.
@@ -26,6 +26,7 @@ func (s *database) Wake() {
 	}
 }
 
+// on is whether endpoints are sent to and signed requests taken.
 func (s *database) on() bool { return s.cfg.On == nil || s.cfg.On() }
 
 // resting reports that nothing is set up that could send or run anything, and
@@ -39,26 +40,11 @@ func (s *database) resting(ctx context.Context) bool {
 	return e == nil && n == 0
 }
 
-// awaitOn returns once the webhooks are on, and false once ctx ends.
-func (s *database) awaitOn(ctx context.Context) bool {
-	for ctx.Err() == nil {
-		changed := s.changes()
-		if s.on() {
-			return true
-		}
-		select {
-		case <-ctx.Done():
-		case <-changed:
-		}
-	}
-	return false
-}
-
 // sampleLater is what the sampler waits on instead of the clock, or nil while
 // it has something to sample for.
 func (s *Service) sampleLater(ctx context.Context) <-chan struct{} {
 	changed := s.changes()
-	if !s.on() || s.cfg.Watch != nil && !s.cfg.Watch() && s.resting(ctx) {
+	if s.cfg.Watch != nil && !s.cfg.Watch() && s.resting(ctx) {
 		return changed
 	}
 	return nil

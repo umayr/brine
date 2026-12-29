@@ -23,7 +23,8 @@ import (
 
 type reliabilitySettingsData struct {
 	pageData
-	BrowserSession, On, Available bool
+	Off                       string // why nothing is started by itself
+	BrowserSession, Available bool
 	webhooks.Reliability
 	MaxMinutes, MaxTries int
 	// Without are the hosts whose agent has no deploy access.
@@ -33,11 +34,13 @@ type reliabilitySettingsData struct {
 
 func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &reliabilitySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), On: h.hooks() != nil,
+	d := &reliabilitySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r),
 		MaxMinutes: webhooks.MaxReliabilityMinutes, MaxTries: webhooks.MaxReliabilityTries}
-	if d.On {
+	if h.Webhooks == nil {
+		d.Off = h.noWebhooks()
+	} else {
 		var err error
-		d.Reliability, err = h.hooks().Reliability(r.Context())
+		d.Reliability, err = h.Webhooks.Reliability(r.Context())
 		d.Available = err == nil
 	}
 	directory := h.hostDirectory(r.Context())
@@ -56,13 +59,13 @@ func (h *updatePages) reliabilitySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if h.hooks() == nil {
-		http.Error(w, "Webhooks are off.", http.StatusForbidden)
+	if h.Webhooks == nil {
+		http.Error(w, h.noWebhooks(), http.StatusServiceUnavailable)
 		return
 	}
 	named := map[string][]string{}
 	if file := h.File.Reliability; file != (settingsfile.Reliability{}) {
-		now, err := h.hooks().Reliability(r.Context())
+		now, err := h.Webhooks.Reliability(r.Context())
 		if err != nil {
 			h.renderAlert(w, "error", reliabilityProblem(err))
 			return
@@ -88,7 +91,7 @@ func (h *updatePages) reliabilitySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number := func(name string) int { n, _ := strconv.Atoi(r.PostForm.Get(name)); return n }
-	err := h.hooks().SetReliability(r.Context(), webhooks.Reliability{
+	err := h.Webhooks.SetReliability(r.Context(), webhooks.Reliability{
 		StartHeld: r.PostForm.Get("start_held") == "on", AlertMinutes: number("alert_minutes"),
 		Restart: r.PostForm.Get("restart") == "on", Minutes: number("minutes"), Tries: number("tries"),
 	})
@@ -170,13 +173,13 @@ func (v stackReliability) OnOff(on bool) string { return onOff(on) }
 
 func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
 	v := stackReliability{Stack: st.Name, Ref: h.at(st), may: mayOfContext(ctx)}
-	if h.hooks() == nil {
-		v.Off, v.offLine, v.Level = "Brine starts and restarts nothing by itself: webhooks are off.", "Off", levelOff
+	if h.Webhooks == nil {
+		v.Off, v.offLine, v.Level = "Brine starts and restarts nothing by itself. "+h.noWebhooks(), "Off", levelOff
 		return v
 	}
 	var err, ownErr error
-	v.All, err = h.hooks().Reliability(ctx)
-	v.Own, ownErr = h.hooks().StackReliability(ctx, webhooks.StackID(st.ID, st.CreatedAt))
+	v.All, err = h.Webhooks.Reliability(ctx)
+	v.Own, ownErr = h.Webhooks.StackReliability(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err != nil || ownErr != nil {
 		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Unknown", levelUnknown
 		return v
@@ -230,13 +233,13 @@ func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Reques
 	}
 	defer made()
 	own, valid := stackReliabilityForm(r.PostForm)
-	problem := "Webhooks are not enabled in the server configuration. Nothing was changed."
+	problem := h.noWebhooks() + " Nothing was changed."
 	switch {
 	case !valid:
 		problem = reliabilityProblem(webhooks.ErrInvalid)
-	case h.hooks() != nil:
+	case h.Webhooks != nil:
 		problem = ""
-		if err := h.hooks().SetStackReliability(r.Context(), webhooks.StackID(st.ID, st.CreatedAt), own); err != nil {
+		if err := h.Webhooks.SetStackReliability(r.Context(), webhooks.StackID(st.ID, st.CreatedAt), own); err != nil {
 			problem = reliabilityProblem(err)
 		}
 	}

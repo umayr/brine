@@ -21,8 +21,9 @@ func (s *outbox) publish(ctx context.Context, event Event, only string) error {
 
 // publishTx stores an event, its deliveries and its alerts in tx. An event that
 // no endpoint takes and no alert is made of is not stored. While there is no
-// room for its deliveries they wait, and its alerts do not. A test, for the
-// endpoint only, returns ErrCapacity instead.
+// room for its deliveries they wait, and its alerts do not. While webhooks are off
+// no endpoint takes it. A test, for the endpoint only, returns ErrCapacity or
+// ErrOff instead.
 func (s *outbox) publishTx(ctx context.Context, tx *sql.Tx, event Event, only string) error {
 	if !validEvent(event) {
 		return ErrInvalid
@@ -39,9 +40,14 @@ func (s *outbox) publishTx(ctx context.Context, tx *sql.Tx, event Event, only st
 	if !errors.Is(e, ErrNotFound) {
 		return e
 	}
-	to, e := receivers(ctx, tx, event, only)
-	if e != nil {
-		return e
+	var to []receiver
+	switch {
+	case s.on():
+		if to, e = receivers(ctx, tx, event, only); e != nil {
+			return e
+		}
+	case only != "":
+		return ErrOff
 	}
 	room := true
 	if len(to) > 0 {
@@ -204,6 +210,9 @@ func (s *outbox) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 // Redeliver preserves immutable event identity but never reuses a retired URL
 // or signing credential. Attempt history is retained; the total stays bounded.
 func (s *outbox) Redeliver(ctx context.Context, id string) error {
+	if !s.on() {
+		return ErrOff
+	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var to, url string
 		var status DeliveryStatus

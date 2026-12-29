@@ -36,7 +36,7 @@ func TestDiskAlertSaysWhatItNeeds(t *testing.T) {
 func TestUnreadableAlertDestinationIsShown(t *testing.T) {
 	t.Parallel()
 	broken := webhooks.AlertDestination{ID: "row-3", Name: "Home", Broken: true, Error: "Cannot be read; delete it and add it again."}
-	body := renderShellPage(t, "settings/alerts.html", &alertSettingsData{pageData: pageData{Page: "settings"}, On: true, Available: true, BrowserSession: true, Lost: true,
+	body := renderShellPage(t, "settings/alerts.html", &alertSettingsData{pageData: pageData{Page: "settings"}, Available: true, BrowserSession: true, Lost: true,
 		Destinations: []alertView{{AlertDestination: broken}}})
 	for _, want := range []string{broken.Error, `hx-post="/settings/alerts/row-3/delete"`, "An alert was lost", "Destination not readable"} {
 		if !strings.Contains(body, want) {

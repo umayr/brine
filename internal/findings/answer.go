@@ -80,4 +80,5 @@ const (
 	PeopleWaiting        Kind = "people_waiting"
 	PeopleListNearlyFull Kind = "people_list_nearly_full"
 	SwitchesUnreadable   Kind = "switches_unreadable"
+	SchedulesNotRunning  Kind = "schedules_not_running"
 )

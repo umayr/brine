@@ -74,7 +74,7 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 	if ctx.Value(webhookObservedOperationKey{}) != nil {
 		return nil, nil
 	}
-	if s.hooks() == nil {
+	if s.webhooks == nil {
 		return nil, webhooks.ErrInvalid
 	}
 	stacks, e := s.Stacks.List()
@@ -123,7 +123,7 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 // or authorization gate.
 func (s *Server) observePulls() {
 	s.Git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {
-		if s.hooks() == nil {
+		if s.webhooks == nil {
 			return nil, nil
 		}
 		observer, e := s.newWebhookObservation(ctx, repo, "git-sync", true)

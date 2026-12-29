@@ -160,7 +160,7 @@ func inspectAll(ctx context.Context, eng engine.Engine, listed []engine.Containe
 // not replaced, so that coming back reports only what differs and a host that
 // is offline is never said to have stopped anything.
 func (s *Server) observeHost(ctx context.Context, read fleet.HostRead) {
-	if s.hooks() == nil {
+	if s.webhooks == nil {
 		return
 	}
 	// Health is read before anything is recorded, so a connection lost half way

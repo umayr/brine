@@ -129,21 +129,23 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		metadata := s.ReconcileMetadata(ctx)
 		operations := s.reconcileOperations(ctx)
-		waiting := s.deliverWaiting(ctx)
-		var send error
+		var waiting, send error
+		if s.on() {
+			waiting = s.deliverWaiting(ctx)
+		}
 		if s.stranded.Load() && len(s.sendingTo()) == 0 {
 			if send = s.recoverClaims(ctx); send == nil {
 				s.stranded.Store(false)
 			}
 		}
-		if !s.stranded.Load() {
+		if s.on() && !s.stranded.Load() {
 			started, send = s.startDelivery(ctx)
 		}
 		told := s.startAlert(ctx)
 		started = started || told
 		return errors.Join(pruned, metadata, operations, waiting, send)
 	}
-	for s.awaitOn(ctx) && s.delivery.untilStored(ctx, pass) == nil {
+	for ctx.Err() == nil && s.delivery.untilStored(ctx, pass) == nil {
 		if started {
 			continue
 		}

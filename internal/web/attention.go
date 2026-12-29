@@ -136,6 +136,9 @@ type attentionInput struct {
 
 	// Drafts are the items of what agents proposed, for the owner only.
 	Drafts []attentionItem
+	// HooksMissing says the store of webhooks, alerts and schedules could not be
+	// opened; for the owner only.
+	HooksMissing bool
 	// SwitchesDamaged says the saved switches cannot be used; for the owner only.
 	SwitchesDamaged bool
 	// PeopleLow says the list of people who signed in can take only PeopleFree
@@ -241,6 +244,10 @@ func (in attentionInput) ownItems() []attentionItem {
 			code: findings.PeopleWaiting, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged})
 	}
 
+	if in.HooksMissing {
+		add(attentionItem{Sev: attentionErr, Title: "Alerts and schedules", Kind: "Not running", Reason: "Their storage could not be opened when Brine started, so no alert is sent, no schedule runs and no app is started again. Brine's log says why.", Href: "/settings/webhooks", Action: "Open", At: in.Now,
+			code: findings.SchedulesNotRunning, about: findings.Subject{Name: "Alerts and schedules"}, sinceIs: findings.Judged})
+	}
 	if in.SwitchesDamaged {
 		add(attentionItem{Sev: attentionUnknown, Title: "Settings", Kind: "Switches unreadable", Reason: "switches.json cannot be used, so webhooks, the console and the Prometheus page are off and no backup is removed.", Href: "/settings/general", Action: "Open", At: in.Now,
 			code: findings.SwitchesUnreadable, about: findings.Subject{Name: "Settings"}, sinceIs: findings.Judged})
@@ -616,9 +623,9 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 				in.DeploysRead = findings.Failed
 			}
 		}
-		if h.hooks() != nil {
+		if h.Webhooks != nil {
 			var triggers []webhooks.Trigger
-			triggers, err = h.hooks().Triggers(ctx)
+			triggers, err = h.Webhooks.Triggers(ctx)
 			if see.triggers {
 				in.Triggers, in.TriggersRead = triggers, readOf(err)
 			}
@@ -635,7 +642,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 					in.StackBackupsRead = findings.Failed
 				}
 			}
-			in.Automation = h.hooks().Health()
+			in.Automation = h.Webhooks.Health()
 			if !see.triggers {
 				in.Automation.Incoming = ""
 			}
@@ -643,13 +650,14 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 				in.Automation.Delivery = ""
 			}
 			if see.alerts {
-				in.Destinations, err = h.hooks().AlertDestinations(ctx)
+				in.Destinations, err = h.Webhooks.AlertDestinations(ctx)
 				in.AlertsRead = readOf(err)
-				in.AlertsLost = h.hooks().AlertsLost()
+				in.AlertsLost = h.Webhooks.AlertsLost()
 			}
 			in.Observing = true
 		}
 	}
+	in.HooksMissing = see.switches && h.WebhooksFailed
 	in.SwitchesDamaged = see.switches && h.Switches.Damaged() != nil
 	if see.backups && h.backup() != nil {
 		in.BackupInterval = h.backup().Settings().Interval
@@ -664,11 +672,11 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 		st := h.Audit.Status()
 		in.Audit = &st
 	}
-	if see.deliveries && h.hooks() != nil {
-		endpoints, err := h.hooks().Endpoints(ctx)
+	if see.deliveries && h.Webhooks != nil {
+		endpoints, err := h.Webhooks.Endpoints(ctx)
 		var deliveries []webhooks.Delivery
 		if err == nil {
-			deliveries, err = h.hooks().Deliveries(ctx, "")
+			deliveries, err = h.Webhooks.Deliveries(ctx, "")
 		}
 		if in.DeliveriesRead = readOf(err); err == nil {
 			names := map[string]string{}

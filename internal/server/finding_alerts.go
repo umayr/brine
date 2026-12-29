@@ -47,11 +47,8 @@ func (s *Server) alertFindings(ctx context.Context, every time.Duration) {
 
 // judgeAlerts judges once, where alerts can be sent and are wanted.
 func (s *Server) judgeAlerts(ctx context.Context) error {
-	hooks := s.hooks()
+	hooks := s.webhooks
 	if hooks == nil {
-		if s.webhooks != nil {
-			s.webhooks.ForgetTroubles()
-		}
 		return nil
 	}
 	wanted, err := hooks.WantsTroubles(ctx)

@@ -7,7 +7,7 @@
     <h2 id="warnings-heading" class="ui-section-title">Needs attention</h2>
     {{range .Warnings}}{{template "ui/switch" (dict "S" .S "Label" .Label "Help" .Help)}}{{end}}
   </section>
-  {{if not .On}}{{template "ui/off" (dict "Label" "Alerts")}}
+  {{if .Off}}{{template "ui/off" (dict "Label" "Alerts" "Why" .Off)}}
   {{else}}
   {{if .Lost}}{{template "ui/alert" (dict "Level" "wrong" "Text" "An alert was lost" "Why" "It could not be recorded or sent. Brine's log says why." "Role" "alert")}}{{end}}
   {{if not .Available}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Destinations not readable" "Role" "alert")}}

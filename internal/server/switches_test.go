@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // withSwitches is a server started with no option that sets a switch, and its
@@ -191,8 +192,9 @@ func TestSwitchingTakesEffectAtOnceAndStays(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Error("backups answer while off:", w.Code)
 	}
-	for path, part := range map[string]string{"/settings/alerts": `href="/settings/webhooks"`, "/settings/reliability": `href="/settings/webhooks"`,
-		"/settings/webhooks?saved=webhooks": "Saved."} {
+	// Only the events and the signed requests go with the switch.
+	for path, part := range map[string]string{"/settings/alerts": `hx-post="/settings/alerts"`, "/settings/reliability": `id="rel-start"`,
+		"/settings/webhooks": `id="hooks-view"`, "/settings/webhooks?saved=webhooks": "Saved."} {
 		if page := f.page(path); !strings.Contains(page.Body.String(), part) {
 			t.Errorf("%s lacks %s: %d", path, part, page.Code)
 		}
@@ -220,8 +222,8 @@ func TestWhatAnOptionSetsCannotBeSwitched(t *testing.T) {
 		cfg.Metrics = true
 	})
 	f.on(t, map[switches.Name]bool{switches.Webhooks: false, switches.Metrics: true})
-	if f.s.webhooks != nil {
-		t.Error("--webhooks-enabled=false opened the webhooks")
+	if f.s.webhooks == nil || f.s.keeper == nil {
+		t.Error("--webhooks-enabled=false stopped alerts, schedules and starting apps again")
 	}
 	for name, form := range map[switches.Name]url.Values{switches.Webhooks: {"on": {"on"}}, switches.Metrics: {}} {
 		form.Set("password", f.password)
@@ -249,6 +251,29 @@ func TestUnreadableSwitchesAreSaid(t *testing.T) {
 	}
 	if page := f.page("/attention").Body.String(); !strings.Contains(page, "switches.json") {
 		t.Error("Attention does not say so")
+	}
+}
+
+// Storage that cannot be opened stops the start while webhooks are on. While they
+// are off Brine starts without it, and says that alerts and schedules do not run.
+func TestDamagedWebhookStorageIsSaidWhileOff(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	if page := f.page("/attention").Body.String(); strings.Contains(page, "Alerts and schedules") {
+		t.Error("said while they run")
+	}
+	if w := f.turn(f.owner, switches.Webhooks, url.Values{"password": {f.password}}, true); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code, w.Body)
+	}
+	dir := f.s.Config.WebhooksDir()
+	f.s = remake(t, f.s, func(*Deps) {
+		testutil.OK(t, os.Remove(filepath.Join(dir, webhooks.KeyFile)))
+	})
+	for path, part := range map[string]string{"/attention": "Alerts and schedules", "/settings/alerts": "could not be opened",
+		"/settings/reliability": "could not be opened", "/settings/webhooks": "Webhooks not available"} {
+		if page := f.page(path); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), part) {
+			t.Errorf("%s lacks %q: %d", path, part, page.Code)
+		}
 	}
 }
 

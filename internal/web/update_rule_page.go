@@ -232,12 +232,12 @@ func firstRule() updateRuleForm {
 func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, Ref: h.at(st), may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []deploys.WaitingUpdate{}, DefaultWait: h.Deploys.WaitDays(nil),
 		Form: firstRule(), Tags: h.tagSteps(st)}
-	if h.hooks() == nil {
-		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
+	if h.Webhooks == nil {
+		v.Off = "No update rules. " + h.noWebhooks()
 		return v
 	}
 	id := webhooks.StackID(st.ID, st.CreatedAt)
-	t, err := h.hooks().UpdateRule(ctx, id)
+	t, err := h.Webhooks.UpdateRule(ctx, id)
 	refusals, readErr := h.ruleRefusals(ctx, st)
 	if err != nil || readErr != nil {
 		v.Off, v.Unread = "The rule cannot be read, so whether the stack updates by itself is unknown.", true
@@ -257,7 +257,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" {
 		v.Waiting = h.Deploys.Offers(st, *t).Waiting
 	}
-	last, err := h.hooks().LastBackup(ctx, t.ID)
+	last, err := h.Webhooks.LastBackup(ctx, t.ID)
 	switch {
 	case err != nil:
 		v.LastWhy = "What came of its last update cannot be read."
@@ -277,10 +277,10 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 // ruleRefusals are the updates the stack's rule left to a person, newest first.
 func (h *updatePages) ruleRefusals(ctx context.Context, st *store.Stack) ([]ruleRefusal, error) {
 	out := []ruleRefusal{}
-	if h.hooks() == nil {
+	if h.Webhooks == nil {
 		return out, nil
 	}
-	refused, err := h.hooks().UpdateRefusals(ctx, webhooks.StackID(st.ID, st.CreatedAt))
+	refused, err := h.Webhooks.UpdateRefusals(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	for _, r := range refused {
 		out = append(out, ruleRefusal{Reason: r.Reason, Why: ruleReason(r.Reason), Step: r.Change.Step, Service: r.Change.Service, From: r.Change.From, To: r.Change.To, At: r.UpdatedAt})
 	}
@@ -331,7 +331,7 @@ func (h *updatePages) saveUpdateRule(ctx context.Context, st *store.Stack, f upd
 		return http.StatusServiceUnavailable, "This stack's target cannot be updated by a rule."
 	}
 	id := webhooks.StackID(st.ID, st.CreatedAt)
-	old, err := h.hooks().UpdateRule(ctx, id)
+	old, err := h.Webhooks.UpdateRule(ctx, id)
 	if err != nil {
 		return http.StatusServiceUnavailable, "The current rule cannot be read."
 	}
@@ -349,7 +349,7 @@ func (h *updatePages) storeRule(ctx context.Context, t webhooks.Trigger) (int, s
 	if h.Triggers.Validate(check, t) != nil {
 		return http.StatusConflict, "This stack cannot be updated on its target now."
 	}
-	switch _, _, err := h.hooks().SaveTrigger(ctx, t); {
+	switch _, _, err := h.Webhooks.SaveTrigger(ctx, t); {
 	case errors.Is(err, webhooks.ErrInvalid):
 		return http.StatusBadRequest, badRule
 	case errors.Is(err, webhooks.ErrConflict):
@@ -361,12 +361,12 @@ func (h *updatePages) storeRule(ctx context.Context, t webhooks.Trigger) (int, s
 }
 
 func (h *updatePages) removeUpdateRule(ctx context.Context, st *store.Stack) (int, string) {
-	t, err := h.hooks().UpdateRule(ctx, webhooks.StackID(st.ID, st.CreatedAt))
+	t, err := h.Webhooks.UpdateRule(ctx, webhooks.StackID(st.ID, st.CreatedAt))
 	if err == nil && t != nil && t.Group != "" {
 		return http.StatusConflict, "This rule is from a group. Change it there, or give the stack its own."
 	}
 	if err == nil && t != nil {
-		err = h.hooks().DeleteTrigger(ctx, t.ID, t.Version)
+		err = h.Webhooks.DeleteTrigger(ctx, t.ID, t.Version)
 	}
 	if err != nil {
 		return http.StatusServiceUnavailable, "The rule could not be turned off."
@@ -382,8 +382,8 @@ func (h *updatePages) changeUpdateRule(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	defer release()
-	code, problem := http.StatusServiceUnavailable, "Webhooks are not enabled in the server configuration."
-	if h.hooks() != nil {
+	code, problem := http.StatusServiceUnavailable, h.noWebhooks()
+	if h.Webhooks != nil {
 		made, ok := h.changing(w, r, st.ID)
 		if !ok {
 			return

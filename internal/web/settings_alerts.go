@@ -87,11 +87,12 @@ func (h *settingsPages) alertLimits(d webhooks.AlertDestination) (out alertLimit
 
 type alertSettingsData struct {
 	pageData
-	On, BrowserSession, Available bool
-	Lost                          bool
-	Destinations                  []alertView
-	New                           []alertKindView
-	NewLimits                     alertLimits
+	Off                       string // why there are no alerts
+	BrowserSession, Available bool
+	Lost                      bool
+	Destinations              []alertView
+	New                       []alertKindView
+	NewLimits                 alertLimits
 	// Added is the destination just added, whose test gets the focus.
 	Added string
 	// Warnings are the switches of what Needs attention warns of.
@@ -120,10 +121,12 @@ func (h *settingsPages) alertChoice(chosen []string) []alertKindView {
 
 func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: h.alertChoice(nil), Added: r.URL.Query().Get("added")}
-	if h.hooks() != nil && auth.IsOwner(r) {
-		list, err := h.hooks().AlertDestinations(r.Context())
-		d.Available, d.Lost = err == nil, h.hooks().AlertsLost()
+	d := &alertSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), New: h.alertChoice(nil), Added: r.URL.Query().Get("added")}
+	if h.Webhooks == nil {
+		d.Off = h.noWebhooks()
+	} else if auth.IsOwner(r) {
+		list, err := h.Webhooks.AlertDestinations(r.Context())
+		d.Available, d.Lost = err == nil, h.Webhooks.AlertsLost()
 		d.NewLimits = h.alertLimits(webhooks.AlertDestination{})
 		for _, a := range list {
 			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), h.alertChoice(a.Kinds), h.alertLimits(a)})
@@ -150,10 +153,10 @@ func (h *settingsPages) apiAlerts(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !auth.IsOwner(r):
 		hooksReply(w, http.StatusForbidden, map[string]string{"error": "Only the owner can read alert destinations"})
-	case h.hooks() == nil:
-		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "Alerts are off. Switch them on under Settings, Webhooks."})
+	case h.Webhooks == nil:
+		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "Alerts are not available. " + h.noWebhooks()})
 	default:
-		list, err := h.hooks().AlertDestinations(r.Context())
+		list, err := h.Webhooks.AlertDestinations(r.Context())
 		if err != nil {
 			hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "The alert destinations cannot be read"})
 			return
@@ -170,8 +173,8 @@ func (h *settingsPages) alertForm(w http.ResponseWriter, r *http.Request) (func(
 		http.Error(w, "Sign in with a browser session to manage alerts.", http.StatusForbidden)
 		return nil, false
 	}
-	if h.hooks() == nil {
-		http.Error(w, "Alerts are off. Switch them on under Settings, Webhooks.", http.StatusServiceUnavailable)
+	if h.Webhooks == nil {
+		http.Error(w, "Alerts are not available. "+h.noWebhooks(), http.StatusServiceUnavailable)
 		return nil, false
 	}
 	_, release, ok := h.Auth.SubmissionLease(r)
@@ -225,7 +228,7 @@ func (h *settingsPages) alertSave(w http.ResponseWriter, r *http.Request) {
 		audit.NoteOption(r.Context(), "private-network")
 	}
 	id := chi.URLParam(r, "id")
-	saved, err := h.hooks().SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: id, Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r), Look: webhooks.Appearance{Theme: f.Get("look_theme"), Accent: f.Get("look_accent")}})
+	saved, err := h.Webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: id, Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r), Look: webhooks.Appearance{Theme: f.Get("look_theme"), Accent: f.Get("look_accent")}})
 	if err != nil {
 		h.alertError(w, err)
 		return
@@ -243,7 +246,7 @@ func (h *settingsPages) alertTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	failure, err := h.hooks().TestAlert(r.Context(), chi.URLParam(r, "id"))
+	failure, err := h.Webhooks.TestAlert(r.Context(), chi.URLParam(r, "id"))
 	switch {
 	case err != nil:
 		h.alertError(w, err)
@@ -260,7 +263,7 @@ func (h *settingsPages) alertDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if err := h.hooks().DeleteAlertDestination(r.Context(), chi.URLParam(r, "id")); err != nil {
+	if err := h.Webhooks.DeleteAlertDestination(r.Context(), chi.URLParam(r, "id")); err != nil {
 		h.alertError(w, err)
 		return
 	}

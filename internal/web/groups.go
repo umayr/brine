@@ -209,17 +209,17 @@ func (h *groupPages) groupCards(ctx context.Context, all []groups.Group) []group
 	own := map[string]bool{}
 	var alerts []webhooks.AlertDestination
 	off := ""
-	if h.hooks() == nil {
-		off = "Update rules use Brine's schedules, which need webhooks to be enabled in the server configuration."
+	if h.Webhooks == nil {
+		off = "No update rules. " + h.noWebhooks()
 	} else {
-		triggers, err := h.hooks().Triggers(ctx)
+		triggers, err := h.Webhooks.Triggers(ctx)
 		if err != nil {
 			off = "The update rules cannot be read."
 		}
 		for _, t := range triggers {
 			own[t.StackID] = own[t.StackID] || t.Action == webhooks.ActionAutoUpdate && t.Group == ""
 		}
-		alerts, _ = h.hooks().AlertDestinations(ctx)
+		alerts, _ = h.Webhooks.AlertDestinations(ctx)
 	}
 	cards := make([]groupCard, len(all))
 	for i, g := range all {

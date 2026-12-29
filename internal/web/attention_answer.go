@@ -110,7 +110,7 @@ func (h *Handler) switchedOff(source findings.Source) bool {
 	case findings.SourceHosts:
 		return h.fleet == nil || len(h.fleet.dir.List()) == 0
 	case findings.SourceStackBackups, findings.SourceTriggers, findings.SourceDeliveries, findings.SourceAlerts:
-		return h.hooks() == nil
+		return h.Webhooks == nil && !h.WebhooksFailed
 	case findings.SourceBackups:
 		return h.backup() == nil
 	}
@@ -177,7 +177,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 			}
 		case findings.SourceStacks, findings.SourceDeploys, findings.SourceAutoDeploys, findings.SourceWaiting, findings.SourceMoves:
 		case findings.SourceStackBackups:
-			if h.hooks() == nil {
+			if h.switchedOff(n.Source) {
 				continue
 			}
 		default:

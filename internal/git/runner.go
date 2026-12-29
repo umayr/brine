@@ -23,7 +23,7 @@ type Runner struct {
 	Credentials *gitcred.Store // what clone, fetch and push sign in with
 	Settings    *SettingsFile  // where submodules may come from
 	// ObservePull is an optional event journal. The server sets it at startup,
-	// where webhooks are on: their store opens after the runner is in use.
+	// once the store of webhooks is open, which is after the runner is in use.
 	ObservePull PullObserverFactory
 	// Shared names the files that the recipe of a stack's copy imports from
 	// outside its folder, by their path in the repository. deploys.New sets it:
