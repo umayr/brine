@@ -444,6 +444,9 @@ type sight struct {
 	hosts, disks                bool
 	drafts, people, switches    bool
 	audit                       bool
+	// held has this machine's containers be the last reading there is, so that
+	// no engine is asked, as a scrape must not.
+	held bool
 }
 
 // session reports whether r is of a browser session that lasts, and holds it
@@ -490,22 +493,25 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 	var err error
 	var local fleet.Reading
 	live := liveOf(ctx)
-	if live != nil {
-		// One that has not answered yet is not one that failed.
-		local, err = live.local, live.containersErr
-	} else {
-		local, err = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
-	}
 	switch {
+	case see.held:
+		local, in.ContainersRead = h.heldLocal(in.Now)
 	case live != nil && live.reading:
+		// One that has not answered yet is not one that failed.
 		in.ContainersRead = findings.Unread
-	case err != nil:
-		in.ContainersRead, in.Local, in.Machine = findings.Failed, local, h.machineName(ctx)
 	default:
-		in.ContainersRead = findings.Done
+		if live != nil {
+			local, err = live.local, live.containersErr
+		} else {
+			local, err = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
+		}
+		in.ContainersRead = readOf(err)
+	}
+	if in.ContainersRead == findings.Failed {
+		in.Local, in.Machine = local, h.machineName(ctx)
 	}
 	// Only what this read gave is judged, never what an earlier one found.
-	if err == nil {
+	if in.ContainersRead == findings.Done {
 		containers = slices.Clone(local.Containers)
 	}
 	// A restart count costs one inspect per container, so read it only for the
@@ -516,7 +522,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			looping = append(looping, i)
 		}
 	}
-	if len(looping) > 0 {
+	if len(looping) > 0 && !see.held {
 		subset := make([]engine.ContainerInfo, len(looping))
 		for j, i := range looping {
 			subset[j] = containers[i]

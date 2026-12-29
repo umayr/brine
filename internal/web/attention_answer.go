@@ -50,39 +50,31 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	if account && !auth.CookieAuthenticated(r) {
 		hidden = findings.WhyNotToToken
 	}
-	paired := h.fleet != nil && len(h.fleet.dir.List()) > 0
-	hooks, backup := h.hooks() != nil, h.backup() != nil
 	var unjudged []findings.Unjudged
 	add := func(source findings.Source, why string) {
 		unjudged = append(unjudged, findings.Unjudged{Source: source, Why: why})
 	}
 	for _, n := range judged.NotJudged {
-		// What is switched off, or not there, leaves nothing to judge.
-		on, seen := true, true
+		if h.switchedOff(n.Source) {
+			continue
+		}
+		seen := true
 		switch n.Source {
-		case findings.SourceHosts:
-			on, seen = paired, account
+		case findings.SourceHosts, findings.SourceDeploys, findings.SourceStackBackups:
+			seen = account
 		case findings.SourceDisk:
 			seen = see.disks
-		case findings.SourceDeploys:
-			seen = account
-		case findings.SourceStackBackups:
-			on, seen = hooks, account
-		case findings.SourceTriggers:
-			on, seen = hooks, owner
+		case findings.SourceTriggers, findings.SourceAlerts:
+			seen = owner
 		case findings.SourceDeliveries:
-			on, seen = hooks, see.deliveries
-		case findings.SourceAlerts:
-			on, seen = hooks, owner
+			seen = see.deliveries
 		case findings.SourceBackups:
-			on, seen = backup, see.backups
+			seen = see.backups
 		case findings.SourceAudit:
 			seen = see.audit
 		}
 		why := findings.WhyNotRead
 		switch {
-		case !on:
-			continue
 		case !seen:
 			why = hidden
 		case n.Failed:
@@ -109,6 +101,20 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 // as an agent's.
 func (h *Handler) AttentionOfStacks(ctx context.Context, stacks []auth.BoundStack) findings.Answer {
 	return h.home.heldAttention(ctx, stacks, false)
+}
+
+// switchedOff is whether what source is read from is off, or not there, which
+// leaves nothing to judge.
+func (h *Handler) switchedOff(source findings.Source) bool {
+	switch source {
+	case findings.SourceHosts:
+		return h.fleet == nil || len(h.fleet.dir.List()) == 0
+	case findings.SourceStackBackups, findings.SourceTriggers, findings.SourceDeliveries, findings.SourceAlerts:
+		return h.hooks() == nil
+	case findings.SourceBackups:
+		return h.backup() == nil
+	}
+	return false
 }
 
 // heldWords stand for what a host, an engine or Git said, which may name what

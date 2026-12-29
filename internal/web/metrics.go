@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -62,6 +64,58 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 // lookLocal reads them once. The fleet keeps what it gave, or that it failed.
 func (h *metricPages) lookLocal(ctx context.Context) {
 	_, _ = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
+	// The findings name stacks by it. Asked and saved here, a scrape has no
+	// need to ask.
+	h.machineName(ctx)
+}
+
+// heldLocal is this machine's containers as a scrape judges them: the last
+// reading, unless that is outdated or a read has failed since.
+func (h *Handler) heldLocal(now time.Time) (fleet.Reading, findings.Read) {
+	rows, at, ok := h.engines.Latest(localHostLabel)
+	if ok && now.Sub(at) < fleet.Fresh {
+		return fleet.Reading{State: fleet.Known, Containers: rows, At: at}, findings.Done
+	}
+	if read := h.engines.Containers(localHostLabel); read.Why != "" {
+		return read, findings.Failed
+	}
+	return fleet.Reading{}, findings.Unread
+}
+
+// findingMetrics counts what Needs attention would list, and what of it could
+// not be judged.
+func (h *metricPages) findingMetrics(e exposition) {
+	see := sight{held: true, records: true, triggers: true, alerts: true, deliveries: true, backups: true,
+		hosts: h.fleet != nil, disks: true, audit: true}
+	in, _ := h.home.gather(context.Background(), see, h.inventory())
+	judged := findings.Judge(in.Facts, in.Now)
+
+	type series struct{ kind, severity string }
+	found := map[series]int64{}
+	for _, f := range judged.Findings {
+		if !f.Other {
+			found[series{string(f.Kind), string(f.Severity)}]++
+		}
+	}
+	for _, s := range slices.SortedFunc(maps.Keys(found), func(a, b series) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.severity, b.severity))
+	}) {
+		e.add("brine_findings", found[s], "kind", s.kind, "severity", s.severity)
+	}
+
+	unjudged := map[findings.Source]int64{}
+	for _, n := range judged.NotJudged {
+		if !h.switchedOff(n.Source) {
+			unjudged[n.Source]++
+		}
+	}
+	// The containers of a host that was removed while stacks are still on it.
+	for _, n := range h.home.removedHosts(in) {
+		unjudged[n.Source]++
+	}
+	for _, source := range slices.Sorted(maps.Keys(unjudged)) {
+		e.add("brine_findings_not_judged", unjudged[source], "source", string(source))
+	}
 }
 
 // stackSummary is what the records of one stack say. Times that decide whether
@@ -209,6 +263,8 @@ func deployResult(outcome hostdeploy.Outcome, sent, now time.Time, pendingAfter 
 var metricFamilies = []struct{ name, help string }{
 	{"brine_build_info", "Brine's version."},
 	{"brine_stacks_readable", "Whether Brine could list its stacks (1) or not (0)."},
+	{"brine_findings", "Needs attention findings. Read it with brine_findings_not_judged."},
+	{"brine_findings_not_judged", "Reads of a source that nothing was judged from."},
 	{"brine_stack_info", "One series for each stack."},
 	{"brine_stack_records_readable", "Whether the stack's deploy records could be read (1) or not (0)."},
 	{"brine_stack_last_deploy_info", "Result of the newest deploy or update."},
@@ -334,6 +390,8 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 			}
 		}
 	}
+
+	h.findingMetrics(e)
 
 	stacks, err := h.Stacks.List()
 	e.flag("brine_stacks_readable", err == nil)
