@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/switches"
@@ -60,14 +61,12 @@ type hostsAccess struct {
 	dir     hosts.Directory
 	pairing hosts.Pairing
 	now     func() time.Time
-	engines *hostEngines
+	engines *fleet.Fleet
 }
 
 // newHostsAccess lets the pages list the paired hosts, and add or remove them.
 func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
-	a := &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
-	a.engines.serviceOK = h.containers.hostServiceOK
-	return a
+	return &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: fleet.New(dir)}
 }
 
 // pairingOffReason is why no host can be paired, or "" when one can.
@@ -742,6 +741,6 @@ func (h *hostPages) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't remove the host. Check the list before trying again."})
 		return
 	}
-	h.fleet.engines.forget(id)
+	h.fleet.engines.Forget(id)
 	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": hostsPath})
 }

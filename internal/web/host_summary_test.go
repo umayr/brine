@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -104,7 +105,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	// within a minute uses the reads it made, so move past that.
 	ea.SetDown(true)
 	now := time.Now
-	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
+	rig.handler.fleet.engines.Now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	if all := rig.get("/web/dashboard").Body.String(); strings.Contains(all, "3 of 3") || strings.Contains(all, " fine.") || !strings.Contains(all, "The containers of 3 hosts are not counted.") {
 		t.Errorf("all silent: %s", all)
 	}
@@ -227,7 +228,7 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 
 // A paired host's container problems come from a read a page made, never from
 // the pill or the page render. The Attention page reads once when opened, and
-// a read older than attentionHostFresh, or of an engine since replaced, is no
+// a read older than fleet.Fresh, or of an engine since replaced, is no
 // read: the host is named as not read, never fine.
 func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	t.Parallel()
@@ -276,7 +277,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	// Old reads are no reads.
 	now := time.Now
-	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
+	rig.handler.fleet.engines.Now = func() time.Time { return now().Add(fleet.Fresh + time.Second) }
 	page = rig.get("/attention").Body.String()
 	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading alpha") {
 		t.Errorf("an old read is used: %s", page)
@@ -305,10 +306,12 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 			{ID: "h-failed", Name: "failed", Connected: true, Description: desc},
 			{ID: "h-unread", Name: "unread", Connected: true, Description: desc},
 			{ID: "h-ok", Name: "ok", Connected: true, Description: desc},
+			{ID: "h-aged", Name: "aged", Connected: true, Description: desc},
 		},
-		HostContainers: map[string]hostContainers{
-			"h-failed": {Failed: groupTimeout, FailedAt: now},
-			"h-ok":     {Read: true, At: now, Rows: []engine.ContainerInfo{{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"}, exited}},
+		HostContainers: map[string]fleet.Reading{
+			"h-failed": {Why: fleet.TimedOut, FailedAt: now},
+			"h-aged":   {State: fleet.OutOfDate, At: now.Add(-time.Hour), Containers: []engine.ContainerInfo{unhealthy("long-ago")}},
+			"h-ok":     {State: fleet.Known, At: now, Containers: []engine.ContainerInfo{{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"}, exited}},
 		},
 	}
 	got := map[string]attentionItem{}
@@ -337,7 +340,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 		t.Errorf("items: %v", got)
 	}
 	names, reread := hostsNotRead(in, now)
-	if strings.Join(names, ",") != "unread" || !reread {
+	if strings.Join(names, ",") != "unread,aged" || !reread {
 		t.Errorf("not read: %v %v", names, reread)
 	}
 	if andWords([]string{"a", "b", "c"}) != "a, b and c" || andWords([]string{"a", "b"}) != "a and b" {
@@ -345,55 +348,23 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	}
 }
 
-// A read is used only for the engine the host has now: an engine unknown when
-// it was read, or unknown now, is not guessed to be the same.
-func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
-	t.Parallel()
-	e := newHostEngines(nil)
-	host := func(engineID string) hosts.Host {
-		h := hosts.Host{ID: "h"}
-		if engineID != "" {
-			h.Description = &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: engineID}}
-		}
-		return h
-	}
-	for _, tc := range []struct {
-		read, now string
-		ok        bool
-	}{{"docker:a", "docker:a", true}, {"docker:a", "docker:b", false}, {"", "docker:a", false}, {"docker:a", "", false}, {"", "", false}} {
-		e.last[flightKey("h", kindContainers)] = &hostRead{val: []engine.ContainerInfo{running("x")}, at: time.Now(), engine: tc.read}
-		if got := e.lastContainers(host(tc.now)).Read; got != tc.ok {
-			t.Errorf("read on %q, now %q: used=%v", tc.read, tc.now, got)
-		}
-	}
-}
-
 // Revoking a host drops what Brine read of it, the failures too.
 func TestRevokeForgetsAHostsReads(t *testing.T) {
 	t.Parallel()
 	rig := newGroupsRig(t)
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
+	eng := hosttest.NewEngine("e", unhealthy("sick"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	rig.get("/web/attention/hosts")
 	e := rig.handler.fleet.engines
-	e.mu.Lock()
-	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
-	_, read := e.last[flightKey(id, kindContainers)]
-	e.mu.Unlock()
-	if !read {
-		t.Fatal("the read was not kept")
+	eng.SetDown(true)
+	if _, err := e.Read(t.Context(), id, kindContainers); err == nil || !e.Failing(id) || e.ReadAt(id).IsZero() {
+		t.Fatalf("no read and failure to forget: %v", err)
 	}
 	if w := rig.do("POST", "/hosts/"+id+"/revoke", rig.session, url.Values{"confirm": {"alpha"}}); w.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, k := range inventoryKinds {
-		if e.last[flightKey(id, k)] != nil {
-			t.Errorf("%s read kept", k)
-		}
-		if _, ok := e.failed[flightKey(id, k)]; ok {
-			t.Errorf("%s failure kept", k)
-		}
+	if !e.ReadAt(id).IsZero() || e.Failing(id) {
+		t.Error("the read or its failure was kept")
 	}
 }
 
@@ -412,15 +383,17 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	}
 	e := rig.handler.fleet.engines
 	now := time.Now
-	e.now = func() time.Time { return now().Add(attentionReread + time.Second) }
+	e.Now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	rig.get("/web/dashboard")
 	if n := eng.Lists() - before; n != 2 {
 		t.Errorf("a minute later: %d lists", n)
 	}
 	// A read that failed since a good one is not hidden by it.
-	e.mu.Lock()
-	e.failed[flightKey(id, kindContainers)] = readFailure{at: e.now(), state: groupTimeout}
-	e.mu.Unlock()
+	eng.SetDown(true)
+	if _, err := e.Read(t.Context(), id, kindContainers); err == nil {
+		t.Fatal("a down engine answered")
+	}
+	eng.SetDown(false)
 	rig.get("/web/dashboard")
 	// The page does not wait for a host that failed, so the read may still run.
 	for deadline := time.Now().Add(5 * time.Second); eng.Lists()-before < 3 && time.Now().Before(deadline); {
@@ -428,26 +401,5 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	}
 	if n := eng.Lists() - before; n != 3 {
 		t.Errorf("after a failure: %d lists", n)
-	}
-}
-
-// A recent read of another engine, or of an engine not known then, is not
-// reused.
-func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
-	t.Parallel()
-	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("x"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	before := eng.Lists()
-	rig.get("/web/dashboard")
-	e := rig.handler.fleet.engines
-	for i, other := range []string{"docker:replaced", ""} {
-		e.mu.Lock()
-		e.last[flightKey(id, kindContainers)].engine = other
-		e.mu.Unlock()
-		rig.get("/web/dashboard")
-		if n := eng.Lists() - before; n != i+2 {
-			t.Errorf("read of engine %q reused: %d lists", other, n)
-		}
 	}
 }

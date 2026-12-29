@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -254,7 +255,7 @@ func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration)
 		out.words = "host removed"
 		return out
 	}
-	v, err := h.fleet.engines.readWithin(ctx, id, kindContainers, age)
+	v, err := h.fleet.engines.ReadWithin(ctx, id, kindContainers, age)
 	if err == nil {
 		return hostReading{known: true, by: byStack(v.([]engine.ContainerInfo))}
 	}
@@ -263,8 +264,8 @@ func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration)
 	} else {
 		out.words = silentWords(host, time.Now())
 	}
-	if rows, at, ok := h.fleet.engines.lastKnown(host); ok {
-		out.stale, out.staleAt = byStack(rows), at
+	if last := h.fleet.engines.Containers(id); last.State != fleet.Unknown {
+		out.stale, out.staleAt = byStack(last.Containers), last.At
 	}
 	return out
 }

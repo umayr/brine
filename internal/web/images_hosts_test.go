@@ -133,7 +133,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 		t.Errorf("unavailable: %s", g)
 	}
 	// Slow: the read ends at its deadline.
-	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.Timeout = 100 * time.Millisecond
 	slow := hosttest.NewEngine("es")
 	slow.SetListDelay(2 * time.Second)
 	sid, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, slow)

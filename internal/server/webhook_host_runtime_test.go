@@ -9,10 +9,10 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -24,7 +24,7 @@ type watchRig struct {
 	engine *hosttest.Engine
 	agent  *hosttest.Agent
 	id     string
-	watch  *web.HostWatcher
+	watch  *fleet.Watcher
 	ep     webhooks.Endpoint
 	seen   map[string]bool
 }

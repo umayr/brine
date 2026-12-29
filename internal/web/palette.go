@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 )
 
 // paletteLimit bounds each list so a very large inventory cannot bloat the payload.
@@ -138,8 +139,8 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		names := h.hostNames(r.Context())
 		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
-			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
-				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+			if last := h.fleet.engines.Containers(host.ID); host.Connected && host.Refused == "" && last.State == fleet.Known {
+				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Containers)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
 			}

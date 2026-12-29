@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -47,7 +48,7 @@ func TestBuildAttention(t *testing.T) {
 			name: "a host with more containers than are observed",
 			in: attentionInput{Now: attentionNow, Observing: true, LocalName: "This machine", Containers: runningRows(webhooks.MaxObserved),
 				Hosts:          []hosts.Host{{ID: "h1", Name: "nas", Connected: true}},
-				HostContainers: map[string]hostContainers{"h1": {Rows: runningRows(webhooks.MaxObserved + 1), Read: true}}},
+				HostContainers: map[string]fleet.Reading{"h1": {State: fleet.Known, Containers: runningRows(webhooks.MaxObserved + 1)}}},
 			want: []string{"unknown:nas:Containers are not observed"},
 		},
 		{
