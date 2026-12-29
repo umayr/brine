@@ -40,6 +40,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -172,7 +173,7 @@ func main() {
 	if err := backdate(dir); err != nil {
 		log.Fatal(err)
 	}
-	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
+	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed, writes: *syntheticStackJobs}
 	if *syntheticNetworks {
 		unused := true
 		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
@@ -239,7 +240,9 @@ func main() {
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
 				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
-					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups")))
+					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
+					// A stack that needs no backup, and that warning's switch.
+					r.URL.Path == "/web/stacks/local/media/backups/not-needed" || r.URL.Path == "/settings/switches/warn-no-backup"))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
@@ -346,6 +349,7 @@ func main() {
 		defer pages.Webhooks.Close()
 		pages.Triggers = fixtureHookDispatcher{st}
 		if *syntheticStackJobs {
+			pages.Switches = switches.Open(filepath.Join(dir, switches.File), switches.Start{})
 			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
 				log.Fatal(err)
 			}
@@ -479,6 +483,8 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 }
 
 type fixtureEngine struct {
+	// writes has every container write to storage that outlives it.
+	writes   bool
 	restarts bool
 	scenario string
 	extra    []engine.ContainerInfo
@@ -588,7 +594,12 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 
 // all is the scenario inventory plus any synthetic big-stack containers.
 func (f *fixtureEngine) all() []engine.ContainerInfo {
-	return append(append([]engine.ContainerInfo(nil), scenarioContainers(f.scenario)...), f.extra...)
+	out := append(append([]engine.ContainerInfo(nil), scenarioContainers(f.scenario)...), f.extra...)
+	for i := range out {
+		// homepage's schedule comes and goes with other tests, so it writes nothing.
+		out[i].WritesStorage = f.writes && out[i].Stack != "homepage"
+	}
+	return out
 }
 
 func (f *fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {

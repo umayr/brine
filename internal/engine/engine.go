@@ -35,6 +35,9 @@ type ContainerInfo struct {
 	// ImageMounts are the images mounted into it, each as the engine names it:
 	// an ID, or the name it was given.
 	ImageMounts []string `json:"-"`
+	// WritesStorage says that it can write to storage that outlives it, as the
+	// list of containers tells. See writesStorage.
+	WritesStorage bool `json:"-"`
 	// StopGrace is how long it may take to stop, zero when it does not say: the
 	// engine then gives it 10 seconds.
 	StopGrace time.Duration `json:"-"`

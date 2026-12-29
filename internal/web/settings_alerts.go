@@ -94,6 +94,13 @@ type alertSettingsData struct {
 	NewLimits                     alertLimits
 	// Added is the destination just added, whose test gets the focus.
 	Added string
+	// Warnings are the switches of what Needs attention warns of.
+	Warnings []warningView
+}
+
+type warningView struct {
+	warning
+	S featureSwitch
 }
 
 // alertChoice is every kind of alert, ticked where chosen has it, or by
@@ -121,6 +128,9 @@ func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 		for _, a := range list {
 			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), h.alertChoice(a.Kinds), h.alertLimits(a)})
 		}
+	}
+	for _, warn := range warnings {
+		d.Warnings = append(d.Warnings, warningView{warn, h.switchOf(r, warn.Switch, true)})
 	}
 	h.render(w, "settings/alerts.html", d)
 }

@@ -30,7 +30,7 @@ type attentionQueue struct {
 }
 
 func queueOf(snap attentionSnapshot) attentionQueue {
-	return attentionQueue{Items: snap.Items, Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
+	return attentionQueue{Items: oneRowOfNoBackup(snap.Items), Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
 }
 
 // andWords is "a", "a and b" or "a, b and c".

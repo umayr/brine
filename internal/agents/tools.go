@@ -164,7 +164,7 @@ var tools = []Tool{
 	{
 		Name: ToolNeedsAttention, Title: "What needs attention",
 		Allows:      "See what Brine finds wrong with the stacks its token is for.",
-		description: "What Brine finds wrong with this token's stacks, the worst first: kind, severity, words and what each is about. not_judged says what was not looked at; all_clear is true only when nothing is found and nothing was left out, so an empty list alone does not say that all is well. What a host, an engine or Git said is not repeated; the stack's page has it. It reads what Brine already knows and changes nothing.",
+		description: "What Brine finds wrong with this token's stacks, the worst first: kind, severity, words and what each is about. not_judged says what was not looked at; all_clear is true only when nothing is found and nothing was left out, so an empty list alone does not say that all is well. off names the kinds of warning that are turned off, of which nothing is found. What a host, an engine or Git said is not repeated; the stack's page has it. It reads what Brine already knows and changes nothing.",
 		schema:      noArguments,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			if err := decode(args, &struct{}{}); err != nil {

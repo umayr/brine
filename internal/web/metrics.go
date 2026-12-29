@@ -73,6 +73,9 @@ func (h *Handler) KeepLocalContainers(list func() ([]engine.ContainerInfo, error
 func (h *Handler) HeldFindings(ctx context.Context) (findings.Facts, findings.Result) {
 	see := sight{held: true, records: true, backups: true, hosts: h.fleet != nil, disks: true}
 	in, _ := h.home.gather(ctx, see, h.inventory())
+	// A warning that is off stops no alert: a destination has its own tick box
+	// for what it is told.
+	in.Off = nil
 	return in.Facts, findings.Judge(in.Facts, in.Now)
 }
 
