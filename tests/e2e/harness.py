@@ -79,6 +79,9 @@ class Engine:
 
     def __init__(self, kind, argv, host_socket, runner=subprocess.run):
         self.kind, self.argv, self.host_socket, self.runner = kind, list(argv), host_socket, runner
+        # Images copied here for the paired agent. The cases share them, so the
+        # run removes them, at its end.
+        self.shared_images = set()
 
     def call(self, *args, stdin=None, env=None, timeout=900):
         environ = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "DOCKER_CONTEXT", "CONTAINER_HOST")}
@@ -704,7 +707,7 @@ class Paired:
         if self.runner is self.outer or self.runner.image_id(image):
             return
         if image != BUSYBOX:  # pulled base images stay, what the run built goes
-            self.case.note("image", image, self.runner)
+            self.runner.shared_images.add(image)
         self.outer.copy_images(self.runner, [image])
 
     def start(self):
