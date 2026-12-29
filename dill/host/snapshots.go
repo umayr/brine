@@ -78,6 +78,8 @@ const (
 	SnapshotUpdate SnapshotKind = "update"
 	// SnapshotSafety is saved before a restore replaces the data.
 	SnapshotSafety SnapshotKind = "safety"
+	// SnapshotScheduled is saved by a [Save], which changes nothing else.
+	SnapshotScheduled SnapshotKind = "scheduled"
 )
 
 // SnapshotAction is what an Up does about one service's snapshot.
@@ -98,7 +100,7 @@ const (
 )
 
 // SnapshotStep is what an Up does about a service that has a snapshot block
-// and that it creates or replaces.
+// and that it creates or replaces, or a Save about each it is asked for.
 type SnapshotStep struct {
 	Service string
 	Action  SnapshotAction
@@ -114,6 +116,7 @@ type SnapshotStep struct {
 	SharedWith []string `json:",omitempty"`
 	// Kind is [SnapshotSafety] on the step that saves, or leaves out, the
 	// current data of a restored service. It comes before the restore's step.
+	// It is [SnapshotScheduled] on each save of a Save.
 	Kind SnapshotKind `json:",omitempty"`
 	// SnapshotID, Created and ImageID are of the snapshot a [SnapshotRestore]
 	// puts back: what was written after Created is lost, and ImageID is the
@@ -283,10 +286,11 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 		saving[step.Service] = true
 		if step.Action == SnapshotSave && step.WhileRunning && !found.runs[step.Service] {
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
-				"start it first, or skip this service's snapshot")
+				runsFirst(request))
 		}
-		// A restore and its safety copy have a limit of their own.
-		if t := cfg.Services[step.Service].Snapshot.Timeout; step.Action == SnapshotSave && step.Kind != SnapshotSafety &&
+		// A restore and its safety copy have a limit of their own, and so does
+		// each save of a Save.
+		if t := cfg.Services[step.Service].Snapshot.Timeout; step.Action == SnapshotSave && step.Kind == "" &&
 			t != nil && time.Duration(*t)*time.Second > bound {
 			add(step.Service, CheckUnknown, fmt.Sprintf("the %s of service %s may take %s, but the request's Timeout of %s ends it first",
 				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
@@ -313,6 +317,14 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 		}
 	}
 	return out
+}
+
+// runsFirst is the way past a save that needs a service that does not run.
+func runsFirst(request Request) string {
+	if request.Action == Save {
+		return "start it first, or leave it out of Services"
+	}
+	return "start it first, or skip this service's snapshot"
 }
 
 // mounted is the volumes and bound paths a workload mounts.
@@ -490,7 +502,10 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 		return "", started
 	}
 	kind := SnapshotUpdate
-	if r.a.req.Request.Restore[service] != "" {
+	switch {
+	case r.a.req.Request.Action == Save:
+		kind = SnapshotScheduled
+	case r.a.req.Request.Restore[service] != "":
 		kind = SnapshotSafety
 	}
 	// One whose place cannot be told is saved all the same, and never removed.
@@ -629,7 +644,7 @@ func expired(records []SnapshotRecord, service string, keep config.SnapshotKeep,
 	return out
 }
 
-// tidySnapshots runs after a deployment that succeeded: it notes the image each
+// tidySnapshots runs after a deployment or a save that succeeded: it notes the image each
 // service with a snapshot block now runs, and marks what has expired.
 func (a *applyRun) tidySnapshots(ctx context.Context, engine orchestrator.Engine) {
 	names := a.ev.cfg.SnapshotServices()

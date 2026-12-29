@@ -37,7 +37,6 @@ func TestBackupScheduleRules(t *testing.T) {
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	for name, change := range map[string]func(*Trigger){
-		"no job":      func(tr *Trigger) { tr.Job = "" },
 		"no schedule": func(tr *Trigger) { tr.Schedule = nil },
 		"bad limit":   func(tr *Trigger) { tr.MaxAgeHours = -1 },
 		"job elsewhere": func(tr *Trigger) {

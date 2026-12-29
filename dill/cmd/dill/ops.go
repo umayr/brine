@@ -337,6 +337,9 @@ func runWait(ctx context.Context, opts commandOptions, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
+	if opts.DryRun {
+		return usageError{"wait takes no --dry-run: it changes nothing"}
+	}
 	args = fs.Args()
 
 	cfg, err := loadConfig(ctx, opts)

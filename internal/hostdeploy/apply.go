@@ -21,6 +21,10 @@ import (
 // bounded by Dill; when the bound passes, Status tells the rest.
 const readBound = 2 * time.Hour
 
+// saveReadBound is readBound of a save. Each service's save may take as long as
+// its block's own timeout, which no plan says, and a first one can be long.
+const saveReadBound = 24 * time.Hour
+
 // ApplyInput is what a review is sent with.
 type ApplyInput struct {
 	Stack     store.StackID
@@ -145,7 +149,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	// Read now, not kept from the review: a login changed or removed since is
 	// used as it is.
-	logins, err := s.planLogins(rec.Host, supportOf(desc), plan)
+	pulls, err := s.pullPlan(rec, plan)
+	if err != nil {
+		return nil, err
+	}
+	logins, err := s.planLogins(rec.Host, supportOf(desc), pulls)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +162,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
 			return nil, err
 		}
-	case ActionStart, ActionRestart, ActionJob:
+	case ActionStart, ActionRestart, ActionJob, ActionSave:
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.StackID, rec.Host, req.GetRecipe()); err != nil {
@@ -199,7 +207,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	s.runs[rec.RequestID] = run
 	s.mu.Unlock()
 	// The operation does not end with the browser's connection.
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
+	bound := readBound
+	if rec.ActionName() == ActionSave {
+		bound = saveReadBound
+	}
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	go func() {
 		defer cancel()
 		s.drive(callCtx, client, rec.StackID, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}, run, done)

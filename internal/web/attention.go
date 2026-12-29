@@ -57,6 +57,15 @@ type attentionItem struct {
 	sinceIs findings.When
 }
 
+// On is Meta, or nothing where the title already ends with it: a stack that is
+// named with its host does not name it twice.
+func (i attentionItem) On() string {
+	if strings.HasSuffix(i.Title, " "+i.Meta) {
+		return ""
+	}
+	return i.Meta
+}
+
 // peopleHref is where the items about people lead. None of them is a failure.
 const peopleHref = "/settings/people"
 
@@ -262,7 +271,10 @@ func metaOf(f findings.Finding) string {
 			parts = append(parts, "on "+about.HostName)
 		}
 		return strings.Join(parts, " ")
-	case strings.HasPrefix(string(f.Kind), "stack_backup") && about.Job != "":
+	case strings.HasPrefix(string(f.Kind), "stack_backup") && about.Stack != "":
+		if about.Job == "" {
+			return "Stack data"
+		}
 		return "Job " + about.Job
 	}
 	switch f.Kind {

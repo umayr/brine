@@ -128,7 +128,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
 				if t, err := h.hooks().BackupTrigger(ctx, m.Identity); err != nil || t == nil {
-					return run, runs.Invalid(st.Name + " has no backup job set up on its Backups tab.")
+					return run, runs.Invalid(st.Name + " has no backup scheduled on its Backups tab.")
 				}
 			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.Identity, TargetID: m.TargetID, Action: run.Action}) != nil {
 				return run, runs.Invalid(st.Name + " does not take a scheduled " + run.Action + ".")
@@ -183,7 +183,7 @@ func stateWords[S ~string](table map[S][2]string, state S) (string, string) {
 var runReasons = map[string]string{
 	"stack_gone":             "The stack was deleted. Edit the run.",
 	"not_allowed":            "Whoever started the run was signed out or may no longer do this.",
-	"no_backup_schedule":     "No backup job is set up on the stack's Backups tab.",
+	"no_backup_schedule":     "No backup is scheduled on the stack's Backups tab.",
 	"backup_schedule_off":    "The stack's backup schedule is off.",
 	"backup_unreadable":      "The stack's backup schedule cannot be read.",
 	"schedules_off":          "Backups and schedules need webhooks to be enabled.",

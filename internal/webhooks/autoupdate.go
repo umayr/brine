@@ -88,7 +88,8 @@ func (t *Trigger) setRule() bool {
 	if t.WaitDays != nil && (*t.WaitDays < 0 || *t.WaitDays > updates.MaxWaitDays) {
 		return false
 	}
-	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
+	// A rule has days of its own.
+	return ok && valid && t.Schedule != nil && t.Schedule.Day == "" && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
 }
 
 // NormalRule puts the choices of an update rule in order, and reports whether

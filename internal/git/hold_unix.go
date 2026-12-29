@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/umayr/brine/internal/durable"
 )
@@ -49,7 +50,7 @@ func holdCheckout(ctx context.Context, repoDir string) (context.Context, func(),
 		_ = f.Close()
 		return ctx, none, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockSoon(ctx, f); err != nil {
 		return fail(errors.New("an earlier Git command of Brine is still running in this checkout; try again when it ends"))
 	}
 	info, err := f.Stat()
@@ -77,6 +78,19 @@ func holdCheckout(ctx context.Context, repoDir string) (context.Context, func(),
 		}
 		_ = f.Close()
 	}, nil
+}
+
+// lockSoon takes the lock of f, and gives a lock that was just let go a second to
+// be free. Any program that Brine starts holds a copy of its open files until it
+// runs, so a lock can outlive the command it was for.
+func lockSoon(ctx context.Context, f *os.File) error {
+	for end := time.Now().Add(time.Second); ; {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(end) || ctx.Err() != nil {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func missing(path string) bool {

@@ -109,3 +109,26 @@ func TestPullKeepsALockItCannotBeSureOf(t *testing.T) {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 }
+
+// A program that Brine just started holds a copy of the lock until it runs: the
+// next command waits for that, and does not say that Git still runs.
+func TestHoldWaitsForALockThatWasJustLetGo(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.Create(filepath.Join(repo, ".git", marker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(copied.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { copied.Close() })
+	_, release, err := holdCheckout(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
