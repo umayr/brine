@@ -96,6 +96,8 @@ The result shows why and the job's last 20 lines. For more, run `docker logs` or
 | Still running | Wait, or stop the container on the host |
 | Unknown | The stack is blocked. Check what the job changed, press **Unblock**, then **Plan a retry** |
 
+A job waits until the services in its `dependsOn` are healthy. If one is stopped or unhealthy, the job does not start.
+
 Jobs that run after a service do not run again if a deploy fails before them. Run them yourself.
 
 <details>
