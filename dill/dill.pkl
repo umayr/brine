@@ -47,28 +47,38 @@ secrets: Listing<SecretName>(isDistinct)
 local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
   let (hooks = services.toMap().values.map((s) -> s.hooks).filterNonNull())
   let (checks = hooks.flatMap((h) -> h.check.toList()).distinct)
-  let (others = hooks.flatMap((h) ->
-    h.beforeUp.toMap().keys.toList()
-      + h.afterUp.toMap().keys.toList()
-      + h.beforeDown.toList()
-      + h.afterDown.toList()
-  ).toSet())
+  let (
+    others =
+      hooks
+        .flatMap((h) ->
+          h.beforeUp.toMap().keys.toList()
+            + h.afterUp.toMap().keys.toList()
+            + h.beforeDown.toList()
+            + h.afterDown.toList()
+        )
+        .toSet()
+  )
     checks.every((name) ->
       let (job = jobs.getOrNull(name))
-      // Dill itself names a job that is not there.
-      job == null
-        || (
-          (job.trigger != "manual" || throw("Check job \(name) cannot be manual."))
-            && (!others.contains(name) || throw("Job \(name) is a check, so it can be in no other hook."))
-            && (
-              (job.mounts?.toMap()?.values ?? List()).every((m) -> m.tmpfs == true || m.readOnly == true)
-                || throw("Check job \(name) cannot mount a volume or bind read-write.")
-            )
-            && (
-              (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
-                || throw("Check job \(name) can only have checks in afterJobs.")
-            )
-        )
+        // Dill itself names a job that is not there.
+        job == null
+          || (
+            (job.trigger != "manual" || throw("Check job \(name) cannot be manual."))
+              && (
+                !others.contains(name)
+                  || throw("Job \(name) is a check, so it can be in no other hook.")
+              )
+              && (
+                (job.mounts?.toMap()?.values ?? List()).every((m) ->
+                  m.tmpfs == true || m.readOnly == true
+                )
+                  || throw("Check job \(name) cannot mount a volume or bind read-write.")
+              )
+              && (
+                (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
+                  || throw("Check job \(name) can only have checks in afterJobs.")
+              )
+          )
     )
 
 /// An IPv4 address as a number.
