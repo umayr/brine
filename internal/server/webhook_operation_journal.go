@@ -108,8 +108,11 @@ func (s *Server) publishWaiting(rec *hostdeploy.Record) {
 // webhookOperationAction names an operation in the trigger actions' words. Any
 // other action keeps its recorded name, so a new action needs no change here.
 func webhookOperationAction(action hostdeploy.Action) string {
-	if action == hostdeploy.ActionUp {
+	switch action {
+	case hostdeploy.ActionUp:
 		return "deploy"
+	case hostdeploy.ActionSave:
+		return webhooks.ActionBackup
 	}
 	return string(action)
 }

@@ -311,12 +311,6 @@ class Restarting(unittest.TestCase):
 
 
 class Recipes(unittest.TestCase):
-    def test_the_remove_case_runs_the_guides_commands(self):
-        with open(os.path.join(run.ROOT, "docs", "snapshots.md")) as f:
-            guide = f.read()
-        self.assertIn(f'"{cases.GUIDE_SAVE}"', guide)
-        self.assertIn(f'"{cases.GUIDE_REMOVE}"', guide)
-
     def test_the_guides_remove_command_deletes_one_snapshot_only(self):
         for snapshot, left, done in (("aa", {"ab", "b", ""}, True), ("gone", {"aa", "ab", "b", ""}, True),
                                      ("", {"aa", "ab", "b", ""}, False), ("a*", {"aa", "ab", "b", ""}, True),

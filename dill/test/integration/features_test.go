@@ -18,7 +18,7 @@ import (
 // DILL_TEST_FEATURE runs the tests of one feature. scripts/podman-features.sh
 // runs them all side by side, in this order: the longest first.
 var features = map[string][]string{
-	"saved-data": {"host_offsite", "host_restore", "host_snapshot", "host_snapshot_image", "host_snapshot_remove", "sqlite_restore"},
+	"saved-data": {"host_offsite", "host_restore", "host_save", "host_snapshot", "host_snapshot_image", "host_snapshot_remove", "sqlite_restore"},
 	"failures": {
 		"cancellation", "conformance", "cut_short", "failed_start", "host_apply_faults", "host_rollback", "host_rollback_files", "probe",
 		"restart", "rollback",

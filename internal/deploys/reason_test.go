@@ -44,3 +44,21 @@ func TestReasons(t *testing.T) {
 		}
 	}
 }
+
+// A host that is busy for a moment is not told to change its access.
+func TestMoveTellsAHostNotReadyFromOneWithoutAccess(t *testing.T) {
+	t.Parallel()
+	for err, want := range map[error]string{
+		hostdeploy.ErrNotReady:      "host_unavailable",
+		hostdeploy.ErrNotDeployable: "no_deploy_access",
+		hosts.ErrNotConnected:       "host_unavailable",
+		hosts.ErrNotFound:           "host_gone",
+	} {
+		if got := moveHostReason(err); got == nil || got.Code != want {
+			t.Errorf("%v: %+v, want %s", err, got, want)
+		}
+	}
+	if got := moveHostReason(nil); got != nil {
+		t.Errorf("a host that can deploy: %+v", got)
+	}
+}

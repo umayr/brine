@@ -147,7 +147,7 @@ func (b *builder) containers(ctx context.Context, cfg *config.DillConfig, stack 
 			svc := live.UserLabels[composeServiceLabel]
 			b.add(KindComposeContainer, cn, StatusAction,
 				fmt.Sprintf("service %s: a Compose container occupies the name (project %s, service %s)", name, project, svc),
-				fmt.Sprintf("stop and remove the Compose container %s (project %s, service %s) during the cutover window; Dill will not adopt it", cn, project, svc))
+				fmt.Sprintf("deploy with --take-over, which stops the Compose container %s (project %s, service %s) and keeps it to go back to", cn, project, svc))
 			continue
 		}
 		b.add(KindForeignContainer, cn, StatusAction,
@@ -183,12 +183,12 @@ func (b *builder) project(ctx context.Context, src Source, opts Options) error {
 		if c.Active {
 			b.add(KindComposeContainer, c.Name, StatusAction,
 				fmt.Sprintf("a Compose container is still running (%s)", who),
-				fmt.Sprintf("stop and remove the Compose container %s (%s) during the cutover window; it may be using the same data", c.Name, who))
+				fmt.Sprintf("deploy with --take-over or stop the Compose container %s (%s) during the cutover window; it may be using the same data", c.Name, who))
 			continue
 		}
 		b.add(KindComposeContainer, c.Name, StatusInfo,
 			fmt.Sprintf("a stopped Compose container remains (%s)", who),
-			fmt.Sprintf("remove %s so that it cannot be started again beside the Dill stack", c.Name))
+			fmt.Sprintf("remove %s once the Dill stack is proven, so that it cannot be started again beside it", c.Name))
 	}
 	return nil
 }
@@ -409,7 +409,7 @@ func (b *builder) ports(ctx context.Context, cfg *config.DillConfig, stack strin
 			}
 			b.add(KindPortInUse, resource, StatusAction,
 				fmt.Sprintf("host port %d/%s is bound by %s", w.port, w.proto, holder),
-				fmt.Sprintf("stop and remove %s during the cutover window, or change the published port", holder))
+				fmt.Sprintf("stop %s during the cutover window, or change the published port", holder))
 		}
 	}
 	return nil

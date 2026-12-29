@@ -44,8 +44,10 @@ func checkPins(r Request) error {
 		return refuse("TakeOver applies to a plain up, without Prune, Restore or AcceptData")
 	case r.Draft && (r.Action != Up || r.Rollback || r.RemoveSnapshots || len(r.Images)+len(r.JobImages)+len(r.Restore)+len(r.AcceptData)+len(r.SkipSnapshots) > 0):
 		return refuse("Draft applies to a plain up only")
-	case (len(r.SkipSnapshots) > 0 || r.RemoveSnapshots) && r.Action != Up:
-		return refuse("SkipSnapshots and RemoveSnapshots apply to up only")
+	case len(r.SkipSnapshots) > 0 && r.Action != Up:
+		return refuse("SkipSnapshots applies to up only")
+	case r.RemoveSnapshots && r.Action != Up && r.Action != Save:
+		return refuse("RemoveSnapshots applies to up and save only")
 	case r.RemoveSnapshots && len(r.Restore)+len(r.AcceptData) > 0:
 		return refuse("RemoveSnapshots takes neither Restore nor AcceptData: nothing is deleted while data is recovered")
 	case len(r.Restore) > 0 && r.Action != Up:

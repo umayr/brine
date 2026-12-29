@@ -22,8 +22,7 @@ import (
 )
 
 // people.json holds who has signed in through the provider and the personal API
-// tokens, as hashes. It is apart from credentials.json, which an older Brine
-// still reads whole.
+// tokens, as hashes. It is apart from credentials.json.
 const peopleFile = "people.json"
 
 const (

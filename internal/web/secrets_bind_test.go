@@ -42,7 +42,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 		}
 	}
 
-	w := r.post("/web/stacks", url.Values{"name": {"fresh"}, "pkl_content": {`amends "dill.pkl"`}})
+	w := r.post("/web/stacks", url.Values{"name": {"fresh"}, "filename": {"compose.pkl"}, "filecontent": {`amends "dill.pkl"`}})
 	location := w.Header().Get("HX-Redirect")
 	if location != "/stacks/synthetic/fresh?secret=db-password" {
 		t.Fatalf("after creating: %q %s", location, w.Body.String())

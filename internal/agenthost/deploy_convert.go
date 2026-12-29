@@ -17,6 +17,7 @@ var actions = map[agentapi.DeployAction]host.Action{
 	agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN: host.Teardown,
 	agentapi.DeployAction_DEPLOY_ACTION_JOB:      host.Job,
 	agentapi.DeployAction_DEPLOY_ACTION_RECOVER:  host.Recover,
+	agentapi.DeployAction_DEPLOY_ACTION_SAVE:     host.Save,
 }
 
 // recoverChoices map the choice of a recover. Unspecified is none: Dill refuses
@@ -144,7 +145,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 			})
 		}
 	}
-	if p.Action == host.Up || p.Action == host.Job {
+	if p.Action == host.Up || p.Action == host.Job || p.Action == host.Save {
 		out.Commands = &agentapi.PlanCommands{LeftOut: uint32(p.CommandsLeftOut)}
 		for _, c := range p.Commands {
 			out.Commands.Items = append(out.Commands.Items, &agentapi.PlannedCommand{Job: c.Job, Service: c.Service, Name: c.Name, Before: c.Before, After: c.After, Cut: c.Cut})

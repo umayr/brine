@@ -175,7 +175,7 @@ func TestCreateProposeTokenRefusals(t *testing.T) {
 }
 
 // A document in which the role and what it may do do not match is refused
-// whole, as an earlier Brine, which knows neither, refuses it.
+// whole.
 func TestAProposeTokenIsNeverReadAsAnotherRole(t *testing.T) {
 	t.Parallel()
 	rig, create := newProposalRig(t)

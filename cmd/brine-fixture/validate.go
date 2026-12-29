@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/umayr/brine/dill/host"
 )
@@ -12,7 +13,8 @@ import (
 // host package without evaluating anything or reaching a package server. It
 // reports an evaluator failure with Pkl's own error layout, with frames in two
 // files, for the homepage stack; and a plain failure for every other. The saved
-// recipe of a stack given jobs instead evaluates, with those.
+// recipe of a stack given jobs instead evaluates, with those, and with a
+// snapshot block where the stack is one of blocks.
 const fakePkl = `#!/bin/sh
 for last; do :; done
 if [ "$1" = format ]; then cat; exit 0; fi
@@ -41,7 +43,7 @@ echo "Cannot evaluate this synthetic stack" >&2
 exit 1
 `
 
-func fixtureValidateOptions(dir string, jobs map[string][]string) (*host.ValidateOptions, error) {
+func fixtureValidateOptions(dir string, jobs map[string][]string, blocks []string) (*host.ValidateOptions, error) {
 	bin := filepath.Join(dir, "fixture-pkl")
 	if err := os.WriteFile(bin, []byte(fakePkl), 0o700); err != nil {
 		return nil, err
@@ -51,7 +53,11 @@ func fixtureValidateOptions(dir string, jobs map[string][]string) (*host.Validat
 		for _, name := range names {
 			recipe[name] = map[string]any{"image": "busybox", "command": []string{"true"}}
 		}
-		answer, err := json.Marshal(map[string]any{"config": map[string]any{"name": stack, "engine": "docker", "services": map[string]any{"web": map[string]any{"image": "busybox"}}, "jobs": recipe}})
+		web := map[string]any{"image": "busybox"}
+		if slices.Contains(blocks, stack) {
+			web["snapshot"] = map[string]any{"image": "busybox", "save": []string{"true"}, "restore": []string{"true"}, "keep": map[string]any{"count": 1}}
+		}
+		answer, err := json.Marshal(map[string]any{"config": map[string]any{"name": stack, "engine": "docker", "services": map[string]any{"web": web}, "jobs": recipe}})
 		if err != nil {
 			return nil, err
 		}

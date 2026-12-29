@@ -44,9 +44,12 @@ var (
 )
 
 // NeedsSecondPerson reports whether the request deploys or removes anything.
-// Stopping, starting and restarting what is there do not.
+// Stopping, starting and restarting what is there do not, nor does saving its
+// data with what was deployed.
 func (r *Record) NeedsSecondPerson() bool {
 	switch r.ActionName() {
+	case ActionSave:
+		return false
 	case ActionStop, ActionStart, ActionRestart:
 		return len(r.Restores())+len(r.Accepts())+len(r.Skips()) > 0 || r.GoBack != "" || r.DeletesData()
 	}
@@ -71,8 +74,16 @@ func (s *Service) approval(stack store.StackID) (*store.Approval, error) {
 // every run of a backup job, and is empty for anything else.
 func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (string, error) {
 	set, err := s.approval(rec.StackID)
-	if err != nil || set == nil || !rec.NeedsSecondPerson() {
+	if err != nil {
 		return "", err
+	}
+	// A save runs only what was deployed, so it needs nobody, and that is
+	// checked here again whether or not the stack needs a second person.
+	if rec.ActionName() == ActionSave {
+		return "", s.backupCurrent(rec, set, "")
+	}
+	if set == nil || !rec.NeedsSecondPerson() {
+		return "", nil
 	}
 	if !set.Required {
 		// Whoever turned it off does not send what was waiting then unseen.
@@ -179,30 +190,30 @@ func (s *Service) MayApply(ctx context.Context, rec *Record) (string, error) {
 	return s.mayApply(ctx, rec, "")
 }
 
-// backupCurrent lets a backup job run without a person only on the files and
+// backupCurrent lets a backup run without a person only on the files and
 // variables that the newest deploy of the stack ran, when that deploy succeeded
-// and was approved, or was sent before a second person was needed.
+// and was approved, or was sent before a second person was needed. A backup is a
+// job run or a save. set is nil where a second person was never asked for.
 func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string) error {
-	born, err := s.known(rec.StackID)
-	if err != nil {
-		return err
-	}
-	records, err := s.Store.ListSince(rec.StackID, born)
-	if err != nil {
-		return err
-	}
 	var last *Record
-	for _, r := range records {
-		if r.Host == rec.Host && r.SentAt != nil && r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName()) &&
-			(last == nil || r.SentAt.After(*last.SentAt)) {
-			last = r
-		}
+	var recovered bool
+	var err error
+	if rec.ActionName() == ActionSave {
+		last, recovered, err = s.runningDeploy(rec.StackID, rec.Host)
+	} else {
+		last, err = s.lastDeploy(rec.StackID, rec.Host)
 	}
-	if last == nil || last.Outcome != OutcomeSucceeded || (last.ApprovedBy == "" && !last.SentAt.Before(set.At)) ||
+	if err != nil {
+		return err
+	}
+	if last == nil || recovered || last.Outcome != OutcomeSucceeded || unapproved(last, set) ||
 		last.EngineID != rec.EngineID || rec.ArchiveDigest == "" || last.ArchiveDigest != rec.ArchiveDigest ||
-		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() ||
-		// Only the job that was the backup when that deploy was sent.
-		jobName(rec) == "" || last.BackupJob != jobName(rec) {
+		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() {
+		return ErrBackupWaits
+	}
+	// Only the job that was the backup when that deploy was sent. A save runs
+	// none: its commands are those of the files that were approved.
+	if rec.ActionName() != ActionSave && (jobName(rec) == "" || last.BackupJob != jobName(rec)) {
 		return ErrBackupWaits
 	}
 	now, then := maps.Clone(rec.VariableDigests), maps.Clone(last.VariableDigests)
@@ -212,6 +223,11 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 		return ErrBackupWaits
 	}
 	return nil
+}
+
+// unapproved reports a deploy that needed a second person and records none.
+func unapproved(r *Record, set *store.Approval) bool {
+	return set != nil && set.Required && r.ApprovedBy == "" && !r.SentAt.Before(set.At)
 }
 
 func jobName(r *Record) string {

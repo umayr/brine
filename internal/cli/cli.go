@@ -16,7 +16,7 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// The exit codes. docs/command-line.md documents them.
+// The exit codes, a contract with scripts.
 const (
 	exitDone    = 0
 	exitFailed  = 1
