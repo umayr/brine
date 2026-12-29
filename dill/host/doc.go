@@ -761,6 +761,21 @@
 // The locks are those of start, and a job that exits non-zero is failed with
 // [ReasonJobFailed].
 //
+// # Runs of jobs
+//
+// A [JobRunRecord] is a run that is started and then looked at, so that it does
+// not hold its stack. A job of a hook or a check is part of its request and has
+// none. [Host.JobRuns] lists what is kept of a job: the run that waits or runs,
+// the last 20 that ended and the newest that failed, each with what it wrote in
+// [Host.JobLog]. When it last succeeded, and how long its last 20 successes ran,
+// is kept apart from the runs. A run that ended stays as it ended.
+//
+// They live in [Options.StateDir], under a lock of their own that is held only
+// while they are read and written, and taken after the stack's where both are.
+// Records that cannot be read are [ReasonStateUnavailable], and are not written
+// over. A log of which Dill does not know every secret value is not kept, and
+// the run says [JobLogUnavailable].
+//
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with

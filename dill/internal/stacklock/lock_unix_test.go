@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,5 +230,42 @@ func TestAcquireAfterRemoval(t *testing.T) {
 	}
 	if err := lock.Release(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// On macOS one of several that create the file at once is told that it is not
+// there. Each still has to get the lock.
+func TestAcquireByManyOnFirstUse(t *testing.T) {
+	path := t.TempDir()
+	dir, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for round := range 200 {
+		key := [32]byte{byte(round)}
+		for range 12 {
+			wg.Go(func() {
+				lock, err := AcquireSharedAt(ctx, dir, key)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				lock.Release()
+			})
+		}
+		wg.Wait()
+	}
+	if err := os.Remove(path); err == nil {
+		t.Fatal("the folder was empty")
+	}
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AcquireAt(ctx, dir, [32]byte{}); !errors.Is(err, unix.ENOENT) {
+		t.Fatal("a lock in a folder that is gone:", err)
 	}
 }
