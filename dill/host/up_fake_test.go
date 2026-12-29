@@ -64,6 +64,8 @@ type upEngine struct {
 	// once, or nil for one that stays up, and logs is what a container wrote.
 	ends func(*upContainer) *upEnd
 	logs string
+	// health, if set, is what the health check of a container says.
+	health func(*upContainer) string
 	// hangs, if set, says which job containers keep running until stopped.
 	hangs func(*upContainer) bool
 	// fullPools refuses a network that names no subnet, as an engine does
@@ -461,8 +463,12 @@ func (e *upEngine) inspect(c *upContainer) map[string]any {
 	if networks == nil {
 		networks = map[string]json.RawMessage{}
 	}
+	state := map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "FinishedAt": c.finishedAt, "ExitCode": c.exit(), "OOMKilled": c.end != nil && c.end.oom}
+	if e.health != nil {
+		state["Health"] = map[string]any{"Status": e.health(c)}
+	}
 	return map[string]any{"Id": c.id, "Name": "/" + c.name, "Created": "2030-01-01T00:00:00Z", "Image": c.imageID,
-		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "FinishedAt": c.finishedAt, "ExitCode": c.exit(), "OOMKilled": c.end != nil && c.end.oom},
+		"State":  state,
 		"Config": config, "HostConfig": hostConfig, "Mounts": e.mounts(c),
 		"NetworkSettings": map[string]any{"Networks": networks}}
 }

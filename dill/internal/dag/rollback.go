@@ -27,9 +27,9 @@ func rollbackBound(floor, need, limit time.Duration) time.Duration {
 	return max(floor, min(need, limit))
 }
 
-// healthWait is how long a service's own health check may take to decide, with
+// HealthWait is how long a service's own health check may take to decide, with
 // the engines' defaults where the recipe says nothing.
-func healthWait(svc *config.Service) time.Duration {
+func HealthWait(svc *config.Service) time.Duration {
 	if !svc.HasHealthCheck() {
 		return 0
 	}
