@@ -1,38 +1,37 @@
 ---
 title: Run your first stack
-description: Go from an empty Brine to Uptime Kuma open in your browser.
+description: Go from an empty Brine to a feed reader with its own database, open in your browser.
 ---
 
-Run Uptime Kuma, an app that watches your sites, in a few minutes.
+Run Miniflux, a feed reader with its own database, in a few minutes.
 
-You need [Brine installed](/start/install/) and port 3001 free on the server.
+You need [Brine installed](/start/install/) and port 8083 free on the server.
 
-## Deploy Uptime Kuma
+## Deploy Miniflux
 
 1. Sign in. With no stacks yet, Brine asks **What do you want to run?**
-2. Press **Uptime Kuma** in the list of apps.
-3. Keep port 3001 and press **Create**. Nothing runs yet.
-4. Read the plan. It creates one container, one volume for the data and a network.
-5. Press **Apply to** your server's name.
-6. Wait for **Deployed**. This can take a few minutes.
+2. Press **Miniflux** in the list of apps.
+3. Type an **Admin password** of at least 6 characters, and save it in your password manager.
+4. Press **Create**. Nothing runs yet. Brine makes up the database's password itself.
+5. Read the plan. It creates two containers, a volume for the data and a network.
+6. Press **Apply to** your server's name.
+7. Wait for **Deployed**. The database starts first, and Miniflux once the database is healthy.
 
 ![The form of one app in the catalog](shot:catalog-app)
 
 ## Open the app
 
-:::danger
-Anyone who can reach the port can create the first account. Create yours at once.
-:::
+1. Press the port `:8083` next to the stack's name.
+2. Sign in as `admin`, with the password that you typed.
+3. Add the address of a site you read.
 
-1. Press the port `:3001` next to the stack's name.
-2. Create the first account in Uptime Kuma.
-
-If the port is not a link, or you use a tunnel, type the server's address yourself, such as `http://192.168.1.10:3001`.
+If the port is not a link, or you use a tunnel, type the server's address yourself, such as `http://192.168.1.10:8083`.
 
 ## If it fails
 
 | You see | Do |
 |---|---|
+| Brine cannot write passwords, because of systemd or a rootless engine | Take an app without one, such as **Uptime Kuma** |
 | A check failed, such as a taken port | Nothing changed. Fix the cause and press **Plan** again |
 | **Deploy failed** | Open that line on **Overview** to see why. Check [what is left on the server](/start/how-a-deploy-works/#read-the-result) |
 
@@ -57,4 +56,4 @@ services {
 }
 ```
 
-[Write a recipe](/recipes/basics/) shows volumes and variables.
+Next, [see what a recipe can do](/start/showcase/), or learn to [write one](/recipes/basics/).

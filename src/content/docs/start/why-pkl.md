@@ -1,9 +1,94 @@
 ---
 title: Why Pkl
-description: Why stacks are written in Pkl and not in YAML, and what that costs you.
+description: Make many apps from one list, set your own rules, copy a stack to test it, and see mistakes before a deploy.
 ---
 
-You write a stack in [Pkl](https://pkl-lang.org) instead of YAML, so that a mistake stops you, not your app.
+Write a stack once, in a language that can repeat, calculate and check.
+
+Compose files are YAML: they hold values, and you copy the rest. Brine uses [Pkl](https://pkl-lang.org), a small language made for configuration.
+
+## Make many apps from one list
+
+This whole file runs three apps, each with a port, a volume and a health check:
+
+```pkl title="compose.pkl"
+amends "dill:schema@%VERSION%"
+
+name = "library"
+
+local apps = new {
+  ["sonarr"] { tag = "4.0.20"; port = 8989 }
+  ["radarr"] { tag = "7.1.2"; port = 7878 }
+  ["lidarr"] { tag = "3.1.6"; port = 8686 }
+}
+
+services {
+  for (app, it in apps) {
+    [app] {
+      image = "lscr.io/linuxserver/\(app):\(it.tag)"
+      memLimit = 1.gib
+      ports { ["web"] { target = it.port; published = it.port } }
+      mounts { ["/config"] { volume = app } }
+      healthcheck { test = "curl -f http://127.0.0.1:\(it.port)/ping" }
+    }
+  }
+}
+volumes { for (app, _ in apps) { [app] {} } }
+```
+
+A fourth app is one more line. A new memory limit for all of them is one number.
+
+## Set your own rules
+
+Put what you always want in one file of your [Git repository](/recipes/sharing/):
+
+```pkl title="shared/house.pkl"
+extends "dill:schema@%VERSION%"
+
+local const hasFixedVersion = (s: Service) -> !s.image.endsWith(":latest")
+local const hasHealthCheck = (s: Service) -> s.healthcheck != null
+
+services: Mapping<String, Service(hasFixedVersion, hasHealthCheck)>
+```
+
+A stack that starts with `amends "../shared/house.pkl"` must follow them. With `:latest`, the deploy is refused before it starts:
+
+```text
+Type constraint `hasFixedVersion` violated.
+Value: new dill#Service { image = "ghcr.io/example/blog:latest"; …
+```
+
+## Try a change on a copy
+
+Take the real stack, and write only what is different:
+
+```pkl title="shop/compose.pkl"
+amends "dill:schema@%VERSION%"
+
+name = "shop"
+services {
+  ["web"] {
+    image = "ghcr.io/example/shop:1.2"
+    memLimit = 1.gib
+    ports { ["web"] { target = 80; published = 8080 } }
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
+  }
+}
+```
+
+```pkl title="shop-test/compose.pkl"
+amends "../shop/compose.pkl"
+
+name = "shop-test"
+services {
+  ["web"] {
+    image = "ghcr.io/example/shop:1.3"
+    ports { ["web"] { published = 8081 } }
+  }
+}
+```
+
+The copy has its own containers, volumes and network. Everything else follows `shop`.
 
 ## Catch mistakes before a deploy
 
@@ -21,49 +106,23 @@ Brine underlines the first three while you type.
 
 ![The editor with an error on a line](shot:editor-error)
 
-## Write it once
-
-Name a value, use it twice, change it in one place:
-
-```pkl title="compose.pkl"
-amends "dill:schema@%VERSION%"
-import "dill:helpers" as dill
-
-name = "library"
-
-local port = dill.variable("PORT", 8080)
-local app: Service = new {
-  image = "unset"
-  restart = "always"
-  memLimit = 512.mib
-  healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
-}
-
-services {
-  ["books"] = (app) {
-    image = "ghcr.io/example/books:2.4"
-    ports { ["web"] { target = 80; published = port } }
-  }
-  ["comics"] = (app) {
-    image = "ghcr.io/example/comics:1.8"
-    ports { ["web"] { target = 80; published = port + 1 } }
-  }
-}
-```
-
-`port` is a number, so `port + 1` works, and `PORT=abc` is refused.
-
-## Trust what you read
-
-A stack file can calculate, but it cannot act. In Brine it cannot use the network, run a command or read files outside its folder or repository. The same file and variables always give the same stack.
-
 ## Know what it costs
 
 - **You learn a new syntax.** It takes a few minutes: [Write a recipe](/recipes/basics/).
 - **Examples on the web are in YAML.** Do not rewrite them. [Paste the Compose file](/start/from-compose/), and Brine converts it.
 
-You install nothing. Pkl is inside Brine and `dill`.
+You install nothing. Pkl is inside Brine and `dill`. Next, [see what a recipe can do](/start/showcase/).
 
-## Why not check the YAML?
+<details>
+<summary>Is it safe to run a language?</summary>
 
-A schema for YAML looks at one value at a time. It cannot see that two services want the same port, or put a type on `${PORT}`, which is only text. Pkl does both, and has an editor, documentation and a community already. That is why Brine did not invent a language either.
+A stack file can calculate, but it cannot act. In Brine it cannot use the network, run a command or read files outside its folder or repository. The same file and variables always give the same stack.
+
+</details>
+
+<details>
+<summary>Why not check the YAML instead?</summary>
+
+A schema for YAML looks at one value at a time. It cannot see that two services want the same port, or put a type on `${PORT}`, which is only text. It cannot repeat a service from a list either. Pkl does all three, and has an editor, documentation and a community already.
+
+</details>
