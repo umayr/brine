@@ -25,7 +25,7 @@ export const REFERS = {
   Mount: { volume: 'volumes' },
   ServiceNetwork: { service: 'services' },
   Service: { dependsOn: 'services', networks: 'networks', secrets: 'secrets' },
-  Job: { dependsOn: 'services', afterJobs: 'jobs', secrets: 'secrets' },
+  Job: { dependsOn: 'services', afterJobs: 'jobs', networks: 'networks', secrets: 'secrets' },
   ContainerSnapshot: { secrets: 'secrets' },
   LifecycleHooks: { beforeUp: 'jobs', afterUp: 'jobs', beforeDown: 'jobs', afterDown: 'jobs' },
 };
