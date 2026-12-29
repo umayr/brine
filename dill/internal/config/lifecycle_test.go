@@ -74,6 +74,12 @@ func TestCheckRefusals(t *testing.T) {
 		`check job "a" cannot mount /kept read-write`: func(cfg *DillConfig) {
 			cfg.Jobs["a"].Mounts = mount(`{"type":"volume","volume":"kept","target":"/kept","readOnly":false}`)
 		},
+		`check job "a" can have device /dev/fuse only with permissions "r"`: func(cfg *DillConfig) {
+			cfg.Jobs["a"].Devices = []Device{{HostPath: "/dev/fuse"}}
+		},
+		`check job "a" can have device /dev/null only with permissions "r"`: func(cfg *DillConfig) {
+			cfg.Jobs["a"].Devices = []Device{{HostPath: "/dev/fuse", Permissions: "r"}, {HostPath: "/dev/null", Permissions: "rm"}}
+		},
 		`check job "a": afterJobs job "other" is not a check`: func(cfg *DillConfig) { cfg.Jobs["a"].AfterJobs = []string{"other"} },
 		`job "b" is a check, so it can be in no other hook`: func(cfg *DillConfig) {
 			cfg.Services["db"].Hooks = &LifecycleHooks{BeforeUp: []Hook{{Job: "b"}}}

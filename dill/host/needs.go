@@ -37,6 +37,10 @@ const (
 	NeedExternal NeedKind = "external"
 	NeedSysctl   NeedKind = "sysctl"
 	NeedGroup    NeedKind = "group"
+	// NeedNetwork and NeedExtraHost are of a job: the networks it joins and the
+	// host names it is given. A service's show in the plan of a deployment.
+	NeedNetwork   NeedKind = "network"
+	NeedExtraHost NeedKind = "extra-host"
 )
 
 // Need is one thing a recipe asks of the host or the engine that a reviewer
@@ -93,6 +97,49 @@ func reachesEngine(source string) bool {
 	})
 }
 
+// attachmentText is one of a job's networks as its reviewer reads it.
+func attachmentText(a config.NetworkAttachment) string {
+	more := []string{}
+	if len(a.Aliases) > 0 {
+		more = append(more, "as "+strings.Join(a.Aliases, " "))
+	}
+	for _, address := range []string{a.IPv4Address, a.IPv6Address, a.MACAddress} {
+		if address != "" {
+			more = append(more, address)
+		}
+	}
+	if len(more) == 0 {
+		return a.Network
+	}
+	return a.Network + " (" + strings.Join(more, ", ") + ")"
+}
+
+// jobFields are the settings of a job's container that its reviewer has to see
+// in the job's plan. No earlier container says what changed, so each is told as
+// it will be.
+func jobFields(j *config.Job) []Field {
+	var devices, hosts, networks []string
+	for _, d := range j.Devices {
+		devices = append(devices, d.String())
+	}
+	for _, h := range j.ExtraHosts {
+		hosts = append(hosts, h.Entry())
+	}
+	for _, n := range j.Networks {
+		networks = append(networks, attachmentText(n))
+	}
+	var out []Field
+	for _, f := range []struct {
+		name   string
+		values []string
+	}{{"devices", devices}, {"extraHosts", hosts}, {"networks", networks}} {
+		if len(f.values) > 0 {
+			out = append(out, Field{Name: f.name, After: strings.Join(f.values, ",")})
+		}
+	}
+	return out
+}
+
 // needs lists what a configuration asks for, sorted and without repeats.
 func needs(cfg *config.DillConfig) []Need {
 	var out []Need
@@ -120,6 +167,14 @@ func needs(cfg *config.DillConfig) []Need {
 		}
 		if s.PidMode == "host" {
 			add(NeedHostPID, "")
+		}
+		if w.Job {
+			for _, n := range s.Networks {
+				add(NeedNetwork, attachmentText(n))
+			}
+			for _, h := range s.ExtraHosts {
+				add(NeedExtraHost, h.Entry())
+			}
 		}
 		for _, d := range s.Devices {
 			d = d.Normalized()

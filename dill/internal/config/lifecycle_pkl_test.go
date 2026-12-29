@@ -144,7 +144,7 @@ services { ["web"] { image = "nginx"; restart = "no"; environment { ["check"] = 
 		}
 		return Load(context.Background(), path)
 	}
-	cfg, err := load(`dependsOn { "web" }; afterJobs { "b" }; mounts { ["/data"] { volume = "data"; readOnly = true }; ["/tmp"] { tmpfs = true } }`, `check { "b"; "a" }`)
+	cfg, err := load(`dependsOn { "web" }; afterJobs { "b" }; mounts { ["/data"] { volume = "data"; readOnly = true }; ["/tmp"] { tmpfs = true } }; devices { new { hostPath = "/dev/fuse"; permissions = "r" } }`, `check { "b"; "a" }`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +156,8 @@ services { ["web"] { image = "nginx"; restart = "no"; environment { ["check"] = 
 		{`trigger = "manual"`, `check { "a" }`, "cannot be manual"},
 		{`mounts { ["/data"] { volume = "data" } }`, `check { "a" }`, "read-write"},
 		{`mounts { ["/data"] { bind = "/srv"; readOnly = false } }`, `check { "a" }`, "read-write"},
+		{`devices { new { hostPath = "/dev/fuse" } }`, `check { "a" }`, "only with permissions"},
+		{`devices { new { hostPath = "/dev/fuse"; permissions = "rw" } }`, `check { "a" }`, "only with permissions"},
 		{`afterJobs { "b" }`, `check { "a" }`, "only have checks in afterJobs"},
 		{``, `check { "a" }; beforeUp { ["a"] {} }`, "no other hook"},
 		{``, `check { "a" }; afterUp { ["a"] {} }`, "no other hook"},

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"sort"
 
@@ -115,6 +116,28 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 			}
 		}
 	}
+	// A network that only a job joins is listed when the plan runs the job.
+	listed := map[string]bool{}
+	var run func(string)
+	run = func(name string) {
+		j := cfg.Jobs[name]
+		// A manual job is only checked, so it makes no network.
+		if j == nil || j.Manual() || listed[name] {
+			return
+		}
+		listed[name] = true
+		for _, dep := range j.AfterJobs {
+			run(dep)
+		}
+		for _, a := range p.jobNetworks[name] {
+			if !slices.ContainsFunc(p.Networks, func(n NetworkAction) bool { return n.Name == a.Name }) {
+				p.Networks = append(slices.Clip(p.Networks), a)
+			}
+		}
+	}
+	for _, step := range p.Hooks {
+		run(step.Job)
+	}
 	// A volume that only a job mounts is listed when the plan runs the job.
 	for _, step := range p.Hooks {
 		if step.Manual {
@@ -141,7 +164,8 @@ type NetworkAction struct {
 }
 
 type Plan struct {
-	jobVolumes map[string][]VolumeAction // by job
+	jobVolumes  map[string][]VolumeAction  // by job
+	jobNetworks map[string][]NetworkAction // by job
 
 	// Engine is the one that was taken for a recipe that names none.
 	Engine   string          `json:"engine,omitempty"`
@@ -182,7 +206,7 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 	if err := p.planVolumes(ctx, cfg, engine, stackName); err != nil {
 		return nil, err
 	}
-	if p.Networks, err = planNetworks(ctx, cfg, engine, stackName); err != nil {
+	if err := p.planNetworks(ctx, cfg, engine, stackName); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -226,47 +250,70 @@ func (p *Plan) planVolumes(ctx context.Context, cfg *config.DillConfig, engine S
 
 // planNetworks verifies every attached network before any mutation: external
 // networks must exist, and an existing managed network must carry this stack's
-// ownership labels, as must the one named after the stack when it is new.
-func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]NetworkAction, error) {
-	seen := map[string]bool{}
-	var out []NetworkAction
+// ownership labels, as must the one named after the stack when it is new. Every
+// job's networks are checked with the services'. PopulateHooks lists those of
+// the jobs that the plan runs.
+func (p *Plan) planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) error {
+	p.Networks, p.jobNetworks = nil, map[string][]NetworkAction{}
 	if cfg.UsesStackNetwork() {
 		if err := orchestrator.CheckStackNetwork(ctx, engine, stackName); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	names := make([]string, 0, len(cfg.Services))
-	for name := range cfg.Services {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		nets, err := cfg.Services[name].ResolveNetworks(stackName, name)
-		if err != nil {
-			return nil, err
-		}
+	actions := map[string]string{}
+	// attached checks what one service or job joins and has of the host.
+	attached := func(who, name string, nets []config.ResolvedNetwork, devices []config.Device, list func(NetworkAction)) error {
 		if err := engine.CheckNetworkAttachments(name, len(nets)); err != nil {
-			return nil, err
+			return err
 		}
 		if err := engine.CheckNetworkAddressing(ctx, name, nets); err != nil {
-			return nil, err
+			return err
 		}
-		if err := engine.CheckDevices(ctx, name, cfg.Services[name].Devices); err != nil {
-			return nil, err
+		if err := engine.CheckDevices(ctx, name, devices); err != nil {
+			return err
 		}
 		for _, r := range nets {
-			if r.Implicit || seen[r.EngineName] {
+			if r.Implicit {
 				continue
 			}
-			seen[r.EngineName] = true
-			a, err := engine.PlanNetwork(ctx, stackName, r)
-			if err != nil {
-				return nil, fmt.Errorf("service %q: %w", name, err)
+			if _, ok := actions[r.EngineName]; !ok {
+				a, err := engine.PlanNetwork(ctx, stackName, r)
+				if err != nil {
+					return fmt.Errorf("%s %q: %w", who, name, err)
+				}
+				actions[r.EngineName] = a
 			}
-			out = append(out, NetworkAction{Name: r.EngineName, Action: a})
+			list(NetworkAction{Name: r.EngineName, Action: actions[r.EngineName]})
+		}
+		return nil
+	}
+	listed := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		nets, err := cfg.Services[name].ResolveNetworks(stackName, name)
+		if err != nil {
+			return err
+		}
+		if err := attached("service", name, nets, cfg.Services[name].Devices, func(a NetworkAction) {
+			if !listed[a.Name] {
+				listed[a.Name] = true
+				p.Networks = append(p.Networks, a)
+			}
+		}); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
+		nets, err := cfg.Jobs[name].ResolveNetworks(stackName)
+		if err != nil {
+			return err
+		}
+		if err := attached("job", name, nets, cfg.Jobs[name].Devices, func(a NetworkAction) {
+			p.jobNetworks[name] = append(p.jobNetworks[name], a)
+		}); err != nil {
+			return orchestrator.ForJob(err, name)
+		}
+	}
+	return nil
 }
 
 // planServices is what has to happen to each service, and to each container of

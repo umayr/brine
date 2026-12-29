@@ -162,22 +162,28 @@ func validateSubnetOverlap(nets []NetworkDeclaration) error {
 	return nil
 }
 
-// validateFixedAddresses checks the fixed addresses of every attachment against
-// its network and each other, and writes them in canonical form. What an
-// external network holds only its engine knows, so planning checks that.
-func validateFixedAddresses(names []string, services map[string]*Service, decls map[string]NetworkDeclaration) error {
+// validateFixedAddresses checks the fixed addresses of every attachment of the
+// services and jobs against its network and each other, and writes them in
+// canonical form. What an external network holds only its engine knows, so
+// planning checks that.
+func validateFixedAddresses(cfg *DillConfig, decls map[string]NetworkDeclaration) error {
 	addresses := map[netip.Addr]string{}
 	macs := map[string]string{}
-	for _, name := range names {
-		svc := services[name]
+	for _, w := range cfg.StorageWorkloads() {
+		svc := w.Workload
 		if svc == nil {
 			continue
 		}
+		who := serviceNamed(w.Name)
+		if w.Job {
+			who = jobNamed(w.Name)
+		}
+		// A job's workload shares its attachments, so this writes to the job.
 		for i := range svc.Networks {
 			a := &svc.Networks[i]
 			d := decls[a.Network]
 			fail := func(format string, args ...any) error {
-				return fmt.Errorf("service %q network %q: "+format, append([]any{name, a.Network}, args...)...)
+				return fmt.Errorf("%s network %q: "+format, append([]any{who, a.Network}, args...)...)
 			}
 			for _, f := range []struct {
 				field  string
@@ -208,9 +214,9 @@ func validateFixedAddresses(names []string, services map[string]*Service, decls 
 					}
 				}
 				if other, ok := addresses[address]; ok {
-					return fail("%s %s is also given to service %q", f.field, address, other)
+					return fail("%s %s is also given to %s", f.field, address, other)
 				}
-				addresses[address], *f.value = name, address.String()
+				addresses[address], *f.value = who, address.String()
 			}
 			if a.MACAddress != "" {
 				mac, err := net.ParseMAC(a.MACAddress)
@@ -222,12 +228,12 @@ func validateFixedAddresses(names []string, services map[string]*Service, decls 
 				}
 				a.MACAddress = mac.String()
 				if other, ok := macs[a.Network+" "+a.MACAddress]; ok {
-					return fail("macAddress %s is also given to service %q", a.MACAddress, other)
+					return fail("macAddress %s is also given to %s", a.MACAddress, other)
 				}
-				macs[a.Network+" "+a.MACAddress] = name
+				macs[a.Network+" "+a.MACAddress] = who
 			}
 		}
-		if err := validateReachablePorts(name, svc, decls); err != nil {
+		if err := validateReachablePorts(w.Name, svc, decls); err != nil {
 			return err
 		}
 	}

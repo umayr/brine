@@ -270,6 +270,9 @@ func (d *deployment) selectServices() error {
 	if err := orchestrator.ValidateCapabilities(d.cfg.Engine, d.selected); err != nil {
 		return fmt.Errorf("capability preflight: %w", err)
 	}
+	if err := hookedCapabilities(d.cfg, d.selected); err != nil {
+		return fmt.Errorf("capability preflight: %w", err)
+	}
 	for name, s := range d.selected {
 		cp := *s
 		cp.DependsOn = slices.Concat(s.DependsOn, hookPrerequisites(d.cfg, s.Hooks, "beforeUp"))
@@ -569,6 +572,9 @@ func (d *deployment) preflight(ctx context.Context) error {
 		return err
 	}
 	d.run.AlsoProbe = func(ctx context.Context) error {
+		if err := d.jobs.makeAddressedNetworks(ctx, jobs); err != nil {
+			return err
+		}
 		if err := d.jobs.probeMounting(ctx, jobs); err != nil {
 			return err
 		}
