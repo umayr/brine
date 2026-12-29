@@ -686,7 +686,8 @@ func (h *homePages) firstStart(w http.ResponseWriter, r *http.Request, head page
 		}
 	}
 	items := slices.DeleteFunc(h.readAttention(r, reading...).Items, func(i attentionItem) bool {
-		return d.Engine != nil && i.Kind == kindUnavailable // said by Engine
+		// Said by Engine, this machine's containers too.
+		return d.Engine != nil && (i.Kind == kindUnavailable || i.Href == "/containers?host="+hostdeploy.LocalHost)
 	})
 	d.Alerts, _, _, _, _ = dashboardNews(items, nil, false, d.may)
 	h.render(w, "stacks/new.html", d)

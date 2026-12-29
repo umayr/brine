@@ -37,8 +37,9 @@ func (r HostRead) Current() (listed, connected bool) {
 	return ok, ok && host.Connected && host.Refused == ""
 }
 
-// Watcher reads the containers of every host in the background, through the
-// same one-read-at-a-time as everyone else, and keeps what it read for them.
+// Watcher reads the containers of every paired host in the background, through
+// the same one-read-at-a-time as everyone else, and keeps what it read for them.
+// It never reads Here, so that what it tells observe is not sampled twice.
 type Watcher struct {
 	fleet   *Fleet
 	observe func(context.Context, HostRead) // may be nil

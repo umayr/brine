@@ -97,15 +97,12 @@ func hostAttention(in attentionInput) []attentionItem {
 		case host.Description != nil && host.Description.GetEngine().GetId() == "":
 			item.Sev, item.AtLabel = attentionErr, "last answered"
 			if !v.EngineDown {
-				item.Kind, item.Reason = "Engine unavailable", "The agent is connected but its container engine is not answering."
+				item.Kind, item.Reason = kindEngineDown, "The agent is connected but its container engine is not answering."
 			}
 		default:
 			read := in.HostContainers[host.ID]
 			if read.Why != "" {
-				item.Sev, item.Kind, item.At, item.AtLabel = attentionUnknown, "Containers not read", read.FailedAt, "tried"
-				item.Href = "/containers?host=" + host.ID
-				item.Reason = readFailedReason[read.Why]
-				items = append(items, item)
+				items = append(items, containersNotRead(host.Name, host.ID, read))
 				continue
 			}
 			if read.State == fleet.Known && !in.StacksUnavailable {
@@ -126,6 +123,13 @@ func hostAttention(in attentionInput) []attentionItem {
 		items = append(items, diskAttention(in.Machine, hostdeploy.LocalHost, *disk))
 	}
 	return items
+}
+
+// containersNotRead is the item for a host whose containers are not known, as
+// Brine's last read of them failed.
+func containersNotRead(name, id string, read fleet.Reading) attentionItem {
+	return attentionItem{Sev: attentionUnknown, Title: name, Kind: kindNotRead, Reason: readFailedReason[cmp.Or(read.Why, fleet.ReadFailed)],
+		Href: "/containers?host=" + id, Action: "Open", At: read.FailedAt, AtLabel: "tried"}
 }
 
 func diskAttention(name, id string, disk fullDisk) attentionItem {
