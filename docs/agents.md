@@ -188,10 +188,15 @@ It can deploy nothing.
 
 | Step | Tool | API |
 |---|---|---|
+| Any time: what is wrong | `needs_attention` | `GET /api/agent/attention` |
 | 1. Read | `list_stacks`, `read_stack`, `read_logs` | `GET /api/agent/stacks`, `…/stacks/<host>/<name>`, `…/stacks/<host>/<name>/logs?container=<name>` |
 | 2. Check | `check_draft` | `POST /api/agent/check` |
 | 3. Save | `save_draft` | `POST /api/agent/drafts`, or `PUT …/drafts/<id>` to replace yours |
 | 4. Plan | `plan_draft` | `POST /api/agent/drafts/<id>/plan` |
+
+`needs_attention` lists what Brine finds wrong with your stacks, as
+[the API does](api.md#needs-attention). An empty list is not proof that all is
+well: `not_judged` says what was not looked at.
 
 Send whole files, only those you change, as `{"host":"local","stack":"web","files":{"compose.pkl":"…"},"source_digest":"…"}`,
 with `source_digest` from step 1 and a `note` that says what changes and why. For

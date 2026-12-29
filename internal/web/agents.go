@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -551,13 +552,11 @@ func (h *accountPages) waitingDrafts(r *http.Request, stack store.StackID) (out 
 
 // draftAttention is one item for each stack with drafts, which opens the newest,
 // and one for each draft that cannot be read.
-func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []attentionItem) {
-	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
-		return nil
-	}
+func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 	all, damaged, err := h.Agents.Waiting()
 	if err != nil {
-		return []attentionItem{{Sev: attentionUnknown, Title: "Drafts", Kind: "Unavailable", Reason: "Drafts could not be read, so whether any waits is not known.", At: now}}
+		return []attentionItem{{Sev: attentionUnknown, Title: "Drafts", Kind: "Unavailable", Reason: "Drafts could not be read, so whether any waits is not known.", At: now,
+			code: findings.DraftsUnavailable, about: findings.Subject{Name: "Drafts"}, sinceIs: findings.Judged}}
 	}
 	type key struct {
 		id         store.StackID
@@ -571,11 +570,16 @@ func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []a
 			continue
 		}
 		at[of] = len(items)
+		about := findings.Subject{Name: d.Stack, StackName: d.Stack, StackID: d.StackID}
+		if d.StackID != "" {
+			about.Stack = h.atOf(d.Host, d.Stack)
+		}
 		items = append(items, attentionItem{Sev: attentionWarn, Title: h.label(&store.Stack{Name: d.Stack, Host: d.Host}), Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
-			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved"})
+			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened})
 	}
 	for _, id := range damaged {
-		items = append(items, attentionItem{Sev: attentionUnknown, Title: "Draft", Kind: "Unreadable", Reason: "It can only be discarded.", Href: agents.ReviewPath(id), Action: "Open", At: now})
+		items = append(items, attentionItem{Sev: attentionUnknown, Title: "Draft", Kind: "Unreadable", Reason: "It can only be discarded.", Href: agents.ReviewPath(id), Action: "Open", At: now,
+			code: findings.DraftUnreadable, about: findings.Subject{Name: "Draft"}, sinceIs: findings.Judged})
 	}
 	return items
 }

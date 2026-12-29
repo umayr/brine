@@ -89,6 +89,7 @@ func mostRight(role Role) Right {
 // it needs. Any other is refused. The stack in the address is checked before the
 // handler runs; a route without one has to leave out what [MayStack] refuses.
 var limitedRoutes = map[string]Right{
+	"GET /api/attention":                                        RightRead,
 	"GET /api/stacks":                                           RightRead,
 	"GET /api/stacks/{host}/{name}/containers":                  RightRead,
 	"GET /api/stacks/{host}/{name}/updates":                     RightRead,
@@ -97,8 +98,8 @@ var limitedRoutes = map[string]Right{
 	"GET /api/stacks/{host}/{name}/requests":                    RightRead,
 	"GET /api/stacks/{host}/{name}/requests/{id}":               RightRead,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": RightRead,
-	"GET /api/runs":      RightRead,
-	"GET /api/runs/{id}": RightRead,
+	"GET /api/runs":                                             RightRead,
+	"GET /api/runs/{id}":                                        RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    RightPlan,
@@ -138,6 +139,13 @@ func Bounds(ctx context.Context) (stacks []BoundStack, bound bool) {
 		return nil, false
 	}
 	return info.limit.Stacks, true
+}
+
+// Limited reports whether ctx's request is a limited token's, whether it is for
+// chosen stacks or all of them.
+func Limited(ctx context.Context) bool {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	return info.limit != nil
 }
 
 // MayStack reports whether ctx's request may be about this very stack, made

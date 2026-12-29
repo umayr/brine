@@ -32,6 +32,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/mcp", s.mcp)
 	r.Delete("/mcp", s.mcp)
 
+	r.Get("/api/agent/attention", s.rest(ToolNeedsAttention, 200, func(r *http.Request, p auth.Proposer) (any, error) { return s.NeedsAttention(r.Context(), p) }))
 	r.Get("/api/agent/stacks", s.rest(ToolListStacks, 200, func(r *http.Request, p auth.Proposer) (any, error) { return s.Stacklist(p) }))
 	r.Get("/api/agent/stacks/{host}/{name}", s.rest(ToolReadStack, 200, func(r *http.Request, p auth.Proposer) (any, error) {
 		return s.ReadStack(r.Context(), p, chi.URLParam(r, "host"), chi.URLParam(r, "name"))
