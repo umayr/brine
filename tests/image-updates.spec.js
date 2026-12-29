@@ -60,6 +60,25 @@ for (const theme of ['dark', 'light']) {
   }
 }
 
+test('a read that ends late leaves the keyboard where it is', async ({ page }) => {
+  await open(page, stackPath('library'));
+  const newer = page.locator('#stack-containers [data-usage-service="db"] [data-newer]');
+  await expect(newer).toBeVisible();
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  await page.route('**/web/stacks/**/containers', async route => { await asked; await route.continue(); });
+  const read = page.waitForRequest('**/web/stacks/**/containers');
+  await page.evaluate(() => document.getElementById('stack-containers-refresh').click());
+  await read;
+  await newer.press('Enter');
+  const change = page.getByRole('button', { name: 'Change db to 16.3' });
+  await expect(change).toBeFocused();
+  await change.evaluate(button => { button.dataset.old = ''; });
+  answer();
+  await expect(page.locator('[data-old]')).toHaveCount(0);
+  await expect(change).toBeFocused();
+});
+
 test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page, '/settings/updates');

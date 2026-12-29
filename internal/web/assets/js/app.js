@@ -98,13 +98,17 @@ document.addEventListener('htmx:afterSwap', () => {
 // the region that was swapped.
 const held = new WeakMap();
 const nameOf = el => el.getAttribute('aria-label') || el.getAttribute('name') || el.textContent.trim();
-document.addEventListener('htmx:beforeRequest', event => {
-  const { elt, target, xhr } = event.detail;
+function hold(event) {
+  const { target, xhr, requestConfig } = event.detail;
+  const elt = requestConfig?.elt || event.detail.elt; // before a swap the event itself names the target
   // The list of containers is not read again while it holds the focus, and gives it back itself.
   if (elt.matches('[data-stack-container-action]')) return;
   const active = document.activeElement;
   if (active && active !== document.body && (elt.contains(active) || target?.contains(active))) held.set(xhr, active);
-});
+}
+document.addEventListener('htmx:beforeRequest', hold);
+// The focus may have moved there while the answer was on its way.
+document.addEventListener('htmx:beforeSwap', hold);
 document.addEventListener('htmx:afterSettle', event => {
   const { target, xhr } = event.detail;
   const was = held.get(xhr);
