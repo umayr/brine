@@ -41,6 +41,10 @@ type JobSpec struct {
 	Stack string
 	// Limits are the host's defaults.
 	Limits config.Limits
+	// Check says that the job runs as a deployment's check, whose result the
+	// deployment tells when it is over rather than each call to the engine.
+	// Nothing of it goes on the container.
+	Check bool
 }
 
 // Job containers carry these labels instead of the dill.managed ones: they are

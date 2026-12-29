@@ -93,14 +93,18 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 			p.Snapshots = append(p.Snapshots, ch.Service)
 		}
 	}
-	for _, phase := range []string{"beforeUp", "afterUp"} {
+	for _, phase := range []string{"beforeUp", "check", "afterUp"} {
 		ids := map[string]int{}
 		for _, ch := range p.Changes {
 			svc := cfg.Services[ch.Service]
 			if svc == nil {
 				continue
 			}
-			for _, j := range config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange()) {
+			jobs := config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange())
+			if phase == "check" {
+				jobs = cfg.WithAfterJobs(jobs) // all checks, and all run
+			}
+			for _, j := range jobs {
 				i, ok := ids[j]
 				if !ok {
 					i = len(p.Hooks)

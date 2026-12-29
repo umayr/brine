@@ -194,7 +194,11 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		}
 	}
 	for _, hook := range plan.GetHooks() {
-		step.Changes = append(step.Changes, "run job "+hook.GetJob())
+		kind := "job"
+		if hook.GetPhase() == "check" {
+			kind = "check"
+		}
+		step.Changes = append(step.Changes, "run "+kind+" "+hook.GetJob())
 	}
 	return step
 }

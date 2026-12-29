@@ -75,7 +75,7 @@ func (s *Service) Output(ctx context.Context, rec *Record) []Output {
 func EndedBadly(step *agentapi.DeployStep) bool {
 	return step.GetState() == string(host.StepFailed) &&
 		slices.Contains([]host.Reason{host.ReasonExited, host.ReasonOutOfMemory, host.ReasonUnhealthy, host.ReasonTimeout}, host.Reason(step.GetCause())) &&
-		slices.Contains([]host.StepKind{host.StepWaiting, host.StepHealth, host.StepJob}, host.StepKind(step.GetKind()))
+		slices.Contains([]host.StepKind{host.StepWaiting, host.StepHealth, host.StepJob, host.StepCheck}, host.StepKind(step.GetKind()))
 }
 
 // LastLines reads the last lines of a container's log on a host: at most lines

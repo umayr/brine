@@ -27,6 +27,8 @@ const (
 	StepRemoving   StepKind = "removing"
 	StepWaiting    StepKind = "waiting" // for a started container to stay up
 	StepHealth     StepKind = "health"  // for a started container to be healthy
+	// StepCheck is running a check job, once every service is ready.
+	StepCheck StepKind = "check"
 	// StepReturning is putting back the container that was replaced.
 	StepReturning StepKind = "returning"
 )
@@ -166,7 +168,10 @@ func recordedSteps(records []coordination.RequestStep, running bool) []Step {
 func stepOf(it *item) StepKind {
 	switch verb := it.res.Verb; it.res.Resource.Kind {
 	case JobRun:
-		if verb == VerbRun {
+		switch {
+		case verb == VerbRun && it.check:
+			return StepCheck
+		case verb == VerbRun:
 			return StepJob
 		}
 	case Snapshot:

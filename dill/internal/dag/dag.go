@@ -105,6 +105,10 @@ type Options struct {
 	// AfterStart when it has been created and started, before it is waited for.
 	BeforeAction func(context.Context, string, Action) error
 	AfterStart   func(context.Context, string) error
+	// Check is called once every service is ready, before a previous container
+	// is removed. Its error fails the run, which with Rollback puts the
+	// previous containers back.
+	Check func(context.Context) error
 	// StackNetwork makes Run create the network named after the stack also when
 	// none of the graph's services joins it, for jobs and saves.
 	StackNetwork bool
