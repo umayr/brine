@@ -114,6 +114,8 @@ func whatIsLeft(rec *hostdeploy.Record) string {
 	course := courseOf(rec)
 	if of := course.Failed.Of; of != "" && rec.ActionName() != hostdeploy.ActionJob {
 		switch cause := host.Reason(course.Cause); {
+		case course.Failed.Kind == string(host.StepCheck):
+			return "check " + of + " failed"
 		case course.Failed.Kind == string(host.StepJob):
 			return "job " + of + " failed"
 		case cause == host.ReasonExited || cause == host.ReasonOutOfMemory:

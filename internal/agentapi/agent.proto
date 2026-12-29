@@ -1426,7 +1426,7 @@ message PlannedField {
 }
 
 message PlannedHook {
-  string phase = 1; // beforeUp or afterUp
+  string phase = 1; // beforeUp, check or afterUp
   string job = 2;
   repeated string services = 3;
   bool manual = 4;

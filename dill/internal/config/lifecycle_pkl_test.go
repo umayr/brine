@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -120,6 +121,49 @@ services { ["web"] { image = "nginx"; restart = "no"; hooks { %s } } }
 	for _, phase := range []string{"afterUp", "beforeDown", "afterDown"} {
 		if _, err := load(`trigger = "manual"`, phase); err == nil || !strings.Contains(err.Error(), "beforeUp prerequisite") {
 			t.Errorf("manual %s: %v", phase, err)
+		}
+	}
+}
+
+// The schema refuses what a check may not be, before Dill does.
+func TestPklCheckJobs(t *testing.T) {
+	t.Parallel()
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(job, hooks string) (*DillConfig, error) {
+		source := fmt.Sprintf(`amends "file://%s"
+volumes { ["data"] {} }
+jobs { ["a"] { image = "alpine"; command { "true" }; %s }; ["b"] { image = "alpine"; command { "true" } } }
+services { ["web"] { image = "nginx"; restart = "no"; environment { ["check"] = "kept" }; hooks { %s } } }
+`, schema, job, hooks)
+		path := filepath.Join(t.TempDir(), "compose.pkl")
+		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(context.Background(), path)
+	}
+	cfg, err := load(`dependsOn { "web" }; afterJobs { "b" }; mounts { ["/data"] { volume = "data"; readOnly = true }; ["/tmp"] { tmpfs = true } }`, `check { "b"; "a" }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := cfg.Services["web"]
+	if !slices.Equal(web.Hooks.Check, []string{"b", "a"}) || web.Environment["check"] != "kept" {
+		t.Fatal(web.Hooks.Check, web.Environment)
+	}
+	for _, bad := range []struct{ job, hooks, want string }{
+		{`trigger = "manual"`, `check { "a" }`, "cannot be manual"},
+		{`mounts { ["/data"] { volume = "data" } }`, `check { "a" }`, "read-write"},
+		{`mounts { ["/data"] { bind = "/srv"; readOnly = false } }`, `check { "a" }`, "read-write"},
+		{`afterJobs { "b" }`, `check { "a" }`, "only have checks in afterJobs"},
+		{``, `check { "a" }; beforeUp { ["a"] {} }`, "no other hook"},
+		{``, `check { "a" }; afterUp { ["a"] {} }`, "no other hook"},
+		{``, `check { "a" }; beforeDown { "a" }`, "no other hook"},
+		{``, `check { "a" }; afterDown { "a" }`, "no other hook"},
+	} {
+		if _, err := load(bad.job, bad.hooks); err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%s %s: %v", bad.job, bad.hooks, err)
 		}
 	}
 }

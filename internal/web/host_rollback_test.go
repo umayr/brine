@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -317,5 +318,46 @@ func TestUnknownRollbackSpeaksOnlyOfWhatApplies(t *testing.T) {
 				t.Fatalf("history: %s", history)
 			}
 		})
+	}
+}
+
+// A check that failed reads as such in the deploy's steps and in the failure,
+// and its update as rolled back.
+func TestFailedCheckReadsAsSuch(t *testing.T) {
+	t.Parallel()
+	r := rollbackRig(t, "paired")
+	review := r.plan(nil)
+	back := result("container", "web-app", "restored")
+	back.Detail = `the previous container is back: check "health" failed: job "health" exited 22; rolled back: web restored`
+	r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{back}
+	r.host.Did = []*agentapi.DeployStep{hosttest.FailedStep("check", "job", "health", 22)}
+	rec := r.apply(t, review)
+	if got := outcomeWords(rec); got != "Deploy failed, rolled back" {
+		t.Errorf("outcome %q", got)
+	}
+	if course := courseOf(rec); course.Reason != "Check health failed." || course.Steps[len(course.Steps)-1].Words != "Check health failed" {
+		t.Errorf("course %q: %+v", course.Reason, course.Steps)
+	}
+	if history := r.history(); !strings.Contains(history, "Check health failed") {
+		t.Errorf("history: %s", history)
+	}
+}
+
+// Without rollback the failure says which check, and a plan lists its checks.
+func TestCheckInOutcomeAndReview(t *testing.T) {
+	t.Parallel()
+	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
+	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Steps: []*agentapi.DeployStep{hosttest.FailedStep("check", "job", "health", 22)}})
+	if got := outcomeWords(rec); got != "Deploy failed, check health failed" {
+		t.Errorf("outcome %q", got)
+	}
+	for state, want := range map[string]string{"running": "Running check health", "done": "Check health passed", "unknown": "Running check health, outcome unknown"} {
+		if got := sayStep("check", "health", state); got != want {
+			t.Errorf("%s: %q, want %q", state, got, want)
+		}
+	}
+	body := renderReview(t, newDeployRig(t), "", false, &agentapi.DeployPlan{Hooks: []*agentapi.PlannedHook{{Phase: "check", Job: "health"}}})
+	if !strings.Contains(body, `data-plan-hook="check"`) || !strings.Contains(body, ">check</span>") || !strings.Contains(body, "job health") {
+		t.Errorf("review:\n%s", body)
 	}
 }

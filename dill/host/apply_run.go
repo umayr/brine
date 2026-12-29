@@ -193,10 +193,13 @@ type applyRun struct {
 	byService     map[string]*item
 	known         map[string]string // container ID to name: what step 6 read and what Apply created
 	jobIDs        map[string]string // job container ID to job name
+	checkIDs      map[string]bool   // of jobIDs, those that run as checks
+	stoppedIDs    map[string]bool   // of jobIDs, those that were stopped
 	pulled        map[string]error  // before the items exist
 	resolved      map[string]string // image reference to the ID it had after the pulls
 	failure       error             // the first failure of an engine call
 	jobFailed     bool
+	checkLate     bool      // a check was stopped because the time ran out
 	readUntil     time.Time // reads are repeated until then
 	timeout       time.Duration
 	unknown       bool // a step ended in a way the engine did not answer
@@ -314,7 +317,7 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
 			Restore: restores(r), Restores: restoreNotes},
 		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
-			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Step: func(point string) {
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Step: func(point string) {
 				if applyHook != nil {
 					applyHook(point)
 				}

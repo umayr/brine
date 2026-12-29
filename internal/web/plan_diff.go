@@ -74,6 +74,9 @@ type hostHook struct {
 // First is whether the job runs before the containers change.
 func (h hostHook) First() bool { return strings.HasPrefix(h.Phase, "before") }
 
+// Check is whether the job checks the service before the old containers go.
+func (h hostHook) Check() bool { return h.Phase == "check" }
+
 type planDiff struct {
 	// ID starts the IDs of its parts.
 	ID      string

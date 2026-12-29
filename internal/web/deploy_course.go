@@ -79,6 +79,7 @@ var courseWords = map[string][3]string{
 	string(host.StepSaving):     {"Saving data of %s", "Saved data of %s"},
 	string(host.StepRestoring):  {"Restoring data of %s", "Restored data of %s"},
 	string(host.StepJob):        {"Running %s", "Ran %s"},
+	string(host.StepCheck):      {"Running check %s", "Check %s passed", "Check %s failed"},
 	string(host.StepReplacing):  {"Replacing %s", "Replaced %s"},
 	string(host.StepStarting):   {"Starting %s", "Started %s"},
 	string(host.StepRestarting): {"Restarting %s", "Restarted %s"},
@@ -184,6 +185,8 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 // it did.
 func failedWords(s *agentapi.DeployStep, name string) string {
 	switch cause := host.Reason(s.GetCause()); {
+	case s.GetKind() == string(host.StepCheck):
+		return "Check " + name + " failed."
 	case cause == host.ReasonOutOfMemory:
 		return sentence(name) + " ran out of memory and was killed."
 	case cause == host.ReasonExited && s.ExitCode == nil:
