@@ -44,7 +44,7 @@ func TestHealthWait(t *testing.T) {
 		"declared": {&config.HealthCheck{Test: test, Retries: &retries, Interval: duration("20", "s"),
 			Timeout: duration("10", "s"), StartPeriod: duration("2", "min")}, 2*time.Minute + 150*time.Second},
 	} {
-		if got := healthWait(&config.Service{HealthCheck: tc.check}); got != tc.want {
+		if got := HealthWait(&config.Service{HealthCheck: tc.check}); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
 	}

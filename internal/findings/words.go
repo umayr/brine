@@ -202,7 +202,15 @@ func failedReason(rec *hostdeploy.Record) string {
 	if s == nil {
 		return ""
 	}
-	return FailedWords(s, StepName(s.GetResource()))
+	said := FailedWords(s, StepName(s.GetResource()))
+	// Of a job run it is a service that the job needs, and the job is as it was.
+	if kind := host.StepKind(s.GetKind()); said != "" && rec.ActionName() == hostdeploy.ActionJob && (kind == host.StepHealth || kind == host.StepWaiting) {
+		if host.Reason(s.GetCause()) == host.ReasonExited {
+			said = Sentence(StepName(s.GetResource())) + " is stopped."
+		}
+		said += " The job was not started."
+	}
+	return said
 }
 
 // NoReason is said when the host said nothing of why.

@@ -756,7 +756,11 @@
 // a job has its own. A manual job that comes before it has to have succeeded,
 // and is kept in the plan, not run; the job that is named runs whether or not
 // it is manual. A job that is still running is refused, and so is one whose
-// last attempt has no known exit unless [Request.RetryJob] is set. The jobs'
+// last attempt has no known exit unless [Request.RetryJob] is set. A service in
+// the job's dependsOn that is still starting is waited for, for as long as its
+// health check can take to decide, as a [StepHealth]. One that is stopped,
+// unhealthy or not ready in time ends the request with [ReasonUnhealthy], and the
+// job is not attempted. The jobs'
 // containers are retained, as for up. An unknown job is [ReasonInvalidRequest].
 // The locks are those of start, and a job that exits non-zero is failed with
 // [ReasonJobFailed].

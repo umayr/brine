@@ -287,12 +287,8 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		if err = orchestrator.CheckOwnership(name, r.stack, d, live); err != nil {
 			return err
 		}
-		ready, err := r.engine.IsReady(ctx, live.ID, s.HasHealthCheck())
-		if err != nil {
-			return err
-		}
-		if !ready {
-			return fmt.Errorf("job prerequisite %q not ready", d)
+		if err := r.waitFor(ctx, d, s, live.ID); err != nil {
+			return fmt.Errorf("job %q was not started: %w", n, err)
 		}
 	}
 	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")

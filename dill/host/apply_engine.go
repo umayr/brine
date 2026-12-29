@@ -100,7 +100,11 @@ func (e recorded) ServiceStatus(ctx context.Context, name string) (*orchestrator
 	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.Engine.ServiceStatus(ctx, name) })
 }
 func (e recorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
-	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.Engine.InspectConfig(ctx, name) })
+	live, err := retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.Engine.InspectConfig(ctx, name) })
+	if err == nil {
+		e.a.needed(name, live)
+	}
+	return live, err
 }
 
 func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, o orchestrator.PullOptions, w io.Writer) error {

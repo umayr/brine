@@ -572,7 +572,7 @@ func (r *run) finishRollback(ctx context.Context, err error) error {
 	}
 	for _, p := range r.previous {
 		svc := r.index[p.service].svc
-		restores += StopGrace(svc, nil) + healthWait(svc)
+		restores += StopGrace(svc, nil) + HealthWait(svc)
 	}
 	teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackBound(teardownTimeout, stops, r.Timeout))
 	defer teardownCancel()

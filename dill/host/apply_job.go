@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // runJob is Apply of the job action. It takes the locks that start takes, and
@@ -107,5 +108,25 @@ func (a *applyRun) buildJob() {
 		}
 		a.items = append(a.items, it)
 		a.byKey[key(JobRun, change.Resource.Name)] = it
+		if change.Verb == VerbKeep {
+			continue
+		}
+		// The request does nothing to the services a job needs: it only tells
+		// that it waits for them, and why one was not ready.
+		for _, service := range a.ev.cfg.Jobs[change.Resource.Name].DependsOn {
+			if s := a.ev.cfg.Services[service]; s != nil {
+				res := Resource{Kind: Container, Name: s.EffectiveContainerName(a.stack, service), Service: service}
+				a.byKey[key(Container, res.Name)] = &item{res: ResourceResult{Resource: res, Verb: VerbNone}}
+			}
+		}
 	}
+}
+
+// needed notes which container a service that a job needs has.
+func (a *applyRun) needed(name string, live *orchestrator.LiveConfig) {
+	a.with(func() {
+		if a.jobbing != nil && live != nil && a.byKey[key(Container, name)] != nil {
+			a.known[live.ID] = name
+		}
+	})
 }
