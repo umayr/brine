@@ -48,8 +48,12 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#stack-update')).toContainText('Image update waiting');
       await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
       // The newer version opens the row on the button that writes it.
-      await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
-      await expect(page.getByRole('button', { name: 'Change db to 16.3' })).toBeFocused();
+      // The check reads the list again, which can replace the button between the focus and the key.
+      const change16 = page.getByRole('button', { name: 'Change db to 16.3' });
+      await expect(async () => {
+        if (!await change16.isVisible()) await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
+        await expect(change16).toBeFocused({ timeout: 500 });
+      }).toPass({ timeout: 10000 });
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
       await page.goto(`${base}/stacks`);
