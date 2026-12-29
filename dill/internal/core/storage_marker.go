@@ -44,7 +44,7 @@ func (d *deployment) checkStorage(ctx context.Context, jobs, snapshots []string)
 			return err
 		}
 	}
-	if err := d.jobs.mounting(jobs, func(name string, j *config.Job) error {
+	if err := d.jobs.probed(jobs, func(name string, j *config.Job) error {
 		return check(orchestrator.StorageOfJob, name, j.Workload())
 	}); err != nil {
 		return err
