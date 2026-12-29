@@ -354,7 +354,7 @@ func (s *Server) work() {
 
 // Listen takes the port Brine answers on. Connections wait until Run serves them.
 func Listen(cfg *config.Config) (net.Listener, error) {
-	return listen(net.JoinHostPort(cfg.Bind, cfg.Port))
+	return listen(net.JoinHostPort(cfg.Bind, cfg.Port), cfg.TrustedProxies)
 }
 
 // Run answers on listener until ctx is cancelled, and closes what New opened.

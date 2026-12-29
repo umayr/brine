@@ -34,7 +34,7 @@ type metricPages struct {
 // what its connections and background reads last saw, and the last drift check.
 // It asks no host or engine anything and takes no stack lock. What Brine does
 // not know has no series, or says so in a label: never a zero that reads as
-// fine. Metric names and labels are a public contract; see docs/metrics.md.
+// fine. Metric names and labels are a public contract.
 
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {

@@ -74,10 +74,14 @@ func TestAuditRowsNameTheHost(t *testing.T) {
 	entry := func(action, host, object string) auditRow {
 		return auditRow{Entry: audit.Entry{Action: action, Host: host, Object: object, Result: audit.ResultAccepted}}
 	}
-	rows := []auditRow{entry("host.rename", "h1", "h1"), entry("host.revoke", "h_gone", "h_gone")}
+	rows := []auditRow{entry("host.rename", "h1", "h1"), entry("host.revoke", "h_gone", "h_gone"),
+		entry("stack.start", "h1", "web"), entry("stack.start", "h_gone", "web")}
 	(&activityPages{h}).inWords(t.Context(), rows)
 	if rows[0].Words != "Rename host" || rows[0].Subject != "media" || !rows[0].NoHost || rows[1].Subject != "h_gone" {
 		t.Errorf("%+v %+v", rows[0].auditWords, rows[1].auditWords)
+	}
+	if rows[0].Host != "media" || rows[2].Host != "media" || rows[2].NoHost || rows[3].Host != "h_gone" {
+		t.Errorf("hosts %q %q %q", rows[0].Host, rows[2].Host, rows[3].Host)
 	}
 }
 
@@ -100,7 +104,7 @@ func TestApplyingAStopSaysSoInTheAuditLog(t *testing.T) {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	rows := []auditRow{{Entry: page.Entries[0]}}
-	(&activityPages{&Handler{}}).inWords(t.Context(), rows)
+	(&activityPages{r.handler}).inWords(t.Context(), rows)
 	if rows[0].Action != "stack.deploy" || rows[0].Words != "Stop" || len(rows[0].Marks) != 0 {
 		t.Errorf("%+v", rows[0])
 	}

@@ -151,7 +151,7 @@ func Open(path string, maxPages int) (*Store, error) {
 	}
 	s := &Store{path: path, db: db}
 	// The days to keep are in the file's user_version, which SQLite leaves to
-	// the application and an older Brine does not read.
+	// the application.
 	if err := db.QueryRow("PRAGMA user_version").Scan(&s.keep); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("the metrics history file cannot be read: %w", reason(err))

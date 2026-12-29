@@ -17,7 +17,7 @@ import (
 const (
 	catalogVersion = "dill.catalog/1"
 	// catalogLabelPrefix is the whole label allow-list: only keys that the
-	// operator starts with it are exported. See docs/catalog.md.
+	// operator starts with it are exported.
 	catalogLabelPrefix = "catalog."
 )
 

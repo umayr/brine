@@ -41,7 +41,7 @@ func TestRequestBodiesAreBounded(t *testing.T) {
 func TestOpenConnectionsAreBounded(t *testing.T) {
 	defer func(n int) { maxConnections = n }(maxConnections)
 	maxConnections = 1
-	l, err := listen("127.0.0.1:0")
+	l, err := listen("127.0.0.1:0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
