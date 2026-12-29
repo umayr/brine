@@ -13,9 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -191,7 +188,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		s.newestOpen = newest.Sent()
 	}
 	// A service the newest deploy no longer has keeps no series.
-	if kept := planServices(deployed); len(kept) > 0 {
+	if kept := deploys.PlanServices(deployed); len(kept) > 0 {
 		for name := range s.services {
 			if !kept[name] {
 				delete(s.services, name)
@@ -210,22 +207,6 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		s.driftKey = d.Last.RequestID + " " + d.Newest
 	}
 	return s
-}
-
-// planServices are the services with a container in the record's plan, or none
-// when there is no plan to read.
-func planServices(r *hostdeploy.Record) map[string]bool {
-	var plan agentapi.DeployPlan
-	if r == nil || protojson.Unmarshal(r.Plan, &plan) != nil {
-		return nil
-	}
-	out := map[string]bool{}
-	for _, c := range plan.GetChanges() {
-		if c.GetResource().GetKind() == "container" && c.GetVerb() != "remove" && c.GetResource().GetService() != "" {
-			out[c.GetResource().GetService()] = true
-		}
-	}
-	return out
 }
 
 // deployResult is the bounded word for a deploy's outcome.

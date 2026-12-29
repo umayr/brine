@@ -123,7 +123,7 @@ func (s *Service) Drift(ctx context.Context, st *store.Stack, host string, fresh
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, driftTimeout)
 	defer cancel()
-	found := s.checkDrift(checkCtx, st, d.Last, d.Stopped)
+	found := s.checkDrift(checkCtx, st, d.Last, d.Stops)
 	// A check cut off by a page that was left says nothing about the stack, so
 	// it is not kept and the next one checks again.
 	if ctx.Err() == nil {
@@ -134,7 +134,7 @@ func (s *Service) Drift(ctx context.Context, st *store.Stack, host string, fresh
 	return found
 }
 
-func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stopped bool) Drift {
+func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stops Stops) Drift {
 	v := Drift{Source: "same", At: time.Now()}
 	vars, varsErr := s.Variables(st.ID)
 
@@ -163,9 +163,9 @@ func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 		v.Source = "unknown"
 	}
 
-	// The running stack: Dill's plan of the last deploy's files. Brine stopped
-	// it since, so what Dill would start again is no drift.
-	if stopped {
+	// The running stack: Dill's plan of the last deploy's files. What Brine
+	// stopped since, Dill would start again, and that is no drift.
+	if stops.Stopped() {
 		v.Running, v.Unchecked = "unchecked", "stopped through Brine"
 		return v
 	}
@@ -181,7 +181,11 @@ func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	case err != nil:
 		v.Running, v.Err = "unknown", err
 	default:
-		if v.Changes, v.Running = s.outsideBrine(st.ID, rec, hostdeploy.Drifted(plan)); len(v.Changes) > 0 {
+		changes := slices.DeleteFunc(hostdeploy.Drifted(plan), func(c *agentapi.PlannedChange) bool {
+			res := c.GetResource()
+			return c.GetVerb() == "start" && res.GetKind() == "container" && stops.StoppedService(res.GetService())
+		})
+		if v.Changes, v.Running = s.outsideBrine(st.ID, rec, changes); len(v.Changes) > 0 {
 			v.Running = "changed"
 		}
 	}
