@@ -50,7 +50,7 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 	cleanupStack(t, bin, file, stack)
 
 	multi := joinsTwoNetworks(t, env.engine) // or test single attachments instead
-	layout := multi // true: app and peer attach to both networks
+	layout := multi                          // true: app and peer attach to both networks
 	write := func(appAliases string) {
 		t.Helper()
 		appBack := `["back"] { aliases { "app-back" } }`
