@@ -57,8 +57,9 @@ func (d HostDefaults) MemoryLimit(hostMemory int64) int64 {
 	return max(hostMemory*int64(d.MemoryPercent)/100/MemoryStep, 1) * MemoryStep
 }
 
-// Limits are the host's defaults a job's container gets: a job's recipe can set
-// none of its own.
+// Limits are the host's defaults a job's container gets, for what its recipe
+// does not set. Logging is the recipe's with the default sizes, where the
+// recipe names a driver and no size.
 type Limits struct {
 	Memory    int64
 	PidsLimit int
@@ -109,15 +110,12 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 		}
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
-		svc := cfg.Services[name]
-		if svc == nil {
-			continue
-		}
+	// give sets on svc what it sets none of.
+	give := func(who string, svc *Service) []Given {
 		var got []Given
 		if memory > 0 && svc.MemLimit == nil {
 			if svc.MemReservation != nil && *svc.MemReservation > memory {
-				given.Left = append(given.Left, "Service "+name+" reserves more memory than the default limit, so it gets no memory limit.")
+				given.Left = append(given.Left, who+" reserves more memory than the default limit, so it gets no memory limit.")
 			} else {
 				value := memory
 				svc.MemLimit = &value
@@ -143,8 +141,13 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 				got = append(got, Given{"logging", describeLogFiles(value)})
 			}
 		}
-		if len(got) > 0 {
-			given.Services[name] = got
+		return got
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		if svc := cfg.Services[name]; svc != nil {
+			if got := give("Service "+name, svc); len(got) > 0 {
+				given.Services[name] = got
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
@@ -152,18 +155,18 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 		if job == nil {
 			continue
 		}
-		var got []Given
-		if memory > 0 {
-			job.Limits.Memory = memory
-			got = append(got, Given{"memLimit", formatSize(memory)})
-		}
-		if pids > 0 {
-			job.Limits.PidsLimit = pids
-			got = append(got, Given{"pidsLimit", strconv.Itoa(pids)})
-		}
-		if logging != nil && logging.RotatesLogs() {
-			job.Limits.Logging = logging
-			got = append(got, Given{"logging", describeLogFiles(*logging)})
+		// What a job gets is kept apart from what its recipe says.
+		w := job.Workload()
+		got := give("Job "+name, w)
+		for _, g := range got {
+			switch g.Name {
+			case "memLimit":
+				job.Limits.Memory = *w.MemLimit
+			case "pidsLimit":
+				job.Limits.PidsLimit = *w.PidsLimit
+			case "logging":
+				job.Limits.Logging = w.Logging
+			}
 		}
 		if len(got) > 0 {
 			given.Jobs[name] = got

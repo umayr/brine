@@ -32,12 +32,13 @@ engine: ("podman" | "docker")?
 services: Mapping<ResourceName, Service>(fixedAddressesFit(this, networks), checksFit(this, jobs))
 
 /// Commands that run and finish, by job name.
-jobs: Mapping<ResourceName, Job>
+jobs: Mapping<ResourceName, Job>(fixedAddressesFit(this, networks))
 
 /// Volumes that services and jobs mount, by name.
 volumes: Mapping<ResourceName, Volume>
 
-/// Networks to attach services to, by name, besides the stack's own, which is "default".
+/// Networks to attach services and jobs to, by name, besides the stack's own,
+/// which is "default".
 networks: Mapping<ResourceName(this != "default"), Network>
 
 /// Names of the secrets the stack needs. Their values are never in a recipe.
@@ -73,6 +74,10 @@ local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
                   m.tmpfs == true || m.readOnly == true
                 )
                   || throw("Check job \(name) cannot mount a volume or bind read-write.")
+              )
+              && (
+                (job.devices?.toList() ?? List()).every((d) -> d.permissions == "r")
+                  || throw("Check job \(name) can have a device only with permissions \"r\".")
               )
               && (
                 (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
@@ -157,8 +162,39 @@ abstract class Container {
   mounts: Mounts?
 }
 
+/// What a service and a job can both set for their container.
+abstract class Workload extends Container {
+  /// Networks to attach to. When omitted, the container joins the implicit
+  /// per-stack network; add `["default"] {}` to keep it next
+  /// to declared networks. A service cannot have these and `network` together.
+  networks: Mapping<ResourceName, NetworkAttachment>?
+
+  /// Extra /etc/hosts entries. "host-gateway" maps to the host's gateway address.
+  extraHosts: Listing<ExtraHost>(isDistinctBy((h) -> Pair(h.hostname, h.address)))?
+
+  /// Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`.
+  memLimit: DataSize(this >= 6.mib)?
+
+  /// CPU limit in cores, at least 0.01 (for example `0.5` or `1.5`).
+  /// Rounded down to 0.00001-core precision for identical engine quotas.
+  cpus: Number(this >= 0.01)?
+
+  /// Maximum number of PIDs: a positive number, or -1 for unlimited.
+  pidsLimit: Int(this == -1 || this > 0)?
+
+  /// Host devices to map into the container. Host paths must be absolute
+  /// normalized paths under /dev/. Container paths must be distinct.
+  devices: Listing<Device>(isDistinctBy((d) -> d.containerPath ?? d.hostPath))?
+
+  /// Run a small init process in the container that forwards signals and reaps children.
+  init: Boolean?
+
+  /// Container log driver and rotation. Omit for the engine default.
+  logging: Logging(loggingFits(this))?
+}
+
 /// A container that runs on.
-class Service extends Container {
+class Service extends Workload {
   /// Saves this service's data before an update changes its image.
   snapshot: ContainerSnapshot?
 
@@ -203,16 +239,8 @@ class Service extends Container {
   /// Only "bridge" goes together with `ports`.
   network: ("bridge" | "host" | "none" | *ServiceNetwork)?
 
-  /// Networks to attach to. When omitted, the service joins the implicit
-  /// per-stack network; add `["default"] {}` to keep it next
-  /// to declared networks. Not together with [network].
-  networks: Mapping<ResourceName, NetworkAttachment>?
-
   /// Whether the service works. `false` turns the check of the image off.
   healthcheck: (*HealthCheck | Boolean(this == false))?
-
-  /// Run a small init process in the container that forwards signals and reaps children.
-  init: Boolean?
 
   /// Run with full host privileges. Requires `--allow-privileged` and a verified
   /// local rootful Unix engine, as do the dangerous `capAdd` capabilities.
@@ -239,10 +267,6 @@ class Service extends Container {
   /// like `privileged = true`. Omit for a private PID namespace.
   pidMode: "host"?
 
-  /// Host devices to map into the container. Host paths must be absolute
-  /// normalized paths under /dev/. Container paths must be distinct.
-  devices: Listing<Device>(isDistinctBy((d) -> d.containerPath ?? d.hostPath))?
-
   /// NVIDIA GPUs the container may use: `"all"`, a number of them, or named ones,
   /// such as `gpus { "0" }`. The host needs the driver and the NVIDIA Container
   /// Toolkit. AMD and Intel GPUs are `devices`, such as /dev/dri.
@@ -252,21 +276,14 @@ class Service extends Container {
   /// "0,2,4-7".
   cpuset: String(cpusetFits(this))?
 
-  /// Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`.
-  memLimit: DataSize(this >= 6.mib)?
+  // A constraint does not see an inherited property by its bare name.
+  local function withinMemLimit(size: DataSize): Boolean = memLimit == null || size <= memLimit!!
 
   /// Soft memory reservation: positive, and not above `memLimit` when both are set.
-  memReservation: DataSize(this > 0.b, memLimit == null || this <= memLimit!!)?
-
-  /// CPU limit in cores, at least 0.01 (for example `0.5` or `1.5`).
-  /// Rounded down to 0.00001-core precision for identical engine quotas.
-  cpus: Number(this >= 0.01)?
+  memReservation: DataSize(this > 0.b, withinMemLimit(this))?
 
   /// Relative CPU weight (Docker --cpu-shares), 2 to 262144.
   cpuShares: Int(isBetween(2, 262144))?
-
-  /// Maximum number of PIDs: a positive number, or -1 for unlimited.
-  pidsLimit: Int(this == -1 || this > 0)?
 
   /// Mount the container's root filesystem read-only.
   readOnlyRootFilesystem: Boolean = false
@@ -279,9 +296,6 @@ class Service extends Container {
 
   /// Working directory for the container process.
   workingDir: AbsolutePath?
-
-  /// Extra /etc/hosts entries. "host-gateway" maps to the host's gateway address.
-  extraHosts: Listing<ExtraHost>(isDistinctBy((h) -> Pair(h.hostname, h.address)))?
 
   /// Signal that asks the container to stop. Omit for the image's signal, or SIGTERM.
   stopSignal: Signal?
@@ -318,9 +332,6 @@ class Service extends Container {
 
   /// resolv.conf options.
   dnsOptions: Listing<DnsOption>(isDistinct, network != "host", !(network is ServiceNetwork))?
-
-  /// Container log driver and rotation. Omit for the engine default.
-  logging: Logging(loggingFits(this))?
 }
 
 /// The network of another service, shared.
@@ -531,7 +542,7 @@ class SecretGrant {
 }
 
 /// A command that runs and finishes.
-class Job extends Container {
+class Job extends Workload {
   /// Executable followed by its arguments; replaces the image entrypoint. The
   /// image command is then not used.
   entrypoint: Command?
@@ -591,8 +602,8 @@ class LifecycleHooks {
   /// ready, and before the containers it replaces are removed. A check that
   /// fails undoes an update with rollback; without rollback the new containers
   /// stay. A check must change nothing, so it cannot be "manual", mount a volume
-  /// or bind read-write or be in another hook, and its `afterJobs` can name only
-  /// checks. Dill holds it to no more than that: a request that a check sends
+  /// or bind read-write, have a device with more permissions than "r" or be in
+  /// another hook, and its `afterJobs` can name only checks. Dill holds it to no more than that: a request that a check sends
   /// can still change the app.
   check: Listing<ResourceName>
 
@@ -725,10 +736,11 @@ class Network {
   internal: Boolean = false
 }
 
-/// Attaches a service to a declared network.
+/// Attaches a service or a job to a declared network.
 class NetworkAttachment {
-  /// Extra DNS aliases on this network. Managed networks also resolve the
-  /// service name; external networks only resolve the aliases listed here. Distinct.
+  /// Extra DNS aliases on this network. Managed networks also resolve the name
+  /// of a service, not of a job; external networks only resolve the aliases
+  /// listed here. Distinct.
   aliases: Listing<ResourceName>(isDistinct) = new {}
 
   /// A fixed IPv4 address. A managed network must declare `ipv4` holding it; an

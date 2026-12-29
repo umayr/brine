@@ -14,6 +14,7 @@ import (
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
 
 	"github.com/umayr/brine/dill/internal/config"
 )
@@ -39,12 +40,29 @@ type JobSpec struct {
 	Secrets []config.ResolvedSecret
 	// Stack scopes the named volumes, which are ensured before the create.
 	Stack string
-	// Limits are the host's defaults.
-	Limits config.Limits
+	// Container is [config.Job.Container]: the job's limits, devices, hosts,
+	// init and logging, set as a service's are. Nil sets none.
+	Container *config.Service
+	// Networks are the declared ones it joins, which the caller has had made.
+	// With none it joins Network.
+	Networks []config.ResolvedNetwork
 	// Check says that the job runs as a deployment's check, whose result the
 	// deployment tells when it is over rather than each call to the engine.
 	// Nothing of it goes on the container.
 	Check bool
+}
+
+// creation is the job's container as both adapters build a service's, so that
+// the settings the two share are made alike.
+func (s JobSpec) creation(image string) (*creation, error) {
+	c := &creation{name: s.Labels[JobNameLabel], stack: s.Stack, container: s.Name, image: image,
+		svc: &config.Service{}, networks: s.Networks}
+	if s.Container != nil {
+		c.svc = s.Container
+	}
+	var err error
+	c.resources, err = config.NormalizeResources(c.svc)
+	return c, err
 }
 
 // Job containers carry these labels instead of the dill.managed ones: they are
@@ -169,27 +187,24 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		s.Entrypoint, s.Command = helper.entrypoint, helper.command
 		mounts = append(mounts, secretBinds([]config.ResolvedSecret{helper.mount})...)
 	}
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs, Resources: jobResources(s.Limits), LogConfig: jobLog(s.Limits)}, nil, nil, s.Name)
+	c, err := s.creation(s.Image)
+	if err != nil {
+		return "", err
+	}
+	host := dockerHost(c)
+	host.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	host.CapDrop, host.SecurityOpt = s.CapDrop, securityOpt
+	host.Mounts, host.Binds, host.Tmpfs = mounts, relabelledBinds(s.Mounts), tmpfs
+	host.NetworkMode = container.NetworkMode(s.Network)
+	var endpoints *network.NetworkingConfig
+	if len(s.Networks) > 0 {
+		host.NetworkMode, endpoints = dockerNetworks(c)
+	}
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, host, endpoints, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
 	return r.ID, nil
-}
-
-// jobResources and jobLog are a job container's host defaults.
-func jobResources(l config.Limits) container.Resources {
-	out := container.Resources{Memory: l.Memory}
-	if pids := int64(l.PidsLimit); pids != 0 {
-		out.PidsLimit = &pids
-	}
-	return out
-}
-
-func jobLog(l config.Limits) container.LogConfig {
-	if l.Logging == nil {
-		return container.LogConfig{}
-	}
-	return container.LogConfig{Type: l.Logging.Driver, Config: l.Logging.Options()}
 }
 
 func (d *DockerEngine) StartJob(ctx context.Context, id string) error {
@@ -312,8 +327,14 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	if err != nil || image == "" {
 		return "", errors.New("job image not available locally")
 	}
-	spec := specgen.NewSpecGenerator(image, false)
-	spec.Name = s.Name
+	c, err := s.creation(image)
+	if err != nil {
+		return "", err
+	}
+	if err := ValidateCapabilities("podman", map[string]*config.Service{c.name: c.svc}); err != nil {
+		return "", ForJob(err, c.name)
+	}
+	spec := podmanSpec(c)
 	spec.User = s.User
 	spec.CapDrop = s.CapDrop
 	spec.Labels = s.Labels
@@ -321,7 +342,12 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		yes := true
 		spec.NoNewPrivileges = &yes
 	}
-	if s.Network != "" {
+	switch {
+	case len(s.Networks) > 0:
+		if err := podmanNetworks(c, spec); err != nil {
+			return "", err
+		}
+	case s.Network != "":
 		spec.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
 		spec.Networks = map[string]nettypes.PerNetworkOptions{s.Network: {}}
 	}
@@ -346,10 +372,6 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	addSecretBinds(spec, s.Secrets)
-	spec.ResourceLimits = podmanResources(config.ResourceLimits{Memory: s.Limits.Memory, PidsLimit: int64(s.Limits.PidsLimit)}, "")
-	if l := s.Limits.Logging; l != nil {
-		spec.LogConfiguration = &specgen.LogConfig{Driver: l.Driver, Size: *l.MaxSize}
-	}
 	spec.Command, spec.Entrypoint = s.Command, s.Entrypoint
 	helper, err := throughHelper(ctx, p, image, s.Entrypoint, s.Command, s.Secrets)
 	if err != nil {
