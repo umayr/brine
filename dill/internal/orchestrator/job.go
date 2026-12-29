@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	nettypes "go.podman.io/common/libnetwork/types"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -73,6 +74,9 @@ const (
 	JobRevisionLabel = "dill.job-revision"
 	JobStartedLabel  = "dill.job-started"
 	JobTimeoutLabel  = "dill.job-timeout" // the attempt's timeout in seconds, or empty
+	// JobRunLabel is the ID of the recorded run a container was made for. A job
+	// that is waited for, as dill job's is, has none.
+	JobRunLabel = "dill.job-run"
 )
 
 // JobState is the engine's record of a job container.
@@ -160,6 +164,21 @@ func (j JobContainer) Leaving(engine Engine, stop bool) LeavingContainer {
 }
 
 var errJob = errors.New("one-shot job operation failed")
+
+// jobError is errJob, which says nothing of the engine's text, of a change that
+// failed with err. It keeps one thing of err: that the engine did not answer.
+func jobError(err error) error {
+	if Answered(err) {
+		return errJob
+	}
+	return unanswered{}
+}
+
+type unanswered struct{}
+
+func (unanswered) Error() string   { return errJob.Error() }
+func (unanswered) Unwrap() []error { return []error{errJob, io.ErrUnexpectedEOF} }
+
 var jobID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func validJobID(id string) bool { return jobID.MatchString(id) }
@@ -211,8 +230,8 @@ func (d *DockerEngine) StartJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	if d.cli.ContainerStart(ctx, id, container.StartOptions{}) != nil {
-		return errJob
+	if err := d.cli.ContainerStart(ctx, id, container.StartOptions{}); err != nil {
+		return jobError(err)
 	}
 	return nil
 }
@@ -391,8 +410,8 @@ func (p *PodmanEngine) StartJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	if containers.Start(p.operationContext(ctx), id, nil) != nil {
-		return errJob
+	if err := containers.Start(p.operationContext(ctx), id, nil); err != nil {
+		return jobError(err)
 	}
 	return nil
 }
