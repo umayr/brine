@@ -22,3 +22,19 @@ func TestRestoredReason(t *testing.T) {
 		t.Errorf("reason %q", got)
 	}
 }
+
+func TestOutcomeReasonNamesAJobOnce(t *testing.T) {
+	for kind, c := range map[string][2]string{
+		"job":     {"job seed exited with 3", "Job seed exited with 3."},
+		"service": {"it did not start", "Service seed: it did not start."},
+	} {
+		raw, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Resources: []*agentapi.ResourceResult{
+			{Resource: &agentapi.DeployResource{Kind: kind, Name: "seed"}, State: "failed", Detail: c[0]}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := OutcomeReason(&hostdeploy.Record{Outcome: hostdeploy.OutcomeFailed, Result: raw}); got != c[1] {
+			t.Errorf("%s: %q, want %q", kind, got, c[1])
+		}
+	}
+}
