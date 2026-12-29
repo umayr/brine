@@ -75,7 +75,11 @@ func (d *DockerEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 		limits.PidsLimit = &s.Processes
 	}
 	defer cleanHelper(ctx, d, s.Name, &err)
-	made, err := d.cli.ContainerCreate(ctx,
+	// Docker goes on making a container after its call has ended, and makes again
+	// a volume it names that was deleted meanwhile. So the call is waited for.
+	making, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperCleanup)
+	defer cancel()
+	made, err := d.cli.ContainerCreate(making,
 		&container.Config{Image: s.Image, Entrypoint: s.Command[:1], Cmd: s.Command[1:], User: "0:0", Env: []string{"LC_ALL=C"}, Labels: map[string]string{MoveHelperLabel: s.Stack},
 			OpenStdin: stdin != nil, StdinOnce: stdin != nil, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 			Healthcheck: &container.HealthConfig{Test: []string{"NONE"}}},
