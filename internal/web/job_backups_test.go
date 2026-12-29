@@ -229,44 +229,6 @@ func TestStackBackupJobs(t *testing.T) {
 	}
 }
 
-func TestStackBackupAttention(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
-	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
-		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: now.Add(-age)}
-	}
-	for name, tc := range map[string]struct {
-		last *webhooks.IncomingRequest
-		age  time.Duration // of the schedule
-		kind string
-	}{
-		"new":               {nil, time.Hour, ""},
-		"never ran":         {nil, 48 * time.Hour, "No backup recorded"},
-		"fresh":             {run("completed", "success", time.Hour), 48 * time.Hour, ""},
-		"old":               {run("completed", "success", 37*time.Hour), 48 * time.Hour, "Backup overdue"},
-		"failed":            {run("completed", "failure", time.Hour), time.Hour, "Backup failed"},
-		"refused":           {run("rejected", "", time.Hour), time.Hour, "Backup did not run"},
-		"skipped":           {run("cancelled", "", time.Hour), time.Hour, "Backup skipped"},
-		"unknown":           {run("unknown", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"inspected":         {run("resolved", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"completed no word": {run("completed", "", time.Hour), time.Hour, "Backup outcome unknown"},
-		"running":           {run("running", "", time.Minute), time.Hour, ""},
-	} {
-		b := stackBackup{Stack: "web", Last: tc.last, Schedule: webhooks.Trigger{Enabled: true, Job: "backup", MaxAgeHours: 36, CreatedAt: now.Add(-tc.age)}}
-		items := stackBackupAttention(attentionInput{Now: now, StackBackups: []stackBackup{b}})
-		got := ""
-		if len(items) > 0 {
-			got = items[0].Kind
-		}
-		if got != tc.kind {
-			t.Errorf("%s: %q, want %q", name, got, tc.kind)
-		}
-	}
-	if items := stackBackupAttention(attentionInput{Now: now, StackBackupsUnavailable: true}); len(items) != 1 || items[0].Sev != attentionUnknown {
-		t.Fatal(items)
-	}
-}
-
 type backupOnceDispatcher struct {
 	backupFixtureDispatcher
 	result webhooks.TriggerResult

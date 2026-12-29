@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -173,7 +175,7 @@ func TestWhyAStepFailed(t *testing.T) {
 		"The image web could not be pulled.":    {Kind: "pulling", Cause: "image_unavailable"},
 		"":                                      {Kind: "starting", Cause: "a_new_reason"},
 	} {
-		if got := failedWords(step, "web"); got != want {
+		if got := findings.FailedWords(step, "web"); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

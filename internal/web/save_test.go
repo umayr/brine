@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -289,8 +290,8 @@ func TestSkippedSaveIsLateInTheEnd(t *testing.T) {
 		b := stackBackup{Stack: "web", Last: skipped, Success: c.success,
 			Schedule: webhooks.Trigger{Enabled: true, Action: webhooks.ActionBackup, MaxAgeHours: 36, CreatedAt: now.Add(-c.created)}}
 		got := ""
-		if items := stackBackupAttention(attentionInput{Now: now, StackBackups: []stackBackup{b}}); len(items) > 0 {
-			got = items[0].Kind
+		if f, ok := findings.StackBackupFinding(b, now); ok {
+			got = f.Word
 		}
 		if got != c.kind {
 			t.Errorf("%s: %q, want %q", name, got, c.kind)

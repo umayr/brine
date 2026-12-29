@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
@@ -280,77 +282,26 @@ func shortAge(d time.Duration) string {
 
 type saying struct{ level, words string }
 
-// containerSays is deploys.ContainerSays with how bad it is, empty when nothing
-// is wrong.
-func containerSays(c engine.ContainerInfo) (state, level, words string) {
-	state, words = deploys.ContainerSays(c)
-	switch {
-	case state == "unknown":
-		level = levelUnknown
-	case words != "":
-		level = levelWrong
-	}
-	return state, level, words
-}
+// containerSays is findings.Says.
+func containerSays(c engine.ContainerInfo) (state, level, words string) { return findings.Says(c) }
 
-// downWords are what is said of a container that does not run as it should.
-var downWords = []string{"crashed", "killed", "restarting"}
-
-func saidRank(s saying) int {
-	switch {
-	case s.words == "crashed", s.words == "killed":
-		return 0
-	case s.level == levelWrong:
-		return 1
-	}
-	return 2
-}
-
-// pipsOf is one pip per container, and what its containers have to say that is
-// wrong or not known: one saying for all that is wrong, and one for all that is
-// not known.
+// pipsOf is one pip per container, and what findings has its containers say
+// that is wrong or not known. Of a stale read they say nothing.
 func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []saying) ([]stackPip, []saying) {
 	var pips []stackPip
-	bad := map[string][]string{} // words to the services they are said of
-	var order []saying
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
-		state, level, words := containerSays(c)
+		state, _, _ := containerSays(c)
 		class, _ := deploys.ContainerClass(c)
 		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
-		} else if level != "" {
-			if _, seen := bad[words]; !seen {
-				order = append(order, saying{level, words})
-			}
-			bad[words] = append(bad[words], service)
 		}
 		pips = append(pips, stackPip{State: state, Label: label, Name: service})
 	}
-	// What ended with an error is named before what still runs badly.
-	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
-	if _, aside := bad["set aside"]; aside {
-		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
-	}
-	for _, level := range []string{levelWrong, levelUnknown} {
-		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
-		n, down := 0, true
-		for _, s := range of {
-			n += len(bad[s.words])
-			down = down && slices.Contains(downWords, s.words)
-		}
-		switch {
-		case n == 0:
-		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
-		case down:
-			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
-		case len(of) == 1:
-			said = append(said, saying{level, fmt.Sprintf("%d %s", n, of[0].words)})
-		default:
-			said = append(said, saying{level, fmt.Sprintf("%d failing", n)})
+	if !stale {
+		for _, s := range findings.ContainerSayings(stack, containers) {
+			said = append(said, saying{s.Level, s.Words})
 		}
 	}
 	return pips, said
@@ -433,9 +384,9 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 	}
 	if r := read.Newest; r != nil {
 		now := time.Now()
-		if item, ok := deployAttention(stackDeploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.Deploys.PendingAfter()); ok {
-			level := map[string]string{attentionErr: levelWrong, attentionUnknown: levelUnknown}[item.Sev]
-			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(item.Kind[:1]) + item.Kind[1:]})
+		if f, ok := findings.DeployFinding(findings.Deploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.Deploys.PendingAfter()); ok {
+			level := map[findings.Severity]string{findings.Err: levelWrong, findings.Unknown: levelUnknown}[f.Severity]
+			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(f.Word[:1]) + f.Word[1:]})
 		} else if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) {
 			said = append(said, saying{levelRunning, underWay(r)})
 		}

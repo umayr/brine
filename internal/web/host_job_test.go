@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 )
@@ -95,7 +96,7 @@ func TestAJobIsNotADeploy(t *testing.T) {
 		return rec
 	}
 	failedJob := job("failed", time.Hour)
-	if got := recordAction(failedJob); got != "job seed" {
+	if got := findings.RecordAction(failedJob); got != "job seed" {
 		t.Fatalf("name: %q", got)
 	}
 
@@ -106,9 +107,9 @@ func TestAJobIsNotADeploy(t *testing.T) {
 
 	failedUp := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", hosttest.RevID(1), 2*time.Hour, "")
 	var kinds []string
-	for _, item := range buildAttention(attentionInput{Now: time.Now(), PendingAfter: time.Hour, Deploys: []stackDeploy{
+	for _, item := range buildAttention(attentionInput{Now: time.Now(), Facts: findings.Facts{PendingAfter: time.Hour, Deploys: []findings.Deploy{
 		{Stack: "demo", Record: failedUp}, {Stack: "demo", Record: job("succeeded", time.Minute)},
-	}}) {
+	}}}) {
 		kinds = append(kinds, item.Kind)
 	}
 	if strings.Join(kinds, ",") != "Deploy failed" {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
@@ -71,7 +73,7 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 
 			r.host.Resources[0].ImageId = "sha256:old"
 			rec := r.apply(t, review)
-			if rec.GoBack != first.RequestID || r.host.Applied.GetRequest().GetImages()["web"] != "sha256:old" || r.host.Uploads != uploads || recordAction(rec) != "deploy of "+earlierWhat(rec) {
+			if rec.GoBack != first.RequestID || r.host.Applied.GetRequest().GetImages()["web"] != "sha256:old" || r.host.Uploads != uploads || findings.RecordAction(rec) != "deploy of "+findings.EarlierWhat(rec) {
 				t.Fatalf("record: %+v", rec)
 			}
 			if page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String(); !strings.Contains(page, "stack-earlier-version") {

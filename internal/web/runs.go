@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
@@ -209,7 +211,7 @@ func runReason(reason, words string) string {
 	if why, ok := runReasons[reason]; ok {
 		return why
 	}
-	if why, ok := backupReasons[reason]; ok {
+	if why, ok := findings.BackupReasons[reason]; ok {
 		return why
 	}
 	return "Reason: " + reason + "."

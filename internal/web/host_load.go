@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/metricshistory"
 )
 
@@ -132,21 +134,20 @@ func (h *hostPages) lastLoad(ctx context.Context, id string) *hostLast {
 	return &hostLast{CPU: lastMeter("CPU", s.cpu), Memory: lastMeter("Memory", s.memory), Disk: lastMeter("Engine disk", s.disk), At: at}
 }
 
-// fullDisk is an engine disk with less than a tenth left, as last reported.
-type fullDisk struct {
-	Used float64 // a ratio
-	At   time.Time
+// diskOf is a host's engine disk when it is full, or nil.
+func (h *hostPages) diskOf(ctx context.Context, id string) *findings.Disk {
+	if d := h.diskRead(ctx, id); d != nil && d.Full() {
+		return d
+	}
+	return nil
 }
 
-const diskReason = "The disk that holds the engine's images and volumes is nearly full."
-
-func (d fullDisk) words() string { return fmt.Sprintf("disk %.0f%%", d.Used*100) }
-
-// diskOf is a host's engine disk when it is full, or nil.
-func (h *hostPages) diskOf(ctx context.Context, id string) *fullDisk {
+// diskRead is a host's engine disk as last reported, or nil when that is too old
+// or there is none.
+func (h *hostPages) diskRead(ctx context.Context, id string) *findings.Disk {
 	s := h.lastSample(ctx, id)
-	if s.disk == nil || *s.disk < 0.9 || time.Since(s.at) > lastLoadSpan {
+	if s.disk == nil || time.Since(s.at) > lastLoadSpan {
 		return nil
 	}
-	return &fullDisk{*s.disk, s.at}
+	return &findings.Disk{Used: *s.disk, At: s.at}
 }

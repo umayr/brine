@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -47,13 +49,13 @@ func (v *hostView) says(level, words, why string) { v.Level, v.Words, v.Why = le
 func (v *hostView) setReading() { v.says(levelReading, "reading", "") }
 
 func (v *hostView) setNotRead() {
-	v.says(levelUnknown, "containers not read", readFailedReason[fleet.ReadFailed])
+	v.says(levelUnknown, "containers not read", findings.ReadFailedReason(fleet.ReadFailed))
 }
 
 // tellDisk says that a host which is otherwise fine has a full engine disk.
-func (v *hostView) tellDisk(disk *fullDisk) {
+func (v *hostView) tellDisk(disk *findings.Disk) {
 	if disk != nil && v.Level == levelOK {
-		v.says(levelWrong, disk.words(), diskReason)
+		v.says(levelWrong, disk.Words(), findings.DiskReason)
 		v.WhyAt, _ = hostStampOf(disk.At)
 	}
 }
