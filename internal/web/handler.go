@@ -82,6 +82,9 @@ type Deps struct {
 	Backup       BackupControl
 	// History is what the host pages chart over time.
 	History metricshistory.History
+	// Fleet reads this machine and the hosts of Paired, and keeps what it read.
+	// It is the one the API reads through too. New sets its Here.
+	Fleet *fleet.Fleet
 	// Versions keeps the versions of workspace stacks' files.
 	Versions *history.History
 	// Metrics serves the Prometheus page.
@@ -146,7 +149,7 @@ func New(d Deps) (*Handler, error) {
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
 		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
 		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
-		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""},
+		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""}, {"Fleet", d.Fleet == nil},
 	} {
 		if need.missing {
 			return nil, errors.New("the pages need " + need.what)
@@ -164,10 +167,9 @@ func New(d Deps) (*Handler, error) {
 	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
 	h.settings, h.accounts, h.metrics, h.versions = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}, &versionPages{h}
+	h.engines = h.readsHere(d.Fleet)
 	if d.Paired != nil && d.Pairing != nil {
-		h.fleet = h.hosts.newHostsAccess(d.Paired, d.Pairing)
-	} else {
-		h.engines = h.newFleet(nil)
+		h.fleet = h.hosts.hostsAccessTo(d.Paired, d.Pairing)
 	}
 	if d.Console != nil && d.Auth.Enabled() {
 		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())

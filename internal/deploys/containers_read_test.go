@@ -44,7 +44,7 @@ func TestContainersKeepEveryField(t *testing.T) {
 		s := reading(func(context.Context) (*agentapi.ListContainersResponse, error) {
 			return &agentapi.ListContainersResponse{Containers: []*agentapi.Container{sent}}, nil
 		})
-		by, err := s.Containers(t.Context(), hostdeploy.LocalHost)
+		by, err := s.containers(t.Context(), hostdeploy.LocalHost)
 		if err != nil || len(by[sent.Stack]) != 1 {
 			t.Fatalf("read %v, %v", by, err)
 		}
@@ -97,7 +97,7 @@ func TestContainersAreByStack(t *testing.T) {
 			{Id: "1", Stack: "web"}, {Id: "2"}, {Id: "3", Stack: "db"}, {Id: "4", Stack: "web"},
 		}}, nil
 	})
-	by, err := s.Containers(t.Context(), hostdeploy.LocalHost)
+	by, err := s.containers(t.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestContainersGiveAHostEightSeconds(t *testing.T) {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		})
 		from := time.Now()
-		by, err := s.Containers(t.Context(), hostdeploy.LocalHost)
+		by, err := s.containers(t.Context(), hostdeploy.LocalHost)
 		if took := time.Since(from); took != 8*time.Second {
 			t.Errorf("gave up after %v", took)
 		}
@@ -137,7 +137,7 @@ func TestContainersOfAnUnreachedHostAreAnError(t *testing.T) {
 		return nil, status.Error(codes.Unavailable, "gone")
 	})
 	for _, host := range []string{hostdeploy.LocalHost, "not-connected"} {
-		if by, err := s.Containers(t.Context(), host); err == nil || by != nil {
+		if by, err := s.containers(t.Context(), host); err == nil || by != nil {
 			t.Errorf("%s: read %v, %v", host, by, err)
 		}
 	}

@@ -164,7 +164,8 @@ func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	if eng != nil {
 		got, ok := h.usage.read(r.Context(), name+"\x00"+host, usageFor, usageTimeout, func(ctx context.Context) stackUsageView {
-			return readStackUsage(ctx, name, eng)
+			read, err := h.engines.ReadContainers(ctx, host)
+			return readStackUsage(ctx, name, read.Containers, err, eng)
 		})
 		if !ok {
 			return
@@ -180,20 +181,20 @@ func (h *stackPages) hasNoContainers(ctx context.Context, stack *store.Stack) bo
 		on := h.readHost(ctx, stack.Host, usageFor)
 		return on.known && len(on.by[stack.Name]) == 0
 	}
-	list, err := h.Agent.Engine().ListContainers(ctx)
-	return err == nil && !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return c.Stack == stack.Name })
+	read, err := h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
+	return err == nil && !slices.ContainsFunc(read.Containers, func(c engine.ContainerInfo) bool { return c.Stack == stack.Name })
 }
 
-// readStackUsage reads the running containers of one stack, and no others.
-func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUsageView {
+// readStackUsage reads the running containers of one stack, and no others. all
+// are its host's containers, or err why they were not read.
+func readStackUsage(ctx context.Context, name string, all []engine.ContainerInfo, err error, eng engine.Engine) stackUsageView {
 	var view stackUsageView
-	all, err := eng.ListContainers(ctx)
 	reader, ok := eng.(engine.ContainerMetricsReader)
 	if err != nil || !ok {
 		view.Note = "The stack's containers could not be read."
 		return view
 	}
-	mine := deploys.ServiceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
+	mine := deploys.ServiceContainers(name, slices.DeleteFunc(all, func(c engine.ContainerInfo) bool { return c.Stack != name }))
 	view.Services = sumUsage(name, mine, readSamples(ctx, reader, mine, usageContainers))
 	return view
 }

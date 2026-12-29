@@ -14,10 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -44,8 +41,7 @@ func stackInventoryFixture(t *testing.T) *store.FSStore {
 	return st
 }
 
-// stackInventoryRoute reads this machine's engine directly, as a Brine without
-// its own agent does.
+// stackInventoryRoute serves the pages of a Brine whose engine is eng.
 func stackInventoryRoute(t *testing.T, st *store.FSStore, eng engine.Engine) http.Handler {
 	r := chi.NewRouter()
 	newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(eng, nil), Timeouts: httpx.Timeouts{Default: 3 * time.Second}}).Mount(r)
@@ -111,30 +107,6 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// With Brine's own agent the inventory is what the agent lists; an agent that
-// cannot be reached leaves it unavailable, never empty, and recovers.
-func TestStackContainersInventoryAgentStates(t *testing.T) {
-	t.Parallel()
-	st := stackInventoryFixture(t)
-	host := &hosttest.DeployHost{}
-	dir := &localDir{host: host}
-	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, nil)})
-	enableDeploys(t, h, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), true)
-	route := chi.NewRouter()
-	h.Timeouts = httpx.Timeouts{Default: 3 * time.Second}
-	h.Mount(route)
-	if body := requestStackInventory(t, route); !strings.Contains(body, ">No containers<") || strings.Contains(body, "unavailable") {
-		t.Fatalf("empty: %s", body)
-	}
-	dir.down = true
-	assertInventoryUnavailable(t, requestStackInventory(t, route))
-	dir.down = false
-	host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "demo-recovered", State: "running", Stack: "demo"}}
-	if body := requestStackInventory(t, route); !strings.Contains(body, "demo-recovered") || strings.Contains(body, "unavailable") {
-		t.Fatalf("inventory did not recover: %s", body)
 	}
 }
 

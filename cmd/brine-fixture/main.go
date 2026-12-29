@@ -31,6 +31,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
@@ -389,6 +390,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)
 	p.Names.Names = handler
 	if err != nil {
@@ -400,7 +402,7 @@ func main() {
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
-		Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Fleet: pages.Fleet, Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Disk: service.Requests, Agents: &hosttest.DeployDir{},
 		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing, Marked: service.MarkedOn,
 	})
 	if err != nil {

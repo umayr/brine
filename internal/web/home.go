@@ -554,7 +554,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	snap := h.attentionOf(r, inv, reading...)
 	in := snap.Input
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
+	rows := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
 	v := dashboardView{may: role, Unread: in.StacksUnavailable,
 		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.history() != nil}}

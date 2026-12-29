@@ -101,10 +101,9 @@ func (h *Handler) localEngineID() string {
 // that lists them has had.
 const localReadTimeout = 15 * time.Second
 
-// newFleet reads this machine and the hosts of dir, which may be nil. This
-// machine is read from its engine, whether or not Brine's agent started.
-func (h *Handler) newFleet(dir hosts.Directory) *fleet.Fleet {
-	f := fleet.New(dir)
+// readsHere has f read this machine too, from its engine, whether or not
+// Brine's agent started.
+func (h *Handler) readsHere(f *fleet.Fleet) *fleet.Fleet {
 	f.Here = &fleet.Here{ID: hostdeploy.LocalHost, EngineID: h.localEngineID, Timeout: localReadTimeout,
 		Engine: func() engine.Engine { return h.Agent.Engine() }}
 	return f

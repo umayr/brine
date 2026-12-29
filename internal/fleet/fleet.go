@@ -28,9 +28,12 @@ const (
 	KindContainers = "containers"
 	KindImages     = "images"
 	KindResources  = "resources"
+	// KindImageList is the images without who uses them, which costs no list of
+	// containers: for an answer that does not say it.
+	KindImageList = "image-list"
 )
 
-var kinds = []string{KindContainers, KindImages, KindResources}
+var kinds = []string{KindContainers, KindImages, KindResources, KindImageList}
 
 // ImagesRead is what a read of KindImages gives: the images, and the containers
 // that use them, unless UsedByDown says those could not be read.
@@ -98,10 +101,15 @@ const recentRead = 2 * time.Second
 // Read lists one kind of a host's inventory, once at a time for each host and
 // kind. A read that arrives while another is running shares its answer. The
 // read ends after the timeout whatever the caller does. The answer is a
-// []engine.ContainerInfo, an ImagesRead or an engine.ResourceInventory.
+// []engine.ContainerInfo, an ImagesRead, an engine.ResourceInventory or, for
+// KindImageList, a []engine.ImageInfo.
 func (f *Fleet) Read(ctx context.Context, id, kind string) (any, error) {
 	return f.ReadWithin(ctx, id, kind, 0)
 }
+
+// Anew, as ReadWithin's age, takes no result of an earlier read, however recent:
+// only what a read made now, or running now, answers.
+const Anew time.Duration = -1
 
 // ReadWithin is Read, except that a result newer than age is used as it is,
 // unless a read since has failed or it is not of the engine the host has now,
@@ -179,6 +187,8 @@ func (f *Fleet) run(id, kind string, call *readCall) {
 func (f *Fleet) fetch(ctx context.Context, id, kind string) (any, error) {
 	eng := f.engineFor(id)
 	switch kind {
+	case KindImageList:
+		return eng.ListImages(ctx)
 	case KindImages:
 		images, err := eng.ListImages(ctx)
 		if err != nil {

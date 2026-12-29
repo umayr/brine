@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 
@@ -279,8 +280,9 @@ func TestThisMachinesGroupsWithoutItsEngineID(t *testing.T) {
 // What reads this machine is given to nobody who is not signed in.
 func TestThisMachinesPagesNeedSignIn(t *testing.T) {
 	t.Parallel()
-	rig := newGroupsRig(t)
-	paths := []string{"/attention", "/web/attention/count", "/web/attention/hosts", "/web/dashboard", "/web/palette",
+	rig, st := quietRig(t)
+	addStack(t, st, "app", "")
+	paths := []string{"/stacks/local/app", "/web/stacks/local/app/containers", "/web/stacks/local/app/usage", "/web/stacks", "/attention", "/web/attention/count", "/web/attention/hosts", "/web/dashboard", "/web/palette",
 		"/containers", "/web/containers", "/resources/images", "/web/images", "/resources/networks", "/resources/volumes", "/hosts", "/hosts/local"}
 	for _, g := range localGroups {
 		paths = append(paths, "/web/host-groups/local"+g.query)
@@ -293,6 +295,56 @@ func TestThisMachinesPagesNeedSignIn(t *testing.T) {
 		w := rig.do("GET", path, nil, nil)
 		if w.Code == 200 || strings.Contains(w.Body.String(), "local-web") || rig.local.Calls() != calls {
 			t.Errorf("%s signed out: %d, engine asked %d times: %s", path, w.Code, rig.local.Calls()-calls, w.Body)
+		}
+	}
+}
+
+// A stack's page and a list of stacks ask a host for its containers once, and a
+// scrape not at all, with Brine's own agent and without.
+func TestStackPagesAndAScrapeCountOfReads(t *testing.T) {
+	t.Parallel()
+	for _, ownAgent := range []bool{false, true} {
+		rig, st := quietRig(t)
+		rig.local.Add(stackContainer("app", "web", "running", "Up"))
+		far := hosttest.NewEngine("ea", stackContainer("far", "web", "running", "Up"))
+		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
+		addStack(t, st, "app", "")
+		addStack(t, st, "far", id)
+		if ownAgent {
+			shadow, _ := rig.pair("shadow", agentapi.Access_ACCESS_DEPLOY, rig.local)
+			enableDeploys(t, rig.handler, hosttest.Requests(shadowLocal{rig.lab.Manager(), shadow}, hostdeploy.NewStore(t.TempDir())), true)
+		}
+		rig.handler.Metrics = true
+		count := func(path string) (here, there int) {
+			l, f := rig.local.Calls(), far.Calls()
+			if path == "scrape" {
+				rig.handler.metrics.collectMetrics("v1", time.Now())
+			} else if w := rig.get(path); w.Code != 200 {
+				t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+			}
+			return rig.local.Calls() - l, far.Calls() - f
+		}
+		// Without deploys a paired host's stack is not read for its own page; the
+		// Dashboard with them reads this machine a second time for its host's row.
+		far1, dashboard := 0, 1
+		if ownAgent {
+			far1, dashboard = 1, 2
+		}
+		for _, tc := range []struct {
+			path        string
+			here, there int
+		}{
+			{"/stacks/local/app", 1, 0},
+			{"/web/stacks/local/app/containers", 1, 0},
+			{"/stacks/alpha/far", 0, far1},
+			{"/web/stacks/alpha/far/containers", 0, far1},
+			{"/web/stacks", 1, 1},
+			{"/web/dashboard", dashboard, 1},
+			{"scrape", 0, 0},
+		} {
+			if here, there := count(tc.path); here != tc.here || there != tc.there {
+				t.Errorf("own agent %v, %s: asked this machine %d times and the host %d, want %d and %d", ownAgent, tc.path, here, there, tc.here, tc.there)
+			}
 		}
 	}
 }

@@ -817,9 +817,15 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
-	if list, _, ok := h.stackContainers(w, r); ok {
-		writeJSON(w, http.StatusOK, shown(r, list))
+	list, rm, ok := h.stackContainers(w, r)
+	if !ok {
+		return
 	}
+	// A paired host's agent sends restart counts with its containers.
+	if rm == nil {
+		engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), list)
+	}
+	writeJSON(w, http.StatusOK, shown(r, list))
 }
 
 // stackContainers reads the containers of the stack in the address from where
@@ -860,7 +866,7 @@ func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (
 		}
 	} else {
 		var err error
-		if all, err = h.Agent.Engine().ListContainers(r.Context()); err != nil {
+		if all, err = h.readContainers(r.Context(), hostdeploy.LocalHost); err != nil {
 			writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
 			return nil, nil, false
 		}

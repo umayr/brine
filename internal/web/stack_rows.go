@@ -122,25 +122,13 @@ func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
 }
 
 // stackRows is everything a list needs of these stacks, from one read of each
-// host they are on and none per stack. available is whether the local engine
-// was read.
-// read holds hosts already read for this request, and may be nil.
-func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow, available bool) {
+// host they are on and none per stack. read holds the hosts already read for
+// this request, this machine among them (readLive).
+func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow) {
 	ctx := r.Context()
-	local := hostReading{words: "not read"}
-	if on, done := read[hostdeploy.LocalHost]; done {
-		local = on
-	} else if len(stacks) > 0 {
-		if observed, err := h.Agent.Engine().ListContainers(ctx); err == nil {
-			local = hostReading{known: true, by: byStack(observed)}
-		}
-	}
 	names := h.hostNames(ctx)
-	if read == nil {
-		read = map[string]hostReading{}
-	}
 	for _, stack := range stacks {
-		on, id := local, hostdeploy.LocalHost
+		on, id := read[hostdeploy.LocalHost], hostdeploy.LocalHost
 		if stack.Host != "" {
 			id = stack.Host
 			cached, done := read[id]
@@ -152,7 +140,7 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 		}
 		rows = append(rows, h.stackRowOf(r, stack, on, id, names[id]))
 	}
-	return rows, local.known
+	return rows
 }
 
 // stackRowOf is one stack's row from one reading of the host it is on, for the
@@ -237,17 +225,12 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 }
 
 // readHost reads a paired host's containers once, sharing a read that is
-// already running; a read newer than age is used as it is (0: always read). A host that cannot be read keeps its last read, marked as
-// such.
+// already running; a read newer than age is used as it is (0: always read,
+// though pages open together share one; fleet.Anew: always read). A host that
+// cannot be read keeps its last read, marked as such.
 func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration) hostReading {
 	out := hostReading{words: "not read"}
 	if h.fleet == nil {
-		if !h.Deploys.PairedOn() {
-			return out
-		}
-		if by, err := h.Deploys.Containers(ctx, id); err == nil {
-			return hostReading{known: true, by: by}
-		}
 		return out
 	}
 	host, paired := h.fleet.dir.Get(id)

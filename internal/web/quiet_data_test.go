@@ -244,7 +244,8 @@ func TestStackUsageReadsThatStackOnly(t *testing.T) {
 		eng.Add(stackContainer("app", fmt.Sprintf("web%02d", i), "running", "Up"))
 	}
 	counted := countingEngine{eng, make(chan string, 100)}
-	view := readStackUsage(context.Background(), "app", counted)
+	all, err := counted.ListContainers(context.Background())
+	view := readStackUsage(context.Background(), "app", all, err, counted)
 	if n := len(counted.asked); n != usageContainers {
 		t.Errorf("asked about %d containers, want %d", n, usageContainers)
 	}

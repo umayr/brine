@@ -215,8 +215,21 @@ func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `,
 		`brine_stack_update_interrupted{host="local",stack="web"} `)
 
-	// An old look says nothing.
-	lacks(t, string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
+	// An old look says nothing, and says how old it is.
+	old := string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
+	lacks(t, old, "brine_stack_update_interrupted{")
+	hasSamples(t, old, `brine_host_containers_timestamp_seconds{host="local"} `)
+
+	// Nor does one that a later read failed to renew. No scrape asks the engine.
+	r.local.SetDown(true)
+	r.handler.metrics.lookLocal(context.Background())
+	calls := r.local.Calls()
+	body = r.scrape()
+	lacks(t, body, "brine_stack_update_interrupted{")
+	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `)
+	if n := r.local.Calls() - calls; n != 0 {
+		t.Errorf("a scrape asked the engine %d times", n)
+	}
 }
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {

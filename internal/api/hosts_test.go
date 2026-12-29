@@ -199,10 +199,10 @@ func TestAPIReadOfAPairedHostTimesOutAndSaysWhy(t *testing.T) {
 	// It never answers, so only the read's deadline ends the wait.
 	slow.SetListDelay(time.Hour)
 	id, a := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, slow)
-	open, timeout := rig.api.paired.open, rig.api.paired.timeout
-	rig.api.paired.timeout = 100 * time.Millisecond
+	open, timeout := rig.api.Fleet.Engine, rig.api.paired.timeout
+	rig.api.paired.timeout, rig.api.Fleet.Timeout = 100*time.Millisecond, 100*time.Millisecond
 	var given deadlineEngine
-	rig.api.paired.open = func(id string) engine.Engine { given.Engine = open(id); return &given }
+	rig.api.Fleet.Engine = func(id string) engine.Engine { given.Engine = open(id); return &given }
 	if w := rig.do("GET", "/api/containers?host="+id, "", true); w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "slow didn't answer in") {
 		t.Errorf("slow: %d %s", w.Code, w.Body)
 	}
@@ -210,7 +210,7 @@ func TestAPIReadOfAPairedHostTimesOutAndSaysWhy(t *testing.T) {
 		t.Errorf("the read was given %s to answer, with a deadline: %v", given.left, given.bounded)
 	}
 	// What follows is not about the deadline: a busy machine needs more than that.
-	rig.api.paired.open, rig.api.paired.timeout = open, timeout
+	rig.api.Fleet.Engine, rig.api.paired.timeout, rig.api.Fleet.Timeout = open, timeout, timeout
 	slow.SetListDelay(0)
 	slow.SetDown(true)
 	if w := rig.do("GET", "/api/images?host="+id, "", true); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "container engine is not answering") {
@@ -417,5 +417,86 @@ func TestAPIHostIsNotFoundWhenHostsAreOff(t *testing.T) {
 	}
 	if len(rig.local.Changes()) != 0 {
 		t.Error("this host was changed")
+	}
+}
+
+// Nobody who is not signed in is given a list, and no engine is asked for them.
+func TestAPIListsNeedSignIn(t *testing.T) {
+	t.Parallel()
+	rig := newHostsAPIRig(t, true)
+	far := hosttest.NewEngine("e1", apiRunning("remote-web"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
+	for _, path := range []string{"/api/containers", "/api/containers?host=" + id, "/api/images", "/api/images?host=" + id,
+		"/api/stacks/local/demo/containers", "/api/stacks/local/demo/containers/web/logs"} {
+		if w := rig.do("GET", path, "", false); w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "-web") {
+			t.Errorf("%s signed out: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if n := rig.local.Calls() + far.Calls(); n != 0 {
+		t.Errorf("engines asked %d times", n)
+	}
+}
+
+// Each list is read when it is asked for. A read that fails is answered as one,
+// never with what was read before it.
+func TestAPIListsAreNeverOfAnEarlierRead(t *testing.T) {
+	t.Parallel()
+	rig := newHostsAPIRig(t, true)
+	far := hosttest.NewEngine("e1", apiRunning("remote-web"))
+	far.AddImage(engine.ImageInfo{Tags: []string{"remote:1"}})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
+	for _, tc := range []struct {
+		path string
+		eng  *hosttest.Engine
+		code int
+	}{
+		{"/api/containers", rig.local, http.StatusInternalServerError},
+		{"/api/images", rig.local, http.StatusInternalServerError},
+		{"/api/containers?host=" + id, far, http.StatusBadGateway},
+		{"/api/images?host=" + id, far, http.StatusBadGateway},
+	} {
+		calls := tc.eng.Calls()
+		for range 2 {
+			if w := rig.do("GET", tc.path, "", true); w.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
+			}
+		}
+		if n := tc.eng.Calls() - calls; n != 2 {
+			t.Errorf("%s twice asked the engine %d times", tc.path, n)
+		}
+		tc.eng.SetDown(true)
+		if w := rig.do("GET", tc.path, "", true); w.Code != tc.code || strings.Contains(w.Body.String(), "-web") || strings.Contains(w.Body.String(), ":1") {
+			t.Errorf("%s of a down engine: %d %s", tc.path, w.Code, w.Body)
+		}
+		tc.eng.SetDown(false)
+	}
+}
+
+// restartingEngine is an engine that counts restarts apart from its list, as
+// Docker does.
+type restartingEngine struct{ *hosttest.Engine }
+
+func (e restartingEngine) ReadRestartCounts(_ context.Context, list []engine.ContainerInfo) map[string]uint64 {
+	out := map[string]uint64{}
+	for _, c := range list {
+		out[c.ID] = 3
+	}
+	return out
+}
+
+// This machine's lists say how often a container was restarted, as a paired
+// host's do.
+func TestAPIListsOfThisMachineSayRestartCounts(t *testing.T) {
+	t.Parallel()
+	c := apiRunning("demo-web")
+	c.ID, c.Stack = "c1", "demo"
+	router := chi.NewRouter()
+	mount(t, router, Deps{Agent: agent.NewLocalAgent(restartingEngine{hosttest.NewEngine("local-engine", c)}, nil)})
+	for _, path := range []string{"/api/containers", "/api/stacks/local/demo/containers"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"restart_count":3`) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
 	}
 }

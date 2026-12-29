@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostengine"
@@ -46,6 +48,9 @@ type Deps struct {
 	// Paired are the paired hosts, which the owner names with ?host=<id> on the
 	// container and image routes; nil where none can be paired.
 	Paired hosts.Directory
+	// Fleet reads this machine and the hosts of Paired for the routes that list
+	// what they run. It is the one the pages read through.
+	Fleet *fleet.Fleet
 	// Names is what each host is called in a stack's address.
 	Names hosts.Names
 	// Agents reaches each host's agent, to read a running app.
@@ -77,7 +82,7 @@ func New(d Deps) (*API, error) {
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Versions", d.Versions == nil},
 		{"Deploys", d.Deploys == nil}, {"Words", d.Words == nil}, {"DataUnknownNote", d.DataUnknownNote == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
 		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
-		{"Marked", d.Marked == nil},
+		{"Marked", d.Marked == nil}, {"Fleet", d.Fleet == nil},
 	} {
 		if need.missing {
 			return nil, errors.New("the API needs " + need.what)
@@ -85,9 +90,29 @@ func New(d Deps) (*API, error) {
 	}
 	a := &API{Deps: d}
 	if d.Paired != nil {
-		a.paired = &pairedHosts{dir: d.Paired, open: func(id string) engine.Engine { return hostengine.New(d.Paired, id) }, timeout: hostReadTimeout, marked: a.marked}
+		a.paired = &pairedHosts{dir: d.Paired, open: func(id string) engine.Engine { return hostengine.New(d.Paired, id) }, timeout: hostReadTimeout, marked: a.marked, containers: a.readContainers, images: a.readImages}
 	}
 	return a, nil
+}
+
+// readContainers lists a host's containers, this machine's too, for a route that
+// only shows them: read now, never a kept result, and an error when that fails.
+// The rows are the caller's to change.
+func (a *API) readContainers(ctx context.Context, host string) ([]engine.ContainerInfo, error) {
+	val, err := a.Fleet.ReadWithin(ctx, host, fleet.KindContainers, fleet.Anew)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(val.([]engine.ContainerInfo)), nil
+}
+
+// readImages is readContainers for a host's images.
+func (a *API) readImages(ctx context.Context, host string) ([]engine.ImageInfo, error) {
+	val, err := a.Fleet.ReadWithin(ctx, host, fleet.KindImageList, fleet.Anew)
+	if err != nil {
+		return nil, err
+	}
+	return val.([]engine.ImageInfo), nil
 }
 
 // marked are one host's containers as the pages show them.
