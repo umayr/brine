@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ const (
 // jobFile is what is kept of a stack's jobs on one engine.
 type jobFile struct {
 	Version int                  `json:"version"`
+	Engine  string               `json:"engine"` // by which a watcher finds its files
 	Stack   string               `json:"stack"`
 	Jobs    map[string]*jobNotes `json:"jobs"`
 }
@@ -35,6 +37,21 @@ type jobRunEntry struct {
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	SuccessExitCodes []int         `json:"successExitCodes,omitempty"` // nil for 0 alone
 	Next             string        `json:"next,omitempty"`             // the ID of the run that follows
+	jobPending
+}
+
+// jobPending is what only a run that has not ended needs.
+type jobPending struct {
+	// Since is when the run could first have started: its request, the end of the
+	// run before it, or that of its last attempt.
+	Since time.Time `json:"since,omitzero"`
+	// Starting says that the engine was asked to start it, and what came of that
+	// is not recorded.
+	Starting bool `json:"starting,omitempty"`
+	// Retried is StartedAt of the attempt that ended: a container with another
+	// one was started since.
+	Retried time.Time `json:"retried,omitzero"`
+	jobHidden
 }
 
 // jobNeed is a service that a job needs ready before it starts.
@@ -61,10 +78,10 @@ func (h *Host) readJobs(engineID, stack string) (*jobFile, error) {
 		return nil, journalError(err)
 	}
 	if data == nil {
-		return &jobFile{Version: jobFileVersion, Stack: stack, Jobs: map[string]*jobNotes{}}, nil
+		return &jobFile{Version: jobFileVersion, Engine: engineID, Stack: stack, Jobs: map[string]*jobNotes{}}, nil
 	}
 	file := &jobFile{}
-	bad := json.Unmarshal(data, file) != nil || file.Version != jobFileVersion || file.Stack != stack || file.Jobs == nil
+	bad := json.Unmarshal(data, file) != nil || file.Version != jobFileVersion || file.Engine != engineID || file.Stack != stack || file.Jobs == nil
 	for name, notes := range file.Jobs {
 		bad = bad || notes == nil || slices.ContainsFunc(notes.Runs, func(r jobRunEntry) bool { return r.ID == "" || r.Job != name })
 	}
@@ -73,6 +90,9 @@ func (h *Host) readJobs(engineID, stack string) (*jobFile, error) {
 	}
 	return file, nil
 }
+
+// errUnchanged is a change that found nothing to change.
+var errUnchanged = errors.New("unchanged")
 
 // changeJobs reads the records, changes them and writes them whole, with nobody
 // else between. An error of change leaves them as they were.
@@ -86,7 +106,9 @@ func (h *Host) changeJobs(ctx context.Context, engineID, stack string, change fu
 	if err != nil {
 		return err
 	}
-	if err := change(file); err != nil {
+	if err := change(file); errors.Is(err, errUnchanged) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	// The logs go first: were the records written first and this process then
@@ -126,6 +148,9 @@ func (f *jobFile) put(run JobRunRecord) error {
 			return &Error{Reason: ReasonInternal, Detail: fmt.Sprintf("the run of job %s has ended as %s", run.Job, before.State)}
 		}
 		notes.Runs[i].JobRunRecord = run
+		if run.State.Ended() {
+			notes.Runs[i].jobPending = jobPending{}
+		}
 	} else {
 		if notes.current() != nil && !run.State.Ended() {
 			return &Error{Reason: ReasonJobRunning}
@@ -145,6 +170,38 @@ func (f *jobFile) put(run JobRunRecord) error {
 		}
 	}
 	return nil
+}
+
+// follow brings on the runs that wait for this one, which has ended: the next
+// of one that succeeded waits for it no longer, and could start from at on. The
+// runs after one that did not succeed end with it, and are returned.
+func (f *jobFile) follow(done JobRunRecord, next string, at time.Time) ([]JobRunRecord, error) {
+	if done.State == JobRunSucceeded {
+		if after := f.run(next); after != nil && after.State == JobRunWaiting {
+			after.WaitsFor, after.Since = nil, at
+		}
+		return nil, nil
+	}
+	var ended []JobRunRecord
+	for after := f.run(next); after != nil && after.State == JobRunWaiting; after = f.run(after.Next) {
+		run := after.JobRunRecord
+		run.WaitsFor = nil
+		if done.State == JobRunStopped {
+			run.State, run.StoppedBy, run.StoppedByDeploy = JobRunStopped, done.StoppedBy, done.StoppedByDeploy
+		} else {
+			run.State, run.Reason, run.About = JobRunFailed, ReasonJobFailed, &Resource{Kind: JobRun, Name: done.Job}
+			how := "did not succeed"
+			if done.Started.IsZero() {
+				how = "was not started"
+			}
+			run.Detail = fmt.Sprintf("job %s %s", done.Job, how)
+		}
+		if err := f.put(run); err != nil {
+			return nil, err
+		}
+		ended = append(ended, run)
+	}
+	return ended, nil
 }
 
 // entry is the run of the job with this ID, or nil.

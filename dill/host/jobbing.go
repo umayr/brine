@@ -80,12 +80,10 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 	if err := h.notMoving(ctx, engine, engineID, ev.stack); err != nil {
 		return nil, planError(ctx, err, ev.values)
 	}
-	if request.Action == JobStart {
-		if err := h.jobBusy(ctx, engine, engineID, ev); err != nil {
-			return nil, planError(ctx, err, ev.values)
-		}
+	if err := h.jobBusy(ctx, engine, engineID, ev); err != nil {
+		return nil, planError(ctx, err, ev.values)
 	}
-	steps, err := core.PlanJob(h.unstartedRuns(ctx, func() string { return engineID }, ev.stack), engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
+	steps, err := core.PlanJob(h.recordedJobs(ctx, func() string { return engineID }, ev.stack), engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):
 		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}

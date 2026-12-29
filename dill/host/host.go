@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/coordination"
@@ -93,6 +94,9 @@ type Host struct {
 
 	live    sync.Map // request ID to *applyRun, while it runs
 	written writtenOutput
+
+	runs       runSignal              // told when a run of a job starts or is stopped
+	engineSeen atomic.Pointer[string] // the last ID the engine gave
 
 	networkRange netip.Prefix
 }

@@ -53,6 +53,9 @@ func (h *Host) identifyDaemon(ctx context.Context, engine orchestrator.Engine) (
 		return "", "", engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
 	id, err = EngineIdentity(h.kind, daemonID, graphRoot, uid)
+	if err == nil {
+		h.engineSeen.Store(&id)
+	}
 	return id, daemonID, err
 }
 

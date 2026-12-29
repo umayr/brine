@@ -14,6 +14,10 @@ import (
 // not sit through the pauses between reads.
 func init() {
 	readRetryInterval = 20 * time.Millisecond
+	// A rescan is long beside a test's waits, so that a change nobody is told of
+	// shows.
+	jobRescan, jobLook = 500*time.Millisecond, 10*time.Millisecond
+	jobRetryFirst, jobRetryMax = 5*time.Millisecond, 50*time.Millisecond
 	coordination.Sync = func(*os.File) error { return nil }
 }
 
@@ -150,4 +154,97 @@ func SetFreeSpace(free func(path string) (uint64, bool)) (undo func()) {
 	old := orchestrator.FreeSpace
 	orchestrator.FreeSpace = free
 	return func() { orchestrator.FreeSpace = old }
+}
+
+// SetJobHook makes a run's start and end call f at their named points.
+func SetJobHook(f func(point string)) { jobHook = f }
+
+// AgeJobRun makes a waiting run one that could have started d earlier.
+func (h *Host) AgeJobRun(stack, job string, d time.Duration) error {
+	engineID, err := h.engineNow(context.Background())
+	if err != nil {
+		return err
+	}
+	return h.changeJobs(context.Background(), engineID, stack, func(f *jobFile) error {
+		for i := range f.Jobs[job].Runs {
+			f.Jobs[job].Runs[i].Since = f.Jobs[job].Runs[i].Since.Add(-d)
+		}
+		return nil
+	})
+}
+
+// HoldStack takes the stack's lock as a request does.
+func (h *Host) HoldStack(stack string) (func(), error) {
+	engineID, err := h.engineNow(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	lock, err := h.state.TryHoldStack(engineID, stack)
+	if err != nil {
+		return nil, err
+	}
+	return func() { lock.Release() }, nil
+}
+
+// KeptRuns are the runs on the disk of the stack's jobs, newest last, read
+// without asking the engine.
+func (h *Host) KeptRuns(stack string) (map[string][]JobRunRecord, error) {
+	file, err := h.readJobs(*h.engineSeen.Load(), stack)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]JobRunRecord{}
+	for job, notes := range file.Jobs {
+		for _, run := range notes.Runs {
+			out[job] = append(out[job], run.JobRunRecord)
+		}
+	}
+	return out, nil
+}
+
+// WriteKeptJobs writes what is on the disk of a stack's jobs, and
+// ReadKeptJobs reads it.
+func (h *Host) WriteKeptJobs(stack string, data []byte) error {
+	return h.state.WriteJobs(*h.engineSeen.Load(), stack, data)
+}
+
+func (h *Host) ReadKeptJobs(stack string) (string, error) {
+	data, err := h.state.ReadJobs(*h.engineSeen.Load(), stack)
+	return string(data), err
+}
+
+// EngineSeen is the last ID the engine gave.
+func (h *Host) EngineSeen() string { return *h.engineSeen.Load() }
+
+// BlockStack leaves the stack with an unknown outcome, as an interrupted
+// request does, until the returned function accepts it.
+func (h *Host) BlockStack(stack, id string) (accept func() error, err error) {
+	ctx := context.Background()
+	engineID, err := h.engineNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending, _, err := h.state.Admit(ctx, id, "made-up", engineID, stack, "up")
+	if err != nil {
+		return nil, err
+	}
+	defer pending.Close()
+	if err := pending.Lock(ctx); err != nil {
+		return nil, err
+	}
+	return func() error { _, err := h.state.Accept(ctx, id); return err }, pending.Start()
+}
+
+// MarkMoving records that the stack is moving, until the returned function.
+func (h *Host) MarkMoving(stack string) (done func() error, err error) {
+	engineID, err := h.engineNow(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	record := &moveRecord{Version: 1, Stack: stack, MoveState: MoveState{ID: "made-up", State: MoveMarked}}
+	finish := func() error {
+		record.State = MoveFinished
+		return h.writeMove(engineID, record)
+	}
+	return finish, h.writeMove(engineID, record)
 }
