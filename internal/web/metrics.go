@@ -61,6 +61,21 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 	}
 }
 
+// KeepLocalContainers runs list, a read of this machine's containers, and keeps
+// its reading, as every one is, for what judges without asking an engine.
+func (h *Handler) KeepLocalContainers(list func() ([]engine.ContainerInfo, error)) ([]engine.ContainerInfo, error) {
+	return h.engines.ReadApart(hostdeploy.LocalHost, list)
+}
+
+// HeldFindings judges, by what Brine holds, the facts that alerts are made of:
+// the stacks with their containers, records and backups, the disks and Brine's
+// own backup. No engine or host is asked for its containers.
+func (h *Handler) HeldFindings(ctx context.Context) (findings.Facts, findings.Result) {
+	see := sight{held: true, records: true, backups: true, hosts: h.fleet != nil, disks: true}
+	in, _ := h.home.gather(ctx, see, h.inventory())
+	return in.Facts, findings.Judge(in.Facts, in.Now)
+}
+
 // lookLocal reads them once. The fleet keeps what it gave, or that it failed.
 func (h *metricPages) lookLocal(ctx context.Context) {
 	_, _ = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)

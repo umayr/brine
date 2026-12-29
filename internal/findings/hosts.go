@@ -157,6 +157,10 @@ type Disk struct {
 // Full is whether less than a tenth is left.
 func (d Disk) Full() bool { return d.Used >= 0.9 }
 
+// NearlyFull is whether a disk that was full is still to be taken as full. It is
+// lower than Full, so that one at the edge does not change with each reading.
+func (d Disk) NearlyFull() bool { return d.Used >= 0.88 }
+
 // Words are a disk's use, such as "disk 93%".
 func (d Disk) Words() string { return fmt.Sprintf("disk %.0f%%", d.Used*100) }
 

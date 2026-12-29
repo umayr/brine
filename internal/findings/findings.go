@@ -176,6 +176,11 @@ type Finding struct {
 	Count int
 	// Every is the schedule's interval, of an overdue backup of Brine's.
 	Every time.Duration
+	// Request is the request of a finding that a deploy record made. Backup is
+	// set when it ran a stack's scheduled backup, and Acknowledged when a person
+	// has acknowledged its unknown outcome.
+	Request              string
+	Backup, Acknowledged bool
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
