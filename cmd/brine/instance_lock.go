@@ -23,7 +23,6 @@ const instanceLockName = "brine.lock"
 // crash leaves no stale lock. The file is not inherited by child processes.
 // The offline commands take it too, so they refuse while Brine runs. With
 // create, a missing data folder is made (0700); without, it must exist.
-// Brine v0.15.0 and older take no such lock and cannot be detected.
 func lockInstance(dataDir string, create bool) (*os.File, error) {
 	if create {
 		if err := os.MkdirAll(dataDir, 0o700); err != nil {

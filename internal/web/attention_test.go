@@ -385,3 +385,21 @@ func TestUnhealthyReasonCarriesTheHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestAttentionNamesTheHostOnce(t *testing.T) {
+	for _, tt := range []struct{ title, meta, want string }{
+		{"ddns on pi", "on pi", ""},
+		{"ddns on pi", "pi", ""},
+		{"ddns", "on pi", "on pi"},
+		{"ddns on pi", "attempt 2", "attempt 2"},
+		{"ddns", "", ""},
+	} {
+		item := attentionItem{Title: tt.title, Meta: tt.meta}
+		if got := item.On(); got != tt.want {
+			t.Errorf("%q with %q says %q, want %q", tt.title, tt.meta, got, tt.want)
+		}
+		if got := alertOf(item).On; got != tt.want {
+			t.Errorf("the Dashboard says %q for %q with %q, want %q", got, tt.title, tt.meta, tt.want)
+		}
+	}
+}

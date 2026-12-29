@@ -22,7 +22,7 @@ func TestANewStackIsMadeOnTheHostNamed(t *testing.T) {
 	})
 	page := r.page("/stacks/new")
 	hasAll(t, "new stack", page, `id="local-stack-host"`, `id="git-stack-host"`, `id="compose-stack-host"`, `value="h1"`)
-	form := url.Values{"name": {"web"}, "pkl_content": {`amends "dill.pkl"`}, "host": {"nowhere"}}
+	form := url.Values{"name": {"web"}, "filename": {"compose.pkl"}, "filecontent": {`amends "dill.pkl"`}, "host": {"nowhere"}}
 	if w := r.post("/web/stacks", form); w.Header().Get("HX-Redirect") != "" {
 		t.Error("made on a host that is not paired", w.Header())
 	}

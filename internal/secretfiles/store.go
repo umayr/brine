@@ -371,7 +371,7 @@ func (s *Store) records(d document, stack store.StackID, target string) (out []*
 	}
 	for id, targets := range d.Targets {
 		r := targets[target]
-		// A record from before names were kept is of a stack whose ID is its name.
+		// A record without a name is of a stack whose ID is its name.
 		if id == stack || r == nil || len(r.Written) == 0 || cmp.Or(r.Name, string(id)) != now.Name {
 			continue
 		}

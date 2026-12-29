@@ -34,13 +34,20 @@
 {{else}}
     <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
       {{if .CanRun}}
+      {{if .Container.Self}}
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-restart-why" title="{{.OwnWhy}}">{{icon "rotate-cw"}}<span>Restart</span></button><span id="detail-restart-why" class="sr-only">{{.OwnWhy}}</span>
+      {{else}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/restart?view=state"{{with .Ask}} data-ask="Restart" hx-confirm="{{.}}"{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "rotate-cw"}}<span>Restart</span></button>
+      {{end}}
       {{if or .CanOwn (not .Container.Stack)}}
+      {{if .Container.Self}}
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-stop-why" title="{{.OwnWhy}}">{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button><span id="detail-stop-why" class="sr-only">{{.OwnWhy}}</span>
+      {{else}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
@@ -48,6 +55,7 @@
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
+      {{end}}
       {{end}}
       <button type="button" data-bar class="ui-button {{if $stopped}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-detail-action data-detail-start data-start-button hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"

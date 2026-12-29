@@ -313,7 +313,7 @@ func TestCutoverTextOutput(t *testing.T) {
 		if exitCodeFor(err) != 3 {
 			t.Fatalf("exit %d (%v)", exitCodeFor(err), err)
 		}
-		for _, want := range []string{"Containers", "Volumes", "Bind sources (manual checks)", "[action] compose-container app_web", "action: stop and remove the Compose container app_web (project shop, service web)", "1 action(s) required"} {
+		for _, want := range []string{"Containers", "Volumes", "Bind sources (manual checks)", "[action] compose-container app_web", "action: deploy with --take-over, which stops the Compose container app_web (project shop, service web)", "1 action(s) required"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in:\n%s", want, out)
 			}

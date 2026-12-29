@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/dag"
@@ -276,37 +277,60 @@ func (r *StackRemoval) unlessRunning(engine orchestrator.Engine, c orchestrator.
 }
 
 // containers takes away the services' containers. One that failed, or that rm
-// leaves, keeps the ones it depends on.
+// leaves, keeps the ones it depends on. A stop or down takes several at once,
+// each when all that need it are done with. Without a recipe nothing says what
+// needs what, and they are taken one at a time.
 func (r *StackRemoval) containers(ctx context.Context, engine orchestrator.Engine, s RemovalSteps) error {
-	var errs []error
-	for _, c := range r.Intent.Resources {
+	resources := r.Intent.Resources
+	errs := make([]error, len(resources))
+	var halted atomic.Bool
+	together := r.Config != nil && (r.Action == RemovalStop || r.Action == RemovalDown)
+	waits := func(i, j int) bool {
+		return r.order.Waits(resources[i].Service, resources[j].Service) || r.Intent.Shares(resources[j], resources[i])
+	}
+	dag.SideBySide(ctx, together, len(resources), waits, func(i int) func() error {
+		c := resources[i]
 		if r.Settled[c.ID] {
-			continue
+			return nil
 		}
 		if r.Leaves(r.States[c.ID]) {
 			r.order.KeepPrerequisites(c.Service)
-			continue
+			return nil
 		}
 		if err := r.order.Check(c.Service); err != nil {
 			s.Hold("container", c.Name, err)
-			errs = append(errs, err)
-			continue
+			errs[i] = err
+			return nil
 		}
-		err := dag.Whole(ctx, dag.StopGrace(nil, r.Intent.Lives[c.ID]), func(ctx context.Context) error {
-			return s.Container(ctx, r.unlessRunning(engine, r.Intent.Leaving(engine, c, r.Action != RemovalStopped, r.Action != RemovalStop)))
-		})
+		leaving := r.unlessRunning(engine, r.Intent.Leaving(engine, c, r.Action != RemovalStopped, r.Action != RemovalStop))
+		leaving.Halted = halted.Load
+		return func() error {
+			return dag.Whole(ctx, dag.StopGrace(nil, r.Intent.Lives[c.ID]), func(ctx context.Context) error {
+				unknown := true // as it stays after a panic
+				defer func() {
+					if unknown {
+						halted.Store(true)
+					}
+				}()
+				err := s.Container(ctx, leaving)
+				unknown = err != nil && !orchestrator.Answered(err)
+				return err
+			})
+		}
+	}, func(i int, err error) bool {
 		if errors.Is(err, orchestrator.ErrRunning) {
-			r.order.KeepPrerequisites(c.Service)
-			continue
+			r.order.KeepPrerequisites(resources[i].Service)
+			return false
 		}
+		errs[i] = err
 		if halts(ctx, err) {
-			return errors.Join(append(errs, err)...)
+			return true
 		}
 		if err != nil {
-			r.order.KeepPrerequisites(c.Service)
-			errs = append(errs, err)
+			r.order.KeepPrerequisites(resources[i].Service)
 		}
-	}
+		return halted.Load()
+	})
 	return errors.Join(errs...)
 }
 

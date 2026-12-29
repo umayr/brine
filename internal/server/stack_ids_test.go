@@ -87,8 +87,7 @@ func secretsAfterRemake(t *testing.T, id store.StackID) string {
 	return f.log(t)
 }
 
-// docs/secrets.md: a new stack of a deleted one's name removes the files left
-// under it.
+// A new stack of a deleted one's name removes the files left under it.
 func TestANewStackDoesNotGetTheSecretFilesOfADeletedOne(t *testing.T) {
 	t.Run("the name as ID", func(t *testing.T) {
 		if calls := secretsAfterRemake(t, "example"); !strings.Contains(calls, "secrets remove db-password") {
