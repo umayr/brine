@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "dill:schema@0.46.2"
+amends "dill:schema@0.47.0"
 
 import "dill:helpers" as dill
 
@@ -151,7 +151,7 @@ With several engines, name the one you were given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
-  ghcr.io/umayr/brine:v0.46.2 validate
+  ghcr.io/umayr/brine:v0.47.0 validate
 ```
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
