@@ -356,15 +356,8 @@ func (p *PendingRequest) Lock(ctx context.Context) error {
 		return ErrRequestInvalid
 	}
 	s := p.state
-	lock, err := stacklock.TryAcquireAt(s.dir, s.headKey(p.record.Engine, p.record.Stack))
-	if errors.Is(err, stacklock.ErrBusy) {
-		return ErrStackBusy
-	}
+	lock, err := s.TryLockStack(ctx, p.record.Engine, p.record.Stack)
 	if err != nil {
-		return ErrRequestState
-	}
-	if err := s.checkBlocked(ctx, p.record.Engine, p.record.Stack); err != nil {
-		lock.Release()
 		return err
 	}
 	p.stack = lock
