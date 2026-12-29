@@ -26,6 +26,7 @@ services {
   ["web"] {
     image = "nginx:1.29"
     ports { ["web"] { target = 80; published = dill.variable("PORT", 8080) } }
+    healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
     environment {
       ["DOMAIN"] = dill.required("DOMAIN")
       ["LOG_LEVEL"] = dill.optional("LOG_LEVEL") ?? "info"
@@ -56,6 +57,7 @@ name = "web"
 services {
   ["web"] {
     image = "docker.io/library/nginx:alpine"
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
     mounts {
       ["/etc/nginx/conf.d/default.conf"] { bind = "./nginx.conf"; readOnly = true }
     }

@@ -52,6 +52,7 @@ services {
   ["web"] {
     image = "docker.io/library/nginx:alpine"
     ports { ["web"] { target = 80; published = 8081 } }
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
   }
 }
 ```

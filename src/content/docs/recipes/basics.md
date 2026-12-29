@@ -15,6 +15,7 @@ services {
   ["web"] {
     image = "docker.io/library/nginx:1.29"
     ports { ["web"] { target = 80; published = 8080 } }
+    healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
     mounts { ["/usr/share/nginx/html"] { volume = "pages" } }
   }
 }
@@ -60,6 +61,7 @@ services {
   ["web"] {
     image = "docker.io/library/nginx:\(dill.variable("TAG", "alpine"))"
     ports { ["web"] { target = 80; published = dill.variable("PORT", 8080) } }
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
     environment {
       ["DOMAIN"] = dill.required("DOMAIN")
     }
@@ -87,6 +89,7 @@ name = "library"
 local base: Service = new {
   image = "unset" // each copy sets its own
   restart = "always"
+  healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
 }
 
 services {

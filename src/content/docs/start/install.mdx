@@ -5,7 +5,7 @@ description: Run Brine with Docker, Compose, Unraid, Podman or systemd, and sign
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Run Brine on a Linux server with Docker 26 or Podman 4.9, or newer.
+Run Brine on a Linux server with Docker 26 or Podman 4.9, or newer. It uses [about 100 MB of memory](/reference/needs/).
 
 :::danger
 Whoever controls Brine has root on the server. Do not open it to the internet before you read [Security](/access/security/).
@@ -154,7 +154,7 @@ Next, [run your first stack](/start/first-stack/).
 
 ## Use it without a tunnel
 
-Put a proxy with HTTPS in front of Brine and add `--secure-cookies`.
+[Set up HTTPS](/access/https/) with Caddy.
 
 <details>
 <summary>Choose the password yourself</summary>

@@ -18,6 +18,7 @@ This is not a backup: the copy goes where your command puts it, often the same d
    services {
      ["app"] {
        image = "docker.io/library/nginx:1.29"
+       healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
        mounts { ["/data"] { volume = "data" } }
        snapshot {
          image = "docker.io/library/alpine:3.22"

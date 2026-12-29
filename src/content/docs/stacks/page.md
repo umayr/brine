@@ -46,6 +46,7 @@ name = "photos"
 services {
   ["web"] {
     image = "docker.io/library/nginx:alpine"
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
     labels { ["brine.address"] = "https://photos.example.com" }
   }
 }

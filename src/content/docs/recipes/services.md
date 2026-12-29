@@ -29,7 +29,7 @@ Everyone who reaches the host reaches the port. Add `hostIp = "127.0.0.1"` to al
 
 ## Check its health
 
-Without a `healthcheck` in the recipe, a running container counts as working.
+Without a `healthcheck` in the recipe, a running container counts as working. Use a command that the image has: `wget` in most Alpine images, `curl` in many others.
 
 A text in `test` runs in the container's shell. A list, such as `{ "pg_isready" }`, runs a program. The program must be in the image.
 

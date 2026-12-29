@@ -33,6 +33,7 @@ A NAS can be mounted after Docker or Podman starts. The app then runs on an empt
    services {
      ["web"] {
        image = "nginx:1.29"
+       healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
        mounts { ["/data"] { bind = "/mnt/nas/photos"; expect { id = "nas-photos" } } }
      }
    }

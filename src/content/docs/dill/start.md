@@ -39,6 +39,7 @@ Access to the engine's socket is root access to the host. A recipe can read file
      ["web"] {
        image = "docker.io/library/nginx:alpine"
        ports { ["web"] { target = 80; published = 8080 } }
+       healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
      }
    }
    ```

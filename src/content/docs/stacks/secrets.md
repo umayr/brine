@@ -24,6 +24,7 @@ services {
   ["db"] {
     image = "postgres:17"
     secrets { ["db-password"] {} }
+    healthcheck { test { "pg_isready"; "-U"; "postgres" } }
     environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
     mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
   }

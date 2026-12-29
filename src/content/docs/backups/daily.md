@@ -25,6 +25,7 @@ A success means only that the command said so. Brine restores and tests nothing,
      ["db"] {
        image = "docker.io/library/postgres:17"
        environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
+       healthcheck { test { "pg_isready"; "-U"; "app" } }
        secrets { ["db"] {} }
        mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
      }

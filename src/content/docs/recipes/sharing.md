@@ -21,6 +21,7 @@ import "dill:schema"
 function app(image_: String, port: Int): schema.Service = new {
   image = image_
   ports { ["web"] { target = 80; published = port } }
+  healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
 }
 ```
 
@@ -98,6 +99,7 @@ services {
   ["web"] {
     image = appImage
     ports { ["web"] { target = 80; published = module.port } }
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
   }
 }
 ```

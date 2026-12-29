@@ -23,6 +23,7 @@ services {
     image = "docker.io/library/postgres:17"
     environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
     secrets { ["db-password"] {} }
+    healthcheck { test { "pg_isready"; "-U"; "postgres" } }
     mounts {
       ["/var/lib/postgresql/data"] { volume = "database" }
       ["/import"] { bind = "/srv/photos"; readOnly = true }

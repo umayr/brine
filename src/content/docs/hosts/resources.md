@@ -36,6 +36,7 @@ networks { ["proxy"] { ownership = "external" } }
 services {
   ["web"] {
     image = "nginx:1.29"
+    healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
     networks { ["proxy"] {} }
   }
 }

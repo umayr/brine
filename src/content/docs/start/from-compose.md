@@ -67,6 +67,7 @@ services {
   ["web"] {
     image = "registry.example.com/notes:2.1"
     secrets { ["api-key"] {} }
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1" }
   }
 }
 secrets { "api-key" }

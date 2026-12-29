@@ -16,7 +16,7 @@ Never sign in or send a token over plain HTTP from another machine. Anyone on th
 :::
 
 1. [Change a password that others know, and add a second factor](/access/sign-in/).
-2. Put a reverse proxy or tunnel with HTTPS in front. It must keep `Host` and `Origin`, allow WebSockets and not log `Sec-WebSocket-Protocol`.
+2. Put a reverse proxy or tunnel with HTTPS in front, for example [Caddy](/access/https/). It must keep `Host` and `Origin`, allow WebSockets and not log `Sec-WebSocket-Protocol`.
 3. Start Brine with `--secure-cookies`, then sign in over HTTPS.
 4. Name the proxy with `--trusted-proxy 192.168.1.10`. Name only one that sets `X-Forwarded-For` itself.
 

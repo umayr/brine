@@ -20,6 +20,7 @@ networks {
 services {
   ["web"] {
     image = "ghcr.io/example/photos:2.4"
+    healthcheck { test = "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1" }
     networks {
       ["default"] {}
       ["proxy"] { aliases { "photos" } }

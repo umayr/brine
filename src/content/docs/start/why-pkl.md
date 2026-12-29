@@ -36,6 +36,7 @@ local app: Service = new {
   image = "unset"
   restart = "always"
   memLimit = 512.mib
+  healthcheck { test = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
 }
 
 services {

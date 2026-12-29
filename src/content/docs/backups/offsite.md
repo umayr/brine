@@ -37,6 +37,7 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
    services {
      ["app"] {
        image = "docker.io/library/nginx:1.29"
+       healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
        mounts { ["/data"] { volume = "data" } }
        hooks { beforeUp { ["backup-tools"] {} } }
        snapshot = offsite.snapshot
@@ -128,6 +129,7 @@ services {
   ["db"] {
     image = db
     environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
+    healthcheck { test { "pg_isready"; "-U"; "app" } }
     secrets { ["db"] {} }
     mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
     hooks { beforeUp { ["backup-tools"] {} } }

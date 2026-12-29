@@ -27,10 +27,12 @@ services {
   ["db"] {
     image = "postgres:17"
     environment { ["POSTGRES_PASSWORD"] = "example-only" }
+    healthcheck { test { "pg_isready"; "-U"; "postgres" } }
     mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
   }
   ["web"] {
     image = "nginx:1.29"
+    healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
     hooks { beforeUp { ["migrate"] {} } }
   }
 }
