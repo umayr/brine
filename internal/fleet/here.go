@@ -46,6 +46,24 @@ func (f *Fleet) why(id string, err error) Failure {
 	return why
 }
 
+// ReadApart runs list, a read of the host's containers that the caller makes
+// itself, and keeps what it gave, or that it failed, as of a read of the
+// fleet's own. So one that reads often anyway renews the reading for everyone.
+func (f *Fleet) ReadApart(id string, list func() ([]engine.ContainerInfo, error)) ([]engine.ContainerInfo, error) {
+	changes, engineID := engine.Changes(), f.engineOf(id)
+	rows, err := list()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := flightKey(id, KindContainers)
+	if err == nil {
+		f.last[key] = &lastRead{val: slices.Clone(rows), at: f.Now(), engine: engineID, changes: changes}
+		delete(f.failed, key)
+	} else {
+		f.failed[key] = readFailure{at: f.Now(), why: f.why(id, err)}
+	}
+	return rows, err
+}
+
 // ReadContainers reads the host's containers now and says what is then known of
 // them. What it gives is Known also where the engine's ID, which keeping a
 // reading takes, is not known. err is why this read gave nothing, which the

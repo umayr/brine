@@ -24,7 +24,7 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 	about := of(d.Stack)
 	about.HostName, about.StackID = d.HostName, r.StackID
 	about.Job, _ = r.Job()
-	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened}
+	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor}
 	switch r.Outcome {
 	case hostdeploy.OutcomeSucceeded:
 		return out, false
@@ -36,7 +36,7 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 		out.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
 	case hostdeploy.OutcomeUnknown:
 		out.Kind, out.Severity, out.Reason = DeployUnknown, Unknown, OutcomeReason(r)
-		if r.Acknowledged {
+		if out.Acknowledged = r.Acknowledged; out.Acknowledged {
 			out.Reason += " The outcome was acknowledged."
 		}
 	default:
