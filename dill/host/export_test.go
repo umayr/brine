@@ -23,6 +23,16 @@ const KeepMaxBytes = keepMaxBytes
 // SetApplyHook makes Apply call f at its named points, for tests.
 func SetApplyHook(f func(point string)) { applyHook = f }
 
+// KeptJobs is what is on the disk of the stack's jobs.
+func (h *Host) KeptJobs(stack string) (string, error) {
+	engineID, err := h.engineNow(context.Background())
+	if err != nil {
+		return "", err
+	}
+	data, err := h.state.ReadJobs(engineID, stack)
+	return string(data), err
+}
+
 // HoldSecrets takes a stack's secrets lock as a file writer does.
 func (h *Host) HoldSecrets(stack string) (func(), error) { return h.state.LockSecrets(stack) }
 

@@ -94,7 +94,7 @@ func (a *applyRun) noteCommands() {
 	var ran func(job string) bool
 	switch r := a.req.Request; {
 	case r.Action == Up && len(r.Services) == 0:
-	case r.Action == Job && a.jobbing != nil:
+	case (r.Action == Job || r.Action == JobStart) && a.jobbing != nil:
 		ran = func(job string) bool {
 			return slices.ContainsFunc(a.jobbing.plan.Changes, func(c Change) bool { return c.Verb == VerbRun && c.Resource.Name == job })
 		}

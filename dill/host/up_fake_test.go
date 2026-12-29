@@ -48,6 +48,8 @@ type upEngine struct {
 	log       []string
 	// refuse fails each matching request, as an engine that answers no.
 	refuse func(method, path string) bool
+	// breaks, if set, says how each matching request goes wrong.
+	breaks func(method, path string) fault
 	// arrives is told of each request before it is served.
 	arrives func(method, path string)
 	// restores is how long a restore command runs.
@@ -186,6 +188,9 @@ func (e *upEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if broken == "" && e.refuse != nil && e.refuse(r.Method, r.URL.Path) {
 		broken = faultFail
+	}
+	if broken == "" && e.breaks != nil {
+		broken = e.breaks(r.Method, r.URL.Path)
 	}
 	switch broken {
 	case faultFail:
