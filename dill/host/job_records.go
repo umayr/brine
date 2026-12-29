@@ -26,8 +26,27 @@ type jobFile struct {
 	Jobs    map[string]*jobNotes `json:"jobs"`
 }
 
+// jobRunEntry is a run as it is kept: its record, and what starting and
+// watching it later takes without the recipe. No value of the environment or of
+// a secret goes in it.
+type jobRunEntry struct {
+	JobRunRecord
+	Needs            []jobNeed     `json:"needs,omitempty"` // the services to wait for
+	Timeout          time.Duration `json:"timeout,omitempty"`
+	SuccessExitCodes []int         `json:"successExitCodes,omitempty"` // nil for 0 alone
+	Next             string        `json:"next,omitempty"`             // the ID of the run that follows
+}
+
+// jobNeed is a service that a job needs ready before it starts.
+type jobNeed struct {
+	Container   string        `json:"container"`
+	Service     string        `json:"service"`
+	HealthCheck bool          `json:"healthCheck,omitempty"`
+	Limit       time.Duration `json:"limit"` // how long it may take to be ready
+}
+
 type jobNotes struct {
-	Runs []JobRunRecord `json:"runs"` // oldest first
+	Runs []jobRunEntry `json:"runs"` // oldest first
 	// Succeeded is when the job last did, and Lengths how long its last successes
 	// ran, oldest first. Runs that fail do not push them out.
 	Succeeded time.Time       `json:"succeeded,omitzero"`
@@ -47,7 +66,7 @@ func (h *Host) readJobs(engineID, stack string) (*jobFile, error) {
 	file := &jobFile{}
 	bad := json.Unmarshal(data, file) != nil || file.Version != jobFileVersion || file.Stack != stack || file.Jobs == nil
 	for name, notes := range file.Jobs {
-		bad = bad || notes == nil || slices.ContainsFunc(notes.Runs, func(r JobRunRecord) bool { return r.ID == "" || r.Job != name })
+		bad = bad || notes == nil || slices.ContainsFunc(notes.Runs, func(r jobRunEntry) bool { return r.ID == "" || r.Job != name })
 	}
 	if bad {
 		return nil, &Error{Reason: ReasonStateUnavailable, Detail: "the records of the stack's jobs cannot be read"}
@@ -87,8 +106,8 @@ func (h *Host) changeJobs(ctx context.Context, engineID, stack string, change fu
 	return nil
 }
 
-// put adds the run, or takes the place of the one with its ID. A run that ended
-// stays as it ended: only what became of it later is added.
+// put adds the run, or takes the place of the record of the one with its ID. A
+// run that ended stays as it ended: only what became of it later is added.
 func (f *jobFile) put(run JobRunRecord) error {
 	if run.ID == "" || run.Job == "" {
 		return &Error{Reason: ReasonInternal}
@@ -100,18 +119,18 @@ func (f *jobFile) put(run JobRunRecord) error {
 		f.Jobs[run.Job] = notes
 	}
 	var before JobRunRecord
-	i := slices.IndexFunc(notes.Runs, func(r JobRunRecord) bool { return r.ID == run.ID })
+	i := slices.IndexFunc(notes.Runs, func(r jobRunEntry) bool { return r.ID == run.ID })
 	if i >= 0 {
-		before = notes.Runs[i]
+		before = notes.Runs[i].JobRunRecord
 		if before.State.Ended() && before.State != run.State {
 			return &Error{Reason: ReasonInternal, Detail: fmt.Sprintf("the run of job %s has ended as %s", run.Job, before.State)}
 		}
-		notes.Runs[i] = run
+		notes.Runs[i].JobRunRecord = run
 	} else {
 		if notes.current() != nil && !run.State.Ended() {
 			return &Error{Reason: ReasonJobRunning}
 		}
-		notes.Runs = append(notes.Runs, run)
+		notes.Runs = append(notes.Runs, jobRunEntry{JobRunRecord: run})
 	}
 	if before.Started.IsZero() && !run.Started.IsZero() {
 		notes.Skipped, notes.SkippedAt = 0, time.Time{}
@@ -123,6 +142,26 @@ func (f *jobFile) put(run JobRunRecord) error {
 		if length := run.Length(); length > 0 {
 			notes.Lengths = append(notes.Lengths, length)
 			notes.Lengths = notes.Lengths[max(0, len(notes.Lengths)-keptJobRuns):]
+		}
+	}
+	return nil
+}
+
+// entry is the run of the job with this ID, or nil.
+func (f *jobFile) entry(job, id string) *jobRunEntry {
+	if notes := f.Jobs[job]; notes != nil {
+		if i := slices.IndexFunc(notes.Runs, func(r jobRunEntry) bool { return r.ID == id }); i >= 0 {
+			return &notes.Runs[i]
+		}
+	}
+	return nil
+}
+
+// run is the run with this ID, of whatever job, or nil.
+func (f *jobFile) run(id string) *jobRunEntry {
+	for job := range f.Jobs {
+		if found := f.entry(job, id); found != nil {
+			return found
 		}
 	}
 	return nil
@@ -141,7 +180,7 @@ func (f *jobFile) trim() []string {
 	var dropped []string
 	for _, notes := range f.Jobs {
 		ended, failed := 0, false
-		var kept []JobRunRecord
+		var kept []jobRunEntry
 		for _, run := range slices.Backward(notes.Runs) {
 			keep := !run.State.Ended()
 			if !keep {
@@ -169,7 +208,7 @@ func (n *jobNotes) current() *JobRunRecord {
 func (n *jobNotes) newest(is func(JobRunState) bool) *JobRunRecord {
 	for _, run := range slices.Backward(n.Runs) {
 		if is(run.State) {
-			return &run
+			return &run.JobRunRecord
 		}
 	}
 	return nil
@@ -202,8 +241,10 @@ func (h *Host) JobRuns(ctx context.Context, stack, job string) ([]JobRunRecord, 
 	if err != nil || file.Jobs[job] == nil {
 		return nil, err
 	}
-	out := file.Jobs[job].Runs
-	slices.Reverse(out)
+	var out []JobRunRecord
+	for _, run := range slices.Backward(file.Jobs[job].Runs) {
+		out = append(out, run.JobRunRecord)
+	}
 	return out, nil
 }
 
@@ -221,7 +262,7 @@ func (h *Host) JobLog(ctx context.Context, stack, job, run string) (string, erro
 		return "", err
 	}
 	notes := file.Jobs[job]
-	if notes == nil || !slices.ContainsFunc(notes.Runs, func(r JobRunRecord) bool {
+	if notes == nil || !slices.ContainsFunc(notes.Runs, func(r jobRunEntry) bool {
 		return r.ID == run && (r.Log == JobLogKept || r.Log == JobLogCut)
 	}) {
 		return "", &Error{Reason: ReasonNotFound}

@@ -313,6 +313,11 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 		a.allOverdue(ctx)
 	}
 	outcome, reason, text := a.conclude(ctx, err, started, saveErr)
+	// Starting a job never blocks its stack: the records of its runs say what
+	// became of each, and no container is started that they do not name.
+	if a.req.Request.Action == JobStart && outcome == OutcomeUnknown {
+		outcome = OutcomeFailed
+	}
 	a.with(func() {
 		a.endSteps(restoredServices(err), outcome, reason)
 		a.pending.SetSteps(a.did.records())
@@ -345,6 +350,9 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 		// The record stays as it was and is settled as interrupted: if the
 		// request had started, its outcome is unknown there too.
 		res := Result{RequestID: a.req.RequestID, Stack: a.stack, Action: a.req.Request.Action, EngineID: a.engineID, Outcome: OutcomeUnknown, Reason: ReasonStateUnavailable}
+		if res.Action == JobStart {
+			res.Outcome = OutcomeFailed // as it will be settled
+		}
 		if !started {
 			res.Outcome = OutcomeDeclined
 		}

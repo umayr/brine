@@ -15,8 +15,11 @@ const (
 	Remove   Action = "rm"
 	Teardown Action = "teardown" // keeps volumes unless DeleteVolumes
 	Job      Action = "job"      // runs one job
-	Recover  Action = "recover"  // settles an interrupted Up with Rollback
-	Save     Action = "save"     // saves the data of services, see "Saving data by itself"
+	// JobStart starts one job and returns, see "Starting a job". It takes what
+	// Job takes.
+	JobStart Action = "job_start"
+	Recover  Action = "recover" // settles an interrupted Up with Rollback
+	Save     Action = "save"    // saves the data of services, see "Saving data by itself"
 )
 
 // RecoverChoice says which containers a [Recover] keeps.
@@ -116,7 +119,7 @@ type Request struct {
 	// NoDeps leaves out the dependencies of Services for Up, Start and Restart.
 	NoDeps bool
 
-	// JobName is the job that Job runs. RetryJob allows a new attempt when the
+	// JobName is the job that Job runs and JobStart starts. RetryJob allows a new attempt when the
 	// last one never reached a known exit and is not running.
 	JobName  string
 	RetryJob bool
@@ -195,13 +198,13 @@ type Request struct {
 	// Timeout bounds waiting for health and jobs, and the engine reads before
 	// them. Zero means the CLI's default. Image pulls do not count against it:
 	// each has the longer of Timeout and one hour.
-	// Stop, Down, Remove, Teardown, Job and Save refuse a Timeout that is not
-	// zero: the first four wait for neither, a job has its own, and so has each
-	// save of a Save.
+	// Stop, Down, Remove, Teardown, Job, JobStart and Save refuse a Timeout that
+	// is not zero: the first four wait for neither, a job has its own, and so has
+	// each save of a Save.
 	Timeout time.Duration
 
 	// Defaults are limits of the host: services and jobs get those their recipe
-	// sets none of, and [Change.Defaults] says which. Up, Job, Down and
+	// sets none of, and [Change.Defaults] says which. Up, Job, JobStart, Down and
 	// Teardown, which create containers. The zero value changes nothing.
 	//
 	// The memory limit is MemoryPercent of the memory the engine reports,

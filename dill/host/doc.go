@@ -600,7 +600,8 @@
 //
 // An operation whose process ended is interrupted. If it had reached its first
 // change it is reported as unknown; before that, nothing was changed and it is
-// reported as declined. Both carry [ReasonInterrupted].
+// reported as declined. Both carry [ReasonInterrupted]. A [JobStart] is failed
+// instead of unknown, see "Starting a job".
 //
 // # Cancelling
 //
@@ -764,6 +765,34 @@
 // containers are retained, as for up. An unknown job is [ReasonInvalidRequest].
 // The locks are those of start, and a job that exits non-zero is failed with
 // [ReasonJobFailed].
+//
+// # Starting a job
+//
+// [JobStart] starts the job [Request.JobName] and returns, so that the stack is
+// free while it runs. It takes what [Job] takes, and plans, locks and reviews as
+// it does. It is refused with [ReasonJobRunning], with nothing changed, while the
+// job or one that runs before it has a run that has not ended, or a container
+// that runs.
+//
+// Apply makes the containers of those jobs, records a run of each as
+// [JobRunWaiting], each for the one before it, and starts the first. The run of
+// the named job has the request's ID; one of a job that runs before it is
+// [JobRunAfterJob] and has an ID of its own. The result is succeeded once the
+// runs are recorded, and the runs say what became of the start. A request that
+// fails before that removes the containers it made.
+//
+// The services in the first job's dependsOn are looked at once. One that is
+// still starting leaves the run waiting for it. One that is stopped or unhealthy
+// fails it with [ReasonUnhealthy], a start that the engine refuses fails it with
+// [ReasonEngineError], and the runs that wait for a failed one fail with
+// [ReasonJobFailed]; none of those keeps a container. A start that the engine did
+// not answer is told by the container. Nothing is waited for, and nothing reads
+// yet how a run ended: it stays as Apply left it.
+//
+// No run is started before it is recorded, so the outcome is never unknown and an
+// interrupted request is failed with [ReasonInterrupted]: it does not block its
+// stack. A container it made and recorded no run for was never started. The next
+// run of its job removes it and needs no [Request.RetryJob].
 //
 // # Runs of jobs
 //

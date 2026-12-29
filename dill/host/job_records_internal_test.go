@@ -312,12 +312,13 @@ func TestFormOfAJobRunOnTheDisk(t *testing.T) {
 	run := JobRunRecord{ID: "a", Job: "sync", Cause: JobRunByPerson, Actor: "me", State: JobRunStopped, Reason: ReasonExited,
 		About: &Resource{Kind: JobRun, Name: "n", Service: "s"}, Detail: "d", Deploy: "b", Attempt: 1, Attempts: 2, Asked: jobDay, Started: jobDay,
 		Ended: jobDay, ExitCode: &code, Container: "c", WaitsFor: &Resource{Name: "w"}, StoppedBy: "x", StoppedByDeploy: "y", Replacement: "z", Log: JobLogCut}
-	data, err := json.Marshal(run)
+	data, err := json.Marshal(jobRunEntry{JobRunRecord: run, Needs: []jobNeed{{Container: "app_db", Service: "db", HealthCheck: true, Limit: time.Minute}},
+		Timeout: time.Second, SuccessExitCodes: []int{0, 2}, Next: "f"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	day := `"2026-12-29T07:40:00Z"`
-	want := `{"id":"a","job":"sync","cause":"person","actor":"me","state":"stopped","reason":"exited","about":{"Kind":"` + string(JobRun) + `","Name":"n","Service":"s"},"detail":"d","deploy":"b","attempt":1,"attempts":2,"asked":` + day + `,"started":` + day + `,"ended":` + day + `,"exitCode":3,"container":"c","waitsFor":{"Kind":"","Name":"w","Service":""},"stoppedBy":"x","stoppedByDeploy":"y","replacement":"z","log":"cut"}`
+	want := `{"id":"a","job":"sync","cause":"person","actor":"me","state":"stopped","reason":"exited","about":{"Kind":"` + string(JobRun) + `","Name":"n","Service":"s"},"detail":"d","deploy":"b","attempt":1,"attempts":2,"asked":` + day + `,"started":` + day + `,"ended":` + day + `,"exitCode":3,"container":"c","waitsFor":{"Kind":"","Name":"w","Service":""},"stoppedBy":"x","stoppedByDeploy":"y","replacement":"z","log":"cut","needs":[{"container":"app_db","service":"db","healthCheck":true,"limit":60000000000}],"timeout":1000000000,"successExitCodes":[0,2],"next":"f"}`
 	if string(data) != want {
 		t.Fatalf("got  %s\nwant %s", data, want)
 	}

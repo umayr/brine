@@ -36,7 +36,7 @@ var features = map[string][]string{
 	},
 	"containers": {
 		"capabilities_conformance", "entrypoint", "image_defaults", "image_healthcheck", "job_entrypoint", "job_mounts", "job_outcomes",
-		"job_settings", "job_waits", "process_fields", "resources", "runtime_fields", "secret_variables", "security_fields",
+		"job_settings", "job_start", "job_waits", "process_fields", "resources", "runtime_fields", "secret_variables", "security_fields",
 	},
 }
 

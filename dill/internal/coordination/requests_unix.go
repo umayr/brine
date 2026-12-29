@@ -51,6 +51,10 @@ const (
 
 	RequestFenced      = "fenced"
 	RequestInterrupted = "interrupted"
+
+	// ActionJobStart records each run before it starts its container, and the
+	// records say what became of it. So it never leaves its stack blocked.
+	ActionJobStart = "job_start"
 )
 
 var (
@@ -193,6 +197,9 @@ func (s *State) settle(r RequestRecord) (RequestRecord, error) {
 		r.Outcome = OutcomeDeclined
 	case PhaseRunning:
 		r.Outcome = OutcomeUnknown
+		if r.Action == ActionJobStart {
+			r.Outcome = OutcomeFailed
+		}
 	default:
 		return r, nil
 	}

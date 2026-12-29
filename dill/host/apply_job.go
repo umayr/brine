@@ -8,8 +8,8 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-// runJob is Apply of the job action. It takes the locks that start takes, and
-// runs the job through the same engine that records every change.
+// runJob is Apply of the job actions. It takes the locks that start takes, and
+// goes through the same engine that records every change.
 func (a *applyRun) runJob(ctx context.Context) (Result, error) {
 	h, r := a.h, a.req.Request
 	ev, err := h.evaluateJob(ctx, r)
@@ -90,6 +90,9 @@ func (a *applyRun) runJob(ctx context.Context) (Result, error) {
 	a.with(a.save)
 	if applyHook != nil {
 		applyHook("started")
+	}
+	if r.Action == JobStart {
+		return a.finish(ctx, a.startJobs(ctx))
 	}
 	return a.finish(ctx, core.RunJob(ctx, a.wrap(engine), a.stack, ev.cfg, r.JobName, r.RetryJob))
 }

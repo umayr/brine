@@ -17,23 +17,23 @@ type jobbing struct {
 	steps    []core.JobStep
 }
 
-// checkJob refuses fields that the job action does not have.
+// checkJob refuses fields that the job actions do not have.
 func checkJob(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case r.Action != Job:
+	case r.Action != Job && r.Action != JobStart:
 		return &Error{Reason: ReasonInternal}
 	case r.Stack == "":
 		return refuse("Stack is required")
 	case r.Recipe == nil:
-		return refuse("job needs a recipe")
+		return refuse(string(r.Action) + " needs a recipe")
 	case r.JobName == "":
 		return refuse("JobName is required")
 	case len(r.Services) > 0 || r.NoDeps || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
-		return refuse("a field does not apply to job")
+		return refuse("a field does not apply to " + string(r.Action))
 	case r.Timeout != 0:
 		// A job has the timeout of its own definition.
-		return refuse("Timeout does not apply to job: a job has its own")
+		return refuse("Timeout does not apply to " + string(r.Action) + ": a job has its own")
 	}
 	return nil
 }
@@ -80,7 +80,12 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 	if err := h.notMoving(ctx, engine, engineID, ev.stack); err != nil {
 		return nil, planError(ctx, err, ev.values)
 	}
-	steps, err := core.PlanJob(ctx, engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
+	if request.Action == JobStart {
+		if err := h.jobBusy(ctx, engine, engineID, ev); err != nil {
+			return nil, planError(ctx, err, ev.values)
+		}
+	}
+	steps, err := core.PlanJob(h.unstartedRuns(ctx, func() string { return engineID }, ev.stack), engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):
 		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
@@ -109,7 +114,7 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 		return nil, planError(ctx, err, ev.values)
 	}
 	markDefaults(changes, ev.given)
-	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps), Images: used}
+	out.plan = Plan{Stack: ev.stack, Action: request.Action, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps), Images: used}
 	// Unreadable records leave every command shown.
 	recorded, _ := h.readSnapshots(engineID, ev.stack)
 	out.plan.Commands, out.plan.CommandsLeftOut = h.planCommands(ev.cfg, recorded.Commands, func(job string) bool { return runs[job] != nil }, false)

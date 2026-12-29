@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -37,34 +38,43 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if len(names) == 0 {
 		return nil
 	}
+	r, err := readyJobs(ctx, engine, stack, cfg, names, named, retry)
+	if err != nil {
+		return err
+	}
+	return r.run(ctx, names)
+}
+
+// readyJobs makes the checks, and what they need, before any of the jobs.
+func readyJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, names []string, named string, retry bool) (*jobRun, error) {
 	if engine == nil || cfg == nil || stack == "" {
-		return errors.New("missing job execution context")
+		return nil, errors.New("missing job execution context")
 	}
 	if err := config.ValidateRuntime(cfg); err != nil {
-		return err
+		return nil, err
 	}
 	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
-		return ErrSecretDeployUnsupported
+		return nil, ErrSecretDeployUnsupported
 	}
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
-		return err
+		return nil, err
 	}
-	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
+	r := &jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
 	if err := r.running(names, func(n string, j *config.Job) error { return r.checkEngine(ctx, n, j) }); err != nil {
-		return err
+		return nil, err
 	}
 	if err := r.probe(ctx, names); err != nil {
-		return err
+		return nil, err
 	}
 	if r.onStackNetwork(names) {
 		if err := orchestrator.CheckStackNetwork(ctx, engine, stack); err != nil {
-			return err
+			return nil, err
 		}
 		if err := engine.EnsureNetwork(ctx, stack); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return r.run(ctx, names)
+	return r, nil
 }
 
 // hookPrerequisites are the services that the jobs of an up phase need.
@@ -109,6 +119,9 @@ type jobRun struct {
 
 	named string // the job `dill job` named: it runs even if manual
 	retry bool   // applies to the named job only
+
+	// instead, if set, is called in place of running each job.
+	instead func(context.Context, string, *config.Job) error
 
 	// checking says that the jobs are a deployment's checks, and checked is
 	// told how each of them ended.
@@ -161,7 +174,11 @@ func (r *jobRun) visit(ctx context.Context, n string) error {
 				return err
 			}
 		}
-		err = r.execute(ctx, n, j)
+		each := r.execute
+		if r.instead != nil {
+			each = r.instead
+		}
+		err = each(ctx, n, j)
 		if r.checking {
 			err = r.report(ctx, n, err)
 		}
@@ -275,78 +292,24 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		return err
 	}
 	for _, d := range j.DependsOn {
-		s := r.cfg.Services[d]
-		if s == nil {
-			return fmt.Errorf("unknown job dependency %q", d)
-		}
-		name := s.EffectiveContainerName(r.stack, d)
-		live, err := r.engine.InspectConfig(ctx, name)
+		s, id, err := r.need(ctx, d)
 		if err != nil {
 			return err
 		}
-		if err = orchestrator.CheckOwnership(name, r.stack, d, live); err != nil {
-			return err
-		}
-		if err := r.waitFor(ctx, d, s, live.ID); err != nil {
+		if err := r.waitFor(ctx, d, s, id); err != nil {
 			return fmt.Errorf("job %q was not started: %w", n, err)
 		}
 	}
-	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
+	spec, err := r.spec(ctx, n, j)
 	if err != nil {
 		return err
 	}
-	// A check's image was pulled before anything changed, and is not pulled
-	// again beside the new containers.
-	if pullsJob(j, exists) && !(r.checking && exists) {
-		if err = dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
-			return fmt.Errorf("pull job %q image failed", n)
-		}
-	}
-	revision, err := r.revision(ctx, j)
-	if err != nil {
-		return err
-	}
-	mounts, secrets, err := jobStorage(r.cfg.Files, n, j)
-	if err != nil {
-		return fmt.Errorf("job %q: %w", n, err)
-	}
-	env := make([]string, 0, len(j.Environment))
-	for k, v := range j.Environment {
-		env = append(env, k+"="+v)
-	}
-	sort.Strings(env)
-	networks, err := r.makeNetworks(ctx, n, j)
-	if err != nil {
-		return err
-	}
-	name := jobContainerName(r.stack, n)
+	revision, name := spec.Labels[orchestrator.JobRevisionLabel], spec.Name
 	previous := last.id
-	timeout := ""
-	if j.Timeout != nil {
-		timeout = strconv.FormatInt(int64(*j.Timeout), 10)
-	}
 	for attempt := 1; ; attempt++ {
-		if previous != "" {
-			// Not forced: the engine refuses if the container started meanwhile.
-			remove := func(ctx context.Context) error { return r.engine.RemoveJob(ctx, previous) }
-			if err := dag.Whole(ctx, 0, remove); err != nil {
-				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
-			}
-		}
-		spec := orchestrator.JobSpec{Check: r.checking, Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Container: j.Container(), Networks: networks, Labels: map[string]string{
-			orchestrator.JobStackLabel:    r.stack,
-			orchestrator.JobNameLabel:     n,
-			orchestrator.JobRevisionLabel: revision,
-			orchestrator.JobStartedLabel:  time.Now().UTC().Format(time.RFC3339Nano),
-			orchestrator.JobTimeoutLabel:  timeout,
-		}}
-		var id string
-		err := dag.Whole(ctx, 0, func(ctx context.Context) (err error) {
-			id, err = r.engine.CreateJob(ctx, spec)
-			return err
-		})
+		id, err := r.create(ctx, n, previous, spec)
 		if err != nil {
-			return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, name, err)
+			return err
 		}
 		done, err := r.attempt(ctx, n, j, id, revision)
 		if err != nil {
@@ -365,6 +328,90 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		logger.Warn("job attempt failed; retrying", "name", name)
 		previous = id
 	}
+}
+
+// need is a service that a job needs, and the ID of its container.
+func (r *jobRun) need(ctx context.Context, d string) (*config.Service, string, error) {
+	s := r.cfg.Services[d]
+	if s == nil {
+		return nil, "", fmt.Errorf("unknown job dependency %q", d)
+	}
+	name := s.EffectiveContainerName(r.stack, d)
+	live, err := r.engine.InspectConfig(ctx, name)
+	if err != nil {
+		return nil, "", err
+	}
+	if err = orchestrator.CheckOwnership(name, r.stack, d, live); err != nil {
+		return nil, "", err
+	}
+	return s, live.ID, nil
+}
+
+// spec pulls the job's image and has its networks made, and returns what its
+// container is created from.
+func (r *jobRun) spec(ctx context.Context, n string, j *config.Job) (orchestrator.JobSpec, error) {
+	none := orchestrator.JobSpec{}
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
+	if err != nil {
+		return none, err
+	}
+	// A check's image was pulled before anything changed, and is not pulled
+	// again beside the new containers.
+	if pullsJob(j, exists) && !(r.checking && exists) {
+		if err = dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
+			return none, fmt.Errorf("pull job %q image failed", n)
+		}
+	}
+	revision, err := r.revision(ctx, j)
+	if err != nil {
+		return none, err
+	}
+	mounts, secrets, err := jobStorage(r.cfg.Files, n, j)
+	if err != nil {
+		return none, fmt.Errorf("job %q: %w", n, err)
+	}
+	env := make([]string, 0, len(j.Environment))
+	for k, v := range j.Environment {
+		env = append(env, k+"="+v)
+	}
+	sort.Strings(env)
+	networks, err := r.makeNetworks(ctx, n, j)
+	if err != nil {
+		return none, err
+	}
+	timeout := ""
+	if j.Timeout != nil {
+		timeout = strconv.FormatInt(int64(*j.Timeout), 10)
+	}
+	return orchestrator.JobSpec{Check: r.checking, Name: jobContainerName(r.stack, n), Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Container: j.Container(), Networks: networks, Labels: map[string]string{
+		orchestrator.JobStackLabel:    r.stack,
+		orchestrator.JobNameLabel:     n,
+		orchestrator.JobRevisionLabel: revision,
+		orchestrator.JobTimeoutLabel:  timeout,
+	}}, nil
+}
+
+// create removes the job's previous container, if there is one, and creates
+// the new one, which it does not start.
+func (r *jobRun) create(ctx context.Context, n, previous string, spec orchestrator.JobSpec) (string, error) {
+	if previous != "" {
+		// Not forced: the engine refuses if the container started meanwhile.
+		remove := func(ctx context.Context) error { return r.engine.RemoveJob(ctx, previous) }
+		if err := dag.Whole(ctx, 0, remove); err != nil {
+			return "", fmt.Errorf("job %q: cannot remove previous container %s: %w", n, spec.Name, err)
+		}
+	}
+	spec.Labels = maps.Clone(spec.Labels)
+	spec.Labels[orchestrator.JobStartedLabel] = time.Now().UTC().Format(time.RFC3339Nano)
+	var id string
+	err := dag.Whole(ctx, 0, func(ctx context.Context) (err error) {
+		id, err = r.engine.CreateJob(ctx, spec)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, spec.Name, err)
+	}
+	return id, nil
 }
 
 // attempt starts a created job container and waits for it. It returns an error
@@ -466,6 +513,9 @@ type jobRecord struct {
 	timedOut bool
 }
 
+// JobContainerName is the name of the container of a job's last attempt.
+func JobContainerName(stack, job string) string { return jobContainerName(stack, job) }
+
 func jobContainerName(stack, job string) string {
 	return fmt.Sprintf("dill-job-%x", sha256.Sum256([]byte(stack+"\x00"+job)))
 }
@@ -558,6 +608,9 @@ func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision str
 		record.outcome = jobRunning
 	case state.Created:
 		record.outcome = jobCreated
+		if unstarted(ctx, n, state.Labels[orchestrator.JobRunLabel]) {
+			record.outcome = jobAbsent
+		}
 	case !state.Exited || state.ExitCode < 0 || stack == "" || job == "" || ran == "" || state.Labels[orchestrator.JobStartedLabel] == "":
 	case revision != "" && ran != revision:
 		record.outcome = jobStale

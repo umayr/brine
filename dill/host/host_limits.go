@@ -23,8 +23,8 @@ const MemoryStep = config.MemoryStep
 func checkHostLimits(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case r.Defaults != (HostDefaults{}) && !slices.Contains([]Action{Up, Job, Down, Teardown}, r.Action):
-		return refuse("Defaults apply where containers are created: up, job, down and teardown")
+	case r.Defaults != (HostDefaults{}) && !slices.Contains([]Action{Up, Job, JobStart, Down, Teardown}, r.Action):
+		return refuse("Defaults apply where containers are created: up, job, job_start, down and teardown")
 	case r.MinFreeDisk != 0 && r.Action != Up:
 		return refuse("MinFreeDisk applies to up only")
 	case r.MinFreeDisk < 0:
