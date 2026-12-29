@@ -3,7 +3,8 @@ package host
 import "time"
 
 // JobRunState is where a run of a job is. Of these only JobRunUnknown is not
-// certain: the run's container is gone, or the engine lost how it ended.
+// certain: the engine answered, and the run's container is gone or it lost how it
+// ended. An engine that does not answer is an error of the call and changes no run.
 type JobRunState string
 
 const (
@@ -12,7 +13,8 @@ const (
 	JobRunWaiting   JobRunState = "waiting"
 	JobRunRunning   JobRunState = "running"
 	JobRunSucceeded JobRunState = "succeeded"
-	// JobRunFailed is a run whose last attempt failed: Reason says how.
+	// JobRunFailed is a run whose last attempt failed, or that could not start and
+	// has no Started: Reason says why.
 	JobRunFailed JobRunState = "failed"
 	// JobRunStopped is a run that a person or a deploy ended: StoppedBy says who.
 	JobRunStopped JobRunState = "stopped"
@@ -57,9 +59,18 @@ type JobRunRecord struct {
 	// Actor is who asked, as the caller named them. Of a schedule it is empty.
 	Actor string
 	State JobRunState
-	// Reason is why it failed or is unknown: ReasonExited, ReasonTimeout,
-	// ReasonOutOfMemory, ReasonEngineUnavailable, or empty.
+	// Reason is why it failed. One that ran has ReasonExited, ReasonTimeout or
+	// ReasonOutOfMemory. One that could not start has ReasonImageUnavailable,
+	// ReasonSecretFileUnavailable, ReasonJobFailed for a job it needs,
+	// ReasonUnhealthy for a service it needs, ReasonCheckFailed for a volume, folder
+	// or network that is missing, or the engine's ReasonEngineError.
 	Reason Reason
+	// About is what Reason is about, where that is not the job itself: the image,
+	// volume, folder, network, secret file, service or other job.
+	About *Resource
+	// Detail is one line in plain words, without secret values, at most
+	// [MaxDetailBytes].
+	Detail string
 	// Deploy is the request whose recipe it runs.
 	Deploy string
 	// Attempt is the one that runs or ran last, from 1, of Attempts.
@@ -96,10 +107,11 @@ type JobStatus struct {
 	Timeout  time.Duration // 0 for none
 	// Current is the run that waits or runs, and Last the newest that ended.
 	Current, Last *JobRunRecord
-	// Succeeded is when it last did, and zero when no kept run did.
+	// Succeeded is when it last did, and zero when it never did here. Usual is the
+	// median length of its last successes, and 0 without one. Both are kept with
+	// the job, so that failed runs do not push them out.
 	Succeeded time.Time
-	// Usual is the median length of the kept successes, and 0 without one.
-	Usual time.Duration
+	Usual     time.Duration
 	// Skipped is how many of its times were left out since the last run that
 	// started, as it still ran, and SkippedAt the newest of them.
 	Skipped   int
