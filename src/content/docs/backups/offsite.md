@@ -51,6 +51,8 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
 4. If the stack was already running, also run `backup-tools` once.
 5. For a daily backup, choose the job `backup` on the **Backups** tab.
 
+Because `backup-tools` runs before each update, Brine cannot [roll back](/stacks/going-back/) this stack after a failed one. It refuses automatic updates too, until you turn off **Roll back a failed automatic deploy**: press the stack's name, then **Change** beside **Updates**.
+
 Give each stack its own `address`. Two stacks of the same name that share one remove each other's backups, even from two hosts or two Brines.
 
 ## Use rclone instead
