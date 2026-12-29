@@ -20,6 +20,7 @@ func TestPodmanJobCutOffByARestartHasNoExitCode(t *testing.T) {
 		code, want       int
 	}{
 		"succeeded":                  {"exited", ended, 0, 0},
+		"succeeded at once":          {"exited", "2026-01-02T10:00:00.4997Z", 0, 0},
 		"failed":                     {"exited", ended, 3, 3},
 		"cut off":                    {"exited", never, 0, -1},
 		"cut off after a second run": {"exited", "2026-01-02T09:00:00Z", 0, -1},
