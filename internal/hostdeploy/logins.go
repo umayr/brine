@@ -97,6 +97,11 @@ func pulledBy(plan *agentapi.DeployPlan) []string {
 	}
 	for _, image := range plan.GetImages().GetItems() {
 		pulls := image.GetPull() == "always" || (image.GetPull() == "missing" && image.GetId() == "")
+		// A save goes by what an earlier deploy saw, whose image may be gone
+		// since: see Service.pullPlan.
+		if Action(plan.GetAction()) == ActionSave {
+			pulls = image.GetPull() != "never"
+		}
 		if pulls && (len(image.GetSnapshots()) > 0 || Action(plan.GetAction()) == ActionJob) {
 			out = append(out, image.GetReference())
 		}

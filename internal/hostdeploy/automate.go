@@ -64,7 +64,8 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	a, _ := normalAction(in.Action)
 	labels := in.deletes(a)
-	if a != ActionRecover && !labels {
+	// Neither a recover nor a save reads the stack's source.
+	if a != ActionRecover && a != ActionSave && !labels {
 		if err := s.AgentSourceHeld(in.Stack); err != nil {
 			return out, err
 		}

@@ -58,6 +58,7 @@ var protoActions = map[Action]agentapi.DeployAction{
 	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
 	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
 	ActionRecover:  agentapi.DeployAction_DEPLOY_ACTION_RECOVER,
+	ActionSave:     agentapi.DeployAction_DEPLOY_ACTION_SAVE,
 }
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
@@ -86,7 +87,7 @@ func pullPolicy(action Action, pulled bool) agentapi.PullPolicy {
 // holds back.
 func NeedsProject(action Action) bool {
 	switch action {
-	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob:
+	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob, ActionSave:
 		return true
 	}
 	return false
@@ -94,9 +95,9 @@ func NeedsProject(action Action) bool {
 
 // writesSecrets reports whether the stack's secret files are written before
 // the action, as the dill program prepares them before up, start and restart. A
-// job's containers read them too.
+// job's containers read them too, and a save's commands.
 func writesSecrets(action Action) bool {
-	return IsDeploy(action) || action == ActionStart || action == ActionRestart || action == ActionJob
+	return IsDeploy(action) || action == ActionStart || action == ActionRestart || action == ActionJob || action == ActionSave
 }
 
 // KnownAction reports whether Brine can ask a host for the action. Empty is up.

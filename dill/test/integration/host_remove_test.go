@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"os/exec"
@@ -226,21 +227,43 @@ func TestHostApplyDownReplaced(t *testing.T) {
 	}
 }
 
-// A stop the engine does not answer may have happened: unknown, and nothing
-// else is changed.
+// A stop the engine does not answer may have happened: unknown, and what it
+// depends on is not touched.
 func TestHostApplyStopNoAnswer(t *testing.T) {
+	unknown, untouched := stopUnanswered(t, map[string]string{"web": sleeper(`dependsOn { ["db"] {} }`), "db": sleeper("")})
+	if unknown != 1 || untouched != 1 {
+		t.Fatal(unknown, "unknown and", untouched, "untouched")
+	}
+}
+
+// Containers that do not depend on each other are stopped four at a time, so no
+// more than four can be unknown, and nothing is done to the others.
+func TestHostApplyStopsNoAnswer(t *testing.T) {
+	services := map[string]string{}
+	for i := range 6 {
+		services[fmt.Sprintf("s%d", i)] = sleeper("")
+	}
+	unknown, untouched := stopUnanswered(t, services)
+	if unknown < 1 || unknown > 4 || unknown+untouched != len(services) {
+		t.Fatal(unknown, "unknown and", untouched, "untouched of", len(services))
+	}
+}
+
+// stopUnanswered takes a stack down on an engine that answers no stop, and
+// counts the containers that are unknown and those nothing was done to.
+func stopUnanswered(t *testing.T, services map[string]string) (unknown, untouched int) {
+	t.Helper()
 	f, proxy := proxied(t)
-	f.recipe(map[string]string{"web": sleeper(""), "db": sleeper("")})
+	f.recipe(services)
 	f.up(t)
 	down := f.removal(host.Down, true)
 	p := f.plan(down)
-	cut := proxy.add(call(http.MethodPost, `/containers/[^/]+/stop`), true, 0)
+	cut := proxy.add(call(http.MethodPost, pathStop), true, 0)
 	cut.armed.Store(true)
 	res, err := f.apply(down, p)
 	if res.Outcome != host.OutcomeUnknown || reasonOf(t, err) != host.ReasonEngineUnavailable {
 		t.Fatal(err, res)
 	}
-	unknown, untouched := 0, 0
 	for _, item := range res.Resources {
 		if item.Resource.Kind != host.Container {
 			continue
@@ -252,9 +275,7 @@ func TestHostApplyStopNoAnswer(t *testing.T) {
 			untouched++
 		}
 	}
-	if unknown != 1 || untouched != 1 {
-		t.Fatal("items", res.Resources)
-	}
+	return unknown, untouched
 }
 
 // Rm removes what is stopped and leaves what runs, with what it depends on.

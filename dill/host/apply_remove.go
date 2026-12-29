@@ -257,13 +257,22 @@ func (a *applyRun) take(ctx context.Context, t orchestrator.LeavingContainer) er
 			return nil
 		}
 	}
+	// Containers are taken side by side, and after a step whose result is not
+	// known none is made on another.
 	if t.Stop != nil {
+		if a.unsureOfAStep() {
+			return orchestrator.ErrHalted
+		}
 		if err := a.step(ctx, a.engine, t.ID, "stop", t.Stop); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			a.halt()
 			return err
 		}
 	}
 	if t.Remove != nil {
+		if a.unsureOfAStep() {
+			a.with(func() { a.fail(it, ReasonEngineError, orchestrator.ErrHalted) })
+			return orchestrator.ErrHalted
+		}
 		if err := a.step(ctx, a.engine, t.ID, "remove", t.Remove); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			a.halt()
 			return err
@@ -275,6 +284,14 @@ func (a *applyRun) take(ctx context.Context, t orchestrator.LeavingContainer) er
 		a.with(func() { a.done(it) })
 	}
 	return nil
+}
+
+// unsureOfAStep says whether the result of any step is not known. a.mu is not
+// held.
+func (a *applyRun) unsureOfAStep() bool {
+	var unknown bool
+	a.with(func() { unknown = a.unknown })
+	return unknown
 }
 
 // gone notes a container that was not there when its turn came. a.mu is held.

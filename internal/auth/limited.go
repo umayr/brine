@@ -21,9 +21,7 @@ import (
 )
 
 // limitedFile holds the tokens that are limited to stacks and rights, as
-// hashes. It is apart from people.json: Brine v0.38.0 and older refuse all of
-// that file over one field they do not know, and never read this one, so they
-// accept no limited token and keep the others.
+// hashes. It is apart from people.json.
 const (
 	limitedFile     = "limited-tokens.json"
 	maxLimitedBytes = 4 << 20

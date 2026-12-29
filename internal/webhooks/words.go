@@ -96,6 +96,9 @@ const (
 	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
 	// somebody's choice and no alert.
 	ReasonStackStopped = "stack_stopped"
+	// ReasonNothingRunning is a save skipped since none of its services runs,
+	// which is no alert either.
+	ReasonNothingRunning = "nothing_running"
 )
 
 // Why a delivery was not made, or not yet.

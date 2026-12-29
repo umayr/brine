@@ -4,6 +4,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { test } = require('@playwright/test');
 
 const root = path.resolve(__dirname, '../..');
 
@@ -19,8 +20,10 @@ async function waitFor(url, child) {
   throw new Error(`fixture ${url} did not start`);
 }
 
-// scenarios: { name: port }. Resolves to { urls: { name: base }, stop() }.
+// scenarios: { name: port }. Resolves to { urls: { name: base }, stop() }. It is
+// for beforeAll, and gives the hook time to build with an empty Go cache.
 async function startScenarios(scenarios) {
+  test.setTimeout(180000);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-scenarios-'));
   const bin = path.join(dir, 'fixture');
   execFileSync('go', ['build', '-o', bin, './cmd/brine-fixture'], { cwd: root, stdio: 'inherit' });

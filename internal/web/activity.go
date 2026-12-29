@@ -124,8 +124,11 @@ func oncePerRun(records []activityRecord) []activityRecord {
 // plainAction is an action in words: Dill calls a deploy "up". Records keep
 // Dill's name.
 func plainAction(action hostdeploy.Action) string {
-	if action == hostdeploy.ActionUp {
+	switch action {
+	case hostdeploy.ActionUp:
 		return "deploy"
+	case hostdeploy.ActionSave:
+		return webhooks.ActionBackup
 	}
 	return string(action)
 }

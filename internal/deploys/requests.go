@@ -49,10 +49,11 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 	if in.Action == hostdeploy.ActionRecover {
 		return nil // so it works when the stack's files are missing or broken
 	}
-	// Going back takes the files the host kept, so what the stack's own say of the
-	// engine does not gate it. Stop and down are not gated either, so that a wrong
-	// recipe can still be taken down.
-	project := hostdeploy.NeedsProject(in.Action) && in.GoBack == ""
+	// Going back and a save take the files the host kept, so what the stack's own
+	// say of the engine does not gate them. Stop and down are not gated either, so
+	// that a wrong recipe can still be taken down.
+	kept := in.GoBack != "" || in.Action == hostdeploy.ActionSave
+	project := hostdeploy.NeedsProject(in.Action) && !kept
 	if project && s.EngineBlocked(stack) {
 		return ErrEngine
 	}
@@ -60,7 +61,7 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 	if in.Variables, err = s.Variables(stack.ID); err != nil {
 		return ErrVariables
 	}
-	if in.GoBack != "" {
+	if kept {
 		return nil
 	}
 	if project {
@@ -162,6 +163,14 @@ const backupIDVariable = "BRINE_BACKUP_ID"
 
 // BackupActor is who a scheduled or asked-for backup's records say ran it.
 const BackupActor = "stack backup"
+
+// SaveData saves the data of the stack's services with a snapshot block, with
+// the files of its last deploy: see hostdeploy.ActionSave. It deletes the
+// expired snapshots too, as a scheduled update does.
+func (s *Service) SaveData(ctx context.Context, stack store.StackID, before func() error) (hostdeploy.AutomateResult, error) {
+	options := hostdeploy.DeployOptions{RemoveSnapshots: hostdeploy.IfSupported}
+	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionSave, DeployOptions: options}, before)
+}
 
 // Backup runs a stack's backup job, as Job does, with the run's ID. It never
 // retries a job whose last attempt has no known exit.

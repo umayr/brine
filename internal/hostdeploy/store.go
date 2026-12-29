@@ -55,6 +55,10 @@ const (
 	// ActionRecover keeps the previous or the current containers of an update
 	// that was interrupted. It needs no project.
 	ActionRecover = host.Recover
+	// ActionSave saves the data of the stack's services and changes nothing
+	// else: see save.go. It is not a deploy. Only Brine's backup asks for it,
+	// never a review.
+	ActionSave = host.Save
 )
 
 // Dill's reasons that the pages act on.
@@ -678,8 +682,7 @@ func (s *Store) DeployedOrMayHave(stack store.StackID, host string, since time.T
 
 // DeployedLocally reports whether this machine has deployed the stack made at
 // since: a deploy or update that succeeded, or any request sent while its
-// containers were there, such as the Teardown of a stack an older Brine
-// deployed.
+// containers were there.
 func (s *Store) DeployedLocally(stack store.StackID, since time.Time) (bool, error) {
 	all, err := s.ListSince(stack, since)
 	if err != nil {
