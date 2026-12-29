@@ -179,8 +179,8 @@ deploy("local", "monitoring")
 
 # ---- jobs and backups
 
-say("back up rss, as its daily schedule would")
-b.post("/web/stacks/nas/rss/backups", {"job": "backup", "at": "03:30", "zone": "Europe/Berlin", "max_age_hours": "36"}, htmx=True)
+say("save the data of rss, as its daily schedule would")
+b.post("/web/stacks/nas/rss/backups", {"of": "data", "at": "03:30", "zone": "Europe/Berlin", "max_age_hours": "36"}, htmx=True)
 
 
 def backed_up():
@@ -302,7 +302,8 @@ change("local", "git", ('["FORGEJO__security__INSTALL_LOCK"] = "true"',
        ('secrets { "db-password" }', 'secrets {\n  "db-password"\n  "mailer-password"\n}'))
 b.post("/settings/alerts", [("kind", "ntfy"), ("name", "phone"), ("address", "http://ntfy.example.com/nas-alerts"),
                             ("private", "on"), ("kinds", "deploy_failed"), ("kinds", "app_broke"), ("kinds", "rollback"),
-                            ("kinds", "host"), ("kinds", "backup_failed")], htmx=True)
+                            ("kinds", "host"), ("kinds", "backup_failed"), ("kinds", "job_failed"),
+                            ("kinds", "disk_full")], htmx=True)
 
 # A job leaves its last container behind, which Brine lists as another tool's.
 left = subprocess.run(["docker", "ps", "-aq", "--filter", "name=dill-job-"], capture_output=True, text=True, check=True).stdout.split()
