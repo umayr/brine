@@ -304,9 +304,8 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 	}
 }
 
-// A stack deployed by an earlier Brine, whose record says nothing about volumes
-// Dill did not make, is never asked about one it already uses, running or torn
-// down.
+// A deployed stack whose record says nothing about volumes Dill did not make is
+// never asked about one it already uses, running or torn down.
 func TestDeployedStackIsNotAskedAboutAVolumeDillDidNotMake(t *testing.T) {
 	t.Parallel()
 	for _, host := range []string{"h1", LocalHost} {

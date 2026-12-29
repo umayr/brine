@@ -197,6 +197,12 @@ test('/ focuses the filter and keys are ignored while typing', async ({ page }) 
   await expect(page.locator('#chord-hint')).toBeHidden();
 });
 
+for (const [platform, shown] of [['Linux x86_64', 'Ctrl K'], ['MacIntel', '⌘K']]) test(`the search key is named as on ${platform}`, async ({ page }) => {
+  await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
+  await open(page, '/stacks');
+  await expect(page.locator('[data-palette-open] .ui-kbd').first()).toHaveText(shown);
+});
+
 test('? opens the shortcuts dialog and other keys stay quiet while it is open', async ({ page }) => {
   await open(page, '/stacks');
   await expect(page.locator('[data-row]')).toHaveCount(3);

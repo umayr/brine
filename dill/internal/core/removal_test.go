@@ -311,7 +311,8 @@ func TestInterruptedRemovalFinishesWhatItIsAt(t *testing.T) {
 			for range part {
 				ctx, cancel := context.WithCancel(context.Background())
 				f := &cutFake{at: at, cancel: cancel}
-				cfg := &core.Config{Services: map[string]*config.Service{"a": {Image: "app:1"}, "b": {Image: "app:1"}}}
+				// a needs b, so they go one after the other.
+				cfg := &core.Config{Services: map[string]*config.Service{"a": {Image: "app:1", DependsOn: []string{"b"}}, "b": {Image: "app:1"}}}
 				cfg.Volumes = map[string]config.VolumeDeclaration{"data": {Name: "data"}}
 				err := remove(ctx, f, core.RemovalRequest{Action: action, Stack: "stack", Config: cfg, DeleteVolumes: action == core.RemovalTeardown})
 				if left := i < len(parts)-1; errors.Is(err, context.Canceled) != left || (err != nil) != left || !slices.Equal(f.changes, want) {

@@ -59,6 +59,8 @@ type keptSample struct {
 	// with one that runs: down because it did not when they were started, or
 	// running since before it was started again.
 	lost, stale []string
+	// owners says whose network a service shares, for each that shares one.
+	owners map[string]string
 	// ready says that every container of the app runs and none is unhealthy or
 	// still starting up.
 	ready bool
@@ -66,6 +68,15 @@ type keptSample struct {
 	unknown bool
 	// held says whether a request on the stack is open or a move holds it.
 	held func() bool
+}
+
+// startable is services without those a person stopped, and without those that
+// share the network of one, which could not start or restart without it.
+func (s keptSample) startable(stops deploys.Stops, services []string) []string {
+	return slices.DeleteFunc(slices.Clone(services), func(service string) bool {
+		owner, shares := s.owners[service]
+		return stops.StoppedService(service) || shares && stops.StoppedService(owner)
+	})
 }
 
 // keeperWork is what a keeper asks and does.
@@ -78,6 +89,9 @@ type keeperWork interface {
 	// May says why nothing may be started now, or nil. deployed is when the
 	// stack was last deployed.
 	May(ctx context.Context, st *store.Stack) (deployed time.Time, err error)
+	// Stops is what a person stopped of the stack, which May allows of a stack
+	// that is stopped only in part.
+	Stops(st *store.Stack) deploys.Stops
 	// Before is the identities of the stacks a group puts before this one.
 	Before(stackID string) ([]string, error)
 	// Request sends an ordinary start or restart and waits for it. alone
@@ -292,10 +306,16 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 	found, err := k.work.Storage(k.ctx, s.stack)
 	looked()
 	now := k.now()
+	// A service a person stopped is not waited for. Of a stack stopped as a
+	// whole, what waits is still shown.
+	down := s.down
+	if stops := k.work.Stops(s.stack); !stops.Stopped() {
+		down = s.startable(stops, down)
+	}
 	var waits []string
 	reason, gone := "", false
 	for _, service := range found.GetWaiting() {
-		if slices.Contains(s.down, service) {
+		if slices.Contains(down, service) {
 			waits = append(waits, service)
 		}
 	}
@@ -354,9 +374,11 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 			next.Storage = "gone"
 			k.keep(s, next, webhooks.StorageLate, "gone", s.up)
 		case !gone && kept.Storage != "":
-			// Stopped instead of started, so there is nothing to be glad about.
+			// Stopped instead of started, so there is nothing to be glad about:
+			// nor while the storage of a stopped one is still away.
 			told := webhooks.StorageBack
-			if len(s.down) > 0 {
+			away := func(h *agentapi.HeldStorage) bool { return h.GetState() != agentapi.StorageState_STORAGE_STATE_PRESENT }
+			if len(down) > 0 || slices.ContainsFunc(found.GetStorage(), away) {
 				told = ""
 			}
 			next.Storage = ""
@@ -547,6 +569,9 @@ func (k *keeper) restart(a *keptApp) {
 		if now.Sub(since) >= time.Duration(settings.Minutes)*time.Minute {
 			due = append(due, service)
 		}
+	}
+	if len(due) > 0 {
+		due = s.startable(k.work.Stops(s.stack), due)
 	}
 	slices.Sort(due)
 	if gone && len(ill) > 0 {

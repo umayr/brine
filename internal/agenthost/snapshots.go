@@ -667,6 +667,11 @@ func (d *Deploying) settleOne(stack, id string, result host.Result) {
 // changedSomething is whether a request may have changed the stack. A step
 // whose result is unknown counts, since it may have.
 func changedSomething(r host.Result) bool {
+	// A save stops and starts containers and changes none, so whatever became of
+	// it the files that are current stay so.
+	if r.Action == host.Save {
+		return false
+	}
 	if r.Outcome == host.OutcomeUnknown {
 		return true
 	}

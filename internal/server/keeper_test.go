@@ -9,10 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -27,6 +31,7 @@ type fakeKeeping struct {
 	waiting  []string
 	lookErr  error
 	may      error
+	stops    deploys.Stops
 	deployed time.Time
 	fails    error
 	held     bool
@@ -66,6 +71,7 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 	return &agentapi.CheckStorageResponse{Waiting: f.waiting, Storage: []*agentapi.HeldStorage{{Services: []string{"db", "web"}, State: f.state}}}, nil
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
+func (f *fakeKeeping) Stops(*store.Stack) deploys.Stops                     { return f.stops }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
 func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string, alone bool) error {
 	// What has lost its network is sent without what it depends on.
@@ -389,4 +395,80 @@ func TestKeeperStartsInTheOrderOfAGroup(t *testing.T) {
 			f.want(first, c.want...)
 		})
 	}
+}
+
+// stopsOf is what a stop of the services named, or of the stack, leaves stopped.
+func stopsOf(t *testing.T, services ...string) deploys.Stops {
+	t.Helper()
+	req, err := protojson.Marshal(&agentapi.DeployRequest{Services: services})
+	testutil.OK(t, err)
+	rec := hosttest.Record("local", hostdeploy.ActionStop, hostdeploy.OutcomeSucceeded, "workspace", "", time.Minute, "")
+	rec.Request = req
+	return deploys.StateFrom([]*hostdeploy.Record{rec}, "local", time.Hour).Stops
+}
+
+// A service a person stopped is not waited for, told of or started, and the
+// others are.
+func TestKeeperGoesOnBesideAStoppedService(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.stops = stopsOf(t, "db")
+	f.waiting = []string{"db", "web"}
+	f.want(f.runs(12*time.Minute, appDown), "10 storage_late missing")
+	if waits, _ := f.k.waiting("here", "st"); !slices.Equal(waits, []string{"web"}) {
+		t.Error("waiting", waits)
+	}
+	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
+	f.want(f.runs(5*time.Second, appDown), "0 start web")
+	// The stopped one is down all along, and the storage is back all the same.
+	f.waiting = nil
+	f.want(f.runs(time.Minute, keptSample{down: []string{"db"}, up: []string{"web"}}), "0 storage_back")
+}
+
+// Only the stopped one waits: nothing is sent or told.
+func TestKeeperLeavesAStoppedServiceThatWaits(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.stops, f.waiting = stopsOf(t, "db"), []string{"db"}
+	f.want(f.runs(time.Hour, appDown))
+	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
+	f.want(f.runs(time.Hour, appDown))
+}
+
+// What shares the network of a stopped service could not start or restart
+// without it.
+func TestKeeperLeavesWhatSharesAStoppedNetwork(t *testing.T) {
+	t.Parallel()
+	owners := map[string]string{"web": "db"}
+	f := newFakeKeeping(t)
+	f.stops, f.waiting, f.state = stopsOf(t, "db"), []string{"web"}, agentapi.StorageState_STORAGE_STATE_PRESENT
+	f.want(f.runs(time.Hour, keptSample{down: []string{"db", "web"}, owners: owners}))
+	f = newFakeKeeping(t)
+	f.stops, f.set.Restart = stopsOf(t, "db"), true
+	f.want(f.runs(time.Hour, keptSample{unhealthy: []string{"web"}, owners: owners}))
+	if f.kept != (webhooks.KeptApp{}) {
+		t.Error("counted", f.kept)
+	}
+}
+
+// A stack that is stopped as a whole shows what waits, as before, and nothing is
+// done with it.
+func TestKeeperAndAStoppedStack(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.stops, f.may, f.waiting = stopsOf(t), deploys.ErrStoppedByPerson, []string{"web"}
+	f.want(f.runs(time.Hour, appDown))
+	if waits, _ := f.k.waiting("here", "st"); !slices.Equal(waits, []string{"web"}) {
+		t.Error("waiting", waits)
+	}
+}
+
+// Stopping the service that was waited for does not bring its storage back.
+func TestKeeperDoesNotCallStorageBackForAStop(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.waiting = []string{"web"}
+	f.want(f.runs(11*time.Minute, keptSample{down: []string{"web"}}), "10 storage_late missing")
+	f.stops = stopsOf(t, "web")
+	f.want(f.runs(time.Hour, keptSample{down: []string{"web"}}))
 }

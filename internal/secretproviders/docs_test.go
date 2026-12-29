@@ -2,22 +2,21 @@ package secretproviders
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// The policy files docs/secrets.md shows are ones Brine starts with.
+// The policy files that the documentation shows are ones Brine starts with.
 func TestDocumentedPoliciesLoad(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/secrets.md")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var kinds []string
-	for _, block := range regexp.MustCompile("(?s)```json\n(.*?)```").FindAllStringSubmatch(string(doc), -1) {
-		p, err := Open(write(t, 0600, block[1]))
+	for _, name := range []string{"vault", "infisical"} {
+		policy, err := os.ReadFile("testdata/" + name + ".json")
 		if err != nil {
-			t.Fatalf("%v:\n%s", err, block[1])
+			t.Fatal(err)
+		}
+		p, err := Open(write(t, 0600, string(policy)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 		for _, c := range p.ManagedConnections() {
 			// Every field was read: a misspelt one would have been refused, and

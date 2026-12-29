@@ -212,11 +212,11 @@ func (s *Service) Waits(st *store.Stack) ([]string, time.Time) {
 }
 
 // Marked is a list with what only Brine knows of a stack's containers in it:
-// which wait for storage, and which were killed by Brine's own stop of the stack.
+// which wait for storage, and which were killed by Brine's own stop.
 func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
 	waits, _ := s.Waits(st)
 	list = slices.Clone(list)
-	stopped := sync.OnceValue(func() bool { return s.StoppedByBrine(st) })
+	stops := sync.OnceValue(func() Stops { return s.Stops(st) })
 	for i := range list {
 		c := &list[i]
 		if c.Stack != st.Name {
@@ -225,11 +225,11 @@ func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.
 		if c.HoldsStorage && c.State != "running" && slices.Contains(waits, ServiceOf(*c, st.Name)) {
 			c.WaitsForStorage = true
 		}
-		// One that was down before the stack was stopped is stopped like the rest.
-		if c.CutOff != "" && c.State != "running" && stopped() {
+		// One that was down before it was stopped is stopped like any other.
+		if c.CutOff != "" && c.State != "running" && stops().StoppedService(ServiceOf(*c, st.Name)) {
 			c.CutOff = ""
 		}
-		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stopped() {
+		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stops().StoppedService(ServiceOf(*c, st.Name)) {
 			c.Killed = engine.KilledByStop
 		}
 	}

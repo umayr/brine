@@ -128,19 +128,55 @@ func resolveImages(ctx context.Context, o Options, changing []*node) error {
 	return pulls.Wait()
 }
 
+// probeSpecs probes the services side by side, but those that mount the same
+// volume one after another: an engine mounts a volume to read from a probe, and
+// what one reads must not depend on another. The error is that of the first
+// service, in their order, that fails.
 func probeSpecs(ctx context.Context, o Options, changing []*node) error {
-	for _, n := range changing {
-		if err := o.Engine.ProbeService(ctx, n.name, n.svc, o.Stack, o.Start); err != nil {
-			if _, ok := errors.AsType[*orchestrator.ProbeError](err); ok {
-				return err // already names the service
+	volumes := make([][]string, len(changing))
+	for i, n := range changing {
+		mounts, _ := n.svc.NormalizedVolumes() // its probe says what is wrong
+		for _, m := range mounts {
+			if m.Type == "volume" && m.Source != "" {
+				volumes[i] = append(volumes[i], m.EngineName(o.Stack))
 			}
-			if errors.As(err, new(*orchestrator.StorageError)) {
-				return err // so does this
-			}
-			return fmt.Errorf("service %q: %w", n.name, err)
 		}
 	}
+	share := func(i, j int) bool {
+		return slices.ContainsFunc(volumes[i], func(v string) bool { return slices.Contains(volumes[j], v) })
+	}
+	errs := make([]error, len(changing))
+	failed := len(changing) // the first that did
+	SideBySide(ctx, true, len(changing), share, func(i int) func() error {
+		if i > failed {
+			return nil
+		}
+		n := changing[i]
+		return func() error { return probeSpec(ctx, o, n) }
+	}, func(i int, err error) bool {
+		if err != nil {
+			errs[i], failed = err, min(failed, i)
+		}
+		return err != nil && ctx.Err() != nil
+	})
+	if failed < len(changing) {
+		return errs[failed]
+	}
 	return nil
+}
+
+func probeSpec(ctx context.Context, o Options, n *node) error {
+	err := o.Engine.ProbeService(ctx, n.name, n.svc, o.Stack, o.Start)
+	if err == nil {
+		return nil
+	}
+	if _, ok := errors.AsType[*orchestrator.ProbeError](err); ok {
+		return err // already names the service
+	}
+	if errors.As(err, new(*orchestrator.StorageError)) {
+		return err // so does this
+	}
+	return fmt.Errorf("service %q: %w", n.name, err)
 }
 
 // ensureAddressedNetworks creates, before anything is removed or started, the

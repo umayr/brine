@@ -39,6 +39,7 @@ type DockerEngine struct {
 	cli          *client.Client
 	networkMu    sync.Mutex // serialises declared-network creation across services
 	networkRange netip.Prefix
+	images       seenImages
 }
 
 func (d *DockerEngine) EngineName() string { return "docker" }
@@ -68,6 +69,7 @@ func (d *DockerEngine) PullImage(ctx context.Context, img string, o PullOptions,
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
+	defer d.images.forget()
 	options := imagetypes.PullOptions{Platform: o.Platform}
 	if l := o.Login; l != nil {
 		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.Username, Password: l.Password, ServerAddress: l.Registry})
@@ -694,7 +696,9 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 	}
 	if info.Image != "" {
-		image, err := d.cli.ImageInspect(ctx, info.Image)
+		image, err := d.images.inspect(ctx, info.Image, func(ctx context.Context, id string) (imagetypes.InspectResponse, error) {
+			return d.cli.ImageInspect(ctx, id)
+		})
 		switch {
 		case err == nil:
 			platform = livePlatform(image.Os, image.Architecture, image.Variant, true)
@@ -704,7 +708,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 				imageEnv = envMap(c.Env)
 				maps.Copy(imageLabels, c.Labels)
 				if healthTest != nil && c.Healthcheck != nil {
-					imageHealthTest = c.Healthcheck.Test
+					imageHealthTest = slices.Clone(c.Healthcheck.Test)
 				}
 			}
 		case !cerrdefs.IsNotFound(err):
@@ -927,6 +931,7 @@ func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
 }
 
 func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool) error {
+	defer d.images.forget()
 	if force {
 		// Docker's force removes an image that stopped containers use, and
 		// by ID it untags every name the image has. Neither is the caller's
