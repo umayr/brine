@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -97,7 +98,8 @@ func TestRestartReports(t *testing.T) {
 				run.keepStopped("db")
 			}
 		}
-		err := run.restart(context.Background())
+		var err error
+		synctest.Test(t, func(*testing.T) { err = run.restart(context.Background()) })
 		if (err != nil) != (test.broken != "") {
 			t.Error(name, err)
 		}

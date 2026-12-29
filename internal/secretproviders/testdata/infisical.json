@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "infisical": {
+        "infisical": {
+          "endpoint": "https://infisical.example.internal",
+          "projectId": "00000000-0000-0000-0000-000000000000",
+          "environment": "prod",
+          "folder": "/brine",
+          "clientIdFile": { "path": "/etc/brine/providers/infisical-client-id" },
+          "clientSecretFile": { "path": "/etc/brine/providers/infisical-client-secret" }
+        }
+      }
+    }
+  }
+}

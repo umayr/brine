@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"unicode"
@@ -265,26 +264,4 @@ func (m *credentialManagement) rewrite(change func(*storedCredentials) error) er
 	m.digest = sha256.Sum256(data)
 	m.uncertain = err != nil
 	return nil
-}
-
-// rehash stores login's password, just found right, with today's iterations.
-// A failure leaves the old hash, which goes on working.
-func (a *Authenticator) rehash(login loginCredential, password string) {
-	hash, err := hashPassword(password)
-	if err != nil {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.management == nil || a.login.revision != login.revision {
-		return
-	}
-	if err := a.management.rewrite(func(stored *storedCredentials) error {
-		stored.Password = hash
-		return nil
-	}); err != nil {
-		log.Printf("the password's hash could not be renewed, so the old one stays: %v", err)
-		return
-	}
-	a.login.passwordHash = hash
 }

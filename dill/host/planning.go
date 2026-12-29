@@ -42,7 +42,7 @@ const redactedValue = "[redacted]"
 // one.
 //
 // This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start],
-// [Restart], [Job] and [Recover].
+// [Restart], [Job], [Recover] and [Save].
 func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	if err := checkShip(request); err != nil {
 		return Plan{}, err
@@ -55,7 +55,7 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 }
 
 func errUnknownAction() error {
-	return &Error{Reason: ReasonUnsupported, Detail: "this version knows up, stop, down, rm, teardown, start, restart, job and recover only"}
+	return &Error{Reason: ReasonUnsupported, Detail: "this version knows up, stop, down, rm, teardown, start, restart, job, recover and save only"}
 }
 
 // actionSteps is what plans an action and what applies it. It is the one list of
@@ -72,6 +72,8 @@ func actionSteps(action Action) (plan func(*Host, context.Context, Request) (Pla
 		return (*Host).planJob, (*applyRun).runJob, true
 	case Recover:
 		return (*Host).planRecover, (*applyRun).runRecover, true
+	case Save:
+		return (*Host).planSave, (*applyRun).runSave, true
 	}
 	return nil, nil, false
 }
@@ -113,6 +115,14 @@ func (h *Host) planJob(ctx context.Context, request Request) (Plan, error) {
 
 func (h *Host) planRecover(ctx context.Context, request Request) (Plan, error) {
 	prepared, err := h.prepareRecover(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+func (h *Host) planSave(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareSave(ctx, request)
 	if err != nil {
 		return Plan{}, err
 	}

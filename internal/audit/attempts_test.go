@@ -26,7 +26,7 @@ func TestReadAttemptsTellsAnOperationOnce(t *testing.T) {
 	record("third", "stack.start", ResultAccepted, "c")
 
 	shown := func(filter string, offset, limit int) (out []string, total int) {
-		page, err := s.ReadAttempts(filter, offset, limit)
+		page, err := s.ReadAttempts(filter, "", offset, limit)
 		if err != nil {
 			t.Fatal(err)
 		}

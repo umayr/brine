@@ -4,20 +4,29 @@ import (
 	"context"
 	"database/sql"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// DailySchedule runs in a named IANA zone. A time may start up to LateLimit
-// late; one the clocks skip is the first minute after the gap. Both occurrences
-// of a repeated DST minute share one durable local-date key.
+// DailySchedule runs in a named IANA zone, every day or on one day of the week.
+// A time may start up to LateLimit late; one the clocks skip is the first minute
+// after the gap. Both occurrences of a repeated DST minute share one durable
+// local-date key.
 type DailySchedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
+	// Day is one of UpdateDays for a weekly schedule, "" for a daily one.
+	Day string `json:"day,omitempty"`
 }
 
-// Valid reports whether the time and zone are ones a schedule can have.
+// on reports whether the schedule runs on that day of the week.
+func (s DailySchedule) on(day time.Weekday) bool {
+	return s.Day == "" || s.Day == strings.ToLower(day.String()[:3])
+}
+
+// Valid reports whether the time, zone and day are ones a schedule can have.
 func (s DailySchedule) Valid() bool {
 	_, e := s.location()
 	return e == nil
@@ -25,6 +34,9 @@ func (s DailySchedule) Valid() bool {
 
 func (s DailySchedule) location() (*time.Location, error) {
 	at, e := time.Parse("15:04", s.At)
+	if s.Day != "" && !slices.Contains(UpdateDays, s.Day) {
+		return nil, ErrInvalid
+	}
 	if e != nil || at.Format("15:04") != s.At || len(s.Zone) > 100 || s.Zone == "" || s.Zone == "Local" || path.Clean(s.Zone) != s.Zone || strings.HasPrefix(s.Zone, "/") || strings.Contains(s.Zone, "..") {
 		return nil, ErrInvalid
 	}
@@ -40,7 +52,7 @@ func (s DailySchedule) location() (*time.Location, error) {
 	return loc, nil
 }
 
-// Latest is the newest of the daily times that is not after now.
+// Latest is the newest of the schedule's times that is not after now.
 func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
 	loc, e := s.location()
 	if e != nil {
@@ -63,7 +75,9 @@ func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
 				slot = end
 			}
 		}
-		if !slot.After(now) {
+		// The day is of the date asked for, whatever a change of the clocks did
+		// to the time.
+		if !slot.After(now) && s.on(time.Date(local.Year(), local.Month(), day, 12, 0, 0, 0, loc).Weekday()) {
 			return slot, nil
 		}
 	}

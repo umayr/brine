@@ -39,7 +39,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
-	g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
+	g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{At: "10:01", Zone: "UTC"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 			ctx := context.Background()
 			s := testService(t, 10)
 			now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
-			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
+			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{At: "10:01", Zone: "UTC"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +110,7 @@ func TestDailyQueueAdmission(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2025, 11, 2, 4, 30, 0, 0, time.UTC))
-	grant, key, e := s.SaveTrigger(ctx, Trigger{Name: "daily", StackID: "demo", TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{"01:30", "America/New_York"}})
+	grant, key, e := s.SaveTrigger(ctx, Trigger{Name: "daily", StackID: "demo", TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{At: "01:30", Zone: "America/New_York"}})
 	if e != nil || key != "" {
 		t.Fatal("scheduled credential exposed or invalid", e)
 	}
@@ -154,7 +154,7 @@ func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
 	s := testService(t, 10)
 	now := clock(s, time.Date(2026, 8, 1, 11, 59, 0, 0, time.UTC))
 	tr, key := testTrigger(t, s)
-	scheduled, _, e := s.SaveTrigger(ctx, Trigger{Name: "maintenance", StackID: tr.StackID, TargetID: tr.TargetID, Action: "restart", Enabled: true, Schedule: &DailySchedule{"12:00", "UTC"}})
+	scheduled, _, e := s.SaveTrigger(ctx, Trigger{Name: "maintenance", StackID: tr.StackID, TargetID: tr.TargetID, Action: "restart", Enabled: true, Schedule: &DailySchedule{At: "12:00", Zone: "UTC"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -200,7 +200,7 @@ func TestDailyScheduleWallTime(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		slot, e := (DailySchedule{tc.at, tc.zone}).Latest(now)
+		slot, e := (DailySchedule{At: tc.at, Zone: tc.zone}).Latest(now)
 		if e != nil || slot.UTC().Format(time.RFC3339) != tc.slot {
 			t.Errorf("%+v => %s %v", tc, slot.UTC(), e)
 		}
@@ -208,7 +208,8 @@ func TestDailyScheduleWallTime(t *testing.T) {
 }
 func TestDailyScheduleStrictInputs(t *testing.T) {
 	t.Parallel()
-	for _, s := range []DailySchedule{{"1:30", "UTC"}, {"24:00", "UTC"}, {"10:00", "Local"}, {"10:00", "/etc/localtime"}, {"00:00", ""}, {"10:00", "../UTC"}, {"10:00", "Unknown/Zone"}} {
+	for _, s := range []DailySchedule{{At: "1:30", Zone: "UTC"}, {At: "24:00", Zone: "UTC"}, {At: "10:00", Zone: "Local"}, {At: "10:00", Zone: "/etc/localtime"}, {At: "00:00"}, {At: "10:00", Zone: "../UTC"}, {At: "10:00", Zone: "Unknown/Zone"},
+		{At: "10:00", Zone: "UTC", Day: "monday"}} {
 		if _, e := s.location(); e == nil {
 			t.Errorf("accepted %+v", s)
 		}
@@ -227,7 +228,7 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 
 func dailyTrigger(t *testing.T, s *Service, stack, at string) Trigger {
 	t.Helper()
-	tr, _, e := s.SaveTrigger(context.Background(), Trigger{Name: stack, StackID: stack, TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{at, "UTC"}})
+	tr, _, e := s.SaveTrigger(context.Background(), Trigger{Name: stack, StackID: stack, TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{At: at, Zone: "UTC"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -383,7 +384,7 @@ func TestScheduleTheClocksSkippedRunsAfterTheGap(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 3, 9, 12, 0, 0, 0, time.UTC))
-	tr, _, e := s.SaveTrigger(ctx, Trigger{Name: "gap", StackID: "a", TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{"02:30", "America/New_York"}})
+	tr, _, e := s.SaveTrigger(ctx, Trigger{Name: "gap", StackID: "a", TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{At: "02:30", Zone: "America/New_York"}})
 	if e != nil {
 		t.Fatal(e)
 	}

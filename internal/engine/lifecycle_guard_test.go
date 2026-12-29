@@ -73,3 +73,23 @@ func TestLifecycleGuard(t *testing.T) {
 		}
 	}
 }
+
+// The wrapper itself refuses, for whoever calls it, and marks the row.
+func TestLifecycleGuardOwnContainer(t *testing.T) {
+	ctx := context.Background()
+	for name, e := range map[string]*guardEngine{
+		"own":     {info: &ContainerInfo{ID: "own"}},
+		"inspect": {inspectErr: errors.New("synthetic")},
+		"no ID":   {info: &ContainerInfo{}},
+	} {
+		g := &LifecycleGuard{Engine: e, Self: "own"}
+		// guardEngine has no StopContainer: reaching it panics.
+		if g.StopContainer(ctx, "x") == nil || g.RestartContainer(ctx, "x") == nil || RefuseOwn(ctx, g, "x") == nil || e.restarted != "" {
+			t.Fatalf("%s: not refused, restarted %q", name, e.restarted)
+		}
+	}
+	g := &LifecycleGuard{Engine: &guardEngine{info: &ContainerInfo{ID: "own"}}, Self: "own"}
+	if c, err := g.InspectContainer(ctx, "x"); err != nil || !c.Self {
+		t.Fatalf("not marked: %+v %v", c, err)
+	}
+}
