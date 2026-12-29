@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // The lists of the Resources page that resourceList serves; images have their own.
@@ -55,10 +56,11 @@ func (h *objectPages) resourceList(w http.ResponseWriter, r *http.Request, list 
 		h.render(w, "resources/index.html", data)
 		return
 	}
+	// A read that fails leaves no list, which is said to be not readable.
 	var inventory engine.ResourceInventory
-	if reader, ok := h.Agent.Engine().(engine.ResourceInventoryReader); ok {
-		inventory = reader.ReadResourceInventory(r.Context())
+	if val, err := h.engines.Read(r.Context(), hostdeploy.LocalHost, kindResources); err == nil {
+		inventory = val.(engine.ResourceInventory)
 	}
-	data.Net = h.localNetworks(r, &inventory)
+	data.Net = h.localNetworks(r, &inventory, false)
 	h.render(w, "resources/index.html", data)
 }

@@ -70,17 +70,19 @@ func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request)
 		Container:        shownLabels(r, &h.marked(localGroupID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.console.consoleShown(r, "") && engine.ConsoleCandidate(c),
+		OwnWhy:           engine.ErrOwnContainer.Error() + ".",
 	})
 }
 
 // --- HTMX partials ---
 
 func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
-	containers, err := h.Agent.Engine().ListContainers(r.Context())
+	read, err := h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		h.render(w, "container-list-error", err.Error())
 		return
 	}
+	containers := read.Containers
 	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	stacks := h.brineStacks()
 	tree := containerTree(localGroupID, h.machineName(r.Context()), h.addressName(localGroupID), h.marked(localGroupID, stacks, containers), stacks, false)
@@ -92,6 +94,17 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 // through Dill for its one service. It reports whether the request was handled;
 // unmanaged containers and explicit emergency stops use the engine directly.
 func (h *containerPages) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
+	// Before anything else: neither Dill nor the engine may take Brine away.
+	if action != "start" {
+		switch err := engine.RefuseOwn(r.Context(), h.Agent.Engine(), id); {
+		case errors.Is(err, engine.ErrOwnContainer):
+			http.Error(w, err.Error()+".", http.StatusConflict)
+			return true
+		case err != nil:
+			http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
+			return true
+		}
+	}
 	if action == "stop" && r.PostFormValue("emergency") == "1" {
 		audit.NoteOption(r.Context(), "emergency")
 		if !auth.OwnerAct(r.Context()) {
@@ -241,6 +254,8 @@ type containerDetailData struct {
 	MetricsAvailable bool
 	// Ask is asked before a restart of one whose network others share.
 	Ask string
+	// OwnWhy is why Brine's own container is neither stopped nor restarted.
+	OwnWhy string
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer
 }

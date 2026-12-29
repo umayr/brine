@@ -2,8 +2,8 @@ package web
 
 import (
 	"strconv"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/umayr/brine/internal/findings"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
@@ -25,13 +25,8 @@ type containerClassification struct {
 // Problem reports whether the container needs an operator's attention.
 func (c containerClassification) Problem() bool { return c.Group == "problems" }
 
-func capitalize(s string) string {
-	if s == "" {
-		return s
-	}
-	first, size := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(first)) + s[size:]
-}
+// capitalize is findings.Capitalize.
+func capitalize(s string) string { return findings.Capitalize(s) }
 
 // containerClasses is how each class stands on a page. Its label is
 // deploys.ClassWord; what the engine reported stands beside it.

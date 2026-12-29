@@ -1,9 +1,7 @@
 package web
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -12,7 +10,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 )
 
@@ -52,16 +49,6 @@ func changeRefusal(host hosts.Host) string {
 // timeoutText is a deadline in whole seconds, as the group says it: "5 s".
 func timeoutText(d time.Duration) string {
 	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
-}
-
-// readFailed is a read's error, marked as a timeout when the read's own
-// deadline has passed. The agent gets the same deadline and can notice it
-// first, which must not make a slow engine look down.
-func readFailed(ctx context.Context, err error) error {
-	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !hostengine.TimedOut(err) {
-		return errors.Join(ctx.Err(), err)
-	}
-	return err
 }
 
 // hostNotice is what a change tells the page, over a header so that the row can

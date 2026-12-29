@@ -21,7 +21,7 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 	useStacks(t, rig.handler, stacks)
 	testutil.Create(t, stacks, "shop", "x")
 	testutil.OK(t, stacks.SetHost("shop", id))
-	rig.handler.fleet.engines.timeout = 10 * time.Second
+	rig.handler.fleet.engines.Timeout = 10 * time.Second
 	slow.SetListDelay(5 * time.Second)
 
 	for _, path := range []string{"/web/dashboard", "/web/stacks", "/hosts"} {
@@ -84,7 +84,7 @@ func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	rig.handler.fleet.engines.timeout = 50 * time.Millisecond
+	rig.handler.fleet.engines.Timeout = 50 * time.Millisecond
 	eng.SetListDelay(time.Second)
 	all := maps.Clone(rig.session)
 	all[waitHeader] = "all"

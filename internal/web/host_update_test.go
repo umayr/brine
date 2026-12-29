@@ -18,6 +18,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -73,6 +74,8 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
 			r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
+			// This machine's rows are read from its engine.
+			r.local.Add(engine.ContainerInfo{Name: "web-app", Stack: "web", State: "running"})
 			body := r.page("/stacks/local/web")
 			r.host.Existing = nil
 			if b := button(t, body, "host-update-button"); !strings.Contains(b, `"action":"update"`) || !strings.Contains(b, "data-host-plan-button") {

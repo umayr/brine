@@ -35,11 +35,14 @@ type ContainerInfo struct {
 	// ImageMounts are the images mounted into it, each as the engine names it:
 	// an ID, or the name it was given.
 	ImageMounts []string `json:"-"`
+	// WritesStorage says that it can write to storage that outlives it, as the
+	// list of containers tells. See writesStorage.
+	WritesStorage bool `json:"-"`
 	// StopGrace is how long it may take to stop, zero when it does not say: the
 	// engine then gives it 10 seconds.
 	StopGrace time.Duration `json:"-"`
-	// Self is set for a paired host's own agent, which cannot stop or restart
-	// itself.
+	// Self is set for a paired host's own agent, and on Brine's own machine for
+	// the container Brine runs in. Neither can stop or restart itself.
 	Self bool `json:"-"`
 	// NetworkOf is the ID of the container whose network this one shares, empty
 	// for one with a network of its own or when that was not read.

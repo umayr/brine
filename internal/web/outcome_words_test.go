@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -45,7 +47,7 @@ func TestOutcomeWordsSayWhatIsLeft(t *testing.T) {
 			}
 			rec := hosttest.Record(hostdeploy.LocalHost, action, tc.outcome, "workspace", "", time.Minute, "")
 			rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: string(tc.outcome), Steps: tc.steps, Resources: tc.resources})
-			if got := outcomeWords(rec); got != tc.want {
+			if got := findings.OutcomeWords(rec); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -113,8 +115,8 @@ func TestRowsFollowADeploy(t *testing.T) {
 }
 
 // A failed request offers the logs only where it left containers to read them
-// from, and a rolled back one says what the host said of the failure.
-func TestFailedRecordLogsAndRestoredReason(t *testing.T) {
+// from.
+func TestFailedRecordLogs(t *testing.T) {
 	r := newDeployRig(t)
 	view := func(steps []*agentapi.DeployStep, resources ...*agentapi.ResourceResult) *hostRecordView {
 		rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
@@ -131,12 +133,5 @@ func TestFailedRecordLogsAndRestoredReason(t *testing.T) {
 		result("container", "a", "done"), result("container", "b", "failed"))
 	if !partly.HasLogs {
 		t.Error("no logs for a deploy that left containers")
-	}
-	back := result("container", "web-app", "restored")
-	back.Detail = "the previous container is back: port 8092 is already in use; rolled back: web restored"
-	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
-	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Resources: []*agentapi.ResourceResult{back}})
-	if got := restoredReason(rec); got != "Port 8092 is already in use." {
-		t.Errorf("reason %q", got)
 	}
 }

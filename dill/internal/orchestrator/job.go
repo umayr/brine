@@ -64,7 +64,7 @@ type JobState struct {
 	// At most one of Created (never started), Running (including paused or
 	// stopping) and Exited is true. None is set for an unrecognised state.
 	Created, Running, Exited bool
-	ExitCode                 int
+	ExitCode                 int  // negative when the engine lost how it ended
 	OutOfMemory              bool // the engine says that is what killed it
 	StartedAt, FinishedAt    time.Time
 	// ImageID is the image the container runs, as the engine writes it.
@@ -282,6 +282,11 @@ func (p *PodmanEngine) InspectJob(ctx context.Context, name string) (JobState, e
 		state.Running = true
 	case "exited", "stopped":
 		state.Exited = true
+		// After the host restarts, Podman calls a container that was running
+		// exited, with the code 0 and no time of its end: how it ended is lost.
+		if state.FinishedAt.Before(state.StartedAt) {
+			state.ExitCode = -1
+		}
 	}
 	return state, nil
 }

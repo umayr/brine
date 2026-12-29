@@ -78,7 +78,7 @@ func newest(parts []part, filter string, failed *error) iter.Seq[Entry] {
 		for _, part := range slices.Backward(parts) {
 			more := true
 			err := reverseLines(part.f, part.info.Size(), func(line []byte) bool {
-				if filter != "" && !strings.Contains(searchable(string(line)), filter) {
+				if filter != "" && !strings.Contains(strings.ToLower(string(line)), filter) {
 					return true
 				}
 				if e, ok := decode(line); ok {

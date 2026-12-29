@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 )
@@ -53,28 +54,37 @@ func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	}
 }
 
-// With local deploys on, a local stack's Containers tab is what Brine's own
-// agent lists for it, linked to this machine's pages; the dill program is not
-// asked. An agent that cannot be reached leaves the tab unavailable, not empty.
-func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
+// With local deploys on, a local stack's containers are what this machine's
+// engine lists for it, linked to this machine's pages, also while Brine's own
+// agent does not answer. An engine that does not leaves them not known, not
+// empty.
+func TestLocalStackContainersComeFromThisMachinesEngine(t *testing.T) {
 	t.Parallel()
 	r, dir := newLocalDeployRig(t)
-	id := strings.Repeat("b", 64)
-	r.host.Existing = []*agentapi.Container{
-		{Id: id, Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web", Labels: map[string]string{"dill.service": "app"}},
-		{Id: strings.Repeat("c", 64), Name: "other-app", State: "running", Stack: "other"},
+	app, other := engine.ContainerInfo{Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web", Labels: map[string]string{"dill.service": "app"}},
+		engine.ContainerInfo{Name: "other-app", State: "running", Stack: "other"}
+	r.local.Add(app)
+	r.local.Add(other)
+	get := func() string {
+		w := r.do("GET", "/web/stacks/synthetic/web/containers", r.session, nil)
+		if w.Code != 200 {
+			t.Fatalf("containers: %d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
 	}
-	w := r.do("GET", "/web/stacks/synthetic/web/containers", r.session, nil)
-	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `href="/containers/`+id) || strings.Contains(body, "/hosts/") || strings.Contains(body, "other-app") {
-		t.Fatalf("containers: %d %s", w.Code, body)
+	for _, down := range []bool{false, true} {
+		dir.down = down
+		body := get()
+		if !strings.Contains(body, `href="/containers/`+hosttest.ContainerID("web-app")) || strings.Contains(body, "/hosts/") || strings.Contains(body, "other-app") {
+			t.Fatalf("agent down %v: %s", down, body)
+		}
+		// Logs are one step from the stack, and near the top where they land.
+		if !strings.Contains(body, `href="/stacks/synthetic/web?tab=logs&amp;service=web-app"`) || !strings.Contains(body, `data-url="/web/stacks/synthetic/web/logs?container=web-app"`) {
+			t.Fatalf("no way to the logs: %s", body)
+		}
 	}
-	// Logs are one step from the stack, and near the top where they land.
-	if !strings.Contains(body, `href="/stacks/synthetic/web?tab=logs&amp;service=web-app"`) || !strings.Contains(body, `data-url="/web/stacks/synthetic/web/logs?container=web-app"`) {
-		t.Fatalf("no way to the logs: %s", body)
-	}
-	dir.down = true
-	if w := r.do("GET", "/web/stacks/synthetic/web/containers", r.session, nil); !strings.Contains(w.Body.String(), "agent could not list the stack") {
-		t.Fatalf("unreachable agent: %s", w.Body.String())
+	r.local.SetDown(true)
+	if body := get(); !strings.Contains(body, "engine could not list the stack") || strings.Contains(body, "web-app") {
+		t.Fatalf("engine down: %s", body)
 	}
 }

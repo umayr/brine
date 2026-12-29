@@ -319,7 +319,7 @@ func hostRefusalStatus(reason string) int {
 	return http.StatusConflict
 }
 
-// hostContainers lists the containers of a host stack from that host's engine,
+// hostContainers lists the containers of a host stack from that host,
 // never this machine's, under the same role and grant checks as a local stack
 // (the auth middleware ran before this). The host's own deadline and failure
 // wording apply, as for ?host=. ok is false when the request was answered.
@@ -335,10 +335,8 @@ func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, id
 		return nil, nil, false
 	}
 	rm = &remote{host: host, engine: h.paired.open(host.ID)}
-	if err := h.paired.read(r.Context(), func(ctx context.Context) (err error) {
-		all, err = rm.engine.ListContainers(ctx)
-		return err
-	}); err != nil {
+	all, err := h.readContainers(r.Context(), host.ID)
+	if err != nil {
 		h.paired.readFailure(w, rm, "the containers", err)
 		return nil, nil, false
 	}

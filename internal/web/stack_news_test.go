@@ -55,29 +55,3 @@ func TestRestartCountPlumbing(t *testing.T) {
 		t.Fatal("unknown became a number")
 	}
 }
-
-func TestAttentionReasonCarriesRestartCount(t *testing.T) {
-	t.Parallel()
-	five, zero, one := uint64(5), uint64(0), uint64(1)
-	loop := engine.ContainerInfo{ID: "a", Name: "api", State: "restarting", Status: "Restarting (1) 5 seconds ago", Stack: "s"}
-	for _, tc := range []struct {
-		count *uint64
-		want  string
-	}{
-		{nil, "Restarting (1) 5 seconds ago"},
-		{&zero, "Restarting (1) 5 seconds ago"},
-		{&one, "Restarting (1) 5 seconds ago · restarted 1 time"},
-		{&five, "Restarting (1) 5 seconds ago · restarted 5 times"},
-	} {
-		c := loop
-		c.RestartCount = tc.count
-		p, ok := problemOf(c)
-		if !ok || p.Status != tc.want {
-			t.Errorf("count %v: %q (%v), want %q", tc.count, p.Status, ok, tc.want)
-		}
-	}
-	// A running container that restarted in the past is not a new problem.
-	if _, ok := problemOf(engine.ContainerInfo{ID: "b", Name: "web", State: "running", Status: "Up 3 hours", RestartCount: &five}); ok {
-		t.Error("a past restart count alone must not raise attention")
-	}
-}

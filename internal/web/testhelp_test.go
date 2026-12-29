@@ -8,9 +8,11 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -45,6 +47,9 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		d.Git = git.Open(d.DataDir)
 	}
 	d.Agent = hosttest.Local(t, d.Agent, d.Stacks, d.DataDir)
+	if d.Fleet == nil {
+		d.Fleet = fleet.New(d.Paired)
+	}
 	if d.Deploys == nil {
 		requests := hosttest.Requests(nil, hostdeploy.NewStore(filepath.Join(d.DataDir, "host-deploys")))
 		d.Deploys, err = deploys.New(deploys.Deps{Stacks: d.Stacks, Hosts: &deploys.Hosts{}, Requests: requests, Dill: d.Agent.Dill(), Git: d.Git, Engine: d.Engine, Timeout: d.DeployTimeout})
@@ -60,6 +65,12 @@ func newHandler(t testing.TB, d Deps) *Handler {
 	fail(err)
 	p.Names.Names = h
 	return h
+}
+
+// newHostsAccess gives h the paired hosts of dir, read by a fleet of their own.
+func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
+	h.engines = h.readsHere(fleet.New(dir))
+	return h.hostsAccessTo(dir, pairing)
 }
 
 // useStacks gives h another folder of stacks, and the variables of those.

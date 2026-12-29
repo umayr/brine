@@ -79,3 +79,13 @@ func changeError(ctx context.Context, err error) error { return failed(ctx, err,
 func TimedOut(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
 }
+
+// ReadFailed is a read's error, marked as a timeout when the read's own
+// deadline has passed. The agent gets the same deadline and can notice it
+// first, which must not make a slow engine look down.
+func ReadFailed(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !TimedOut(err) {
+		return errors.Join(ctx.Err(), err)
+	}
+	return err
+}

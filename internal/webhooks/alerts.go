@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -32,6 +33,9 @@ type alerts struct {
 	// fileNames are of the destinations of the settings file. It is set once,
 	// before anything reads it.
 	fileNames map[string]bool
+	// since is when each trouble that has to last was first seen.
+	troubles sync.Mutex
+	since    map[string]time.Time
 }
 
 // The kinds of destination.
@@ -53,10 +57,12 @@ type AlertKind struct {
 
 var builtinAlerts = []AlertKind{
 	{"deploy_failed", "A deploy failed or its outcome is unknown", true},
+	{"job_failed", "A job failed", true},
 	{"app_broke", "An app broke, and is fine again", true},
 	{"rollback", "An update was rolled back", true},
 	{"host", "A host is gone for 5 minutes, and back", true},
-	{"backup_failed", "A backup failed", true},
+	{"disk_full", "A disk is 90% full", true},
+	{"backup_failed", "A backup failed or is overdue", true},
 	{"snapshot_failed", "A snapshot save failed", true},
 	{"schedule_skipped", "A scheduled run was skipped", true},
 	{"auto_deploy_waiting", "An automatic deploy is waiting for you", true},
@@ -523,6 +529,7 @@ type alertItem struct {
 	Services []string `json:"services,omitempty"`
 	// ServiceWords are what is wrong with each of Services of a broken app.
 	ServiceWords []string `json:"service_words,omitempty"`
+	Job          string   `json:"job,omitempty"`
 }
 
 // alertChange is what one event means for alerts.
@@ -541,6 +548,12 @@ type alertChange struct {
 	passes bool
 	// resolved is the start of the subjects that are over.
 	resolved string
+	// run is set for a job, which is news when it is another run.
+	run *jobRun
+	// quiet is kept as told and not told.
+	quiet bool
+	// unless is a subject that, while it has a state, told this already.
+	unless string
 }
 
 // waitingGrace is how long a passing reason holds an automatic deploy before
@@ -761,6 +774,12 @@ func (s *alerts) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c
 	if chosen < 0 || !s.about(d, c.item.Stack.ID) {
 		return nil
 	}
+	if c.unless != "" {
+		var told string
+		if e := ifAny(one(ctx, tx, "SELECT state FROM alert_state WHERE destination=? AND subject=?", d.ID, c.unless).into(&told)); e != nil || told != "" {
+			return e
+		}
+	}
 	item := c.item
 	item.Kind = c.kinds[chosen]
 	if news, e := s.isNews(ctx, tx, d.ID, item.Kind, c); e != nil || !news {
@@ -831,6 +850,9 @@ func (s *alerts) isNews(ctx context.Context, tx *sql.Tx, destination, kind strin
 		// Back before it was told to be gone: neither is said.
 		n, e := changed(ctx, tx, "DELETE FROM alert_items WHERE destination=? AND subject=? AND claimed=0 AND due>?", destination, c.subject, encodeTime(s.now()))
 		return n == 0, e
+	case c.run != nil:
+		keep, another := c.run.after(was)
+		return another && !c.quiet, write(ctx, tx, keepState, destination, c.subject, keep)
 	case c.state != "":
 		if was == c.state {
 			return false, nil

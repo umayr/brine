@@ -157,3 +157,20 @@ func TestANetworkMayHaveANameNoStackCan(t *testing.T) {
 		}
 	}
 }
+
+// A paired host's networks of an earlier read offer no removal.
+func TestNetworksOutOfDateOfferNoRemoval(t *testing.T) {
+	t.Parallel()
+	rig, eng, id := networksRig(t)
+	get := func() string {
+		return rig.get("/web/host-groups/" + id + "?kind=resources&list=networks").Body.String()
+	}
+	const offer = `hx-post="/web/networks/remove"`
+	if body := get(); !strings.Contains(body, offer) {
+		t.Fatalf("read: %s", body)
+	}
+	eng.SetDown(true)
+	if body := get(); !strings.Contains(body, `data-host-state="stale"`) || !strings.Contains(body, "byhand") || strings.Contains(body, offer) {
+		t.Errorf("out of date: %s", body)
+	}
+}

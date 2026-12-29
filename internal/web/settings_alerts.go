@@ -18,6 +18,8 @@ import (
 type alertKindView struct {
 	webhooks.AlertKind
 	Checked bool
+	// Hint says what the kind needs that is not there now.
+	Hint string
 }
 
 type alertView struct {
@@ -92,28 +94,43 @@ type alertSettingsData struct {
 	NewLimits                     alertLimits
 	// Added is the destination just added, whose test gets the focus.
 	Added string
+	// Warnings are the switches of what Needs attention warns of.
+	Warnings []warningView
+}
+
+type warningView struct {
+	warning
+	S featureSwitch
 }
 
 // alertChoice is every kind of alert, ticked where chosen has it, or by
 // default when chosen is nil.
-func alertChoice(chosen []string) []alertKindView {
+func (h *settingsPages) alertChoice(chosen []string) []alertKindView {
 	var out []alertKindView
 	for _, k := range webhooks.AlertKinds() {
-		out = append(out, alertKindView{k, chosen == nil && k.Default || slices.Contains(chosen, k.ID)})
+		view := alertKindView{AlertKind: k, Checked: chosen == nil && k.Default || slices.Contains(chosen, k.ID)}
+		// Only the history has a disk's use while nobody looks at its host.
+		if k.ID == "disk_full" && h.history() == nil {
+			view.Hint = "needs Metrics history, which is off"
+		}
+		out = append(out, view)
 	}
 	return out
 }
 
 func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil), Added: r.URL.Query().Get("added")}
+	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.hooks() != nil, BrowserSession: auth.CookieAuthenticated(r), New: h.alertChoice(nil), Added: r.URL.Query().Get("added")}
 	if h.hooks() != nil && auth.IsOwner(r) {
 		list, err := h.hooks().AlertDestinations(r.Context())
 		d.Available, d.Lost = err == nil, h.hooks().AlertsLost()
 		d.NewLimits = h.alertLimits(webhooks.AlertDestination{})
 		for _, a := range list {
-			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds), h.alertLimits(a)})
+			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), h.alertChoice(a.Kinds), h.alertLimits(a)})
 		}
+	}
+	for _, warn := range warnings {
+		d.Warnings = append(d.Warnings, warningView{warn, h.switchOf(r, warn.Switch, true)})
 	}
 	h.render(w, "settings/alerts.html", d)
 }

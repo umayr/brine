@@ -31,6 +31,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
@@ -39,6 +40,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -47,7 +49,7 @@ func main() {
 	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
-	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, and a backup of a job that is gone")
+	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, a backup of a job that is gone, and stacks with snapshot blocks")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
@@ -119,7 +121,7 @@ func main() {
 		}
 	}
 	if *syntheticStackJobs {
-		for _, name := range []string{"notes", "ledger"} {
+		for _, name := range []string{"notes", "ledger", "gallery", "vault", "mailbox", "ferry"} {
 			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
 			if _, err := st.Create(name, pkl); err != nil {
 				log.Fatal(err)
@@ -171,7 +173,7 @@ func main() {
 	if err := backdate(dir); err != nil {
 		log.Fatal(err)
 	}
-	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
+	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed, writes: *syntheticStackJobs}
 	if *syntheticNetworks {
 		unused := true
 		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
@@ -205,14 +207,14 @@ func main() {
 			return found.ID, found.Name, nil
 		},
 	}
-	jobs := map[string][]string{}
+	jobs, blocks := map[string][]string{}, []string(nil)
 	if *withAuth {
 		jobs["homepage"] = []string{"migrate", "seed"}
 	}
 	if *syntheticStackJobs {
-		jobs = stackJobs
+		jobs, blocks = stackJobs, stackSnapshots
 	}
-	if runner.InProcess, err = fixtureValidateOptions(dir, jobs); err != nil {
+	if runner.InProcess, err = fixtureValidateOptions(dir, jobs, blocks); err != nil {
 		log.Fatal(err)
 	}
 	if *syntheticWebhooks || *syntheticBackup != "" {
@@ -237,7 +239,10 @@ func main() {
 			// A backup schedule changes only the fixture's own webhook store.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
-				*syntheticStackJobs && r.URL.Path == "/web/stacks/local/ledger/backups" && r.Method == http.MethodPost)
+				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
+					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
+					// A stack that needs no backup, and that warning's switch.
+					r.URL.Path == "/web/stacks/local/media/backups/not-needed" || r.URL.Path == "/settings/switches/warn-no-backup"))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
@@ -344,7 +349,11 @@ func main() {
 		defer pages.Webhooks.Close()
 		pages.Triggers = fixtureHookDispatcher{st}
 		if *syntheticStackJobs {
+			pages.Switches = switches.Open(filepath.Join(dir, switches.File), switches.Start{})
 			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
+				log.Fatal(err)
+			}
+			if err := seedStackDeploys(dir); err != nil {
 				log.Fatal(err)
 			}
 		}
@@ -385,6 +394,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)
 	p.Names.Names = handler
 	if err != nil {
@@ -396,7 +406,7 @@ func main() {
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
-		Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Fleet: pages.Fleet, Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Attention: handler.Attention, Disk: service.Requests, Agents: &hosttest.DeployDir{},
 		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing, Marked: service.MarkedOn,
 	})
 	if err != nil {
@@ -473,6 +483,8 @@ func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (
 }
 
 type fixtureEngine struct {
+	// writes has every container write to storage that outlives it.
+	writes   bool
 	restarts bool
 	scenario string
 	extra    []engine.ContainerInfo
@@ -582,7 +594,12 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 
 // all is the scenario inventory plus any synthetic big-stack containers.
 func (f *fixtureEngine) all() []engine.ContainerInfo {
-	return append(append([]engine.ContainerInfo(nil), scenarioContainers(f.scenario)...), f.extra...)
+	out := append(append([]engine.ContainerInfo(nil), scenarioContainers(f.scenario)...), f.extra...)
+	for i := range out {
+		// homepage's schedule comes and goes with other tests, so it writes nothing.
+		out[i].WritesStorage = f.writes && out[i].Stack != "homepage"
+	}
+	return out
 }
 
 func (f *fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {

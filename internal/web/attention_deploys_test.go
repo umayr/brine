@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -31,14 +31,14 @@ func (alphaHost) Client(string) (agentapi.HostServiceClient, error) {
 	return nil, hosts.ErrNotConnected
 }
 
-func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, age time.Duration) stackDeploy {
+func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, age time.Duration) findings.Deploy {
 	sent := attentionNow.Add(-age)
 	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, StackID: store.StackID(stack), Host: "h", Action: action, Actor: "admin",
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(time.Second), State: hostdeploy.StateRecorded, Outcome: outcome}
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
 	}
-	return stackDeploy{Stack: "local/" + stack, HostName: host, Record: rec}
+	return findings.Deploy{Stack: "local/" + stack, HostName: host, Record: rec}
 }
 
 // Deploy records through a paired host or Brine's own agent are in the queue
@@ -52,13 +52,13 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	acked.Record.Acknowledged = true
 	fenced := deployAt("fenced", "alpha", "up", "failed", time.Hour)
 	fenced.Record.Fenced = true
-	in := attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Deploys: []stackDeploy{
+	in := attentionInput{Now: attentionNow, Facts: findings.Facts{PendingAfter: 10 * time.Minute, Deploys: []findings.Deploy{
 		failed, acked, fenced,
 		deployAt("fine", "alpha", "up", "succeeded", time.Hour),
 		deployAt("running", "alpha", "up", "running", time.Minute),
 		deployAt("lost", "this machine", "up", "", time.Hour),
 		deployAt("declined", "alpha", "stop", "declined", time.Hour),
-	}}
+	}}}
 	items := buildAttention(in)
 	got := summarize(items)
 	slices.Sort(got)
@@ -74,7 +74,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 			t.Errorf("acknowledged unknown: %+v", item)
 		}
 	}
-	if got := summarize(buildAttention(attentionInput{Now: attentionNow, DeploysUnavailable: true})); !reflect.DeepEqual(got, []string{"unknown:Deploy records:Unavailable"}) {
+	if got := summarize(buildAttention(attentionInput{Now: attentionNow, Facts: findings.Facts{DeploysRead: findings.Failed}})); !reflect.DeepEqual(got, []string{"unknown:Deploy records:Unavailable"}) {
 		t.Fatalf("unavailable: %v", got)
 	}
 }
@@ -101,7 +101,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
 	stacks := []*store.Stack{{ID: "local", Name: "local"}, {ID: "paired", Name: "paired", Host: "h1"}}
 
-	names := func(ds []stackDeploy) []string {
+	names := func(ds []findings.Deploy) []string {
 		var out []string
 		for _, d := range ds {
 			out = append(out, d.Stack+"@"+d.Record.Host)
@@ -126,21 +126,5 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	testutil.Write(t, filepath.Join(dir, "paired", strings.Repeat("f", 32)+".json"), "{")
 	if got, bad := h.home.readDeploys(stacks); !bad || got != nil {
 		t.Fatalf("unreadable: %v %v", got, bad)
-	}
-}
-
-func TestInterruptedUpdateAttention(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{ID: "web", Name: "web"}},
-		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}
-	items := interruptedAttention(in, nil)
-	if len(items) != 1 || items[0].Action != "Recover" {
-		t.Fatalf("%+v", items)
-	}
-	sent := now.Add(-time.Second)
-	running := map[string]stackDeploy{"local/web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
-	if items := interruptedAttention(in, running); len(items) != 0 {
-		t.Fatalf("a running update is not interrupted: %+v", items)
 	}
 }

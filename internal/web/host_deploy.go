@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/umayr/brine/internal/findings"
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -137,6 +137,10 @@ func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store
 
 type stackJobsData struct {
 	Jobs []string
+	// Snapshots are the recipe's services with a snapshot block, and
+	// SnapshotsStop says that saving one of them stops it.
+	Snapshots     []string
+	SnapshotsStop bool
 	// Problem says why the jobs are not known. Held says that nothing evaluated
 	// the recipe, because an agent wrote it.
 	Problem string
@@ -152,12 +156,12 @@ func (d stackJobsData) lacks(job string) bool {
 // NoJob says that a stack's recipe does not have the job a backup names.
 func NoJob(job string) string { return fmt.Sprintf("The stack has no job %q.", job) }
 
-// recipeJobs are the jobs of the stack's saved recipe, evaluated from the files
-// and variables a plan would send.
+// recipeJobs are the jobs and snapshot blocks of the stack's saved recipe,
+// evaluated from the files and variables a plan would send.
 func (h *Handler) recipeJobs(ctx context.Context, stack *store.Stack) stackJobsData {
 	var data stackJobsData
-	var err error
-	data.Jobs, err = h.Agent.Dill().Jobs(ctx, stack.PklPath)
+	found, err := h.Agent.Dill().Backable(ctx, stack.PklPath)
+	data.Jobs, data.Snapshots, data.SnapshotsStop = found.Jobs, found.Snapshots, found.SnapshotsStop
 	if err != nil {
 		_, held := hostdeploy.HeldReason(err)
 		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
@@ -383,7 +387,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 		}
 	}
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
-	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
+	if d.GoBack, d.GoBackWhat = rec.GoBack, findings.EarlierWhat(rec); d.GoBack != "" {
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
@@ -443,7 +447,7 @@ func doneWords(rec *hostdeploy.Record) string {
 	case rec.DeletesData():
 		return "Torn down, data deleted"
 	case rec.GoBack != "":
-		return "Went back to " + earlierWhat(rec)
+		return "Went back to " + findings.EarlierWhat(rec)
 	case job != "":
 		return "Ran " + job
 	}
@@ -553,18 +557,6 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 	return n
 }
 
-// refusalSentences say what a refusal of Dill's means where its reason alone
-// does not tell an operator what to do.
-var refusalSentences = map[string]string{
-	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
-	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Give each secret a source in the stack's Secrets panel, a provider binding or a typed value, or fix each file named on the host as its status says, then plan again.",
-	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
-	"secret_unavailable":       "The stack file needs secret configuration or a secret source that is not available on the host.",
-	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
-	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
-	"snapshot_failed":          "A save failed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
-}
-
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -588,7 +580,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title, n.Code = "The host refused the request", refused.Refusal.GetReason()
 		n.Text = "Reason: " + strings.ReplaceAll(n.Code, "_", " ")
-		if sentence, ok := refusalSentences[n.Code]; ok {
+		if sentence, ok := findings.RefusalSentences[n.Code]; ok {
 			n.Text = strings.TrimSuffix(sentence+" Nothing was sent", ".")
 		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
@@ -606,7 +598,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
 		}
-		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
+		n.Diagnostics = append(n.Diagnostics, findings.CheckLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
 		// Which image is gone, what holds a container's name, what the engine could
 		// not do, or what the request got wrong is in Dill's words alone, so they are
@@ -684,15 +676,6 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	return n
 }
 
-// sentence starts s with a capital letter.
-func sentence(s string) string {
-	r, size := utf8.DecodeRuneInString(s)
-	if size == 0 || unicode.IsUpper(r) {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + s[size:]
-}
-
 func safeError(err error) string {
 	s := err.Error()
 	if len(s) > 200 {
@@ -700,6 +683,9 @@ func safeError(err error) string {
 	}
 	return strings.ReplaceAll(s, "\n", " ")
 }
+
+// sentence starts s with a capital letter.
+func sentence(s string) string { return findings.Sentence(s) }
 
 // ---------------------------------------------------------------- plan
 

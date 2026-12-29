@@ -172,6 +172,7 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return nil, config.ErrSecretUnavailable
 	}
+	engine = &oneReading{Source: engine}
 	changes, err := planServices(ctx, cfg, engine, stackName)
 	if err != nil {
 		return nil, err

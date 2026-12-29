@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
@@ -150,7 +152,7 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.RemovalNotes = RemovalNotes(rec)
 
-	v.Level, v.Words = levelWrong, outcomeWords(rec)
+	v.Level, v.Words = levelWrong, findings.OutcomeWords(rec)
 	switch {
 	case rec.State == hostdeploy.StateReviewed:
 		v.Words, v.Why = "Not sent", "Brine has the plan and has not sent it. Plan again to apply it."
@@ -179,13 +181,13 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 			}
 		}
 	case rec.Outcome == hostdeploy.OutcomeUnknown:
-		v.Level, v.Why, v.CanAcknowledge = levelUnknown, OutcomeReason(rec), !rec.Acknowledged
+		v.Level, v.Why, v.CanAcknowledge = levelUnknown, findings.OutcomeReason(rec), !rec.Acknowledged
 		if rec.Unresolved() {
 			v.Blocks = notKnown
 			v.Why += " " + stillBlocked
 		}
 	default:
-		v.Why = OutcomeReason(rec)
+		v.Why = findings.OutcomeReason(rec)
 		if rec.Reason == hostdeploy.Reason("check_failed") && len(v.Checks) > 0 { // they are listed with what to do
 			v.Why = "A check failed on the host, so nothing was changed. Images may have been pulled."
 		}
@@ -199,7 +201,7 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	if strings.Contains(v.Why, v.Course.Reason) {
 		v.Course.Reason = ""
 	}
-	v.HasLogs = v.Course.Reported() && whatIsLeft(rec) != "nothing changed"
+	v.HasLogs = v.Course.Reported() && findings.WhatIsLeft(rec) != "nothing changed"
 	return v
 }
 
@@ -216,7 +218,7 @@ func (v *hostRecordView) mainReason(rec *hostdeploy.Record) string {
 	if v.Course.Reason != "" { // names the service and how it ended
 		return v.Course.Reason
 	}
-	if v.Why == noReason {
+	if v.Why == findings.NoReason {
 		return ""
 	}
 	first, _, more := strings.Cut(firstLine(v.Why), ". ")
@@ -267,41 +269,11 @@ func (v *hostRecordView) unanswered(rec *hostdeploy.Record, n hostNoticeData, la
 		v.Why += " " + why
 		return
 	case late:
-		v.Words = outcomeWords(rec)
+		v.Words = findings.OutcomeWords(rec)
 	default:
 		v.Words = "Connection lost, checking"
 	}
 	v.Why, v.Blocks = why+" "+stillBlocked, notKnown
-}
-
-// rolledBackNote says what a request with rollback left when the previous
-// containers are back.
-func rolledBackNote(rec *hostdeploy.Record) string {
-	what := "failed"
-	if rec.Outcome == hostdeploy.OutcomeCancelled {
-		what = "was cancelled"
-	}
-	if len(rec.TakesOver()) > 0 {
-		return "The take-over " + what + " and the old containers are back, running as before. Data is not restored: what the new ones wrote stays."
-	}
-	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
-}
-
-// rollbackUncertainNote says what a request with rollback left when its outcome
-// is unknown. There are previous containers to speak of only when it was to
-// replace some.
-func rollbackUncertainNote(rec *hostdeploy.Record) string {
-	if !rec.Replaces() {
-		return "The outcome is unknown: the host cannot tell what happened on the engine. Inspect the containers."
-	}
-	if len(rec.TakesOver()) > 0 {
-		return "The outcome is unknown: the host cannot tell whether the old containers are all back. Look at what each container's line says, then on the host."
-	}
-	note := "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers."
-	if rec.RootlessPodman {
-		note += " On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
-	}
-	return note
 }
 
 // refusedSecretFiles names the files behind a "secret_file_unavailable"

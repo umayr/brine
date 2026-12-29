@@ -16,12 +16,14 @@ DELETE /web/recipes/{slug}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /web/stacks/{host}/{name}/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
 GET /	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /activity	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/agent/attention	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/drafts	nobody	-	PUT:405 PATCH:405 DELETE:405
 GET /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
 GET /api/agent/stacks	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/stacks/{host}/{name}	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/agent/stacks/{host}/{name}/logs	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/alerts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/attention	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/backup	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /api/catalog	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/containers/	viewer	-	POST:/api/containers PUT:/api/containers PATCH:/api/containers DELETE:/api/containers
@@ -327,6 +329,7 @@ POST /web/stacks/{host}/{name}/approval/on	owner	csrf	GET:405 PUT:405 PATCH:405 
 POST /web/stacks/{host}/{name}/auto-rollback	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/destination	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/backups/not-needed	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/change/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

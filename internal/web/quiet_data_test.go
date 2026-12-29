@@ -244,7 +244,8 @@ func TestStackUsageReadsThatStackOnly(t *testing.T) {
 		eng.Add(stackContainer("app", fmt.Sprintf("web%02d", i), "running", "Up"))
 	}
 	counted := countingEngine{eng, make(chan string, 100)}
-	view := readStackUsage(context.Background(), "app", counted)
+	all, err := counted.ListContainers(context.Background())
+	view := readStackUsage(context.Background(), "app", all, err, counted)
 	if n := len(counted.asked); n != usageContainers {
 		t.Errorf("asked about %d containers, want %d", n, usageContainers)
 	}
@@ -420,47 +421,6 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	}
 }
 
-// Pages that ask a paired host together share one read, and none is answered
-// from before a change.
-func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
-	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("web"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	engines := rig.handler.fleet.engines
-	read := func(ctx context.Context) {
-		t.Helper()
-		if _, err := engines.read(ctx, id, kindContainers); err != nil {
-			t.Fatal(err)
-		}
-	}
-	shared := engine.SharedRead(context.Background())
-	before := eng.Lists()
-	for range 10 {
-		read(shared)
-	}
-	if n := eng.Lists() - before; n != 1 {
-		t.Errorf("ten pages made %d reads", n)
-	}
-	engine.Changed()
-	read(shared)
-	if n := eng.Lists() - before; n != 2 {
-		t.Errorf("after a change: %d reads, want 2", n)
-	}
-	// A reader that decides something reads for itself.
-	read(context.Background())
-	if n := eng.Lists() - before; n != 3 {
-		t.Errorf("an unshared read was answered from another: %d reads, want 3", n)
-	}
-	// A read that fails is not kept.
-	engine.Changed()
-	eng.Down = true
-	if _, err := engines.read(shared, id, kindContainers); err == nil {
-		t.Fatal("a down engine answered")
-	}
-	eng.Down = false
-	read(shared)
-}
-
 // Only a request that reads is answered from a shared read, and any other
 // request expires what was read before it.
 func TestSharedReadsByMethod(t *testing.T) {
@@ -505,7 +465,7 @@ func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 		if level != tc.level || words != tc.words {
 			t.Errorf("row of %q, killed %q: %s %q", tc.status, tc.killed, level, words)
 		}
-		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{})
+		items := containerItems(list, "app")
 		switch {
 		case tc.level == levelOff && len(items) != 0:
 			t.Errorf("alert of %q, killed %q: %v", tc.status, tc.killed, summarize(items))

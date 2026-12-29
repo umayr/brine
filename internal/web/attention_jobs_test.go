@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -18,8 +19,7 @@ func TestAttentionNamesJobContainers(t *testing.T) {
 	}
 	told := deployAt("web", "this machine", hostdeploy.ActionJob, "failed", time.Hour)
 	told.Record.Request = []byte(`{"jobName":"init"}`)
-	in := attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Deploys: []stackDeploy{told},
-		Containers: []engine.ContainerInfo{job("aaa", "web", "init"), job("bbb", "web", "migrate")}}
+	in := attentionInput{Now: attentionNow, Facts: findings.Facts{PendingAfter: 10 * time.Minute, Deploys: []findings.Deploy{told}, Containers: []engine.ContainerInfo{job("aaa", "web", "init"), job("bbb", "web", "migrate")}}}
 	items := buildAttention(in)
 	if len(items) != 2 {
 		t.Fatalf("items: %v", summarize(items))

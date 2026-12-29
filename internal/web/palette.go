@@ -12,6 +12,8 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // paletteLimit bounds each list so a very large inventory cannot bloat the payload.
@@ -100,7 +102,7 @@ func (h *homePages) paletteActions(r *http.Request) []string {
 }
 
 // palette serves the command palette's data: names and apps' addresses. It reads stack names from
-// the store and containers from the engine listing and from what Brine read
+// the store and containers from this machine, read now, and from what Brine read
 // last of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
 func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
@@ -129,8 +131,8 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 			out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: host, Href: href + url.PathEscape(c.ID)})
 		}
 	}
-	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-		add("", "", "/containers/", rows)
+	if here, _ := h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost); here.State == fleet.Known {
+		add("", "", "/containers/", here.Containers)
 	} else {
 		out.Unavailable = append(out.Unavailable, "containers")
 	}
@@ -138,8 +140,8 @@ func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 		names := h.hostNames(r.Context())
 		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
-			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
-				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+			if last := h.engines.Containers(host.ID); host.Connected && host.Refused == "" && last.State == fleet.Known {
+				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Containers)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
 			}

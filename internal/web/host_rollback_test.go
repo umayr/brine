@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 )
@@ -332,7 +333,7 @@ func TestFailedCheckReadsAsSuch(t *testing.T) {
 	r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{back}
 	r.host.Did = []*agentapi.DeployStep{hosttest.FailedStep("check", "job", "health", 22)}
 	rec := r.apply(t, review)
-	if got := outcomeWords(rec); got != "Deploy failed, rolled back" {
+	if got := findings.OutcomeWords(rec); got != "Deploy failed, rolled back" {
 		t.Errorf("outcome %q", got)
 	}
 	if course := courseOf(rec); course.Reason != "Check health failed." || course.Steps[len(course.Steps)-1].Words != "Check health failed" {
@@ -348,7 +349,7 @@ func TestCheckInOutcomeAndReview(t *testing.T) {
 	t.Parallel()
 	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", time.Minute, "")
 	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Steps: []*agentapi.DeployStep{hosttest.FailedStep("check", "job", "health", 22)}})
-	if got := outcomeWords(rec); got != "Deploy failed, check health failed" {
+	if got := findings.OutcomeWords(rec); got != "Deploy failed, check health failed" {
 		t.Errorf("outcome %q", got)
 	}
 	for state, want := range map[string]string{"running": "Running check health", "done": "Check health passed", "unknown": "Running check health, outcome unknown"} {

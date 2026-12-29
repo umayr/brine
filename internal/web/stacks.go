@@ -73,7 +73,7 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	live := h.readLive(wait, ages)
 	r = withLive(r, live)
-	rows, _ := h.stackRows(r, stacks, live.hosts)
+	rows := h.stackRows(r, stacks, live.hosts)
 	view := buildStacks(rows, unreadable, h.atOf, h.groups.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))
 	chosen := h.groups.listGroupsOf(r)
 	chosen.apply(&view)
@@ -282,23 +282,14 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Multi-file form sends filename[] + filecontent[]; fall back to legacy pkl_content.
+	// The form sends a filename and a filecontent per file, compose.pkl first.
 	filenames := r.Form["filename"]
 	filecontents := r.Form["filecontent"]
-
-	var entrypointContent string
-	if len(filenames) > 0 && len(filecontents) > 0 {
-		entrypointContent = filecontents[0]
-	} else {
-		entrypointContent = r.FormValue("pkl_content")
-	}
-
-	if entrypointContent == "" {
+	if len(filenames) == 0 || len(filecontents) == 0 || filecontents[0] == "" {
 		h.renderAlert(w, "error", "The stack file is empty")
 		return
 	}
-
-	entrypointContent = pkl.WithStackName(entrypointContent, name)
+	entrypointContent := pkl.WithStackName(filecontents[0], name)
 
 	host, err := h.formHost(r.FormValue("host"))
 	if err != nil {

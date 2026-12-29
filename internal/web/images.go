@@ -11,6 +11,8 @@ import (
 	"github.com/distribution/reference"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // objectPages are the engines' images, networks, volumes and disk use.
@@ -224,14 +226,14 @@ func fullName(name string) string {
 }
 
 func (h *objectPages) imageRows(w http.ResponseWriter, r *http.Request) {
-	images, err := h.Agent.Engine().ListImages(r.Context())
+	val, err := h.engines.Read(r.Context(), hostdeploy.LocalHost, kindImages)
 	if err != nil {
 		h.render(w, "image-list-error", err.Error())
 		return
 	}
-	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
-	rows, unsure := imageUsers(images, containers)
-	h.renderPacked(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
+	read := val.(fleet.ImagesRead)
+	rows, unsure := imageUsers(read.Images, read.Containers)
+	h.renderPacked(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || read.UsedByDown})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.
