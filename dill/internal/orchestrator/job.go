@@ -284,7 +284,9 @@ func (p *PodmanEngine) InspectJob(ctx context.Context, name string) (JobState, e
 		state.Exited = true
 		// After the host restarts, Podman calls a container that was running
 		// exited, with the code 0 and no time of its end: how it ended is lost.
-		if state.FinishedAt.Before(state.StartedAt) {
+		// It notes the start only once the container runs, so one that ends at
+		// once can end a little before it.
+		if state.StartedAt.Sub(state.FinishedAt) > time.Minute {
 			state.ExitCode = -1
 		}
 	}
