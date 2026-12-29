@@ -6,7 +6,7 @@ description: Save a stack's data or run a backup job, daily or weekly, and get i
 Back up an app's data every day or week.
 
 :::caution
-Brine restores and tests nothing, so [check a backup](#check-a-backup) yourself.
+Brine does not test a backup. [Check one](#check-a-backup), or restore it once, before you need it.
 :::
 
 ## Set the schedule
