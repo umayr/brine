@@ -211,7 +211,9 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 |---|---|---|
 | `image`, `command` | required | The command goes to the image's entrypoint. Without one, its first item is the program |
 | `entrypoint` | image | Replaces the entrypoint |
-| `user`, `environment`, `secrets`, `mounts`, `pullPolicy`, `capDrop`, `noNewPrivileges` | as a service | |
+| `user`, `environment`, `secrets`, `mounts`, `pullPolicy`, `capDrop`, `noNewPrivileges`, `extraHosts`, `memLimit`, `cpus`, `pidsLimit`, `init`, `logging` | as a service | |
+| `networks` | the stack network | As a service. Others reach the job only by its `aliases` |
+| `devices` | none | As a service. A [check](/stacks/jobs/#check-an-update) needs `permissions = "r"` |
 | `dependsOn` | none | List of services that must run first |
 | `afterJobs` | none | List of jobs that must finish first |
 | `trigger` | `"eachDeployment"` | Or `"manual"` |

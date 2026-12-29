@@ -76,7 +76,7 @@ services {
 
 It runs when the service is created or replaced, after all services are ready. If it fails or its result is unknown, [rollback](/stacks/going-back/#keep-rollback-on) puts the old containers back. Without rollback, the new ones stay and the deploy fails.
 
-A check must change nothing. It cannot be manual, mount anything read-write or be in another hook. Its `afterJobs` can name only checks.
+A check must change nothing. It cannot be manual, be in another hook, or mount anything or have a device read-write. Its `afterJobs` can name only checks.
 
 ## Run it by hand
 
@@ -103,7 +103,29 @@ Jobs that run after a service do not run again if a deploy fails before them. Ru
 
 A manual job cannot be in `afterUp` or a down hook. In `beforeUp`, or another job's `afterJobs`, it must have succeeded for this version first. Otherwise the deploy is refused and changes nothing.
 
-A changed image, command, environment or mount makes it count as not run.
+A changed image, command or setting makes it count as not run.
+
+</details>
+
+<details>
+<summary>Reach another stack or the host from a job</summary>
+
+Declare the other stack's [network](/recipes/networks/), then join it. `host-gateway` is the host:
+
+```pkl
+networks { ["shared"] { ownership = "external"; engineName = "media_default" } }
+jobs {
+  ["audit"] {
+    image = "docker.io/library/alpine:3.22"
+    command { "wget"; "-qO-"; "http://web/" }
+    trigger = "manual"
+    networks { ["shared"] {} }
+    extraHosts { new { hostname = "host.docker.internal"; address = "host-gateway" } }
+  }
+}
+```
+
+The job leaves its own stack's network. Add `["default"] {}` to `networks` to keep it.
 
 </details>
 
