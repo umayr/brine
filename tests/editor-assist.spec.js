@@ -214,7 +214,7 @@ test('help for the setting at the cursor, by key and by hover', async ({ page })
   await expect(panel).toContainText('restart');
   await expect(panel).toContainText('"unless-stopped"');
   await expect(panel).toContainText('Default "unless-stopped"');
-  await expect(panel.getByRole('link', { name: 'Recipe reference' })).toHaveAttribute('href', /recipe\.md#service$/);
+  await expect(panel.getByRole('link', { name: 'Recipe reference' })).toHaveAttribute('href', /\/recipes\/fields\/#service$/);
   await shot(page, 'help-panel');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

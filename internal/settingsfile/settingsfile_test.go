@@ -33,14 +33,13 @@ func load(t *testing.T, text string) (*settingsfile.File, error) {
 	return settingsfile.Load(t.Context(), pkl(t), path)
 }
 
+// The file that the documentation shows.
 func TestExampleInDocs(t *testing.T) {
-	page, err := os.ReadFile("../../docs/settings-file.md")
+	example, err := os.ReadFile("testdata/brine.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, example, _ := strings.Cut(string(page), "```pkl\n")
-	example, _, _ = strings.Cut(example, "```")
-	f, err := load(t, example)
+	f, err := load(t, string(example))
 	if err != nil {
 		t.Fatal(err)
 	}

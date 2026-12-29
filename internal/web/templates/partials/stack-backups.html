@@ -45,7 +45,7 @@
   </form>
   {{else}}
   {{with .Data.Note}}<p class="ui-none" data-backup-data-note>{{.}}</p>
-  {{else}}{{if not .Recipe.Problem}}<p class="ui-none" data-backup-nothing>No backup job or snapshot block <a class="ui-button ui-button-outline ui-button-sm" href="https://github.com/umayr/brine/blob/main/docs/stack-backups.md#add-a-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://github.com/umayr/brine/blob/main/docs/snapshots.md#the-recipe" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}{{end}}
+  {{else}}{{if not .Recipe.Problem}}<p class="ui-none" data-backup-nothing>No backup job or snapshot block <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}{{end}}
   {{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
   {{end}}
 </section>
@@ -55,10 +55,10 @@
 {{define "stack-backups-restoring"}}<div class="stack-part" data-backup-restoring>{{template "ui/opens" (dict "ID" "backup-restoring" "Text" "Restoring")}}
   <div class="stack-help" id="backup-restoring" hidden>
     {{if .OfData}}<p>Restore saved data from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>
-    <p><a href="https://github.com/umayr/brine/blob/main/docs/snapshots.md#restore" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
+    <p><a href="https://brine.umayr.ca/backups/data/#restore-data" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
     {{else}}<p>Brine does not restore a backup. Do it with the tool that made it:</p>
     <ol><li>Find the backup where the job wrote it.</li><li>Restore it into an empty place and check it.</li><li>Stop what writes the data, put it back, then start it again.</li></ol>
-    <p><a href="https://github.com/umayr/brine/blob/main/docs/stack-backups.md#restore" rel="noreferrer noopener" target="_blank">Restore guide</a></p>{{end}}
+    <p><a href="https://brine.umayr.ca/backups/daily/#get-the-data-back" rel="noreferrer noopener" target="_blank">Restore guide</a></p>{{end}}
   </div>
 </div>{{end}}
 {{with .Destination}}

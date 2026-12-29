@@ -61,6 +61,15 @@ type attentionItem struct {
 
 type attentionStack struct{ Name, On, Href string }
 
+// On is Meta, or nothing where the title already ends with it: a stack that is
+// named with its host does not name it twice.
+func (i attentionItem) On() string {
+	if strings.HasSuffix(i.Title, " "+i.Meta) {
+		return ""
+	}
+	return i.Meta
+}
+
 // peopleHref is where the items about people lead. None of them is a failure.
 const peopleHref = "/settings/people"
 
@@ -176,7 +185,7 @@ func oneRowOfNoBackup(items []attentionItem) []attentionItem {
 	var stacks []attentionStack
 	for _, item := range items {
 		if of(item) {
-			stacks = append(stacks, attentionStack{Name: item.Title, On: item.Meta, Href: item.Href})
+			stacks = append(stacks, attentionStack{Name: item.Title, On: item.On(), Href: item.Href})
 		}
 	}
 	if len(stacks) < 2 {

@@ -214,7 +214,7 @@ func TestPlanDiffInvalidTargetPortDiagnostic(t *testing.T) {
 
 // Pkl reports type and constraint failures the same way as syntax, import and
 // trust failures (exit 1 and prose), so Dill classifies all of them as
-// evaluator_failure. See docs/machine-output.md before changing this.
+// evaluator_failure, a contract with scripts.
 func TestEvaluatorFailureClassification(t *testing.T) {
 	schema, err := filepath.Abs("../../dill.pkl")
 	if err != nil {
