@@ -65,7 +65,8 @@ func TestHostCheck(t *testing.T) {
 	if now := f.running(t); now != old || f.names() != f.stack+"_web" {
 		t.Fatal("not put back:", now, f.names())
 	}
-	if out := f.h.FailedOutput(res.RequestID); len(out) != 1 || !strings.Contains(strings.Join(out[0].Lines, "\n"), "the page says broken") {
+	// What the check printed is kept, without the value of the variable.
+	if out := f.h.FailedOutput(res.RequestID); len(out) != 1 || !strings.Contains(strings.Join(out[0].Lines, "\n"), "the page says [redacted]") {
 		t.Fatalf("output: %+v", out)
 	}
 
