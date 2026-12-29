@@ -256,7 +256,14 @@ func TestSaveSchedule(t *testing.T) {
 		}
 		cancel()
 		page := r.do("GET", tab, r.session, nil).Body.String()
-		hasAll(t, c.metric, page, c.shown)
+		hasAll(t, c.metric, page, c.shown, "Stack data weekly on Sunday at 03:00 (UTC)", "Restore saved data from")
+		// A skip raises nothing yet, so its reason stands beside it.
+		if strings.Contains(page, "data-backup-reason") != (c.metric == "skipped") {
+			t.Fatalf("%s: %s", c.metric, page)
+		}
+		if c.metric == "succeeded" {
+			hasAll(t, "saved", page, "data-backup-unproven", `No restore has been tested. Restore from <a href="/stacks/synthetic/web?tab=history">History</a>.`)
+		}
 		hasAll(t, c.metric, r.scrape(), `brine_stack_last_backup_info{host="local",stack="web",result="`+c.metric+`"} 1`)
 	}
 }
@@ -500,5 +507,121 @@ func TestSaveAfterARecover(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// scheduling gives the rig a stack's backup schedules.
+func scheduling(t *testing.T, r *deployRig) *webhooks.Service {
+	t.Helper()
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	testutil.OK(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
+	return svc
+}
+
+const (
+	backupsTab  = "/web/stacks/local/web/backups"
+	chooseData  = `id="backup-of-data"`
+	dataChosen  = `id="backup-of-data" name="of" value="data" required checked`
+	chooseJob   = `id="backup-of-job"`
+	jobChosen   = `id="backup-of-job" name="of" value="job" required checked`
+	servicesOff = "services stop while saved"
+)
+
+func (r *deployRig) backups() string {
+	return r.do("GET", backupsTab, r.session, nil).Body.String()
+}
+
+// A snapshot block that nobody deployed offers nothing to save.
+func TestStackDataNotDeployed(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	scheduling(t, r)
+	recipe := backupRecipe(t, r)
+	const first = "Stack data: deploy the stack first."
+
+	recipe.Snapshot(t, false)
+	page := r.backups()
+	hasAll(t, "blocks only in the file", page, first)
+	lacks(t, page, chooseData, "data-backup-nothing", "Save schedule")
+
+	recipe.Snapshot(t, false, "backup")
+	page = r.backups()
+	hasAll(t, "blocks only in the file, and a job", page, first, jobChosen, "Save schedule", `<div class="ui-field-row" data-backup-job-row="">`)
+	lacks(t, page, chooseData)
+
+	recipe.Jobs(t)
+	page = r.backups()
+	hasAll(t, "neither", page, "data-backup-nothing", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
+	lacks(t, page, "Stack data:", "Save schedule")
+}
+
+// The stack's data is offered by what the deploy's record lists, and what is not
+// known of that is said.
+func TestStackDataChoice(t *testing.T) {
+	t.Parallel()
+	r, _ := saveRig(t)
+	svc := scheduling(t, r)
+	recipe := backupRecipe(t, r)
+
+	recipe.Snapshot(t, false)
+	page := r.backups()
+	hasAll(t, "deployed", page, dataChosen, servicesOff, "Save schedule", `value="36" data-daily="36" data-weekly="180" data-follows`, "Restore saved data from")
+	lacks(t, page, chooseJob, `id="backup-job"`, "data-backup-data-note", "data-backup-nothing")
+	// Every block saves while running, as long as the file is what was deployed.
+	recipe.Snapshot(t, true)
+	lacks(t, r.backups(), servicesOff)
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// never deployed\n"))
+	hasAll(t, "the file changed", r.backups(), dataChosen, servicesOff)
+
+	recipe.Snapshot(t, false, "backup")
+	hasAll(t, "both", r.backups(), dataChosen, chooseJob, `data-backup-job-row="" hidden=""`, `name="job" required disabled`)
+
+	form := func(of, job, day, at, age string) url.Values {
+		return url.Values{"of": {of}, "job": {job}, "day": {day}, "at": {at}, "zone": {"Europe/London"}, "max_age_hours": {age}}
+	}
+	w := r.post(backupsTab, form("data", "", "fri", "3am", "99"))
+	if w.Code != 400 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	hasAll(t, "a refused save keeps what was typed", w.Body.String(), dataChosen, `<option value="fri" selected>Friday</option>`, `value="99" data-daily="36" data-weekly="180">`)
+
+	w = r.post(backupsTab, form("data", "", "mon", "03:00", "180"))
+	hasAll(t, "weekly", w.Body.String(), "Schedule saved.", "Stack data weekly on Monday at 03:00 (Europe/London)", dataChosen,
+		`<option value="mon" selected>Monday</option>`, `value="180" data-daily="36" data-weekly="180" data-follows`)
+	w = r.post(backupsTab, form("data", "", "", "03:00", "48"))
+	hasAll(t, "daily", w.Body.String(), "Stack data daily at 03:00 (Europe/London)", `value="48" data-daily="36" data-weekly="180">`)
+
+	// A job stays one, although the data could be chosen.
+	w = r.post(backupsTab, form("job", "backup", "tue", "03:00", "180"))
+	hasAll(t, "a job", w.Body.String(), `<span class="stack-mono stack-break">backup</span> weekly on Tuesday at 03:00`, jobChosen, chooseData, "Find the backup where the job wrote it.")
+	lacks(t, w.Body.String(), dataChosen, "Restore saved data from")
+
+	// What is deployed is not known after a deploy that failed part way.
+	r.post(backupsTab, form("data", "", "", "03:00", "36"))
+	r.update(t, hostdeploy.OutcomeFailed, "failed")
+	const failed = "Stack data: not known, the last deploy did not succeed."
+	hasAll(t, "failed, data scheduled", r.backups(), failed, dataChosen)
+	r.post(backupsTab+"/remove", nil)
+	page = r.backups()
+	hasAll(t, "failed, nothing scheduled", page, failed, jobChosen)
+	lacks(t, page, chooseData)
+	recipe.Jobs(t)
+	page = r.backups()
+	hasAll(t, "failed, nothing to choose", page, failed)
+	lacks(t, page, "data-backup-nothing", "Save schedule")
+
+	// Nor where the deploy's record cannot say.
+	recipe.Snapshot(t, false)
+	deployed := r.apply(t, r.plan(nil))
+	hasAll(t, "deployed again", r.backups(), dataChosen)
+	deployed.Plan = []byte("{}")
+	testutil.OK(t, r.svc.Store.Save(deployed))
+	page = r.backups()
+	hasAll(t, "unreadable", page, "Stack data: not known, the deploy records cannot be read.")
+	lacks(t, page, chooseData, "data-backup-nothing")
+	if rows, err := svc.Triggers(context.Background()); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
 	}
 }

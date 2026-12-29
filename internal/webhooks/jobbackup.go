@@ -16,8 +16,8 @@ const (
 	// DefaultBackupMaxAgeHours allows one daily run to be a little late, not
 	// to be missed.
 	DefaultBackupMaxAgeHours = 36
-	// weeklyBackupMaxAgeHours is as lenient with a weekly run.
-	weeklyBackupMaxAgeHours = 7*24 + 12
+	// WeeklyBackupMaxAgeHours is as lenient with a weekly run.
+	WeeklyBackupMaxAgeHours = 7*24 + 12
 	maxBackupAgeHours       = 24 * 366
 	backupNowPrefix         = "now:"
 )
@@ -27,8 +27,16 @@ func (t Trigger) SavesData() bool { return t.Action == ActionBackup && t.Job == 
 
 // defaultMaxAge is the limit of a backup that was saved without one.
 func (t Trigger) defaultMaxAge() int {
-	if t.Schedule != nil && t.Schedule.Day != "" {
-		return weeklyBackupMaxAgeHours
+	if t.Schedule != nil {
+		return BackupMaxAgeFor(t.Schedule.Day)
+	}
+	return DefaultBackupMaxAgeHours
+}
+
+// BackupMaxAgeFor is that limit for a schedule of this weekday, "" for daily.
+func BackupMaxAgeFor(day string) int {
+	if day != "" {
+		return WeeklyBackupMaxAgeHours
 	}
 	return DefaultBackupMaxAgeHours
 }

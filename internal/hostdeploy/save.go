@@ -82,6 +82,31 @@ func (s *Service) runningDeploy(stack store.StackID, host string) (last *Record,
 	return last, recovered, nil
 }
 
+// SavedServices are the services a save would go by: those with a snapshot
+// block in the deploy that runs on host, as its plan recorded them. It asks no
+// host. last is nil where the stack has no deploy there, and an error says that
+// what is deployed is not known.
+func (s *Service) SavedServices(stack store.StackID, host string) (services []string, last *Record, err error) {
+	last, recovered, err := s.runningDeploy(stack, host)
+	switch {
+	case err != nil || last == nil:
+		return nil, nil, err
+	case !last.Succeeded():
+		return nil, nil, ErrSaveDeployFailed
+	case recovered:
+		return nil, nil, ErrSaveRecovered
+	}
+	plan, err := PlanOf(last)
+	// A deploy's plan always lists images.
+	if err != nil || plan.GetImages() == nil {
+		return nil, nil, ErrUnreadable
+	}
+	for _, image := range plan.GetImages().GetItems() {
+		services = append(services, image.GetSnapshots()...)
+	}
+	return services, last, nil
+}
+
 // askSaved plans a save with the files of the deploy that runs on the host.
 func (p *planning) askSaved(ctx context.Context) (err error) {
 	p.earlier, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, p.savedDeploy)
