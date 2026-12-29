@@ -17,6 +17,12 @@ func TestJobSettings(t *testing.T) {
 	engine := engineBinaryName(s.engine)
 	shared, web, own := s.stack+"-shared", s.stack+"-web", s.stack+"_own"
 	const image = "docker.io/library/alpine:3.22"
+	// Podman 4 cannot join two networks, so the job joins one there.
+	two := joinsTwoNetworks(t, s.engine)
+	ownNetwork, joinsOwn := `["own"] {}`, `; ["own"] {}`
+	if !two {
+		ownNetwork, joinsOwn = "", ""
+	}
 	// The job sees its own limits, or fails.
 	script := `set -e
 test "$(wget -qO- http://web)" = ok
@@ -31,7 +37,7 @@ name = %q
 engine = %q
 networks {
   ["shared"] { ownership = "external"; engineName = %q }
-  ["own"] {}
+  %s
 }
 jobs {
   ["audit"] {
@@ -40,7 +46,7 @@ jobs {
 %s
 """# }
     trigger = "manual"
-    networks { ["shared"] {}; ["own"] {} }
+    networks { ["shared"] {}%s }
     extraHosts { new { hostname = "host.docker.internal"; address = "host-gateway" } }
     memLimit = 256.mib
     cpus = 1
@@ -53,7 +59,7 @@ jobs {
 services {
   ["app"] { image = %q; command { "sleep"; "300" }; stopGracePeriod = 1.s }
 }
-`, s.schema, s.stack, s.engine, shared, image, script, image)
+`, s.schema, s.stack, s.engine, shared, ownNetwork, image, script, joinsOwn, image)
 	if err := os.WriteFile(s.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +93,8 @@ services {
 	runEngine(t, s.engine, "run", "-d", "--name", web, "--network", shared, "--network-alias", "web",
 		"docker.io/library/busybox:1.36", "sh", "-c", "mkdir /w && echo ok >/w/index.html && exec httpd -f -h /w")
 	runDill(t, true, s.bin, s.args("job", "audit")...)
-	if !exists(own) {
-		t.Fatal("the job's own network was not made")
+	if exists(own) != two {
+		t.Fatal("the job's own network:", exists(own))
 	}
 	if exists(s.stack) {
 		t.Fatal("made the stack's network, which the job does not join")
