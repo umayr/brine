@@ -156,7 +156,11 @@ func OutcomeReason(rec *hostdeploy.Record) string {
 	}
 	for _, r := range res.GetResources() {
 		if said == "" && r.GetState() == "failed" && r.GetDetail() != "" {
-			said = r.GetResource().GetKind() + " " + r.GetResource().GetName() + ": " + r.GetDetail()
+			said = r.GetDetail()
+			// The host names a job in its own words already.
+			if what := r.GetResource().GetKind() + " " + r.GetResource().GetName(); !strings.HasPrefix(said, what+" ") {
+				said = what + ": " + said
+			}
 		}
 	}
 	switch {
