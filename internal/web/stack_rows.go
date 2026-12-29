@@ -391,7 +391,8 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
-	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" {
+	// The stack's page still says what its check found.
+	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" && h.warns(findings.ChangedOutside) {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

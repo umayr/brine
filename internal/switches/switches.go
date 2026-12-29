@@ -23,7 +23,17 @@ const (
 	Metrics Name = "metrics"
 	// Console is the console in the containers of Brine's own host.
 	Console Name = "console"
+	// What Needs attention warns of. Turning one off weakens no protection.
+	WarnNoBackup       Name = "warn-no-backup"
+	WarnChangedOutside Name = "warn-changed-outside"
+	WarnDiskFull       Name = "warn-disk-full"
+	WarnTriggerExpired Name = "warn-trigger-expired"
 )
+
+// warning is whether n turns a warning on or off.
+func warning(n Name) bool {
+	return n == WarnNoBackup || n == WarnChangedOutside || n == WarnDiskFull || n == WarnTriggerExpired
+}
 
 // The defaults of the backup schedule.
 const (
@@ -33,7 +43,7 @@ const (
 )
 
 // Default is whether a feature is on where nothing says otherwise.
-func Default(n Name) bool { return n == Webhooks || n == MetricsHistory || n == Backup }
+func Default(n Name) bool { return n == Webhooks || n == MetricsHistory || n == Backup || warning(n) }
 
 // By is what a value was set by outside Settings, and empty for none.
 type By string
@@ -102,6 +112,11 @@ type document struct {
 	BackupKeep  *int   `json:"backupKeep,omitempty"`
 	Metrics     *bool  `json:"metrics,omitempty"`
 	Console     *bool  `json:"console,omitempty"`
+
+	WarnNoBackup       *bool `json:"warnNoBackup,omitempty"`
+	WarnChangedOutside *bool `json:"warnChangedOutside,omitempty"`
+	WarnDiskFull       *bool `json:"warnDiskFull,omitempty"`
+	WarnTriggerExpired *bool `json:"warnTriggerExpired,omitempty"`
 }
 
 func (d *document) field(n Name) **bool {
@@ -114,6 +129,14 @@ func (d *document) field(n Name) **bool {
 		return &d.Backup
 	case Metrics:
 		return &d.Metrics
+	case WarnNoBackup:
+		return &d.WarnNoBackup
+	case WarnChangedOutside:
+		return &d.WarnChangedOutside
+	case WarnDiskFull:
+		return &d.WarnDiskFull
+	case WarnTriggerExpired:
+		return &d.WarnTriggerExpired
 	}
 	return &d.Console
 }
@@ -174,7 +197,7 @@ func (s *Switches) State(n Name) State {
 }
 
 func (s *Switches) state(n Name) State {
-	unavailable := s.start.NoAuth && n != MetricsHistory || s.start.Dev && n == Console
+	unavailable := s.start.NoAuth && n != MetricsHistory && !warning(n) || s.start.Dev && n == Console
 	if set, ok := s.start.On[n]; ok && set.By != "" {
 		return State{On: set.Is, By: set.By}
 	}

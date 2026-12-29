@@ -69,6 +69,7 @@ func TestNoBackup(t *testing.T) {
 		"stacks failed":     func(f *Facts) { f.StacksRead = Failed },
 		"backups unread":    func(f *Facts) { f.StackBackupsRead = Unread },
 		"backups failed":    func(f *Facts) { f.StackBackupsRead = Failed },
+		"turned off":        func(f *Facts) { f.Off = map[Kind]bool{StackNoBackup: true} },
 		"none can be there": func(f *Facts) { f.Stacks = nil },
 	} {
 		f := facts()
@@ -96,5 +97,23 @@ func TestNoBackup(t *testing.T) {
 		f := facts()
 		change(&f)
 		check(name, f, "local/stopped", "local/writes")
+	}
+}
+
+// Only what is Optional can be turned off.
+func TestOnlyOptionalFindingsAreTurnedOff(t *testing.T) {
+	t.Parallel()
+	all := map[Kind]bool{ContainerCrashed: true, ContainersSetAside: true, DiskFull: true}
+	f := Facts{Off: all, StacksRead: Done, Stacks: []*store.Stack{{ID: "a", Name: "a"}}, ContainersRead: Done, Containers: []engine.ContainerInfo{
+		{ID: "1", Name: "a-web", Stack: "a", State: "exited", Status: "Exited (1) 1 hour ago"},
+		{ID: "2", Name: "a-db.dill-previous", Stack: "a", State: "exited", Status: "Exited (0) 1 hour ago"}},
+		Disks: map[string]*Disk{"local": {Used: 0.95, At: now}}}
+	var got []Kind
+	for _, one := range Judge(f, now).Findings {
+		got = append(got, one.Kind)
+	}
+	slices.Sort(got)
+	if want := []Kind{ContainerCrashed, ContainersSetAside}; !slices.Equal(got, want) {
+		t.Error(got, "want", want)
 	}
 }

@@ -337,7 +337,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
 // media and observability write to storage and have no schedule, so Needs
 // attention has one row for both, and an ordinary row once only one is left.
 for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
-  test(`stacks with no backup are one row, until not needed, by keyboard: ${theme} ${width}`, async ({ page }, testInfo) => {
+  test(`stacks with no backup are one row, until not needed or turned off, by keyboard: ${theme} ${width}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.emulateMedia({ colorScheme: theme });
@@ -368,6 +368,22 @@ for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
     await attention();
     await expect(row).toHaveCount(0);
     await expect(one).toContainText('observability');
+
+    const box = page.locator('#switch-warn-no-backup');
+    const turn = async on => {
+      await page.goto(root + '/settings/alerts');
+      await expect(box).toBeChecked({ checked: !on });
+      await box.press('Space');
+      await page.locator('form.set-switch').filter({ has: box }).locator('button[type="submit"]').press('Enter');
+      await expect(page).toHaveURL(/saved=warn-no-backup/);
+      await expect(box).toBeChecked({ checked: on });
+      await fits();
+    };
+    await turn(false);
+    await page.screenshot({ path: testInfo.outputPath(`warnings-${theme}-${width}.png`), fullPage: true });
+    await attention();
+    await expect(page.locator('#attention-queue')).not.toContainText('No backup');
+    await turn(true);
 
     await page.goto(root + `${stackPath('media')}?tab=backups`);
     await need.press('Enter');

@@ -40,6 +40,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -240,8 +241,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
 				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
 					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
-					// A stack that needs no backup.
-					r.URL.Path == "/web/stacks/local/media/backups/not-needed"))
+					// A stack that needs no backup, and that warning's switch.
+					r.URL.Path == "/web/stacks/local/media/backups/not-needed" || r.URL.Path == "/settings/switches/warn-no-backup"))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
@@ -348,6 +349,7 @@ func main() {
 		defer pages.Webhooks.Close()
 		pages.Triggers = fixtureHookDispatcher{st}
 		if *syntheticStackJobs {
+			pages.Switches = switches.Open(filepath.Join(dir, switches.File), switches.Start{})
 			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
 				log.Fatal(err)
 			}

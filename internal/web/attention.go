@@ -488,6 +488,7 @@ func (h *homePages) pageSight(r *http.Request) (sight, func()) {
 // this machine's as its engine gave them.
 func (h *homePages) gather(ctx context.Context, see sight, inv inventory, reading ...string) (attentionInput, []engine.ContainerInfo) {
 	in := attentionInput{Now: time.Now().UTC()}
+	in.Off = h.warningsOff()
 	in.PendingAfter = h.Deploys.PendingAfter()
 	in.Names, in.Labels = namer(h.hostNamer()), map[string]string{}
 	for _, st := range inv.stacks {

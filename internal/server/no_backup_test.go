@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -89,10 +91,11 @@ func TestOnlyAnOwnersSessionSaysAStackNeedsNoBackup(t *testing.T) {
 	}
 }
 
-func TestNoBackupIsAnsweredOfEachStack(t *testing.T) {
+func TestNoBackupIsAnsweredAndTurnedOff(t *testing.T) {
 	t.Parallel()
 	rig := writingRig(t)
 	bot := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
+	rig.mcpOn("needs_attention")
 	held := rig.limited("app-read", auth.RightRead, "app")
 	ask := func(token, path string) findings.Answer {
 		return decodeAttention(t, rig.do(token, http.MethodGet, path, nil))
@@ -116,8 +119,8 @@ func TestNoBackupIsAnsweredOfEachStack(t *testing.T) {
 		"held":   {ask(held, "/api/attention"), mine},
 		"agent":  {ask(bot, "/api/agent/attention"), mine},
 	} {
-		if !slices.Equal(missing(c.got), c.want) {
-			t.Errorf("%s: %v", who, missing(c.got))
+		if !slices.Equal(missing(c.got), c.want) || c.got.Off == nil || len(c.got.Off) != 0 {
+			t.Errorf("%s: %v off %v", who, missing(c.got), c.got.Off)
 		}
 	}
 	// The page lists them as one.
@@ -142,5 +145,33 @@ func TestNoBackupIsAnsweredOfEachStack(t *testing.T) {
 	}
 	if got := missing(ask(rig.ownerToken, "/api/attention")); !slices.Equal(got, []string{"local/" + otherMarker}) {
 		t.Error("still listed:", got)
+	}
+
+	// Every warning off: each answer names what is, and alerts are judged all
+	// the same.
+	for _, name := range []switches.Name{switches.WarnNoBackup, switches.WarnChangedOutside, switches.WarnDiskFull, switches.WarnTriggerExpired} {
+		testutil.OK(t, rig.s.switches.Turn(name, false))
+	}
+	for who, got := range map[string]findings.Answer{"owner": ask(rig.ownerToken, "/api/attention"), "held": ask(held, "/api/attention"), "agent": ask(bot, "/api/agent/attention")} {
+		if len(missing(got)) != 0 || !slices.Equal(got.Off, findings.Optional) {
+			t.Errorf("%s: %v off %v", who, missing(got), got.Off)
+		}
+	}
+	text, failed := rig.tool(bot, "needs_attention", nil)
+	var told findings.Answer
+	if testutil.OK(t, json.Unmarshal([]byte(text), &told)); failed || !slices.Equal(told.Off, findings.Optional) {
+		t.Error("the tool:", text)
+	}
+	_, judged := rig.s.web.HeldFindings(t.Context())
+	if !slices.ContainsFunc(judged.Findings, func(f findings.Finding) bool { return f.Kind == findings.StackNoBackup }) {
+		t.Errorf("alerts are judged without what is off: %+v", judged.Findings)
+	}
+	testutil.OK(t, rig.s.switches.Turn(switches.Metrics, true))
+	if body := rig.send(withToken(rig.metricsKey, http.MethodGet, "/metrics")).Body.String(); strings.Contains(body, "stack_no_backup") || !strings.Contains(body, "brine_findings") {
+		t.Error("metrics with it off:", body)
+	}
+	testutil.OK(t, rig.s.switches.Turn(switches.WarnNoBackup, true))
+	if body := rig.send(withToken(rig.metricsKey, http.MethodGet, "/metrics")).Body.String(); !strings.Contains(body, `brine_findings{kind="stack_no_backup",severity="warn"} 1`) {
+		t.Error("metrics with it on:", body)
 	}
 }
