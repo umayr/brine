@@ -100,13 +100,13 @@ func TestReliabilitySettings(t *testing.T) {
 	}
 }
 
-func TestReliabilityNeedsWebhooks(t *testing.T) {
+func TestReliabilityNeedsSignIn(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	if w := r.post("/settings/reliability", url.Values{"minutes": {"5"}}); w.Code < 300 {
 		t.Errorf("all stacks: %d", w.Code)
 	}
-	if w := r.post("/web/stacks/local/web/reliability", nil); !strings.Contains(w.Body.String(), "webhooks are off") {
+	if w := r.post("/web/stacks/local/web/reliability", nil); !strings.Contains(w.Body.String(), "needs sign-in") {
 		t.Errorf("one stack: %s", w.Body.String())
 	}
 }

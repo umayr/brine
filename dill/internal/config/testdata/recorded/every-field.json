@@ -47,6 +47,9 @@
             "onChange": "createOrReplace"
           }
         ],
+        "check": [
+          "health"
+        ],
         "afterUp": [],
         "beforeDown": [],
         "afterDown": []
@@ -508,6 +511,20 @@
         "maxFile": 3,
         "compress": null
       }
+    },
+    "health": {
+      "image": "curlimages/curl",
+      "command": [
+        "curl",
+        "--fail",
+        "http://app"
+      ],
+      "environment": null,
+      "volumes": null,
+      "user": "",
+      "pullPolicy": "missing",
+      "dependsOn": null,
+      "afterJobs": null
     },
     "migrate": {
       "image": "example/app:1",

@@ -37,9 +37,6 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 }
 
 func (s *dispatching) loop(ctx context.Context) {
-	if !s.awaitOn(ctx) {
-		return
-	}
 	// Each step is tried until storage takes it, so an error here means only
 	// that the worker is stopping.
 	retry := func(step func() error) bool { return s.incoming.untilStored(ctx, step) == nil }
@@ -58,7 +55,7 @@ func (s *dispatching) loop(ctx context.Context) {
 	var lastMinute time.Time
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	for s.awaitOn(ctx) {
+	for ctx.Err() == nil {
 		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error {
 			return checked(errors.Join(s.settleUnknown(ctx), s.queueSchedules(ctx, s.now())))
 		}) {
@@ -130,7 +127,8 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 // nextIncoming is the oldest queued request that can be claimed now, or one
 // that has waited too long to be, or ErrNotFound. A stack runs one request at a
 // time, none after an unknown outcome, and a target perTarget besides backups. A
-// scheduled one also waits while others work on its stack.
+// scheduled one also waits while others work on its stack, and a signed one while
+// webhooks are off.
 func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingRequest, error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	type waiting struct {
@@ -149,7 +147,7 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 		}
 		t := w.Binding
 		_, late := t.late(w.CreatedAt, s.now())
-		if late || !w.held && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
+		if late || !w.held && (s.on() || !t.signed()) && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
 	}

@@ -95,7 +95,7 @@ func validateJobCapabilities(cfg *config.DillConfig, name string) error {
 func hookedCapabilities(cfg *config.DillConfig, services map[string]*config.Service) error {
 	var names []string
 	for _, s := range services {
-		for _, phase := range []string{"beforeUp", "afterUp"} {
+		for _, phase := range []string{"beforeUp", "check", "afterUp"} {
 			for _, change := range []string{"create", "replace"} {
 				names = append(names, config.MatchedJobs(s.Hooks, phase, change)...)
 			}

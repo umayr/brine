@@ -1640,7 +1640,10 @@ type Container struct {
 	NetworkOf string `protobuf:"bytes,21,opt,name=network_of,json=networkOf,proto3" json:"network_of,omitempty"`
 	// cut_off says that it has lost that network: "owner_down" while the other
 	// does not run, "due" once a start or restart would reach it, or empty.
-	CutOff        string `protobuf:"bytes,22,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
+	CutOff string `protobuf:"bytes,22,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
+	// writes_storage says that the container can write to storage that outlives
+	// it. Only a list of containers says it.
+	WritesStorage bool `protobuf:"varint,23,opt,name=writes_storage,json=writesStorage,proto3" json:"writes_storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1813,6 +1816,13 @@ func (x *Container) GetCutOff() string {
 		return x.CutOff
 	}
 	return ""
+}
+
+func (x *Container) GetWritesStorage() bool {
+	if x != nil {
+		return x.WritesStorage
+	}
+	return false
 }
 
 type InspectContainerRequest struct {
@@ -8540,7 +8550,7 @@ func (x *PlannedField) GetHostDefault() bool {
 
 type PlannedHook struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeUp or afterUp
+	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeUp, check or afterUp
 	Job           string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
 	Services      []string               `protobuf:"bytes,3,rep,name=services,proto3" json:"services,omitempty"`
 	Manual        bool                   `protobuf:"varint,4,opt,name=manual,proto3" json:"manual,omitempty"`
@@ -13873,7 +13883,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x94\x06\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xbb\x06\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -13897,7 +13907,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\fmemory_limit\x18\x14 \x01(\x03H\x03R\vmemoryLimit\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"network_of\x18\x15 \x01(\tR\tnetworkOf\x12\x17\n" +
-	"\acut_off\x18\x16 \x01(\tR\x06cutOff\x1a9\n" +
+	"\acut_off\x18\x16 \x01(\tR\x06cutOff\x12%\n" +
+	"\x0ewrites_storage\x18\x17 \x01(\bR\rwritesStorage\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +

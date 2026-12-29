@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -66,7 +67,8 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	return r.run(ctx, names)
 }
 
-func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks) []string {
+// hookPrerequisites are the services that the jobs of an up phase need.
+func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks, phase string) []string {
 	seen := map[string]bool{}
 	deps := map[string]bool{}
 	var visit func(string)
@@ -85,11 +87,9 @@ func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks) []string 
 			}
 		}
 	}
-	for _, ev := range []string{"beforeUp"} {
-		for _, ch := range []string{"create", "replace"} {
-			for _, n := range config.MatchedJobs(h, ev, ch) {
-				visit(n)
-			}
+	for _, ch := range []string{"create", "replace"} {
+		for _, n := range config.MatchedJobs(h, phase, ch) {
+			visit(n)
 		}
 	}
 	var out []string
@@ -109,7 +109,26 @@ type jobRun struct {
 
 	named string // the job `dill job` named: it runs even if manual
 	retry bool   // applies to the named job only
+
+	// checking says that the jobs are a deployment's checks, and checked is
+	// told how each of them ended.
+	checking bool
+	checked  func(string, CheckResult, error)
 }
+
+// CheckResult is how a deployment's check ended.
+type CheckResult int
+
+const (
+	CheckPassed  CheckResult = iota
+	CheckFailed              // it did not pass, or could not run
+	CheckStopped             // the deployment was over, and it is not running
+	CheckUnknown             // whether it has ended cannot be told
+)
+
+// errUnknownEnd is matched by the error of a job whose end the engine does not
+// tell.
+var errUnknownEnd = errors.New("outcome unknown")
 
 func (r *jobRun) run(ctx context.Context, names []string) error {
 	r.mu.Lock()
@@ -143,8 +162,29 @@ func (r *jobRun) visit(ctx context.Context, n string) error {
 			}
 		}
 		err = r.execute(ctx, n, j)
+		if r.checking {
+			err = r.report(ctx, n, err)
+		}
 	}
 	r.completed[n] = err
+	return err
+}
+
+// report names the check in why it did not pass, and tells how it ended.
+func (r *jobRun) report(ctx context.Context, n string, err error) error {
+	result := CheckPassed
+	switch {
+	case err == nil:
+	case errors.Is(err, errUnknownEnd):
+		result, err = CheckUnknown, fmt.Errorf("check %q: %w", n, err)
+	case ctx.Err() != nil:
+		result, err = CheckStopped, fmt.Errorf("check %q stopped: %w", n, err)
+	default:
+		result, err = CheckFailed, fmt.Errorf("check %q failed: %w", n, err)
+	}
+	if r.checked != nil {
+		r.checked(n, result, err)
+	}
 	return err
 }
 
@@ -259,7 +299,9 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	if err != nil {
 		return err
 	}
-	if pullsJob(j, exists) {
+	// A check's image was pulled before anything changed, and is not pulled
+	// again beside the new containers.
+	if pullsJob(j, exists) && !(r.checking && exists) {
 		if err = dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
@@ -295,7 +337,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		spec := orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Container: j.Container(), Networks: networks, Labels: map[string]string{
+		spec := orchestrator.JobSpec{Check: r.checking, Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Container: j.Container(), Networks: networks, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
@@ -332,12 +374,15 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 // attempt starts a created job container and waits for it. It returns an error
 // unless the engine shows a known success or failure.
 func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revision string) (jobRecord, error) {
-	unknown := fmt.Errorf("job %q outcome unknown; inspect container %s (%s)", n, jobContainerName(r.stack, n), id)
+	unknown := r.unknownEnd(n, id)
 	if err := ctx.Err(); err != nil {
 		return jobRecord{}, fmt.Errorf("job %q was not started; container %s retained: %w", n, jobContainerName(r.stack, n), err)
 	}
 	start := func(ctx context.Context) error { return r.engine.StartJob(ctx, id) }
 	if err := dag.Whole(ctx, 0, start); err != nil {
+		if r.checking {
+			return jobRecord{}, r.unfinished(ctx, n, id, err)
+		}
 		return jobRecord{}, fmt.Errorf("%w: %w", unknown, err)
 	}
 	waitCtx := ctx
@@ -350,6 +395,9 @@ func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revis
 	if err != nil || !result.Known {
 		// Only the job's own deadline stops it. Cancellation leaves it alone.
 		if j.Timeout == nil || ctx.Err() != nil || !errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+			if r.checking {
+				return jobRecord{}, r.unfinished(ctx, n, id, err)
+			}
 			return jobRecord{}, unknown
 		}
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobStopTimeout)
@@ -371,6 +419,33 @@ func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revis
 }
 
 const jobStopTimeout = time.Minute
+
+func (r *jobRun) unknownEnd(n, id string) error {
+	return fmt.Errorf("job %q %w; inspect container %s (%s)", n, errUnknownEnd, jobContainerName(r.stack, n), id)
+}
+
+// unfinished stops a check whose end was not seen, so that nothing is put back
+// while it runs, and says why it did not pass. cause is what the engine said.
+func (r *jobRun) unfinished(ctx context.Context, n, id string, cause error) error {
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobStopTimeout)
+	defer cancel()
+	// One that has ended or never started may refuse: the container says.
+	_ = r.engine.StopService(stop, id)
+	state, err := r.engine.InspectJob(stop, id)
+	if err != nil || !state.Exited && !state.Created {
+		return r.unknownEnd(n, id)
+	}
+	name := jobContainerName(r.stack, n)
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("job %q did not end; container %s retained: %w", n, name, ctx.Err())
+	case state.Created:
+		return fmt.Errorf("job %q did not start; container %s retained: %w", n, name, cause)
+	}
+	return fmt.Errorf("job %q ended with no result; container %s retained: %w", n, name, cmp.Or(cause, errUnknownResult))
+}
+
+var errUnknownResult = errors.New("the engine gave no exit status")
 
 type jobOutcome int
 
@@ -549,13 +624,14 @@ func (d *deployment) forgetJobs(ctx context.Context) error {
 	return nil
 }
 
-// blocked reports why a new attempt must not start.
+// blocked reports why a new attempt must not start. A check that never started
+// does not block: it changes nothing, so it is just run.
 func (r *jobRun) blocked(n string, last jobRecord, retry bool) error {
 	name := jobContainerName(r.stack, n)
 	switch {
 	case last.outcome == jobRunning:
 		return blockedError{fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)}
-	case !retry && (last.outcome == jobCreated || last.outcome == jobUnknown):
+	case !retry && (last.outcome == jobCreated && !r.cfg.Checks()[n] || last.outcome == jobUnknown):
 		return blockedError{fmt.Errorf("job %q last outcome is %s (container %s): check what it changed, then run `dill job %s --retry`", n, last.outcome, name, n)}
 	}
 	return nil

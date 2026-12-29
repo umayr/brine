@@ -163,6 +163,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{host}/{name}/backups":             {"stack.backup.schedule", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/run":         {"stack.backup.run", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/remove":      {"stack.backup.remove", []string{"name"}},
+	"POST /web/stacks/{host}/{name}/backups/not-needed":  {"stack.backup.not_needed", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/pull":            {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/push":            {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{host}/{name}/git":                {"stack.git.source", []string{"name"}},

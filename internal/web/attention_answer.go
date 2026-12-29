@@ -94,7 +94,7 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	if in.PeopleUnread {
 		add(findings.SourcePeople, findings.WhyFailed)
 	}
-	return answer(told, others, unjudged)
+	return answer(told, others, unjudged, in.Off)
 }
 
 // AttentionOfStacks is Attention of a token that is for these stacks alone, such
@@ -110,7 +110,7 @@ func (h *Handler) switchedOff(source findings.Source) bool {
 	case findings.SourceHosts:
 		return h.fleet == nil || len(h.fleet.dir.List()) == 0
 	case findings.SourceStackBackups, findings.SourceTriggers, findings.SourceDeliveries, findings.SourceAlerts:
-		return h.hooks() == nil
+		return h.Webhooks == nil && !h.WebhooksFailed
 	case findings.SourceBackups:
 		return h.backup() == nil
 	}
@@ -177,7 +177,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 			}
 		case findings.SourceStacks, findings.SourceDeploys, findings.SourceAutoDeploys, findings.SourceWaiting, findings.SourceMoves:
 		case findings.SourceStackBackups:
-			if h.hooks() == nil {
+			if h.switchedOff(n.Source) {
 				continue
 			}
 		default:
@@ -199,7 +199,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 		findings.SourceSwitches} {
 		unjudged = append(unjudged, findings.Unjudged{Source: source, Why: findings.WhyNotToToken})
 	}
-	return answer(told, nil, unjudged)
+	return answer(told, nil, unjudged, in.Off)
 }
 
 // unjudged is n as a program is told it, with its host's name.
@@ -247,10 +247,16 @@ func (h *Handler) told(item attentionItem) findings.Told {
 }
 
 // answer puts an Answer together, with empty lists and not null ones.
-func answer(told, others []findings.Told, unjudged []findings.Unjudged) findings.Answer {
+func answer(told, others []findings.Told, unjudged []findings.Unjudged, off map[findings.Kind]bool) findings.Answer {
 	slices.SortStableFunc(unjudged, func(a, b findings.Unjudged) int {
 		return cmp.Or(cmp.Compare(a.Source, b.Source), cmp.Compare(a.HostName, b.HostName), cmp.Compare(a.Host, b.Host))
 	})
-	return findings.Answer{AllClear: len(told) == 0 && len(unjudged) == 0,
+	turnedOff := []findings.Kind{}
+	for _, kind := range findings.Optional {
+		if off[kind] {
+			turnedOff = append(turnedOff, kind)
+		}
+	}
+	return findings.Answer{Off: turnedOff, AllClear: len(told) == 0 && len(unjudged) == 0,
 		Findings: append([]findings.Told{}, told...), Others: append([]findings.Told{}, others...), NotJudged: append([]findings.Unjudged{}, unjudged...)}
 }

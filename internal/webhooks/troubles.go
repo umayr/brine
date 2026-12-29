@@ -1,0 +1,190 @@
+package webhooks
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Some of what Needs attention lists is alerted of. No event says it: whoever
+// judges gives what it finds wrong now, and alert_state keeps what each
+// destination was told of. What is wrong is not decided here.
+
+// What a Trouble is of.
+const (
+	TroubleEngine = "engine" // this machine's container engine
+	TroubleDisk   = "disk"
+	TroubleJob    = "job"
+	TroubleBackup = "backup" // overdue: a stack's, or Brine's own with no stack
+)
+
+// troubleAlerts is the kind of alert each is told as, and the state that is
+// kept once it was. A job's is which run of it was wrong.
+var troubleAlerts = map[string]struct{ kind, state string }{
+	TroubleEngine: {"host", "gone"},
+	TroubleDisk:   {"disk_full", "full"},
+	TroubleJob:    {"job_failed", ""},
+	TroubleBackup: {"backup_failed", "overdue"},
+}
+
+// Trouble is one thing that is wrong now.
+type Trouble struct {
+	// Subject names it, the same for as long as it is the same trouble.
+	Subject string
+	Of      string
+	// State is what a message says of it: of a job "failed" or "unknown", of a
+	// backup "overdue" or "missing", of a disk how full it is.
+	State         string
+	Stack, Target Resource
+	Job           string
+	// Request and Container are the run of a job, each as far as it is known.
+	Request, Container string
+	// Quiet is remembered as told and never told, as a cancelled run is.
+	Quiet bool
+	// After is how long it lasts before it is told.
+	After time.Duration
+	// Unless is the subject of another alert that, while it stands, told this.
+	Unless string
+}
+
+// troublePrefix starts the subjects of troubles in alert_state.
+const troublePrefix = "found|"
+
+// BackupSubject is that of the alert of a failed backup of a stack on a target,
+// or of Brine's own with neither.
+func BackupSubject(stackID, targetID string) string {
+	if stackID == "" {
+		return "brine-backup"
+	}
+	return "backup|" + stackID + "|" + targetID
+}
+
+// jobRun is a run of a job.
+type jobRun struct{ request, container string }
+
+// after is what to keep of the run where was was kept, and whether it is
+// another run. Its record may be removed and its container read later, so only
+// what is known of both runs tells them apart.
+func (r jobRun) after(was string) (keep string, another bool) {
+	request, container, _ := strings.Cut(was, " ")
+	differs := func(a, b string) bool { return a != "" && b != "" && a != b }
+	if was == "" || differs(request, r.request) || differs(container, r.container) {
+		return r.request + " " + r.container, true
+	}
+	return cmp.Or(r.request, request) + " " + cmp.Or(r.container, container), false
+}
+
+func (t Trouble) change() alertChange {
+	a := troubleAlerts[t.Of]
+	c := alertChange{kinds: []string{a.kind}, subject: troublePrefix + t.Subject, state: a.state, quiet: t.Quiet, unless: t.Unless,
+		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job}}
+	if t.Of == TroubleJob {
+		c.run = &jobRun{t.Request, t.Container}
+	}
+	return c
+}
+
+// WantsTroubles reports whether a destination wants a kind of alert that a
+// Trouble is told as.
+func (s *alerts) WantsTroubles(ctx context.Context) (bool, error) {
+	all, e := s.destinations(ctx, s.db)
+	return slices.ContainsFunc(all, func(d savedDestination) bool {
+		for _, a := range troubleAlerts {
+			if !d.Broken && slices.Contains(d.Kinds, a.kind) {
+				return true
+			}
+		}
+		return false
+	}), e
+}
+
+// ForgetTroubles starts the times of what has to last again.
+func (s *alerts) ForgetTroubles() {
+	s.troubles.Lock()
+	defer s.troubles.Unlock()
+	s.since = nil
+}
+
+// WatchTroubles takes what is wrong now and tells each destination what is news
+// to it. over says of a subject that is not among troubles whether it was judged
+// and is well, or gone; of the others nothing changes.
+func (s *alerts) WatchTroubles(ctx context.Context, troubles []Trouble, over func(subject string) bool) error {
+	s.troubles.Lock()
+	defer s.troubles.Unlock()
+	now, since := s.now(), map[string]time.Time{}
+	present := map[string]bool{}
+	var due []Trouble
+	for _, t := range troubles {
+		present[t.Subject] = true
+		if t.After > 0 {
+			first, ok := s.since[t.Subject]
+			if !ok {
+				first = now
+			}
+			since[t.Subject] = first
+			if now.Sub(first) < t.After {
+				continue
+			}
+		}
+		due = append(due, t)
+	}
+	for subject, first := range s.since {
+		if !present[subject] && !over(subject) {
+			since[subject] = first
+		}
+	}
+	s.since = since
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		all, e := s.destinations(ctx, tx)
+		if e != nil {
+			return e
+		}
+		for _, d := range all {
+			if d.Broken {
+				continue
+			}
+			if e := s.endTroubles(ctx, tx, d.AlertDestination, present, over); e != nil {
+				return e
+			}
+			for _, t := range due {
+				if e := s.alertOne(ctx, tx, d.AlertDestination, t.change()); e != nil {
+					return e
+				}
+			}
+		}
+		return nil
+	})
+	if e != nil && ctx.Err() == nil {
+		s.alertLost()
+	}
+	return e
+}
+
+// endTroubles forgets what d was told of that is over. Only the engine is said
+// to be back.
+func (s *alerts) endTroubles(ctx context.Context, tx *sql.Tx, d AlertDestination, present map[string]bool, over func(string) bool) error {
+	subjects, e := all(ctx, tx, func(v *string) []any { return []any{v} }, "SELECT subject FROM alert_state WHERE destination=? AND substr(subject,1,?)=?", d.ID, len(troublePrefix), troublePrefix)
+	if e != nil {
+		return e
+	}
+	for _, subject := range subjects {
+		name := strings.TrimPrefix(subject, troublePrefix)
+		if present[name] || !over(name) {
+			continue
+		}
+		if name == TroubleEngine {
+			back := Trouble{Subject: name, Of: TroubleEngine, State: "back", Target: Resource{ID: "local"}}.change()
+			back.state, back.back = "", true
+			if e := s.alertOne(ctx, tx, d, back); e != nil {
+				return e
+			}
+		}
+		if e := write(ctx, tx, forgetState, d.ID, subject); e != nil {
+			return e
+		}
+	}
+	return nil
+}

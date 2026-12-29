@@ -16,7 +16,7 @@ module settings
 /// Settings, Updates.
 updates: Updates
 
-/// Settings, Reliability. Needs webhooks.
+/// Settings, Reliability. Needs sign-in.
 reliability: Reliability
 
 /// Settings, Reliability: limits for apps without their own.
@@ -32,7 +32,7 @@ networks: Networks
 /// A group here takes the place of a saved one of the same name, with its note and update rule.
 groups: Mapping<String(length.isBetween(1, 60)), Listing<String>>
 
-/// Settings, Alerts: where Brine sends them, by the destination's name. Needs webhooks.
+/// Settings, Alerts: where Brine sends them, by the destination's name. Needs sign-in.
 alerts: Mapping<String(length.isBetween(1, 60)), Alert>
 
 /// Settings, Backup: destinations for stacks, by name.
@@ -53,14 +53,31 @@ metricsHistory: MetricsHistory
 /// Serve GET /metrics for Prometheus, as `--metrics` does.
 metrics: Boolean?
 
-/// Webhooks, alerts and reliability on or off, as `--webhooks-enabled` says.
+/// Webhooks on or off, as `--webhooks-enabled` says. Alerts and schedules stay on.
 webhooks: Boolean?
 
 /// Let the owner open a shell in the containers on Brine's own host, as `--console` does.
 console: Boolean?
 
+/// Settings, Alerts: what Needs attention warns of. All are on by default.
+warnings: Warnings
+
 /// Sign-in through a provider, and the address people open Brine at.
 signIn: SignIn
+
+class Warnings {
+  /// A stack that writes to storage and has no backup schedule.
+  noBackup: Boolean?
+
+  /// A stack changed outside Brine.
+  changedOutside: Boolean?
+
+  /// A disk that is nearly full. A destination's alert of it is not affected.
+  diskFull: Boolean?
+
+  /// An incoming trigger past its end date.
+  triggerExpired: Boolean?
+}
 
 class Updates {
   /// Check for newer images.

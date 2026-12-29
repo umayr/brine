@@ -645,6 +645,10 @@
           "type": "Mapping<ResourceName,UpHook>",
           "doc": "Jobs run before the service is started, by name."
         },
+        "check": {
+          "type": "Listing<ResourceName>",
+          "doc": "Names of jobs that check that the service works, run one after the other\nwhen it is created or replaced: once every service of the deployment is\nready, and before the containers it replaces are removed. A check that\nfails undoes an update with rollback; without rollback the new containers\nstay. A check must change nothing, so it cannot be \"manual\", mount a volume\nor bind read-write or be in another hook, and its `afterJobs` can name only\nchecks. Dill holds it to no more than that: a request that a check sends\ncan still change the app."
+        },
         "afterUp": {
           "type": "Mapping<ResourceName,UpHook>",
           "doc": "Jobs run after the service is started, by name."

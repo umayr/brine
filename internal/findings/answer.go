@@ -14,6 +14,9 @@ type Answer struct {
 	// stacks. Pages list them apart and do not count them, and so does AllClear.
 	Others    []Told     `json:"others"`
 	NotJudged []Unjudged `json:"not_judged"`
+	// Off are the kinds that are turned off, so that nothing is found of them
+	// and AllClear says nothing of them.
+	Off []Kind `json:"off"`
 }
 
 // Told is a finding in an Answer.
@@ -77,4 +80,5 @@ const (
 	PeopleWaiting        Kind = "people_waiting"
 	PeopleListNearlyFull Kind = "people_list_nearly_full"
 	SwitchesUnreadable   Kind = "switches_unreadable"
+	SchedulesNotRunning  Kind = "schedules_not_running"
 )

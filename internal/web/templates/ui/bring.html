@@ -21,7 +21,7 @@
 {{define "ui/bring-start"}}<fieldset class="bring-start">
   <input type="hidden" name="start" value="yes">
   <label class="stack-check"><input type="checkbox" class="ui-switch" name="auto_rollback"{{if .AutoRollback}} checked{{end}}><span>Roll back an automatic deploy that fails</span></label>
-  {{if .RuleOff}}{{template "ui/off" (dict "Label" "Update by itself")}}{{else}}
+  {{if .RuleOff}}{{template "ui/off" (dict "Label" "Update by itself" "Why" .RuleOff)}}{{else}}
   <label class="stack-check"><input type="checkbox" class="ui-switch" name="rule"{{if .Rule}} checked{{end}}><span>Update by itself</span></label>
   <div class="stack-update-rule-edit bring-rule">{{template "ui/update-rule-fields" .}}</div>{{end}}
 </fieldset>{{end}}

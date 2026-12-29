@@ -34,6 +34,8 @@ type oldApp struct {
 	worker bool
 	// conf is a folder the database mounts beside its volume, or "".
 	conf string
+	// jobs are the recipe's, as Pkl entries.
+	jobs string
 	// restart is the policy both containers have.
 	restart string
 }
@@ -108,7 +110,7 @@ func (a *oldApp) recipe(web string) {
 		services["web"] = strings.Replace(server, `["db"] {}`, `["db"] {}; ["worker"] {}`, 1)
 		a.f.t.Cleanup(func() { removeNow(a.f.env, a.f.stack+"-worker") })
 	}
-	a.f.recipeWith(fmt.Sprintf(`volumes { ["data"] { ownership = "external"; engineName = %q } };`, a.data), services)
+	a.f.recipeWith(fmt.Sprintf(`volumes { ["data"] { ownership = "external"; engineName = %q } }; jobs { %s };`, a.data, a.jobs), services)
 }
 
 // webServer serves the volume and ends when told to, so that the tests do not

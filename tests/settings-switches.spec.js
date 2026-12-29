@@ -85,10 +85,12 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
 
   // Webhooks, history and backup are on from the start.
   await turn(page, 'webhooks', false);
-  await expect(page.locator('#hooks-view')).toHaveCount(0);
+  // Alerts and schedules have nothing to do with the switch.
+  await expect(page.locator('#hooks-view')).toBeVisible();
   await page.goto(`${base}/settings/alerts`);
-  await page.getByRole('link', { name: 'Switch on' }).press('Enter');
-  await page.waitForURL('**/settings/webhooks');
+  await expect(page.locator('form[hx-post="/settings/alerts"]')).toHaveCount(1);
+  await page.goto(`${base}/settings/reliability`);
+  await expect(page.locator('#rel-start')).toBeEnabled();
   await turn(page, 'webhooks', true);
   await expect(page.locator('#hooks-view')).toBeVisible();
 

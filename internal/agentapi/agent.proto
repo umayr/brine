@@ -387,6 +387,9 @@ message Container {
   // cut_off says that it has lost that network: "owner_down" while the other
   // does not run, "due" once a start or restart would reach it, or empty.
   string cut_off = 22;
+  // writes_storage says that the container can write to storage that outlives
+  // it. Only a list of containers says it.
+  bool writes_storage = 23;
 }
 
 message InspectContainerRequest {
@@ -1426,7 +1429,7 @@ message PlannedField {
 }
 
 message PlannedHook {
-  string phase = 1; // beforeUp or afterUp
+  string phase = 1; // beforeUp, check or afterUp
   string job = 2;
   repeated string services = 3;
   bool manual = 4;

@@ -75,7 +75,7 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	if s.cfg.NameAlert != nil {
 		name = s.cfg.NameAlert(ctx, item.Stack, item.Target)
 	}
-	if item.Kind == "host" && name.Gone {
+	if (item.Kind == "host" || item.Kind == "disk_full") && name.Gone {
 		return alertLine{}, false
 	}
 	stack, host := name.Stack, name.Host
@@ -92,9 +92,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	if name.At != "" {
 		page = "/stacks/" + name.At
 	}
-	history := page
+	history, backups := page, page
 	if name.At != "" {
-		history += "?tab=history"
+		history, backups = page+"?tab=history", page+"?tab=backups"
 	}
 	action := item.Action
 	if action == "" {
@@ -108,6 +108,29 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	switch {
 	case item.Type == "brine.backup_failed":
 		who, text, link = "", "Brine's own backup failed. Open Settings, Backup.", "/settings/backup"
+	case item.Type == "found.backup" && item.Stack.ID == "":
+		is(toneWarn, "Overdue")
+		who, text, link = "", "Brine's own backup is overdue. Open Settings, Backup.", "/settings/backup"
+	case item.Type == "found.backup" && item.State == "missing":
+		is(toneWarn, "Overdue")
+		text, link = "no backup recorded within its limit. Open the stack's Backups.", backups
+	case item.Type == "found.backup":
+		is(toneWarn, "Overdue")
+		text, link = "backup overdue. Open the stack's Backups.", backups
+	case item.Type == "found.job" && item.State == "unknown":
+		is(toneUnknown, "Unknown")
+		text, link = "job "+item.Job+" outcome unknown. Check what it changed before running it again.", history
+	case item.Type == "found.job":
+		text, link = "job "+item.Job+" failed. Open the stack's History.", history
+	case item.Type == "found.engine" && item.State == "back":
+		is(toneOK, "Recovered")
+		text, link = "container engine answers again.", "/containers?host=local"
+	case item.Type == "found.engine":
+		is(toneErr, "Unavailable")
+		text, link = "container engine unavailable for over 5 minutes. Check the engine.", "/containers?host=local"
+	case item.Type == "found.disk":
+		is(toneErr, "Full")
+		text, link = item.State+" full. Free up space on the engine's disk.", "/hosts/"+url.PathEscape(cmp.Or(name.HostID, "local"))
 	case item.Kind == "host":
 		link = "/hosts/" + url.PathEscape(name.HostID)
 		if name.HostID == "" {
@@ -196,6 +219,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	} else if item.Type == "brine.backup_failed" {
 		who = "Brine's own backup"
 		detail = "The backup failed. Open Settings, Backup."
+	} else if item.Type == "found.backup" {
+		who = "Brine's own backup"
+		detail = "The backup is overdue. Open Settings, Backup."
 	}
 	return alertLine{Kind: item.Kind, Stack: name.Stack, Host: host, Text: clip(text, maxAlertLine+40), Link: link, Services: services, ServiceWords: words,
 		who: who, detail: detail, named: named, state: state, tone: tone}, true

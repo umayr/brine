@@ -24,7 +24,7 @@ import (
 // for a stack that cannot be, and no rule of a group is removed while one of the
 // settings file's members of it is not found. It reads Brine's own files and database only.
 func (h *Handler) SyncGroupRules(ctx context.Context) {
-	if h.hooks() == nil {
+	if h.Webhooks == nil {
 		return
 	}
 	targets, ok := h.Triggers.(backupTargets)
@@ -37,7 +37,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	triggers, err := h.hooks().Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	if err != nil {
 		return
 	}
@@ -117,7 +117,7 @@ func (h *groupPages) groupRuleProblem(stackID string) string {
 }
 
 func (h *groupPages) dropRule(ctx context.Context, t webhooks.Trigger) {
-	if err := h.hooks().DeleteTrigger(ctx, t.ID, t.Version); err != nil {
+	if err := h.Webhooks.DeleteTrigger(ctx, t.ID, t.Version); err != nil {
 		log.Printf("update rule from a group could not be removed: %v", err)
 	}
 }

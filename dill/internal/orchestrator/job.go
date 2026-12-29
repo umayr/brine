@@ -46,6 +46,10 @@ type JobSpec struct {
 	// Networks are the declared ones it joins, which the caller has had made.
 	// With none it joins Network.
 	Networks []config.ResolvedNetwork
+	// Check says that the job runs as a deployment's check, whose result the
+	// deployment tells when it is over rather than each call to the engine.
+	// Nothing of it goes on the container.
+	Check bool
 }
 
 // creation is the job's container as both adapters build a service's, so that

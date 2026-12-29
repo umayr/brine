@@ -35,6 +35,7 @@ jobs {
     init = true
     logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3 }
   }
+  ["health"] { image = "curlimages/curl"; command { "curl"; "--fail"; "http://app" } }
 }
 services {
   ["db"] {
@@ -80,7 +81,7 @@ services {
       ["dns"] { target = 53; published = 5353; protocol = "udp" }
       ["port-9000"] { target = 9000 }
     }
-    hooks { beforeUp { ["migrate"] {} } }
+    hooks { beforeUp { ["migrate"] {} }; check { "health" } }
     dependsOn {
       ["db"] { condition = "started"; onReplace = "restart" }
       ["cache"] { required = false }

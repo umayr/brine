@@ -392,13 +392,13 @@ func (h *movePages) moveReviewView(ctx context.Context, stack *store.Stack, r mo
 // with left, what is still bound to an earlier one.
 func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left bool) (out []moveLink) {
 	targets, ok := h.Triggers.(backupTargets)
-	if !ok || h.hooks() == nil {
+	if !ok || h.Webhooks == nil {
 		return nil
 	}
 	id, now := stackID(stack), targets.BackupTargetID(stack)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	triggers, err := h.hooks().Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	if err != nil {
 		return []moveLink{{"Schedules and triggers cannot be read", "/settings/webhooks"}}
 	}

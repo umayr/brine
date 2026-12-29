@@ -107,8 +107,8 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	if (run.Schedule != nil || old.Schedule != nil) && !auth.CookieAuthenticated(r) {
 		return run, errRunScheduleSession
 	}
-	if run.Schedule != nil && h.hooks() == nil {
-		return run, runs.Invalid("A schedule needs webhooks to be enabled in the server configuration.")
+	if run.Schedule != nil && h.Webhooks == nil {
+		return run, runs.Invalid("Schedules are not available. " + h.noWebhooks())
 	}
 	if len(in.Stacks) > runs.MaxStacks {
 		in.Stacks = in.Stacks[:runs.MaxStacks+1]
@@ -127,7 +127,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.hooks().BackupTrigger(ctx, m.Identity); err != nil || t == nil {
+				if t, err := h.Webhooks.BackupTrigger(ctx, m.Identity); err != nil || t == nil {
 					return run, runs.Invalid(st.Name + " has no backup scheduled on its Backups tab.")
 				}
 			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.Identity, TargetID: m.TargetID, Action: run.Action}) != nil {
@@ -186,7 +186,7 @@ var runReasons = map[string]string{
 	"no_backup_schedule":     "No backup is scheduled on the stack's Backups tab.",
 	"backup_schedule_off":    "The stack's backup schedule is off.",
 	"backup_unreadable":      "The stack's backup schedule cannot be read.",
-	"schedules_off":          "Backups and schedules need webhooks to be enabled.",
+	"schedules_off":          "Backups and schedules are not available here. Brine's log says why.",
 	"files_changed":          "The stack's files changed since the plan.",
 	"bindings_changed":       "The stack's secret bindings changed since the plan.",
 	"review_replaced":        "The stack was planned again since.",

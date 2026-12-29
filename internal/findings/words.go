@@ -96,6 +96,8 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 	if failed := FailedStep(steps); failed != nil && rec.ActionName() != hostdeploy.ActionJob {
 		if of := StepName(failed.GetResource()); of != "" {
 			switch cause := host.Reason(failed.GetCause()); {
+			case failed.GetKind() == string(host.StepCheck):
+				return "check " + of + " failed"
 			case failed.GetKind() == string(host.StepJob):
 				return "job " + of + " failed"
 			case cause == host.ReasonExited || cause == host.ReasonOutOfMemory:
@@ -299,6 +301,8 @@ func Capitalize(s string) string {
 // it did.
 func FailedWords(s *agentapi.DeployStep, name string) string {
 	switch cause := host.Reason(s.GetCause()); {
+	case s.GetKind() == string(host.StepCheck):
+		return "Check " + name + " failed."
 	case cause == host.ReasonOutOfMemory:
 		return Sentence(name) + " ran out of memory and was killed."
 	case cause == host.ReasonExited && s.ExitCode == nil:

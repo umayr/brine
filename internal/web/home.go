@@ -424,10 +424,11 @@ type dashAlert struct {
 	Since                                             string
 	At                                                time.Time
 	Actions                                           []alertAction
+	Stacks                                            []attentionStack
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions(), Stacks: i.Stacks}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
@@ -450,7 +451,10 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 		// A stack's item is known by the stack's "host/name", any other by its
 		// title.
 		key := cmp.Or(stackOf(item.Href), item.Title)
-		named[key] = true
+		// A stack's row says nothing of having no backup, so what it does say
+		// still gets its own alert.
+		backup := item.code == findings.StackNoBackup
+		named[key] = named[key] || !backup
 		if id, ok := strings.CutPrefix(item.Href, hostsPath+"/"); ok && !strings.Contains(id, "/") {
 			hostItem[id] = true
 		}
@@ -464,7 +468,7 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 			alert := alertOf(item)
 			alert.On = cmp.Or(alert.On, on[key])
 			alerts = append(alerts, alert)
-			told[key] = true
+			told[key] = told[key] || !backup
 		}
 	}
 	more = max(len(items)-attentionPanelLimit, 0)

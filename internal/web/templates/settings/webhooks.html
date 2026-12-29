@@ -2,9 +2,10 @@
 {{define "title"}}Webhooks — Brine{{end}}
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "webhooks")}}<div class="ui-settings-body">
- <div class="ui-head"><h1 class="ui-head-title">Webhooks</h1>{{if .On}}<span class="ui-head-spacer"></span><button class="ui-live" id="hooks-refresh" type="button">{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}</div>
- {{template "ui/switch" (dict "S" .Switch "Label" "Webhooks, alerts and starting apps again" "Weakens" "off" "Help" "Sends Brine's events to your own address and alerts you, lets a signed request or a daily time start an action on a stack, and starts an app again when it is in trouble.")}}
- {{if .On}}
+ <div class="ui-head"><h1 class="ui-head-title">Webhooks</h1>{{if not .Off}}<span class="ui-head-spacer"></span><button class="ui-live" id="hooks-refresh" type="button">{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}</div>
+ {{template "ui/switch" (dict "S" .Switch "Label" "Webhooks" "Weakens" "off" "Help" "Sends events to your own address and takes signed requests. Alerts, schedules, updates and starting apps again go on while this is off.")}}
+ {{with .Off}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Webhooks not available" "Why" . "Role" "alert")}}{{end}}
+ {{if not .Off}}
  <noscript><p class="ui-note">This page needs JavaScript.</p></noscript>
  <nav class="ui-tabs" id="hooks-tabs" aria-label="Webhook sections"><a href="#outgoing">Outgoing</a><a href="#incoming">Incoming</a><a href="#deliveries">Deliveries</a></nav>
  <div id="hooks-health"></div>
@@ -12,7 +13,7 @@
  <div id="hooks-view" aria-busy="true"><span class="sr-only">Loading webhooks</span><div class="ui-lines-wait" aria-hidden="true"><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span></div></div>
  {{end}}
 </div></div>
-{{if .On}}
+{{if not .Off}}
 <dialog class="ui-dialog" id="hooks-dialog" aria-labelledby="hooks-dialog-title"><div class="ui-dialog-panel"><h2 class="ui-dialog-heading" id="hooks-dialog-title"></h2><div id="hooks-dialog-body"></div></div></dialog>
 <script src="{{static "webhooks.js"}}" defer></script>
 {{end}}

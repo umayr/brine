@@ -69,6 +69,26 @@ func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 	})
 }
 
+// pullJobs pulls the images of the jobs that running names runs.
+func (r *jobRun) pullJobs(ctx context.Context, names []string) error {
+	for _, n := range r.cfg.WithAfterJobs(names) {
+		j := r.cfg.Jobs[n]
+		if j == nil {
+			return fmt.Errorf("unknown job %q", n)
+		}
+		exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
+		if err != nil {
+			return err
+		}
+		if pullsJob(j, exists) {
+			if err := dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
+				return fmt.Errorf("pull job %q image failed", n)
+			}
+		}
+	}
+	return nil
+}
+
 // probeMounting has the engine try the container spec of each such job, so
 // that one it rejects, such as for a missing bind source or device, fails before any
 // change.

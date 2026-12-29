@@ -255,6 +255,11 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 	}
 	var canonical []Hook
 	switch phase {
+	case "check":
+		if change != "create" && change != "replace" {
+			return nil
+		}
+		return slices.Clone(h.Check)
 	case "beforeUp":
 		canonical = h.BeforeUp
 	case "afterUp":
@@ -277,10 +282,85 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 
 // LifecycleHooks holds the lifecycle events.
 type LifecycleHooks struct {
-	BeforeUp   []Hook `json:"beforeUp"`
-	AfterUp    []Hook `json:"afterUp"`
-	BeforeDown []Hook `json:"beforeDown"`
-	AfterDown  []Hook `json:"afterDown"`
+	BeforeUp []Hook `json:"beforeUp"`
+	// Check names jobs that check the service and change nothing. Omitted when
+	// unused, so that what an existing recipe encodes to stays as it was.
+	Check      []string `json:"check,omitempty"`
+	AfterUp    []Hook   `json:"afterUp"`
+	BeforeDown []Hook   `json:"beforeDown"`
+	AfterDown  []Hook   `json:"afterDown"`
+}
+
+// Checks are the jobs that a check hook names. Such a job is in no other hook.
+func (c *DillConfig) Checks() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range c.Services {
+		if s != nil && s.Hooks != nil {
+			for _, name := range s.Hooks.Check {
+				out[name] = true
+			}
+		}
+	}
+	return out
+}
+
+// WithAfterJobs lists names with the jobs that run first for them, each once
+// and in the order they run.
+func (c *DillConfig) WithAfterJobs(names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		if j := c.Jobs[name]; j != nil {
+			for _, dep := range j.AfterJobs {
+				visit(dep)
+			}
+		}
+		out = append(out, name)
+	}
+	for _, name := range names {
+		visit(name)
+	}
+	return out
+}
+
+// validateChecks holds each check job to changing nothing, as far as that can
+// be done.
+func validateChecks(cfg *DillConfig) error {
+	checks, others := cfg.Checks(), map[string]bool{}
+	for _, s := range cfg.Services {
+		if s == nil || s.Hooks == nil {
+			continue
+		}
+		for _, hook := range slices.Concat(s.Hooks.BeforeUp, s.Hooks.AfterUp, s.Hooks.BeforeDown, s.Hooks.AfterDown) {
+			others[hook.Job] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(checks)) {
+		j := cfg.Jobs[name]
+		if others[name] {
+			return fmt.Errorf("job %q is a check, so it can be in no other hook", name)
+		}
+		mounts, err := j.Workload().NormalizedVolumes()
+		if err != nil {
+			return fmt.Errorf("job %q: %w", name, err)
+		}
+		for _, m := range mounts {
+			if m.Type != "tmpfs" && !m.ReadOnly {
+				return fmt.Errorf("check job %q cannot mount %s read-write", name, m.Target)
+			}
+		}
+		for _, dep := range j.AfterJobs {
+			if !checks[dep] {
+				return fmt.Errorf("check job %q: afterJobs job %q is not a check", name, dep)
+			}
+		}
+	}
+	return nil
 }
 
 func validateLifecycle(cfg *DillConfig) error {
@@ -299,6 +379,9 @@ func validateLifecycle(cfg *DillConfig) error {
 		if err := validateHooks(cfg, name, svc.Hooks); err != nil {
 			return err
 		}
+	}
+	if err := validateChecks(cfg); err != nil {
+		return err
 	}
 	if len(cfg.Jobs) == 0 {
 		return nil // ValidateGraph says it better of services alone
@@ -374,10 +457,14 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 }
 
 func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
+	check := make([]Hook, len(h.Check))
+	for i, job := range h.Check {
+		check[i] = Hook{Job: job}
+	}
 	for _, phase := range []struct {
 		name  string
 		hooks []Hook
-	}{{"beforeUp", h.BeforeUp}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
+	}{{"beforeUp", h.BeforeUp}, {"check", check}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
 		up := phase.name == "beforeUp" || phase.name == "afterUp"
 		for _, hook := range phase.hooks {
 			switch job := cfg.Jobs[hook.Job]; {
@@ -392,7 +479,7 @@ func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
 			}
 		}
 	}
-	for _, phase := range []string{"beforeUp", "afterUp", "beforeDown", "afterDown"} {
+	for _, phase := range []string{"beforeUp", "check", "afterUp", "beforeDown", "afterDown"} {
 		for _, change := range []string{"create", "replace"} {
 			seen := map[string]bool{}
 			for _, job := range MatchedJobs(h, phase, change) {
@@ -407,7 +494,8 @@ func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
 }
 
 // lifecycleCycle refuses jobs and services that wait for each other in a
-// circle. A service waits for its beforeUp jobs.
+// circle. A service waits for its beforeUp jobs. Nothing waits for a check: it
+// runs after every service, so it may need the service it checks.
 func lifecycleCycle(cfg *DillConfig) error {
 	edges := map[string][]string{}
 	edge := func(from, kind string, to []string) {

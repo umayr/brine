@@ -101,6 +101,11 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 			r.failures = append(r.failures, err)
 		}
 	}
+	if err == nil && len(r.failures) == 0 && o.Check != nil {
+		if err = o.Check(ctx); err != nil {
+			r.failures = append(r.failures, err)
+		}
+	}
 	return r.finish(ctx, err)
 }
 

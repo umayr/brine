@@ -1,0 +1,96 @@
+package integration
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// features names what the tests are about, and the files that test it.
+// DILL_TEST_FEATURE runs the tests of one feature. scripts/podman-features.sh
+// runs them all side by side, in this order: the longest first.
+var features = map[string][]string{
+	"saved-data": {"host_offsite", "host_restore", "host_save", "host_snapshot", "host_snapshot_image", "host_snapshot_remove", "sqlite_restore"},
+	"failures": {
+		"cancellation", "conformance", "cut_short", "failed_start", "host_apply_faults", "host_rollback", "host_rollback_files", "probe",
+		"restart", "rollback",
+	},
+	"deploys": {
+		"cutover", "dag_order", "dependency_conditions", "dependency_policy", "dill_integration", "host", "host_apply", "host_check", "host_checks",
+		"host_cli_lock", "host_creates", "host_login", "host_pinned", "host_steps", "host_take_over", "idempotency", "image_lock",
+		"lifecycle_hooks", "ownership", "parallel_instance", "realstack",
+	},
+	"networks": {
+		"network_addressing", "network_attachments", "network_modes", "network_owner", "network_owner_removal", "network_owner_restart",
+		"network_owner_secret", "port_bindings", "stack_network", "stopped_ports",
+	},
+	"removal": {"host_delete_data", "host_remove"},
+	"storage": {
+		"anonymous_volume", "compose_external_volume", "declared_volumes", "host_bind_root", "host_files", "host_folder_owner", "host_move", "host_move_cut",
+		"host_reboot", "host_ship_binds", "host_storage_marker", "propagation_hostname", "relabel", "secret_beside_mount", "secret_files",
+	},
+	"containers": {
+		"capabilities_conformance", "entrypoint", "image_defaults", "image_healthcheck", "job_entrypoint", "job_mounts", "job_outcomes",
+		"job_settings", "process_fields", "resources", "runtime_fields", "secret_variables", "security_fields",
+	},
+}
+
+var testFunc = regexp.MustCompile(`(?m)^func (Test\w+)\(\w+ \*testing\.T\)`)
+
+// testsOf names the tests of a feature. It fails when a file is of no feature or
+// of two, as some tests would then run nowhere or twice.
+func testsOf(feature string) ([]string, error) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		return nil, err
+	}
+	var tests []string
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		if file == "features_list_test.go" {
+			continue
+		}
+		found := testFunc.FindAllSubmatch(source, -1)
+		if len(found) == 0 {
+			continue
+		}
+		name, in := strings.TrimSuffix(file, "_test.go"), 0
+		for of, files := range features {
+			if !slices.Contains(files, name) {
+				continue
+			}
+			in++
+			if of == feature {
+				for _, f := range found {
+					tests = append(tests, string(f[1]))
+				}
+			}
+		}
+		if in != 1 {
+			return nil, fmt.Errorf("%s is in %d features of features_list_test.go, not in one", file, in)
+		}
+	}
+	names := slices.Sorted(maps.Keys(features))
+	if len(tests) == 0 {
+		return nil, fmt.Errorf("no feature %q; there are %s", feature, strings.Join(names, ", "))
+	}
+	return tests, nil
+}
+
+// It needs no engine, so that a new file without a feature fails before it is
+// merged and not in Full checks.
+func TestEveryFileIsOfOneFeature(t *testing.T) {
+	for feature := range features {
+		if _, err := testsOf(feature); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

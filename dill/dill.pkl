@@ -29,7 +29,7 @@ name: ResourceName?
 engine: ("podman" | "docker")?
 
 /// The containers of the stack, by service name.
-services: Mapping<ResourceName, Service>(fixedAddressesFit(this, networks))
+services: Mapping<ResourceName, Service>(fixedAddressesFit(this, networks), checksFit(this, jobs))
 
 /// Commands that run and finish, by job name.
 jobs: Mapping<ResourceName, Job>(fixedAddressesFit(this, networks))
@@ -43,6 +43,44 @@ networks: Mapping<ResourceName(this != "default"), Network>
 
 /// Names of the secrets the stack needs. Their values are never in a recipe.
 secrets: Listing<SecretName>(isDistinct)
+
+/// Whether each check job is one that can be held to changing nothing.
+local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
+  let (hooks = services.toMap().values.map((s) -> s.hooks).filterNonNull())
+  let (checks = hooks.flatMap((h) -> h.check.toList()).distinct)
+  let (
+    others =
+      hooks
+        .flatMap((h) ->
+          h.beforeUp.toMap().keys.toList()
+            + h.afterUp.toMap().keys.toList()
+            + h.beforeDown.toList()
+            + h.afterDown.toList()
+        )
+        .toSet()
+  )
+    checks.every((name) ->
+      let (job = jobs.getOrNull(name))
+        // Dill itself names a job that is not there.
+        job == null
+          || (
+            (job.trigger != "manual" || throw("Check job \(name) cannot be manual."))
+              && (
+                !others.contains(name)
+                  || throw("Job \(name) is a check, so it can be in no other hook.")
+              )
+              && (
+                (job.mounts?.toMap()?.values ?? List()).every((m) ->
+                  m.tmpfs == true || m.readOnly == true
+                )
+                  || throw("Check job \(name) cannot mount a volume or bind read-write.")
+              )
+              && (
+                (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
+                  || throw("Check job \(name) can only have checks in afterJobs.")
+              )
+          )
+    )
 
 /// An IPv4 address as a number.
 local const function ipv4Number(address: String): Int =
@@ -554,6 +592,16 @@ class UpHook {
 class LifecycleHooks {
   /// Jobs run before the service is started, by name.
   beforeUp: Mapping<ResourceName, UpHook>
+
+  /// Names of jobs that check that the service works, run one after the other
+  /// when it is created or replaced: once every service of the deployment is
+  /// ready, and before the containers it replaces are removed. A check that
+  /// fails undoes an update with rollback; without rollback the new containers
+  /// stay. A check must change nothing, so it cannot be "manual", mount a volume
+  /// or bind read-write or be in another hook, and its `afterJobs` can name only
+  /// checks. Dill holds it to no more than that: a request that a check sends
+  /// can still change the app.
+  check: Listing<ResourceName>
 
   /// Jobs run after the service is started, by name.
   afterUp: Mapping<ResourceName, UpHook>

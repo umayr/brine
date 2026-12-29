@@ -62,8 +62,9 @@ func TestFormat(t *testing.T) {
 			"mail": {Kind: "email", Server: "smtp.example.com", From: "a@example.com", To: []string{"b@example.com"}}},
 		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app",
 			Variables: map[string]settingsfile.SecretReference{"AWS_SECRET_ACCESS_KEY": {}}}},
-		Agents:  settingsfile.Agents{Tools: &tools},
-		Metrics: &no,
+		Agents:   settingsfile.Agents{Tools: &tools},
+		Metrics:  &no,
+		Warnings: settingsfile.Warnings{NoBackup: &no, ChangedOutside: &no, DiskFull: &no, TriggerExpired: &no},
 	}
 	text := in.Format()
 	if !strings.Contains(text, `// webhookUrlFile = `) {
@@ -82,7 +83,8 @@ func TestFormat(t *testing.T) {
 	}
 	if !reflect.DeepEqual(out.Groups["home"], in.Groups["home"]) || !reflect.DeepEqual(*out.Git.SubmoduleHosts, hosts) ||
 		*out.Updates.Check || *out.Updates.WaitDays != 0 || *out.Reliability.AlertAfter != wait || len(*out.Agents.Tools) != 0 ||
-		out.Destinations["nas"].Keep != 7 || out.Destinations["nas"].ReadBackEvery.Days() != 30 || out.Alerts["chat"].WebhookURLFile != "" {
+		out.Destinations["nas"].Keep != 7 || out.Destinations["nas"].ReadBackEvery.Days() != 30 || out.Alerts["chat"].WebhookURLFile != "" ||
+		!reflect.DeepEqual(out.Warnings, in.Warnings) {
 		t.Fatalf("read back %+v from:\n%s", out, text)
 	}
 	if empty := (&settingsfile.File{}).Format(); empty != "amends \"brine:settings\"\n" {

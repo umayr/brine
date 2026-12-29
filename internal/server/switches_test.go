@@ -12,8 +12,10 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // withSwitches is a server started with no option that sets a switch, and its
@@ -66,7 +68,8 @@ func (f *classFixture) on(t *testing.T, want map[switches.Name]bool) {
 	}
 }
 
-var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false}
+var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false,
+	switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true}
 
 func TestFeaturesAreThereFromTheStart(t *testing.T) {
 	t.Parallel()
@@ -189,8 +192,9 @@ func TestSwitchingTakesEffectAtOnceAndStays(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Error("backups answer while off:", w.Code)
 	}
-	for path, part := range map[string]string{"/settings/alerts": `href="/settings/webhooks"`, "/settings/reliability": `href="/settings/webhooks"`,
-		"/settings/webhooks?saved=webhooks": "Saved."} {
+	// Only the events and the signed requests go with the switch.
+	for path, part := range map[string]string{"/settings/alerts": `hx-post="/settings/alerts"`, "/settings/reliability": `id="rel-start"`,
+		"/settings/webhooks": `id="hooks-view"`, "/settings/webhooks?saved=webhooks": "Saved."} {
 		if page := f.page(path); !strings.Contains(page.Body.String(), part) {
 			t.Errorf("%s lacks %s: %d", path, part, page.Code)
 		}
@@ -218,8 +222,8 @@ func TestWhatAnOptionSetsCannotBeSwitched(t *testing.T) {
 		cfg.Metrics = true
 	})
 	f.on(t, map[switches.Name]bool{switches.Webhooks: false, switches.Metrics: true})
-	if f.s.webhooks != nil {
-		t.Error("--webhooks-enabled=false opened the webhooks")
+	if f.s.webhooks == nil || f.s.keeper == nil {
+		t.Error("--webhooks-enabled=false stopped alerts, schedules and starting apps again")
 	}
 	for name, form := range map[switches.Name]url.Values{switches.Webhooks: {"on": {"on"}}, switches.Metrics: {}} {
 		form.Set("password", f.password)
@@ -237,7 +241,9 @@ func TestUnreadableSwitchesAreSaid(t *testing.T) {
 	f := withSwitches(t, nil)
 	testutil.OK(t, os.WriteFile(filepath.Join(f.s.Config.DataDir, switches.File), []byte("{"), 0o600))
 	f.s = remake(t, f.s, func(*Deps) {})
-	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true})
+	// It turns no warning off.
+	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true,
+		switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true})
 	for _, path := range []string{"/settings/general", "/settings/webhooks", "/settings/backup"} {
 		if page := f.page(path).Body.String(); !strings.Contains(page, "Saved switches not readable") {
 			t.Error(path, "does not say so")
@@ -245,5 +251,66 @@ func TestUnreadableSwitchesAreSaid(t *testing.T) {
 	}
 	if page := f.page("/attention").Body.String(); !strings.Contains(page, "switches.json") {
 		t.Error("Attention does not say so")
+	}
+}
+
+// Storage that cannot be opened stops the start while webhooks are on. While they
+// are off Brine starts without it, and says that alerts and schedules do not run.
+func TestDamagedWebhookStorageIsSaidWhileOff(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	if page := f.page("/attention").Body.String(); strings.Contains(page, "Alerts and schedules") {
+		t.Error("said while they run")
+	}
+	if w := f.turn(f.owner, switches.Webhooks, url.Values{"password": {f.password}}, true); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code, w.Body)
+	}
+	dir := f.s.Config.WebhooksDir()
+	f.s = remake(t, f.s, func(*Deps) {
+		testutil.OK(t, os.Remove(filepath.Join(dir, webhooks.KeyFile)))
+	})
+	for path, part := range map[string]string{"/attention": "Alerts and schedules", "/settings/alerts": "could not be opened",
+		"/settings/reliability": "could not be opened", "/settings/webhooks": "Webhooks not available"} {
+		if page := f.page(path); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), part) {
+			t.Errorf("%s lacks %q: %d", path, part, page.Code)
+		}
+	}
+}
+
+func TestWarningsAreTurnedOffByTheirSwitches(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	// Turning one off asks for no password.
+	if w := f.turn(f.owner, switches.WarnDiskFull, url.Values{}, true); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings/alerts?saved=warn-disk-full" {
+		t.Fatal(w.Code, w.Header(), w.Body)
+	}
+	f.on(t, map[switches.Name]bool{switches.WarnDiskFull: false, switches.WarnNoBackup: true})
+	f.s.audit.Flush()
+	if log := auditFile(t, f.s); !strings.Contains(log, "warn-disk-full") {
+		t.Error("not in the audit log:", log)
+	}
+	if export := f.page("/settings/export").Body.String(); !strings.Contains(export, "warnings {\n  diskFull = false\n}") {
+		t.Error("the export:", export)
+	}
+	f.s = remake(t, f.s, func(*Deps) {})
+	f.on(t, map[switches.Name]bool{switches.WarnDiskFull: false})
+}
+
+func TestAWarningTheSettingsFileSetsCannotBeSwitched(t *testing.T) {
+	t.Parallel()
+	off := false
+	f := withSwitches(t, nil)
+	f.s = remake(t, f.s, func(d *Deps) {
+		d.Settings = &settingsfile.File{Warnings: settingsfile.Warnings{NoBackup: &off}}
+	})
+	f.on(t, map[switches.Name]bool{switches.WarnNoBackup: false, switches.WarnDiskFull: true})
+	f.owner = f.signIn(t, "admin", f.password)
+	w := f.turn(f.owner, switches.WarnNoBackup, url.Values{"on": {"on"}}, true)
+	// Said at the switch that was refused, and at no other.
+	if w.Code != http.StatusConflict || strings.Count(w.Body.String(), "so it cannot be changed here.") != 1 {
+		t.Error(w.Code, w.Body)
+	}
+	if page := f.page("/settings/alerts").Body.String(); !strings.Contains(page, "Set by file") {
+		t.Error("the page does not say the file set it")
 	}
 }

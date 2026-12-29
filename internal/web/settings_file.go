@@ -157,11 +157,11 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	if err := h.presentLimits(f); err != nil {
 		return nil, err
 	}
-	if h.hooks() == nil {
+	if h.Webhooks == nil {
 		return f, nil
 	}
 
-	kept, err := h.hooks().Reliability(ctx)
+	kept, err := h.Webhooks.Reliability(ctx)
 	if err != nil {
 		return nil, errors.New("the reliability settings cannot be read")
 	}
@@ -201,6 +201,8 @@ func (h *settingsPages) presentSwitches(f *settingsfile.File) {
 	differs := func(name switches.Name) *bool { return changed(h.Switches.On(name), switches.Default(name)) }
 	f.Webhooks, f.MetricsHistory.Enabled = differs(switches.Webhooks), differs(switches.MetricsHistory)
 	f.Metrics, f.Console = differs(switches.Metrics), differs(switches.Console)
+	f.Warnings = settingsfile.Warnings{NoBackup: differs(switches.WarnNoBackup), ChangedOutside: differs(switches.WarnChangedOutside),
+		DiskFull: differs(switches.WarnDiskFull), TriggerExpired: differs(switches.WarnTriggerExpired)}
 	now := h.Switches.Schedule()
 	f.Backup.Enabled, f.Backup.Keep, f.Backup.Every = differs(switches.Backup), changed(now.Keep, switches.DefaultKeep), nil
 	// A folder and a number to keep in a file are by hand only unless it also
@@ -235,7 +237,7 @@ func exportedDestination(d destinations.Destination) settingsfile.Destination {
 }
 
 func (h *settingsPages) exportAlerts(ctx context.Context, f *settingsfile.File) error {
-	list, err := h.hooks().AlertDestinations(ctx)
+	list, err := h.Webhooks.AlertDestinations(ctx)
 	if err != nil {
 		return errors.New("the alert destinations cannot be read")
 	}

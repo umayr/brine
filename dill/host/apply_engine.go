@@ -217,6 +217,24 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var job bool
+	a.with(func() {
+		if _, job = a.jobIDs[id]; job && what == "stop" {
+			if a.stoppedIDs == nil {
+				a.stoppedIDs = map[string]bool{}
+			}
+			a.stoppedIDs[id] = true
+		}
+	})
+	if job && what == "stop" {
+		// A job of this request that is out of time, or a check that is not
+		// waited for any more. What became of it is told by what asked.
+		c, cancel := detached(ctx, changeDeadline)
+		defer cancel()
+		err := do(c)
+		a.lastWords(ctx, inner, id, ReasonTimeout)
+		return err
+	}
 	var (
 		known bool
 		it    *item
@@ -503,6 +521,12 @@ func (a *applyRun) createJob(ctx context.Context, inner orchestrator.JobEngine, 
 			return
 		}
 		a.jobIDs[id] = name
+		if spec.Check {
+			if a.checkIDs == nil {
+				a.checkIDs = map[string]bool{}
+			}
+			a.checkIDs[id] = true
+		}
 	})
 	return id, err
 }
@@ -520,6 +544,9 @@ func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Cont
 	err := do(c)
 	if err != nil {
 		a.with(func() {
+			if a.checkIDs[id] {
+				return // told by checked
+			}
 			// core itself calls a failed start "outcome unknown".
 			a.unsure(a.byKey[key(JobRun, a.jobIDs[id])], ReasonEngineUnavailable, fmt.Errorf("start job: %w", err))
 		})
@@ -530,7 +557,9 @@ func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Cont
 func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
 	// A one-shot service is waited for like a job.
 	var res Resource
+	var check bool
 	a.with(func() {
+		check = a.checkIDs[id]
 		if it := a.byKey[key(JobRun, a.jobIDs[id])]; it != nil {
 			res = it.res.Resource
 		} else if it := a.byKey[key(Container, a.known[id])]; it != nil {
@@ -541,6 +570,9 @@ func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id st
 	result, err := retried(a, ctx, func() (orchestrator.JobResult, error) { return do() })
 	if err == nil && result.Known && result.ExitCode != 0 {
 		a.lastWords(ctx, inner, id, ReasonExited)
+	}
+	if check {
+		return result, err // told by checked
 	}
 	// A cancel stops the wait and leaves the job alone. The step is not unknown
 	// if the engine says what the container is: that is what is reported.
@@ -577,6 +609,12 @@ func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id st
 				name = it.res.Resource.Name
 			}
 			a.unsure(it, ReasonJobFailed, fmt.Errorf("the result of job %s is not known", name))
+		case a.stoppedIDs[id] && result.ExitCode == 0:
+			// It did not end by itself, so it did not do its work.
+			a.jobFailed = true
+			if it != nil {
+				a.fail(it, ReasonJobFailed, fmt.Errorf("job %s was stopped", it.res.Resource.Name))
+			}
 		case result.ExitCode != 0:
 			a.jobFailed = true
 			if it != nil {

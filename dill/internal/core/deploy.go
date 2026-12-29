@@ -119,6 +119,8 @@ type Observer struct {
 	// ends the deployment unchanged. With it set, images are pulled and checked
 	// before leftover probes are removed.
 	BeforeChange func(context.Context) error
+	// Checked is told how each check job that was to run ended.
+	Checked func(job string, result CheckResult, err error)
 	// Undo is called when a deployment with Rollback has failed, before a
 	// previous container is started again. A caller that changed files for the
 	// new containers puts the previous ones back in it. An error leaves the
@@ -273,7 +275,7 @@ func (d *deployment) selectServices() error {
 	}
 	for name, s := range d.selected {
 		cp := *s
-		cp.DependsOn = slices.Concat(s.DependsOn, hookPrerequisites(d.cfg, s.Hooks))
+		cp.DependsOn = slices.Concat(s.DependsOn, hookPrerequisites(d.cfg, s.Hooks, "beforeUp"))
 		d.selected[name] = &cp
 	}
 	var err error
@@ -293,7 +295,8 @@ func (d *deployment) add(name string) error {
 		return nil
 	}
 	d.selected[name] = s
-	needs := hookPrerequisites(d.cfg, s.Hooks)
+	// What a check needs is deployed too, though the service does not wait for it.
+	needs := append(hookPrerequisites(d.cfg, s.Hooks, "beforeUp"), hookPrerequisites(d.cfg, s.Hooks, "check")...)
 	if !d.NoDeps {
 		for _, dep := range s.DependsOn {
 			if d.cfg.Services[dep] != nil || !s.Policies[dep].Optional {
@@ -541,7 +544,7 @@ func (d *deployment) preflight(ctx context.Context) error {
 	var jobs []string
 	for _, ch := range d.plan.Changes {
 		if d.changes[ch.Service] != "" {
-			jobs = slices.Concat(jobs, d.hookJobs(ch.Service, "beforeUp"), d.hookJobs(ch.Service, "afterUp"))
+			jobs = slices.Concat(jobs, d.hookJobs(ch.Service, "beforeUp"), d.hookJobs(ch.Service, "check"), d.hookJobs(ch.Service, "afterUp"))
 		}
 	}
 	d.jobs = &jobRun{cfg: d.cfg, engine: d.engine, stack: d.Stack}
@@ -551,7 +554,11 @@ func (d *deployment) preflight(ctx context.Context) error {
 		if err := d.jobs.preflight(ctx, jobs); err != nil {
 			return err
 		}
-		return d.jobs.pullMounting(ctx, jobs)
+		if err := d.jobs.pullMounting(ctx, jobs); err != nil {
+			return err
+		}
+		// A check runs once the containers are replaced: its image is here first.
+		return d.jobs.pullJobs(ctx, d.checks())
 	}); err != nil {
 		return err
 	}
@@ -680,8 +687,25 @@ func (d *deployment) detachConsumers(ctx context.Context) (err error) {
 	return nil
 }
 
-// apply runs the graph, which undoes what it did if a Rollback was asked, and
-// then the afterUp jobs. What was stopped for a save and not replaced is
+// checks are the check jobs of what is created or replaced, in the order of the
+// services' names and then of each service's list.
+func (d *deployment) checks() []string {
+	var jobs []string
+	for _, name := range slices.Sorted(maps.Keys(d.changes)) {
+		jobs = append(jobs, d.hookJobs(name, "check")...)
+	}
+	return jobs
+}
+
+// check runs the checks. The graph calls it once every service is ready, while
+// the previous containers are still there to be put back.
+func (d *deployment) check(ctx context.Context) error {
+	run := jobRun{cfg: d.cfg, engine: d.engine, stack: d.Stack, checking: true, checked: d.Checked}
+	return run.run(ctx, d.checks())
+}
+
+// apply runs the graph, which runs the checks and undoes what it did if a
+// Rollback was asked, and then the afterUp jobs. What was stopped for a save and not replaced is
 // started again.
 func (d *deployment) apply(ctx context.Context) error {
 	clock, stop := dag.NewClock(ctx, d.Timeout)
@@ -696,6 +720,9 @@ func (d *deployment) apply(ctx context.Context) error {
 		d.run.Actions[name] = dag.ActionCreate
 	}
 	d.run.BeforeAction, d.run.AfterStart = d.beforeAction, d.afterStart
+	if len(d.checks()) > 0 {
+		d.run.Check = d.check
+	}
 	err := d.graph.Run(clock, d.run)
 	if err != nil {
 		err = d.namingSkippedJobs(err)

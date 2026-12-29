@@ -27,7 +27,7 @@ export const REFERS = {
   Service: { dependsOn: 'services', networks: 'networks', secrets: 'secrets' },
   Job: { dependsOn: 'services', afterJobs: 'jobs', networks: 'networks', secrets: 'secrets' },
   ContainerSnapshot: { secrets: 'secrets' },
-  LifecycleHooks: { beforeUp: 'jobs', afterUp: 'jobs', beforeDown: 'jobs', afterDown: 'jobs' },
+  LifecycleHooks: { beforeUp: 'jobs', check: 'jobs', afterUp: 'jobs', beforeDown: 'jobs', afterDown: 'jobs' },
 };
 
 // The kinds of mount: the setting that says it, a usual path, what is written

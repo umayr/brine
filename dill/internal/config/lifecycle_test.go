@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 // Pkl refuses most of these before Dill sees them. A caller that builds its own
 // configuration is told the same.
@@ -41,6 +45,10 @@ func TestLifecycleRefusals(t *testing.T) {
 		`service "web" beforeDown: onChange is unsupported`:                            hooks(LifecycleHooks{BeforeDown: []Hook{{Job: "a", OnChange: "create"}}}),
 		`service "web" beforeUp: overlapping job "a"`:                                  hooks(LifecycleHooks{BeforeUp: []Hook{{Job: "a"}, {Job: "a", OnChange: "replace"}}}),
 		`service "web" afterDown: overlapping job "a"`:                                 hooks(LifecycleHooks{AfterDown: []Hook{{Job: "a"}, {Job: "a"}}}),
+		`service "web" check: overlapping job "a"`:                                     hooks(LifecycleHooks{Check: []string{"a", "a"}}),
+		`service "web" check: unknown job "gone"`:                                      hooks(LifecycleHooks{Check: []string{"gone"}}),
+		`service "web" check: manual job "hand" can only be a beforeUp prerequisite`:   hooks(LifecycleHooks{Check: []string{"hand"}}),
+		`job "a" is a check, so it can be in no other hook`:                            hooks(LifecycleHooks{Check: []string{"a"}, AfterDown: []Hook{{Job: "a"}}}),
 		``: hooks(LifecycleHooks{BeforeUp: []Hook{{Job: "a", OnChange: "create"}, {Job: "a", OnChange: "replace"}, {Job: "hand"}}, AfterUp: []Hook{{Job: "a"}}}),
 	} {
 		got := ""
@@ -48,6 +56,47 @@ func TestLifecycleRefusals(t *testing.T) {
 			got = err.Error()
 		}
 		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// A check job changes nothing, as far as that can be held to. One may need the
+// service it checks: nothing waits for it.
+func TestCheckRefusals(t *testing.T) {
+	t.Parallel()
+	mount := func(m string) []json.RawMessage { return []json.RawMessage{json.RawMessage(m)} }
+	for want, change := range map[string]func(cfg *DillConfig){
+		"": func(*DillConfig) {},
+		`check job "a" cannot mount /data read-write`: func(cfg *DillConfig) {
+			cfg.Jobs["a"].Mounts = mount(`{"type":"bind","source":"/srv","target":"/data"}`)
+		},
+		`check job "a" cannot mount /kept read-write`: func(cfg *DillConfig) {
+			cfg.Jobs["a"].Mounts = mount(`{"type":"volume","volume":"kept","target":"/kept","readOnly":false}`)
+		},
+		`check job "a": afterJobs job "other" is not a check`: func(cfg *DillConfig) { cfg.Jobs["a"].AfterJobs = []string{"other"} },
+		`job "b" is a check, so it can be in no other hook`: func(cfg *DillConfig) {
+			cfg.Services["db"].Hooks = &LifecycleHooks{BeforeUp: []Hook{{Job: "b"}}}
+		},
+		// Read-only mounts and a tmpfs change nothing, and a check may follow one.
+		" ": func(cfg *DillConfig) {
+			cfg.Jobs["a"].AfterJobs = []string{"b"}
+			cfg.Jobs["a"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/srv","target":"/srv","readOnly":true}`),
+				json.RawMessage(`{"type":"tmpfs","target":"/tmp"}`)}
+		},
+	} {
+		cfg := &DillConfig{
+			Jobs: map[string]*Job{"a": {Image: "tool", Command: []string{"true"}, DependsOn: []string{"web"}},
+				"b": {Image: "tool", Command: []string{"true"}}, "other": {Image: "tool", Command: []string{"true"}}},
+			Services: map[string]*Service{"web": {Image: "web", Hooks: &LifecycleHooks{Check: []string{"a", "b"}}}, "db": {Image: "db"}},
+		}
+		cfg.Jobs["a"].DeclaredVolumes = map[string]VolumeDeclaration{"kept": {}}
+		change(cfg)
+		got := ""
+		if err := validateLifecycle(cfg); err != nil {
+			got = err.Error()
+		}
+		if got != strings.TrimSpace(want) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}

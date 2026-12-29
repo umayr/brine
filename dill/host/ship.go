@@ -274,6 +274,9 @@ func shippedWorkloads(cfg *config.DillConfig, r Request) []config.StorageWorkloa
 			for _, hook := range slices.Concat(h.BeforeUp, h.AfterUp, h.BeforeDown, h.AfterDown) {
 				reach(hook.Job)
 			}
+			for _, job := range h.Check {
+				reach(job)
+			}
 		}
 	}
 	return slices.DeleteFunc(cfg.StorageWorkloads(), func(w config.StorageWorkload) bool {
