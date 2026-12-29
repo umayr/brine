@@ -76,6 +76,10 @@ local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
                   || throw("Check job \(name) cannot mount a volume or bind read-write.")
               )
               && (
+                (job.devices?.toList() ?? List()).every((d) -> d.permissions == "r")
+                  || throw("Check job \(name) can have a device only with permissions \"r\".")
+              )
+              && (
                 (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
                   || throw("Check job \(name) can only have checks in afterJobs.")
               )
@@ -598,8 +602,8 @@ class LifecycleHooks {
   /// ready, and before the containers it replaces are removed. A check that
   /// fails undoes an update with rollback; without rollback the new containers
   /// stay. A check must change nothing, so it cannot be "manual", mount a volume
-  /// or bind read-write or be in another hook, and its `afterJobs` can name only
-  /// checks. Dill holds it to no more than that: a request that a check sends
+  /// or bind read-write, have a device with more permissions than "r" or be in
+  /// another hook, and its `afterJobs` can name only checks. Dill holds it to no more than that: a request that a check sends
   /// can still change the app.
   check: Listing<ResourceName>
 

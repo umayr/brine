@@ -354,6 +354,12 @@ func validateChecks(cfg *DillConfig) error {
 				return fmt.Errorf("check job %q cannot mount %s read-write", name, m.Target)
 			}
 		}
+		for _, d := range j.Devices {
+			// The default, "rwm", lets the job write to the host's device.
+			if d.Normalized().Permissions != "r" {
+				return fmt.Errorf(`check job %q can have device %s only with permissions "r"`, name, d.HostPath)
+			}
+		}
 		for _, dep := range j.AfterJobs {
 			if !checks[dep] {
 				return fmt.Errorf("check job %q: afterJobs job %q is not a check", name, dep)
