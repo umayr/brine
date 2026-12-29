@@ -427,7 +427,7 @@ type dashAlert struct {
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}

@@ -120,7 +120,7 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 	var newest, deployed, own *hostdeploy.Record
 	var images, policies []*agentapi.PlannedImage
 	for _, r := range records {
-		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
+		if r.Host != host || r.State == hostdeploy.StateReviewed || !mayChange(r) {
 			continue
 		}
 		if newest == nil || r.Sent().After(newest.Sent()) {

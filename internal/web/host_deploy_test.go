@@ -514,6 +514,22 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 	}
 }
 
+// Every choice of a review has a field in the form that plans again: one without is dropped when it is ticked.
+func TestPlanningAgainSendsEveryChoice(t *testing.T) {
+	t.Parallel()
+	page := deployedRig(t)
+	body := page.do("GET", "/stacks/local/web", page.session, nil).Body.String()
+	_, form, _ := strings.Cut(body, `id="host-replan-form"`)
+	form, _, _ = strings.Cut(form, "</form>")
+	review := hostReviewData{Pulled: true, DeletesData: true}
+	review.Deploys = true
+	for name := range review.Choices() {
+		if !strings.Contains(form, `name="`+name+`"`) {
+			t.Errorf("the form that plans again has no field %q", name)
+		}
+	}
+}
+
 // A stack of a revoked host is not shown with the host's ID as its name.
 func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 	t.Parallel()

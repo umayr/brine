@@ -52,15 +52,21 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 	return out, true
 }
 
+// saveKey marks a stack's saves of its data apart from its deploys and jobs.
+// No job's name has a NUL.
+const saveKey = "\x00\x00save"
+
 // latestDeploys is each stack's newest record, and each of its jobs', by the
-// stack's "host/name", for a job followed by a NUL and its name. A job is not a
-// deploy: neither hides the other's failure.
+// stack's "host/name", for a job followed by a NUL and its name. Neither a job nor
+// a save is a deploy: none hides another's failure.
 func (j *judging) latestDeploys() map[string]Deploy {
 	latest := map[string]Deploy{}
 	for _, d := range j.Deploys {
 		key := d.Stack
 		if job, _ := d.Record.Job(); job != "" {
 			key += "\x00" + job
+		} else if d.Record.ActionName() == hostdeploy.ActionSave {
+			key += saveKey
 		}
 		if cur, ok := latest[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
 			latest[key] = d
@@ -75,7 +81,11 @@ func (j *judging) coveredJobs() map[string]bool {
 	covered := map[string]bool{}
 	for _, b := range j.StackBackups {
 		if _, ok := StackBackupFinding(b, j.now); ok {
-			covered[b.Stack+"\x00"+b.Schedule.Job] = true
+			if b.Schedule.SavesData() {
+				covered[b.Stack+saveKey] = true
+			} else {
+				covered[b.Stack+"\x00"+b.Schedule.Job] = true
+			}
 		}
 	}
 	return covered

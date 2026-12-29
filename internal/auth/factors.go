@@ -20,7 +20,7 @@ import (
 )
 
 // factors.json holds the second factors of the local login. It is apart from
-// credentials.json, which an older Brine still reads whole.
+// credentials.json.
 const factorsFile = "factors.json"
 
 const (

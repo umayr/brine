@@ -43,7 +43,7 @@ import (
 // Some routes also refuse an API token in their handler (credentials, backups,
 // secret bindings, pairing, console, host deploy writes,
 // webhook changes), and some fields of a deployer's route are the owner's
-// (roles_acts_test.go). docs/security.md lists them.
+// (roles_acts_test.go).
 var routeClasses = map[string]string{
 	"GET /runs":          "viewer",
 	"GET /runs/{id}":     "viewer",

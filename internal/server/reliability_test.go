@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -73,5 +74,39 @@ func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
 	}
 	if len(results) != 2 {
 		t.Errorf("audit: %v", results)
+	}
+}
+
+// With one service stopped from its page, the keeper starts the others, without
+// what they depend on, and says nothing of the stopped one.
+func TestAServiceAPersonStoppedIsNotStarted(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("deploy: %+v", got)
+	}
+	st, err := s.Stacks.Get("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.deploys.RunServices(t.Context(), st.ID, "admin", hostdeploy.ActionStop, []string{"db"}); err != nil {
+		t.Fatal(err)
+	}
+	container := func(service string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: service, Name: "example-" + service, Stack: "example", State: "exited", HoldsStorage: true,
+			Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": service}}
+	}
+	// side shares db's network, so it cannot start without it.
+	list := []engine.ContainerInfo{container("web"), container("db"), container("side")}
+	list[2].NetworkOf = "db"
+	host.storage = &agentapi.CheckStorageResponse{Waiting: []string{"db", "side", "web"}, Storage: []*agentapi.HeldStorage{{Services: []string{"db", "side", "web"}, State: agentapi.StorageState_STORAGE_STATE_PRESENT}}}
+	applies := host.appliesNow()
+	if err := s.observeRuntime(t.Context(), runtimeSample{target: webhooks.Resource{ID: hostTargetID("h1"), Name: "edge", Kind: "host"}, listed: list,
+		inspected: map[string]*engine.ContainerInfo{"web": &list[0], "db": &list[1], "side": &list[2]}, deploys: func(*store.Stack) bool { return true }}); err != nil {
+		t.Fatal(err)
+	}
+	s.keeper.workers.Wait()
+	if host.appliesNow() != applies+1 || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_START || !slices.Equal(host.last.GetServices(), []string{"web"}) || !host.last.GetNoDeps() {
+		t.Fatalf("applies %d, last %v", host.appliesNow()-applies, host.last)
 	}
 }
