@@ -553,7 +553,7 @@ func TestStackDataNotDeployed(t *testing.T) {
 
 	recipe.Jobs(t)
 	page = r.backups()
-	hasAll(t, "neither", page, "data-backup-nothing", "docs/stack-backups.md#add-a-job", "docs/snapshots.md#the-recipe")
+	hasAll(t, "neither", page, "data-backup-nothing", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
 	lacks(t, page, "Stack data:", "Save schedule")
 }
 

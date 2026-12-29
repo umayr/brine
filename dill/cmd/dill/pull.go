@@ -4,7 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 
 	"golang.org/x/sync/errgroup"
@@ -40,6 +42,9 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		return fmt.Errorf("initialising engine: %w", err)
 	}
 	defer engine.Close()
+	if opts.DryRun { // nothing is written, so the disk is not asked
+		return printPullPlan(opts, cfg)
+	}
 	if err := checkDisk(ctx, opts, engine); err != nil {
 		return err
 	}
@@ -69,4 +74,21 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		})
 	}
 	return g.Wait()
+}
+
+// printPullPlan names the image each service would pull, in service order.
+func printPullPlan(opts commandOptions, cfg *config.DillConfig) error {
+	if opts.Quiet {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		svc := cfg.Services[name]
+		if svc.PullPolicy == "never" {
+			continue
+		}
+		if _, err := fmt.Fprintf(opts.output(), "would pull %s for %s\n", svc.Image, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }

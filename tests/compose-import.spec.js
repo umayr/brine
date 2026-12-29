@@ -86,7 +86,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(act).toContainText('API_TOKEN');
     await expect(act).not.toContainText('SHOP_VERSION');
     await expect(act.locator('li')).toHaveCount(3);
-    await expect(act.getByRole('link', { name: 'Move it to a secret' })).toHaveAttribute('href', /docs\/secrets\.md$/);
+    await expect(act.getByRole('link', { name: 'Move it to a secret' })).toHaveAttribute('href', /\/stacks\/secrets\/$/);
     await expect(notes).not.toContainText('synthetic-password');
     // The rest opens behind one line, by keyboard or click.
     const more = notes.locator('[aria-controls="compose-notes"]');

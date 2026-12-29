@@ -113,17 +113,51 @@ func (o *RemovalOrder) KeepPrerequisites(service string) {
 	if o == nil {
 		return
 	}
-	deps := o.owners[service]
-	if svc := o.services[service]; svc != nil {
-		deps = slices.Concat(deps, svc.DependsOn)
-	}
-	for _, dep := range deps {
+	for _, dep := range o.prerequisites(service) {
 		if !o.retained[dep] {
 			o.retained[dep] = true
 			o.KeepPrerequisites(dep)
 		}
 	}
 }
+
+// Waits says whether a container of service may be taken only once one of
+// before, which comes earlier in the order, is done with: that one needs it,
+// directly or not, or the recipe does not name one of the two, so nothing says
+// what it needs.
+func (o *RemovalOrder) Waits(service, before string) bool {
+	if o == nil {
+		return false
+	}
+	if o.services != nil && (o.services[service] == nil || o.services[before] == nil) {
+		return true
+	}
+	seen := map[string]bool{}
+	var needs func(string) bool
+	needs = func(from string) bool {
+		return slices.ContainsFunc(o.prerequisites(from), func(dep string) bool {
+			if dep == service {
+				return true
+			}
+			if seen[dep] {
+				return false
+			}
+			seen[dep] = true
+			return needs(dep)
+		})
+	}
+	return needs(before)
+}
+
+// prerequisites are the services that one needs while it runs.
+func (o *RemovalOrder) prerequisites(service string) []string {
+	deps := o.owners[service]
+	if svc := o.services[service]; svc != nil {
+		deps = slices.Concat(deps, svc.DependsOn)
+	}
+	return deps
+}
+
 func (o *RemovalOrder) Check(service string) error {
 	if o != nil && o.retained[service] {
 		return fmt.Errorf("retaining prerequisite %q: dependent cleanup did not complete", service)

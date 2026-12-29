@@ -48,8 +48,12 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('#stack-update')).toContainText('Image update waiting');
       await expect(page.locator('#stack-containers [data-usage-service="db"]')).toContainText('newer: 16.3');
       // The newer version opens the row on the button that writes it.
-      await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
-      await expect(page.getByRole('button', { name: 'Change db to 16.3' })).toBeFocused();
+      // The check reads the list again, which can replace the button between the focus and the key.
+      const change16 = page.getByRole('button', { name: 'Change db to 16.3' });
+      await expect(async () => {
+        if (!await change16.isVisible()) await page.locator('#stack-containers [data-usage-service="db"] [data-newer]').press('Enter');
+        await expect(change16).toBeFocused({ timeout: 500 });
+      }).toPass({ timeout: 10000 });
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
       await page.goto(`${base}/stacks`);
@@ -59,6 +63,25 @@ for (const theme of ['dark', 'light']) {
     });
   }
 }
+
+test('a read that ends late leaves the keyboard where it is', async ({ page }) => {
+  await open(page, stackPath('library'));
+  const newer = page.locator('#stack-containers [data-usage-service="db"] [data-newer]');
+  await expect(newer).toBeVisible();
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  await page.route('**/web/stacks/**/containers', async route => { await asked; await route.continue(); });
+  const read = page.waitForRequest('**/web/stacks/**/containers');
+  await page.evaluate(() => document.getElementById('stack-containers-refresh').click());
+  await read;
+  await newer.press('Enter');
+  const change = page.getByRole('button', { name: 'Change db to 16.3' });
+  await expect(change).toBeFocused();
+  await change.evaluate(button => { button.dataset.old = ''; });
+  answer();
+  await expect(page.locator('[data-old]')).toHaveCount(0);
+  await expect(change).toBeFocused();
+});
 
 test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });

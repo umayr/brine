@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "vault": {
+        "vault": {
+          "endpoint": "https://vault.example.internal:8200",
+          "mount": "kv",
+          "pathPrefix": "brine",
+          "tokenFile": { "path": "/etc/brine/providers/vault-token" }
+        }
+      }
+    }
+  }
+}

@@ -53,8 +53,8 @@ for (const theme of ['dark', 'light']) {
       await open('notes');
       const nothing = panel.locator('[data-backup-nothing]');
       await expect(nothing).toContainText('No backup job or snapshot block');
-      await expect(nothing.locator('a').first()).toHaveAttribute('href', /stack-backups\.md#add-a-job$/);
-      await expect(nothing.locator('a').last()).toHaveAttribute('href', /snapshots\.md#the-recipe$/);
+      await expect(nothing.locator('a').first()).toHaveAttribute('href', /\/backups\/daily\/#write-the-job$/);
+      await expect(nothing.locator('a').last()).toHaveAttribute('href', /\/backups\/data\/#add-it-to-a-service$/);
       await expect(job).toHaveCount(0);
       await shot('none');
 
@@ -98,7 +98,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await expect(panel).toContainText('No backup scheduled');
     // How to get data back opens in place, with the guide.
     await panel.getByRole('button', { name: 'Restoring' }).press('Enter');
-    await expect(panel.getByRole('link', { name: 'Restore guide' })).toHaveAttribute('href', /stack-backups\.md#restore$/);
+    await expect(panel.getByRole('link', { name: 'Restore guide' })).toHaveAttribute('href', /\/backups\/daily\/#get-the-data-back$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await expect(panel.locator('.ui-alert')).toHaveCount(0);
     await expect(panel.locator('[data-backup-now]')).toHaveCount(0);

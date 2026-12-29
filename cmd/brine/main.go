@@ -312,7 +312,9 @@ func serve(cfg *config.Config, given map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	d.Agent = agent.NewLocalAgent(docker, runner)
+	local := agent.NewLocalAgent(docker, runner)
+	local.SetSelf(ownContainerID())
+	d.Agent = local
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
