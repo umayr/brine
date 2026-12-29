@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -114,9 +115,8 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 	t.Parallel()
 	r, _ := newLocalDeployRig(t)
-	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
+	r.local.Add(engine.ContainerInfo{Name: "web-app", Stack: "web", State: "running"})
 	body := r.page("/stacks/local/web")
-	r.host.Existing = nil
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button", "stack-delete-button"} {
 		button(t, body, id)
 	}

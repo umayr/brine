@@ -43,18 +43,19 @@ func (h *activityPages) inWords(ctx context.Context, rows []auditRow) {
 		if strings.HasPrefix(row.Action, "group.") {
 			row.Subject = cmp.Or(groups[row.Object], row.Subject)
 		}
-		// What was done to a host names it, and shows its ID once it is gone.
-		if strings.HasPrefix(row.Action, "host.") && row.Host != "" {
-			if row.NoHost { // Brine's own: Host is its name already
-				row.Subject = row.Host
-			} else {
-				if hosts == nil {
-					hosts = h.hostNames(ctx)
-				}
-				row.Subject = cmp.Or(hosts[row.Host], row.Object, row.Host)
-				row.NoHost = true
+		// A host shows its ID once it is gone. Brine's own has its name already.
+		name := row.Host
+		if name != "" && !row.NoHost {
+			if hosts == nil {
+				hosts = h.hostNames(ctx)
 			}
+			name = hosts[row.Host]
 		}
+		if strings.HasPrefix(row.Action, "host.") && row.Host != "" { // the subject is the host
+			row.Subject = cmp.Or(name, row.Object, row.Host)
+			row.NoHost = true
+		}
+		row.Host = cmp.Or(name, row.Host)
 	}
 }
 
@@ -184,6 +185,7 @@ var auditActions = map[string]string{
 	"stack.approval.on":          "Turn on approval for",
 	"stack.auto_rollback.set":    "Change automatic rollback of",
 	"stack.backup.destination":   "Change backup destination of",
+	"stack.backup.not_needed":    "Change backup need of",
 	"stack.backup.remove":        "Remove backup schedule of",
 	"stack.backup.run":           "Back up",
 	"stack.backup.schedule":      "Schedule backups of",

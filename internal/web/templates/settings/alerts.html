@@ -3,6 +3,10 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Alerts</h1></div>
+  <section aria-labelledby="warnings-heading" id="needs-attention" data-save-changed>
+    <h2 id="warnings-heading" class="ui-section-title">Needs attention</h2>
+    {{range .Warnings}}{{template "ui/switch" (dict "S" .S "Label" .Label "Help" .Help)}}{{end}}
+  </section>
   {{if .Off}}{{template "ui/off" (dict "Label" "Alerts" "Why" .Off)}}
   {{else}}
   {{if .Lost}}{{template "ui/alert" (dict "Level" "wrong" "Text" "An alert was lost" "Why" "It could not be recorded or sent. Brine's log says why." "Role" "alert")}}{{end}}
@@ -59,7 +63,7 @@
 {{/* alert-about: which events a destination is told of, and about which stacks. ID, Kinds, Limits. */ -}}
 {{define "alert-about"}}{{$when := printf "%s-when" .ID}}{{$about := printf "%s-about" .ID}}
 {{template "ui/row" (dict "For" $when "Group" true "Label" "Tell me when")}}
-<div class="set-checks" role="group" aria-labelledby="{{$when}}-label">{{range .Kinds}}<label><input type="checkbox" class="ui-checkbox" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}</div>
+<div class="set-checks" role="group" aria-labelledby="{{$when}}-label">{{range .Kinds}}<label><input type="checkbox" class="ui-checkbox" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}{{with .Hint}} <span class="set-note">{{.}}</span>{{end}}</label>{{end}}</div>
 {{template "ui/row-end"}}
 {{with .Limits}}{{if or .Groups .Stacks}}{{template "ui/row" (dict "For" $about "Group" true "Label" "About" "Help" "With something ticked, only alerts about those stacks are sent, and none about hosts or Brine itself.")}}
 {{template "ui/opens" (dict "ID" (printf "%s-choice" $about) "Text" .Chosen)}}

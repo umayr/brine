@@ -206,46 +206,6 @@ func TestBackupRunDenialAndOutcomes(t *testing.T) {
 	}
 }
 
-func TestBackupAttention(t *testing.T) {
-	t.Parallel()
-	day := 24 * time.Hour
-	rec := func(ago time.Duration, trigger, result string) backup.Record {
-		return backup.Record{At: attentionNow.Add(-ago), Trigger: trigger, Result: result, Reason: "synthetic reason"}
-	}
-	for _, tc := range []struct {
-		name string
-		in   attentionInput
-		want []string
-	}{
-		{"fresh success is silent", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(time.Hour, "schedule", backup.Succeeded)}}, nil},
-		{"no history is silent", attentionInput{Now: attentionNow, BackupInterval: day}, nil},
-		{"manual only is never overdue", attentionInput{Now: attentionNow, Backups: []backup.Record{rec(30*day, "manual", backup.Succeeded)}}, nil},
-		{"within twice the interval", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(47*time.Hour, "schedule", backup.Succeeded)}}, nil},
-		{"older than twice the interval", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(49*time.Hour, "schedule", backup.Succeeded)}}, []string{"warn:Backups:Backup overdue"}},
-		{"scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(5*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
-		{"later manual success clears a scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*time.Hour, "schedule", backup.Failed), rec(time.Hour, "manual", backup.Succeeded)}}, nil},
-		{"scheduled failure stays after a later manual failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(5*time.Hour, "schedule", backup.Failed), rec(time.Hour, "manual", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
-		{"scheduled failure with no success at all", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
-		{"exactly twice the interval is not overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*day, "schedule", backup.Succeeded)}}, nil},
-		{"one second past twice the interval is overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*day+time.Second, "schedule", backup.Succeeded)}}, []string{"warn:Backups:Backup overdue"}},
-		{"manual failure is not a scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "manual", backup.Failed)}}, nil},
-		{"failed and overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(60*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed", "warn:Backups:Backup overdue"}},
-		{"unreadable history is unknown", attentionInput{Now: attentionNow, BackupInterval: day, BackupsUnavailable: true}, []string{"unknown:Backup history:Unavailable"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := summarize(buildAttention(tc.in))
-			if len(got) != len(tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Fatalf("got %v, want %v", got, tc.want)
-				}
-			}
-		})
-	}
-}
-
 func (hn *backupHarness) post(mode string, csrf bool, htmx bool, h *Handler) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/settings/backup/run", nil)
 	for _, c := range hn.cookies {

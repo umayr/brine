@@ -20,6 +20,7 @@ type item struct {
 	started bool   // its container was created and started
 	cut     bool   // and not waited for, because the run was over
 	seen    string // a job container the cancel left, as the engine said it was
+	check   bool   // a job that is a check
 	// grace is what a taken over container is given to stop.
 	grace time.Duration
 }
@@ -101,7 +102,7 @@ func (a *applyRun) build() {
 	}
 	for _, hook := range a.final.Hooks {
 		if !hook.Manual && a.byKey[key(JobRun, hook.Job)] == nil {
-			add(Resource{Kind: JobRun, Name: hook.Job}, VerbRun, ResourceNotAttempted)
+			add(Resource{Kind: JobRun, Name: hook.Job}, VerbRun, ResourceNotAttempted).check = hook.Phase == "check"
 		}
 	}
 	for _, live := range a.live {
@@ -181,6 +182,32 @@ func (a *applyRun) keep(it *item, err error) {
 	a.did.drop(it.res.Resource)
 	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
 	a.save()
+}
+
+// checked notes how a check job ended. The calls to the engine for it say
+// nothing of that: a check is stopped and looked at before it is told.
+func (a *applyRun) checked(job string, how core.CheckResult, err error) {
+	a.with(func() {
+		it := a.byKey[key(JobRun, job)]
+		// One whose container the engine may or may not have made is unknown.
+		if it == nil || it.res.State == ResourceUnknown {
+			return
+		}
+		switch how {
+		case core.CheckPassed:
+			a.done(it)
+		case core.CheckFailed:
+			a.jobFailed = true
+			a.did.enter(StepCheck, it.res.Resource) // one that could not be run failed too
+			a.fail(it, ReasonJobFailed, err)
+		case core.CheckUnknown:
+			a.unsure(it, ReasonJobFailed, err)
+		case core.CheckStopped:
+			// The request ends it and its step. One stopped because the time ran
+			// out failed to pass, which is no engine that is away.
+			a.checkLate = errors.Is(err, context.DeadlineExceeded)
+		}
+	})
 }
 
 // fail notes the engine's answer to a step. a.mu is held.
@@ -400,7 +427,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			reason = a.reason
 		case (errors.As(err, new(*core.SnapshotError)) || errors.Is(err, orchestrator.ErrSnapshotRunning)) && ctx.Err() == nil:
 			reason = ReasonSnapshotFailed
-		case a.jobFailed:
+		case a.jobFailed || a.checkLate && ctx.Err() == nil:
 			reason = ReasonJobFailed
 		case a.failure != nil:
 		case ctx.Err() != nil:

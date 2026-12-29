@@ -9,42 +9,29 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/store"
 )
 
 // What the containers on a host say of a stack.
 
-// Containers reads the containers a host's engine has, by stack. An error
-// means they were not read, which is not the same as having none.
-func (s *Service) Containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	c, err := s.Client(host)
-	if err != nil {
-		return nil, err
-	}
+// containers reads the containers a host's engine has, by stack, from the host
+// itself, for what decides about a change. An error means they were not read,
+// which is not the same as having none.
+func (s *Service) containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	list, err := hostengine.New(s.Requests.Dir, host).ListContainers(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]engine.ContainerInfo{}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == "" {
-			continue
+	for _, c := range list {
+		if c.Stack != "" {
+			out[c.Stack] = append(out[c.Stack], c)
 		}
-		info := engine.ContainerInfo{
-			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
-			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
-			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(), Killed: ct.GetKilled(), MemoryLimit: ct.MemoryLimit, NetworkOf: ct.GetNetworkOf(), CutOff: ct.GetCutOff(),
-		}
-		if ct.GetCreatedAt() != nil {
-			info.Created = ct.GetCreatedAt().AsTime()
-		}
-		out[info.Stack] = append(out[info.Stack], info)
 	}
 	return out, nil
 }
@@ -226,11 +213,11 @@ func (s *Service) Waits(st *store.Stack) ([]string, time.Time) {
 }
 
 // Marked is a list with what only Brine knows of a stack's containers in it:
-// which wait for storage, and which were killed by Brine's own stop of the stack.
+// which wait for storage, and which were killed by Brine's own stop.
 func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
 	waits, _ := s.Waits(st)
 	list = slices.Clone(list)
-	stopped := sync.OnceValue(func() bool { return s.StoppedByBrine(st) })
+	stops := sync.OnceValue(func() Stops { return s.Stops(st) })
 	for i := range list {
 		c := &list[i]
 		if c.Stack != st.Name {
@@ -239,11 +226,11 @@ func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.
 		if c.HoldsStorage && c.State != "running" && slices.Contains(waits, ServiceOf(*c, st.Name)) {
 			c.WaitsForStorage = true
 		}
-		// One that was down before the stack was stopped is stopped like the rest.
-		if c.CutOff != "" && c.State != "running" && stopped() {
+		// One that was down before it was stopped is stopped like any other.
+		if c.CutOff != "" && c.State != "running" && stops().StoppedService(ServiceOf(*c, st.Name)) {
 			c.CutOff = ""
 		}
-		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stopped() {
+		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stops().StoppedService(ServiceOf(*c, st.Name)) {
 			c.Killed = engine.KilledByStop
 		}
 	}
@@ -278,7 +265,7 @@ func (s *Service) UpdateState(ctx context.Context, st *store.Stack) (why string,
 	if !ok {
 		return StackNotRead, false
 	}
-	read, err := s.Containers(ctx, host)
+	read, err := s.containers(ctx, host)
 	if err != nil {
 		return StackNotRead, false
 	}

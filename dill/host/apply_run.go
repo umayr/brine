@@ -174,7 +174,7 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
-	// removals are what that plan listed to be removed.
+	// removals are what the reviewed plan listed to be removed.
 	removals []SnapshotRemoval
 	// notes are added to the result's detail of a service's container.
 	notes map[string]string
@@ -193,10 +193,13 @@ type applyRun struct {
 	byService     map[string]*item
 	known         map[string]string // container ID to name: what step 6 read and what Apply created
 	jobIDs        map[string]string // job container ID to job name
+	checkIDs      map[string]bool   // of jobIDs, those that run as checks
+	stoppedIDs    map[string]bool   // of jobIDs, those that were stopped
 	pulled        map[string]error  // before the items exist
 	resolved      map[string]string // image reference to the ID it had after the pulls
 	failure       error             // the first failure of an engine call
 	jobFailed     bool
+	checkLate     bool      // a check was stopped because the time ran out
 	readUntil     time.Time // reads are repeated until then
 	timeout       time.Duration
 	unknown       bool // a step ended in a way the engine did not answer
@@ -314,7 +317,7 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
 			Restore: restores(r), Restores: restoreNotes},
 		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
-			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Step: func(point string) {
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Step: func(point string) {
 				if applyHook != nil {
 					applyHook(point)
 				}
@@ -382,13 +385,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		return &Error{Reason: ReasonReviewChanged}
 	}
 	// Before the pulls, so that a refusal changes nothing at all.
-	if failed := checkFailure(reviewed.Checks); failed != nil {
-		for _, c := range failed.Checks {
-			if l := found.left[c.Resource.Service]; c.ID == CheckSnapshot && l != nil && l.restore {
-				failed.Reason, failed.DataUnknown = ReasonDataUnknown, dataUnknown(found.left)
-			}
-		}
-		a.failed = failed.Checks
+	if failed := a.refused(reviewed.Checks, reviewed.DataUnknown); failed != nil {
 		return failed
 	}
 	// Before anything is changed, and after every reason not to go on.
@@ -401,9 +398,39 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 			clear.restoring[step.Service] = true
 		}
 	}
-	// Also before anything is changed: a save or restore that an earlier
-	// removal holds back declines the request.
-	for _, step := range a.steps {
+	if err := a.settleSaves(ctx, a.steps); err != nil {
+		return err
+	}
+	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), clear); err != nil {
+		return err
+	}
+	a.found = found
+	if applyHook != nil {
+		applyHook("gated")
+	}
+	return nil
+}
+
+// refused is the refusal of a reviewed request whose checks fail, or nil.
+// unknown are the services whose data is unknown.
+func (a *applyRun) refused(checks []Check, unknown []DataUnknown) error {
+	failed := checkFailure(checks)
+	if failed == nil {
+		return nil
+	}
+	for _, c := range failed.Checks {
+		if c.ID == CheckSnapshot && slices.ContainsFunc(unknown, func(d DataUnknown) bool { return d.Service == c.Resource.Service }) {
+			failed.Reason, failed.DataUnknown = ReasonDataUnknown, unknown
+		}
+	}
+	a.failed = failed.Checks
+	return failed
+}
+
+// settleSaves runs before anything is changed: a save or restore that an
+// earlier removal holds back declines the request.
+func (a *applyRun) settleSaves(ctx context.Context, steps []SnapshotStep) error {
+	for _, step := range steps {
 		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
 			continue
 		}
@@ -412,13 +439,6 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		}); err != nil {
 			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(fmt.Errorf("service %q: an earlier removal of its stored snapshots is not settled: %w", step.Service, err))}
 		}
-	}
-	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), clear); err != nil {
-		return err
-	}
-	a.found = found
-	if applyHook != nil {
-		applyHook("gated")
 	}
 	return nil
 }

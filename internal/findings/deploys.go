@@ -1,0 +1,204 @@
+package findings
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// Deploy is one deploy record of the host that deploys Stack, a "host/name".
+type Deploy struct {
+	Stack, HostName string
+	Record          *hostdeploy.Record
+}
+
+// DeployFinding is the finding for a stack whose newest deploy record did not
+// end cleanly, with the host's own words. A request still waiting for an answer
+// within the timeout, a success and a fenced request (nothing ran) are none.
+func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding, bool) {
+	r := d.Record
+	about := of(d.Stack)
+	about.HostName, about.StackID = d.HostName, r.StackID
+	about.Job, _ = r.Job()
+	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor}
+	switch r.Outcome {
+	case hostdeploy.OutcomeSucceeded:
+		return out, false
+	case "", hostdeploy.OutcomeRunning:
+		if r.Fenced || now.Sub(d.Record.Sent()) <= pendingAfter {
+			return out, false
+		}
+		out.Kind, out.Severity, out.Since = DeployUnknown, Unknown, d.Record.Sent()
+		out.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
+	case hostdeploy.OutcomeUnknown:
+		out.Kind, out.Severity, out.Reason = DeployUnknown, Unknown, OutcomeReason(r)
+		if out.Acknowledged = r.Acknowledged; out.Acknowledged {
+			out.Reason += " The outcome was acknowledged."
+		}
+	default:
+		if r.Fenced {
+			return out, false
+		}
+		out.Kind, out.Severity, out.Reason = DeployFailed, Err, OutcomeReason(r)
+		if r.Outcome == hostdeploy.OutcomeCancelled {
+			out.Kind = DeployCancelled
+		}
+	}
+	out.Word = OutcomeWords(r)
+	return out, true
+}
+
+// saveKey marks a stack's saves of its data apart from its deploys and jobs.
+// No job's name has a NUL.
+const saveKey = "\x00\x00save"
+
+// latestDeploys is each stack's newest record, and each of its jobs', by the
+// stack's "host/name", for a job followed by a NUL and its name. Neither a job nor
+// a save is a deploy: none hides another's failure.
+func (j *judging) latestDeploys() map[string]Deploy {
+	latest := map[string]Deploy{}
+	for _, d := range j.Deploys {
+		key := d.Stack
+		if job, _ := d.Record.Job(); job != "" {
+			key += "\x00" + job
+		} else if d.Record.ActionName() == hostdeploy.ActionSave {
+			key += saveKey
+		}
+		if cur, ok := latest[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
+			latest[key] = d
+		}
+	}
+	return latest
+}
+
+// coveredJobs are the jobs that a backup's own finding stands for, which names
+// them as a request's does.
+func (j *judging) coveredJobs() map[string]bool {
+	covered := map[string]bool{}
+	for _, b := range j.StackBackups {
+		if _, ok := StackBackupFinding(b, j.now); ok {
+			if b.Schedule.SavesData() {
+				covered[b.Stack+saveKey] = true
+			} else {
+				covered[b.Stack+"\x00"+b.Schedule.Job] = true
+			}
+		}
+	}
+	return covered
+}
+
+func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bool) []Finding {
+	var out []Finding
+	for _, key := range slices.Sorted(maps.Keys(latest)) {
+		d := latest[key]
+		if covered[key] && d.Record.Actor == deploys.BackupActor {
+			continue
+		}
+		if f, ok := DeployFinding(d, j.now, j.PendingAfter); ok {
+			f.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
+			out = append(out, f)
+			j.toldJobs[key] = true
+		}
+	}
+	if j.DeploysRead == Failed {
+		out = append(out, Finding{Kind: DeployRecordsUnavailable, Severity: Unknown, Word: "Unavailable",
+			Reason:  "Recorded deploy outcomes could not be read, so none can be assumed fine.",
+			Subject: Subject{Name: "Deploy records"}, Since: j.now, SinceIs: Judged})
+	}
+	for key := range covered {
+		j.toldJobs[key] = true
+	}
+	return out
+}
+
+// Noted is what the host of one stack last said is unknown.
+type Noted struct {
+	Stack, HostName, Host string
+	Born                  time.Time
+	Noted                 hostdeploy.Noted
+}
+
+// byStack is each stack's records, and the name of the host that deploys it.
+func byStack(deployed []Deploy) (records map[string][]*hostdeploy.Record, hostNames map[string]string) {
+	records, hostNames = map[string][]*hostdeploy.Record{}, map[string]string{}
+	for _, d := range deployed {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		hostNames[d.Stack] = d.HostName
+	}
+	return records, hostNames
+}
+
+// unknownData is a finding for each service a restore left with unknown data,
+// by the records or by what the host said: the service is down until someone
+// chooses a way on.
+func (j *judging) unknownData() []Finding {
+	records, hostNames := byStack(j.Deploys)
+	unknown := map[string][]hostdeploy.Unknown{}
+	for stack, list := range records {
+		unknown[stack] = hostdeploy.DataUnknown(list, list[0].Host)
+	}
+	for _, n := range j.Noted {
+		unknown[n.Stack] = n.Noted.With(unknown[n.Stack], records[n.Stack], n.Host, n.Born)
+		hostNames[n.Stack] = n.HostName
+	}
+	var out []Finding
+	for _, stack := range slices.Sorted(maps.Keys(unknown)) {
+		for _, u := range unknown[stack] {
+			cause, at := unknownCause(u), unknownSince(records[stack], u)
+			if u.FromHost {
+				cause = "The host says a restore left its data unknown, and Brine has no record of that restore."
+			}
+			if u.MayBeWriting {
+				cause += " The restore command may still be writing."
+			}
+			about := of(stack)
+			about.HostName, about.Service = hostNames[stack], u.Service
+			out = append(out, Finding{Kind: DataUnknown, Severity: Err, Word: "Data unknown: " + u.Service + " is down",
+				Reason: cause + " Open the stack to choose a way on.", Subject: about, Since: at, SinceIs: RestoreBegan})
+		}
+	}
+	return out
+}
+
+// stuckRemovals is a finding for each expired snapshot whose removal failed or
+// has no known end. The deploy it ran with is not failed by it, so nothing else
+// would say so.
+func (j *judging) stuckRemovals() []Finding {
+	records, hostNames := byStack(j.Deploys)
+	var out []Finding
+	for _, stack := range slices.Sorted(maps.Keys(records)) {
+		for _, x := range hostdeploy.StuckRemovals(records[stack], records[stack][0].Host) {
+			about := of(stack)
+			about.HostName, about.Service = hostNames[stack], x.Service
+			f := Finding{Kind: SnapshotNotDeleted, Severity: Warn, Word: "Expired snapshot of " + x.Service + " not deleted",
+				Reason:  "Deleting snapshot " + x.ID + " failed, and it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
+				Subject: about, Since: x.At, SinceIs: DeployBegan}
+			if x.State == "remove_unknown" {
+				f.Kind, f.Severity, f.Word = SnapshotRemovalUnknown, Unknown, "Snapshot removal of "+x.Service+" unknown"
+				f.Reason = "Whether snapshot " + x.ID + " was deleted is unknown, and its remove command may still be running. The next deploy that saves, restores or removes for " + x.Service + " first stops what is left of it."
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func unknownCause(u hostdeploy.Unknown) string {
+	if u.RequestID == "" {
+		return "A restore left its data unknown."
+	}
+	return fmt.Sprintf("Restore request %.8s did not finish, so its data is unknown.", u.RequestID)
+}
+
+func unknownSince(records []*hostdeploy.Record, u hostdeploy.Unknown) time.Time {
+	for _, r := range records {
+		if r.RequestID == u.RequestID {
+			return r.CreatedAt
+		}
+	}
+	return time.Time{}
+}

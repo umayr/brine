@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 )
@@ -146,7 +147,7 @@ func TestUsageOfAHostThatCannotBeReadAndComesBack(t *testing.T) {
 
 	far.SetDown(true)
 	// Read by a page, so the host is known to be failing.
-	if _, err := rig.handler.fleet.engines.read(t.Context(), id, kindContainers); err == nil || !rig.handler.fleet.engines.failing(id) {
+	if _, err := rig.handler.fleet.engines.Read(t.Context(), id, kindContainers); err == nil || !rig.handler.fleet.engines.Failing(id) {
 		t.Fatalf("not failing: %v", err)
 	}
 	got := dashboardFigures(t, rig.get("/web/usage"))
@@ -174,7 +175,7 @@ func TestUsageDoesNotWaitForAHostKnownToFail(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
 	addStack(t, st, "far", id)
 	far.SetDown(true)
-	_, _ = rig.handler.fleet.engines.read(t.Context(), id, kindContainers)
+	_, _ = rig.handler.fleet.engines.Read(t.Context(), id, kindContainers)
 	far.SetDown(false)
 	far.SetListDelay(time.Hour)
 
@@ -184,7 +185,7 @@ func TestUsageDoesNotWaitForAHostKnownToFail(t *testing.T) {
 		t.Errorf("unread: %+v", f)
 	}
 	rig.get("/web/hosts/" + id + "/usage")
-	if took := time.Since(start); took >= hostReadTimeout {
+	if took := time.Since(start); took >= fleet.ReadTimeout {
 		t.Errorf("waited %v", took)
 	}
 }
@@ -208,7 +209,7 @@ func TestUsageListIsBoundedAsAnyReadOfAHost(t *testing.T) {
 	defer cancel()
 	eng := &listTimeEngine{}
 	readHostSamples(ctx, eng, false, func(engine.ContainerInfo) bool { return true })
-	if eng.left <= 0 || eng.left > hostReadTimeout {
+	if eng.left <= 0 || eng.left > fleet.ReadTimeout {
 		t.Errorf("the list may take %v", eng.left)
 	}
 }

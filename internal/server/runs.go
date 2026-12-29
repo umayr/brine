@@ -88,12 +88,15 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 	if r.s.webhooks == nil {
 		return nil, "schedules_off"
 	}
-	// The job would be refused when it is sent; the plan says so already.
-	if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.ID)); held != "" {
-		return nil, held
-	}
 	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
 	d := &webhookDispatcher{s: r.s}
+	// A job would be refused when it is sent; the plan says so already. A save
+	// reads nothing of the source.
+	if t == nil || !t.SavesData() {
+		if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.ID)); held != "" {
+			return nil, held
+		}
+	}
 	switch {
 	case err != nil:
 		return nil, "backup_unreadable"
@@ -103,6 +106,9 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 		return nil, "backup_schedule_off"
 	case t.TargetID != d.BackupTargetID(st):
 		return nil, HostStackAutomationReason
+	}
+	if t.SavesData() {
+		return t, ""
 	}
 	// The run would be refused when it is sent, as above. A recipe that cannot
 	// be read is left to that.
@@ -158,6 +164,9 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 			return noBackup(step, t, why)
 		}
 		step.Job, step.Grant, step.Changes = t.Job, t.Version, []string{"run job " + t.Job}
+		if t.SavesData() {
+			step.Changes = []string{"save the stack's data"}
+		}
 		return step
 	}
 	if !r.s.deploys.Ready() {
@@ -185,7 +194,11 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		}
 	}
 	for _, hook := range plan.GetHooks() {
-		step.Changes = append(step.Changes, "run job "+hook.GetJob())
+		kind := "job"
+		if hook.GetPhase() == "check" {
+			kind = "check"
+		}
+		step.Changes = append(step.Changes, "run "+kind+" "+hook.GetJob())
 	}
 	return step
 }
@@ -265,6 +278,8 @@ func requestStep(step runs.Step, q webhooks.IncomingRequest) runs.Step {
 		return step.As(runs.Succeeded, "")
 	case q.Status == webhooks.StatusCompleted && q.Outcome == webhooks.OutcomeFailure:
 		return step.As(runs.Failed, q.Reason)
+	case q.Status == webhooks.StatusRejected && q.Reason == webhooks.ReasonNothingRunning:
+		return step.As(runs.Skipped, q.Reason)
 	case q.Status == webhooks.StatusRejected || q.Status == webhooks.StatusCancelled:
 		return refusedStep(step, q.Reason)
 	}

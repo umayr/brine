@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
@@ -105,6 +106,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)
 	p.Names.Names = handler
 	if err != nil {

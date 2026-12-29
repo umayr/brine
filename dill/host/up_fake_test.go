@@ -64,6 +64,8 @@ type upEngine struct {
 	// once, or nil for one that stays up, and logs is what a container wrote.
 	ends func(*upContainer) *upEnd
 	logs string
+	// hangs, if set, says which job containers keep running until stopped.
+	hangs func(*upContainer) bool
 	// fullPools refuses a network that names no subnet, as an engine does
 	// whose own address pools are used up.
 	fullPools bool
@@ -96,8 +98,10 @@ type upContainer struct {
 	labels    map[string]string
 	status    string // created, running, exited
 	startedAt string
-	starts    int
-	end       *upEnd
+	// finishedAt is when a stop ended it.
+	finishedAt string
+	starts     int
+	end        *upEnd
 	// read is what the container saw of the files at its last start.
 	read string
 }
@@ -279,10 +283,23 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 			w.WriteHeader(http.StatusNoContent)
 		case verb == "stop":
 			if c.status == "running" {
-				c.status = "exited"
+				c.status, c.finishedAt = "exited", e.now()
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case verb == "update":
+			reply(map[string]any{})
 		case verb == "wait":
+			// Unlocked while it waits, so that the container can be stopped.
+			for c.status == "running" && e.hangs != nil && e.hangs(c) {
+				e.mu.Unlock()
+				select {
+				case <-r.Context().Done():
+					e.mu.Lock()
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+				e.mu.Lock()
+			}
 			var command []string
 			json.Unmarshal(c.config["Cmd"], &command)
 			if e.restores > 0 && slices.Contains(command, "load") {
@@ -404,7 +421,10 @@ func (e *upEngine) start(c *upContainer) {
 		}
 	}
 	// A job or snapshot container ends by itself.
-	if strings.HasPrefix(c.name, "dill-") || c.labels["dill.job"] != "" || c.labels["dill.managed"] != "true" {
+	if e.hangs != nil && e.hangs(c) {
+		return
+	}
+	if strings.HasPrefix(c.name, "dill-") || c.labels["dill.job"] != "" || c.labels["dill.managed"] != "true" && c.labels["com.docker.compose.project"] == "" {
 		c.status = "exited"
 	} else if e.ends != nil {
 		if c.end = e.ends(c); c.end != nil {
@@ -442,7 +462,7 @@ func (e *upEngine) inspect(c *upContainer) map[string]any {
 		networks = map[string]json.RawMessage{}
 	}
 	return map[string]any{"Id": c.id, "Name": "/" + c.name, "Created": "2030-01-01T00:00:00Z", "Image": c.imageID,
-		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": c.exit(), "OOMKilled": c.end != nil && c.end.oom},
+		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "FinishedAt": c.finishedAt, "ExitCode": c.exit(), "OOMKilled": c.end != nil && c.end.oom},
 		"Config": config, "HostConfig": hostConfig, "Mounts": e.mounts(c),
 		"NetworkSettings": map[string]any{"Networks": networks}}
 }

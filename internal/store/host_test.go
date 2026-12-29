@@ -79,3 +79,28 @@ func TestHostStacksKeepAutoDeploy(t *testing.T) {
 		t.Fatal("auto-deploy was not saved")
 	}
 }
+
+// That a stack needs no backup is kept with it, when it moves to another host
+// and takes another source too.
+func TestBackupNotNeededStaysWithTheStack(t *testing.T) {
+	dir := t.TempDir()
+	st, err := testutil.NewFSStore(dir)
+	testutil.OK(t, err)
+	_, err = st.Create("web", "x\n")
+	testutil.OK(t, err)
+	testutil.OK(t, st.SetBackupNotNeeded("web", true))
+	testutil.OK(t, st.SetHost("web", "h1"))
+	testutil.OK(t, st.SetAutoRollback("web", false))
+	again, err := testutil.NewFSStore(dir)
+	testutil.OK(t, err)
+	if got, err := again.Get("web"); err != nil || !got.BackupNotNeeded || got.Host != "h1" {
+		t.Fatalf("after moving and reopening: %+v %v", got, err)
+	}
+	testutil.OK(t, again.SetBackupNotNeeded("web", false))
+	if got, _ := again.Get("web"); got.BackupNotNeeded {
+		t.Fatal("still not needed")
+	}
+	if err := again.SetBackupNotNeeded("missing", true); err == nil {
+		t.Fatal("a missing stack was set")
+	}
+}

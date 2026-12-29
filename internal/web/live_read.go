@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -38,8 +38,9 @@ func overdue(ctx context.Context, err error) bool {
 type liveRead struct {
 	// hosts has each host that was read; Brine's own is hostdeploy.LocalHost.
 	hosts map[string]hostReading
-	// What Brine's own engine answered, and whether it has yet.
-	containers    []engine.ContainerInfo
+	// What this machine's read gave, and whether it has answered yet. Its rows are
+	// of an earlier read, if any, when containersErr is set.
+	local         fleet.Reading
 	containersErr error
 	reading       bool
 }
@@ -56,26 +57,6 @@ func withLive(r *http.Request, read *liveRead) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), liveKey{}, read))
 }
 
-// within runs a read and stops waiting for it when ctx ends.
-func within[T any](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
-	type answer struct {
-		v   T
-		err error
-	}
-	done := make(chan answer, 1)
-	go func() {
-		v, err := read(ctx)
-		done <- answer{v, err}
-	}()
-	select {
-	case a := <-done:
-		return a.v, a.err
-	case <-ctx.Done():
-		var none T
-		return none, ctx.Err()
-	}
-}
-
 // readLive asks Brine's own engine and the paired hosts in ages at once. A
 // host's read newer than its age is used as it is (0: always read).
 func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration) *liveRead {
@@ -86,7 +67,7 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 		// The page does not wait again for a host whose last read failed: the
 		// read is started, and a later refresh has its answer.
 		wait, stop := context.WithCancel(ctx)
-		if h.fleet != nil && h.fleet.engines.failing(id) {
+		if h.fleet != nil && h.fleet.engines.Failing(id) {
 			stop()
 		}
 		wg.Go(func() {
@@ -97,12 +78,12 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 			out.hosts[id] = on
 		})
 	}
-	out.containers, out.containersErr = within(ctx, h.Agent.Engine().ListContainers)
+	out.local, out.containersErr = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
 	out.reading = overdue(ctx, out.containersErr)
 	local := hostReading{words: "not read"}
 	switch {
 	case out.containersErr == nil:
-		local = hostReading{known: true, by: byStack(out.containers)}
+		local = hostReading{known: true, by: byStack(out.local.Containers)}
 	case overdue(ctx, out.containersErr):
 		local = hostReading{words: "reading", reading: true}
 	}

@@ -224,7 +224,8 @@ func deployedServices(cfg *config.DillConfig, r Request) map[string]bool {
 			return
 		}
 		chosen[name] = true
-		if !r.NoDeps {
+		// A save is of the services it names and of no other.
+		if !r.NoDeps && r.Action != Save {
 			for _, dependency := range cfg.Services[name].DependsOn {
 				choose(dependency)
 			}
@@ -272,6 +273,9 @@ func shippedWorkloads(cfg *config.DillConfig, r Request) []config.StorageWorkloa
 		if h := cfg.Services[name].Hooks; h != nil {
 			for _, hook := range slices.Concat(h.BeforeUp, h.AfterUp, h.BeforeDown, h.AfterDown) {
 				reach(hook.Job)
+			}
+			for _, job := range h.Check {
+				reach(job)
 			}
 		}
 	}

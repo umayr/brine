@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// describePlanPort formats the v0.5 Dill field representation without
+// describePlanPort formats Dill's field representation without
 // guessing about unknown formats or equating IPv4 and IPv6 bindings.
 func describePlanPort(field, value string) string {
 	fallback := func() string { return "Unrecognized port value: " + value }

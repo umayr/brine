@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/groups"
@@ -487,5 +489,5 @@ func ruleReason(reason string) string {
 	if why, ok := ruleReasons[reason]; ok {
 		return why
 	}
-	return backupReason(&webhooks.IncomingRequest{Reason: reason})
+	return findings.BackupReason(&webhooks.IncomingRequest{Reason: reason})
 }

@@ -6,7 +6,9 @@ import (
 	"net/url"
 
 	"github.com/umayr/brine/internal/agents"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -15,7 +17,11 @@ import (
 // off until an owner switches it on in Settings.
 func (s *Server) openAgents() *agents.Server {
 	service := &agents.Service{Stacks: s.Stacks, Paired: s.Hosts.Paired, Names: hostNames{s}, Drafts: drafts.Open(s.Config.DataDir), Versions: s.versions, Dill: s.Agent.Dill(),
-		Deploy: func() *hostdeploy.Service { return s.deploys.Requests }, Host: s.deploys.Host, Variables: s.deploys.Variables}
+		Deploy: func() *hostdeploy.Service { return s.deploys.Requests }, Host: s.deploys.Host, Variables: s.deploys.Variables,
+		// The pages, which gather it, are made after this.
+		Attention: func(ctx context.Context, stacks []auth.BoundStack) findings.Answer {
+			return s.web.AttentionOfStacks(ctx, stacks)
+		}}
 	return &agents.Server{Service: service, Settings: agents.SettingsStore{Dir: s.Config.DataDir}, Address: publicOrigin(s.Config.OIDC.PublicURL), Version: func() string { return s.Config.Version }}
 }
 

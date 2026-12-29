@@ -587,7 +587,12 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 			notes = append(notes, note+". Brine does not stop it for you.")
 			continue
 		}
-		note := "Saving " + f.Service + " failed, so the update stopped. Its command is no longer running. "
+		update := rec.ActionName() != hostdeploy.ActionSave
+		note := "Saving " + f.Service + " failed. "
+		if update {
+			note = "Saving " + f.Service + " failed, so the update stopped. "
+		}
+		note += "Its command is no longer running. "
 		switch rec.AfterSave[f.Service] {
 		case hostdeploy.ServiceRunning:
 			note += f.Service + " is running again."
@@ -596,11 +601,13 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 		default:
 			note += "Brine cannot tell whether " + f.Service + " is running again. Check the host."
 		}
-		note += " If there is nothing worth saving, as after its volume was deleted, plan again and choose "
-		if rec.Restores()[f.Service] != "" {
-			note += "“Restore " + f.Service + " without a safety copy” on the review."
-		} else {
-			note += "“Update " + f.Service + " without saving it” on the review."
+		if update {
+			note += " If there is nothing worth saving, as after its volume was deleted, plan again and choose "
+			if rec.Restores()[f.Service] != "" {
+				note += "“Restore " + f.Service + " without a safety copy” on the review."
+			} else {
+				note += "“Update " + f.Service + " without saving it” on the review."
+			}
 		}
 		notes = append(notes, note)
 	}
@@ -644,10 +651,6 @@ func RemovalNotes(rec *hostdeploy.Record) []string {
 	}
 	return notes
 }
-
-// HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
-// names. The host's own words are shown with it and say which command is left.
-const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that its dill-snapshot- container has ended, then try again; the host asks again each time. Updating the service without saving it is not held back."
 
 // RestoredNote says what a restore that worked leaves behind, whether or not
 // its service came up: whose the data is now, and which image the next deploy

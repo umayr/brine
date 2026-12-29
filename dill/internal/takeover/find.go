@@ -592,6 +592,7 @@ func (v *view) refusal(c orchestrator.HostContainer, service string, held map[st
 	}
 	created := s.selected()
 	for _, name := range slices.Sorted(maps.Keys(created)) {
+		// A check is not refused: it changes nothing.
 		for _, phase := range []string{"beforeUp", "afterUp"} {
 			if jobs := config.MatchedJobs(created[name].Hooks, phase, "create"); len(jobs) > 0 {
 				return "service " + name + " runs job " + jobs[0] + ", whose effects would stay if the take-over failed"

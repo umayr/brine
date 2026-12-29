@@ -215,8 +215,21 @@ func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `,
 		`brine_stack_update_interrupted{host="local",stack="web"} `)
 
-	// An old look says nothing.
-	lacks(t, string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
+	// An old look says nothing, and says how old it is.
+	old := string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
+	lacks(t, old, "brine_stack_update_interrupted{")
+	hasSamples(t, old, `brine_host_containers_timestamp_seconds{host="local"} `)
+
+	// Nor does one that a later read failed to renew. No scrape asks the engine.
+	r.local.SetDown(true)
+	r.handler.metrics.lookLocal(context.Background())
+	calls := r.local.Calls()
+	body = r.scrape()
+	lacks(t, body, "brine_stack_update_interrupted{")
+	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `)
+	if n := r.local.Calls() - calls; n != 0 {
+		t.Errorf("a scrape asked the engine %d times", n)
+	}
 }
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
@@ -248,4 +261,80 @@ func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	hasSamples(t, r.scrape(), `brine_stack_info{host="local",stack="web"} 1`)
 	testutil.OK(t, r.store.Delete("web"))
 	lacks(t, r.scrape(), `stack="web"`)
+}
+
+func TestMetricsCountFindingsFromWhatIsHeld(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	r.handler.Metrics = true
+	testutil.Create(t, r.store, "zzmarker", "amends \"x\"\n")
+	r.store.SetHost("web", "h1")
+	time.Sleep(time.Millisecond) // a record older than its stack is not its own
+	r.record(t, "a", 0, "h1", "up", "failed", nil)
+	r.local.Add(engine.ContainerInfo{ID: "1", Name: "zzmarker-app-1", Stack: "zzmarker", State: "exited", Status: "Exited (1) 2 minutes ago"})
+	r.local.Add(engine.ContainerInfo{ID: "2", Name: "zzmarker-db-1", Stack: "zzmarker", State: "restarting", Status: "Restarting (1) 2 seconds ago"})
+	r.local.Add(engine.ContainerInfo{ID: "3", Name: "zzother", State: "exited", Status: "Exited (1) 2 minutes ago"})
+
+	// Before the first look, nothing is said of any host's containers, and
+	// nothing is read to say it.
+	calls := r.local.Calls() + r.local.Lists()
+	body := r.scrape()
+	hasSamples(t, body,
+		`brine_findings{kind="deploy_failed",severity="err"} 1`,
+		`brine_findings_not_judged{source="containers"} 3`)
+	lacks(t, body, `kind="container_`)
+	if n := r.local.Calls() + r.local.Lists() - calls; n != 0 {
+		t.Errorf("a scrape asked the engine %d times", n)
+	}
+
+	r.handler.metrics.lookLocal(context.Background())
+	calls = r.local.Calls() + r.local.Lists()
+	body = r.scrape()
+	// The stack counts once, by the worst of its containers. One in no stack of
+	// Brine's does not count.
+	hasSamples(t, body,
+		`brine_findings{kind="container_crashed",severity="err"} 1`,
+		`brine_findings{kind="deploy_failed",severity="err"} 1`,
+		`brine_findings_not_judged{source="containers"} 2`)
+	// Webhooks and backups are off, so they are left out.
+	lacks(t, body, `source="alerts"`, `source="backups"`, `source="triggers"`)
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "brine_findings") && (strings.Contains(line, "zz") || strings.Contains(line, "web")) {
+			t.Errorf("a finding names something: %s", line)
+		}
+	}
+	if n := r.local.Calls() + r.local.Lists() - calls; n != 0 {
+		t.Errorf("a scrape asked the engine %d times", n)
+	}
+
+	// A look that is outdated is not judged.
+	now := r.handler.engines.Now
+	r.handler.engines.Now = func() time.Time { return now().Add(-time.Hour) }
+	r.handler.metrics.lookLocal(context.Background())
+	r.handler.engines.Now = now
+	body = r.scrape()
+	hasSamples(t, body, `brine_findings_not_judged{source="containers"} 3`)
+	lacks(t, body, `kind="container_`)
+
+	// One that failed is a finding and not judged.
+	r.local.SetDown(true)
+	r.handler.metrics.lookLocal(context.Background())
+	body = r.scrape()
+	hasSamples(t, body,
+		`brine_findings{kind="engine_unavailable",severity="err"} 1`,
+		`brine_findings_not_judged{source="containers"} 3`)
+	lacks(t, body, `kind="container_`)
+}
+
+func TestMetricsSayWhatCouldNotBeJudged(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	dir := t.TempDir()
+	r.handler.Metrics, r.svc.Store = true, hostdeploy.NewStore(dir)
+	testutil.OK(t, os.MkdirAll(filepath.Join(dir, "web"), 0o700))
+	testutil.Write(t, filepath.Join(dir, "web", "damaged"), "x")
+	body := r.scrape()
+	hasSamples(t, body, `brine_findings_not_judged{source="deploys"} 1`)
+	lacks(t, body, `kind="deploy_failed"`)
 }

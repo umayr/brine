@@ -126,7 +126,7 @@ func TestAToolThatIsOffIsNotThere(t *testing.T) {
 		"read_logs":   map[string]any{"host": "local", "stack": "app", "container": "app-web"},
 		"check_draft": draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}),
 		"save_draft":  draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}),
-		"plan_draft":  map[string]any{"draft": ""},
+		"plan_draft":  map[string]any{"draft": ""}, "needs_attention": map[string]any{},
 	}
 	if len(args) != len(allTools()) {
 		t.Fatal("a tool is not covered here")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
@@ -67,7 +68,8 @@ func (f *classFixture) on(t *testing.T, want map[switches.Name]bool) {
 	}
 }
 
-var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false}
+var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false,
+	switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true}
 
 func TestFeaturesAreThereFromTheStart(t *testing.T) {
 	t.Parallel()
@@ -239,7 +241,9 @@ func TestUnreadableSwitchesAreSaid(t *testing.T) {
 	f := withSwitches(t, nil)
 	testutil.OK(t, os.WriteFile(filepath.Join(f.s.Config.DataDir, switches.File), []byte("{"), 0o600))
 	f.s = remake(t, f.s, func(*Deps) {})
-	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true})
+	// It turns no warning off.
+	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true,
+		switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true})
 	for _, path := range []string{"/settings/general", "/settings/webhooks", "/settings/backup"} {
 		if page := f.page(path).Body.String(); !strings.Contains(page, "Saved switches not readable") {
 			t.Error(path, "does not say so")
@@ -270,5 +274,43 @@ func TestDamagedWebhookStorageIsSaidWhileOff(t *testing.T) {
 		if page := f.page(path); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), part) {
 			t.Errorf("%s lacks %q: %d", path, part, page.Code)
 		}
+	}
+}
+
+func TestWarningsAreTurnedOffByTheirSwitches(t *testing.T) {
+	t.Parallel()
+	f := withSwitches(t, nil)
+	// Turning one off asks for no password.
+	if w := f.turn(f.owner, switches.WarnDiskFull, url.Values{}, true); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings/alerts?saved=warn-disk-full" {
+		t.Fatal(w.Code, w.Header(), w.Body)
+	}
+	f.on(t, map[switches.Name]bool{switches.WarnDiskFull: false, switches.WarnNoBackup: true})
+	f.s.audit.Flush()
+	if log := auditFile(t, f.s); !strings.Contains(log, "warn-disk-full") {
+		t.Error("not in the audit log:", log)
+	}
+	if export := f.page("/settings/export").Body.String(); !strings.Contains(export, "warnings {\n  diskFull = false\n}") {
+		t.Error("the export:", export)
+	}
+	f.s = remake(t, f.s, func(*Deps) {})
+	f.on(t, map[switches.Name]bool{switches.WarnDiskFull: false})
+}
+
+func TestAWarningTheSettingsFileSetsCannotBeSwitched(t *testing.T) {
+	t.Parallel()
+	off := false
+	f := withSwitches(t, nil)
+	f.s = remake(t, f.s, func(d *Deps) {
+		d.Settings = &settingsfile.File{Warnings: settingsfile.Warnings{NoBackup: &off}}
+	})
+	f.on(t, map[switches.Name]bool{switches.WarnNoBackup: false, switches.WarnDiskFull: true})
+	f.owner = f.signIn(t, "admin", f.password)
+	w := f.turn(f.owner, switches.WarnNoBackup, url.Values{"on": {"on"}}, true)
+	// Said at the switch that was refused, and at no other.
+	if w.Code != http.StatusConflict || strings.Count(w.Body.String(), "so it cannot be changed here.") != 1 {
+		t.Error(w.Code, w.Body)
+	}
+	if page := f.page("/settings/alerts").Body.String(); !strings.Contains(page, "Set by file") {
+		t.Error("the page does not say the file set it")
 	}
 }

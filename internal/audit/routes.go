@@ -32,6 +32,7 @@ var Routes = map[string]Rule{
 	// Agents. The object is the tool, which the handler notes: what a call holds
 	// is never recorded.
 	"POST /mcp":                                {AgentCall, nil},
+	"GET /api/agent/attention":                 {AgentCall, nil},
 	"GET /api/agent/stacks":                    {AgentCall, nil},
 	"GET /api/agent/stacks/{host}/{name}":      {AgentCall, nil},
 	"GET /api/agent/stacks/{host}/{name}/logs": {AgentCall, nil},
@@ -162,6 +163,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{host}/{name}/backups":             {"stack.backup.schedule", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/run":         {"stack.backup.run", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/remove":      {"stack.backup.remove", []string{"name"}},
+	"POST /web/stacks/{host}/{name}/backups/not-needed":  {"stack.backup.not_needed", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/pull":            {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/push":            {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{host}/{name}/git":                {"stack.git.source", []string{"name"}},

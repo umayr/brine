@@ -51,6 +51,8 @@ type Engine struct {
 	PodmanHealth string
 	// Volumes is the answer to the volume list, which fails when it is empty.
 	Volumes string
+	// Mounts are those of the running container, as the list has them.
+	Mounts []map[string]any
 }
 
 func (f *Engine) Set(change func(*Engine)) {
@@ -66,7 +68,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rootless, uid, noUser := f.Rootless, f.UID, f.NoUser
 	hung, hangs, stopHangs, pullStatus := f.Hung, f.PullHangs, f.StopHangs, f.PullStatus
 	health, podmanHealth := f.Health, f.PodmanHealth
-	volumes := f.Volumes
+	volumes, mounts := f.Volumes, f.Mounts
 	f.mu.Unlock()
 	if hung {
 		<-r.Context().Done()
@@ -115,7 +117,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			status += " (" + health + ")"
 		}
-		reply([]map[string]any{{"Id": ContainerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": ImageID, "State": "running", "Status": status, "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
+		reply([]map[string]any{{"Id": ContainerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": ImageID, "State": "running", "Status": status, "Created": 1700000000, "Labels": map[string]string{"app": "x"}, "Mounts": mounts}})
 	case path == "/libpod/containers/json":
 		if podmanHealth == "" {
 			missing()

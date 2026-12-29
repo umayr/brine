@@ -29,7 +29,7 @@ var (
 	ErrImageMissing       = NewNotSent("the host does not have the image")
 	ErrNotUnknown         = NewNotSent("Brine has no record that this service's data is unknown")
 	ErrDataRequest        = NewNotSent("a restore, accepted data or a skipped save cannot go with this action")
-	ErrRemovalRequest     = NewNotSent("expired snapshots are deleted only by a deploy or update, never together with going back, a restore or accepted data")
+	ErrRemovalRequest     = NewNotSent("expired snapshots are deleted only by a deploy, update or backup, never together with going back, a restore or accepted data")
 
 	ErrDeleteDataRequest = NewNotSent("a stack's data is deleted only by a teardown that a person reviews")
 
@@ -309,7 +309,7 @@ func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 	unconfirmed := []string{}
 	for _, f := range failed {
 		out[f.Service] = ""
-		if f.Restarted {
+		if f.Restarted || startedAfterSave(r, f.Service) {
 			out[f.Service] = ServiceRunning
 		} else {
 			unconfirmed = append(unconfirmed, f.Service)
@@ -336,6 +336,15 @@ func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 		}
 	}
 	return out
+}
+
+// startedAfterSave reports that a save stopped the service and started it
+// again, which its result says of the container.
+func startedAfterSave(r *Record, service string) bool {
+	return r.ActionName() == ActionSave && slices.ContainsFunc(ResultOf(r).GetResources(), func(x *agentapi.ResourceResult) bool {
+		res := x.GetResource()
+		return res.GetKind() == "container" && res.GetService() == service && x.GetVerb() == "restart" && x.GetState() == "done"
+	})
 }
 
 // Unknown is a service whose data a restore left unknown.

@@ -102,7 +102,7 @@ type Change struct {
 // Hook is a job that Up would run, or require to have succeeded, around the
 // services it changes.
 type Hook struct {
-	Phase    string // "beforeUp" or "afterUp"
+	Phase    string // "beforeUp", "check" or "afterUp"
 	Job      string
 	Services []string
 	// Manual jobs are required and never run by Up. Plan does not check that one
@@ -125,9 +125,11 @@ type Plan struct {
 	Hooks   []Hook
 	// Checks are those of an [Up], see "Checks" in the package documentation.
 	// Of a job run they are the [CheckBindSource] of the jobs it runs, none of
-	// them a [CheckFail]. They are not part of Digest.
+	// them a [CheckFail]. Of a [Save] they are the [CheckSnapshot] of its saves.
+	// They are not part of Digest.
 	Checks []Check
-	// Snapshots are the saves an Up would run before it replaces a service.
+	// Snapshots are the saves an Up would run before it replaces a service, or
+	// those a Save would run.
 	Snapshots []SnapshotStep `json:",omitempty"`
 	// Removals has an entry for each service whose snapshot block has a remove
 	// command, in name order.

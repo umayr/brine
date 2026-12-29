@@ -43,7 +43,7 @@ import (
 // Some routes also refuse an API token in their handler (credentials, backups,
 // secret bindings, pairing, console, host deploy writes,
 // webhook changes), and some fields of a deployer's route are the owner's
-// (roles_acts_test.go). docs/security.md lists them.
+// (roles_acts_test.go).
 var routeClasses = map[string]string{
 	"GET /runs":          "viewer",
 	"GET /runs/{id}":     "viewer",
@@ -113,11 +113,13 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{host}/{name}/data/download": "owner",
 	"POST /settings/tokens/days":                   "owner",
 
-	"POST /mcp":                           "propose",
-	"GET /mcp":                            "propose",
-	"DELETE /mcp":                         "propose",
-	"GET /api/agent/stacks":               "propose",
-	"GET /api/agent/stacks/{host}/{name}": "propose",
+	"POST /mcp":                                "propose",
+	"GET /mcp":                                 "propose",
+	"DELETE /mcp":                              "propose",
+	"GET /api/agent/attention":                 "propose",
+	"GET /api/agent/stacks":                    "propose",
+	"GET /api/attention":                       "viewer",
+	"GET /api/agent/stacks/{host}/{name}":      "propose",
 	"GET /api/agent/stacks/{host}/{name}/logs": "propose",
 	"POST /api/agent/check":                    "propose",
 	"GET /api/agent/drafts":                    "propose",
@@ -341,6 +343,7 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{host}/{name}/backups":                    "owner",
 	"POST /web/stacks/{host}/{name}/backups/run":                "deployer",
 	"POST /web/stacks/{host}/{name}/backups/remove":             "owner",
+	"POST /web/stacks/{host}/{name}/backups/not-needed":         "owner",
 	"POST /web/stacks/{host}/{name}/backups/destination":        "owner",
 	"POST /api/stacks/{host}/{name}/update":                     "deployer",
 	"POST /api/webhooks/deliveries/{id}/redeliver":              "owner",

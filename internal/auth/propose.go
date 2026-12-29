@@ -27,6 +27,7 @@ var proposeRoutes = map[string]bool{
 	"GET /mcp":    true,
 	"DELETE /mcp": true,
 
+	"GET /api/agent/attention":                 true,
 	"GET /api/agent/stacks":                    true,
 	"GET /api/agent/stacks/{host}/{name}":      true,
 	"GET /api/agent/stacks/{host}/{name}/logs": true,

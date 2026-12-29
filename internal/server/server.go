@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
@@ -186,7 +187,10 @@ func (s *Server) close() error {
 func (s *Server) route() error {
 	cfg, authn := s.Config, s.Auth
 	timeouts := httpx.Timeouts{Default: cfg.RequestTimeout, Lifecycle: cfg.DeployTimeout + time.Minute}
+	// The pages and the API read hosts through one fleet, which keeps what it read.
+	reads := fleet.New(s.Hosts.Paired)
 	pages := web.Deps{
+		Fleet: reads,
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
 		RegistryLogins: s.registryLogins, Destinations: s.destinations, Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
@@ -225,7 +229,8 @@ func (s *Server) route() error {
 	}
 	answers, err := api.New(api.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Versions: s.versions, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
-		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Names: s.web, Agents: s.Hosts,
+		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Attention: s.web.Attention, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Names: s.web, Agents: s.Hosts,
+		Fleet:             reads,
 		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
 		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack, Marked: s.deploys.MarkedOn,
 	})
@@ -342,7 +347,8 @@ func (s *Server) work() {
 	s.workUpgrades()
 	// Newer images are looked for through each stack's host.
 	s.workers.start("the search for newer images", s.deploys.Updates().Run)
-	// Scrapes never ask this machine's engine; this does, for them.
+	// Scrapes never ask this machine's engine; this does, for them, as the
+	// watcher of paired hosts never reads it.
 	s.workers.start("the reading of containers for metrics", func(ctx context.Context) {
 		s.follow(ctx, switches.Metrics, func(ctx context.Context) { s.web.WatchLocalContainers(ctx, hostWatchInterval) })
 	})
@@ -355,7 +361,7 @@ func (s *Server) work() {
 
 // Listen takes the port Brine answers on. Connections wait until Run serves them.
 func Listen(cfg *config.Config) (net.Listener, error) {
-	return listen(net.JoinHostPort(cfg.Bind, cfg.Port))
+	return listen(net.JoinHostPort(cfg.Bind, cfg.Port), cfg.TrustedProxies)
 }
 
 // Run answers on listener until ctx is cancelled, and closes what New opened.

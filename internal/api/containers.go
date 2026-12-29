@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 type containerHandler struct {
@@ -32,11 +33,13 @@ func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
 		h.paired.listContainers(w, r, rm)
 		return
 	}
-	containers, err := h.Agent.Engine().ListContainers(r.Context())
+	containers, err := h.readContainers(r.Context(), hostdeploy.LocalHost)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container inventory unavailable; check the local container engine and retry")
 		return
 	}
+	// As a paired host's agent sends them with its containers.
+	engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), containers)
 	writeJSON(w, http.StatusOK, shown(r, h.marked("", containers)))
 }
 
@@ -66,6 +69,17 @@ func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
 // Dill runner for its one service. It reports whether the request was handled;
 // unmanaged containers (and explicit emergency stops) fall through to the engine.
 func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, action, done string) bool {
+	// Before anything else: neither Dill nor the engine may take Brine away.
+	if action != "start" {
+		switch err := engine.RefuseOwn(r.Context(), h.Agent.Engine(), id); {
+		case errors.Is(err, engine.ErrOwnContainer):
+			writeError(w, http.StatusConflict, err.Error())
+			return true
+		case err != nil:
+			writeError(w, http.StatusBadGateway, "Container inspection unavailable; check the local container engine and retry")
+			return true
+		}
+	}
 	if action == "stop" && r.URL.Query().Get("emergency") == "true" {
 		if !auth.OwnerAct(r.Context()) {
 			writeError(w, http.StatusForbidden, "only an owner may make an emergency stop")

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -422,10 +424,11 @@ type dashAlert struct {
 	Since                                             string
 	At                                                time.Time
 	Actions                                           []alertAction
+	Stacks                                            []attentionStack
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions(), Stacks: i.Stacks}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
@@ -448,7 +451,10 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 		// A stack's item is known by the stack's "host/name", any other by its
 		// title.
 		key := cmp.Or(stackOf(item.Href), item.Title)
-		named[key] = true
+		// A stack's row says nothing of having no backup, so what it does say
+		// still gets its own alert.
+		backup := item.code == findings.StackNoBackup
+		named[key] = named[key] || !backup
 		if id, ok := strings.CutPrefix(item.Href, hostsPath+"/"); ok && !strings.Contains(id, "/") {
 			hostItem[id] = true
 		}
@@ -462,7 +468,7 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 			alert := alertOf(item)
 			alert.On = cmp.Or(alert.On, on[key])
 			alerts = append(alerts, alert)
-			told[key] = true
+			told[key] = told[key] || !backup
 		}
 	}
 	more = max(len(items)-attentionPanelLimit, 0)
@@ -554,10 +560,10 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	snap := h.attentionOf(r, inv, reading...)
 	in := snap.Input
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
+	rows := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
-	v := dashboardView{may: role, Unread: in.StacksUnavailable,
-		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.history() != nil}}
+	v := dashboardView{may: role, Unread: in.StacksRead == findings.Failed,
+		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksRead == findings.Failed), History: h.history() != nil}}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {
@@ -574,7 +580,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		host := &v.Hosts.Rows[i]
 		if host.Local && localReading || slices.Contains(reading, host.ID) {
 			host.setReading()
-		} else if host.Local && in.ContainersUnavailable && host.Level == levelOK {
+		} else if host.Local && in.ContainersRead == findings.Failed && host.Level == levelOK {
 			host.setNotRead()
 		}
 	}
@@ -584,7 +590,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	}
 	queue := h.scopedQueue(snap, scope)
 	var told map[string]bool
-	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
+	input := headlineInput{StacksUnavailable: in.StacksRead == findings.Failed, ContainersUnavailable: in.ContainersRead == findings.Failed && scope.Covers(hostdeploy.LocalHost),
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
 	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
 	v.Stacks.tell(told)
@@ -595,7 +601,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
 	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
 
-	if scope.Covers(hostdeploy.LocalHost) && !in.ContainersUnavailable {
+	if scope.Covers(hostdeploy.LocalHost) && in.ContainersRead != findings.Failed {
 		count.add(snap.Containers, false)
 	}
 	v.Others = count.others
@@ -686,7 +692,8 @@ func (h *homePages) firstStart(w http.ResponseWriter, r *http.Request, head page
 		}
 	}
 	items := slices.DeleteFunc(h.readAttention(r, reading...).Items, func(i attentionItem) bool {
-		return d.Engine != nil && i.Kind == kindUnavailable // said by Engine
+		// Said by Engine, this machine's containers too.
+		return d.Engine != nil && (i.Kind == kindUnavailable || i.Href == "/containers?host="+hostdeploy.LocalHost)
 	})
 	d.Alerts, _, _, _, _ = dashboardNews(items, nil, false, d.may)
 	h.render(w, "stacks/new.html", d)

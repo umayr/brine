@@ -735,21 +735,24 @@ const (
 	DeployAction_DEPLOY_ACTION_JOB         DeployAction = 8
 	// Recover settles an up with rollback that was killed.
 	DeployAction_DEPLOY_ACTION_RECOVER DeployAction = 9
+	// Save saves the data of services and changes nothing else.
+	DeployAction_DEPLOY_ACTION_SAVE DeployAction = 10
 )
 
 // Enum value maps for DeployAction.
 var (
 	DeployAction_name = map[int32]string{
-		0: "DEPLOY_ACTION_UNSPECIFIED",
-		1: "DEPLOY_ACTION_UP",
-		2: "DEPLOY_ACTION_STOP",
-		3: "DEPLOY_ACTION_START",
-		4: "DEPLOY_ACTION_RESTART",
-		5: "DEPLOY_ACTION_DOWN",
-		6: "DEPLOY_ACTION_REMOVE",
-		7: "DEPLOY_ACTION_TEARDOWN",
-		8: "DEPLOY_ACTION_JOB",
-		9: "DEPLOY_ACTION_RECOVER",
+		0:  "DEPLOY_ACTION_UNSPECIFIED",
+		1:  "DEPLOY_ACTION_UP",
+		2:  "DEPLOY_ACTION_STOP",
+		3:  "DEPLOY_ACTION_START",
+		4:  "DEPLOY_ACTION_RESTART",
+		5:  "DEPLOY_ACTION_DOWN",
+		6:  "DEPLOY_ACTION_REMOVE",
+		7:  "DEPLOY_ACTION_TEARDOWN",
+		8:  "DEPLOY_ACTION_JOB",
+		9:  "DEPLOY_ACTION_RECOVER",
+		10: "DEPLOY_ACTION_SAVE",
 	}
 	DeployAction_value = map[string]int32{
 		"DEPLOY_ACTION_UNSPECIFIED": 0,
@@ -762,6 +765,7 @@ var (
 		"DEPLOY_ACTION_TEARDOWN":    7,
 		"DEPLOY_ACTION_JOB":         8,
 		"DEPLOY_ACTION_RECOVER":     9,
+		"DEPLOY_ACTION_SAVE":        10,
 	}
 )
 
@@ -1636,7 +1640,10 @@ type Container struct {
 	NetworkOf string `protobuf:"bytes,21,opt,name=network_of,json=networkOf,proto3" json:"network_of,omitempty"`
 	// cut_off says that it has lost that network: "owner_down" while the other
 	// does not run, "due" once a start or restart would reach it, or empty.
-	CutOff        string `protobuf:"bytes,22,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
+	CutOff string `protobuf:"bytes,22,opt,name=cut_off,json=cutOff,proto3" json:"cut_off,omitempty"`
+	// writes_storage says that the container can write to storage that outlives
+	// it. Only a list of containers says it.
+	WritesStorage bool `protobuf:"varint,23,opt,name=writes_storage,json=writesStorage,proto3" json:"writes_storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1809,6 +1816,13 @@ func (x *Container) GetCutOff() string {
 		return x.CutOff
 	}
 	return ""
+}
+
+func (x *Container) GetWritesStorage() bool {
+	if x != nil {
+		return x.WritesStorage
+	}
+	return false
 }
 
 type InspectContainerRequest struct {
@@ -7931,7 +7945,7 @@ func (x *PlannedRemoval) GetWhy() string {
 type RemovableSnapshot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// kind is update or safety.
+	// kind is update, safety or scheduled.
 	Kind    string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	Created *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created,proto3" json:"created,omitempty"`
 	ImageId string                 `protobuf:"bytes,4,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
@@ -8016,7 +8030,8 @@ type PlannedSnapshot struct {
 	Detail       string   `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
 	WhileRunning bool     `protobuf:"varint,5,opt,name=while_running,json=whileRunning,proto3" json:"while_running,omitempty"`
 	SharedWith   []string `protobuf:"bytes,6,rep,name=shared_with,json=sharedWith,proto3" json:"shared_with,omitempty"`
-	// kind is "safety" for the save of a restored service's current data.
+	// kind is "safety" for the save of a restored service's current data and
+	// "scheduled" for a Save's.
 	Kind string `protobuf:"bytes,7,opt,name=kind,proto3" json:"kind,omitempty"`
 	// snapshot_id, created and image_id are of the snapshot a restore puts back.
 	SnapshotId string                 `protobuf:"bytes,8,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
@@ -8535,7 +8550,7 @@ func (x *PlannedField) GetHostDefault() bool {
 
 type PlannedHook struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeUp or afterUp
+	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeUp, check or afterUp
 	Job           string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
 	Services      []string               `protobuf:"bytes,3,rep,name=services,proto3" json:"services,omitempty"`
 	Manual        bool                   `protobuf:"varint,4,opt,name=manual,proto3" json:"manual,omitempty"`
@@ -10635,7 +10650,7 @@ type DataSnapshot struct {
 	Created   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created,proto3" json:"created,omitempty"`
 	RequestId string                 `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	ImageId   string                 `protobuf:"bytes,6,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
-	// kind is update or safety.
+	// kind is update, safety or scheduled.
 	Kind string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
 	// remove_request_id is the request that last tried to remove it.
 	RemoveRequestId string `protobuf:"bytes,9,opt,name=remove_request_id,json=removeRequestId,proto3" json:"remove_request_id,omitempty"`
@@ -13868,7 +13883,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x94\x06\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xbb\x06\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -13892,7 +13907,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\fmemory_limit\x18\x14 \x01(\x03H\x03R\vmemoryLimit\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"network_of\x18\x15 \x01(\tR\tnetworkOf\x12\x17\n" +
-	"\acut_off\x18\x16 \x01(\tR\x06cutOff\x1a9\n" +
+	"\acut_off\x18\x16 \x01(\tR\x06cutOff\x12%\n" +
+	"\x0ewrites_storage\x18\x17 \x01(\bR\rwritesStorage\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
@@ -14866,7 +14882,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x1cUPDATE_REASON_LOGIN_NOT_SENT\x10\v\x12 \n" +
 	"\x1cUPDATE_REASON_PRIVATE_TOKENS\x10\f\x12\x1d\n" +
 	"\x19UPDATE_REASON_TAG_UNCLEAR\x10\r\x12\x1f\n" +
-	"\x1bUPDATE_REASON_TOO_MANY_TAGS\x10\x0e*\x8f\x02\n" +
+	"\x1bUPDATE_REASON_TOO_MANY_TAGS\x10\x0e*\xa7\x02\n" +
 	"\fDeployAction\x12\x1d\n" +
 	"\x19DEPLOY_ACTION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEPLOY_ACTION_UP\x10\x01\x12\x16\n" +
@@ -14877,7 +14893,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x14DEPLOY_ACTION_REMOVE\x10\x06\x12\x1a\n" +
 	"\x16DEPLOY_ACTION_TEARDOWN\x10\a\x12\x15\n" +
 	"\x11DEPLOY_ACTION_JOB\x10\b\x12\x19\n" +
-	"\x15DEPLOY_ACTION_RECOVER\x10\t*h\n" +
+	"\x15DEPLOY_ACTION_RECOVER\x10\t\x12\x16\n" +
+	"\x12DEPLOY_ACTION_SAVE\x10\n" +
+	"*h\n" +
 	"\rRecoverChoice\x12\x1e\n" +
 	"\x1aRECOVER_CHOICE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17RECOVER_CHOICE_PREVIOUS\x10\x01\x12\x1a\n" +

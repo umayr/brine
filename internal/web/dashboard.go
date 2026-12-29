@@ -30,7 +30,7 @@ type attentionQueue struct {
 }
 
 func queueOf(snap attentionSnapshot) attentionQueue {
-	return attentionQueue{Items: snap.Items, Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
+	return attentionQueue{Items: oneRowOfNoBackup(snap.Items), Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
 }
 
 // andWords is "a", "a and b" or "a, b and c".
@@ -107,7 +107,7 @@ func (h *homePages) attentionHosts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		wg.Go(func() {
-			_, _ = h.fleet.engines.readWithin(r.Context(), host.ID, kindContainers, attentionReread)
+			_, _ = h.fleet.engines.ReadWithin(r.Context(), host.ID, kindContainers, attentionReread)
 		})
 	}
 	wg.Wait()

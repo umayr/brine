@@ -221,7 +221,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateRequest struct {
-	PklContent string `json:"pkl_content"`
+	PklContent *string `json:"pkl_content"` // "" saves an empty file
 }
 
 func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +239,10 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if req.PklContent == nil {
+		writeError(w, http.StatusBadRequest, "pkl_content is required")
+		return
+	}
 	if refuseStaleSave(w, r, func() (string, error) { return h.Stacks.ReadPkl(id) }) {
 		return
 	}
@@ -247,7 +251,7 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	stack, err := h.Stacks.Update(id, req.PklContent)
+	stack, err := h.Stacks.Update(id, *req.PklContent)
 	if err != nil {
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -813,9 +817,15 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
-	if list, _, ok := h.stackContainers(w, r); ok {
-		writeJSON(w, http.StatusOK, shown(r, list))
+	list, rm, ok := h.stackContainers(w, r)
+	if !ok {
+		return
 	}
+	// A paired host's agent sends restart counts with its containers.
+	if rm == nil {
+		engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), list)
+	}
+	writeJSON(w, http.StatusOK, shown(r, list))
 }
 
 // stackContainers reads the containers of the stack in the address from where
@@ -856,7 +866,7 @@ func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (
 		}
 	} else {
 		var err error
-		if all, err = h.Agent.Engine().ListContainers(r.Context()); err != nil {
+		if all, err = h.readContainers(r.Context(), hostdeploy.LocalHost); err != nil {
 			writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
 			return nil, nil, false
 		}
@@ -989,10 +999,14 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Content string `json:"content"`
+		Content *string `json:"content"` // "" saves an empty file
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Content == nil {
+		writeError(w, http.StatusBadRequest, "content is required")
 		return
 	}
 	made, ok := h.saving(w, r, id)
@@ -1000,7 +1014,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Stacks.WriteFile(id, filename, body.Content); err != nil {
+	if err := h.Stacks.WriteFile(id, filename, *body.Content); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

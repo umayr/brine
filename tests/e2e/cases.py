@@ -8,8 +8,8 @@ import re
 import secrets
 import time
 
-from harness import (BUSYBOX, REGISTRY, Brine, Failure, Paired, Skip, ensure, http_call, in_background, mount,
-                     page_text, secret, wait_for)
+from harness import (BUSYBOX, REGISTRY, SNAPSHOT_SCRIPT, Brine, Failure, Paired, Skip, ensure, http_call, in_background,
+                     mount, page_text, secret, wait_for)
 
 # Ports after the port base that cases publish besides their Brine's. Podman
 # must be told that the first and the last are plain HTTP, so they are fixed.
@@ -192,7 +192,7 @@ def snapshot(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone")
 
 
-# The commands of the example in docs/snapshots.md.
+# The commands of the example in the documentation, "Save data before updates".
 GUIDE_SAVE = ("cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && "
               "sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
 GUIDE_REMOVE = r'cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"'
@@ -526,7 +526,7 @@ def git(case):
 
 
 def paired(case):
-    brine = Brine(case, case.options.image, agents=True)
+    brine = BackupBrine(case, case.options.image, agents=True)
     host = Paired(case, brine)  # skips where there is no second engine
     brine.start()
     host.start()
@@ -558,6 +558,17 @@ def paired(case):
     s.reviewed(restore=f"app:{safety[0]['id']}")
     s.expect(2)
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
+
+    # A scheduled save, on the paired host too.
+    status, text = schedule_backup(brine, s, of="data")
+    ensure(status == 200, "saved the schedule", (status, text[:600]))
+    starts = s.starts()
+    last = back_up(brine, s)[1]
+    ensure((last["status"], last["outcome"]) == ("completed", "success"), "the paired host saves the data", last)
+    made = [x["id"] for x in s.snapshots() if x.get("kind") == "scheduled" and x["state"] == "saved"]
+    ensure(len(made) == 1 and s.checksums("bak", made[0]) == after, "the scheduled snapshot holds the data", s.snapshots())
+    wait_for(lambda: s.starts() == starts + 1, 60, "the service to have been started again")
+    s.expect(2)
 
 
 DILL = "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
@@ -752,9 +763,9 @@ def recipes(case):
              "the web service to answer")
 
 
-def keep(brine, names):
-    """has Brine keep everything that it knows a stack by, for every stack of names,
-    and gives the token limited to each"""
+def keep(brine, stacks):
+    """has Brine keep everything that it knows a stack by, for each of stacks,
+    and gives the token limited to each, by the stack's name"""
     def owner(path, body):
         """JSON as the signed-in owner's browser sends it: no token may make these"""
         brine.get("/")
@@ -762,21 +773,23 @@ def keep(brine, names):
             "Content-Type": "application/json", "Origin": brine.base, "X-CSRF-Token": brine._csrf}, brine._opener)
         ensure(status in (200, 201), f"POST {path}", (status, answer))
 
-    owner("/api/groups", {"name": "kept", "stacks": names})
-    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": names})
+    at = {s.name: s.at for s in stacks}
+    owner("/api/groups", {"name": "kept", "stacks": list(at.values())})
+    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": list(at.values())})
+
     def offered():
         """the stacks a webhook can name: one whose host is slow to answer is left out"""
         options = {o["stack_name"]: o for o in json.loads(brine.api("GET", "/api/webhooks/")[1])["options"]}
-        return options if options.keys() >= set(names) else None
+        return options if options.keys() >= at.keys() else None
 
     options = wait_for(offered, 60, "every host to answer for its stacks")
     tokens = {}
-    for name in names:
+    for name in at:
         option = options[name]
         owner("/api/webhooks/triggers", {
             "name": name, "stack_id": option["stack_id"], "target_id": option["target_id"],
             "action": "plan", "enabled": True, "requests_per_minute": 6})
-        status, body, _ = brine.post(f"/web/stacks/{name}/update-rule", {
+        status, body, _ = brine.post(f"/web/stacks/{at[name]}/update-rule", {
             "steps": "minor", "wait": "3", "days": "mon", "from": "00:00", "until": "00:00", "zone": "UTC"})
         ensure(status == 200 and "minor" in page_text(body), "saved an update rule", (status, page_text(body)[:600]))
         status, body, _ = brine.post("/settings/alerts", {
@@ -784,7 +797,7 @@ def keep(brine, names):
             "kinds": "deploy_failed", "stacks": option["stack_id"]})
         ensure(status in (200, 303), "saved an alert destination", (status, page_text(body)[:600]))
         status, body, _ = brine.post("/settings/tokens", {
-            "password": brine.password, "name": name, "role": "limited", "right": "read", "stack": name, "days": "30"})
+            "password": brine.password, "name": name, "role": "limited", "right": "read", "stack": at[name], "days": "30"})
         made = re.search(r'class="set-secret"[\s\S]*?data-copy="([^"]+)"', body)
         ensure(status == 200 and made, "made a limited token", (status, page_text(body)[:600]))
         tokens[name] = secret(made.group(1))
@@ -856,7 +869,7 @@ def upgrade(case):
         stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
     if not host:
         case.say("pairing not covered: it needs a second engine")
-    tokens = keep(brine, [s.name for s, _, _ in stacks])
+    tokens = keep(brine, [s for s, _, _ in stacks])
 
     brine.replace(case.options.image)
     if host:
@@ -892,6 +905,40 @@ class BackupBrine(Brine):
         return super().run_args() + ["--webhooks-enabled"]
 
 
+def schedule_backup(brine, s, **what):
+    """send the Backups tab's form; returns the status and the page's words"""
+    # Half a day away, so that only "Backup" runs it.
+    later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
+    status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
+                                 {"at": later, "zone": "UTC", "max_age_hours": "36", **what})
+    return status, page_text(body)
+
+
+def read_backup(brine, s):
+    status, body = brine.api("GET", f"/api/stacks/{s.at}/backup")
+    ensure(status == 200, "read the backup", (status, body))
+    return json.loads(body)
+
+
+def back_up(brine, s, started=None):
+    """"Backup", and its request once it has ended, or once started() holds"""
+    def asked():
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
+        ensure(status == 202, "Backup", (status, body))
+        answer = json.loads(body)
+
+        def settled():
+            last = read_backup(brine, s)["last"]
+            if last["request_id"] != answer["request_id"]:
+                return None
+            return (last["status"] not in ("accepted", "running") or started and started()) and last
+        last = wait_for(settled, 180, "the backup to start" if started else "the backup to end")
+        # As op does: a host that was not ready was sent nothing, so ask again.
+        return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (answer, last)
+    # Brine asks such a host for two minutes before it rejects the request.
+    return wait_for(asked, 300, "the host to be ready to back up")
+
+
 def backup(case):
     """a stack's backup job: its ID, a failure, and Brine restarted in the middle"""
     brine = BackupBrine(case, case.options.image)
@@ -903,44 +950,16 @@ def backup(case):
             'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
             f'command {{ "sh"; "-c"; "{script}" }} mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
     s, _ = deployed(case, brine, jobs=jobs)
-    path = f"/api/stacks/{s.at}/backup"
-    # Half a day away, so that only "Back up now" runs it.
-    later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
     offered = re.findall(r'<option value="([^"]*)"', brine.get(f"/web/stacks/{s.at}/backups").split('name="job"')[1].split("</select>")[0])
     ensure(offered == ["backup"], "the form offers the stack's job", offered)
 
-    def save(job):
-        status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
-                                     {"job": job, "at": later, "zone": "UTC", "max_age_hours": "36"})
-        return status, page_text(body)
-
-    status, text = save("missing")
+    status, text = schedule_backup(brine, s, job="missing")
     ensure(status == 400 and 'The stack has no job "missing".' in text, "another job is refused", (status, text[:600]))
-    status, text = save("backup")
+    status, text = schedule_backup(brine, s, job="backup")
     ensure(status == 200, "saved the backup schedule", (status, text[:600]))
 
     def read():
-        status, body = brine.api("GET", path)
-        ensure(status == 200, "read the backup", (status, body))
-        return json.loads(body)["last"]
-
-    def back_up(started=None):
-        """"Back up now", and its request once it has ended, or once started() holds"""
-        def asked():
-            status, body = brine.api("POST", path)
-            ensure(status == 202, "Back up now", (status, body))
-            answer = json.loads(body)
-
-            def settled():
-                last = read()
-                if last["request_id"] != answer["request_id"]:
-                    return None
-                return (last["status"] not in ("accepted", "running") or started and started()) and last
-            last = wait_for(settled, 180, "the backup to start" if started else "the backup to end")
-            # As op does: a host that was not ready was sent nothing, so ask again.
-            return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (answer, last)
-        # Brine asks such a host for two minutes before it rejects the request.
-        return wait_for(asked, 300, "the host to be ready to back up")
+        return read_backup(brine, s)["last"]
 
     def ended(request):
         def done():
@@ -954,7 +973,7 @@ def backup(case):
     def files():
         return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
 
-    asked, last = back_up()
+    asked, last = back_up(brine, s)
     ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
     ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
     name = "backup-" + asked["backup_id"]
@@ -963,24 +982,155 @@ def backup(case):
            "the file holds the data")
 
     s.mode("fail", "1")
-    _, last = back_up()
+    _, last = back_up(brine, s)
     ensure(last["status"] == "completed" and last["outcome"] == "failure", "a failing job is failed", last)
     ensure(files() == [name], "a failed run leaves no backup", files())
     s.mode("fail")
 
     s.mode("slow", "1")
     started = runs()
-    asked, last = back_up(lambda: runs() > started)
+    asked, last = back_up(brine, s, lambda: runs() > started)
     ensure(runs() > started, "the job started", last)
     brine.kill()
     brine.resume()
     last = ended(asked["request_id"])
     ensure(last["status"] == "unknown" and last["outcome"] == "unknown", "a backup cut off is unknown", last)
-    status, body = brine.api("POST", path)
+    status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
     ensure(status == 409, "no other run while its outcome is unknown", (status, body))
     wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned job to end")
     ensure(runs() == started + 1 and read()["request_id"] == asked["request_id"],
            "nothing was sent again", (runs(), read()))
+
+
+def save_recipe(s, note="1"):
+    """three services: app stops while its data is saved, and its save fails
+    while /ctl/fail is there; db runs on; web has no snapshot block"""
+    def snapshot(mounts, script, extra=""):
+        return f'''snapshot {{
+      image = "{BUSYBOX}"{extra}
+      save {{ "sh"; "-c"; #"""
+{script}"""# }}
+      restore = save
+      mounts {{ {mounts} }}
+      keep {{ count = 5 }}
+    }}'''
+    app, db = f'{mount("data")} {mount("ctl")}', mount("db", "/data")
+    app_snapshot = snapshot(f'{app} {mount("bak")}', "[ ! -f /ctl/fail ] || exit 3\n" + SNAPSHOT_SCRIPT)
+    db_snapshot = snapshot(f'{db} {mount("dbbak", "/bak")}', SNAPSHOT_SCRIPT, '\n      saveWhile = "running"')
+    same = 'pullPolicy = "never"; stopGracePeriod = 1.s'
+    return f'''amends "dill.pkl"
+
+name = "{s.name}"
+engine = "{s.engine.kind}"
+volumes {{ ["data"] {{}} ["bak"] {{}} ["db"] {{}} ["dbbak"] {{}} ["ctl"] {{}} }}
+services {{
+  ["app"] {{
+    image = "{s.image}"; {same}
+    environment {{ ["NOTE"] = "{note}" }}
+    mounts {{ {app} }}
+    {app_snapshot}
+  }}
+  ["db"] {{
+    image = "{s.image}"; {same}
+    mounts {{ {db} }}
+    {db_snapshot}
+  }}
+  ["web"] {{ image = "{BUSYBOX}"; {same}; command {{ "sleep"; "100000" }} }}
+}}
+'''
+
+
+def save(case):
+    """a schedule that saves a stack's data: what stops, what is saved, and when nothing is sent"""
+    case.engine.pull(BUSYBOX)
+    brine = BackupBrine(case, case.options.image)
+    brine.start()
+    s = case.stack(brine)
+    for volume in ("db", "dbbak"):  # the harness removes the others
+        case.note("volume", f"{s.name}_{volume}")
+    s.build(1)
+    status, body = brine.api("POST", "/api/stacks", {"name": s.name, "pkl_content": save_recipe(s)})
+    ensure(status == 201, "created the stack", (status, body))
+    s.schema(case.options.dill_pkl)
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    wait_for(lambda: s.in_volume("db", "cat /d/value 2>/dev/null || true") == "seed", 60, "db's seed")
+    s.write("state1")
+    s.in_volume("db", "echo state1 > /d/value; head -c 200000 /dev/urandom > /d/blob", write=True)
+    data, db = s.checksums(), s.checksums("db")
+
+    def containers():
+        """[id, state, start time] of each service's container"""
+        return {name: s.engine.run("inspect", f"{s.name}_{name}", "--format",
+                                   "{{.Id}} {{.State.Status}} {{.State.StartedAt}}").split(" ", 2)
+                for name in ("app", "db", "web")}
+
+    def scheduled():
+        """(service, id) of each scheduled snapshot that was saved, newest or not"""
+        return [(x["service"], x["id"]) for x in s.snapshots() if x.get("kind") == "scheduled" and x["state"] == "saved"]
+
+    def backup_ends(status, outcome="", reason=""):
+        last = back_up(brine, s)[1]
+        ensure((last["status"], last["reason"]) == (status, reason) and (not outcome or last["outcome"] == outcome),
+               f"the backup ends {status} {outcome or reason}", last)
+
+    def saves():
+        """a backup that succeeds: app alone is stopped, and it is started again"""
+        before = containers()
+        backup_ends("completed", "success")
+        after = containers()
+        ensure([c[:2] for c in after.values()] == [c[:2] for c in before.values()]
+               and all(c[1] == "running" for c in after.values()), "the same containers run", (before, after))
+        ensure(after["app"] != before["app"], "app was stopped and started again", (before, after))
+        ensure(after["db"] == before["db"] and after["web"] == before["web"], "db and web never stopped", (before, after))
+
+    ensure('value="data"' in brine.get(f"/web/stacks/{s.at}/backups"), "the form offers the stack's data")
+    day = time.strftime("%a", time.gmtime(time.time() + 3 * 86400)).lower()
+    status, text = schedule_backup(brine, s, of="data", day=day, max_age_hours="180")
+    ensure(status == 200, "saved the schedule", (status, text[:600]))
+    schedule = read_backup(brine, s)
+    ensure((schedule["job"], schedule["day"]) == ("", day), "it saves data weekly", schedule)
+
+    saves()
+    first = scheduled()
+    ensure(sorted(service for service, _ in first) == ["app", "db"], "app and db have a scheduled snapshot", s.snapshots())
+    first = dict(first)
+    ensure(s.checksums("bak", first["app"]) == data and s.checksums("dbbak", first["db"]) == db, "they hold the data")
+
+    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": save_recipe(s, "2")})
+    ensure(status == 200, "saved the stack's recipe", (status, body))
+    saves()
+    note = s.engine.run("exec", f"{s.name}_app", "printenv", "NOTE")
+    ensure(note == "1", "the saved file did not go live", note)
+
+    s.write("state2")
+    s.reviewed(restore=f"app:{first['app']}")
+    wait_for(lambda: s.checksums() == data, 60, "the data of the scheduled snapshot to be back")
+    s.expect(1)
+
+    status, body, _ = brine.post(f"/stacks/{s.at}/variables", {"name": "E2E", "value": "changed", "action": "save"})
+    ensure(status == 200, "saved a variable", (status, page_text(body)[:300]))
+    before = containers()
+    backup_ends("rejected", reason="variables_changed_since_deploy")
+    ensure(containers() == before, "the refusal stops nothing", (before, containers()))
+    s.ok()
+    saves()
+
+    s.ok("stop")
+    before = containers()
+    ensure(not any(c[1] == "running" for c in before.values()), "the stack is stopped", before)
+    backup_ends("rejected", reason="nothing_running")
+    ensure(containers() == before, "nothing starts", (before, containers()))
+
+    s.ok("start")
+    s.mode("fail", "1")
+    before, saved = containers(), scheduled()
+    backup_ends("completed", "failure", "execution_failed")
+    after = containers()
+    ensure(after["app"][:2] == before["app"][:2] and after["app"] != before["app"], "app runs again", (before, after))
+    ensure([x for x in scheduled() if x[0] == "app"] == [x for x in saved if x[0] == "app"],
+           "the failed save made no snapshot of app", s.snapshots())
 
 
 def runs(case):
@@ -1011,16 +1161,29 @@ def runs(case):
         ensure(planned["state"] == "planned", "every stack is planned", planned)
         return execution
 
+    sent = [0, 0]  # how often each stack's step succeeded, over every time asked
+
     def go():
-        execution = wait_for(plan, 180, "the engine to answer the plan")
-        ask("POST", path + "/start", {"execution": execution}, 202)
-        done = wait_for(lambda: latest("running"), 600, "the run to end")
-        ensure(done["state"] == "done", "the run succeeds", done)
-        return [step["state"] for step in done["steps"]]
+        def ran():
+            execution = wait_for(plan, 180, "the engine to answer the plan")
+            ask("POST", path + "/start", {"execution": execution}, 202)
+            done = wait_for(lambda: latest("running"), 600, "the run to end")
+            for i, step in enumerate(done["steps"]):
+                sent[i] += step["state"] == "succeeded"
+            # As op does: a host that was not ready was sent nothing, so ask again.
+            if done["state"] == "stopped" and any(
+                    step["state"] == "refused" and step.get("reason", "").startswith("host_not_ready")
+                    for step in done["steps"]):
+                return None
+            ensure(done["state"] == "done", "the run succeeds", done)
+            return [step["state"] for step in done["steps"]]
+        return wait_for(ran, 300, "the host to be ready for the run")
 
     starts = one.starts(), two.starts()
     ensure(go() == ["succeeded", "succeeded"], "both restarted")
-    wait_for(lambda: (one.starts(), two.starts()) == (starts[0] + 1, starts[1] + 1), 60, "one more start each")
+    # A run that was asked again restarted again the stacks it had reached.
+    restarted = starts[0] + sent[0], starts[1] + sent[1]
+    wait_for(lambda: (one.starts(), two.starts()) == restarted, 60, "one more start for each restart")
     ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
                       "stacks": [one.at, two.at]}, 200)
     one.build(2, writes=False)
@@ -1114,6 +1277,15 @@ def rule(case):
 POSTGRES = "docker.io/library/postgres:17-alpine"
 
 
+def move_review(brine, at, ask):
+    """The page of a review of a move, asked for again while an engine is too busy to answer"""
+    def reviewed():
+        ask()
+        page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{at}/move")), 120, "the review")
+        return None if "review the move again" in page_text(page) else page
+    return wait_for(reviewed, 180, "a review that both hosts answer")
+
+
 def move(case):
     """a database moves to the paired host and back, with Brine killed while it copies"""
     # Secret files need a rootful engine.
@@ -1183,8 +1355,7 @@ services {{
     old.in_volume("bak", "head -c 400000000 /dev/urandom > /d/blob", write=True)
     blob = old.checksums("bak")
 
-    post("review", host=host.host)
-    page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{old.at}/move")), 120, "the review")
+    page = move_review(brine, old.at, lambda: post("review", host=host.host))
     review = re.search(r'name="review" value="([^"]+)"', page)
     ensure(review, "the review offers to move", page_text(page)[:1500])
     post("start", review=review.group(1), confirm=old.name)
@@ -1286,8 +1457,7 @@ services {{
         ensure(status == 200, f"{action} is accepted", (status, page_text(body)[:600]))
 
     def review(at):
-        post(at, "review", host=host.host)
-        return wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{at}/move")), 120, "the review")
+        return move_review(brine, at, lambda: post(at, "review", host=host.host))
 
     page = review(moved.at)
     reviewed = re.search(r'name="review" value="([^"]+)"', page)
@@ -1341,6 +1511,7 @@ FEATURES = {
         "goback": goback,
         "snapshot": snapshot,
         "backup": backup,
+        "save": save,
         "recover": recover,
         "rollback": rollback,
     },

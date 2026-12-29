@@ -404,8 +404,7 @@ func (s *realStack) refuse(request stackRequest, want string) {
 	}
 }
 
-// down removes the containers. Dill keeps the networks, as
-// docs/lifecycle-failures.md describes.
+// down removes the containers. Dill keeps the networks.
 func (s *realStack) down() {
 	s.t.Helper()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down"})
@@ -1305,13 +1304,13 @@ func realStackTakeover(t *testing.T, s *realStack) {
 // The upgrade case starts from the newest release. At each release, set
 // releasedDillVersion to it and releasedDillSums to the dill-* lines of its
 // SHA256SUMS (gh release download v<version> -R umayr/brine -p SHA256SUMS -O -).
-const releasedDillVersion = "0.45.0"
+const releasedDillVersion = "0.46.1"
 
 var releasedDillSums = map[string]string{
-	"darwin-amd64": "f9016c3be25f128b23b33bd0bffaa41afcdc91a7b8e3ed397f91808c98a57e82",
-	"darwin-arm64": "e543007572dec62fd04353f844275576f46a321a55b922494ed0ba214e049886",
-	"linux-amd64":  "c3907c98387a00c5b812bf011bfd06b2b2bc7d7f9e2fe1fbd4bfaea7ffb4f731",
-	"linux-arm64":  "57e3319f963d0d7f777f4c93863dbaa525f6ea630243e3037e6b0c5c6ae1f53d",
+	"darwin-amd64": "a09662a5214779bb35787984cb7b0fd222d21a0b0e02d339f84901badf3c2128",
+	"darwin-arm64": "fa5c0f0229b35bb15de96f4d67691ccbb5e22a2432df6d940bd64ab36354aa0d",
+	"linux-amd64":  "c49e3fb7be71c40ae0d969c91ed803c2e97b3dfd9bd82f29ec7d13e351b0e3f4",
+	"linux-arm64":  "b5b28bb4388c020b6c9f66efe2108480a1bcde0d5aead8742485c23ce7adf5a9",
 }
 
 // releasedDill is that release's binary for this platform.

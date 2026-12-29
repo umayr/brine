@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -114,31 +116,25 @@ func (h *deployPages) waitingOf(stack store.StackID) *waitingView {
 	return &waitingView{Expired: rec.Expired(time.Now())}
 }
 
-// waitingPlan is one of Needs attention's plans that wait.
-type waitingPlan struct {
-	Stack, PlannedBy string
-	At               time.Time
-	Expired          bool
-}
-
-// waitingPlans are the waiting plans of stacks. A person's expired plan is
-// left to its stack's page; an automatic one stays, as nothing else would say
-// that its commit was never deployed.
-func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
+// waitingPlans are the waiting plans of stacks. unread says that those of one
+// could not be read.
+func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []findings.WaitingPlan, unread bool) {
 	for _, s := range stacks {
 		if s.Approval == nil || !s.Approval.Required {
 			continue
 		}
 		rec, err := h.Deploys.Requests.Waiting(s.ID)
 		if err != nil {
+			unread = true
 			continue // the records' own item says they cannot be read
 		}
-		if rec == nil || (rec.Expired(now) && rec.PlannedBy != hostdeploy.AutomaticPlanner) {
+		if rec == nil {
 			continue
 		}
-		out = append(out, waitingPlan{Stack: h.at(s), PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
+		out = append(out, findings.WaitingPlan{Stack: h.at(s), PlannedBy: plannerName(rec), Automatic: rec.PlannedBy == hostdeploy.AutomaticPlanner,
+			At: rec.CreatedAt, Expired: rec.Expired(now)})
 	}
-	return out
+	return out, unread
 }
 
 // hostWaiting shows the review of a plan that waits, to whoever may apply: the

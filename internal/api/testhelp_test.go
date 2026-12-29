@@ -2,13 +2,18 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
@@ -24,6 +29,9 @@ func whole(t testing.TB, d Deps) *API {
 		}
 	}
 	d.Agent = hosttest.Local(t, d.Agent, d.Stacks, t.TempDir())
+	if d.Fleet == nil {
+		d.Fleet = testFleet(d)
+	}
 	if d.Recipes == nil {
 		if d.Recipes, err = store.NewFSRecipeStore(t.TempDir()); err != nil {
 			t.Fatal(err)
@@ -40,6 +48,7 @@ func whole(t testing.TB, d Deps) *API {
 		d.Words = func(store.StackID, error) string { return "" }
 	}
 	d.DataUnknownNote = func(store.StackID) string { return "" }
+	d.Attention = func(*http.Request) findings.Answer { return findings.Answer{} }
 	if d.Disk == nil {
 		d.Disk = noDisk{}
 	}
@@ -54,6 +63,13 @@ func whole(t testing.TB, d Deps) *API {
 		t.Fatal(err)
 	}
 	return a
+}
+
+// testFleet reads this machine from d's agent, as the pages set it up to.
+func testFleet(d Deps) *fleet.Fleet {
+	f := fleet.New(d.Paired)
+	f.Here = &fleet.Here{ID: hostdeploy.LocalHost, Engine: d.Agent.Engine, EngineID: func() string { return "" }, Timeout: 15 * time.Second}
+	return f
 }
 
 // noDisk has no image to remove.

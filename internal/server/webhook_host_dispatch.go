@@ -107,7 +107,9 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
-	if d.localAgentTrigger(t) {
+	// A save sends what the host kept, whatever the stack file says of an engine
+	// now.
+	if d.localAgentTrigger(t) && !t.SavesData() {
 		return d.localAdmits(st, t.Action)
 	}
 	return nil
@@ -218,7 +220,10 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 	out, err := askAgain(runCtx, hostPause, func() (hostdeploy.AutomateResult, error) {
 		switch t.Action {
 		case webhooks.ActionBackup:
-			// A backup is a job run: it has no update to roll back.
+			if t.SavesData() {
+				return d.s.deploys.SaveData(runCtx, st.ID, before)
+			}
+			// A backup job is a job run: it has no update to roll back.
 			return d.s.deploys.Backup(runCtx, st.ID, t.Job, request.BackupID, before)
 		case "deploy":
 			return d.s.deploys.Unattended(runCtx, st.ID, actor, before)

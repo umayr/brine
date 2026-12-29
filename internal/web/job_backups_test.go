@@ -159,13 +159,13 @@ func TestStackBackupJobs(t *testing.T) {
 
 	recipe.Jobs(t)
 	body := get()
-	hasAll(t, "backups", body, "This stack has no backup job.", "docs/stack-backups.md#add-a-job")
+	hasAll(t, "backups", body, "data-backup-nothing", "No backup job or snapshot block", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
 	lacks(t, body, "<select class=\"ui-select ui-mono\" id=\"backup-job\"", "Save schedule")
 
 	recipe.Jobs(t, "backup")
 	body = get()
 	hasAll(t, "backups", body, `<option value="backup" selected>backup</option>`, "Save schedule")
-	lacks(t, body, "Choose a job", "data-backup-no-job")
+	lacks(t, body, "Choose a job", "data-backup-nothing")
 
 	recipe.Jobs(t, "backup", "migrate")
 	body = get()
@@ -181,7 +181,7 @@ func TestStackBackupJobs(t *testing.T) {
 	recipe.Unreadable(t)
 	body = page("POST", tab, form("backup"), http.StatusServiceUnavailable)
 	hasAll(t, "backups", body, "jobs are unknown. Nothing was saved.", "data-jobs-unknown")
-	lacks(t, body, "Save schedule", "data-backup-no-job")
+	lacks(t, body, "Save schedule", "data-backup-nothing")
 	if job := saved(); job != "" {
 		t.Fatal("saved", job)
 	}
@@ -216,54 +216,16 @@ func TestStackBackupJobs(t *testing.T) {
 	// No job left at all: still the schedule, and the way to remove it.
 	recipe.Jobs(t)
 	body = get()
-	hasAll(t, "backups", body, "data-backup-job-gone", "data-backup-no-job", "backups/remove")
+	hasAll(t, "backups", body, "data-backup-job-gone", "data-backup-nothing", "backups/remove")
 	lacks(t, body, "Choose another", "Save schedule")
 
 	// Unknown jobs are not gone ones, and save nothing.
 	recipe.Unreadable(t)
 	body = get()
 	hasAll(t, "backups", body, "data-jobs-unknown", "backups/remove")
-	lacks(t, body, "data-backup-job-gone", "data-backup-no-job", "Save schedule")
+	lacks(t, body, "data-backup-job-gone", "data-backup-nothing", "Save schedule")
 	if job := saved(); job != "migrate" {
 		t.Fatal("the schedule changed", job)
-	}
-}
-
-func TestStackBackupAttention(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
-	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
-		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: now.Add(-age)}
-	}
-	for name, tc := range map[string]struct {
-		last *webhooks.IncomingRequest
-		age  time.Duration // of the schedule
-		kind string
-	}{
-		"new":               {nil, time.Hour, ""},
-		"never ran":         {nil, 48 * time.Hour, "No backup recorded"},
-		"fresh":             {run("completed", "success", time.Hour), 48 * time.Hour, ""},
-		"old":               {run("completed", "success", 37*time.Hour), 48 * time.Hour, "Backup overdue"},
-		"failed":            {run("completed", "failure", time.Hour), time.Hour, "Backup failed"},
-		"refused":           {run("rejected", "", time.Hour), time.Hour, "Backup did not run"},
-		"skipped":           {run("cancelled", "", time.Hour), time.Hour, "Backup skipped"},
-		"unknown":           {run("unknown", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"inspected":         {run("resolved", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"completed no word": {run("completed", "", time.Hour), time.Hour, "Backup outcome unknown"},
-		"running":           {run("running", "", time.Minute), time.Hour, ""},
-	} {
-		b := stackBackup{Stack: "web", Last: tc.last, Schedule: webhooks.Trigger{Enabled: true, Job: "backup", MaxAgeHours: 36, CreatedAt: now.Add(-tc.age)}}
-		items := stackBackupAttention(attentionInput{Now: now, StackBackups: []stackBackup{b}})
-		got := ""
-		if len(items) > 0 {
-			got = items[0].Kind
-		}
-		if got != tc.kind {
-			t.Errorf("%s: %q, want %q", name, got, tc.kind)
-		}
-	}
-	if items := stackBackupAttention(attentionInput{Now: now, StackBackupsUnavailable: true}); len(items) != 1 || items[0].Sev != attentionUnknown {
-		t.Fatal(items)
 	}
 }
 

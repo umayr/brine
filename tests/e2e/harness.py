@@ -289,7 +289,6 @@ class Brine:
         self.password = secret("e2e-" + secrets.token_hex(16))
         self.token = secret("e2e-" + secrets.token_hex(16))
         self._opener = self._csrf = None
-        self.by_host = True  # a release from before that addresses a stack by name alone
         case.brines.append(self)
 
     def run_args(self):
@@ -345,7 +344,7 @@ class Brine:
         """the same data folder under another build"""
         self.engine.run("stop", self.name)
         self.engine.run("rm", "-v", self.name)
-        self.image, self._opener, self.by_host = image, None, True
+        self.image, self._opener = image, None
         self.start()
 
     def exec(self, *args):
@@ -462,7 +461,7 @@ class Stack:
     @property
     def at(self):
         """the stack in an address: its host and name"""
-        return f"{self.host}/{self.name}" if getattr(self.brine, "by_host", True) else self.name
+        return f"{self.host}/{self.name}"
 
     # -- images
 
@@ -487,7 +486,6 @@ class Stack:
     def create(self, dill_pkl, host=None, **options):
         status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": self.recipe(**options)})
         ensure(status == 201, "created the stack", (status, body))
-        self.brine.by_host = self.brine.api("GET", f"/api/stacks/local/{self.name}")[0] == 200
         if dill_pkl:
             self.schema(dill_pkl)
         if host:

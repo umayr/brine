@@ -46,8 +46,8 @@ type Trigger struct {
 	Version   int64     `json:"version"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Job and MaxAgeHours are a backup's: the job it runs and how old the last
-	// backup may get.
+	// Job and MaxAgeHours are a backup's: the job it runs, "" for one that saves
+	// the stack's data, and how old the last backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
 	// Steps, Days and Until are an update rule's: what it may change, and with
@@ -196,9 +196,9 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 	}
 	if t.Action == ActionBackup {
 		if t.MaxAgeHours == 0 {
-			t.MaxAgeHours = DefaultBackupMaxAgeHours
+			t.MaxAgeHours = t.defaultMaxAge()
 		}
-		if t.Job == "" || len(t.Job) > 256 || t.MaxAgeHours < 1 || t.MaxAgeHours > maxBackupAgeHours {
+		if len(t.Job) > 256 || t.MaxAgeHours < 1 || t.MaxAgeHours > maxBackupAgeHours {
 			return Trigger{}, "", ErrInvalid
 		}
 	} else if t.Job != "" || t.MaxAgeHours != 0 {

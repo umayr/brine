@@ -9,9 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -121,25 +124,13 @@ func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
 }
 
 // stackRows is everything a list needs of these stacks, from one read of each
-// host they are on and none per stack. available is whether the local engine
-// was read.
-// read holds hosts already read for this request, and may be nil.
-func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow, available bool) {
+// host they are on and none per stack. read holds the hosts already read for
+// this request, this machine among them (readLive).
+func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow) {
 	ctx := r.Context()
-	local := hostReading{words: "not read"}
-	if on, done := read[hostdeploy.LocalHost]; done {
-		local = on
-	} else if len(stacks) > 0 {
-		if observed, err := h.Agent.Engine().ListContainers(ctx); err == nil {
-			local = hostReading{known: true, by: byStack(observed)}
-		}
-	}
 	names := h.hostNames(ctx)
-	if read == nil {
-		read = map[string]hostReading{}
-	}
 	for _, stack := range stacks {
-		on, id := local, hostdeploy.LocalHost
+		on, id := read[hostdeploy.LocalHost], hostdeploy.LocalHost
 		if stack.Host != "" {
 			id = stack.Host
 			cached, done := read[id]
@@ -151,7 +142,7 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 		}
 		rows = append(rows, h.stackRowOf(r, stack, on, id, names[id]))
 	}
-	return rows, local.known
+	return rows
 }
 
 // stackRowOf is one stack's row from one reading of the host it is on, for the
@@ -236,17 +227,12 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 }
 
 // readHost reads a paired host's containers once, sharing a read that is
-// already running; a read newer than age is used as it is (0: always read). A host that cannot be read keeps its last read, marked as
-// such.
+// already running; a read newer than age is used as it is (0: always read,
+// though pages open together share one; fleet.Anew: always read). A host that
+// cannot be read keeps its last read, marked as such.
 func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration) hostReading {
 	out := hostReading{words: "not read"}
 	if h.fleet == nil {
-		if !h.Deploys.PairedOn() {
-			return out
-		}
-		if by, err := h.Deploys.Containers(ctx, id); err == nil {
-			return hostReading{known: true, by: by}
-		}
 		return out
 	}
 	host, paired := h.fleet.dir.Get(id)
@@ -254,7 +240,7 @@ func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration)
 		out.words = "host removed"
 		return out
 	}
-	v, err := h.fleet.engines.readWithin(ctx, id, kindContainers, age)
+	v, err := h.fleet.engines.ReadWithin(ctx, id, kindContainers, age)
 	if err == nil {
 		return hostReading{known: true, by: byStack(v.([]engine.ContainerInfo))}
 	}
@@ -263,8 +249,8 @@ func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration)
 	} else {
 		out.words = silentWords(host, time.Now())
 	}
-	if rows, at, ok := h.fleet.engines.lastKnown(host); ok {
-		out.stale, out.staleAt = byStack(rows), at
+	if last := h.fleet.engines.Containers(id); last.State != fleet.Unknown {
+		out.stale, out.staleAt = byStack(last.Containers), last.At
 	}
 	return out
 }
@@ -296,77 +282,26 @@ func shortAge(d time.Duration) string {
 
 type saying struct{ level, words string }
 
-// containerSays is deploys.ContainerSays with how bad it is, empty when nothing
-// is wrong.
-func containerSays(c engine.ContainerInfo) (state, level, words string) {
-	state, words = deploys.ContainerSays(c)
-	switch {
-	case state == "unknown":
-		level = levelUnknown
-	case words != "":
-		level = levelWrong
-	}
-	return state, level, words
-}
+// containerSays is findings.Says.
+func containerSays(c engine.ContainerInfo) (state, level, words string) { return findings.Says(c) }
 
-// downWords are what is said of a container that does not run as it should.
-var downWords = []string{"crashed", "killed", "restarting"}
-
-func saidRank(s saying) int {
-	switch {
-	case s.words == "crashed", s.words == "killed":
-		return 0
-	case s.level == levelWrong:
-		return 1
-	}
-	return 2
-}
-
-// pipsOf is one pip per container, and what its containers have to say that is
-// wrong or not known: one saying for all that is wrong, and one for all that is
-// not known.
+// pipsOf is one pip per container, and what findings has its containers say
+// that is wrong or not known. Of a stale read they say nothing.
 func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []saying) ([]stackPip, []saying) {
 	var pips []stackPip
-	bad := map[string][]string{} // words to the services they are said of
-	var order []saying
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
-		state, level, words := containerSays(c)
+		state, _, _ := containerSays(c)
 		class, _ := deploys.ContainerClass(c)
 		label := service + " " + deploys.ClassWord(class)
 		if stale {
 			state, label = "stale", "last reported: "+label
-		} else if level != "" {
-			if _, seen := bad[words]; !seen {
-				order = append(order, saying{level, words})
-			}
-			bad[words] = append(bad[words], service)
 		}
 		pips = append(pips, stackPip{State: state, Label: label, Name: service})
 	}
-	// What ended with an error is named before what still runs badly.
-	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
-	if _, aside := bad["set aside"]; aside {
-		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
-		said = append(said, saying{levelWrong, deploys.ClassWord("aside")})
-	}
-	for _, level := range []string{levelWrong, levelUnknown} {
-		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
-		n, down := 0, true
-		for _, s := range of {
-			n += len(bad[s.words])
-			down = down && slices.Contains(downWords, s.words)
-		}
-		switch {
-		case n == 0:
-		case n == 1:
-			said = append(said, saying{level, bad[of[0].words][0] + " " + of[0].words})
-		case down:
-			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
-		case len(of) == 1:
-			said = append(said, saying{level, fmt.Sprintf("%d %s", n, of[0].words)})
-		default:
-			said = append(said, saying{level, fmt.Sprintf("%d failing", n)})
+	if !stale {
+		for _, s := range findings.ContainerSayings(stack, containers) {
+			said = append(said, saying{s.Level, s.Words})
 		}
 	}
 	return pips, said
@@ -449,14 +384,15 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 	}
 	if r := read.Newest; r != nil {
 		now := time.Now()
-		if item, ok := deployAttention(stackDeploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.Deploys.PendingAfter()); ok {
-			level := map[string]string{attentionErr: levelWrong, attentionUnknown: levelUnknown}[item.Sev]
-			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(item.Kind[:1]) + item.Kind[1:]})
+		if f, ok := findings.DeployFinding(findings.Deploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.Deploys.PendingAfter()); ok {
+			level := map[findings.Severity]string{findings.Err: levelWrong, findings.Unknown: levelUnknown}[f.Severity]
+			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(f.Word[:1]) + f.Word[1:]})
 		} else if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) {
 			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
-	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" {
+	// The stack's page still says what its check found.
+	if v, ok := h.Deploys.LastDrift(st.ID, read.DriftKey); ok && v.Running == "changed" && h.warns(findings.ChangedOutside) {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

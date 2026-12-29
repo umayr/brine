@@ -6,8 +6,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/dill/host"
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -79,6 +80,7 @@ var courseWords = map[string][3]string{
 	string(host.StepSaving):     {"Saving data of %s", "Saved data of %s"},
 	string(host.StepRestoring):  {"Restoring data of %s", "Restored data of %s"},
 	string(host.StepJob):        {"Running %s", "Ran %s"},
+	string(host.StepCheck):      {"Running check %s", "Check %s passed", "Check %s failed"},
 	string(host.StepReplacing):  {"Replacing %s", "Replaced %s"},
 	string(host.StepStarting):   {"Starting %s", "Started %s"},
 	string(host.StepRestarting): {"Restarting %s", "Restarted %s"},
@@ -110,9 +112,6 @@ func sayStep(kind, name, state string) string {
 	}
 	return sentence(fmt.Sprintf(say, name))
 }
-
-// stepName is the service a step is about, or else the thing.
-func stepName(r *agentapi.DeployResource) string { return cmp.Or(r.GetService(), r.GetName()) }
 
 // clock is a time that passed, as "0:09" or "1:02:03".
 func clock(d time.Duration) string {
@@ -161,8 +160,9 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 			first = at
 		}
 	}
+	failed := findings.FailedStep(steps)
 	for _, s := range steps {
-		name := stepName(s.GetResource())
+		name := findings.StepName(s.GetResource())
 		step := deployStep{Kind: s.GetKind(), State: s.GetState(), Words: sayStep(s.GetKind(), name, s.GetState()), Of: name, Start: c.Began.Add(s.GetStart().AsTime().Sub(first))}
 		if s.GetEnd() != nil {
 			last = s.GetEnd().AsTime()
@@ -170,38 +170,14 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 		}
 		c.Steps = append(c.Steps, step)
 		c.Wrote = c.Wrote || hostdeploy.EndedBadly(s)
-		if c.Cause == "" && s.GetState() == string(host.StepFailed) {
-			c.Cause, c.Reason, c.Failed = s.GetCause(), failedWords(s, name), step
+		if s == failed {
+			c.Cause, c.Reason, c.Failed = s.GetCause(), findings.FailedWords(s, name), step
 		}
 	}
 	if rec.Final() && !last.IsZero() && !slices.ContainsFunc(c.Steps, func(s deployStep) bool { return s.State == string(host.StepUnknown) }) {
 		c.Took = clock(last.Sub(first))
 	}
 	return c
-}
-
-// failedWords is why a step failed, or "" when its cause says no more than that
-// it did.
-func failedWords(s *agentapi.DeployStep, name string) string {
-	switch cause := host.Reason(s.GetCause()); {
-	case cause == host.ReasonOutOfMemory:
-		return sentence(name) + " ran out of memory and was killed."
-	case cause == host.ReasonExited && s.ExitCode == nil:
-		return sentence(name) + " ended by itself."
-	case cause == host.ReasonExited && s.GetExitCode() == 137:
-		return sentence(name) + " was killed (exit code 137)."
-	case cause == host.ReasonExited:
-		return fmt.Sprintf("%s ended with exit code %d.", sentence(name), s.GetExitCode())
-	case cause == host.ReasonUnhealthy:
-		return "The health check of " + name + " failed."
-	case cause == host.ReasonTimeout && s.GetKind() == string(host.StepHealth):
-		return sentence(name) + " was not healthy in time."
-	case cause == host.ReasonTimeout:
-		return sentence(name) + " was not up in time."
-	case cause == host.ReasonImageUnavailable:
-		return "The image " + name + " could not be pulled."
-	}
-	return ""
 }
 
 // lose notes that the host cannot be asked: what it was doing may be over.

@@ -24,6 +24,7 @@ import (
 // limitedTokenRoutes are all that a limited token reaches, with the right each
 // needs. A route that is not here has to be refused, one added later too.
 var limitedTokenRoutes = map[string]auth.Right{
+	"GET /api/attention":                                        auth.RightRead,
 	"GET /api/stacks/":                                          auth.RightRead,
 	"GET /api/stacks/{host}/{name}/containers":                  auth.RightRead,
 	"GET /api/stacks/{host}/{name}/updates":                     auth.RightRead,
@@ -32,8 +33,8 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"GET /api/stacks/{host}/{name}/requests":                    auth.RightRead,
 	"GET /api/stacks/{host}/{name}/requests/{id}":               auth.RightRead,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": auth.RightRead,
-	"GET /api/runs":      auth.RightRead,
-	"GET /api/runs/{id}": auth.RightRead,
+	"GET /api/runs":                                             auth.RightRead,
+	"GET /api/runs/{id}":                                        auth.RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     auth.RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    auth.RightPlan,

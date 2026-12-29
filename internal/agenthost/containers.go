@@ -51,6 +51,7 @@ func containerMessage(c engine.ContainerInfo) *agentapi.Container {
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured,
 		RestartCount: c.RestartCount, CreatedAt: timestamp(c.Created), HoldsStorage: c.HoldsStorage,
 		ImageId: c.ImageID, ImageMounts: c.ImageMounts, Killed: c.Killed, MemoryLimit: c.MemoryLimit, NetworkOf: c.NetworkOf, CutOff: c.CutOff,
+		WritesStorage: c.WritesStorage,
 	}
 }
 

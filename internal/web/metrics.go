@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -13,11 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -34,29 +34,21 @@ type metricPages struct {
 // what its connections and background reads last saw, and the last drift check.
 // It asks no host or engine anything and takes no stack lock. What Brine does
 // not know has no series, or says so in a label: never a zero that reads as
-// fine. Metric names and labels are a public contract; see docs/metrics.md.
+// fine. Metric names and labels are a public contract.
 
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {
 	mu    sync.Mutex // one scrape at a time
 	cache map[store.StackID]cachedSummary
-
-	lookMu sync.Mutex
-	look   localLook
-}
-
-// localLook is the newest background read of this machine's containers.
-type localLook struct {
-	at     time.Time // of the newest read that succeeded
-	failed bool      // the newest read did not
-	rows   []engine.ContainerInfo
 }
 
 // localHostLabel is the host label of Brine's own machine.
 const localHostLabel = hostdeploy.LocalHost
 
 // WatchLocalContainers reads this machine's containers now and then every
-// interval until ctx ends, so that a scrape never has to.
+// interval until ctx ends. A scrape asks no engine, and the Watcher of the
+// paired hosts never reads this machine, so without this nothing would renew
+// its reading while no page is open.
 func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -69,20 +61,79 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 	}
 }
 
+// KeepLocalContainers runs list, a read of this machine's containers, and keeps
+// its reading, as every one is, for what judges without asking an engine.
+func (h *Handler) KeepLocalContainers(list func() ([]engine.ContainerInfo, error)) ([]engine.ContainerInfo, error) {
+	return h.engines.ReadApart(hostdeploy.LocalHost, list)
+}
+
+// HeldFindings judges, by what Brine holds, the facts that alerts are made of:
+// the stacks with their containers, records and backups, the disks and Brine's
+// own backup. No engine or host is asked for its containers.
+func (h *Handler) HeldFindings(ctx context.Context) (findings.Facts, findings.Result) {
+	see := sight{held: true, records: true, backups: true, hosts: h.fleet != nil, disks: true}
+	in, _ := h.home.gather(ctx, see, h.inventory())
+	// A warning that is off stops no alert: a destination has its own tick box
+	// for what it is told.
+	in.Off = nil
+	return in.Facts, findings.Judge(in.Facts, in.Now)
+}
+
+// lookLocal reads them once. The fleet keeps what it gave, or that it failed.
 func (h *metricPages) lookLocal(ctx context.Context) {
-	read, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	rows, err := h.Agent.Engine().ListContainers(read)
-	if ctx.Err() != nil {
-		return
+	_, _ = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
+	// The findings name stacks by it. Asked and saved here, a scrape has no
+	// need to ask.
+	h.machineName(ctx)
+}
+
+// heldLocal is this machine's containers as a scrape judges them: the last
+// reading, unless that is outdated or a read has failed since.
+func (h *Handler) heldLocal(now time.Time) (fleet.Reading, findings.Read) {
+	rows, at, ok := h.engines.Latest(localHostLabel)
+	if ok && now.Sub(at) < fleet.Fresh {
+		return fleet.Reading{State: fleet.Known, Containers: rows, At: at}, findings.Done
 	}
-	h.data.lookMu.Lock()
-	defer h.data.lookMu.Unlock()
-	if err != nil {
-		h.data.look.failed, h.data.look.rows = true, nil
-		return
+	if read := h.engines.Containers(localHostLabel); read.Why != "" {
+		return read, findings.Failed
 	}
-	h.data.look = localLook{at: time.Now(), rows: rows}
+	return fleet.Reading{}, findings.Unread
+}
+
+// findingMetrics counts what Needs attention would list, and what of it could
+// not be judged.
+func (h *metricPages) findingMetrics(e exposition) {
+	see := sight{held: true, records: true, triggers: true, alerts: true, deliveries: true, backups: true,
+		hosts: h.fleet != nil, disks: true, audit: true}
+	in, _ := h.home.gather(context.Background(), see, h.inventory())
+	judged := findings.Judge(in.Facts, in.Now)
+
+	type series struct{ kind, severity string }
+	found := map[series]int64{}
+	for _, f := range judged.Findings {
+		if !f.Other {
+			found[series{string(f.Kind), string(f.Severity)}]++
+		}
+	}
+	for _, s := range slices.SortedFunc(maps.Keys(found), func(a, b series) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.severity, b.severity))
+	}) {
+		e.add("brine_findings", found[s], "kind", s.kind, "severity", s.severity)
+	}
+
+	unjudged := map[findings.Source]int64{}
+	for _, n := range judged.NotJudged {
+		if !h.switchedOff(n.Source) {
+			unjudged[n.Source]++
+		}
+	}
+	// The containers of a host that was removed while stacks are still on it.
+	for _, n := range h.home.removedHosts(in) {
+		unjudged[n.Source]++
+	}
+	for _, source := range slices.Sorted(maps.Keys(unjudged)) {
+		e.add("brine_findings_not_judged", unjudged[source], "source", string(source))
+	}
 }
 
 // stackSummary is what the records of one stack say. Times that decide whether
@@ -146,7 +197,7 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 
 func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host string, born time.Time, pendingAfter time.Duration) stackSummary {
 	s := stackSummary{services: map[string]*serviceSaves{}}
-	var newest, deployed *hostdeploy.Record // any request but a job; the newest deploy that succeeded
+	var newest, deployed *hostdeploy.Record // any request but a job or save; the newest deploy that succeeded
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed {
 			continue
@@ -159,7 +210,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Outcome == hostdeploy.OutcomeUnknown && r.Unresolved() {
 			s.outcomeUnknown = true
 		}
-		if r.ActionName() != hostdeploy.ActionJob && (newest == nil || at.After(newest.Sent())) {
+		if r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave && (newest == nil || at.After(newest.Sent())) {
 			newest = r
 		}
 		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced {
@@ -191,7 +242,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		s.newestOpen = newest.Sent()
 	}
 	// A service the newest deploy no longer has keeps no series.
-	if kept := planServices(deployed); len(kept) > 0 {
+	if kept := deploys.PlanServices(deployed); len(kept) > 0 {
 		for name := range s.services {
 			if !kept[name] {
 				delete(s.services, name)
@@ -212,22 +263,6 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 	return s
 }
 
-// planServices are the services with a container in the record's plan, or none
-// when there is no plan to read.
-func planServices(r *hostdeploy.Record) map[string]bool {
-	var plan agentapi.DeployPlan
-	if r == nil || protojson.Unmarshal(r.Plan, &plan) != nil {
-		return nil
-	}
-	out := map[string]bool{}
-	for _, c := range plan.GetChanges() {
-		if c.GetResource().GetKind() == "container" && c.GetVerb() != "remove" && c.GetResource().GetService() != "" {
-			out[c.GetResource().GetService()] = true
-		}
-	}
-	return out
-}
-
 // deployResult is the bounded word for a deploy's outcome.
 func deployResult(outcome hostdeploy.Outcome, sent, now time.Time, pendingAfter time.Duration) string {
 	switch outcome {
@@ -246,6 +281,8 @@ func deployResult(outcome hostdeploy.Outcome, sent, now time.Time, pendingAfter 
 var metricFamilies = []struct{ name, help string }{
 	{"brine_build_info", "Brine's version."},
 	{"brine_stacks_readable", "Whether Brine could list its stacks (1) or not (0)."},
+	{"brine_findings", "Needs attention findings. Read it with brine_findings_not_judged."},
+	{"brine_findings_not_judged", "Reads of a source that nothing was judged from."},
 	{"brine_stack_info", "One series for each stack."},
 	{"brine_stack_records_readable", "Whether the stack's deploy records could be read (1) or not (0)."},
 	{"brine_stack_last_deploy_info", "Result of the newest deploy or update."},
@@ -338,17 +375,16 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	e := exposition{}
 	e.add("brine_build_info", 1, "version", version)
 
-	h.data.lookMu.Lock()
-	local := h.data.look
-	h.data.lookMu.Unlock()
-	if !local.at.IsZero() {
-		e.add("brine_host_containers_timestamp_seconds", local.at.Unix(), "host", localHostLabel)
-	}
-
 	labels := map[string]string{localHostLabel: localHostLabel}
-	containers := map[string][]engine.ContainerInfo{} // by host, only where the last look is current
-	if !local.failed && !local.at.IsZero() && now.Sub(local.at) < attentionHostFresh {
-		containers[localHostLabel] = local.rows
+	containers := map[string][]engine.ContainerInfo{} // by host, only where the last read is current
+	// This machine's by whoever read it last, also without its engine's ID, which
+	// is not known where Brine's own agent did not start.
+	rows, at, ok := h.engines.Latest(localHostLabel)
+	if !at.IsZero() {
+		e.add("brine_host_containers_timestamp_seconds", at.Unix(), "host", localHostLabel)
+	}
+	if ok && now.Sub(at) < fleet.Fresh {
+		containers[localHostLabel] = rows
 	}
 	if h.fleet != nil {
 		paired := h.fleet.dir.List()
@@ -364,14 +400,16 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 			if !host.LastSeen.IsZero() {
 				e.add("brine_host_last_seen_timestamp_seconds", host.LastSeen.Unix(), "host", label)
 			}
-			if at := h.fleet.engines.containersReadAt(host.ID); !at.IsZero() {
+			if at := h.fleet.engines.ReadAt(host.ID); !at.IsZero() {
 				e.add("brine_host_containers_timestamp_seconds", at.Unix(), "host", label)
 			}
-			if read := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && read.Read {
-				containers[host.ID] = read.Rows
+			if read := h.fleet.engines.Containers(host.ID); host.Connected && host.Refused == "" && read.State == fleet.Known {
+				containers[host.ID] = read.Containers
 			}
 		}
 	}
+
+	h.findingMetrics(e)
 
 	stacks, err := h.Stacks.List()
 	e.flag("brine_stacks_readable", err == nil)

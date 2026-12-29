@@ -554,22 +554,6 @@ func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
 	return a
 }
 
-// moveAttention is the item of a stack that is being moved.
-func (h *movePages) moveAttention(st *store.Stack, now time.Time) (attentionItem, bool) {
-	item := attentionItem{Title: h.label(st), Href: stackHref(h.at(st)) + "/move", Action: "Open move", At: now}
-	switch m, err := h.moveOf(st); {
-	case err != nil:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, "Move outcome unknown", sentence(err.Error())+"."
-	case m != nil && m.Waits():
-		item.Sev, item.Kind, item.Reason = attentionErr, "Move waits for you", sentence(m.Why.Error())+"."
-	case m != nil && m.Active():
-		item.Sev, item.Kind, item.Reason = attentionWarn, "Moving to another host", "To "+m.To.Name+". Nothing else is done with it until that has ended."
-	default:
-		return item, false
-	}
-	return item, true
-}
-
 // moveOf is the stack's last move, or nil. A record that cannot be read is an
 // error, since its stack is held.
 func (h *movePages) moveOf(st *store.Stack) (*moves.View, error) {

@@ -45,11 +45,14 @@ func (h *Handler) switchOf(r *http.Request, name switches.Name, there bool) feat
 		v.Person = h.Auth.Person(r) != ""
 		v.Password = !v.Person || !h.Auth.FreshSignIn(r)
 	}
-	v.Damaged = h.Switches.Damaged() != nil && v.By == "" && name != switches.MetricsHistory
+	v.Damaged = h.Switches.Damaged() != nil && v.By == "" && name != switches.MetricsHistory && !warningSwitch(name)
 	if r.URL.Query().Get("saved") == string(name) {
 		v.Done = "Saved."
 	}
-	v.Error, _ = r.Context().Value(switchAnswerKey{}).(string)
+	// A page with several switches says it at the one that was refused.
+	if posted := chi.URLParam(r, "name"); posted == "" || posted == string(name) {
+		v.Error, _ = r.Context().Value(switchAnswerKey{}).(string)
+	}
 	return v
 }
 
@@ -80,6 +83,10 @@ func (h *settingsPages) saveSwitch(w http.ResponseWriter, r *http.Request) {
 		page = h.settingsGeneral
 	case switches.Console:
 		page, href = h.hosts.showOwnHost, hostsPath+"/"+hostdeploy.LocalHost
+	default:
+		if warningSwitch(name) {
+			page, href = h.settingsAlerts, "/settings/alerts"
+		}
 	}
 	if h.Switches == nil || page == nil {
 		http.NotFound(w, r)

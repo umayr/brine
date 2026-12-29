@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -81,6 +84,29 @@ type localHostCache struct {
 	mu   sync.Mutex
 	host hosts.Host
 	at   time.Time
+	// engineID is the engine's in the last description the agent gave. It is read
+	// without mu, which a description in progress holds.
+	engineID atomic.Value // string
+}
+
+// localEngineID is the ID of this machine's engine, as Brine's own agent last
+// described it, or "" while it has not. It asks nothing.
+func (h *Handler) localEngineID() string {
+	id, _ := h.localCache.engineID.Load().(string)
+	return id
+}
+
+// localReadTimeout is how long a read of this machine's containers may take: as
+// long as a read that open pages share (engine.SharedRead) may, which each page
+// that lists them has had.
+const localReadTimeout = 15 * time.Second
+
+// readsHere has f read this machine too, from its engine, whether or not
+// Brine's agent started.
+func (h *Handler) readsHere(f *fleet.Fleet) *fleet.Fleet {
+	f.Here = &fleet.Here{ID: hostdeploy.LocalHost, EngineID: h.localEngineID, Timeout: localReadTimeout,
+		Engine: func() engine.Engine { return h.Agent.Engine() }}
+	return f
 }
 
 // localHost is Brine's own machine as a host, when its agent runs.
@@ -116,6 +142,7 @@ func (h *Handler) describedLocal(ctx context.Context) hosts.Host {
 	if err != nil {
 		return host
 	}
+	h.localCache.engineID.Store(d.GetEngine().GetId())
 	now := time.Now()
 	host.Connected, host.ConnectedAt, host.LastSeen = true, now, now
 	host.Description, host.DescribedAt = d, now

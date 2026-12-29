@@ -36,13 +36,11 @@ func (h *containerPages) groupsPage(w http.ResponseWriter, r *http.Request, kind
 	}
 	names := h.hostNames(r.Context())
 	if scope.Covers(localGroupID) {
-		groups = append(groups, localSkeleton(kind, names[localGroupID]))
+		groups = append(groups, h.fleet.skeleton(localGroupID, names[localGroupID], kind))
 	}
 	for _, host := range h.fleet.dir.List() {
 		if scope.Covers(host.ID) {
-			g := h.fleet.engines.skeleton(host, kind)
-			g.Name = names[host.ID]
-			groups = append(groups, g)
+			groups = append(groups, h.fleet.skeleton(host.ID, names[host.ID], kind))
 		}
 	}
 	return groups, true
@@ -69,26 +67,26 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	id := chi.URLParam(r, "host")
-	var g hostGroup
+	host := hosts.Host{ID: localGroupID}
 	if id == localGroupID {
-		g = h.localGroupOf(r.Context(), kind)
-		if kind == kindResources && g.State == groupRows {
-			g.Net = h.objects.localNetworks(r, &g.Resources)
-		}
+		host.Name = h.machineName(r.Context())
 	} else {
-		host, ok := h.fleet.dir.Get(id)
-		if !ok {
+		var ok bool
+		if host, ok = h.fleet.dir.Get(id); !ok {
 			http.Error(w, "Host not found", http.StatusNotFound)
 			return
 		}
-		g = h.fleet.engines.groupOf(r.Context(), host, kind)
+	}
+	g := h.fleet.groupOf(r.Context(), host, kind)
+	if !g.Local {
 		g.Name = h.hostName(host.ID)
-		if kind == kindResources && (g.State == groupRows || g.State == groupStale) {
-			g.Net = h.objects.networkList(r, host, g.Name, g.Resources)
-			// What was read earlier is not acted on.
-			if g.State == groupStale {
-				g.Net.Off = "These may be out of date."
-			}
+	}
+	if kind == kindResources && (g.State == groupRows || g.State == groupStale) {
+		stale := g.State == groupStale
+		if g.Local {
+			g.Net = h.objects.localNetworks(r, &g.Resources, stale)
+		} else {
+			g.Net = h.objects.networkList(r, host, g.Name, g.Resources, stale)
 		}
 	}
 	if kind == kindResources {
@@ -141,17 +139,17 @@ func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Requ
 		http.Error(w, hostDownText(host)+" The container can't be read.", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.Timeout)
 	defer cancel()
 	c, err := h.fleet.engines.Engine(host.ID).InspectContainer(ctx, chi.URLParam(r, "cid"))
-	err = readFailed(ctx, err)
+	err = hostengine.ReadFailed(ctx, err)
 	switch {
 	case err == nil:
 	case errors.Is(err, cerrdefs.ErrNotFound):
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
 	case hostengine.TimedOut(err):
-		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.fleet.engines.timeout)+".", http.StatusGatewayTimeout)
+		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.fleet.engines.Timeout)+".", http.StatusGatewayTimeout)
 		return
 	default:
 		http.Error(w, host.Name+" could not read this container.", http.StatusBadGateway)
@@ -196,7 +194,7 @@ func (h *containerPages) hostContainerMetrics(w http.ResponseWriter, r *http.Req
 		return
 	}
 	data := containerMetricsData{Unavailable: true}
-	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.Timeout)
 	defer cancel()
 	if m, err := e.(engine.ContainerMetricsReader).ReadContainerMetrics(ctx, chi.URLParam(r, "id")); err == nil {
 		data = projectContainerMetrics(m, time.Now())
@@ -235,7 +233,7 @@ func (h *containerPages) hostContainerChange(verb string) http.HandlerFunc {
 			return
 		}
 		e := h.fleet.engines.Engine(host.ID)
-		readCtx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
+		readCtx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.Timeout)
 		c, err := e.InspectContainer(readCtx, ref)
 		cancel()
 		switch {
@@ -328,7 +326,7 @@ func changeFailure(host hosts.Host, c *engine.ContainerInfo, verb string, emerge
 func (h *containerPages) hostChanged(w http.ResponseWriter, r *http.Request, host hosts.Host, id string, notice hostNotice, unknown bool) {
 	// The change may have outlived the request, but the answer to it is still
 	// worth reading.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), h.fleet.engines.timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), h.fleet.engines.Timeout)
 	defer cancel()
 	e := h.fleet.engines.Engine(host.ID)
 	c, err := e.InspectContainer(ctx, id)

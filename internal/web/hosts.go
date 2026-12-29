@@ -12,12 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/switches"
@@ -60,14 +63,13 @@ type hostsAccess struct {
 	dir     hosts.Directory
 	pairing hosts.Pairing
 	now     func() time.Time
-	engines *hostEngines
+	engines *fleet.Fleet
 }
 
-// newHostsAccess lets the pages list the paired hosts, and add or remove them.
-func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
-	a := &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
-	a.engines.serviceOK = h.containers.hostServiceOK
-	return a
+// hostsAccessTo lets the pages list the paired hosts of dir, and add or remove
+// them. They are read through h.engines.
+func (h *hostPages) hostsAccessTo(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
+	return &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: h.engines}
 }
 
 // pairingOffReason is why no host can be paired, or "" when one can.
@@ -121,7 +123,7 @@ func hostStampOf(t time.Time) (hostStamp, bool) {
 }
 
 // hostNotConnected is the words of a host whose agent has no connection.
-const hostNotConnected = "not connected"
+const hostNotConnected = findings.HostNotConnectedWords
 
 // timeStamp is t for ui/time, where templates call it stamp.
 func timeStamp(t time.Time) hostStamp {
@@ -254,7 +256,7 @@ func buildHostView(host hosts.Host) hostView {
 	}
 
 	v.EditEngine = "docker"
-	noEngine := ""
+	said := findings.HostSays(host)
 	if d != nil {
 		switch d.GetAccess() {
 		case agentapi.Access_ACCESS_DEPLOY:
@@ -289,10 +291,7 @@ func buildHostView(host hosts.Host) hostView {
 			system = append(system, hostBytes(info.GetMemoryTotalBytes()))
 		}
 		v.System = strings.Join(system, ", ")
-		switch e := d.GetEngine(); {
-		case e.GetRefused() != "":
-			noEngine = e.GetRefused() + "."
-		case e != nil:
+		if e := d.GetEngine(); e != nil && e.GetRefused() == "" {
 			v.EngineKnown = true
 			v.Engine = engineName(e.GetKind())
 			if e.GetVersion() != "" {
@@ -301,25 +300,18 @@ func buildHostView(host hosts.Host) hostView {
 			if e.GetRootless() {
 				v.Engine += ", rootless"
 			}
-		default:
-			noEngine = "The agent is connected but cannot reach its container engine."
 		}
-		v.EngineDown = noEngine != ""
+		v.EngineDown = said.NoEngine != ""
 	}
 
 	v.Metrics = "none"
+	v.says(said.Level, said.Words, said.Why)
 	switch {
 	case host.Upgrading != "":
 		v.Upgrading = host.Upgrading
-		v.says(levelUnknown, "upgrading", "Its apps keep running, and Brine reads nothing here until the new agent is back.")
 		v.Wrong, v.Todo = "Its agent is being replaced with "+host.Upgrading+".", "Nothing to do but wait."
 		return v
 	case host.Refused != "":
-		words := "refused"
-		if host.UpgradeFailed != "" {
-			words = "upgrade failed"
-		}
-		v.says(levelWrong, words, host.Refused+" Brine does not read or deploy to this host.")
 		v.Refused, v.Upgrade = host.Refused, host.Upgrade
 		v.UpgradeFailed, v.UpgradeNote, v.CanUpgrade = host.UpgradeFailed, host.UpgradeNote, host.CanUpgrade
 		v.UpgradeRetries = !host.UpgradeRetry.IsZero()
@@ -336,25 +328,10 @@ func buildHostView(host hosts.Host) hostView {
 		}
 		return v
 	case !host.Connected:
-		why := "Brine has no connection to this host's agent, so its containers and images are not known."
-		if host.LastSeen.IsZero() {
-			why += " It was not seen since Brine started."
-		}
-		if v.LastKnown {
-			why += " Its details are what it last reported."
-		}
-		v.says(levelUnknown, hostNotConnected, why)
 		return v
 	case d == nil:
-		v.says(levelUnknown, "not used yet", "The agent is connected but has not described itself.")
 		v.Metrics = "waiting"
 		return v
-	case host.Checking:
-		v.says(levelUnknown, "not used yet", "Brine is checking whether this host's engine is the one it uses itself. It is not used until Brine can tell.")
-	case v.EngineDown:
-		v.says(levelWrong, "engine unavailable", noEngine)
-	default:
-		v.says(levelOK, "", "")
 	}
 	v.Metrics = "live"
 	return v
@@ -390,7 +367,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 		} else {
 			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			_, err = h.Agent.Engine().ListContainers(ctx)
+			_, err = h.engines.ReadContainers(ctx, hostdeploy.LocalHost)
 		}
 		switch {
 		case live != nil && live.reading:
@@ -535,9 +512,9 @@ func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, 
 		data.Limits = limitsHeld(h.Deploys.Requests.Limits, id)
 	}
 	if view.Local {
-		if all, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
-			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), all)
-			data.Summary.Unlimited = unlimitedSummary(all)
+		if read, err := h.engines.ReadContainers(r.Context(), hostdeploy.LocalHost); err == nil {
+			engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), read.Containers)
+			data.Summary.Unlimited = unlimitedSummary(read.Containers)
 		}
 	}
 	stacks, err := h.Stacks.List()
@@ -742,6 +719,6 @@ func (h *hostPages) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't remove the host. Check the list before trying again."})
 		return
 	}
-	h.fleet.engines.forget(id)
+	h.fleet.engines.Forget(id)
 	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": hostsPath})
 }

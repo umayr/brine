@@ -159,11 +159,8 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 			d.HostCanTeardown, d.HostCanRunJob, d.HostCanRecover = true, true, true
 		}
 		cancel()
-		if stack.Host != "" {
-			d.SetAside = setAsideNames(on.by[stack.Name])
-		} else if all, err := h.Deploys.Containers(ctx, id); err == nil {
-			d.SetAside = setAsideNames(all[stack.Name])
-		}
+		// Of the page's own read, which was made anew: nothing of an earlier one.
+		d.SetAside = setAsideNames(on.by[stack.Name])
 	}
 	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/findings"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -160,22 +162,11 @@ func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
 	case rec == nil:
 		return nil
 	case h.atWork(rec):
-		return []stackAlert{{Level: levelRunning, Text: capitalize(actionWord(recordAction(rec))) + " running"}}
+		return []stackAlert{{Level: levelRunning, Text: capitalize(findings.ActionWord(findings.RecordAction(rec))) + " running"}}
 	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:
-		return []stackAlert{{Level: levelUnknown, Text: outcomeWords(rec)}}
+		return []stackAlert{{Level: levelUnknown, Text: findings.OutcomeWords(rec)}}
 	}
-	return []stackAlert{{Level: levelWrong, Text: outcomeWords(rec)}}
-}
-
-// actionWord is a recorded action in plain words.
-func actionWord(action string) string {
-	switch {
-	case action == string(hostdeploy.ActionUp):
-		return "deploy"
-	case strings.HasPrefix(action, "recover "):
-		return "recovery"
-	}
-	return action
+	return []stackAlert{{Level: levelWrong, Text: findings.OutcomeWords(rec)}}
 }
 
 // pageRow is the stack's row as its page draws it.

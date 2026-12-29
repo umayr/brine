@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -107,7 +107,8 @@ type runtimeSample struct {
 func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 	readCtx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	listed, e := s.Agent.Engine().ListContainers(readCtx)
+	// The reading is kept: alerts judge this machine by it, and read it no more.
+	listed, e := s.web.KeepLocalContainers(func() ([]engine.ContainerInfo, error) { return s.Agent.Engine().ListContainers(readCtx) })
 	target := webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.Agent.Dill().Engine}
 	var inspected map[string]*engine.ContainerInfo
 	if e == nil {
@@ -158,7 +159,7 @@ func inspectAll(ctx context.Context, eng engine.Engine, listed []engine.Containe
 // connectivity change: what was last seen of its containers and stacks is kept,
 // not replaced, so that coming back reports only what differs and a host that
 // is offline is never said to have stopped anything.
-func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
+func (s *Server) observeHost(ctx context.Context, read fleet.HostRead) {
 	if s.webhooks == nil {
 		return
 	}
