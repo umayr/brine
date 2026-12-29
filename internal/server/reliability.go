@@ -30,10 +30,20 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		st := stacks[name]
 		sample := keptSample{stack: st, res: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}, target: target}
 		sample.ready = true
+		services := map[string]string{} // by container ID
+		for _, c := range list {
+			services[c.ID] = deploys.ServiceOf(c, name)
+		}
 		for i, c := range list {
 			service, _, _, running, ok := deploys.AppContainer(c, name)
 			if !ok {
 				continue
+			}
+			if owner, ok := services[c.NetworkOf]; ok && c.NetworkOf != "" {
+				if sample.owners == nil {
+					sample.owners = map[string]string{}
+				}
+				sample.owners[service] = owner
 			}
 			if h := health[name][i]; c.State != "running" || h.Availability == "unavailable" || h.Value != nil && *h.Value != "healthy" && *h.Value != "none" && *h.Value != "" {
 				sample.ready = false
@@ -100,6 +110,10 @@ func (w keeperOf) Storage(ctx context.Context, st *store.Stack) (*agentapi.Check
 
 func (w keeperOf) May(ctx context.Context, st *store.Stack) (time.Time, error) {
 	return w.s.deploys.MayKeep(ctx, st)
+}
+
+func (w keeperOf) Stops(st *store.Stack) deploys.Stops {
+	return w.s.deploys.Stops(st)
 }
 
 // Request records what Brine sends by itself in the audit log, as a person's

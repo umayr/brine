@@ -115,7 +115,7 @@ func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 	// A file this Brine does not know is named, with what to do.
 	testutil.OK(t, os.WriteFile(cfg.DataDir+"/credentials.json", append([]byte(`{"from_a_newer_brine":1,`), raw[1:]...), 0o600))
 	_, err = buildAuth(cfg, &shown)
-	if err == nil || !strings.Contains(err.Error(), "credentials.json is damaged, or a newer Brine wrote it") || !strings.Contains(err.Error(), "docs/upgrading.md") || shown.Len() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "credentials.json is damaged, or a newer Brine wrote it") || !strings.Contains(err.Error(), "/reference/upgrade/") || shown.Len() != 0 {
 		t.Fatalf("a newer credentials.json: %v", err)
 	}
 }

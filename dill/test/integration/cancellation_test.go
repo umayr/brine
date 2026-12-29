@@ -196,8 +196,7 @@ func startAndTerminate(t *testing.T, bin, marker string, args ...string) (*exec.
 	}
 }
 
-// The documented outcomes of cancelling exec, logs, stop and restart, on both
-// engines: docs/capabilities.md, "Cancellation".
+// What cancelling exec, logs, stop and restart leaves, on both engines.
 func TestDillCancelledCommands(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)

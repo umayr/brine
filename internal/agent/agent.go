@@ -43,6 +43,14 @@ func NewLocalAgent(eng engine.Engine, runner *dill.Runner) *LocalAgent {
 	}
 }
 
+// SetSelf names the container Brine runs in, which is then not stopped or
+// restarted. It is called before the agent is used.
+func (a *LocalAgent) SetSelf(id string) {
+	if g, ok := a.eng.(*engine.LifecycleGuard); ok {
+		g.Self = id
+	}
+}
+
 func (a *LocalAgent) ID() string            { return a.id }
 func (a *LocalAgent) Name() string          { return a.name }
 func (a *LocalAgent) Engine() engine.Engine { return a.eng }

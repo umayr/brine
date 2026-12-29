@@ -118,7 +118,7 @@ func TestComposePageConvertsAndCreatesNothing(t *testing.T) {
 		t.Fatalf("%d: %s", code, body)
 	}
 	contains(t, body, `name = &#34;shop&#34;`, `shop_dbdata`, `ownership = &#34;external&#34;`,
-		`Secrets in plain text:`, `db · POSTGRES_PASSWORD (line 17)`, `web · DATABASE_URL (line `, `docs/secrets.md`,
+		`Secrets in plain text:`, `db · POSTGRES_PASSWORD (line 17)`, `web · DATABASE_URL (line `, `/stacks/secrets/`,
 		`>API_TOKEN</span>`, `These variables have a default`, `Pins the existing Compose volume shop_dbdata`,
 		`Compose still runs this app`, `aria-controls="compose-notes"`, `notes on the conversion`, `<div id="compose-notes" hidden>`,
 		`name="compose_project" value="shop"`, `name="compose_var" value="API_TOKEN"`)
