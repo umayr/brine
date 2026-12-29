@@ -144,7 +144,7 @@ func moveHostReason(err error) *moves.Reason {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, hostdeploy.ErrNotDeployable):
+	case errors.Is(err, hostdeploy.ErrNotDeployable) && !errors.Is(err, hostdeploy.ErrNotReady):
 		return &moves.Reason{Code: "no_deploy_access", Detail: "its agent has no deploy access", Remedy: "allow it on the host"}
 	case errors.Is(err, hosts.ErrNotFound):
 		return &moves.Reason{Code: "host_gone", Detail: "it is no longer paired"}
