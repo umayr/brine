@@ -67,6 +67,7 @@ type File struct {
 	Metrics        *bool                  `json:"metrics"`
 	Webhooks       *bool                  `json:"webhooks"`
 	Console        *bool                  `json:"console"`
+	Warnings       Warnings               `json:"warnings"`
 	SignIn         SignIn                 `json:"signIn"`
 
 	// Path is the file that was read, "" without one.
@@ -75,6 +76,13 @@ type File struct {
 	// whether the command line gave it too, and so wins.
 	Options map[string]bool `json:"-"`
 	source  string
+}
+
+type Warnings struct {
+	NoBackup       *bool `json:"noBackup"`
+	ChangedOutside *bool `json:"changedOutside"`
+	DiskFull       *bool `json:"diskFull"`
+	TriggerExpired *bool `json:"triggerExpired"`
 }
 
 type Updates struct {

@@ -3,6 +3,10 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Alerts</h1></div>
+  <section aria-labelledby="warnings-heading" id="needs-attention" data-save-changed>
+    <h2 id="warnings-heading" class="ui-section-title">Needs attention</h2>
+    {{range .Warnings}}{{template "ui/switch" (dict "S" .S "Label" .Label "Help" .Help)}}{{end}}
+  </section>
   {{if not .On}}{{template "ui/off" (dict "Label" "Alerts")}}
   {{else}}
   {{if .Lost}}{{template "ui/alert" (dict "Level" "wrong" "Text" "An alert was lost" "Why" "It could not be recorded or sent. Brine's log says why." "Role" "alert")}}{{end}}

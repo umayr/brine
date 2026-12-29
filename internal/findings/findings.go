@@ -6,6 +6,7 @@ package findings
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,12 @@ import (
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
+
+// Optional are the kinds that can be turned off, in the order they are listed.
+// Nothing that says of a failure, an unknown outcome, an unread source or a
+// matter of security is one. ContainersSetAside is not: of an update that did
+// not end, it can be all that says a stack is down.
+var Optional = []Kind{StackNoBackup, ChangedOutside, DiskFull, TriggerExpired}
 
 // Severity is how bad a finding is. Unknown is its own severity: it is never
 // counted as failed and never as fine.
@@ -98,6 +105,7 @@ const (
 	StackBackupOff          Kind = "stack_backup_off"
 	StackBackupMoved        Kind = "stack_backup_other_target"
 	StackBackupsUnavailable Kind = "stack_backups_unavailable"
+	StackNoBackup           Kind = "stack_no_backup"
 
 	ScheduledJobFailed  Kind = "scheduled_job_failed"
 	ScheduledJobUnknown Kind = "scheduled_job_unknown"
@@ -243,6 +251,8 @@ type Result struct {
 // unreadable source never hides, or fakes, another. What a failed read left
 // behind of the stacks, containers, triggers or Brine's backups is not judged.
 type Facts struct {
+	// Off are the kinds of Optional that are turned off: none of them is found.
+	Off map[Kind]bool
 	// Names are the paired hosts, which a stack's host is named by.
 	Names hosts.Namer
 	// PendingAfter is how old an unfinished request is before its outcome is
@@ -396,7 +406,9 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.triggerFindings()...)
 	out = append(out, j.backupFindings()...)
 	out = append(out, j.stackBackupFindings()...)
+	out = append(out, j.noBackupFindings()...)
 	out = append(out, j.hostFindings()...)
+	out = slices.DeleteFunc(out, func(f Finding) bool { return j.Off[f.Kind] && slices.Contains(Optional, f.Kind) })
 	j.identify(out)
 	return Result{Findings: out, NotJudged: j.notJudged()}
 }

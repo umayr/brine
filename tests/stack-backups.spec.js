@@ -333,3 +333,63 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     expect(errors).toEqual([]);
   });
 }
+
+// media and observability write to storage and have no schedule, so Needs
+// attention has one row for both, and an ordinary row once only one is left.
+for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
+  test(`stacks with no backup are one row, until not needed or turned off, by keyboard: ${theme} ${width}`, async ({ page }, testInfo) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width, height: 900 });
+    const row = page.locator('#attention-queue [data-stacks]');
+    const names = row.locator('li a');
+    const one = page.locator('#attention-queue [data-row]').filter({ hasText: 'No backup' });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const attention = async () => { await page.goto(root + '/attention'); await expect(page.locator('#attention-queue')).toBeVisible(); };
+
+    await attention();
+    await expect(row).toContainText('2 stacks');
+    await expect(row).toContainText('No backup');
+    await expect(names.first()).toBeHidden();
+    await row.locator('[aria-expanded]').press('Enter');
+    await expect(names).toHaveText(['media', 'observability']);
+    await fits();
+    await page.screenshot({ path: testInfo.outputPath(`no-backup-${theme}-${width}.png`), fullPage: true });
+
+    await names.first().press('Enter');
+    await expect(page).toHaveURL(root + `${stackPath('media')}?tab=backups`);
+    const panel = page.locator('[data-stack-backups]');
+    const need = panel.locator('[data-backup-need]');
+    await need.press('Enter');
+    await expect(panel.locator('[data-backup-schedule]')).toHaveText('Backup not needed');
+    await expect(need).toBeFocused();
+    await fits();
+    await attention();
+    await expect(row).toHaveCount(0);
+    await expect(one).toContainText('observability');
+
+    const box = page.locator('#switch-warn-no-backup');
+    const turn = async on => {
+      await page.goto(root + '/settings/alerts');
+      await expect(box).toBeChecked({ checked: !on });
+      await box.press('Space');
+      await page.locator('form.set-switch').filter({ has: box }).locator('button[type="submit"]').press('Enter');
+      await expect(page).toHaveURL(/saved=warn-no-backup/);
+      await expect(box).toBeChecked({ checked: on });
+      await fits();
+    };
+    await turn(false);
+    await page.screenshot({ path: testInfo.outputPath(`warnings-${theme}-${width}.png`), fullPage: true });
+    await attention();
+    await expect(page.locator('#attention-queue')).not.toContainText('No backup');
+    await turn(true);
+
+    await page.goto(root + `${stackPath('media')}?tab=backups`);
+    await need.press('Enter');
+    await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup scheduled');
+    await attention();
+    await expect(row).toContainText('2 stacks');
+    expect(errors).toEqual([]);
+  });
+}

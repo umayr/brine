@@ -184,6 +184,7 @@ var auditActions = map[string]string{
 	"stack.approval.on":          "Turn on approval for",
 	"stack.auto_rollback.set":    "Change automatic rollback of",
 	"stack.backup.destination":   "Change backup destination of",
+	"stack.backup.not_needed":    "Change backup need of",
 	"stack.backup.remove":        "Remove backup schedule of",
 	"stack.schedule.save":        "Save schedule",
 	"stack.schedule.run":         "Run now",

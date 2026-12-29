@@ -1,11 +1,15 @@
 package findings
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/fleet"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -203,6 +207,51 @@ func (j *judging) stackBackupFindings() []Finding {
 		}
 	}
 	return out
+}
+
+// noBackupFindings is a finding for each stack whose containers can write to
+// storage that outlives them, and that has no backup schedule. One that has a
+// schedule, on or off, has that schedule's own findings. Where the stacks, the
+// schedules or a stack's containers were not read, none is made, and NotJudged
+// says so.
+func (j *judging) noBackupFindings() []Finding {
+	if j.StacksRead != Done || j.StackBackupsRead != Done {
+		return nil
+	}
+	scheduled := map[string]bool{}
+	for _, b := range j.StackBackups {
+		scheduled[b.Stack] = true
+	}
+	var out []Finding
+	for _, s := range j.Stacks {
+		at := j.at(s.Host, s.Name)
+		if s.BackupNotNeeded || scheduled[at] {
+			continue
+		}
+		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }
+		if slices.ContainsFunc(j.containersRead(s.Host), writes) {
+			out = append(out, Finding{Kind: StackNoBackup, Severity: Warn, Word: "No backup",
+				Reason: "It writes to storage and has no backup schedule.", Subject: of(at)})
+		}
+	}
+	return out
+}
+
+// containersRead are the containers of a stack's host, or none where they were
+// not read now.
+func (j *judging) containersRead(host string) []engine.ContainerInfo {
+	if host == "" || host == hostdeploy.LocalHost {
+		if j.ContainersRead != Done {
+			return nil
+		}
+		return j.Containers
+	}
+	for _, h := range j.Hosts {
+		if read := j.HostContainers[h.ID]; h.ID == host && usable(h) && read.State == fleet.Known && read.Why == "" {
+			return read.Containers
+		}
+	}
+	return nil
 }
 
 // backupFindings reports a scheduled run that failed and has not been followed
