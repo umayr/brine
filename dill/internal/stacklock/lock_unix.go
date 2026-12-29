@@ -53,14 +53,22 @@ func acquireAt(ctx context.Context, dir *os.File, key [32]byte, mode int) (*Lock
 	}, key, mode, true)
 }
 
+// maxOpens is how often a lock file that is not there is asked for: every open
+// creates it, so it stays missing only if its folder is.
+const maxOpens = 20
+
 func acquire(ctx context.Context, open func(string) (int, error), key [32]byte, mode int, wait bool) (*Lock, error) {
 	name := lockName(key)
 	var fd int
 	var f *os.File
 	var stat unix.Stat_t
-	for {
+	for try := 1; ; try++ {
 		var err error
 		if fd, err = open(name); err != nil {
+			// macOS says so of a file that another caller is creating just now.
+			if err == unix.ENOENT && try < maxOpens {
+				continue
+			}
 			return nil, fmt.Errorf("open stack lock: %w", err)
 		}
 		f = os.NewFile(uintptr(fd), name)
