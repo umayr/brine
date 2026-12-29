@@ -72,6 +72,6 @@ The label takes an `http` or `https` address, or a bare host name, which opens w
 | **Variables** | [Variables](/stacks/variables/) and [secrets](/stacks/secrets/) |
 | **Files** | The [data](/stacks/data/) of the stack, when it can be browsed |
 | **History** | Each request, who started it, its steps and output, [**Go back**](/stacks/going-back/) and [file versions](/stacks/file-versions/) |
-| **Backups** | [Daily backups](/backups/daily/) |
+| **Backups** | [Scheduled backups](/backups/daily/) |
 
 </details>

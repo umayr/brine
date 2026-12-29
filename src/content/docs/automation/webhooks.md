@@ -59,7 +59,7 @@ The address must use HTTPS. In your service, check each event's signature before
 <details>
 <summary>A trigger does not run</summary>
 
-**Settings → Webhooks** must be on, as at first, and needs sign-in. A scheduled action may start up to an hour late. If Brine was down then, it runs only if Brine is back within the hour.
+A webhook needs **Settings → Webhooks** on, as at first. Triggers and schedules need sign-in. A scheduled action may start up to an hour late. If Brine was down then, it runs only if Brine is back within the hour.
 
 A request with no known result holds its stack's triggers. Check the host, open **Incoming → Unresolved requests** and press **Release the stack**. This retries nothing. A refused action is not retried; **Activity** shows it.
 
@@ -88,8 +88,8 @@ For a private network, start Brine with `--webhooks-allow-private-cidr`. A loopb
 </details>
 
 <details>
-<summary>You want to pause everything</summary>
+<summary>You want to stop webhooks</summary>
 
-Turn **Settings → Webhooks** off. Brine then sends and starts nothing, and keeps your setup. This also stops [alerts](/automation/alerts/) and [starting apps again](/stacks/keep-running/).
+Turn **Settings → Webhooks** off. Brine then sends no events and refuses signed requests, and keeps your setup. Schedules, backups, update rules, [alerts](/automation/alerts/) and [starting apps again](/stacks/keep-running/) go on.
 
 </details>

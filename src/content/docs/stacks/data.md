@@ -27,7 +27,7 @@ Open the stack's **Files** tab. It lists the volumes and data folders that its c
 | **View** | A text file up to 256 KiB |
 | **Download** | A file as it is, or a folder as a `.tar` |
 
-A file written during the download can be part old and part new. To copy a database, use a [saved copy before updates](/backups/data/) or a [daily backup](/backups/daily/).
+A file written during the download can be part old and part new. To copy a database, use a [saved copy](/backups/data/) or a [scheduled backup](/backups/daily/).
 
 Every view and download is in the [audit log](/access/audit/).
 

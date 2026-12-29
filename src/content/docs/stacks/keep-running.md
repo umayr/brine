@@ -12,7 +12,7 @@ Open **Settings → Reliability** and choose:
 | **Start apps when storage is back** | On. **Alert when still waiting after** 10 minutes |
 | **Restart unhealthy apps** | Off. After 5 minutes, at most 3 **Tries** |
 
-For one stack, press its name, then **Change** beside **Reliability**. Only an owner signed in with a browser can change these. Webhooks must be on, as they are by default.
+For one stack, press its name, then **Change** beside **Reliability**. Only an owner signed in with a browser can change these.
 
 ## Wait for late storage
 
@@ -71,11 +71,13 @@ Keep **Start apps when storage is back** on, and Brine restarts it once `vpn` ru
 
 Brine does nothing in these cases:
 
-- You stopped the stack, or it is being moved.
+- You stopped the stack or that service, or the stack is being moved.
 - A request on it is open or its outcome is unknown.
 - Brine never deployed it.
 - An agent changed its files, and nobody has planned them.
 - The agent on the host is too old. The page says **not supported**.
+
+A stopped service also holds those that share its network. Brine looks after the others, but may start them before what they depend on.
 
 The second restart comes at least 15 minutes after the first, later ones an hour apart. An hour of health or a deploy starts the count again. **History** shows each start and restart as **Brine (reliability)**.
 

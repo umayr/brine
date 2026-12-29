@@ -80,6 +80,8 @@ All are gauges. `host` is the host's name or `local`. A missing series means **u
 | Metric | Extra labels | Value |
 |---|---|---|
 | `brine_build_info` | `version` | 1 |
+| `brine_findings` | `kind`, `severity` | **Needs attention** findings |
+| `brine_findings_not_judged` | `source` | What was not judged, so no finding is not proof |
 | `brine_stacks_readable` | | 0 leaves out stack metrics |
 | `brine_stack_info` | `host`, `stack` | 1 |
 | `brine_stack_records_readable` | `host`, `stack` | 0 leaves out record metrics |

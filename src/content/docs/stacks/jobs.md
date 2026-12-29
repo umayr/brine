@@ -43,12 +43,40 @@ Use a [secret](/stacks/secrets/) for a real password, and add `sql/schema.sql` t
 
 ## Choose when it runs
 
-The hooks are `beforeUp`, `afterUp`, `beforeDown` and `afterDown`. The two down hooks take a plain list: `beforeDown { "drain" }`.
+The hooks are `beforeUp`, `check`, `afterUp`, `beforeDown` and `afterDown`. `check` and the down hooks take a plain list: `beforeDown { "drain" }`.
 
 | `trigger` | When it runs |
 |---|---|
 | `"eachDeployment"` (default) | When a hook's service is created or replaced |
 | `"manual"` | Only when you ask |
+
+## Check an update
+
+A `check` job tests the app before an update counts:
+
+```pkl title="compose.pkl"
+amends "dill:schema@%VERSION%"
+
+name = "notes"
+jobs {
+  ["works"] {
+    image = "docker.io/curlimages/curl:8.16.0"
+    command { "curl"; "--fail"; "--retry"; "10"; "--retry-all-errors"; "http://app/" }
+    timeout = 2.min
+  }
+}
+services {
+  ["app"] {
+    image = "docker.io/library/nginx:1.29"
+    healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
+    hooks { check { "works" } }
+  }
+}
+```
+
+It runs when the service is created or replaced, after all services are ready. If it fails or its result is unknown, [rollback](/stacks/going-back/#keep-rollback-on) puts the old containers back. Without rollback, the new ones stay and the deploy fails.
+
+A check must change nothing. It cannot be manual, mount anything read-write or be in another hook. Its `afterJobs` can name only checks.
 
 ## Run it by hand
 
@@ -91,6 +119,6 @@ Brine never retries an unknown job by itself. Set `attempts`, up to 5, to retry 
 
 A job run shows in **History** but is not a deploy. Down and Teardown remove job containers and their records.
 
-To use a job as your daily backup, see [Daily backups](/backups/daily/). All settings are in [All fields](/recipes/fields/).
+To use a job as a backup, see [Back up on a schedule](/backups/daily/#write-the-job). All settings are in [All fields](/recipes/fields/).
 
 </details>

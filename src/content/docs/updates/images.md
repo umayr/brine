@@ -66,6 +66,6 @@ It compares only tags of the same shape: `16-alpine` with `17-alpine`, not with 
 <details>
 <summary>What a rule never does</summary>
 
-It leaves a stopped stack alone, updates one stack at a time on each host, and does not try a failed version again. It needs **Settings → Webhooks** and **Check for newer images** on, as they are at first. Where your file has a `remove` command, each update also deletes expired [saved data](/backups/data/).
+It leaves a stopped stack alone, updates one stack at a time on each host, and does not try a failed version again. It needs **Check for newer images** on, as it is at first. Where your file has a `remove` command, each update also deletes expired [saved data](/backups/data/).
 
 </details>

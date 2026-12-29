@@ -48,7 +48,7 @@ Free editions only.
 | **Git** | Deploys, pushes edits | Deploys | No | Deploys, pushes edits | Deploys, pushes edits | Deploys | Deploys | Reads a repository |
 | **Updates by itself** | Same tag, patch or minor | No | No | Same tag | Same tag or a version range | Same tag | Same tag | No |
 | **Data saved before an update** | Yes, with a command you write | No | No | No | No | No | No | No |
-| **Backups of volumes** | Yes, with a job you add | No | No | No | Yes | Yes, in beta | Yes, through its API | No |
+| **Backups of volumes** | Yes, with a command you write | No | No | No | Yes | Yes, in beta | Yes, through its API | No |
 | **Sign-in with your provider** | Yes | Yes | No | Yes | Yes | Yes | Yes | No sign-in |
 | **Roles** | Yes | Paid | No | Yes | Yes | Paid | Yes | No |
 | **Builds images** | No | Yes | No | Yes | Yes | Only in a stack | Only in a stack | Yes |

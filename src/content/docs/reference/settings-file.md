@@ -81,6 +81,7 @@ The file never holds a secret. It names a file that does: an absolute path, one 
 | `backup` (of Brine) | `enabled`, `folder`, `every` (`0.s` is by hand), `keep` |
 | `agents` | `enabled`, `tools` |
 | `tokens` | `endAfter` |
+| `warnings` | `noBackup`, `changedOutside`, `diskFull`, `triggerExpired` |
 | `metricsHistory` | `enabled`, `keep` |
 | `signIn` | `publicUrl`, `issuer`, `clientId`, `clientSecretFile`, `ownerGroup`, `deployerGroup`, `viewerGroup`, `groupsClaim` |
 | `metrics`, `webhooks`, `console` | `true` or `false` |
@@ -89,7 +90,8 @@ A destination's `secret` and `variables` name a secret provider: `connection`, `
 
 | Setting | Unless you set it |
 |---|---|
-| `webhooks` | On. Alerts and reliability need it |
+| `webhooks` | On: events and signed requests |
+| `warnings` | All on |
 | Charts, backups of Brine | On; backups daily, 7 kept |
 | `metrics`, `console` | Off |
 

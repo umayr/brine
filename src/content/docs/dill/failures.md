@@ -64,7 +64,7 @@ If you changed nothing in the recipe, add `--force-recreate` to `dill up`. Jobs 
 <details>
 <summary>More about <code>--rollback</code> and <code>recover</code></summary>
 
-`--rollback` keeps old containers as `NAME.dill-previous`. It does not work with `--prune`, with jobs around start and stop, or when a replaced service shares a network.
+`--rollback` keeps old containers as `NAME.dill-previous`. It does not work with `--prune`, with `beforeUp` or `afterUp` jobs, or when a replaced service shares a network.
 
 Run `dill recover` as the user that ran `up`. For a deploy that Brine sent and that replaced files, recover in Brine. A take-over works the same way, with `NAME.dill-taken-over`.
 

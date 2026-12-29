@@ -1,11 +1,11 @@
 ---
 title: Save data before updates
-description: Save a service's data before an update changes its image, and put it back if the update goes wrong.
+description: Save a service's data before updates or on a schedule, and put it back.
 ---
 
-Have Brine copy an app's data before each update, ready to put back.
+Have Brine copy an app's data before updates and on a schedule.
 
-This is not a backup: the copy goes where your command puts it, often the same disk. To send it elsewhere, use [restic or rclone](/backups/offsite/).
+The copy goes where your command puts it, often the same disk. To send it elsewhere, use [restic or rclone](/backups/offsite/).
 
 ## Add it to a service
 
@@ -39,7 +39,7 @@ This is not a backup: the copy goes where your command puts it, often the same d
 
 Keep the checksum, so that a damaged copy never replaces your data. For a database dump, set `saveWhile = "running"`. Without `restore` you can save but not restore.
 
-Brine saves before a deploy or update that changes the service's image, never on a schedule. The service stops while it saves. A failed save stops the update.
+Brine saves before a deploy or update that changes the service's image. For daily or weekly copies, [set a schedule](/backups/daily/). The service stops while it saves. A failed save stops the update.
 
 The plan lists each save and how long the service may be down. **Update … without saving it** skips the save once.
 
@@ -64,14 +64,14 @@ It deploys the whole stack from the files of the last successful deploy, with th
 `keep` marks older copies **expired**. Their data stays unless you add a `remove` command:
 
 :::caution
-This deletes saved data for good, and automatic deploys do it without asking. Keep the quotes and `:?`, so that a missing ID deletes nothing.
+This deletes saved data for good, and automatic deploys and scheduled backups do it without asking. Keep the quotes and `:?`, so that a missing ID deletes nothing.
 :::
 
 ```pkl
 remove { "sh"; "-c"; "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"" }
 ```
 
-It runs after a successful deploy. To keep the copies in a manual deploy, untick **Delete expired snapshots after this succeeds**.
+It runs after a successful deploy or scheduled backup. To keep the copies in a manual deploy, untick **Delete expired snapshots after this succeeds**.
 
 <details>
 <summary>If a restore fails</summary>

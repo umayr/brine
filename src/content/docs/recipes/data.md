@@ -67,7 +67,7 @@ Read [what happens when storage is late](/stacks/keep-running/#wait-for-late-sto
 
 ## Save data before updates
 
-Add a [`snapshot` block](/backups/data/) with a command that you write. It runs before an update changes the image.
+Add a [`snapshot` block](/backups/data/) with a command that you write. It runs before an update changes the image, and in a [scheduled backup](/backups/daily/).
 
 <details>
 <summary>Use a volume that exists, or set a folder's owner</summary>

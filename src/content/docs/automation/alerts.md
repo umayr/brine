@@ -23,8 +23,6 @@ Get a message when an app breaks or a deploy fails.
 | **E-mail** | Mail server, sender, recipients, user name and password if any |
 | **Webhook** | Your URL, access token if any |
 
-Keep **Settings → Webhooks** on, as it is at first, or no alert is sent.
-
 ## Use a receiver at home
 
 An address must use HTTPS and be public. For your own network, switch on **On this machine or a private network**. With `http://`, the message and token then travel unencrypted.
@@ -35,6 +33,10 @@ If Brine runs in a container, use the host's address, not `localhost`.
 
 The destination shows **Not delivered** and why. Brine tries up to 8 times over about an hour, unless the receiver refuses.
 
+## Turn off a warning
+
+Under **Needs attention** on **Settings → Alerts**, switch off **No backup**, **Changed outside Brine**, **Disk full** or **Trigger expired**. A destination's disk alert is still sent.
+
 <details>
 <summary>Which messages you get</summary>
 
@@ -43,11 +45,16 @@ On at first:
 - a deploy failed, or its outcome is unknown;
 - an app broke, and is fine again;
 - an update was rolled back;
-- a host is gone for 5 minutes, and is back;
-- a backup or snapshot save failed;
+- a host, or Brine's own engine, is gone for 5 minutes, and is back;
+- a job failed, or its outcome is unknown;
+- a disk is 90% full, until it is below 88%;
+- a backup failed or is overdue;
+- a snapshot save failed;
 - a scheduled run was skipped;
 - a move of a stack waits for you;
 - an automatic deploy is waiting for you.
+
+A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed** and **A disk is 90% full**.
 
 Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
 

@@ -49,6 +49,8 @@ Most commands also take the first six after their name. `--quiet`, `--dry-run` a
 | `pull` | `--min-free-disk` | Pulls all images |
 | `recover` | `--previous` or `--current`, `--timeout` | [Finishes an interrupted rollback](/dill/failures/#recover-after---rollback) |
 
+`stop` and `down` take up to four containers at once.
+
 `up` keeps containers of services you took out of the recipe. Read `plan --prune` before `up --prune`. `up` and `pull` refuse when the engine's disk has less than `--min-free-disk` free: `2g` by default, `0` to skip.
 
 ### Host defaults

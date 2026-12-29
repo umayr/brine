@@ -40,7 +40,7 @@ If one stack is refused, the run cannot start.
 
 ## Run it every day
 
-Give the run a daily time and time zone. A back-up step needs the stack's [daily backup](/backups/daily/) set up. Webhooks must be on, as for other [schedules](/automation/webhooks/).
+Give the run a daily time and time zone. A back-up step needs the stack's [backup schedule](/backups/daily/).
 
 <details>
 <summary>If a run skips a stack or does not finish</summary>

@@ -40,7 +40,7 @@ Closing a console does not stop the commands that you started.
 
 ## If a host does not answer
 
-Its group says **Not connected**, **Refused**, **Engine unavailable** or **No answer**. No count means unknown, not zero. After an **unknown** action, look again before you repeat it.
+Its group says **Not connected**, **Refused**, **Engine unavailable** or **No answer**. When a later read fails, the last rows stay, dimmed, under **Not refreshed since …**. Press **Retry**. No count means unknown, not zero. After an **unknown** action, look again before you repeat it.
 
 Free disk space on [Images, networks and volumes](/hosts/resources/).
 

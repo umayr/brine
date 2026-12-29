@@ -152,10 +152,11 @@ The owner reads these with a token. Every change needs a browser session.
 
 ## Others
 
-A viewer reads runs and groups. The rest is the owner's.
+A viewer reads runs, groups and attention. The rest is the owner's.
 
 | Route | Does |
 |---|---|
+| `GET /api/attention` | What **Needs attention** shows: `not_judged` names what was not looked at, `off` the warnings turned off |
 | `GET /api/runs`, `/{id}` | Runs |
 | `POST /api/runs`; `PUT`, `DELETE /api/runs/{id}` | Save or delete a run. One with a schedule needs a browser session |
 | `POST /api/runs/{id}/plan`, `/start` | Deployer or owner |

@@ -50,7 +50,7 @@ After **Accept**, schedules, triggers, runs, backups and the API are refused for
 
 A stack that comes from Git it can only read. **It may also** offers read logs, read variables' values and propose new stacks. It can test guesses of a value up to 20 times an hour for each stack.
 
-The tools are **Read the guide**, **List stacks**, **Read a stack**, **Read logs**, **Check a draft**, **Save a draft** and **Plan a draft**.
+The tools are **Read the guide**, **List stacks**, **Read a stack**, **Read logs**, **Check a draft**, **Save a draft**, **Plan a draft** and **What needs attention**. The last is off until an owner switches it on, and tells only of the token's stacks.
 
 </details>
 

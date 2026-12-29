@@ -1,17 +1,33 @@
 ---
-title: Back up every day
-description: Run one of a stack's jobs as its backup every day, and check that the result can be restored.
+title: Back up on a schedule
+description: Save a stack's data or run a backup job, daily or weekly, and get it back.
 ---
 
-Run a backup of an app every day and see how it ended.
-
-The backup is a [job](/stacks/jobs/) that you write, or one from [restic or rclone](/backups/offsite/).
+Back up an app's data every day or week.
 
 :::caution
-A success means only that the command said so. Brine restores and tests nothing, so [check a backup](#check-a-backup) yourself.
+Brine restores and tests nothing, so [check a backup](#check-a-backup) yourself.
 :::
 
+## Set the schedule
+
+**Stack data** is the common way.
+
+1. [Add a `snapshot` block](/backups/data/#add-it-to-a-service) to each service with data.
+2. Deploy.
+3. On the **Backups** tab, choose **Stack data**, then **Daily** or a weekday under **When**.
+4. Set **Time** and **Time zone**, then press **Save schedule**.
+5. Press **Backup** once to see that it works.
+
+![The Backups tab of a stack with a daily backup and its last runs](shot:backups-tab)
+
+Services stop, save and start one at a time, unless `saveWhile = "running"`. [Send the copies to another machine](/backups/offsite/).
+
+**Needs attention** shows failed backups, and overdue ones after 36 hours, or 180 weekly. **Overdue after (hours)** changes that. It also lists stacks with data and **No backup**. Press **Not needed** where that is fine.
+
 ## Write the job
+
+Use a job of your own to dump a database while the app runs.
 
 1. Create an empty file `.mounted` in the backup folder on the NAS.
 2. Add a `backup` job to the stack:
@@ -52,17 +68,9 @@ A success means only that the command said so. Brine restores and tests nothing,
    volumes { ["db"] {} }
    ```
 
-A job of your own must do the same: write a temporary name then rename, fail on any error, and delete its old backups. Brine removes nothing. `BRINE_BACKUP_ID` names each run.
+3. Set the [secret](/stacks/secrets/), deploy, and [set the schedule](#set-the-schedule) with **A job** and this **Job**.
 
-## Set the schedule
-
-1. Save the file, set the [secret](/stacks/secrets/) and deploy.
-2. On the **Backups** tab, choose the **Job**, **Daily at**, **Time zone** and **Overdue after (hours)**, 36 by default. Press **Save schedule**.
-3. Press **Backup** once to see that it works.
-
-![The Backups tab of a stack with a daily backup and its last runs](shot:backups-tab)
-
-Failures and overdue backups show under **Needs attention**.
+Any job must write a temporary name then rename, fail on errors and delete old backups. `BRINE_BACKUP_ID` names each run.
 
 ## Check a backup
 
@@ -80,11 +88,11 @@ docker run --rm --network none --user postgres -v /mnt/nas/backups/notes:/backup
 ' check app-20260105T030000Z-9f2c1a7b.dump "select count(*) from users"
 ```
 
-The live data is not touched. Keep the app's passwords somewhere other than this server.
+Keep the app's passwords somewhere other than this server.
 
 ## Get the data back
 
-No button restores a backup of your own job: [**Restore data**](/backups/data/#restore-data) is only for data saved before updates.
+For stack data, use [**Restore data**](/backups/data/#restore-data) in **History**. No button restores a job of your own:
 
 1. Find the file. The **Backup ID** names the run.
 2. Restore it into an empty place and check it.
@@ -96,10 +104,10 @@ No button restores a backup of your own job: [**Restore data**](/backups/data/#r
 
 | Shown | Meaning |
 |---|---|
-| Succeeded, Failed | What the host reported |
+| Succeeded, Saved, Failed | What the host reported |
 | Did not run | Refused before sending, for example the host was away |
-| Skipped | Not started within an hour of its time, for example Brine was not running, or the last run is unknown |
-| Unknown | No answer, also after 2 hours. Never sent again |
+| Skipped | Not started within an hour of its time, or the last run is unknown, or no service to save was running |
+| Unknown | No answer, also after 2 hours (24 for stack data). Never sent again |
 
 An unknown run holds later ones. Check the host, then mark it under **Settings â†’ Webhooks**. Press **Unblock** in **History** if it is listed.
 
@@ -109,8 +117,18 @@ An unknown run holds later ones. Check the host, then mark it under **Settings â
 <summary>If you cannot save the schedule or press Backup</summary>
 
 - Only an owner signed in with a browser can set the schedule.
-- Webhooks must be on, as they are by default.
 - After you move the stack, save the schedule again.
 - If the job leaves the file, **Backup** is off and daily runs are recorded as not run.
+
+</details>
+
+<details>
+<summary>If stack data is refused or not saved</summary>
+
+Brine sends the files of the last deploy, never newer ones. Deploy again if variables or secrets changed, the deploy failed or you recovered. Where approval is required, that deploy must have been approved.
+
+A privileged service needs `saveWhile = "running"`. So does a service whose network another running service uses.
+
+Scheduled copies and those saved before updates each have their own `keep` count.
 
 </details>

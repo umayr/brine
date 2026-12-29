@@ -1,11 +1,11 @@
 ---
 title: Back up to another machine
-description: Send saved data and daily backups to another machine with the restic or rclone blocks.
+description: Send saved data and scheduled backups to another machine with the restic or rclone blocks.
 ---
 
 Send your app's backups to another machine with restic or rclone.
 
-The blocks send [data saved before updates](/backups/data/) and [daily backups](/backups/daily/). They need a rootful engine.
+The blocks send [saved data](/backups/data/) and run [a backup job](/backups/daily/#write-the-job). They need a rootful engine.
 
 ## Set up restic
 
@@ -48,7 +48,7 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
 2. Set the secrets `backup-password`, `backup-restic-rest-username` and `backup-restic-rest-password`.
 3. Deploy.
 4. Press **Run job** and run `backup-tools` once, then `init` once. Until then every save fails, and so does each update that needs one.
-5. For a daily backup, choose the job `backup` on the **Backups** tab.
+5. [Set a schedule](/backups/daily/#set-the-schedule) with **Stack data**. To copy while the app runs, choose the job `backup`.
 
 Give each stack its own `address`. Two stacks of the same name that share one remove each other's backups, even from two hosts or two Brines.
 
@@ -75,7 +75,7 @@ r snapshots
 r restore ID:/data --target /data --delete
 ```
 
-Daily backups are tagged `backup-…` and saves before updates `dill-…`.
+The `backup` job's copies are tagged `backup-…` and saved data `dill-…`.
 
 With rclone, put your `rclone.conf` in the current folder:
 
@@ -86,6 +86,8 @@ rc copy nas:backups/notes/backup-ID /fetched
 docker run --rm -v fetched:/fetched:ro -v notes_data:/data docker.io/library/alpine:3.22 sh -c 'cd /fetched && sha256sum -c data.tar.sha256 && find /data -mindepth 1 -delete && tar -xf data.tar -C /data'
 docker volume rm fetched
 ```
+
+The `backup` job names its folders `backup-ID`. Saved data is in folders named by the ID alone.
 
 <details>
 <summary>Back up a PostgreSQL database</summary>

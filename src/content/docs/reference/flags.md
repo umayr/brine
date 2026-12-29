@@ -50,7 +50,7 @@ Look up any flag of `brine` and `brine agent`.
 |---|---|---|
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
-| `--webhooks-enabled` | on, Settings | Webhooks, schedules, alerts and starting apps again |
+| `--webhooks-enabled` | on, Settings | Events and signed requests of [webhooks](/automation/webhooks/) |
 | `--webhooks-max-pending` | `10000` | Waiting deliveries, up to 100000 |
 | `--webhooks-retention` | `168h` | History kept, 24h to 2160h |
 | `--webhooks-allow-private-cidr` | none | Private subnet that may receive. Can repeat |

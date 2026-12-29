@@ -20,7 +20,7 @@ For a failed deploy, first open its line on the stack's **Overview**.
 ![A deploy that failed and went back to the old containers](shot:deploy-rolled-back)
 
 :::danger
-Where a recipe has a `remove` command, automatic deploys delete expired saved data without asking, for good. Fix a wrong clock first.
+Where a recipe has a `remove` command, automatic deploys and scheduled backups delete expired saved data without asking, for good. Fix a wrong clock first.
 :::
 
 | You see | Why | Do |

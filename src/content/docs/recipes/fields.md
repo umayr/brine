@@ -61,7 +61,7 @@ Look up any field of a recipe.
 | `dependsOn` | entries of [dependency](#dependency) | none | What it waits for |
 | `healthcheck` | [health check](#health-check) or `false` | image | Whether it works |
 | `hooks` | [hooks](#hooks) | none | Jobs around start and stop |
-| `snapshot` | [snapshot](#snapshot) | none | Save data before an update |
+| `snapshot` | [snapshot](#snapshot) | none | Save data before updates and on a schedule |
 | `mounts` | entries of [mount](#mount) by path in the container | none | Volumes, folders, memory |
 | `shmSize` | size, 1 byte or more | engine, 64 MiB | Size of `/dev/shm` |
 | `readOnlyRootFilesystem` | true/false | `false` | No writing outside mounts |
@@ -116,6 +116,7 @@ images can carry their own check.
 | Field | Meaning |
 |---|---|
 | `beforeUp`, `afterUp` | Entries by job name, such as `["migrate"] {}`. `onChange` is `"create"`, `"replace"` or `"createOrReplace"` (default) |
+| `check` | List of job names that [check the app](/stacks/jobs/#check-an-update), such as `{ "works" }` |
 | `beforeDown`, `afterDown` | List of job names, such as `{ "drain" }` |
 
 Jobs of one list run in the order written.

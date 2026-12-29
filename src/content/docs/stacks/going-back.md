@@ -34,7 +34,7 @@ Do not prune images on a host that Brine deploys to. **Go back** needs them.
 
 Leave **Roll back if it fails, except data** ticked in a plan. If a service fails, takes too long or you cancel, the old containers come back.
 
-Give each service a health check in your stack file. Brine does not wait for one that only the image has.
+Give each service a health check in your stack file; one only in the image is not waited for. To test the app itself, add a [`check` job](/stacks/jobs/#check-an-update).
 
 ## Recover a cut-off update
 
@@ -56,7 +56,7 @@ This works even when your stack files are broken.
 <details>
 <summary>A plan offers no rollback</summary>
 
-Some stacks cannot be rolled back, such as those with jobs that run on deploy or with a shared network. Brine says why and offers a plan without rollback.
+Some stacks cannot be rolled back, such as those with `beforeUp` or `afterUp` jobs, or a shared network. Brine says why and offers a plan without rollback.
 
 If Brine cannot tell whether the old containers are back, the [outcome is unknown](/stacks/deploy/#unknown-outcome).
 
