@@ -60,6 +60,6 @@ keeps no sign-ins below a folder others can write to, and nor does its fixture. 
 `BRINE_FIXTURE_BASE_URL` to reuse a running fixture,
 `BRINE_VISUAL_BASE_URL` and `BRINE_VISUAL_PASSWORD` for an external login target,
 and `BRINE_CREDENTIAL_FIXTURE_DIR` (a private folder as for the
-[data folder](security.md#data-folder)) to test the real credential flow. Ports
+[data folder](https://brine.umayr.ca/access/security/#protect-the-data)) to test the real credential flow. Ports
 and other settings are in the [README](../README.md#development). Check keyboard
 and responsive behavior by hand.

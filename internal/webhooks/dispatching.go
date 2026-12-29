@@ -170,9 +170,15 @@ func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r Incoming
 	return d.Execute(ctx, t, r)
 }
 
-// backupRunTimeout is how long a backup's answer is waited for, the longest
-// Brine reads a host's answer at all.
-const backupRunTimeout = 2 * time.Hour
+// backupRunTimeout is how long a backup job's answer is waited for, the longest
+// Brine reads a host's answer to one. saveRunTimeout is the same for a save of
+// the stack's data, whose first can be long and whose plan says no limit. A
+// request that is waited for no longer goes on, and is followed: it is recorded
+// as neither failed nor succeeded until the host says.
+const (
+	backupRunTimeout = 2 * time.Hour
+	saveRunTimeout   = 24 * time.Hour
+)
 
 // startOne claims the next queued request and runs it beside the queue, so one
 // stack's long deploy or backup does not make another stack's wait.
@@ -190,15 +196,22 @@ func (s *dispatching) startOne(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// runTimeout is how long a request of t is waited for.
+func (s *dispatching) runTimeout(t Trigger) time.Duration {
+	switch {
+	case t.SavesData():
+		return saveRunTimeout
+	case t.Action == ActionBackup:
+		return backupRunTimeout
+	}
+	return s.cfg.RunTimeout
+}
+
 // run dispatches one claimed request and records how it ended.
 func (s *dispatching) run(ctx context.Context, claimed IncomingRequest) {
 	r, t := claimed, claimed.Binding
 	result := TriggerResult{Status: StatusRejected, Reason: ReasonAdmissionDenied}
-	timeout := s.cfg.RunTimeout
-	if t.Action == ActionBackup {
-		timeout = backupRunTimeout
-	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	runCtx, cancel := context.WithTimeout(ctx, s.runTimeout(t))
 	defer cancel()
 	if s.does.Validate(runCtx, t) == nil {
 		var admitted bool

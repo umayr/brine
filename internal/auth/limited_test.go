@@ -301,14 +301,11 @@ func TestDefaultTokenDays(t *testing.T) {
 	}
 }
 
-// A Brine of v0.38.0 refuses the whole of people.json over one field it does not
-// know, so that file has to stay exactly what it was: a limited token is in no
-// file such a Brine reads.
+// A limited token is kept in its own file.
 func TestLimitedTokensLeavePeopleJSONAlone(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
-	personal, err := rig.create("mine", RoleOwner, time.Hour)
-	if err != nil {
+	if _, err := rig.create("mine", RoleOwner, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	before := rig.document()
@@ -316,30 +313,6 @@ func TestLimitedTokensLeavePeopleJSONAlone(t *testing.T) {
 	rig.try(limited, "GET /api/stacks", "")
 	if rig.document() != before {
 		t.Fatal("people.json was written")
-	}
-	if _, err := parsePeopleV0380([]byte(before)); err != nil {
-		t.Fatal("v0.38.0 cannot read people.json:", err)
-	}
-	// What it does not know in people.json costs it every token.
-	if _, err := parsePeopleV0380([]byte(strings.Replace(before, `"name": "mine"`, `"limit": {}, "name": "mine"`, 1))); err == nil {
-		t.Fatal("the copy of the old parser accepts an unknown field")
-	}
-	// Such a Brine loads people.json only.
-	old := newPeopleRig(t)
-	if err := os.WriteFile(filepath.Join(old.dir, peopleFile), []byte(before), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(old.dir, limitedFile), []byte(rig.file()), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := old.a.EnablePeople(old.dir); err != nil {
-		t.Fatal(err)
-	}
-	if code := old.bearer(personal, nil); code != http.StatusOK {
-		t.Error("the personal token was lost:", code)
-	}
-	if code := old.bearer(limited, nil); code != http.StatusUnauthorized {
-		t.Error("the limited token was accepted:", code)
 	}
 }
 

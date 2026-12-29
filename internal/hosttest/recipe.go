@@ -14,7 +14,7 @@ import (
 )
 
 // Recipe stands in for the pkl program of a runner: every recipe evaluates to
-// one with the jobs last set, and none can be read before that.
+// the one last set, and none can be read before that.
 type Recipe struct{ bin string }
 
 // FakeRecipe has runner evaluate through a new Recipe.
@@ -37,11 +37,27 @@ exit 1
 // Jobs makes the recipe one with these jobs.
 func (r Recipe) Jobs(t testing.TB, names ...string) {
 	t.Helper()
+	r.set(t, map[string]any{"image": "busybox"}, names)
+}
+
+// Snapshot makes the recipe one whose service has a snapshot block, which saves
+// while the service runs if live, and that has these jobs.
+func (r Recipe) Snapshot(t testing.TB, live bool, jobs ...string) {
+	t.Helper()
+	block := map[string]any{"image": "busybox", "save": []string{"true"}, "restore": []string{"true"}, "keep": map[string]any{"count": 1}}
+	if live {
+		block["saveWhile"] = "running"
+	}
+	r.set(t, map[string]any{"image": "busybox", "snapshot": block}, jobs)
+}
+
+func (r Recipe) set(t testing.TB, service map[string]any, names []string) {
+	t.Helper()
 	jobs := map[string]any{}
 	for _, name := range names {
 		jobs[name] = map[string]any{"image": "busybox", "command": []string{"true"}}
 	}
-	answer, err := json.Marshal(map[string]any{"config": map[string]any{"engine": "docker", "services": map[string]any{"web": map[string]any{"image": "busybox"}}, "jobs": jobs}})
+	answer, err := json.Marshal(map[string]any{"config": map[string]any{"engine": "docker", "services": map[string]any{"web": service}, "jobs": jobs}})
 	if err == nil {
 		err = os.WriteFile(r.bin+".jobs", answer, 0o600)
 	}

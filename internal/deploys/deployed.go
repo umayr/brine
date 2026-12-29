@@ -71,9 +71,8 @@ type Deployed struct {
 	// Newest is the request ID of the stack's newest request on the host that
 	// was sent, of any action and outcome.
 	Newest string
-	// Stopped is set when the newest such request after Last is a stop: Brine
-	// stopped what it deployed, so its plan differing is no drift.
-	Stopped bool
+	// Stops is what Brine stopped of it since: that it does not run is no drift.
+	Stops
 	// At is when the deciding record finished (or started, when it never finished).
 	At time.Time
 	// InProgress: a deploy, down or teardown newer than the deciding record is
@@ -167,8 +166,9 @@ func StateFrom(mine []*hostdeploy.Record, host string, pendingAfter time.Duratio
 	d := deriveDeployed(attempts, time.Now().UTC(), pendingAfter)
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
-		// A job changes neither what is deployed nor whether it is stopped.
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.ActionName() == hostdeploy.ActionJob {
+		// Neither a job nor a save changes what is deployed or whether it is
+		// stopped.
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || !mayChange(rec) {
 			continue
 		}
 		if newest == nil || rec.Sent().After(newest.Sent()) {
@@ -177,9 +177,17 @@ func StateFrom(mine []*hostdeploy.Record, host string, pendingAfter time.Duratio
 	}
 	if newest != nil {
 		d.Newest = newest.RequestID
-		d.Stopped = d.Last != nil && newest != d.Last && newest.ActionName() == hostdeploy.ActionStop && newest.Sent().After(d.Last.Sent())
+	}
+	if d.Stops = stopsOf(mine, host); d.Any() {
+		d.Stops = d.of(PlanServices(d.Last))
 	}
 	return d
+}
+
+// mayChange reports whether the request's action can change what the stack
+// runs or whether it does.
+func mayChange(r *hostdeploy.Record) bool {
+	return r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
@@ -330,7 +338,7 @@ type Facts struct {
 	Newest      *hostdeploy.Record // newest request sent, jobs left out
 	Deploy      *hostdeploy.Record // newest deploy or update sent
 	Last        *hostdeploy.Record // see Deployed.Last
-	Stopped     bool               // see Deployed.Stopped
+	Stops                          // see Deployed.Stops
 	Same        hostdeploy.SameSource
 	// DriftKey changes when a check of what runs is of another deploy.
 	DriftKey string
@@ -369,7 +377,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	}
 	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Same: records.SameSource(st.ID), Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
 	for _, r := range recs {
-		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
+		if r.Host != host || r.State == hostdeploy.StateReviewed || !mayChange(r) {
 			continue
 		}
 		if out.Newest == nil || r.Sent().After(out.Newest.Sent()) {
@@ -380,7 +388,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 		}
 	}
 	d := StateFrom(recs, host, s.PendingAfter())
-	out.Stopped, out.Last = d.Stopped, d.Last
+	out.Stops, out.Last = d.Stops, d.Last
 	if d.Last != nil {
 		out.DriftKey = d.Last.RequestID + " " + d.Newest
 	}
@@ -394,17 +402,6 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 		s.facts.by[st.ID] = out
 	}
 	return out, nil
-}
-
-// StoppedByBrine is set when the newest request on the stack's last deploy was
-// a stop. Records that cannot be read say nothing.
-func (s *Service) StoppedByBrine(st *store.Stack) bool {
-	host, ok := s.Host(st)
-	if !ok {
-		return false
-	}
-	read, err := s.Facts(st, host)
-	return err == nil && read.Stopped
 }
 
 // Image is what a service's containers run: how the recipe named it, and the

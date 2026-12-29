@@ -1,6 +1,6 @@
 {{/* ui/attention-items: Items ([]web.attentionItem), each an alert, Label for the list and ID for their IDs. */ -}}
 {{define "ui/attention-items"}}{{$id := .ID}}<div class="ui-alerts" role="list" aria-label="{{.Label}}">
-    {{range $i, $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Why" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href "id" (printf "%s-%d" $id $i)))}}{{end}}
+    {{range $i, $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.On "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Why" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href "id" (printf "%s-%d" $id $i)))}}{{end}}
   </div>{{end}}
 {{/* ui/other-containers: containers with a problem that are in no stack of Brine's: Items and More, how many the Needs
      attention page shows beyond them. They are not counted: each says what it is, and none is Brine's to mend. */ -}}

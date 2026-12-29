@@ -172,6 +172,9 @@ func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
 		req.Recover = protoChoices[in.Recover]
 	case ActionJob:
 		req.JobName, req.RetryJob = in.Job, in.RetryJob
+	case ActionSave:
+		// Dill takes no timeout: each snapshot block has its own.
+		req.RemoveSnapshots = in.RemoveSnapshots == Must
 	}
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
@@ -228,7 +231,9 @@ func (in *PlanInput) canRollBack() bool { return IsDeploy(in.Action) && !in.data
 
 // canRemove reports whether the request can delete expired snapshots. Going back
 // may need what is stored, as a restore does, so neither deletes anything.
-func (in *PlanInput) canRemove() bool { return IsDeploy(in.Action) && !in.data() && in.GoBack == "" }
+func (in *PlanInput) canRemove() bool {
+	return (IsDeploy(in.Action) || in.Action == ActionSave) && !in.data() && in.GoBack == ""
+}
 
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
@@ -312,7 +317,7 @@ func (p *planning) admit(ctx context.Context) (err error) {
 	}
 	p.protected = approval != nil && approval.Required
 	// upload asks again, once the files are read.
-	if p.in.Action != ActionRecover && !p.in.byLabels(ctx) {
+	if p.in.Action != ActionRecover && p.in.Action != ActionSave && !p.in.byLabels(ctx) {
 		if err := p.mayEvaluate(ctx, p.in); err != nil {
 			return err
 		}
@@ -398,13 +403,6 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 	if rec.BindingsRevision, err = p.bindings(in.Stack); err != nil {
 		return nil, err
 	}
-	logins, err := p.planLogins(in.Host, supportOf(p.desc), p.plan)
-	if err != nil {
-		return nil, err
-	}
-	for _, l := range logins {
-		rec.SavedLogins = append(rec.SavedLogins, l.GetRegistry())
-	}
 	// Who changed what was sent is read after the files were, so that nobody is
 	// missed, and so is whether an agent did. What is not known counts as one.
 	if p.Changers != nil {
@@ -434,11 +432,30 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 		rec.Source, rec.Revision = in.Source.Kind, in.Source.Revision
 		rec.SnapshotID, rec.ArchiveDigest, rec.FilesDigest = p.upload.GetSnapshotId(), p.upload.GetDigest(), p.files
 	}
+	if err := p.noteLogins(rec); err != nil {
+		return nil, err
+	}
 	if !in.Transient {
 		rec.Versions = imageVersions(ctx, p.client, p.plan)
 	}
 	noteRecord(ctx, rec)
 	return rec, nil
+}
+
+// noteLogins names in rec the saved logins that applying it sends.
+func (p *planning) noteLogins(rec *Record) error {
+	plan, err := p.pullPlan(rec, p.plan)
+	if err != nil {
+		return err
+	}
+	logins, err := p.planLogins(p.in.Host, supportOf(p.desc), plan)
+	if err != nil {
+		return err
+	}
+	for _, l := range logins {
+		rec.SavedLogins = append(rec.SavedLogins, l.GetRegistry())
+	}
+	return nil
 }
 
 // recordEarlier says in rec that the source is the earlier deploy's, not the
@@ -451,7 +468,7 @@ func (p *planning) recordEarlier(rec *Record) {
 		// Of a deploy that went back itself, when the version first ran.
 		rec.GoBack, rec.GoBackFrom = from.RequestID, cmp.Or(from.GoBackFrom, &from.CreatedAt)
 	}
-	if p.in.data() {
+	if p.in.data() || p.in.Action == ActionSave {
 		rec.Base = from.RequestID
 	}
 }
@@ -492,6 +509,8 @@ func (p *planning) ask(ctx context.Context) (err error) {
 	switch from := cmp.Or(p.in.GoBack, p.chosen.base); {
 	case p.in.Action == ActionUp && from != "":
 		err = p.askEarlier(ctx, from)
+	case p.in.Action == ActionSave:
+		err = p.askSaved(ctx)
 	case p.in.Action == ActionRecover:
 		// A recover takes no project: it acts on the containers that are there,
 		// whether or not the stack's files can still be read.

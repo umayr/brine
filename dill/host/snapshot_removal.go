@@ -16,8 +16,8 @@ import (
 // maxRemovals is the most stored snapshots one request removes.
 const maxRemovals = 10
 
-// SnapshotRemoval is what an Up with [Request.RemoveSnapshots] would remove of
-// one service whose snapshot block has a remove command.
+// SnapshotRemoval is what an Up or Save with [Request.RemoveSnapshots] would
+// remove of one service whose snapshot block has a remove command.
 type SnapshotRemoval struct {
 	Service string
 	// Snapshots are those this request removes, oldest first. A save this
@@ -49,6 +49,7 @@ const (
 	whySaving    = "an earlier snapshot command may still be running"
 	whyElsewhere = "expired snapshots are left alone that were saved with other mounts or environment than the block has now, or without a note of them, as by Dill 0.31.0"
 	whyNotAsked  = "the request does not deploy it"
+	whyNotSaved  = "the request does not save it"
 )
 
 // removeRefusal is the one rule of what may be removed, for the plan and again
@@ -152,6 +153,8 @@ func planRemovals(cfg *config.DillConfig, request Request, steps []SnapshotStep,
 		seen := found.removals[name]
 		_, restoring := request.Restore[name]
 		switch {
+		case !deployed[name] && request.Action == Save:
+			entry.Why = whyNotSaved
 		case !deployed[name]:
 			entry.Why = whyNotAsked
 		case restoring || slices.Contains(request.AcceptData, name):

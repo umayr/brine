@@ -61,6 +61,7 @@ a.stack-address:hover { color: var(--text-default); }
   /* Its buttons are in the sheet behind More. */
   .stack-removes { display: none; }
   .stack-address { min-height: 2.75rem; padding-left: var(--space-6); }
+  .stack-head .ui-apps { padding-left: var(--space-6); }
   .stack-fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
   .stack-fact-grid .ui-opens { min-height: 2.75rem; }
 }
@@ -101,10 +102,16 @@ a.stack-address:hover { color: var(--text-default); }
 .stack-row, .stack-rows-head { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) 4.5rem 5.5rem 12.25rem; align-items: center; column-gap: var(--space-3); }
 .stack-row { --row-height: 2.75rem; margin-bottom: 2px; border-radius: var(--radius-control); }
 .stack-row .stack-row { padding-right: 0; }
+.stack-rows + .ui-note { margin-top: var(--space-3); }
 .stack-rows-head { height: 1.75rem; color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-rows-head > :first-child { grid-column: 3; }
 .stack-rows-head > span, .stack-row-fig { text-align: right; font-variant-numeric: tabular-nums; }
 .stack-row > .ui-mark { justify-self: center; }
+/* Its mark, figures and actions stand beside its name, whatever is under that. */
+.stack-row { align-items: start; }
+.stack-row > .ui-mark { margin-top: calc((var(--row-height) - 0.875rem) / 2); }
+.stack-row > .stack-row-fig { line-height: var(--row-height); }
+.stack-row > .stack-row-acts { min-height: var(--row-height); }
 /* A row's name, which opens it, and where its service is. */
 .stack-row-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); min-width: 0; min-height: var(--row-height); }
 .stack-row-name > .ui-opens-row { min-height: var(--row-height); }
@@ -149,8 +156,11 @@ button.stack-row-newer:hover b { color: var(--accent); }
 @media (max-width: 680px) {
   .stack-rows-head { display: none; }
   /* The name, its figures or its one button; the words under the name, and the actions under what is opened. */
-  a.stack-row-app, button.stack-row-newer { min-height: 2.75rem; }
-  .stack-row { --row-height: 3.5rem; grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
+  .stack-row { margin-bottom: var(--space-3); grid-template-columns: 0.875rem minmax(0, 1fr) auto auto; column-gap: var(--space-2); padding-right: 0; }
+  /* The address has its line under the name. A finger has 44px of it, and the line stays close. */
+  .stack-row-name:has(> .stack-row-app)::after { content: ""; flex-basis: 100%; }
+  .stack-row-name > .stack-row-app { order: 1; }
+  :is(a.stack-row-app, button.stack-row-newer)::after { content: ""; position: absolute; inset: -0.625rem 0; }
   .stack-row-fig { color: var(--text-muted); font-size: var(--font-size-sm); }
   .stack-row-words { flex-basis: 100%; font-size: var(--font-size-sm); }
   .stack-row-acts { display: none; }
@@ -162,7 +172,7 @@ button.stack-row-newer:hover b { color: var(--accent); }
   .stack-row-wrong:not(:has(> .stack-row-name > [aria-expanded="true"])) > .stack-row-acts .ui-button:not([data-open-logs]) { display: none; }
   .stack-row-wrong > .stack-row-acts [data-open-logs] { --btn-bg: var(--surface-bg); }
   .stack-row-wrong > .stack-row-fig { display: none; }
-  .stack-row-wrong { margin-right: calc(-1 * var(--space-2)); padding-right: var(--space-2); }
+  .stack-row.stack-row-wrong { margin-right: calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); }
   .stack-row-facts { display: grid; gap: var(--space-2); }
   .stack-row-facts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
 }
@@ -223,6 +233,9 @@ button.stack-row-newer:hover b { color: var(--accent); }
 .stack-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
 .stack-form-wide { grid-column: 1 / -1; }
 .stack-check { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.stack-choices { display: grid; flex: 1 1 100%; justify-items: start; }
+.stack-choices .stack-check { min-height: var(--control-height); }
+.stack-choices + .ui-none { flex: 1 1 100%; padding: 0; }
 .stack-job-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); padding: var(--space-3); }
 .stack-job-form[hidden] { display: none; }
 .stack-job-form .ui-field { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
