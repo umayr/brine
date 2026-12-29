@@ -424,6 +424,8 @@ var askWords = map[host.NeedKind]string{
 	host.NeedExternal:     "Uses something that is not only this stack's",
 	host.NeedSysctl:       "Sets a kernel parameter",
 	host.NeedGroup:        "Joins a group",
+	host.NeedNetwork:      "Joins a network",
+	host.NeedExtraHost:    "Adds a host name",
 }
 
 func askOf(n host.Need) draftAsk {
