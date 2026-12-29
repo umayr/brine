@@ -70,7 +70,7 @@ var networkID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 func ManagedNetworkName(stack, declared string) string { return stack + "_" + declared }
 
 // BindNetworks validates declarations and attachments and binds the
-// declarations to each service, mirroring BindVolumes. It is idempotent.
+// declarations to each service and job, mirroring BindVolumes. It is idempotent.
 func BindNetworks(cfg *DillConfig) error {
 	if err := validateNetworkDeclarations(cfg.Networks); err != nil {
 		return err
@@ -88,12 +88,29 @@ func BindNetworks(cfg *DillConfig) error {
 		} else {
 			svc.DeclaredNetworks = decls
 		}
-		if err := validateAttachments(name, svc, decls); err != nil {
+		if err := validateAttachments(serviceNamed(name), svc, decls); err != nil {
 			return err
 		}
 	}
-	return validateFixedAddresses(sortedNames(cfg.Services), cfg.Services, decls)
+	for name, job := range cfg.Jobs {
+		if job == nil {
+			continue
+		}
+		if len(decls) == 0 {
+			job.DeclaredNetworks = nil
+		} else {
+			job.DeclaredNetworks = decls
+		}
+		if err := validateAttachments(jobNamed(name), job.Workload(), decls); err != nil {
+			return err
+		}
+	}
+	return validateFixedAddresses(cfg, decls)
 }
+
+// serviceNamed and jobNamed are how a refusal names whose setting it is.
+func serviceNamed(name string) string { return fmt.Sprintf("service %q", name) }
+func jobNamed(name string) string     { return fmt.Sprintf("job %q", name) }
 
 func sortedNames(services map[string]*Service) []string {
 	return slices.Sorted(maps.Keys(services))
@@ -166,35 +183,35 @@ func (d NetworkDeclaration) engineNameOrName() string {
 	return d.Name
 }
 
-func validateAttachments(service string, svc *Service, decls map[string]NetworkDeclaration) error {
+func validateAttachments(who string, svc *Service, decls map[string]NetworkDeclaration) error {
 	switch svc.NetworkMode {
 	case "host", "none":
 		if len(svc.Ports) > 0 {
-			return fmt.Errorf("service %q: ports cannot be published with network = %q (the engine ignores them)", service, svc.NetworkMode)
+			return fmt.Errorf("%s: ports cannot be published with network = %q (the engine ignores them)", who, svc.NetworkMode)
 		}
 	}
 	if len(svc.Networks) == 0 {
 		return nil
 	}
 	if svc.NetworkMode != "" || svc.NetworkOwner != "" {
-		return fmt.Errorf("service %q: networks cannot be combined with network", service)
+		return fmt.Errorf("%s: networks cannot be combined with network", who)
 	}
 	seen := map[string]bool{}
 	for _, a := range svc.Networks {
 		if _, ok := decls[a.Network]; !ok && a.Network != DefaultNetwork {
-			return fmt.Errorf("service %q: unknown network %q (declare it in networks)", service, a.Network)
+			return fmt.Errorf("%s: unknown network %q (declare it in networks)", who, a.Network)
 		}
 		if seen[a.Network] {
-			return fmt.Errorf("service %q: attaches to network %q twice", service, a.Network)
+			return fmt.Errorf("%s: attaches to network %q twice", who, a.Network)
 		}
 		seen[a.Network] = true
 		aliases := map[string]bool{}
 		for _, alias := range a.Aliases {
 			if !networkID.MatchString(alias) {
-				return fmt.Errorf("service %q network %q: invalid alias %q", service, a.Network, alias)
+				return fmt.Errorf("%s network %q: invalid alias %q", who, a.Network, alias)
 			}
 			if aliases[alias] {
-				return fmt.Errorf("service %q network %q: duplicate alias %q", service, a.Network, alias)
+				return fmt.Errorf("%s network %q: duplicate alias %q", who, a.Network, alias)
 			}
 			aliases[alias] = true
 		}
@@ -218,20 +235,33 @@ func validateNetworks(cfg *DillConfig) error {
 		if svc == nil {
 			continue
 		}
-		if err := validateAttachments(name, svc, decls); err != nil {
+		if err := validateAttachments(serviceNamed(name), svc, decls); err != nil {
 			return err
 		}
 		if len(svc.Networks) > 0 && len(svc.DeclaredNetworks) != len(decls) {
 			return fmt.Errorf("unbound network declarations")
 		}
 	}
-	return validateFixedAddresses(names, cfg.Services, decls)
+	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
+		job := cfg.Jobs[name]
+		if job == nil {
+			continue // refused by validateJob
+		}
+		if err := validateAttachments(jobNamed(name), job.Workload(), decls); err != nil {
+			return err
+		}
+		if len(job.Networks) > 0 && len(job.DeclaredNetworks) != len(decls) {
+			return fmt.Errorf("unbound network declarations")
+		}
+	}
+	return validateFixedAddresses(cfg, decls)
 }
 
 // ResolveNetworks returns the service's attachments with engine names, sorted
 // by engine name. It returns nil for a legacy service without attachments,
 // which joins the implicit stack network. Managed networks also resolve the
-// service name; external networks resolve only the declared aliases.
+// service name, if there is one; external networks resolve only the declared
+// aliases.
 func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, error) {
 	if len(s.Networks) == 0 {
 		return nil, nil
@@ -257,7 +287,7 @@ func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, err
 		for _, alias := range a.Aliases {
 			set[alias] = true
 		}
-		if !d.IsExternal() {
+		if !d.IsExternal() && service != "" {
 			set[service] = true
 		}
 		for alias := range set {

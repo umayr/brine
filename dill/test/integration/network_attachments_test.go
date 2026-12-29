@@ -12,6 +12,17 @@ import (
 	"time"
 )
 
+// joinsTwoNetworks is whether a container can join more than one network. Podman
+// before 5 cannot resolve names across several, so Dill refuses it there.
+func joinsTwoNetworks(t *testing.T, engine string) bool {
+	t.Helper()
+	if engine != "podman" {
+		return true
+	}
+	major, _, _ := strings.Cut(runEngine(t, engine, "version", "--format", "{{.Server.Version}}"), ".")
+	return len(major) > 1 || major >= "5"
+}
+
 func TestNetworkAttachmentsRealEngine(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)
@@ -38,16 +49,8 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 	})
 	cleanupStack(t, bin, file, stack)
 
-	// Podman before 5 cannot resolve names across a container's several networks,
-	// so Dill rejects multi-network services there; test single attachments instead.
-	multi := true
-	if env.engine == "podman" {
-		v := runEngine(t, env.engine, "version", "--format", "{{.Server.Version}}")
-		if major, _, _ := strings.Cut(v, "."); major < "5" && len(major) == 1 {
-			multi = false
-		}
-	}
-	layout := multi // true: app and peer attach to both networks
+	multi := joinsTwoNetworks(t, env.engine) // or test single attachments instead
+	layout := multi                          // true: app and peer attach to both networks
 	write := func(appAliases string) {
 		t.Helper()
 		appBack := `["back"] { aliases { "app-back" } }`

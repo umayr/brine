@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -45,10 +46,11 @@ const (
 	LimitNetworkAddressing = "capability.network_addressing"
 )
 
-// CapabilityLimit is one thing a service needs and the engine lacks.
+// CapabilityLimit is one thing a service or job needs and the engine lacks.
 type CapabilityLimit struct {
 	ID      string
 	Service string
+	Job     bool // Service names a job
 	Message string
 }
 
@@ -111,6 +113,29 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 		return &CapabilityError{Limits: limits}
 	}
 	return nil
+}
+
+// ForJob words a refusal that was made of the job's container as a service's as
+// the job's. It returns any other error as it is.
+func ForJob(err error, job string) error {
+	if err == nil {
+		return nil
+	}
+	service, instead := fmt.Sprintf("service %q", job), fmt.Sprintf("job %q", job)
+	var lacking *CapabilityError
+	if errors.As(err, &lacking) {
+		for i := range lacking.Limits {
+			l := &lacking.Limits[i]
+			if rest, ok := strings.CutPrefix(l.Message, service); ok && l.Service == job {
+				l.Job, l.Message = true, instead+rest
+			}
+		}
+		return err
+	}
+	if rest, ok := strings.CutPrefix(err.Error(), service); ok {
+		return errors.New(instead + rest)
+	}
+	return err
 }
 
 func multiNetworkLimit(service, message string) error {

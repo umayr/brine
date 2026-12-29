@@ -10,7 +10,7 @@ test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 GOFLAGS=${GOFLAGS:--tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs}
 export GOFLAGS
 all=/opt/dill-features
-features=$(sed -n 's/^\t"\([a-z-]*\)": {.*/\1/p' dill/test/integration/features_test.go)
+features=$(sed -n 's/^\t"\([a-z-]*\)": {.*/\1/p' dill/test/integration/features_list_test.go)
 [[ -n $features ]]
 sudo install -d -o "$USER" "$all" "$all/logs"
 make dill

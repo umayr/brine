@@ -95,13 +95,14 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 	changes := []Change{}
 	runs := map[string]*config.Job{}
 	for _, step := range steps {
-		verb := VerbRun
+		change := Change{Resource: Resource{Kind: JobRun, Name: step.Name}, Verb: VerbRun}
 		if step.Manual {
-			verb = VerbKeep
+			change.Verb = VerbKeep
 		} else {
 			runs[step.Name] = ev.cfg.Jobs[step.Name]
+			change.Fields = jobFields(ev.cfg.Jobs[step.Name])
 		}
-		changes = append(changes, Change{Resource: Resource{Kind: JobRun, Name: step.Name}, Verb: verb})
+		changes = append(changes, change)
 	}
 	used, err := images(ctx, engine, &config.DillConfig{Jobs: runs}, request)
 	if err != nil {

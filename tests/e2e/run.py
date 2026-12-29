@@ -164,6 +164,8 @@ def main(argv=None):
         for e, before in claimed:
             for name in markers(e) - before:
                 e.run("volume", "rm", name, check=False)
+        for image in args.paired.shared_images if args.paired else ():
+            args.paired.run("rmi", image, check=False)
         if built:
             engine.run("rmi", built, check=False)
     table = summary(results)

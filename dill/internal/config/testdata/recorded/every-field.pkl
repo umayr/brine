@@ -22,6 +22,19 @@ jobs {
     dependsOn { "db" }
     timeout = 5.min
   }
+  ["audit"] {
+    image = "example/audit:1"
+    command { "audit" }
+    trigger = "manual"
+    networks { ["back"] { aliases { "auditor" } }; ["proxy"] {} }
+    extraHosts { new { hostname = "host.docker.internal"; address = "host-gateway" } }
+    memLimit = 256.mib
+    cpus = 1.5
+    pidsLimit = 100
+    devices { new { hostPath = "/dev/fuse" } }
+    init = true
+    logging { driver = "json-file"; maxSize = 10.mib; maxFile = 3 }
+  }
   ["health"] { image = "curlimages/curl"; command { "curl"; "--fail"; "http://app" } }
 }
 services {

@@ -68,6 +68,9 @@ func PlanJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 				return err
 			}
 		}
+		if err := r.checkEngine(ctx, n, j); err != nil {
+			return err
+		}
 		last, err := r.read(ctx, n, j, "")
 		if err != nil {
 			return err

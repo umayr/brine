@@ -53,6 +53,50 @@ func HashedMounts(resolved []VolumeMount) []HashedMount {
 	return out
 }
 
+// HashedNetwork is a network attachment as a digest covers it.
+type HashedNetwork struct {
+	Network  string
+	External bool
+	Internal bool `json:",omitempty"`
+	Aliases  []string
+	// Omitted when unset so existing services keep their hash.
+	Settings    *NetworkSettings `json:",omitempty"`
+	IPv4Address string           `json:",omitempty"`
+	IPv6Address string           `json:",omitempty"`
+	MACAddress  string           `json:",omitempty"`
+}
+
+// HashedNetworks is what a digest covers of the attachments of a service, or of
+// a job, which has no name on a network.
+func HashedNetworks(resolved []ResolvedNetwork, service string) []HashedNetwork {
+	var out []HashedNetwork
+	for _, n := range resolved {
+		out = append(out, HashedNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(service),
+			Settings: n.Settings, IPv4Address: n.IPv4Address, IPv6Address: n.IPv6Address, MACAddress: n.MACAddress})
+	}
+	return out
+}
+
+// HashedDevices are devices as a digest covers them: their order does not
+// change the container.
+func HashedDevices(devices []Device) []Device {
+	var out []Device
+	for _, d := range devices {
+		out = append(out, d.Normalized())
+	}
+	slices.SortFunc(out, func(a, b Device) int { return strings.Compare(a.ContainerPath, b.ContainerPath) })
+	return out
+}
+
+// HashedLogging is logging as a digest covers it.
+func HashedLogging(logging *Logging) *Logging {
+	if logging == nil {
+		return nil
+	}
+	l := logging.Normalized()
+	return &l
+}
+
 func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	ports, err := NormalizePorts(svc.Ports)
 	if err != nil {
@@ -72,42 +116,19 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		resourcePtr = &resources
 	}
 	hashVolumes := HashedMounts(resolved)
-	type hashNetwork struct {
-		Network  string
-		External bool
-		Internal bool `json:",omitempty"`
-		Aliases  []string
-		// Omitted when unset so existing services keep their hash.
-		Settings    *NetworkSettings `json:",omitempty"`
-		IPv4Address string           `json:",omitempty"`
-		IPv6Address string           `json:",omitempty"`
-		MACAddress  string           `json:",omitempty"`
-	}
-	var hashNetworks []hashNetwork
 	resolvedNets, err := svc.ResolveNetworks(stackName, name)
 	if err != nil {
 		return nil, fmt.Errorf("resolving networks: %w", err)
 	}
-	for _, n := range resolvedNets {
-		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(name),
-			Settings: n.Settings, IPv4Address: n.IPv4Address, IPv6Address: n.IPv6Address, MACAddress: n.MACAddress})
-	}
+	hashNetworks := HashedNetworks(resolvedNets, name)
 	// Capability and device order does not change the container, so hash them sorted.
 	var hashCapAdd []string
 	if svc.CapAdd != nil {
 		hashCapAdd = slices.Clone(svc.CapAdd)
 		slices.Sort(hashCapAdd)
 	}
-	var hashDevices []Device
-	for _, d := range svc.Devices {
-		hashDevices = append(hashDevices, d.Normalized())
-	}
-	slices.SortFunc(hashDevices, func(a, b Device) int { return strings.Compare(a.ContainerPath, b.ContainerPath) })
-	var hashLogging *Logging
-	if svc.Logging != nil {
-		l := svc.Logging.Normalized()
-		hashLogging = &l
-	}
+	hashDevices := HashedDevices(svc.Devices)
+	hashLogging := HashedLogging(svc.Logging)
 	payload := struct {
 		Name          string
 		Image         string
@@ -123,7 +144,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Command        []string
 		NetworkOwner   string `json:",omitempty"`
 		NetworkMode    string
-		Networks       []hashNetwork `json:",omitempty"`
+		Networks       []HashedNetwork `json:",omitempty"`
 		HealthCheck    *HealthCheck
 		User           string
 		Init           *bool

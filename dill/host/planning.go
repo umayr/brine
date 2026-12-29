@@ -1071,8 +1071,11 @@ func planError(ctx context.Context, err error, values []string) error {
 func capabilityChecks(lacking *orchestrator.CapabilityError, values []string) []Check {
 	out := make([]Check, 0, len(lacking.Limits))
 	for _, limit := range lacking.Limits {
-		out = append(out, Check{ID: limit.ID, Status: CheckFail, Resource: Resource{Kind: Container, Service: limit.Service},
-			Detail: detail(limit.Message, values)})
+		resource := Resource{Kind: Container, Service: limit.Service}
+		if limit.Job {
+			resource = Resource{Kind: JobRun, Name: limit.Service}
+		}
+		out = append(out, Check{ID: limit.ID, Status: CheckFail, Resource: resource, Detail: detail(limit.Message, values)})
 	}
 	return out
 }

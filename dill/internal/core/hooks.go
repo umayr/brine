@@ -50,14 +50,19 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 		return err
 	}
 	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
+	if err := r.running(names, func(n string, j *config.Job) error { return r.checkEngine(ctx, n, j) }); err != nil {
+		return err
+	}
 	if err := r.probe(ctx, names); err != nil {
 		return err
 	}
-	if err := orchestrator.CheckStackNetwork(ctx, engine, stack); err != nil {
-		return err
-	}
-	if err := engine.EnsureNetwork(ctx, stack); err != nil {
-		return err
+	if r.onStackNetwork(names) {
+		if err := orchestrator.CheckStackNetwork(ctx, engine, stack); err != nil {
+			return err
+		}
+		if err := engine.EnsureNetwork(ctx, stack); err != nil {
+			return err
+		}
 	}
 	return r.run(ctx, names)
 }
@@ -206,6 +211,9 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 				return err
 			}
 		}
+		if err := r.checkEngine(ctx, n, j); err != nil {
+			return err
+		}
 		last, err := r.read(ctx, n, j, "")
 		if err != nil {
 			return err
@@ -311,6 +319,10 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
+	networks, err := r.makeNetworks(ctx, n, j)
+	if err != nil {
+		return err
+	}
 	name := jobContainerName(r.stack, n)
 	previous := last.id
 	timeout := ""
@@ -325,7 +337,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		spec := orchestrator.JobSpec{Check: r.checking, Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Limits: j.Limits, Labels: map[string]string{
+		spec := orchestrator.JobSpec{Check: r.checking, Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Container: j.Container(), Networks: networks, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
@@ -478,6 +490,13 @@ type jobExecution struct {
 	// The grants, never a secret's content or a digest of it.
 	Mounts  []config.HashedMount `json:"mounts,omitempty"`
 	Secrets []config.SecretGrant `json:"secrets,omitempty"`
+	// As a service's config hash covers them. The host's defaults are not in it.
+	Networks   []config.HashedNetwork `json:"networks,omitempty"`
+	ExtraHosts []config.ExtraHost     `json:"extraHosts,omitempty"`
+	Resources  *config.ResourceLimits `json:"resources,omitempty"`
+	Devices    []config.Device        `json:"devices,omitempty"`
+	Init       *bool                  `json:"init,omitempty"`
+	Logging    *config.Logging        `json:"logging,omitempty"`
 }
 
 // revision identifies what a run executed. Unkeyed like the dill.config-hash
@@ -487,9 +506,22 @@ func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}
-	volumes, err := j.Workload().NormalizedVolumes()
+	w := j.Workload()
+	volumes, err := w.NormalizedVolumes()
 	if err != nil {
 		return "", err
+	}
+	networks, err := j.ResolveNetworks(r.stack)
+	if err != nil {
+		return "", err
+	}
+	limits, err := config.NormalizeResources(w)
+	if err != nil {
+		return "", err
+	}
+	var resources *config.ResourceLimits
+	if !limits.IsZero() {
+		resources = &limits
 	}
 	var mounts []config.HashedMount
 	if len(volumes) > 0 {
@@ -498,7 +530,10 @@ func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 	}
 	secrets := slices.Clone(j.Secrets)
 	slices.SortFunc(secrets, func(a, b config.SecretGrant) int { return strings.Compare(a.Name, b.Name) })
-	data, err := json.Marshal(jobExecution{image, j.Command, j.Entrypoint, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges, mounts, secrets})
+	data, err := json.Marshal(jobExecution{Image: image, Command: j.Command, Entrypoint: j.Entrypoint, Env: j.Environment, User: j.User, Network: r.stack,
+		CapDrop: w.NormalizedCapDrop(), NoNewPrivileges: j.NoNewPrivileges, Mounts: mounts, Secrets: secrets,
+		Networks: config.HashedNetworks(networks, ""), ExtraHosts: w.NormalizedExtraHosts(), Resources: resources,
+		Devices: config.HashedDevices(j.Devices), Init: j.Init, Logging: config.HashedLogging(j.Logging)})
 	if err != nil {
 		return "", err
 	}

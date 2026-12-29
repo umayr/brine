@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -334,15 +336,24 @@ func (b *builder) networks(ctx context.Context, cfg *config.DillConfig, stack st
 			return err
 		}
 	}
+	var joined []config.ResolvedNetwork
 	for _, name := range names {
 		nets, err := cfg.Services[name].ResolveNetworks(stack, name)
 		if err != nil {
 			return err
 		}
-		for _, r := range nets {
-			if err := check(r); err != nil {
-				return err
-			}
+		joined = append(joined, nets...)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
+		nets, err := cfg.Jobs[name].ResolveNetworks(stack)
+		if err != nil {
+			return err
+		}
+		joined = append(joined, nets...)
+	}
+	for _, r := range joined {
+		if err := check(r); err != nil {
+			return err
 		}
 	}
 	return nil
