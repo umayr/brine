@@ -262,7 +262,10 @@ func metaOf(f findings.Finding) string {
 			parts = append(parts, "on "+about.HostName)
 		}
 		return strings.Join(parts, " ")
-	case strings.HasPrefix(string(f.Kind), "stack_backup") && about.Job != "":
+	case strings.HasPrefix(string(f.Kind), "stack_backup") && about.Stack != "":
+		if about.Job == "" {
+			return "Stack data"
+		}
 		return "Job " + about.Job
 	}
 	switch f.Kind {

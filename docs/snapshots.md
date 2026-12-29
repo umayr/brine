@@ -53,8 +53,8 @@ volumes {
 Before a deploy or update replaces the service on a different image. A change
 that keeps the image, such as to a port, saves nothing. The review lists each save, how long the service may be stopped, and
 why one is not needed. **Update <service> without saving it** skips one for that
-request only. Nothing is saved on a schedule
-(see [scheduled backups](stack-backups.md)), and `dill` run by hand saves
+request only. A backup schedule can also
+[save the data](stack-backups.md#save-the-stacks-data). `dill` run by hand saves
 nothing.
 
 A failed save stops the update. The service is started again only when the host
@@ -109,7 +109,7 @@ the last two choices work.
 
 `keep` takes `count`, `age` or both, and marks older snapshots **expired**. Their
 data stays unless you add a remove command; an expired one may no longer restore.
-Safety copies are counted separately. Each snapshot also keeps its image under
+Safety copies and scheduled saves are each counted separately. Each snapshot also keeps its image under
 `localhost/dill-snapshot/` until it expires or its save fails, so large counts
 use disk. `down` and teardown keep these tags. For a stack gone for good:
 

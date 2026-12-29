@@ -638,6 +638,11 @@ func alertChanges(e Event) []alertChange {
 			// Another version that fails is news.
 			c.state, item.State = state+"|"+e.Version, state
 		case ActionBackup:
+			// A save that was skipped is not a failed one. It counts as late once
+			// the schedule's limit has passed, as any does.
+			if e.Reason == ReasonNothingRunning {
+				return nil
+			}
 			c.subject = "backup|" + where
 			if succeeded {
 				c.clears = append(c.clears, c.subject)

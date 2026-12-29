@@ -1030,6 +1030,8 @@ enum DeployAction {
   DEPLOY_ACTION_JOB = 8;
   // Recover settles an up with rollback that was killed.
   DEPLOY_ACTION_RECOVER = 9;
+  // Save saves the data of services and changes nothing else.
+  DEPLOY_ACTION_SAVE = 10;
 }
 
 // RecoverChoice is host.RecoverChoice: which containers a recover keeps.
@@ -1336,7 +1338,7 @@ message PlannedRemoval {
 // RemovableSnapshot is host.RemovableSnapshot.
 message RemovableSnapshot {
   string id = 1;
-  // kind is update or safety.
+  // kind is update, safety or scheduled.
   string kind = 2;
   google.protobuf.Timestamp created = 3;
   string image_id = 4;
@@ -1354,7 +1356,8 @@ message PlannedSnapshot {
   reserved 4;
   bool while_running = 5;
   repeated string shared_with = 6;
-  // kind is "safety" for the save of a restored service's current data.
+  // kind is "safety" for the save of a restored service's current data and
+  // "scheduled" for a Save's.
   string kind = 7;
   // snapshot_id, created and image_id are of the snapshot a restore puts back.
   string snapshot_id = 8;
@@ -1706,7 +1709,7 @@ message DataSnapshot {
   string request_id = 5;
   string image_id = 6;
   reserved 7;
-  // kind is update or safety.
+  // kind is update, safety or scheduled.
   string kind = 8;
   // remove_request_id is the request that last tried to remove it.
   string remove_request_id = 9;

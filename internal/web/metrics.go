@@ -197,7 +197,7 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 
 func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host string, born time.Time, pendingAfter time.Duration) stackSummary {
 	s := stackSummary{services: map[string]*serviceSaves{}}
-	var newest, deployed *hostdeploy.Record // any request but a job; the newest deploy that succeeded
+	var newest, deployed *hostdeploy.Record // any request but a job or save; the newest deploy that succeeded
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed {
 			continue
@@ -210,7 +210,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Outcome == hostdeploy.OutcomeUnknown && r.Unresolved() {
 			s.outcomeUnknown = true
 		}
-		if r.ActionName() != hostdeploy.ActionJob && (newest == nil || at.After(newest.Sent())) {
+		if r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave && (newest == nil || at.After(newest.Sent())) {
 			newest = r
 		}
 		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced {

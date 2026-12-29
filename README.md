@@ -92,7 +92,7 @@ repository and share one version.
 - Write a stack in the editor, pick one from the [app catalog](docs/catalog.md), [bring in](docs/deploying.md#bring-in-a-running-app) an app that already runs, or [add every stack](docs/git.md#a-repository-with-many-stacks) of a Git repository.
 - [Review a plan](docs/deploying.md) before anything changes.
 - Update images, by hand or [by a rule for each stack](docs/deploying.md#updates-by-themselves), roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
-- Save a service's data before an update and [restore it](docs/snapshots.md); [back up a stack daily](docs/stack-backups.md).
+- Save a service's data before an update and [restore it](docs/snapshots.md); [back up a stack daily or weekly](docs/stack-backups.md).
 - Deploy to [other hosts](docs/hosts.md) through an agent that needs no open port.
 - [Deploy on push](docs/git.md), schedule actions, [run one over several stacks](docs/runs.md) and get [alerts](docs/alerts.md).
 - Read [containers, logs, images, networks and volumes](docs/containers.md), and open a console.

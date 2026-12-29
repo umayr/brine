@@ -21,7 +21,9 @@ test.beforeAll(async ({ browser }) => {
 test.beforeEach(async ({ context }) => { if (state) await context.addCookies(state.cookies); });
 
 // The job is one the stack's file has. The fixture's stacks have several, one
-// and none, and one has a backup of a job that is gone.
+// and none, and one has a backup of a job that is gone. Of those with a snapshot
+// block, gallery and vault were deployed with it, mailbox never was, and the
+// last deploy of ferry failed.
 for (const theme of ['dark', 'light']) {
   for (const width of [1280, 390]) {
     test(`the form offers the stack's own jobs: ${theme} ${width}`, async ({ page }, testInfo) => {
@@ -49,8 +51,10 @@ for (const theme of ['dark', 'light']) {
       await shot('several');
 
       await open('notes');
-      await expect(panel.locator('[data-backup-no-job]')).toContainText('This stack has no backup job.');
-      await expect(panel.locator('[data-backup-no-job] a')).toHaveAttribute('href', /stack-backups\.md#add-a-job$/);
+      const nothing = panel.locator('[data-backup-nothing]');
+      await expect(nothing).toContainText('No backup job or snapshot block');
+      await expect(nothing.locator('a').first()).toHaveAttribute('href', /stack-backups\.md#add-a-job$/);
+      await expect(nothing.locator('a').last()).toHaveAttribute('href', /snapshots\.md#the-recipe$/);
       await expect(job).toHaveCount(0);
       await shot('none');
 
@@ -135,12 +139,139 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
   });
 }
 
+for (const theme of ['dark', 'light']) {
+  for (const width of [1280, 390]) {
+    test(`what is backed up is offered by what is deployed: ${theme} ${width}`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: 900 });
+      const panel = page.locator('[data-stack-backups]');
+      const data = panel.locator('#backup-of-data'), job = panel.locator('#backup-of-job'), note = panel.locator('[data-backup-data-note]');
+      const open = async stack => {
+        await page.goto(root + `${stackPath(stack)}?tab=backups`);
+        await expect(panel.locator('[data-backup-restoring]')).toBeVisible();
+      };
+      const shot = async name => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.screenshot({ path: testInfo.outputPath(`what-${name}-${theme}-${width}.png`), fullPage: true });
+      };
+
+      await open('gallery');
+      await expect(data).toBeChecked();
+      await expect(job).not.toBeChecked();
+      await expect(panel.locator('[data-backup-stops]')).toHaveText('services stop while saved');
+      await expect(panel.locator('[data-backup-job-row]')).toBeHidden();
+      await expect(panel.locator('#backup-job')).toBeDisabled();
+      await shot('both');
+      await job.check();
+      await expect(panel.locator('#backup-job')).toBeVisible();
+      await expect(panel.locator('#backup-job')).toBeEnabled();
+      await shot('a-job');
+      await panel.getByRole('button', { name: 'Restoring' }).click();
+      await expect(panel.locator('[data-backup-restoring] a[href$="?tab=history"]')).toBeVisible();
+      await shot('restoring');
+
+      await open('mailbox');
+      await expect(note).toHaveText('Stack data: deploy the stack first.');
+      await expect(data).toHaveCount(0);
+      await expect(panel.locator('[data-backup-nothing]')).toHaveCount(0);
+      await shot('not-deployed');
+
+      await open('ferry');
+      await expect(note).toHaveText('Stack data: not known, the last deploy did not succeed.');
+      await expect(data).toHaveCount(0);
+      await expect(panel.locator('[data-backup-nothing]')).toHaveCount(0);
+      await shot('not-known');
+    });
+  }
+}
+
+test('stack data is scheduled weekly by keyboard, and the limit follows the day until it is set', async ({ page }, testInfo) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(root + `${stackPath('vault')}?tab=backups`);
+  const panel = page.locator('[data-stack-backups]');
+  const day = panel.locator('#backup-day'), age = panel.locator('#backup-age'), row = panel.locator('[data-backup-schedule]');
+  await expect(panel.locator('#backup-of-data')).toBeChecked();
+  await expect(panel.locator('#backup-job')).toHaveCount(0);
+  await expect(age).toHaveValue('36');
+  await day.focus();
+  await page.keyboard.type('Monday');
+  await expect(day).toHaveValue('mon');
+  await expect(age).toHaveValue('180');
+  await panel.getByLabel('Time zone').fill('Europe/London');
+  const save = panel.getByRole('button', { name: 'Save schedule' });
+  await save.press('Enter');
+  await expect(panel.getByText('Schedule saved.')).toBeVisible();
+  await expect(save).toBeFocused();
+  await expect(row).toContainText('Stack data weekly on Monday at 03:00 (Europe/London)');
+  await expect(day).toHaveValue('mon');
+  await expect(age).toHaveValue('180');
+  // A saved preset still follows; one the owner typed does not.
+  await day.selectOption('');
+  await expect(age).toHaveValue('36');
+  await age.fill('50');
+  await day.selectOption('fri');
+  await expect(age).toHaveValue('50');
+  await panel.getByRole('button', { name: 'Restoring' }).press('Enter');
+  await expect(panel.locator('[data-backup-restoring] a[href$="?tab=history"]')).toBeVisible();
+  await page.reload();
+  await panel.locator('[data-backup-now]').click();
+  await expect(panel.locator('[data-backup-last]')).toContainText('Queued');
+  for (const theme of ['dark', 'light']) {
+    for (const width of [1280, 390]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: testInfo.outputPath(`data-weekly-${theme}-${width}.png`), fullPage: true });
+    }
+  }
+
+  await page.goto(root + '/settings/webhooks#incoming');
+  await expect(page.getByRole('article', { name: 'Backup of vault' })).toContainText('Weekly Monday 03:00 · Europe/London');
+  await page.goto(root + `${stackPath('vault')}?tab=backups`);
+  await panel.getByRole('button', { name: 'Remove' }).click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
+  await expect(panel).toContainText('No backup scheduled');
+  expect(errors).toEqual([]);
+});
+
+test('a job and the stack data are chosen by keyboard, and a job schedule stays one', async ({ page }) => {
+  await page.goto(root + `${stackPath('gallery')}?tab=backups`);
+  const panel = page.locator('[data-stack-backups]');
+  const data = panel.locator('#backup-of-data'), job = panel.locator('#backup-of-job'), row = panel.locator('[data-backup-schedule]');
+  const save = panel.getByRole('button', { name: 'Save schedule' });
+  await data.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(job).toBeChecked();
+  await expect(panel.locator('#backup-job')).toBeEnabled();
+  await save.press('Enter');
+  await expect(panel.getByText('Schedule saved.')).toBeVisible();
+  await expect(row).toContainText('backup daily at 03:00');
+
+  await page.reload();
+  await expect(job).toBeChecked();
+  await expect(data).not.toBeChecked();
+  await expect(panel.locator('#backup-job')).toHaveValue('backup');
+  await expect(row).toContainText('backup daily at 03:00');
+  await expect(panel.locator('#backup-age')).toHaveValue('36');
+
+  await job.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(data).toBeChecked();
+  await expect(panel.locator('[data-backup-job-row]')).toBeHidden();
+  await save.press('Enter');
+  await expect(row).toContainText('Stack data daily at 03:00');
+  await panel.getByRole('button', { name: 'Remove' }).click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
+  await expect(panel).toContainText('No backup scheduled');
+});
+
 // The answer replaces the panel, button and all.
 test('saving the schedule and backing up keep the keyboard where it was', async ({ page }) => {
   await page.goto(root + `${stackPath('homepage')}?tab=backups`);
   const panel = page.locator('[data-stack-backups]');
   await panel.locator('#backup-job').selectOption('backup');
-  await panel.getByLabel('Daily at').fill('03:00');
+  await panel.locator('#backup-at').fill('03:00');
   const save = panel.getByRole('button', { name: 'Save schedule' });
   await save.press('Enter');
   await expect(panel.getByText('Schedule saved.')).toBeVisible();

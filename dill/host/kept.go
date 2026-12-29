@@ -161,15 +161,21 @@ func (a *applyRun) tidyKept(ctx context.Context, err error) {
 		return
 	}
 	defer engine.Close()
-	if started && err == nil && len(a.ev.cfg.SnapshotServices()) > 0 {
+	a.tidySnapshotData(ctx, engine, started && err == nil)
+	if a.h.keepImages > 0 {
+		a.tidy(ctx, engine, err)
+	}
+}
+
+// tidySnapshotData settles what is saved after the saves of a request: when it
+// succeeded, what expired is marked and what was reviewed is removed.
+func (a *applyRun) tidySnapshotData(ctx context.Context, engine orchestrator.Engine, succeeded bool) {
+	if succeeded && len(a.ev.cfg.SnapshotServices()) > 0 {
 		a.tidySnapshots(ctx, engine)
 		a.removeSnapshots(ctx, engine)
 	}
 	// After the records say what has expired.
 	a.tidySnapshotImages(ctx, engine)
-	if a.h.keepImages > 0 {
-		a.tidy(ctx, engine, err)
-	}
 }
 
 // tidy keeps what is kept in bounds. When the deployment succeeded, kept images

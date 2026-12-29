@@ -26,6 +26,9 @@ func RecordAction(rec *hostdeploy.Record) string {
 	if job, _ := rec.Job(); job != "" {
 		return "job " + job
 	}
+	if rec.ActionName() == hostdeploy.ActionSave {
+		return "backup"
+	}
 	return string(rec.ActionName())
 }
 
@@ -104,7 +107,8 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 	}
 	touched, done := false, false
 	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
-		if r.GetVerb() == "pull" {
+		// Of a save only its saves count: a service started again is as it was.
+		if r.GetVerb() == "pull" || rec.ActionName() == hostdeploy.ActionSave && r.GetResource().GetKind() != "snapshot" {
 			continue
 		}
 		switch host.ResourceState(r.GetState()) {

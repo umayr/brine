@@ -19,6 +19,7 @@
         })[c],
     );
   const base = "/api/webhooks";
+  const weekdays = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
   let data = null,
     available = false,
     pending = false,
@@ -402,7 +403,7 @@
       ? ""
       : t.until
         ? `${t.steps.join(", ")} · ${t.days.join(", ")} ${t.schedule.at}–${t.until} · ${t.schedule.zone}`
-        : `Daily ${t.schedule.at} · ${t.schedule.zone}`;
+        : `${t.schedule.day ? `Weekly ${weekdays[t.schedule.day]}` : "Daily"} ${t.schedule.at} · ${t.schedule.zone}`;
     const change = gone
       ? ""
       : own

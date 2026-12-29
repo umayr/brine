@@ -47,7 +47,8 @@ volumes {
    `backup-restic-rest-username` and `backup-restic-rest-password`.
 2. Deploy, then **Run job** `init` once. Nothing else creates a repository: until
    then every save and backup fails and says so.
-3. For a daily backup, choose the job `backup` on the stack's **Backups** tab.
+3. For a daily backup, choose **A job**, then `backup`, on the stack's **Backups**
+   tab.
 
 `toolsJob` puts the program into the `backup-tools` volume for the snapshot
 block. On a stack that already runs, **Run job** `backup-tools` once.
