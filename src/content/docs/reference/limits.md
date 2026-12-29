@@ -56,7 +56,7 @@ Check what Brine does not do before you rely on it.
 |---|---|
 | Ports not opened on the host, `network = "bridge"`, `local` logs, `maxFile`, `compress`, a colon in a device path | Podman |
 | Device permissions without both `r` and `w` | rootless Podman |
-| More than one network for a service | Podman before 5 |
+| More than one network for a service or job | Podman before 5 |
 | `macvlan`, `ipvlan` | rootless engines, Podman before 5 |
 | Privileged settings and secret files | rootless engines; secret files also with user namespaces |
 

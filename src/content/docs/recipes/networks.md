@@ -110,7 +110,7 @@ A published port is refused if the service has no other network. To use the netw
 <details>
 <summary>When a plan is refused</summary>
 
-- More than one network for a service needs Docker, or Podman 5 or newer.
+- More than one network for a service or job needs Docker, or Podman 5 or newer.
 - A network that Brine made earlier must not differ in settings.
 - A stack cannot be named `bridge`, `default`, `host` or `none`.
 
