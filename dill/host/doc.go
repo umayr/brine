@@ -125,6 +125,36 @@
 // themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
 //
+// # Saving data by itself
+//
+// [Save] saves the data of every service that has a snapshot block, or of those
+// named in Request.Services, and changes nothing else. It takes Stack, Recipe,
+// Services and RemoveSnapshots; every other field is refused. Its snapshots are
+// [SnapshotScheduled], counted by themselves, and are restored as any other.
+//
+// A service is saved with the image its container has, which is never created
+// again or pulled; the block's own image may be pulled, before anything stops.
+// One without a container is [SnapshotNotNeeded]. [Plan.Changes] has each
+// container, with [VerbRestart] when it is stopped for its save. The services
+// are saved one at a time, in name order, and one that was stopped is started
+// again before the next is stopped. One that was not running is left so. What
+// depends on a service is not stopped.
+//
+// What refuses an Up's save refuses a Save: a container that is not the
+// stack's, a moving stack, data left unknown by a restore, an earlier snapshot
+// container that cannot be stopped. It also refuses to stop what Start would
+// not start, such as a privileged service, and a service whose network another
+// running one uses.
+//
+// A save that fails leaves the others to be saved, if its service is back. The
+// outcome is then failed, and the resources say which saves were made. Nothing
+// more starts after a save whose end is not known or whose container may still
+// be writing, which makes the outcome unknown, or after a service that is not
+// confirmed running again. A cancel does not end the save at hand: it runs to
+// its end, its service is started, and nothing more starts. Each save may run
+// for its block's timeout, or five minutes when it has none. After success,
+// expiry and RemoveSnapshots are as after an Up.
+//
 // # Removing images by hand
 //
 // [Host.KeptImages] names what Dill keeps. For that it notes, in the state
@@ -167,15 +197,15 @@
 //
 // # Removing stored snapshots
 //
-// A snapshot block may have a remove command. An Up with Request.RemoveSnapshots that succeeds deletes the
-// stored copies of expired snapshots, and nothing deletes one outside such a
+// A snapshot block may have a remove command. An Up or a [Save] with
+// Request.RemoveSnapshots that succeeds deletes the stored copies of expired snapshots, and nothing deletes one outside such a
 // request. It cannot be undone. [Plan.Removals] has an entry for each service
 // that can remove, with what this request removes and, when nothing can be,
 // why. The digest covers that list, so a snapshot that ages past its limit
 // between Plan and Apply makes the request [ReasonReviewChanged]: plan again.
 // An automatic update that does not set the field removes nothing.
 //
-// Only an expired snapshot of a service the request deploys is removed, never
+// Only an expired snapshot of a service the request deploys or saves is removed, never
 // the newest saved one of its kind, or one a restore may need. Nothing of a service is removed while a
 // restore has marked its data. At most 10 go in a request, those never tried
 // first, oldest first, then the ones to try again.

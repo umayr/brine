@@ -587,7 +587,12 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 			notes = append(notes, note+". Brine does not stop it for you.")
 			continue
 		}
-		note := "Saving " + f.Service + " failed, so the update stopped. Its command is no longer running. "
+		update := rec.ActionName() != hostdeploy.ActionSave
+		note := "Saving " + f.Service + " failed. "
+		if update {
+			note = "Saving " + f.Service + " failed, so the update stopped. "
+		}
+		note += "Its command is no longer running. "
 		switch rec.AfterSave[f.Service] {
 		case hostdeploy.ServiceRunning:
 			note += f.Service + " is running again."
@@ -596,11 +601,13 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 		default:
 			note += "Brine cannot tell whether " + f.Service + " is running again. Check the host."
 		}
-		note += " If there is nothing worth saving, as after its volume was deleted, plan again and choose "
-		if rec.Restores()[f.Service] != "" {
-			note += "“Restore " + f.Service + " without a safety copy” on the review."
-		} else {
-			note += "“Update " + f.Service + " without saving it” on the review."
+		if update {
+			note += " If there is nothing worth saving, as after its volume was deleted, plan again and choose "
+			if rec.Restores()[f.Service] != "" {
+				note += "“Restore " + f.Service + " without a safety copy” on the review."
+			} else {
+				note += "“Update " + f.Service + " without saving it” on the review."
+			}
 		}
 		notes = append(notes, note)
 	}

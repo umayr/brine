@@ -224,7 +224,8 @@ func deployedServices(cfg *config.DillConfig, r Request) map[string]bool {
 			return
 		}
 		chosen[name] = true
-		if !r.NoDeps {
+		// A save is of the services it names and of no other.
+		if !r.NoDeps && r.Action != Save {
 			for _, dependency := range cfg.Services[name].DependsOn {
 				choose(dependency)
 			}
