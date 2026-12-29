@@ -109,33 +109,64 @@ services {
 	}
 }
 
-// A hook's job joins a network only it uses, which the plan lists and a second
-// plan finds nothing to do for.
+// A hook's job and a check join networks only they use, which the plan lists,
+// a second plan finds nothing to do for and teardown removes. The check has the
+// settings too: it fails, and with it the deployment, without them.
 func TestJobOwnNetworkInDeployment(t *testing.T) {
 	s := newJobStack(t, "dill-jobnet")
-	own := s.stack + "_own"
-	s.write(t, `networks { ["own"] {} }`, `   ["seed"] {
-     image = "docker.io/library/busybox:1.36"
-     command { "true" }
-     networks { ["own"] {} }
-     init = true
-     memLimit = 64.mib
-   }`)
+	own, checked := s.stack+"_own", s.stack+"_checked"
+	const image = "docker.io/library/busybox:1.36"
+	body := fmt.Sprintf(`amends %q
+name = %q
+engine = %q
+networks { ["own"] {}; ["checked"] {} }
+jobs {
+  ["seed"] {
+    image = %q
+    command { "true" }
+    networks { ["own"] {} }
+    init = true
+    memLimit = 64.mib
+  }
+  ["verify"] {
+    image = %q
+    command { "sh"; "-c"; #"grep checked.test /etc/hosts && test "$(cat /sys/fs/cgroup/memory.max)" = 67108864"# }
+    networks { ["checked"] {} }
+    extraHosts { new { hostname = "checked.test"; address = "10.0.0.1" } }
+    memLimit = 64.mib
+  }
+}
+services {
+  ["app"] {
+    image = %q
+    restart = "no"
+    stopGracePeriod = 1.s
+    command { "sleep"; "300" }
+    hooks = new { beforeUp { ["seed"] {} }; check { "verify" } }
+  }
+}
+`, s.schema, s.stack, s.engine, image, image, image)
+	if err := os.WriteFile(s.cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	engine := engineBinaryName(s.engine)
 	t.Cleanup(func() {
 		_ = exec.Command(engine, "network", "rm", own).Run()
+		_ = exec.Command(engine, "network", "rm", checked).Run()
 		_ = exec.Command(engine, "network", "rm", s.stack).Run()
 	})
 	t.Cleanup(func() { _ = exec.Command(s.bin, s.args("teardown", "--yes")...).Run() })
-	if plan := runDill(t, true, s.bin, s.args("diff", "--format", "json")...); !strings.Contains(plan, own) {
-		t.Fatal("the job's network is not planned:", plan)
+	if plan := runDill(t, true, s.bin, s.args("diff", "--format", "json")...); !strings.Contains(plan, own) || !strings.Contains(plan, checked) {
+		t.Fatal("the jobs' networks are not planned:", plan)
 	}
 	runDill(t, true, s.bin, s.args("up")...)
 	if plan := runDill(t, true, s.bin, s.args("diff", "--format", "json")...); strings.Contains(plan, `"kind": "recreate"`) || strings.Contains(plan, "create managed") {
 		t.Fatal("changes after up:", plan)
 	}
 	runDill(t, true, s.bin, s.args("teardown", "--yes")...)
-	if _, err := runEngineRaw(t, s.engine, "network", "inspect", own); err == nil {
-		t.Fatal("teardown left the job's network")
+	for _, network := range []string{own, checked} {
+		if _, err := runEngineRaw(t, s.engine, "network", "inspect", network); err == nil {
+			t.Fatal("teardown left", network)
+		}
 	}
 }
