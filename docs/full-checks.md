@@ -48,7 +48,7 @@ tests (13 minutes on Docker, 35 on Podman). The end-to-end cases take 15 to 25
 minutes on each engine, the image and real stacks a few each. On a busy machine
 all of it takes longer and some tests run out of time: run those again alone.
 `DILL_TEST_FEATURE=networks` runs the integration tests of one feature;
-`dill/test/integration/features_test.go` names the features and their files. On
+`dill/test/integration/features_list_test.go` names the features and their files. On
 GitHub `scripts/podman-features.sh` runs them side by side, each on a Podman of its
 own. `DILL_TEST_RUN` takes the names of tests.
 
