@@ -89,10 +89,13 @@ const (
 	ReasonUnhealthy         Reason = "unhealthy" // did not become ready: unhealthy, crash-looping, or exited and not restarted; see Detail
 	ReasonJobFailed         Reason = "job_failed"
 	ReasonJobRequired       Reason = "job_required" // a manual job has not succeeded
-	ReasonTimeout           Reason = "timeout"
-	ReasonCancelled         Reason = "cancelled"
-	ReasonInterrupted       Reason = "interrupted" // the process ended
-	ReasonInternal          Reason = "internal"
+	// ReasonJobRunning is a run asked for while the job runs or waits to: it never
+	// runs beside itself, and no second run is queued.
+	ReasonJobRunning  Reason = "job_running"
+	ReasonTimeout     Reason = "timeout"
+	ReasonCancelled   Reason = "cancelled"
+	ReasonInterrupted Reason = "interrupted" // the process ended
+	ReasonInternal    Reason = "internal"
 
 	// ReasonExited and ReasonOutOfMemory are only the Cause of a [Step]: the
 	// container ended by itself, or the engine says it was killed for its memory.

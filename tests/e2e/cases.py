@@ -574,6 +574,89 @@ def paired(case):
 DILL = "package://pkg.ushd.ca/dill@0.45.0#/dill.pkl"
 
 
+class Inbox:
+    """a destination for alerts, in Brine's own network so that its address is loopback"""
+
+    def __init__(self, case, brine):
+        self.engine, self.name = case.engine, case.note("container", case.prefix + "-inbox")
+        script = ("mkdir -p /www/cgi-bin; printf '%s\\n' '#!/bin/sh' 'cat >> /told; echo >> /told' "
+                  "\"printf 'Content-Type: text/plain\\\\r\\\\n\\\\r\\\\nok'\" > /www/cgi-bin/told; "
+                  "chmod +x /www/cgi-bin/told; touch /told; exec httpd -f -p 127.0.0.1:8099 -h /www")
+        self.engine.run("run", "-d", "--name", self.name, "--network", "container:" + brine.name, BUSYBOX, "sh", "-c", script)
+
+    def told(self):
+        """each alert as its message's words"""
+        lines = self.engine.run("exec", self.name, "cat", "/told").splitlines()
+        return [json.loads(line)["message"] for line in lines if line.strip()]
+
+    def of(self, *words):
+        return [text for text in self.told() if all(word in text for word in words)]
+
+
+def alerts(case):
+    """a failed job is alerted of once, here and on a paired host; a failed check takes an update back"""
+    brine = Brine(case, case.options.image, agents=True)  # without webhooks: alerts do not need them
+    host = Paired(case, brine)
+    brine.start()
+    host.start()
+    host.pair(case.options.image)
+    inbox = Inbox(case, brine)
+    status, body, _ = brine.post("/settings/alerts", {"name": "inbox", "kind": "webhook", "private": "on",
+                                                      "address": "http://127.0.0.1:8099/cgi-bin/told",
+                                                      "kinds": ["job_failed", "deploy_failed"]})
+    ensure(status == 200, "added the destination", (status, page_text(body)[:300]))
+    status, body = brine.api("GET", "/api/alerts")
+    saved = json.loads(body)["destinations"]
+    ensure(len(saved) == 1, "the destination is saved", body[:300])
+    status, body, _ = brine.post(f"/settings/alerts/{saved[0]['id']}/test", {})
+    ensure(status == 200 and "Sent." in page_text(body), "the test alert is sent", (status, page_text(body)[:300]))
+
+    def with_jobs(check):
+        return ("jobs { " + f'["bad"] {{ image = "{BUSYBOX}"; trigger = "manual"; command {{ "sh"; "-c"; "echo hidden-words; exit 3" }} }} '
+                f'["works"] {{ image = "{BUSYBOX}"; command {{ "sh"; "-c"; "{check}" }} }} }}')
+    checked = 'hooks { check { "works" } }'
+    here, _ = deployed(case, brine, suffix="here", snapshot=checked, jobs=with_jobs("true"))
+    there, _ = deployed(case, brine, suffix="there", snapshot=checked, jobs=with_jobs("true"), host=host.host, engine=host.engine)
+
+    def found():
+        """the jobs that Needs attention lists, and all it says"""
+        status, body = brine.api("GET", "/api/attention")
+        ensure(status == 200, "read what needs attention", (status, body))
+        return sorted(f["about"]["name"] for f in json.loads(body)["findings"] if f["about"].get("job") == "bad"), body
+
+    for s in here, there:
+        answer = s.op("job", {"job": "bad"})
+        ensure("exited with 3" in answer["raw"], "the job fails, and says how", answer["raw"])
+    for s in here, there:
+        wait_for(lambda: inbox.of("bad", s.name), 240, f"the alert of {s.name}")
+    listed, said = found()
+    ensure(listed == sorted([here.name, there.name]), "Needs attention lists both once", said)
+    ensure("hidden-words" not in "".join(inbox.told()), "what the job printed is in no alert")
+    before = len(inbox.of("bad"))
+    brine.kill()
+    brine.resume()
+    inbox.engine.run("restart", inbox.name)  # it has Brine's network, which was remade
+    wait_for(host.connected, 120, "the agent to reconnect")
+
+    # The page: the check fails, so the update is taken back.
+    for s in here, there:
+        data = s.checksums()
+        s.build(2, writes=False)
+        s.put(snapshot=checked, jobs=with_jobs("exit 4"))
+        answer = s.review(rollback="on")
+        ensure(answer["outcome"] != "success", "an update whose check fails is not a success", answer)
+        s.expect(1)
+        ensure(s.checksums() == data, "the data is as it was")
+        words = page_text(s.page()) + s.history()
+        ensure("works failed" in words, "the page names the check", words[:1500])
+        s.put(snapshot=checked, jobs=with_jobs("true"))
+        s.reviewed(rollback="on")
+        s.expect(2)
+    time.sleep(130)  # two more judgements
+    ensure(len(inbox.of("bad")) == before, "one alert for each run, also after a restart", inbox.told())
+    inbox.engine.run("rm", "-f", "-v", inbox.name)  # Podman removes it before the container whose network it has
+
+
 def shared(case):
     """stacks of one repository that import a file outside their folders, here and on a paired host"""
     brine = Brine(case, case.options.image, agents=True)
@@ -1496,6 +1579,7 @@ FEATURES = {
         "job": job,
         "runs": runs,
         "paired": paired,
+        "alerts": alerts,
         "update": update,
         "deploy": deploy,
     },
