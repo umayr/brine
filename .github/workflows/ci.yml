@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2 # a pull request's merge commit and its base
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
@@ -35,6 +37,7 @@ jobs:
             go.sum
             Makefile
             .github/workflows/ci.yml
+            scripts/complexity-hint.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
@@ -71,6 +74,13 @@ jobs:
         run: go vet ./...
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      # Notes on the pull request's functions, never a failure. HEAD^1 is the
+      # base the pull request is merged with here.
+      - name: Complexity hint
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: scripts/complexity-hint.sh HEAD^1
       - name: Vulnerability check
         # GO-2026-7067 (Moby encrypted Swarm overlay frame injection) has no fixed
         # release and concerns the daemon's Swarm networking, which Brine does not

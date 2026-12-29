@@ -107,7 +107,7 @@ func TestContainerChecks(t *testing.T) {
 		{"absent", nil, KindContainer, StatusOK, ""},
 		{"managed", managedLabels("app", "web"), KindContainer, StatusOK, ""},
 		{"compose", &orchestrator.LiveConfig{UserLabels: map[string]string{composeProjectLabel: "shop", composeServiceLabel: "frontend"}}, KindComposeContainer, StatusAction,
-			"stop and remove the Compose container app_web (project shop, service frontend) during the cutover window; Dill will not adopt it"},
+			"deploy with --take-over, which stops the Compose container app_web (project shop, service frontend) and keeps it to go back to"},
 		{"managed by another stack", managedLabels("other", "web"), KindForeignContainer, StatusAction, "foreign container occupies the name"},
 		{"foreign", &orchestrator.LiveConfig{UserLabels: map[string]string{"x": "y"}}, KindForeignContainer, StatusAction, "foreign container occupies the name"},
 	}

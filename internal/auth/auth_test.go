@@ -461,9 +461,9 @@ func TestWrongPasswordKeepsTheNameAndTellsNothingAboutIt(t *testing.T) {
 
 // Not parallel: it raises the rounds, so that hashing is what takes the time.
 func TestWrongPasswordTakesAsLongForANameThatDoesNotExist(t *testing.T) {
-	password, old := rounds.Password, rounds.OldPassword
-	rounds.Password, rounds.OldPassword = 60_000, 40_000
-	t.Cleanup(func() { rounds.Password, rounds.OldPassword = password, old })
+	password := rounds.Password
+	rounds.Password = 60_000
+	t.Cleanup(func() { rounds.Password = password })
 	a := newTestAuth(t, Config{})
 	fastest := map[string]time.Duration{}
 	for range maxAttempts / 2 {

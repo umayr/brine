@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -76,7 +77,9 @@ func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	data.PageNo, _ = strconv.Atoi(r.URL.Query().Get("page"))
 	data.PageNo = min(max(data.PageNo, 1), 10000)
-	page, err := h.Audit.ReadAttempts(data.Filter, 0, data.PageNo*auditPageSize)
+	// The log holds a host's ID, and the filter takes its name too.
+	host, _ := h.HostNamed(r.Context(), strings.TrimSpace(data.Filter))
+	page, err := h.Audit.ReadAttempts(data.Filter, host, 0, data.PageNo*auditPageSize)
 	data.Status = page.Status
 	if errors.Is(err, audit.ErrUnavailable) {
 		data.Unavailable = true
