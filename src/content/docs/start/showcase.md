@@ -97,14 +97,13 @@ services {
         expect { id = "nas-photos" }
       }
     }
-    hooks { beforeUp { ["backup-tools"] {} } }
     snapshot = offsite.snapshot
   }
 }
 volumes { ["data"] {}; ["backup-tools"] {} }
 ```
 
-A stack with a job in `beforeUp`, like this one, cannot be [rolled back](/stacks/going-back/). Set it up with [Send backups to another machine](/backups/offsite/) and [Wait for late storage](/stacks/keep-running/#wait-for-late-storage).
+Run the jobs `backup-tools` and `init` once after the first deploy. Set it up with [Send backups to another machine](/backups/offsite/) and [Wait for late storage](/stacks/keep-running/#wait-for-late-storage).
 
 ## Choose each app's network
 

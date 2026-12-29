@@ -39,7 +39,6 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
        image = "docker.io/library/nginx:1.29"
        healthcheck { test = "curl -fs -o /dev/null http://127.0.0.1/ || exit 1" }
        mounts { ["/data"] { volume = "data" } }
-       hooks { beforeUp { ["backup-tools"] {} } }
        snapshot = offsite.snapshot
      }
    }
@@ -47,17 +46,15 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
    ```
 
 2. Set the secrets `backup-password`, `backup-restic-rest-username` and `backup-restic-rest-password`.
-3. Deploy, then press **Run job** on `init` once. Until then every save and backup fails.
-4. If the stack was already running, also run `backup-tools` once.
+3. Deploy.
+4. Press **Run job** and run `backup-tools` once, then `init` once. Until then every save fails, and so does each update that needs one.
 5. For a daily backup, choose the job `backup` on the **Backups** tab.
-
-Because `backup-tools` runs before each update, Brine cannot [roll back](/stacks/going-back/) this stack after a failed one. It refuses automatic updates too, until you turn off **Roll back a failed automatic deploy**: press the stack's name, then **Change** beside **Updates**.
 
 Give each stack its own `address`. Two stacks of the same name that share one remove each other's backups, even from two hosts or two Brines.
 
 ## Use rclone instead
 
-Write `(dill.rclone)`, an `address` such as `"nas:backups"` and no `secretEnvironment`. Put the `rclone.conf` that defines `nas` in the secret `backup-rclone`. Run `init` once. The host needs free disk for one archive of the data.
+Write `(dill.rclone)`, an `address` such as `"nas:backups"` and no `secretEnvironment`. Put the `rclone.conf` that defines `nas` in the secret `backup-rclone`. Run `backup-tools` and `init` once, as above. The host needs free disk for one archive of the data.
 
 ## Get the data back on another host
 
@@ -134,7 +131,6 @@ services {
     healthcheck { test { "pg_isready"; "-U"; "app" } }
     secrets { ["db"] {} }
     mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
-    hooks { beforeUp { ["backup-tools"] {} } }
     snapshot = (offsite.snapshot) {
       saveWhile = "running"
       mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
