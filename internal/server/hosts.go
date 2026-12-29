@@ -40,6 +40,24 @@ func (s *Server) openDeploys() error {
 		}
 		return t.Job, nil
 	}
+	requests.ScheduledJobs = func(ctx context.Context, stack store.StackID) ([]string, error) {
+		if s.hooks() == nil {
+			return nil, nil
+		}
+		st, err := s.Stacks.Get(stack)
+		if err != nil {
+			return nil, err
+		}
+		schedules, err := s.webhooks.JobSchedules(ctx, webhookStackID(st))
+		if err != nil {
+			return nil, err
+		}
+		var jobs []string
+		for _, t := range schedules {
+			jobs = append(jobs, t.Job)
+		}
+		return jobs, nil
+	}
 	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
 	deps.Waits = func(st *store.Stack) ([]string, time.Time) {

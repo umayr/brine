@@ -351,3 +351,77 @@ func TestAlertsJudgeWhatIsHeld(t *testing.T) {
 		t.Fatal("the stopped engine is not judged", subjects(troubles), facts.ContainersRead, facts.Local.Why)
 	}
 }
+
+// A scheduled job's failure is one finding and one trouble, told once however
+// often the job fails, and a later success ends it.
+func TestAScheduledJobsFailureIsToldOnceUntilASuccess(t *testing.T) {
+	t.Parallel()
+	subject := blogJob
+	sent := func(id string, outcome hostdeploy.Outcome, ago time.Duration) findings.Deploy {
+		return jobRecord(blogStack, id, "webhook", outcome, func(r *hostdeploy.Record) {
+			r.Scheduled, r.CreatedAt, r.UpdatedAt = true, judgedAt.Add(-ago), judgedAt.Add(-ago)
+		})
+	}
+	schedule := func(last *webhooks.IncomingRequest) findings.JobSchedule {
+		return findings.JobSchedule{Stack: "local/blog", Schedule: webhooks.Trigger{Job: "migrate", TargetID: "local_1", Enabled: true}, Last: last}
+	}
+	run := func(status webhooks.RequestStatus, reason string, ago time.Duration) *webhooks.IncomingRequest {
+		return &webhooks.IncomingRequest{Status: status, Reason: reason, CreatedAt: judgedAt.Add(-ago), Binding: webhooks.Trigger{TargetID: "local_1"}}
+	}
+	for name, test := range map[string]struct {
+		facts func(*findings.Facts)
+		word  string
+		state string
+	}{
+		"a run that failed": {func(f *findings.Facts) {
+			f.Deploys = []findings.Deploy{sent("r2", hostdeploy.OutcomeFailed, time.Hour)}
+		}, "Job migrate failed", "failed"},
+		"a run that was refused after it": {func(f *findings.Facts) {
+			f.Deploys = []findings.Deploy{sent("r1", hostdeploy.OutcomeFailed, 2*time.Hour)}
+			f.JobSchedules = []findings.JobSchedule{schedule(run("rejected", "backup_source_not_approved", time.Hour))}
+		}, "Job failed", "failed"},
+		"a run that was refused": {func(f *findings.Facts) {
+			f.JobSchedules = []findings.JobSchedule{schedule(run("rejected", "deploy_refused", time.Hour))}
+		}, "Job failed", "failed"},
+		"unknown, not sent": {func(f *findings.Facts) {
+			f.JobSchedules = []findings.JobSchedule{schedule(run("unknown", "interrupted", time.Hour))}
+		}, "Job unknown", "unknown"},
+		"a later success": {func(f *findings.Facts) {
+			f.Deploys = []findings.Deploy{sent("r3", hostdeploy.OutcomeSucceeded, time.Minute), sent("r2", hostdeploy.OutcomeFailed, time.Hour)}
+		}, "", ""},
+		"a success since a refusal": {func(f *findings.Facts) {
+			f.Deploys = []findings.Deploy{sent("r3", hostdeploy.OutcomeSucceeded, time.Minute)}
+			f.JobSchedules = []findings.JobSchedule{schedule(run("rejected", "deploy_refused", time.Hour))}
+		}, "", ""},
+	} {
+		f := healthy()
+		test.facts(&f)
+		var words []string
+		for _, found := range findings.Judge(f, judgedAt).Findings {
+			words = append(words, found.Word)
+		}
+		got, over := judge(f)
+		if test.word == "" {
+			if len(words) != 0 || len(got) != 0 || !over(subject) {
+				t.Errorf("%s: %v %+v", name, words, got)
+			}
+			continue
+		}
+		// Without the run's ID, the next failure is the same trouble.
+		if !slices.Equal(words, []string{test.word}) || len(got) != 1 || got[0].Subject != subject || got[0].State != test.state ||
+			got[0].Request != "" || got[0].Container != "" || got[0].Quiet {
+			t.Errorf("%s: %v %+v", name, words, got)
+		}
+	}
+
+	f := healthy()
+	f.JobSchedules = []findings.JobSchedule{schedule(nil)}
+	f.JobSchedules[0].Moved = true
+	if found := findings.Judge(f, judgedAt).Findings; len(found) != 1 || found[0].Severity != findings.Warn {
+		t.Errorf("moved: %+v", found)
+	}
+	f.JobSchedules[0].Schedule.Enabled = false
+	if found := findings.Judge(f, judgedAt).Findings; len(found) != 0 {
+		t.Errorf("off: %+v", found)
+	}
+}

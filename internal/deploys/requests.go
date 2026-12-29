@@ -185,6 +185,13 @@ func (s *Service) Backup(ctx context.Context, stack store.StackID, job, id strin
 	return s.Requests.Automate(ctx, in, before)
 }
 
+// ScheduledJob runs a job for its schedule, with the admission of a backup job.
+// It never retries one whose last attempt has no known exit. by is the
+// schedule's actor.
+func (s *Service) ScheduledJob(ctx context.Context, stack store.StackID, by, job string, before func() error) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, Scheduled: true}, before)
+}
+
 // TakeDown takes down a stack on this machine before it is deleted. confirm is
 // the stack name the person typed; with it, the down may run by the stack's
 // labels when its project cannot be used, and removes exactly what a down by

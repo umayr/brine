@@ -129,8 +129,9 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 
 // nextIncoming is the oldest queued request that can be claimed now, or one
 // that has waited too long to be, or ErrNotFound. A stack runs one request at a
-// time, none after an unknown outcome, and a target perTarget besides backups. A
-// scheduled one also waits while others work on its stack.
+// time, none after an unknown outcome, and a target perTarget besides backups and
+// scheduled jobs. A scheduled one also waits while others work on its stack, and
+// a scheduled job for all else that is queued.
 func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingRequest, error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	type waiting struct {
@@ -142,14 +143,14 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 		return []any{jsonColumn{&w.IncomingRequest}, jsonColumn{&w.Binding}, &w.held, &w.running}
 	}, `SELECT record,binding,
  EXISTS(SELECT 1 FROM incoming_requests o WHERE o.status IN ('running','unknown') AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.stack_id')=json_extract(CAST(q.binding AS TEXT),'$.stack_id')),
- (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action')<>'backup')
- FROM incoming_requests q WHERE status='accepted' ORDER BY created,id`) {
+ (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action') NOT IN ('backup','job'))
+ FROM incoming_requests q WHERE status='accepted' ORDER BY json_extract(CAST(binding AS TEXT),'$.action')='job',created,id`) {
 		if e != nil {
 			return IncomingRequest{}, e
 		}
 		t := w.Binding
 		_, late := t.late(w.CreatedAt, s.now())
-		if late || !w.held && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
+		if late || !w.held && (t.Action == ActionBackup || t.Action == ActionJob || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
 	}
@@ -201,7 +202,7 @@ func (s *dispatching) runTimeout(t Trigger) time.Duration {
 	switch {
 	case t.SavesData():
 		return saveRunTimeout
-	case t.Action == ActionBackup:
+	case t.Action == ActionBackup, t.Action == ActionJob:
 		return backupRunTimeout
 	}
 	return s.cfg.RunTimeout
@@ -278,8 +279,8 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 	return nil
 }
 
-// perTarget is how many requests run side by side on one target, backups not
-// counted. An agent takes only two uploads at once.
+// perTarget is how many requests run side by side on one target, backups and
+// scheduled jobs not counted. An agent takes only two uploads at once.
 const perTarget = 2
 
 // grantStands reports whether what t was queued under is still as it was. A run

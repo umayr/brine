@@ -33,6 +33,8 @@ type approvalView struct {
 	// Backup is the job that may run without a second person once this is
 	// deployed.
 	Backup string
+	// Scheduled are the jobs whose schedules may run them so.
+	Scheduled string
 	// Why says why this account cannot approve it, and is empty when it can.
 	Why string
 }
@@ -91,7 +93,7 @@ func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *a
 		}
 		v.ChangedBy, v.Git = cmp.Or(strings.Join(names, ", "), "not recorded"), stack.Git != nil
 	}
-	v.Backup = rec.BackupJob
+	v.Backup, v.Scheduled = rec.BackupJob, strings.Join(rec.ScheduledJobs, ", ")
 	if err != nil {
 		v.Why = approvalWhy(err)
 	}

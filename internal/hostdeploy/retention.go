@@ -17,6 +17,10 @@ import (
 // keptRecords is how many of a stack's newest resolved records are always kept.
 const keptRecords = 20
 
+// keptFailedRuns is how many of a scheduled job's newest runs that did not
+// succeed are kept, besides its newest run.
+const keptFailedRuns = 20
+
 // retire drops what a stack no longer needs, once a request Brine sent has its
 // final answer: old records, and after a deploy that succeeded the project copies on
 // the host that no kept record uses. Nothing here changes a request's outcome,
@@ -82,13 +86,31 @@ func needed(all []*Record, noted Noted) map[string]bool {
 	byID := map[string]*Record{}
 	hosts := map[string][]*Record{}
 	resolved := 0
+	// Scheduled jobs may run many times a day, so their records are counted by
+	// job and apart, and do not push out the others.
+	ran, failed := map[string]bool{}, map[string]int{}
 	for _, r := range all {
 		byID[r.RequestID] = r
 		hosts[r.Host] = append(hosts[r.Host], r)
-		if r.State == StateReviewed || r.Unresolved() {
+		switch {
+		case r.State == StateReviewed || r.Unresolved():
 			kept[r.RequestID], kept[r.GoBack] = true, true
-		} else if resolved++; resolved <= keptRecords {
-			kept[r.RequestID] = true
+		case r.Scheduled && r.ActionName() == ActionJob:
+			job := jobName(r)
+			if !ran[job] {
+				kept[r.RequestID] = true
+			}
+			ran[job] = true
+			// Succeeded is only ever true of a deploy.
+			if r.Outcome != OutcomeSucceeded {
+				if failed[job]++; failed[job] <= keptFailedRuns {
+					kept[r.RequestID] = true
+				}
+			}
+		default:
+			if resolved++; resolved <= keptRecords {
+				kept[r.RequestID] = true
+			}
 		}
 	}
 	first := func(records []*Record, is func(*Record) bool) {

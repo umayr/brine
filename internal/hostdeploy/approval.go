@@ -94,7 +94,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	}
 	who, token, ok := auth.Who(ctx)
 	switch {
-	case !ok && perRun != "":
+	case !ok && (perRun != "" || rec.Scheduled):
 		return "", s.backupCurrent(rec, set, perRun)
 	case !ok:
 		return "", ErrAutoCannot
@@ -211,10 +211,17 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() {
 		return ErrBackupWaits
 	}
-	// Only the job that was the backup when that deploy was sent. A save runs
-	// none: its commands are those of the files that were approved.
-	if rec.ActionName() != ActionSave && (jobName(rec) == "" || last.BackupJob != jobName(rec)) {
-		return ErrBackupWaits
+	// Only a job that was the backup, or had a schedule, when that deploy was
+	// planned. A save runs none: its commands are those of the files that were
+	// approved.
+	if rec.ActionName() != ActionSave {
+		named := last.BackupJob == jobName(rec)
+		if rec.Scheduled {
+			named = slices.Contains(last.ScheduledJobs, jobName(rec))
+		}
+		if jobName(rec) == "" || !named {
+			return ErrBackupWaits
+		}
 	}
 	now, then := maps.Clone(rec.VariableDigests), maps.Clone(last.VariableDigests)
 	delete(now, perRun)
@@ -308,7 +315,7 @@ func samePlan(a, b *Record) bool {
 		}
 		return p.GetDigest()
 	}
-	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.BackupJob == b.BackupJob && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
+	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.BackupJob == b.BackupJob && slices.Equal(a.ScheduledJobs, b.ScheduledJobs) && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
 		a.ActionName() == b.ActionName() && a.ArchiveDigest == b.ArchiveDigest && a.Revision == b.Revision &&
 		a.VariablesDigest == b.VariablesDigest && a.BindingsRevision == b.BindingsRevision && digest(a) != "" && digest(a) == digest(b)
 }

@@ -59,7 +59,7 @@
 {{define "stack-move-host"}}{{$name := .Stack.Name}}{{$ref := .Ref}}<dialog id="move-host-dialog" class="ui-dialog" aria-labelledby="move-host-title">
   <div class="ui-dialog-panel">
     <h2 id="move-host-title" class="ui-dialog-title">Move to another host</h2>
-    <p class="ui-dialog-text">The stack file and other files are kept. Nothing is sent to {{.HostName}}: containers, volumes and files there stay and may still be running, so the same ports, names or data may then be in use twice.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed that host.{{end}} Git auto-deploy is turned off, and triggers and backups must be saved again. The next deploy is reviewed.</p>
+    <p class="ui-dialog-text">The stack file and other files are kept. Nothing is sent to {{.HostName}}: containers, volumes and files there stay and may still be running, so the same ports, names or data may then be in use twice.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed that host.{{end}} Git auto-deploy is turned off, and triggers, backups and schedules must be saved again. The next deploy is reviewed.</p>
     <form hx-post="/web/stacks/{{$ref}}/host" hx-target="#move-host-result" hx-swap="innerHTML">
       <input type="hidden" name="move" value="1">
       {{template "ui/row" (dict "For" "move-host-target" "Label" "Move to")}}<select id="move-host-target" name="host" class="ui-select">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">{{.LocalName}}</option></select>{{template "ui/row-end"}}

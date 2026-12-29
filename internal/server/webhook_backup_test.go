@@ -77,3 +77,36 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
 }
+
+// A job's schedule runs it on the stack's target, one upload at a time, and
+// never on another target than the one it was saved for.
+func TestScheduledJobRunsOnTheHost(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	tr.Action, tr.Job = webhooks.ActionJob, "backup"
+	testutil.OK(t, d.Validate(ctx, tr))
+	execute := func(id string) webhooks.TriggerResult {
+		return d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "req-" + id, IdempotencyKey: id})
+	}
+	// The second run would wait forever for an upload that was not let go.
+	for i, id := range []string{"first", "second"} {
+		got := execute(id)
+		if got.Status != "completed" || got.Outcome != "success" || host.applies != i+1 || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_JOB ||
+			host.last.GetJobName() != "backup" || host.last.GetRetryJob() {
+			t.Fatalf("%+v applies=%d last=%v", got, host.applies, host.last)
+		}
+	}
+	stack, err := s.Stacks.Get("example")
+	testutil.OK(t, err)
+	records, err := s.deploys.Requests.Store.List(stack.ID)
+	testutil.OK(t, err)
+	if len(records) == 0 || !records[0].Scheduled {
+		t.Fatalf("%+v", records)
+	}
+
+	testutil.OK(t, s.Stacks.SetHost("example", "h2"))
+	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 2 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+}

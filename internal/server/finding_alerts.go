@@ -129,7 +129,8 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 				target = webhooks.Resource{ID: hostTargetID(f.Subject.Host), Name: f.Subject.HostName}
 			}
 			add(webhooks.Trouble{Subject: webhooks.TroubleDisk + "|" + f.Subject.Host, Of: webhooks.TroubleDisk, State: strings.ToLower(f.Word), Target: target})
-		case findings.JobFailed, findings.JobUnknown, findings.DeployFailed, findings.DeployUnknown, findings.DeployCancelled:
+		case findings.JobFailed, findings.JobUnknown, findings.DeployFailed, findings.DeployUnknown, findings.DeployCancelled,
+			findings.ScheduledJobFailed, findings.ScheduledJobUnknown:
 			if f.Subject.Job == "" || !jobsRead {
 				continue
 			}
@@ -139,12 +140,16 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			}
 			t.Subject, t.Job = webhooks.TroubleJob+"|"+t.Stack.ID+"|"+f.Subject.Job, f.Subject.Job
 			t.State = "failed"
-			if f.Kind == findings.JobUnknown || f.Kind == findings.DeployUnknown {
+			if f.Kind == findings.JobUnknown || f.Kind == findings.DeployUnknown || f.Kind == findings.ScheduledJobUnknown {
 				t.State = "unknown"
 			}
-			t.Request, t.Container = f.Request, f.Subject.Container
-			if t.Container == "" {
-				t.Container = jobContainer(facts, st, f.Subject.Job)
+			// A scheduled job that fails again is not news: without its run it is
+			// told once, until it is over.
+			if !f.Scheduled {
+				t.Request, t.Container = f.Request, f.Subject.Container
+				if t.Container == "" {
+					t.Container = jobContainer(facts, st, f.Subject.Job)
+				}
 			}
 			// A backup's run has the backup's own alert.
 			t.Quiet = f.Backup || f.Acknowledged || f.Kind == findings.DeployCancelled

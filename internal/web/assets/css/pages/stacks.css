@@ -6,6 +6,7 @@
 /* shared small helpers */
 .stack-flow { display: grid; gap: var(--space-3); min-width: 0; }
 [data-stack-backups] > * + .stack-part, .stack-part + .stack-part { margin-top: var(--space-8); }
+[data-job-schedules] { margin-top: var(--space-8); }
 .stack-part .ui-opens { font-size: var(--font-size-sm); color: var(--text-muted); }
 .stack-part .ui-alert .ui-opens { font-size: inherit; color: inherit; }
 .stack-note { display: grid; gap: var(--space-1); max-width: var(--width-text); padding-bottom: var(--space-2); }

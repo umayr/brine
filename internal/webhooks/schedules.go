@@ -10,16 +10,26 @@ import (
 	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// DailySchedule runs in a named IANA zone, every day or on one day of the week.
-// A time may start up to LateLimit late; one the clocks skip is the first minute
-// after the gap. Both occurrences of a repeated DST minute share one durable
-// local-date key.
+// DailySchedule runs in a named IANA zone, every day, on one day of the week or,
+// for a job, every Every minutes. A time may start up to LateLimit late; one the
+// clocks skip is the first minute after the gap. Both occurrences of a repeated
+// DST minute share one durable key, of the local date, and of the time where a
+// day has several.
 type DailySchedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
 	// Day is one of UpdateDays for a weekly schedule, "" for a daily one.
 	Day string `json:"day,omitempty"`
+	// Every is one of Intervals, the minutes between the times of each day, of
+	// which At is one; 0 for a daily or weekly schedule.
+	Every int `json:"every,omitempty"`
 }
+
+// Intervals are the choices of Every. Each divides a day, so every day has the
+// same times.
+var Intervals = []int{15, 30, 60, 120, 180, 240, 360, 720}
+
+const dayMinutes = 24 * 60
 
 // on reports whether the schedule runs on that day of the week.
 func (s DailySchedule) on(day time.Weekday) bool {
@@ -34,7 +44,7 @@ func (s DailySchedule) Valid() bool {
 
 func (s DailySchedule) location() (*time.Location, error) {
 	at, e := time.Parse("15:04", s.At)
-	if s.Day != "" && !slices.Contains(UpdateDays, s.Day) {
+	if s.Day != "" && !slices.Contains(UpdateDays, s.Day) || s.Every != 0 && (s.Day != "" || !slices.Contains(Intervals, s.Every)) {
 		return nil, ErrInvalid
 	}
 	if e != nil || at.Format("15:04") != s.At || len(s.Zone) > 100 || s.Zone == "" || s.Zone == "Local" || path.Clean(s.Zone) != s.Zone || strings.HasPrefix(s.Zone, "/") || strings.Contains(s.Zone, "..") {
@@ -63,24 +73,54 @@ func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
 		return time.Time{}, ErrInvalid
 	}
 	local := now.In(loc)
+	every, first := dayMinutes, at.Hour()*60+at.Minute()
+	if s.Every > 0 {
+		every, first = s.Every, first%s.Every
+	}
 	for day := local.Day(); ; day-- {
-		slot := time.Date(local.Year(), local.Month(), day, at.Hour(), at.Minute(), 0, 0, loc)
-		// Where the day has no such minute, Date gives one before or after the
-		// change of the clocks.
-		if slot.Format("15:04") != s.At {
-			start, end := slot.ZoneBounds()
-			if slot.Sub(start) < 24*time.Hour {
-				slot = start
-			} else {
-				slot = end
+		var newest time.Time
+		for minute := first; minute < dayMinutes; minute += every {
+			if slot := wallTime(local.Year(), local.Month(), day, minute, loc); !slot.After(now) && slot.After(newest) {
+				newest = slot
 			}
 		}
 		// The day is of the date asked for, whatever a change of the clocks did
 		// to the time.
-		if !slot.After(now) && s.on(time.Date(local.Year(), local.Month(), day, 12, 0, 0, 0, loc).Weekday()) {
-			return slot, nil
+		if !newest.IsZero() && s.on(time.Date(local.Year(), local.Month(), day, 12, 0, 0, 0, loc).Weekday()) {
+			return newest, nil
 		}
 	}
+}
+
+// wallTime is when the clocks of loc read that minute of the day. Where the day
+// has no such minute, Date gives one before or after the change of the clocks,
+// and it is the change.
+func wallTime(year int, month time.Month, day, minute int, loc *time.Location) time.Time {
+	slot := time.Date(year, month, day, minute/60, minute%60, 0, 0, loc)
+	if slot.Hour()*60+slot.Minute() != minute {
+		start, end := slot.ZoneBounds()
+		if slot.Sub(start) < 24*time.Hour {
+			return start
+		}
+		return end
+	}
+	return slot
+}
+
+// key names one due time, which runs at most once.
+func (s DailySchedule) key(slot time.Time) string {
+	if s.Every > 0 {
+		return "every:" + slot.Format("2006-01-02T15:04")
+	}
+	return "daily:" + slot.Format("2006-01-02")
+}
+
+// lateLimit is LateLimit, or less where the next time is due sooner.
+func (s DailySchedule) lateLimit() time.Duration {
+	if s.Every > 0 {
+		return min(LateLimit, time.Duration(s.Every)*time.Minute)
+	}
+	return LateLimit
 }
 
 // LateLimit is how long after its time a schedule may still be queued, and how
@@ -99,8 +139,11 @@ func (s *dispatching) queueSchedules(ctx context.Context, now time.Time) error {
 		}
 		for _, t := range grants {
 			queue := s.queueDaily
-			if t.Action == ActionAutoUpdate {
+			switch t.Action {
+			case ActionAutoUpdate:
 				queue = s.queueUpdate
+			case ActionJob:
+				queue = s.queueJob
 			}
 			if !t.Enabled || t.Expired(now) {
 				continue
@@ -122,7 +165,7 @@ func (s *dispatching) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now
 	if !t.UpdatedAt.Before(slot) {
 		return nil
 	}
-	key := "daily:" + slot.Format("2006-01-02")
+	key := t.Schedule.key(slot)
 	if n, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?`, t.ID, key); e != nil || n > 0 {
 		return e
 	}

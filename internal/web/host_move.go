@@ -409,6 +409,8 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 		switch {
 		case t.Action == webhooks.ActionBackup:
 			out = append(out, moveLink{"The backup schedule", stackHref(h.at(stack)) + "?tab=backups"})
+		case t.Action == webhooks.ActionJob:
+			out = append(out, moveLink{"The schedule of job " + t.Job, stackHref(h.at(stack)) + "?tab=backups"})
 		case t.Action == webhooks.ActionAutoUpdate:
 			out = append(out, moveLink{"The update rule", stackHref(h.at(stack))})
 		case t.Schedule != nil:

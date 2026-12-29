@@ -186,6 +186,7 @@
 
   <section id="panel-Backups" role="tabpanel" aria-labelledby="tab-Backups" tabindex="0" class="stack-section" hidden>
     <div class="stack-backups" data-stack-backups hx-get="/web/stacks/{{.Ref}}/backups" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}' data-swap-refusals><div class="stack-loading" role="status">Loading backups…</div></div>
+    <div data-job-schedules hx-get="/web/stacks/{{.Ref}}/schedules" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}' data-swap-refusals><div class="stack-loading" role="status">Loading schedules…</div></div>
   </section>
 
   <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="stack-section" hidden>

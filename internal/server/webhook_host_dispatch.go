@@ -46,7 +46,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup, webhooks.ActionAutoUpdate}
+var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup, webhooks.ActionAutoUpdate, webhooks.ActionJob}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -129,9 +129,9 @@ func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
-	// A backup and an update rule are offered on the stack's page, not among a
-	// trigger's actions.
-	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, true), action) {
+	// A backup, a job schedule and an update rule are offered on the stack's
+	// page, not among a trigger's actions.
+	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && action != webhooks.ActionJob && !slices.Contains(hostActions(st, true), action) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -219,6 +219,15 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 	}
 	out, err := askAgain(runCtx, hostPause, func() (hostdeploy.AutomateResult, error) {
 		switch t.Action {
+		case webhooks.ActionJob:
+			// An agent takes two uploads at once. Scheduled jobs use one of them
+			// at a time, so that a person's plan finds the other free.
+			planned := d.s.jobUploads.lock(t.TargetID)
+			defer planned()
+			return d.s.deploys.ScheduledJob(runCtx, st.ID, actor, t.Job, func() error {
+				planned()
+				return before()
+			})
 		case webhooks.ActionBackup:
 			if t.SavesData() {
 				return d.s.deploys.SaveData(runCtx, st.ID, before)
@@ -252,7 +261,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		return run.succeed()
 	}
 	if !out.Sent && err != nil {
-		if t.Action == webhooks.ActionBackup {
+		if t.Action == webhooks.ActionBackup || t.Action == webhooks.ActionJob {
 			return run.refuse(d.backupRefusal(err, t.Job))
 		}
 		return run.refuse(d.s.deploys.Reason(err))
@@ -366,3 +375,14 @@ func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 }
 
 var errHostHistory = errors.New("operation history unavailable")
+
+// targetLocks is one lock for each target.
+type targetLocks struct{ of sync.Map }
+
+// lock waits for the target's lock. It answers how to release it, which may be
+// called again.
+func (l *targetLocks) lock(target string) (release func()) {
+	m, _ := l.of.LoadOrStore(target, &sync.Mutex{})
+	m.(*sync.Mutex).Lock()
+	return sync.OnceFunc(m.(*sync.Mutex).Unlock)
+}

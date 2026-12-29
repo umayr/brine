@@ -267,6 +267,8 @@ func metaOf(f findings.Finding) string {
 			return "Stack data"
 		}
 		return "Job " + about.Job
+	case strings.HasPrefix(string(f.Kind), "scheduled_job"):
+		return "Job " + about.Job
 	}
 	switch f.Kind {
 	case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
@@ -308,7 +310,8 @@ func linkOf(f findings.Finding) (href, action string) {
 	case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 		return stack + "?tab=history", "Open"
 	case findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
-		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
+		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved,
+		findings.ScheduledJobFailed, findings.ScheduledJobUnknown, findings.ScheduledJobMoved:
 		return stack + "?tab=backups", "Open"
 	case findings.ContainersSetAside:
 		return stack, "Recover"
@@ -594,8 +597,10 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			default:
 				var unreadRuns bool
 				in.StackBackups, unreadRuns = h.backups.readStackBackups(ctx, stacks, triggers)
+				var unreadJobs bool
+				in.JobSchedules, unreadJobs = h.backups.readJobSchedules(ctx, stacks, triggers)
 				in.StackBackupsRead = findings.Done
-				if unreadRuns {
+				if unreadRuns || unreadJobs {
 					in.StackBackupsRead = findings.Failed
 				}
 			}

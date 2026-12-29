@@ -24,7 +24,7 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 	about := of(d.Stack)
 	about.HostName, about.StackID = d.HostName, r.StackID
 	about.Job, _ = r.Job()
-	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor}
+	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor, Scheduled: r.Scheduled}
 	switch r.Outcome {
 	case hostdeploy.OutcomeSucceeded:
 		return out, false

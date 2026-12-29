@@ -42,6 +42,9 @@ type PlanInput struct {
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// Scheduled is a job that a schedule runs. Its plan replaces no review a
+	// person has open, and its records are kept apart: see needed.
+	Scheduled bool
 	// Seen says a person's own press of Plan asks, and the page shows them the
 	// answer. It lets them evaluate source that is held: see AgentSourceHeld.
 	Seen bool
@@ -424,6 +427,12 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 			rec.BackupJob = job
 		}
 	}
+	if p.ScheduledJobs != nil && IsDeploy(in.Action) {
+		if jobs, err := p.ScheduledJobs(ctx, in.Stack); err == nil {
+			rec.ScheduledJobs = jobs
+		}
+	}
+	rec.Scheduled = in.Scheduled
 	rec.CreatedAt = time.Now().UTC()
 	switch {
 	case p.earlier != nil:
@@ -493,6 +502,10 @@ func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
 	}
 	if err := p.Store.Save(rec); err != nil {
 		return nil, err
+	}
+	// A schedule runs while someone may be reading a plan.
+	if p.in.Scheduled {
+		return rec, nil
 	}
 	for _, o := range old {
 		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())

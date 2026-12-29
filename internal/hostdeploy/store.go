@@ -162,6 +162,10 @@ type Record struct {
 	AppliedByPerson bool `json:"applied_by_person,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
+	// ScheduledJobs are the jobs that had a schedule when this deploy was
+	// planned, and Scheduled says that a schedule ran this job.
+	ScheduledJobs []string `json:"scheduled_jobs,omitempty"`
+	Scheduled     bool     `json:"scheduled,omitempty"`
 	// BindingsRevision is the revision of the stack's secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`

@@ -99,6 +99,10 @@ const (
 	StackBackupMoved        Kind = "stack_backup_other_target"
 	StackBackupsUnavailable Kind = "stack_backups_unavailable"
 
+	ScheduledJobFailed  Kind = "scheduled_job_failed"
+	ScheduledJobUnknown Kind = "scheduled_job_unknown"
+	ScheduledJobMoved   Kind = "scheduled_job_other_target"
+
 	// Brine's backup of itself.
 	BackupFailed             Kind = "backup_failed"
 	BackupOverdue            Kind = "backup_overdue"
@@ -181,6 +185,9 @@ type Finding struct {
 	// has acknowledged its unknown outcome.
 	Request              string
 	Backup, Acknowledged bool
+	// Scheduled is set for a job that a schedule runs, which is one trouble
+	// however often it runs.
+	Scheduled bool
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
@@ -291,6 +298,8 @@ type Facts struct {
 	// backup of itself (Backups below).
 	StackBackupsRead Read
 	StackBackups     []StackBackup
+	// JobSchedules are read with them, and are unread when they are.
+	JobSchedules []JobSchedule
 
 	TriggersRead Read
 	Triggers     []webhooks.Trigger
@@ -373,6 +382,7 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.stacksNotRead()...)
 	latest := j.latestDeploys()
 	covered := j.coveredJobs()
+	out = append(out, j.jobScheduleFindings(latest)...)
 	out = append(out, j.deployFindings(latest, covered)...)
 	out = append(out, j.containerFindings()...)
 	out = append(out, j.stackFindings()...)

@@ -19,6 +19,9 @@ var (
 	ErrRateLimited  = errors.New("webhook request rate exceeded")
 	ErrBusy         = errors.New("webhook action already queued or running")
 	ErrUnsupported  = errors.New("webhook action unavailable for this stack and target")
+	// ErrJobTaken is ErrConflict for a job that is scheduled already, on its own
+	// or as the stack's backup.
+	ErrJobTaken = fmt.Errorf("%w: the job is scheduled already", ErrConflict)
 	// ErrHostStack is ErrUnsupported for a trigger whose target is no longer the
 	// one the stack deploys to, or whose action is not yet available on a host.
 	// It is never run on this machine instead.
@@ -46,8 +49,8 @@ type Trigger struct {
 	Version   int64     `json:"version"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Job and MaxAgeHours are a backup's: the job it runs, "" for one that saves
-	// the stack's data, and how old the last backup may get.
+	// Job is the job a backup or a job schedule runs, "" for a backup that saves
+	// the stack's data. MaxAgeHours is how old the last backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
 	// Steps, Days and Until are an update rule's: what it may change, and with
@@ -65,9 +68,11 @@ type Trigger struct {
 	Step bool `json:"step,omitempty"`
 }
 
-// stackOwn is whether the trigger is set on its stack's page, one for each
-// stack.
-func (t Trigger) stackOwn() bool { return t.Action == ActionBackup || t.Action == ActionAutoUpdate }
+// stackOwn is whether the trigger is set on its stack's page: one for each
+// stack, or for each of its jobs.
+func (t Trigger) stackOwn() bool {
+	return t.Action == ActionBackup || t.Action == ActionAutoUpdate || t.Action == ActionJob
+}
 
 // Expired is the one test of a trigger's end date.
 func (t Trigger) Expired(now time.Time) bool {
@@ -197,7 +202,10 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 		if len(t.Job) > 256 || t.MaxAgeHours < 1 || t.MaxAgeHours > maxBackupAgeHours {
 			return Trigger{}, "", ErrInvalid
 		}
-	} else if t.Job != "" || t.MaxAgeHours != 0 {
+	} else if t.MaxAgeHours != 0 || (t.Job != "") != (t.Action == ActionJob) || len(t.Job) > 256 {
+		return Trigger{}, "", ErrInvalid
+	}
+	if t.Schedule != nil && t.Schedule.Every != 0 && t.Action != ActionJob {
 		return Trigger{}, "", ErrInvalid
 	}
 	if !t.setRule() {
@@ -238,7 +246,7 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 			}
 			// Those a stack owns are one of a kind for each stack, below.
 			if !t.stackOwn() {
-				if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate); e != nil || n >= maxTriggers {
+				if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?,?)", ActionBackup, ActionAutoUpdate, ActionJob); e != nil || n >= maxTriggers {
 					return cmp.Or(e, ErrCapacity)
 				}
 			}
@@ -249,7 +257,8 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 			if e := one(ctx, tx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).into(jsonColumn{&old}, &sealed); e != nil {
 				return e
 			}
-			if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
+			// A job schedule's runs are of one job.
+			if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version || old.Action == ActionJob && old.Job != t.Job {
 				return ErrConflict
 			}
 			// A credential may not silently gain a different action, stack, or target.
@@ -260,10 +269,8 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 			t.Version++
 			t.CreatedAt = old.CreatedAt
 		}
-		if t.stackOwn() { // one for each stack
-			if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID); e != nil || n > 0 {
-				return cmp.Or(e, ErrConflict)
-			}
+		if e := onlyOne(ctx, tx, t); e != nil {
+			return e
 		}
 		t.UpdatedAt = now
 		if e := write(ctx, tx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {
@@ -278,6 +285,42 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 		secret = ""
 	}
 	return t, secret, nil
+}
+
+// onlyOne refuses a second backup or update rule of a stack, a second schedule
+// of a job, and a job that both a backup and a job schedule would run.
+func onlyOne(ctx context.Context, tx *sql.Tx, t Trigger) error {
+	if !t.stackOwn() {
+		return nil
+	}
+	const others = "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.stack_id')=? AND json_extract(CAST(config AS TEXT),'$.action')=?"
+	const ofJob = others + " AND json_extract(CAST(config AS TEXT),'$.job')=?"
+	taken := func(e error, query string, args ...any) error {
+		if e != nil {
+			return e
+		}
+		n, e := count(ctx, tx, query, append([]any{t.ID, t.StackID}, args...)...)
+		if e == nil && n > 0 {
+			e = ErrConflict
+		}
+		return e
+	}
+	switch {
+	case t.Action == ActionJob:
+		e := taken(nil, ofJob, ActionJob, t.Job)
+		if e := taken(e, ofJob, ActionBackup, t.Job); errors.Is(e, ErrConflict) {
+			return ErrJobTaken
+		} else {
+			return e
+		}
+	case t.Job != "":
+		if e := taken(nil, ofJob, ActionJob, t.Job); errors.Is(e, ErrConflict) {
+			return ErrJobTaken
+		} else if e != nil {
+			return e
+		}
+	}
+	return taken(nil, others, t.Action)
 }
 
 // cancelQueued ends what a trigger has queued and nobody has claimed.

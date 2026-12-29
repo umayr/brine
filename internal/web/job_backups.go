@@ -38,6 +38,7 @@ func (h *backupPages) routes(r router) {
 	r.Post("/web/stacks/{host}/{name}/backups/destination", h.chooseDestination)
 	r.Get("/api/stacks/{host}/{name}/backup", h.backupAPI)
 	r.Post("/api/stacks/{host}/{name}/backup", h.backupAPI)
+	h.scheduleRoutes(r)
 	r.short.Get("/settings/backup", h.settingsBackup)
 	r.long.Post("/settings/backup/run", h.backupRun)
 	r.long.Post("/settings/backup/destinations", h.destinationSave)

@@ -101,6 +101,7 @@ type Server struct {
 	keeper            *keeper // starts and restarts apps by itself; with webhooks
 	health            healthMemory
 	backup            *backup.Runner
+	jobUploads        targetLocks
 	history           metricshistory.History
 }
 

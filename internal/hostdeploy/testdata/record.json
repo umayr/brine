@@ -20,6 +20,10 @@
   "agent_source": true,
   "applied_by_person": true,
   "backup_job": "BackupJob",
+  "scheduled_jobs": [
+    "ScheduledJobs"
+  ],
+  "scheduled": true,
   "bindings_revision": 1,
   "action": "Action",
   "fallback": "Fallback",

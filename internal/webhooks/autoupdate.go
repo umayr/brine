@@ -127,7 +127,11 @@ func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 		_, open := t.window(now)
 		return ReasonWindowEnded, !open
 	}
-	return ReasonQueuedTooLong, now.Sub(created) > LateLimit
+	limit := LateLimit
+	if t.Schedule != nil {
+		limit = t.Schedule.lateLimit()
+	}
+	return ReasonQueuedTooLong, now.Sub(created) > limit
 }
 
 // queueUpdate queues the next change of a rule whose window is open, when it can

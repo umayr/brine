@@ -1,0 +1,52 @@
+{{/* stack-schedules: a web.schedulePanel, the jobs of a stack that run on schedules of their own. */ -}}
+{{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+{{with .Notice}}{{template "ui/okline" .}}{{end}}
+<section class="stack-part" aria-labelledby="schedules-title">
+  <div class="stack-section-head">
+    <h2 id="schedules-title" class="ui-section-title">Schedules</h2>
+    <div class="ui-actions">
+      <button type="button" id="schedules-refresh" class="ui-live" aria-label="Refresh schedules" hx-get="/web/stacks/{{.Ref}}/schedules" hx-target="closest [data-job-schedules]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
+      {{if and .CanOwn .Addable (not .Form)}}<button type="button" id="schedules-add" class="ui-button ui-button-outline ui-button-sm" data-schedule-add hx-get="/web/stacks/{{.Ref}}/schedules?add=1" hx-target="closest [data-job-schedules]" hx-swap="innerHTML">Add schedule</button>{{end}}
+    </div>
+  </div>
+  {{if .Off}}{{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Schedules not readable" "Why" .Off "Role" "status" "Attr" (attr "data-schedules-off" ""))}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Schedules are off" "Why" .Off "Role" "status" "Attr" (attr "data-schedules-off" ""))}}{{end}}
+  {{else}}
+  {{with .Recipe.Problem}}{{template "ui/jobs-unknown" $.Recipe}}{{end}}
+  {{if .Schedules}}
+  <dl class="ui-rows">
+    {{range $i, $s := .Schedules}}{{$job := $s.Trigger.Job}}
+    <div data-job-schedule="{{$job}}">
+      <dt class="stack-mono stack-break">{{$job}}</dt>
+      <dd>
+        <div>{{$s.When}} <span class="ui-cell-sub">({{$s.Trigger.Schedule.Zone}})</span></div>
+        <div data-schedule-last>{{if $s.Last}}{{template "ui/state" (dict "Tone" $s.Tone "Label" $s.Label)}} {{template "ui/time" (stamp $s.Last.CreatedAt)}}{{else}}No run yet{{end}}
+          {{- if not $s.Trigger.Enabled}} {{template "ui/state" (dict "Tone" "neutral" "Label" "Turned off")}}{{end}}</div>
+        {{with $s.Why}}<div class="ui-cell-sub stack-break" data-schedule-reason>{{.}}</div>{{end}}
+        {{if $s.Moved}}<div class="ui-cell-sub" data-schedule-moved>The stack's target changed. Save the schedule again.</div>{{end}}
+        {{if $s.Gone}}<div class="ui-cell-sub stack-break" data-schedule-gone>{{template "ui/state" (dict "Tone" "err" "Label" "Removed")}} from the stack file</div>{{end}}
+        {{if $.CanRun}}<div class="stack-buttons" role="group" aria-label="Schedule of {{$job}}">
+          <button type="button" id="schedule-run-{{$i}}" class="ui-button ui-button-outline ui-button-sm" data-schedule-run aria-label="Run now: {{$job}}"{{if or $s.Gone (not $s.Trigger.Enabled)}} disabled{{end}} hx-post="/web/stacks/{{$.Ref}}/schedules/run" hx-vals="{{toJSON (dict "job" $job)}}" hx-target="closest [data-job-schedules]" hx-swap="innerHTML" hx-disabled-elt="this">Run now</button>
+          {{if $.CanOwn}}{{$on := "1"}}{{if $s.Trigger.Enabled}}{{$on = "0"}}{{end}}
+          <button type="button" id="schedule-edit-{{$i}}" class="ui-button ui-button-ghost ui-button-sm" data-schedule-edit aria-label="Edit: {{$job}}"{{if $s.Gone}} disabled{{end}} hx-get="/web/stacks/{{$.Ref}}/schedules?edit={{$job}}" hx-target="closest [data-job-schedules]" hx-swap="innerHTML">Edit</button>
+          <button type="button" id="schedule-enable-{{$i}}" class="ui-button ui-button-ghost ui-button-sm" data-schedule-enable aria-label="{{if $s.Trigger.Enabled}}Turn off{{else}}Turn on{{end}}: {{$job}}" hx-post="/web/stacks/{{$.Ref}}/schedules/enable" hx-vals="{{toJSON (dict "job" $job "on" $on)}}" hx-target="closest [data-job-schedules]" hx-swap="innerHTML">{{if $s.Trigger.Enabled}}Turn off{{else}}Turn on{{end}}</button>
+          <button type="button" id="schedule-remove-{{$i}}" class="ui-button ui-button-ghost ui-button-sm" data-schedule-remove aria-label="Remove: {{$job}}" hx-post="/web/stacks/{{$.Ref}}/schedules/remove" hx-vals="{{toJSON (dict "job" $job)}}" hx-target="closest [data-job-schedules]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the schedule of {{$job}}?">Remove</button>
+          {{end}}
+        </div>{{end}}
+      </dd>
+    </div>
+    {{end}}
+  </dl>
+  {{else}}<p class="ui-none" data-schedules-none>No schedules</p>{{end}}
+  {{with .Form}}
+  <form hx-post="/web/stacks/{{$.Ref}}/schedules" hx-target="closest [data-job-schedules]" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]" data-schedule-form>
+    {{if .Edit}}<input type="hidden" name="edit" value="1"><input type="hidden" name="job" value="{{.Job}}">
+    {{template "ui/row" (dict "Label" "Job" "For" "schedule-when")}}<span class="stack-mono stack-break">{{.Job}}</span>{{template "ui/row-end"}}
+    {{else}}{{template "ui/row" (dict "For" "schedule-job" "Label" "Job")}}<select class="ui-select ui-mono" id="schedule-job" name="job" required autofocus>{{if ne (len .Jobs) 1}}<option value="">Choose a job</option>{{end}}{{range .Jobs}}<option value="{{.}}"{{if eq . $.Form.Job}} selected{{end}}>{{.}}</option>{{end}}</select>{{template "ui/row-end"}}{{end}}
+    {{template "ui/row" (dict "For" "schedule-when" "Label" "When")}}<select class="ui-select" id="schedule-when" name="when"{{if .Edit}} autofocus{{end}}>{{range $.Choices}}<option value="{{.Value}}"{{if eq .Value $.Form.When}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "schedule-at" "Label" "Time")}}<input class="ui-input" id="schedule-at" type="time" name="at" required value="{{.At}}">{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "schedule-zone" "Label" "Time zone")}}<input class="ui-input" id="schedule-zone" name="zone" required maxlength="100" value="{{or .Zone "UTC"}}"{{if not .Zone}} data-own-zone{{end}} placeholder="Europe/London">{{template "ui/row-end"}}
+    <div class="stack-buttons"><button type="submit" class="ui-button ui-button-primary">Save schedule</button><button type="button" class="ui-button ui-button-ghost" data-schedule-cancel hx-get="/web/stacks/{{$.Ref}}/schedules" hx-target="closest [data-job-schedules]" hx-swap="innerHTML">Cancel</button></div>
+  </form>
+  {{end}}
+  {{end}}
+</section>

@@ -43,6 +43,8 @@
         : a === "auto-update"
           ? "updates by itself"
           : a;
+  const everyName = (m) =>
+    m < 60 ? `Every ${m} minutes` : m === 60 ? "Every hour" : `Every ${m / 60} hours`;
   const eventName = (type) => data?.event_labels?.[type] || type;
   const hookURL = (id) => location.origin + "/hooks/" + id;
   const forgeHelp =
@@ -394,16 +396,18 @@
             : "disabled",
       stack = data.stack_names?.[t.stack_id], // its "host/name"
       id = `hooks-address-${esc(t.id)}`,
-      // A stack's backups and its own updates are changed on its page.
+      // A stack's backups, job schedules and own updates are changed on its
+      // page.
       own = {
         backup: ["Backups", "?tab=backups"],
+        job: ["Schedules", "?tab=backups"],
         "auto-update": ["Stack", ""],
       }[t.action];
     const when = !t.schedule
       ? ""
       : t.until
         ? `${t.steps.join(", ")} · ${t.days.join(", ")} ${t.schedule.at}–${t.until} · ${t.schedule.zone}`
-        : `${t.schedule.day ? `Weekly ${weekdays[t.schedule.day]}` : "Daily"} ${t.schedule.at} · ${t.schedule.zone}`;
+        : `${t.schedule.every ? `${everyName(t.schedule.every)} from` : t.schedule.day ? `Weekly ${weekdays[t.schedule.day]}` : "Daily"} ${t.schedule.at} · ${t.schedule.zone}`;
     const change = gone
       ? ""
       : own

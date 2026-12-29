@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// busyRequests counts what holds a stack on a target.
-const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+// busyRequests counts what holds a stack on a target. A scheduled job that is
+// queued or running holds nothing back: what comes is queued behind it.
+const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE (status='unknown' OR status IN ('running','accepted') AND json_extract(CAST(binding AS TEXT),'$.action')<>'job') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
 
 // unresolvedRequests counts the ones of them whose outcome nobody knows.
 const unresolvedRequests = busyRequests + " AND status='unknown'"
@@ -43,10 +44,16 @@ func queueRoom(ctx context.Context, tx *sql.Tx) error {
 // in the record beside it. was is the status that the caller read, "" for a new
 // request; a request that has another by now is left alone.
 func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was RequestStatus) error {
+	var e error
 	if was == "" {
-		return write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
+		e = write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
+	} else {
+		e = write(ctx, tx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
 	}
-	return write(ctx, tx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
+	if e != nil || r.Binding.Action != ActionJob {
+		return e
+	}
+	return thinJobRuns(ctx, tx, r)
 }
 
 // requests is the queue. A known-stopped worker cannot promise processing for new
@@ -145,8 +152,9 @@ func (s *requests) BackUpNow(ctx context.Context, triggerID string) (IncomingReq
 	return s.queueNow(ctx, t, ReasonBackupRequested, busyRequests)
 }
 
-// queueNow queues one request for t unless busy counts anything.
-func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string) (IncomingRequest, error) {
+// queueNow queues one request for t unless busy counts anything. busy takes the
+// stack, the target and then more.
+func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string, more ...any) (IncomingRequest, error) {
 	var none IncomingRequest
 	if s.incoming.stopped() {
 		return none, errStorage
@@ -161,7 +169,7 @@ func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string)
 		if e := queueRoom(ctx, tx); e != nil {
 			return e
 		}
-		if n, e := count(ctx, tx, busy, t.StackID, t.TargetID); e != nil || n > 0 {
+		if n, e := count(ctx, tx, busy, append([]any{t.StackID, t.TargetID}, more...)...); e != nil || n > 0 {
 			return cmp.Or(e, ErrBusy)
 		}
 		return saveRequest(ctx, tx, r, "")

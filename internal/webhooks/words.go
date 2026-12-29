@@ -91,6 +91,7 @@ const (
 	ReasonQueueFull        = "schedule_queue_full"
 	ReasonRunStep          = "run_step"
 	ReasonBackupRequested  = "backup_requested"
+	ReasonJobRequested     = "job_requested"
 	ReasonRolledBack       = "rolled_back"
 	ReasonApprovalWaiting  = "waiting_for_approval"
 	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
