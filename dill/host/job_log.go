@@ -33,8 +33,8 @@ type jobHidden struct {
 	Variables []string    `json:"variables,omitempty"` // those the recipe set
 	Places    []jobPlace  `json:"places,omitempty"`
 	Secrets   []jobSecret `json:"secrets,omitempty"`
-	// Unread says that the container could not be read, so where the values are
-	// is not known.
+	// Unread says that the container or a secret file could not be read, so where
+	// the values are is not known.
 	Unread bool `json:"unread,omitempty"`
 }
 
@@ -52,6 +52,9 @@ type jobSecret struct {
 	UID  int64  `json:"uid,omitempty"`
 	GID  int64  `json:"gid,omitempty"`
 	Mode int64  `json:"mode"`
+	// Stamp tells the file from one that takes its place: a job keeps the one it
+	// started with.
+	Stamp string `json:"stamp"`
 }
 
 // hiddenValues is taken while the request still knows the values.
@@ -67,7 +70,11 @@ func (a *applyRun) hiddenValues(ctx context.Context, p core.PreparedJob) jobHidd
 	// As the files were resolved: a secret has one grant across the stack.
 	for _, need := range secretfiles.Requirements(a.ev.cfg) {
 		if slices.ContainsFunc(job.Secrets, func(g config.SecretGrant) bool { return g.Name == need.Name }) {
-			out.Secrets = append(out.Secrets, jobSecret{need.Name, need.Grant.UID, need.Grant.GID, need.Grant.Mode})
+			stamp, err := a.h.secrets.Stamp(a.stack, need.Name)
+			if err != nil {
+				out.Unread = true
+			}
+			out.Secrets = append(out.Secrets, jobSecret{need.Name, need.Grant.UID, need.Grant.GID, need.Grant.Mode, stamp})
 		}
 	}
 	state, err := readWithin(ctx, func(ctx context.Context) (orchestrator.JobState, error) {
@@ -143,6 +150,10 @@ func (h *Host) knownValues(stack string, hidden jobHidden, state orchestrator.Jo
 	for _, secret := range hidden.Secrets {
 		data, _, err := h.secrets.Read(stack, secret.Name, secretfiles.Grant{UID: secret.UID, GID: secret.GID, Mode: secret.Mode})
 		if err != nil {
+			return nil, false
+		}
+		// Read after the content, it also tells of a change in between.
+		if stamp, err := h.secrets.Stamp(stack, secret.Name); err != nil || stamp != secret.Stamp {
 			return nil, false
 		}
 		found["secret "+secret.Name] = string(data)

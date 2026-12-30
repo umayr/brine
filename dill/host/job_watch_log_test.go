@@ -82,6 +82,25 @@ jobs { ["report"] {
 // Without one of the values nothing is kept.
 func TestAJobLogWithoutItsValuesIsUnavailable(t *testing.T) {
 	t.Parallel()
+	for name, change := range map[string]func(*upRig, host.SecretGrant) error{
+		"removed": func(r *upRig, _ host.SecretGrant) error {
+			_, err := r.h.RemoveSecret(context.Background(), "app", "api-key")
+			return err
+		},
+		// The job goes on with the old value, which is nowhere to be read.
+		"replaced": func(r *upRig, grant host.SecretGrant) error {
+			return r.h.WriteSecret(context.Background(), "app", grant, []byte("made-up-new-key"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			jobLogWithoutAValue(t, change)
+		})
+	}
+}
+
+func jobLogWithoutAValue(t *testing.T, change func(*upRig, host.SecretGrant) error) {
+	t.Helper()
 	recipe := `amends "../dill.pkl"
 name = "app"
 engine = "docker"
@@ -103,8 +122,8 @@ jobs { ["report"] {
 	}
 	r.up()
 	id := r.startJob()
-	if removed, err := r.h.RemoveSecret(context.Background(), "app", "api-key"); err != nil || !removed {
-		t.Fatal(removed, err)
+	if err := change(r, grant); err != nil {
+		t.Fatal(err)
 	}
 	r.watchJobs()
 	r.finish("report", 0, false)
