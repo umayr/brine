@@ -89,7 +89,7 @@ A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, s
 
 ![A stack with a job and the result of its last run](shot:jobs)
 
-The tab does not list runs inside a deploy or a scheduled backup. Find those in **History**. Set schedules on [**Backups**](/backups/daily/#set-the-schedule).
+The tab does not list runs inside a deploy. Find those in **History**. Set schedules on [**Backups**](/backups/daily/#set-the-schedule).
 
 ## Fix a failed job
 
