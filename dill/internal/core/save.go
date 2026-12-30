@@ -56,7 +56,7 @@ func (s *DataSaver) Prepare(ctx context.Context, names []string, timeout time.Du
 // read is the save of one service as its container is now.
 func (s *DataSaver) read(ctx context.Context, name string) (*snapshotNeed, error) {
 	r, svc := s.run, s.services[name]
-	need := &snapshotNeed{service: name, spec: svc.Snapshot, container: svc.EffectiveContainerName(r.stack, name)}
+	need := &snapshotNeed{service: name, spec: svc.Snapshot, container: svc.EffectiveContainerName(r.stack, name), joins: joinedNetworks(svc)}
 	live, err := r.engine.InspectConfig(ctx, need.container)
 	if err != nil {
 		return nil, err
