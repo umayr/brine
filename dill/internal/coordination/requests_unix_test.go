@@ -178,6 +178,31 @@ func TestRequestUnknownBlocksUntilAccepted(t *testing.T) {
 	start(t, next)
 }
 
+// The watcher of jobs holds the lock of a blocked stack for a moment at a time.
+func TestAcceptWaitsForAMomentsHolder(t *testing.T) {
+	t.Parallel()
+	s := requestState(t, stateDir(t))
+	p := admit(t, s, requestA, "app")
+	start(t, p)
+	engine := p.record.Engine
+	if _, err := p.Finish(OutcomeUnknown, "", nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.TryHoldStack(engine, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := s.Accept(gone, requestA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("a caller that left: ", err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { held.Release() })
+	if r, err := s.Accept(context.Background(), requestA); err != nil || !r.Acknowledged {
+		t.Fatal(r, err)
+	}
+}
+
 func TestRequestDamagedRecord(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
