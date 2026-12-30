@@ -400,7 +400,7 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 			a.limited.Tokens[at].Used = hour
 		}
 	}
-	return requestInfo{method: "bearer", user: tokenActor(found.Name, found.Person), role: limit.Right.role(), holder: found.Person, limit: limit}, expires, a.liveLocked(found.ID), true
+	return requestInfo{method: "bearer", user: tokenActor(found.Name, found.Person), role: limit.Right.role(), holder: found.Person, limit: limit, token: found.ID}, expires, a.liveLocked(found.ID), true
 }
 
 // permitsLimited is what a limited token is refused with, or 0. A stack that is
