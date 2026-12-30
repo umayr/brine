@@ -68,6 +68,18 @@ test('an open row and run stay open while the running job is read again', async 
   await expect(run).toBeFocused();
   await expect(log).toContainText('step 2');
 
+  // Also when the run's line says another time.
+  await page.route(url => url.pathname === tabPath, async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const at = body.indexOf('>', body.indexOf('id="job-media-sync-run-sync4-opens"')) + 1;
+    await route.fulfill({ response, body: body.slice(0, at) + '<span>later</span>' + body.slice(at) });
+  });
+  await read(page);
+  await expect(run).toContainText('later');
+  await expect(run).toBeFocused();
+  await page.unroute(url => url.pathname === tabPath);
+
   // And when asked.
   await Promise.all([read(page), page.locator('#stack-jobs-refresh').click()]);
   await expect(opener).toHaveAttribute('aria-expanded', 'true');
