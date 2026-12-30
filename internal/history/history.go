@@ -254,6 +254,9 @@ func (h *History) locked(ctx context.Context, stack *store.Stack, how int, do fu
 	}
 	r, err := h.hold(ctx, folder, how)
 	if errors.Is(err, fs.ErrNotExist) {
+		if how == unix.LOCK_EX {
+			return store.ErrStackNotFound // deleted since the folder was made
+		}
 		return do(ctx, &repository{})
 	}
 	if err != nil {
