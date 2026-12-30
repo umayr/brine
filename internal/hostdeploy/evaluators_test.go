@@ -125,6 +125,7 @@ var evaluators = map[string]string{
 	"agenthost.Service.SecretRequirements": "the host's side of a request that Brine let through",
 	"agenthost.Service.SurveyMove":         "the host's side of a request that Brine let through",
 	"agenthost.Service.CheckMoveTarget":    "the host's side of a request that Brine let through",
+	"agenthost.Service.ListJobs":           lastDeploy,
 	"cmd/brine-fixture.fixtureAgent.Apply": "the browser tests' host",
 }
 
