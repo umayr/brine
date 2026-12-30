@@ -93,6 +93,8 @@ The tab does not list runs inside a deploy. Find those in **History**. Set sched
 
 ## Fix a failed job
 
+**Needs attention** names a failed job and why, and an [alert](/automation/alerts/) can too. A run that you or a deploy stopped is not a failure.
+
 For a run on **Jobs**, open it. For a job in a deploy, open that line in **History**.
 
 | Result | Do |

@@ -46,7 +46,7 @@ On at first:
 - an app broke, and is fine again;
 - an update was rolled back;
 - a host, or Brine's own engine, is gone for 5 minutes, and is back;
-- a job failed, or its outcome is unknown;
+- a job failed, its outcome is unknown, or a deploy stopped it and it did not start again;
 - a disk is 90% full, until it is below 88%;
 - a backup failed or is overdue;
 - a snapshot save failed;
@@ -69,7 +69,7 @@ An app is broken when a container stays unhealthy, restarting or crashed for two
 
 Containers that you stopped, or that are in none of your stacks, send nothing. Alerts within 30 seconds arrive as one message.
 
-A message holds names, never output or secrets. It links to Brine at the address you used when you saved the destination.
+A message holds names and a short reason, never output or secrets. It links to Brine at the address you used when you saved the destination.
 
 </details>
 
