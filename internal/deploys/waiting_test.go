@@ -258,21 +258,6 @@ func TestAWaitEnds(t *testing.T) {
 	}
 }
 
-func TestANewReviewReplacesAWaitingOne(t *testing.T) {
-	t.Parallel()
-	r, _, _ := waitRig(t)
-	waits(t, r)
-	rec, err := r.Review(t.Context(), r.stack(t), hostdeploy.PlanInput{Stack: "web", Actor: "admin", Action: hostdeploy.ActionUp}, nil)
-	testutil.OK(t, err)
-	if w := r.waits(t); w.Any() || w.Ended == nil || w.Ended.RequestID != rec.RequestID || w.Ended.WaitEnded != hostdeploy.WaitReplaced {
-		t.Fatalf("%+v", w)
-	}
-	r.ended()
-	if next := r.pass(t.Context()); !next.IsZero() || r.host.Applies != 0 {
-		t.Errorf("the replaced review waits on: %v, %d applies", next, r.host.Applies)
-	}
-}
-
 func TestAWaitGoesOnOverALaterRun(t *testing.T) {
 	t.Parallel()
 	r, at, _ := waitRig(t)

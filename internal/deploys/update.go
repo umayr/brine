@@ -121,7 +121,6 @@ func (s *Service) reviewUpdate(ctx context.Context, u *Update, logins []engine.R
 	if err := u.probe.ConfirmTakeOver(u.In.TakeOverVolumes); err != nil {
 		return UpdateReview{}, err
 	}
-	u.In.OffPage = true
 	rec, err := s.PlanUpdate(ctx, u, logins, nil)
 	if err != nil {
 		return UpdateReview{}, err
