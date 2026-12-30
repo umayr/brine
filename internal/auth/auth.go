@@ -1125,7 +1125,8 @@ func signInPage(title, body string) string {
 <meta name="theme-color" content="" data-from="--surface-bg">
 <meta name="apple-mobile-web-app-title" content="Brine">
 <link rel="manifest" href="/static/phone/app.webmanifest">
-<link rel="apple-touch-icon" href="{{static "phone/apple-touch-icon.png"}}">
+<link rel="icon" href="{{static "phone/sage-192.png"}}">
+<link rel="apple-touch-icon" href="{{static "phone/sage-touch.png"}}">
 <script src="{{static "theme.js"}}"></script>
 <link href="{{static "theme.css"}}" rel="stylesheet">
 <link href="{{static "vendor/brine.css"}}" rel="stylesheet">
