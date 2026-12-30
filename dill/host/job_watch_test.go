@@ -106,7 +106,7 @@ func (r *upRig) finish(job string, code int, oom bool) {
 
 func (r *upRig) logOf(job string, run host.JobRunRecord) string {
 	r.t.Helper()
-	text, err := r.h.JobLog(context.Background(), "app", job, run.ID)
+	text, _, err := r.h.JobLog(context.Background(), "app", job, run.ID)
 	if err != nil {
 		r.t.Fatal(job, ": ", err)
 	}

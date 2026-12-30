@@ -302,7 +302,8 @@ func sweep(stack int) error {
 }
 
 // Write atomically creates or replaces a managed secret file, creating the
-// directories it needs. It never overwrites an external file.
+// directories it needs. It never overwrites an external file, and leaves one
+// that has this value and grant already.
 func (r Root) Write(stack, name string, grant Grant, value []byte) error {
 	if _, err := r.Path(stack, name); err != nil || !grant.valid() || len(value) == 0 || len(value) > MaxSize {
 		return InvalidRequest
@@ -333,6 +334,14 @@ func (r Root) Write(stack, name string, grant Grant, value []byte) error {
 		}
 		if kind(existing) != unix.S_IFREG || !managed {
 			return External
+		}
+		// One that is as asked stays: a job that runs has this very file, and with
+		// another in its place its log could not be kept.
+		kept, err := readFile(dir, name, grant)
+		same := err == nil && bytes.Equal(kept, value)
+		clear(kept)
+		if same {
+			return nil
 		}
 	}
 

@@ -141,10 +141,10 @@ func (a *applyRun) recordRuns(ctx context.Context, prepared []core.PreparedJob) 
 	asked := time.Now().UTC()
 	return a.h.changeJobs(ctx, a.engineID, a.stack, func(f *jobFile) error {
 		for i, p := range prepared {
-			run := JobRunRecord{ID: p.Run, Job: p.Name, Cause: JobRunByPerson, State: JobRunWaiting,
+			run := JobRunRecord{ID: p.Run, Job: p.Name, Cause: JobRunAfterJob, State: JobRunWaiting,
 				Deploy: a.req.RequestID, Attempts: p.Attempts, Asked: asked, Container: p.Container}
-			if p.Name != a.req.Request.JobName {
-				run.Cause = JobRunAfterJob
+			if p.Name == a.req.Request.JobName {
+				run.Cause, run.Actor = cmp.Or(a.req.Cause, JobRunByPerson), a.req.Actor
 			}
 			if i > 0 {
 				run.WaitsFor = &Resource{Kind: JobRun, Name: prepared[i-1].Name}

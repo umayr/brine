@@ -138,6 +138,18 @@ service HostService {
   // it. It changes nothing.
   rpc ListDataSnapshots(ListDataSnapshotsRequest) returns (ListDataSnapshotsResponse);
 
+  // Jobs that are started with DEPLOY_ACTION_JOB_START and do not hold their
+  // stack. The agent follows their runs while it serves. A stack Dill has no
+  // records of has no jobs known, no runs and no logs.
+  // ListJobs lists a stack's jobs with what is kept of their runs.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // ListJobRuns lists the kept runs of one job, newest first.
+  rpc ListJobRuns(ListJobRunsRequest) returns (ListJobRunsResponse);
+  // ReadJobLog is what a run wrote, without the values Dill knows.
+  rpc ReadJobLog(ReadJobLogRequest) returns (ReadJobLogResponse);
+  // StopJobRun stops a run that waits or runs, and those that wait for it.
+  rpc StopJobRun(StopJobRunRequest) returns (StopJobRunResponse);
+
   // KeptContainers lists what a take-over of the stack left stopped.
   rpc KeptContainers(KeptContainersRequest) returns (KeptContainersResponse);
   // RemoveKeptContainers removes those of them that are named and do not run:
@@ -1035,6 +1047,8 @@ enum DeployAction {
   DEPLOY_ACTION_RECOVER = 9;
   // Save saves the data of services and changes nothing else.
   DEPLOY_ACTION_SAVE = 10;
+  // JobStart starts a job and returns, so that the stack is free while it runs.
+  DEPLOY_ACTION_JOB_START = 11;
 }
 
 // RecoverChoice is host.RecoverChoice: which containers a recover keeps.
@@ -1306,6 +1320,9 @@ message DeployPlan {
   bool imports_unknown = 14;
   // held is host.Plan.Held.
   repeated HeldContainer held = 15;
+  // runs are host.Plan.Runs: the runs of jobs the request is in the way of. They
+  // are no part of digest.
+  repeated PlannedRun runs = 16;
 }
 
 message PlanCommands {
@@ -1449,6 +1466,13 @@ message ApplyRequest {
   // that neither the agent's journal nor the digest has them: the agent keeps
   // them in memory while the request runs, and logs none.
   repeated RegistryCredentials logins = 4;
+  // stop_runs are host.ApplyRequest.StopRuns: PlannedRun.run of the runs that
+  // may be stopped. At most 100.
+  repeated string stop_runs = 5;
+  // cause and actor are host.ApplyRequest's, for a job start only. Unspecified
+  // says nothing, which Dill takes for a person. actor is at most 200 bytes.
+  JobRunCause cause = 6;
+  string actor = 7;
 }
 
 // ApplyResponse is one message of the stream: events while it runs, then one
@@ -1716,6 +1740,184 @@ message DataSnapshot {
   string kind = 8;
   // remove_request_id is the request that last tried to remove it.
   string remove_request_id = 9;
+}
+
+// ---- Jobs ----
+
+// JobOnDeploy is host.JobOnDeploy. Unspecified is one the agent does not know,
+// which allows nothing.
+enum JobOnDeploy {
+  JOB_ON_DEPLOY_UNSPECIFIED = 0;
+  JOB_ON_DEPLOY_ASK = 1;
+  JOB_ON_DEPLOY_RESTART = 2;
+  JOB_ON_DEPLOY_WAIT = 3;
+}
+
+// JobRunState is host.JobRunState. Unspecified is one the agent does not know:
+// never a success, and not known to have ended.
+enum JobRunState {
+  JOB_RUN_STATE_UNSPECIFIED = 0;
+  JOB_RUN_STATE_WAITING = 1;
+  JOB_RUN_STATE_RUNNING = 2;
+  JOB_RUN_STATE_SUCCEEDED = 3;
+  JOB_RUN_STATE_FAILED = 4;
+  JOB_RUN_STATE_STOPPED = 5;
+  // Unknown is Dill's: the run's container is gone or the engine lost how it
+  // ended.
+  JOB_RUN_STATE_UNKNOWN = 6;
+}
+
+// JobRunCause is host.JobRunCause. An apply may not send one that is not listed.
+enum JobRunCause {
+  JOB_RUN_CAUSE_UNSPECIFIED = 0;
+  JOB_RUN_CAUSE_PERSON = 1;
+  JOB_RUN_CAUSE_SCHEDULE = 2;
+  JOB_RUN_CAUSE_AFTER_JOB = 3;
+  JOB_RUN_CAUSE_AFTER_DEPLOY = 4;
+}
+
+// JobLogState is host.JobLogState. Unspecified is one the agent does not know.
+enum JobLogState {
+  JOB_LOG_STATE_UNSPECIFIED = 0;
+  // None is a run that has not ended, or that never ran.
+  JOB_LOG_STATE_NONE = 1;
+  JOB_LOG_STATE_KEPT = 2;
+  // Cut is a log of which only the end is there.
+  JOB_LOG_STATE_CUT = 3;
+  JOB_LOG_STATE_UNAVAILABLE = 4;
+}
+
+// JobRun is host.JobRunRecord.
+message JobRun {
+  string id = 1;
+  string job = 2;
+  JobRunCause cause = 3;
+  string actor = 4;
+  JobRunState state = 5;
+  // reason and about say why it failed, as Dill words it.
+  string reason = 6;
+  DeployResource about = 7;
+  string detail = 8;
+  string deploy = 9;
+  uint32 attempt = 10;
+  uint32 attempts = 11;
+  google.protobuf.Timestamp asked = 12;
+  // started and ended are unset where the engine has none.
+  google.protobuf.Timestamp started = 13;
+  google.protobuf.Timestamp ended = 14;
+  // exit_code is unset unless the engine told it.
+  optional int32 exit_code = 15;
+  string container = 16;
+  DeployResource waits_for = 17;
+  string stopped_by = 18;
+  string stopped_by_deploy = 19;
+  bool replacement_due = 20;
+  string replacement = 21;
+  JobLogState log = 22;
+}
+
+// JobStatus is host.JobStatus.
+message JobStatus {
+  string name = 1;
+  bool manual = 2;
+  JobOnDeploy on_deploy = 3;
+  // timeout is unset for none.
+  google.protobuf.Duration timeout = 4;
+  // current is the run that waits or runs, and last the newest that ended.
+  JobRun current = 5;
+  JobRun last = 6;
+  google.protobuf.Timestamp succeeded = 7;
+  google.protobuf.Duration usual = 8;
+  uint32 skipped = 9;
+  google.protobuf.Timestamp skipped_at = 10;
+  // removed is a job the last up no longer had, listed for its run.
+  bool removed = 11;
+}
+
+// PlannedRun is host.PlanRun.
+message PlannedRun {
+  // run is what ApplyRequest.stop_runs names.
+  string run = 1;
+  string job = 2;
+  JobRunState state = 3;
+  google.protobuf.Timestamp started = 4;
+  google.protobuf.Duration usual = 5;
+  JobOnDeploy on_deploy = 6;
+  bool unstarted = 7;
+  string named = 8;
+  repeated DeployResource about = 9;
+}
+
+message ListJobsRequest {
+  string stack = 1;
+}
+
+message ListJobsResponse {
+  oneof answer {
+    Jobs jobs = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// Jobs is host.JobList.
+message Jobs {
+  // known is false when no up is recorded, which is not the same as no jobs.
+  bool known = 1;
+  repeated JobStatus items = 2;
+}
+
+message ListJobRunsRequest {
+  string stack = 1;
+  // job is the job's name, at most 256 bytes.
+  string job = 2;
+}
+
+message ListJobRunsResponse {
+  oneof answer {
+    JobRuns runs = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message JobRuns {
+  repeated JobRun items = 1;
+}
+
+message ReadJobLogRequest {
+  string stack = 1;
+  string job = 2;
+  // run_id is JobRun.id.
+  string run_id = 3;
+}
+
+// A refusal is "not_found" where there is no log, and "log_unavailable" where a
+// run that has not ended has output that cannot be shown.
+message ReadJobLogResponse {
+  oneof answer {
+    JobLog log = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message JobLog {
+  // text is at most the last 256 KB.
+  string text = 1;
+  // state is kept or cut.
+  JobLogState state = 2;
+}
+
+message StopJobRunRequest {
+  string stack = 1;
+  string run_id = 2;
+  // by is who stops it, in at most 200 bytes.
+  string by = 3;
+}
+
+// StopJobRunResponse is empty on success. A refusal is "not_found" for no such
+// run and "invalid_request" for one that has ended. After another, the wish may
+// be recorded, and the agent goes on stopping the run.
+message StopJobRunResponse {
+  Refusal refusal = 1;
 }
 
 // ---- Snapshots and cancelling ----

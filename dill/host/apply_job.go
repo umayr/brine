@@ -2,11 +2,30 @@ package host
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
+
+// maxActorBytes bounds who a run is said to be asked for by.
+const maxActorBytes = 200
+
+// checkAsked refuses a cause or an actor that the request cannot record.
+func checkAsked(request ApplyRequest) error {
+	switch {
+	case request.Request.Action != JobStart:
+		if request.Cause != "" || request.Actor != "" {
+			return &Error{Reason: ReasonInvalidRequest, Detail: "Cause and Actor apply to job_start only"}
+		}
+	case !slices.Contains([]JobRunCause{"", JobRunByPerson, JobRunBySchedule, JobRunAfterDeploy}, request.Cause):
+		return &Error{Reason: ReasonInvalidRequest, Detail: "Cause is person, schedule or after_deploy"}
+	case len(request.Actor) > maxActorBytes:
+		return &Error{Reason: ReasonInvalidRequest, Detail: "Actor is at most 200 bytes"}
+	}
+	return nil
+}
 
 // runJob is Apply of the job actions. It takes the locks that start takes, and
 // goes through the same engine that records every change.

@@ -8,9 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 const (
@@ -26,6 +23,8 @@ type jobFile struct {
 	Engine  string               `json:"engine"` // by which a watcher finds its files
 	Stack   string               `json:"stack"`
 	Jobs    map[string]*jobNotes `json:"jobs"`
+	// Deployed is nil when no up is recorded.
+	Deployed *deployedJobs `json:"deployed,omitempty"`
 }
 
 // jobRunEntry is a run as it is kept: its record, and what starting and
@@ -324,36 +323,6 @@ func (h *Host) JobRuns(ctx context.Context, stack, job string) ([]JobRunRecord, 
 	return out, nil
 }
 
-// JobLog is what a kept run wrote, at most its last 256 KB, without the values
-// Dill knows, as in every Detail. An app can print others, so it is for those
-// who may read the stack's logs. The run's Log says whether there is one:
-// without one the error is [ReasonNotFound].
-func (h *Host) JobLog(ctx context.Context, stack, job, run string) (string, error) {
-	engineID, err := h.engineNow(ctx)
-	if err != nil {
-		return "", err
-	}
-	file, err := h.readJobs(engineID, stack)
-	if err != nil {
-		return "", err
-	}
-	notes := file.Jobs[job]
-	if notes == nil || !slices.ContainsFunc(notes.Runs, func(r jobRunEntry) bool {
-		return r.ID == run && (r.Log == JobLogKept || r.Log == JobLogCut)
-	}) {
-		return "", &Error{Reason: ReasonNotFound}
-	}
-	data, err := h.state.ReadJobLog(engineID, stack, run)
-	if err != nil {
-		return "", journalError(err)
-	}
-	if data == nil {
-		return "", &Error{Reason: ReasonNotFound}
-	}
-	// An empty output is kept as one byte, so that it is not taken for none.
-	return strings.TrimSuffix(string(data), "\n"), nil
-}
-
 func (h *Host) engineNow(ctx context.Context) (string, error) {
 	engine, err := h.connect(ctx)
 	if err != nil {
@@ -365,32 +334,4 @@ func (h *Host) engineNow(ctx context.Context) (string, error) {
 		return "", planError(ctx, err, nil)
 	}
 	return id, nil
-}
-
-// keepJobLog keeps what a run wrote, before the run is recorded as ended. whole
-// says that values are all that Dill knows: without them nothing is kept, since
-// one could then not be found in the output.
-func (h *Host) keepJobLog(engineID, stack, run string, wrote *tailWriter, values []string, whole bool) JobLogState {
-	if !whole {
-		return JobLogUnavailable
-	}
-	text, short := plainText(wrote.data), wrote.cut
-	if short {
-		// Half a value would not be found: the line that lost its start goes.
-		if _, text, whole = strings.Cut(text, "\n"); !whole {
-			return JobLogUnavailable
-		}
-	}
-	text = config.Redact(text, values)
-	// Values shorter than what stands for them can make it longer.
-	if over := len(text) + 1 - coordination.MaxJobLog; over > 0 {
-		text, short = strings.ToValidUTF8(text[over:], ""), true
-	}
-	if h.state.WriteJobLog(engineID, stack, run, []byte(strings.TrimSuffix(text, "\n")+"\n")) != nil {
-		return JobLogUnavailable
-	}
-	if short {
-		return JobLogCut
-	}
-	return JobLogKept
 }

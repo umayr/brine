@@ -35,6 +35,11 @@ type Deployer interface {
 	HoldApplies() (func(), error)
 	KeptContainers(context.Context, string) ([]host.KeptContainer, error)
 	RemoveKept(context.Context, string, []string) ([]string, error)
+	Jobs(context.Context, string) (host.JobList, error)
+	JobRuns(context.Context, string, string) ([]host.JobRunRecord, error)
+	JobLog(context.Context, string, string, string) (string, host.JobLogState, error)
+	StopJobRun(context.Context, string, string, string) error
+	WatchJobs(context.Context) error
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -222,6 +227,10 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 	if err != nil {
 		return err
 	}
+	cause, err := askedCause(in.GetCause())
+	if err != nil {
+		return err
+	}
 	// An automatic deploy applies without a person having seen the checks.
 	if refusal := s.unseenRefusal(stream.Context(), d, request); refusal != nil {
 		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}})
@@ -252,7 +261,9 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		defer cancel()
 		s.imagesChanged()
 		defer s.imagesChanged()
-		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins())}, func(e host.Event) {
+		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins()),
+			// Dill refuses each where the request cannot take it, and too much.
+			StopRuns: in.GetStopRuns(), Cause: cause, Actor: in.GetActor()}, func(e host.Event) {
 			select {
 			case events <- e:
 			default: // a caller that falls behind misses events; seq shows the gap

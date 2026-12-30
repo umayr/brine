@@ -737,6 +737,8 @@ const (
 	DeployAction_DEPLOY_ACTION_RECOVER DeployAction = 9
 	// Save saves the data of services and changes nothing else.
 	DeployAction_DEPLOY_ACTION_SAVE DeployAction = 10
+	// JobStart starts a job and returns, so that the stack is free while it runs.
+	DeployAction_DEPLOY_ACTION_JOB_START DeployAction = 11
 )
 
 // Enum value maps for DeployAction.
@@ -753,6 +755,7 @@ var (
 		8:  "DEPLOY_ACTION_JOB",
 		9:  "DEPLOY_ACTION_RECOVER",
 		10: "DEPLOY_ACTION_SAVE",
+		11: "DEPLOY_ACTION_JOB_START",
 	}
 	DeployAction_value = map[string]int32{
 		"DEPLOY_ACTION_UNSPECIFIED": 0,
@@ -766,6 +769,7 @@ var (
 		"DEPLOY_ACTION_JOB":         8,
 		"DEPLOY_ACTION_RECOVER":     9,
 		"DEPLOY_ACTION_SAVE":        10,
+		"DEPLOY_ACTION_JOB_START":   11,
 	}
 )
 
@@ -898,6 +902,239 @@ func (PullPolicy) EnumDescriptor() ([]byte, []int) {
 	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{13}
 }
 
+// JobOnDeploy is host.JobOnDeploy. Unspecified is one the agent does not know,
+// which allows nothing.
+type JobOnDeploy int32
+
+const (
+	JobOnDeploy_JOB_ON_DEPLOY_UNSPECIFIED JobOnDeploy = 0
+	JobOnDeploy_JOB_ON_DEPLOY_ASK         JobOnDeploy = 1
+	JobOnDeploy_JOB_ON_DEPLOY_RESTART     JobOnDeploy = 2
+	JobOnDeploy_JOB_ON_DEPLOY_WAIT        JobOnDeploy = 3
+)
+
+// Enum value maps for JobOnDeploy.
+var (
+	JobOnDeploy_name = map[int32]string{
+		0: "JOB_ON_DEPLOY_UNSPECIFIED",
+		1: "JOB_ON_DEPLOY_ASK",
+		2: "JOB_ON_DEPLOY_RESTART",
+		3: "JOB_ON_DEPLOY_WAIT",
+	}
+	JobOnDeploy_value = map[string]int32{
+		"JOB_ON_DEPLOY_UNSPECIFIED": 0,
+		"JOB_ON_DEPLOY_ASK":         1,
+		"JOB_ON_DEPLOY_RESTART":     2,
+		"JOB_ON_DEPLOY_WAIT":        3,
+	}
+)
+
+func (x JobOnDeploy) Enum() *JobOnDeploy {
+	p := new(JobOnDeploy)
+	*p = x
+	return p
+}
+
+func (x JobOnDeploy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JobOnDeploy) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_agentapi_agent_proto_enumTypes[14].Descriptor()
+}
+
+func (JobOnDeploy) Type() protoreflect.EnumType {
+	return &file_internal_agentapi_agent_proto_enumTypes[14]
+}
+
+func (x JobOnDeploy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JobOnDeploy.Descriptor instead.
+func (JobOnDeploy) EnumDescriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{14}
+}
+
+// JobRunState is host.JobRunState. Unspecified is one the agent does not know:
+// never a success, and not known to have ended.
+type JobRunState int32
+
+const (
+	JobRunState_JOB_RUN_STATE_UNSPECIFIED JobRunState = 0
+	JobRunState_JOB_RUN_STATE_WAITING     JobRunState = 1
+	JobRunState_JOB_RUN_STATE_RUNNING     JobRunState = 2
+	JobRunState_JOB_RUN_STATE_SUCCEEDED   JobRunState = 3
+	JobRunState_JOB_RUN_STATE_FAILED      JobRunState = 4
+	JobRunState_JOB_RUN_STATE_STOPPED     JobRunState = 5
+	// Unknown is Dill's: the run's container is gone or the engine lost how it
+	// ended.
+	JobRunState_JOB_RUN_STATE_UNKNOWN JobRunState = 6
+)
+
+// Enum value maps for JobRunState.
+var (
+	JobRunState_name = map[int32]string{
+		0: "JOB_RUN_STATE_UNSPECIFIED",
+		1: "JOB_RUN_STATE_WAITING",
+		2: "JOB_RUN_STATE_RUNNING",
+		3: "JOB_RUN_STATE_SUCCEEDED",
+		4: "JOB_RUN_STATE_FAILED",
+		5: "JOB_RUN_STATE_STOPPED",
+		6: "JOB_RUN_STATE_UNKNOWN",
+	}
+	JobRunState_value = map[string]int32{
+		"JOB_RUN_STATE_UNSPECIFIED": 0,
+		"JOB_RUN_STATE_WAITING":     1,
+		"JOB_RUN_STATE_RUNNING":     2,
+		"JOB_RUN_STATE_SUCCEEDED":   3,
+		"JOB_RUN_STATE_FAILED":      4,
+		"JOB_RUN_STATE_STOPPED":     5,
+		"JOB_RUN_STATE_UNKNOWN":     6,
+	}
+)
+
+func (x JobRunState) Enum() *JobRunState {
+	p := new(JobRunState)
+	*p = x
+	return p
+}
+
+func (x JobRunState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JobRunState) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_agentapi_agent_proto_enumTypes[15].Descriptor()
+}
+
+func (JobRunState) Type() protoreflect.EnumType {
+	return &file_internal_agentapi_agent_proto_enumTypes[15]
+}
+
+func (x JobRunState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JobRunState.Descriptor instead.
+func (JobRunState) EnumDescriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{15}
+}
+
+// JobRunCause is host.JobRunCause. An apply may not send one that is not listed.
+type JobRunCause int32
+
+const (
+	JobRunCause_JOB_RUN_CAUSE_UNSPECIFIED  JobRunCause = 0
+	JobRunCause_JOB_RUN_CAUSE_PERSON       JobRunCause = 1
+	JobRunCause_JOB_RUN_CAUSE_SCHEDULE     JobRunCause = 2
+	JobRunCause_JOB_RUN_CAUSE_AFTER_JOB    JobRunCause = 3
+	JobRunCause_JOB_RUN_CAUSE_AFTER_DEPLOY JobRunCause = 4
+)
+
+// Enum value maps for JobRunCause.
+var (
+	JobRunCause_name = map[int32]string{
+		0: "JOB_RUN_CAUSE_UNSPECIFIED",
+		1: "JOB_RUN_CAUSE_PERSON",
+		2: "JOB_RUN_CAUSE_SCHEDULE",
+		3: "JOB_RUN_CAUSE_AFTER_JOB",
+		4: "JOB_RUN_CAUSE_AFTER_DEPLOY",
+	}
+	JobRunCause_value = map[string]int32{
+		"JOB_RUN_CAUSE_UNSPECIFIED":  0,
+		"JOB_RUN_CAUSE_PERSON":       1,
+		"JOB_RUN_CAUSE_SCHEDULE":     2,
+		"JOB_RUN_CAUSE_AFTER_JOB":    3,
+		"JOB_RUN_CAUSE_AFTER_DEPLOY": 4,
+	}
+)
+
+func (x JobRunCause) Enum() *JobRunCause {
+	p := new(JobRunCause)
+	*p = x
+	return p
+}
+
+func (x JobRunCause) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JobRunCause) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_agentapi_agent_proto_enumTypes[16].Descriptor()
+}
+
+func (JobRunCause) Type() protoreflect.EnumType {
+	return &file_internal_agentapi_agent_proto_enumTypes[16]
+}
+
+func (x JobRunCause) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JobRunCause.Descriptor instead.
+func (JobRunCause) EnumDescriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{16}
+}
+
+// JobLogState is host.JobLogState. Unspecified is one the agent does not know.
+type JobLogState int32
+
+const (
+	JobLogState_JOB_LOG_STATE_UNSPECIFIED JobLogState = 0
+	// None is a run that has not ended, or that never ran.
+	JobLogState_JOB_LOG_STATE_NONE JobLogState = 1
+	JobLogState_JOB_LOG_STATE_KEPT JobLogState = 2
+	// Cut is a log of which only the end is there.
+	JobLogState_JOB_LOG_STATE_CUT         JobLogState = 3
+	JobLogState_JOB_LOG_STATE_UNAVAILABLE JobLogState = 4
+)
+
+// Enum value maps for JobLogState.
+var (
+	JobLogState_name = map[int32]string{
+		0: "JOB_LOG_STATE_UNSPECIFIED",
+		1: "JOB_LOG_STATE_NONE",
+		2: "JOB_LOG_STATE_KEPT",
+		3: "JOB_LOG_STATE_CUT",
+		4: "JOB_LOG_STATE_UNAVAILABLE",
+	}
+	JobLogState_value = map[string]int32{
+		"JOB_LOG_STATE_UNSPECIFIED": 0,
+		"JOB_LOG_STATE_NONE":        1,
+		"JOB_LOG_STATE_KEPT":        2,
+		"JOB_LOG_STATE_CUT":         3,
+		"JOB_LOG_STATE_UNAVAILABLE": 4,
+	}
+)
+
+func (x JobLogState) Enum() *JobLogState {
+	p := new(JobLogState)
+	*p = x
+	return p
+}
+
+func (x JobLogState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JobLogState) Descriptor() protoreflect.EnumDescriptor {
+	return file_internal_agentapi_agent_proto_enumTypes[17].Descriptor()
+}
+
+func (JobLogState) Type() protoreflect.EnumType {
+	return &file_internal_agentapi_agent_proto_enumTypes[17]
+}
+
+func (x JobLogState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JobLogState.Descriptor instead.
+func (JobLogState) EnumDescriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{17}
+}
+
 type MoveRole int32
 
 const (
@@ -931,11 +1168,11 @@ func (x MoveRole) String() string {
 }
 
 func (MoveRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_internal_agentapi_agent_proto_enumTypes[14].Descriptor()
+	return file_internal_agentapi_agent_proto_enumTypes[18].Descriptor()
 }
 
 func (MoveRole) Type() protoreflect.EnumType {
-	return &file_internal_agentapi_agent_proto_enumTypes[14]
+	return &file_internal_agentapi_agent_proto_enumTypes[18]
 }
 
 func (x MoveRole) Number() protoreflect.EnumNumber {
@@ -944,7 +1181,7 @@ func (x MoveRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MoveRole.Descriptor instead.
 func (MoveRole) EnumDescriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{14}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{18}
 }
 
 type StorageState int32
@@ -985,11 +1222,11 @@ func (x StorageState) String() string {
 }
 
 func (StorageState) Descriptor() protoreflect.EnumDescriptor {
-	return file_internal_agentapi_agent_proto_enumTypes[15].Descriptor()
+	return file_internal_agentapi_agent_proto_enumTypes[19].Descriptor()
 }
 
 func (StorageState) Type() protoreflect.EnumType {
-	return &file_internal_agentapi_agent_proto_enumTypes[15]
+	return &file_internal_agentapi_agent_proto_enumTypes[19]
 }
 
 func (x StorageState) Number() protoreflect.EnumNumber {
@@ -998,7 +1235,7 @@ func (x StorageState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StorageState.Descriptor instead.
 func (StorageState) EnumDescriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{15}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{19}
 }
 
 type DescribeRequest struct {
@@ -7588,7 +7825,10 @@ type DeployPlan struct {
 	Imports        []string `protobuf:"bytes,13,rep,name=imports,proto3" json:"imports,omitempty"`
 	ImportsUnknown bool     `protobuf:"varint,14,opt,name=imports_unknown,json=importsUnknown,proto3" json:"imports_unknown,omitempty"`
 	// held is host.Plan.Held.
-	Held          []*HeldContainer `protobuf:"bytes,15,rep,name=held,proto3" json:"held,omitempty"`
+	Held []*HeldContainer `protobuf:"bytes,15,rep,name=held,proto3" json:"held,omitempty"`
+	// runs are host.Plan.Runs: the runs of jobs the request is in the way of. They
+	// are no part of digest.
+	Runs          []*PlannedRun `protobuf:"bytes,16,rep,name=runs,proto3" json:"runs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7724,6 +7964,13 @@ func (x *DeployPlan) GetImportsUnknown() bool {
 func (x *DeployPlan) GetHeld() []*HeldContainer {
 	if x != nil {
 		return x.Held
+	}
+	return nil
+}
+
+func (x *DeployPlan) GetRuns() []*PlannedRun {
+	if x != nil {
+		return x.Runs
 	}
 	return nil
 }
@@ -8630,7 +8877,14 @@ type ApplyRequest struct {
 	// logins sign in the pulls of this request. They are not part of request, so
 	// that neither the agent's journal nor the digest has them: the agent keeps
 	// them in memory while the request runs, and logs none.
-	Logins        []*RegistryCredentials `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
+	Logins []*RegistryCredentials `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
+	// stop_runs are host.ApplyRequest.StopRuns: PlannedRun.run of the runs that
+	// may be stopped. At most 100.
+	StopRuns []string `protobuf:"bytes,5,rep,name=stop_runs,json=stopRuns,proto3" json:"stop_runs,omitempty"`
+	// cause and actor are host.ApplyRequest's, for a job start only. Unspecified
+	// says nothing, which Dill takes for a person. actor is at most 200 bytes.
+	Cause         JobRunCause `protobuf:"varint,6,opt,name=cause,proto3,enum=brine.agent.v1.JobRunCause" json:"cause,omitempty"`
+	Actor         string      `protobuf:"bytes,7,opt,name=actor,proto3" json:"actor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8691,6 +8945,27 @@ func (x *ApplyRequest) GetLogins() []*RegistryCredentials {
 		return x.Logins
 	}
 	return nil
+}
+
+func (x *ApplyRequest) GetStopRuns() []string {
+	if x != nil {
+		return x.StopRuns
+	}
+	return nil
+}
+
+func (x *ApplyRequest) GetCause() JobRunCause {
+	if x != nil {
+		return x.Cause
+	}
+	return JobRunCause_JOB_RUN_CAUSE_UNSPECIFIED
+}
+
+func (x *ApplyRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
 }
 
 // ApplyResponse is one message of the stream: events while it runs, then one
@@ -10744,6 +11019,1126 @@ func (x *DataSnapshot) GetRemoveRequestId() string {
 	return ""
 }
 
+// JobRun is host.JobRunRecord.
+type JobRun struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Job   string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
+	Cause JobRunCause            `protobuf:"varint,3,opt,name=cause,proto3,enum=brine.agent.v1.JobRunCause" json:"cause,omitempty"`
+	Actor string                 `protobuf:"bytes,4,opt,name=actor,proto3" json:"actor,omitempty"`
+	State JobRunState            `protobuf:"varint,5,opt,name=state,proto3,enum=brine.agent.v1.JobRunState" json:"state,omitempty"`
+	// reason and about say why it failed, as Dill words it.
+	Reason   string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	About    *DeployResource        `protobuf:"bytes,7,opt,name=about,proto3" json:"about,omitempty"`
+	Detail   string                 `protobuf:"bytes,8,opt,name=detail,proto3" json:"detail,omitempty"`
+	Deploy   string                 `protobuf:"bytes,9,opt,name=deploy,proto3" json:"deploy,omitempty"`
+	Attempt  uint32                 `protobuf:"varint,10,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Attempts uint32                 `protobuf:"varint,11,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	Asked    *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=asked,proto3" json:"asked,omitempty"`
+	// started and ended are unset where the engine has none.
+	Started *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=started,proto3" json:"started,omitempty"`
+	Ended   *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=ended,proto3" json:"ended,omitempty"`
+	// exit_code is unset unless the engine told it.
+	ExitCode        *int32          `protobuf:"varint,15,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	Container       string          `protobuf:"bytes,16,opt,name=container,proto3" json:"container,omitempty"`
+	WaitsFor        *DeployResource `protobuf:"bytes,17,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
+	StoppedBy       string          `protobuf:"bytes,18,opt,name=stopped_by,json=stoppedBy,proto3" json:"stopped_by,omitempty"`
+	StoppedByDeploy string          `protobuf:"bytes,19,opt,name=stopped_by_deploy,json=stoppedByDeploy,proto3" json:"stopped_by_deploy,omitempty"`
+	ReplacementDue  bool            `protobuf:"varint,20,opt,name=replacement_due,json=replacementDue,proto3" json:"replacement_due,omitempty"`
+	Replacement     string          `protobuf:"bytes,21,opt,name=replacement,proto3" json:"replacement,omitempty"`
+	Log             JobLogState     `protobuf:"varint,22,opt,name=log,proto3,enum=brine.agent.v1.JobLogState" json:"log,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *JobRun) Reset() {
+	*x = JobRun{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[139]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobRun) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobRun) ProtoMessage() {}
+
+func (x *JobRun) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[139]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobRun.ProtoReflect.Descriptor instead.
+func (*JobRun) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{139}
+}
+
+func (x *JobRun) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *JobRun) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
+}
+
+func (x *JobRun) GetCause() JobRunCause {
+	if x != nil {
+		return x.Cause
+	}
+	return JobRunCause_JOB_RUN_CAUSE_UNSPECIFIED
+}
+
+func (x *JobRun) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *JobRun) GetState() JobRunState {
+	if x != nil {
+		return x.State
+	}
+	return JobRunState_JOB_RUN_STATE_UNSPECIFIED
+}
+
+func (x *JobRun) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *JobRun) GetAbout() *DeployResource {
+	if x != nil {
+		return x.About
+	}
+	return nil
+}
+
+func (x *JobRun) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *JobRun) GetDeploy() string {
+	if x != nil {
+		return x.Deploy
+	}
+	return ""
+}
+
+func (x *JobRun) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *JobRun) GetAttempts() uint32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *JobRun) GetAsked() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Asked
+	}
+	return nil
+}
+
+func (x *JobRun) GetStarted() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Started
+	}
+	return nil
+}
+
+func (x *JobRun) GetEnded() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Ended
+	}
+	return nil
+}
+
+func (x *JobRun) GetExitCode() int32 {
+	if x != nil && x.ExitCode != nil {
+		return *x.ExitCode
+	}
+	return 0
+}
+
+func (x *JobRun) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *JobRun) GetWaitsFor() *DeployResource {
+	if x != nil {
+		return x.WaitsFor
+	}
+	return nil
+}
+
+func (x *JobRun) GetStoppedBy() string {
+	if x != nil {
+		return x.StoppedBy
+	}
+	return ""
+}
+
+func (x *JobRun) GetStoppedByDeploy() string {
+	if x != nil {
+		return x.StoppedByDeploy
+	}
+	return ""
+}
+
+func (x *JobRun) GetReplacementDue() bool {
+	if x != nil {
+		return x.ReplacementDue
+	}
+	return false
+}
+
+func (x *JobRun) GetReplacement() string {
+	if x != nil {
+		return x.Replacement
+	}
+	return ""
+}
+
+func (x *JobRun) GetLog() JobLogState {
+	if x != nil {
+		return x.Log
+	}
+	return JobLogState_JOB_LOG_STATE_UNSPECIFIED
+}
+
+// JobStatus is host.JobStatus.
+type JobStatus struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Name     string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Manual   bool                   `protobuf:"varint,2,opt,name=manual,proto3" json:"manual,omitempty"`
+	OnDeploy JobOnDeploy            `protobuf:"varint,3,opt,name=on_deploy,json=onDeploy,proto3,enum=brine.agent.v1.JobOnDeploy" json:"on_deploy,omitempty"`
+	// timeout is unset for none.
+	Timeout *durationpb.Duration `protobuf:"bytes,4,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	// current is the run that waits or runs, and last the newest that ended.
+	Current   *JobRun                `protobuf:"bytes,5,opt,name=current,proto3" json:"current,omitempty"`
+	Last      *JobRun                `protobuf:"bytes,6,opt,name=last,proto3" json:"last,omitempty"`
+	Succeeded *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	Usual     *durationpb.Duration   `protobuf:"bytes,8,opt,name=usual,proto3" json:"usual,omitempty"`
+	Skipped   uint32                 `protobuf:"varint,9,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	SkippedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=skipped_at,json=skippedAt,proto3" json:"skipped_at,omitempty"`
+	// removed is a job the last up no longer had, listed for its run.
+	Removed       bool `protobuf:"varint,11,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobStatus) Reset() {
+	*x = JobStatus{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[140]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobStatus) ProtoMessage() {}
+
+func (x *JobStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[140]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobStatus.ProtoReflect.Descriptor instead.
+func (*JobStatus) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{140}
+}
+
+func (x *JobStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *JobStatus) GetManual() bool {
+	if x != nil {
+		return x.Manual
+	}
+	return false
+}
+
+func (x *JobStatus) GetOnDeploy() JobOnDeploy {
+	if x != nil {
+		return x.OnDeploy
+	}
+	return JobOnDeploy_JOB_ON_DEPLOY_UNSPECIFIED
+}
+
+func (x *JobStatus) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
+	}
+	return nil
+}
+
+func (x *JobStatus) GetCurrent() *JobRun {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *JobStatus) GetLast() *JobRun {
+	if x != nil {
+		return x.Last
+	}
+	return nil
+}
+
+func (x *JobStatus) GetSucceeded() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Succeeded
+	}
+	return nil
+}
+
+func (x *JobStatus) GetUsual() *durationpb.Duration {
+	if x != nil {
+		return x.Usual
+	}
+	return nil
+}
+
+func (x *JobStatus) GetSkipped() uint32 {
+	if x != nil {
+		return x.Skipped
+	}
+	return 0
+}
+
+func (x *JobStatus) GetSkippedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SkippedAt
+	}
+	return nil
+}
+
+func (x *JobStatus) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+// PlannedRun is host.PlanRun.
+type PlannedRun struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// run is what ApplyRequest.stop_runs names.
+	Run           string                 `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	Job           string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
+	State         JobRunState            `protobuf:"varint,3,opt,name=state,proto3,enum=brine.agent.v1.JobRunState" json:"state,omitempty"`
+	Started       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started,proto3" json:"started,omitempty"`
+	Usual         *durationpb.Duration   `protobuf:"bytes,5,opt,name=usual,proto3" json:"usual,omitempty"`
+	OnDeploy      JobOnDeploy            `protobuf:"varint,6,opt,name=on_deploy,json=onDeploy,proto3,enum=brine.agent.v1.JobOnDeploy" json:"on_deploy,omitempty"`
+	Unstarted     bool                   `protobuf:"varint,7,opt,name=unstarted,proto3" json:"unstarted,omitempty"`
+	Named         string                 `protobuf:"bytes,8,opt,name=named,proto3" json:"named,omitempty"`
+	About         []*DeployResource      `protobuf:"bytes,9,rep,name=about,proto3" json:"about,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlannedRun) Reset() {
+	*x = PlannedRun{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[141]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlannedRun) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlannedRun) ProtoMessage() {}
+
+func (x *PlannedRun) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[141]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlannedRun.ProtoReflect.Descriptor instead.
+func (*PlannedRun) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{141}
+}
+
+func (x *PlannedRun) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+func (x *PlannedRun) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
+}
+
+func (x *PlannedRun) GetState() JobRunState {
+	if x != nil {
+		return x.State
+	}
+	return JobRunState_JOB_RUN_STATE_UNSPECIFIED
+}
+
+func (x *PlannedRun) GetStarted() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Started
+	}
+	return nil
+}
+
+func (x *PlannedRun) GetUsual() *durationpb.Duration {
+	if x != nil {
+		return x.Usual
+	}
+	return nil
+}
+
+func (x *PlannedRun) GetOnDeploy() JobOnDeploy {
+	if x != nil {
+		return x.OnDeploy
+	}
+	return JobOnDeploy_JOB_ON_DEPLOY_UNSPECIFIED
+}
+
+func (x *PlannedRun) GetUnstarted() bool {
+	if x != nil {
+		return x.Unstarted
+	}
+	return false
+}
+
+func (x *PlannedRun) GetNamed() string {
+	if x != nil {
+		return x.Named
+	}
+	return ""
+}
+
+func (x *PlannedRun) GetAbout() []*DeployResource {
+	if x != nil {
+		return x.About
+	}
+	return nil
+}
+
+type ListJobsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stack         string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobsRequest) Reset() {
+	*x = ListJobsRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[142]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobsRequest) ProtoMessage() {}
+
+func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[142]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobsRequest.ProtoReflect.Descriptor instead.
+func (*ListJobsRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{142}
+}
+
+func (x *ListJobsRequest) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+type ListJobsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*ListJobsResponse_Jobs
+	//	*ListJobsResponse_Refusal
+	Answer        isListJobsResponse_Answer `protobuf_oneof:"answer"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobsResponse) Reset() {
+	*x = ListJobsResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[143]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobsResponse) ProtoMessage() {}
+
+func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[143]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobsResponse.ProtoReflect.Descriptor instead.
+func (*ListJobsResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{143}
+}
+
+func (x *ListJobsResponse) GetAnswer() isListJobsResponse_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *ListJobsResponse) GetJobs() *Jobs {
+	if x != nil {
+		if x, ok := x.Answer.(*ListJobsResponse_Jobs); ok {
+			return x.Jobs
+		}
+	}
+	return nil
+}
+
+func (x *ListJobsResponse) GetRefusal() *Refusal {
+	if x != nil {
+		if x, ok := x.Answer.(*ListJobsResponse_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return nil
+}
+
+type isListJobsResponse_Answer interface {
+	isListJobsResponse_Answer()
+}
+
+type ListJobsResponse_Jobs struct {
+	Jobs *Jobs `protobuf:"bytes,1,opt,name=jobs,proto3,oneof"`
+}
+
+type ListJobsResponse_Refusal struct {
+	Refusal *Refusal `protobuf:"bytes,2,opt,name=refusal,proto3,oneof"`
+}
+
+func (*ListJobsResponse_Jobs) isListJobsResponse_Answer() {}
+
+func (*ListJobsResponse_Refusal) isListJobsResponse_Answer() {}
+
+// Jobs is host.JobList.
+type Jobs struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// known is false when no up is recorded, which is not the same as no jobs.
+	Known         bool         `protobuf:"varint,1,opt,name=known,proto3" json:"known,omitempty"`
+	Items         []*JobStatus `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Jobs) Reset() {
+	*x = Jobs{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[144]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Jobs) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Jobs) ProtoMessage() {}
+
+func (x *Jobs) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[144]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Jobs.ProtoReflect.Descriptor instead.
+func (*Jobs) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{144}
+}
+
+func (x *Jobs) GetKnown() bool {
+	if x != nil {
+		return x.Known
+	}
+	return false
+}
+
+func (x *Jobs) GetItems() []*JobStatus {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ListJobRunsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Stack string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	// job is the job's name, at most 256 bytes.
+	Job           string `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobRunsRequest) Reset() {
+	*x = ListJobRunsRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[145]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobRunsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobRunsRequest) ProtoMessage() {}
+
+func (x *ListJobRunsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[145]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobRunsRequest.ProtoReflect.Descriptor instead.
+func (*ListJobRunsRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{145}
+}
+
+func (x *ListJobRunsRequest) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *ListJobRunsRequest) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
+}
+
+type ListJobRunsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*ListJobRunsResponse_Runs
+	//	*ListJobRunsResponse_Refusal
+	Answer        isListJobRunsResponse_Answer `protobuf_oneof:"answer"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobRunsResponse) Reset() {
+	*x = ListJobRunsResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[146]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobRunsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobRunsResponse) ProtoMessage() {}
+
+func (x *ListJobRunsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[146]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobRunsResponse.ProtoReflect.Descriptor instead.
+func (*ListJobRunsResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{146}
+}
+
+func (x *ListJobRunsResponse) GetAnswer() isListJobRunsResponse_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *ListJobRunsResponse) GetRuns() *JobRuns {
+	if x != nil {
+		if x, ok := x.Answer.(*ListJobRunsResponse_Runs); ok {
+			return x.Runs
+		}
+	}
+	return nil
+}
+
+func (x *ListJobRunsResponse) GetRefusal() *Refusal {
+	if x != nil {
+		if x, ok := x.Answer.(*ListJobRunsResponse_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return nil
+}
+
+type isListJobRunsResponse_Answer interface {
+	isListJobRunsResponse_Answer()
+}
+
+type ListJobRunsResponse_Runs struct {
+	Runs *JobRuns `protobuf:"bytes,1,opt,name=runs,proto3,oneof"`
+}
+
+type ListJobRunsResponse_Refusal struct {
+	Refusal *Refusal `protobuf:"bytes,2,opt,name=refusal,proto3,oneof"`
+}
+
+func (*ListJobRunsResponse_Runs) isListJobRunsResponse_Answer() {}
+
+func (*ListJobRunsResponse_Refusal) isListJobRunsResponse_Answer() {}
+
+type JobRuns struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*JobRun              `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobRuns) Reset() {
+	*x = JobRuns{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[147]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobRuns) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobRuns) ProtoMessage() {}
+
+func (x *JobRuns) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[147]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobRuns.ProtoReflect.Descriptor instead.
+func (*JobRuns) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{147}
+}
+
+func (x *JobRuns) GetItems() []*JobRun {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ReadJobLogRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Stack string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	Job   string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
+	// run_id is JobRun.id.
+	RunId         string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadJobLogRequest) Reset() {
+	*x = ReadJobLogRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[148]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadJobLogRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadJobLogRequest) ProtoMessage() {}
+
+func (x *ReadJobLogRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[148]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadJobLogRequest.ProtoReflect.Descriptor instead.
+func (*ReadJobLogRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{148}
+}
+
+func (x *ReadJobLogRequest) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *ReadJobLogRequest) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
+}
+
+func (x *ReadJobLogRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+// A refusal is "not_found" where there is no log, and "log_unavailable" where a
+// run that has not ended has output that cannot be shown.
+type ReadJobLogResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*ReadJobLogResponse_Log
+	//	*ReadJobLogResponse_Refusal
+	Answer        isReadJobLogResponse_Answer `protobuf_oneof:"answer"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadJobLogResponse) Reset() {
+	*x = ReadJobLogResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[149]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadJobLogResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadJobLogResponse) ProtoMessage() {}
+
+func (x *ReadJobLogResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[149]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadJobLogResponse.ProtoReflect.Descriptor instead.
+func (*ReadJobLogResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{149}
+}
+
+func (x *ReadJobLogResponse) GetAnswer() isReadJobLogResponse_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *ReadJobLogResponse) GetLog() *JobLog {
+	if x != nil {
+		if x, ok := x.Answer.(*ReadJobLogResponse_Log); ok {
+			return x.Log
+		}
+	}
+	return nil
+}
+
+func (x *ReadJobLogResponse) GetRefusal() *Refusal {
+	if x != nil {
+		if x, ok := x.Answer.(*ReadJobLogResponse_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return nil
+}
+
+type isReadJobLogResponse_Answer interface {
+	isReadJobLogResponse_Answer()
+}
+
+type ReadJobLogResponse_Log struct {
+	Log *JobLog `protobuf:"bytes,1,opt,name=log,proto3,oneof"`
+}
+
+type ReadJobLogResponse_Refusal struct {
+	Refusal *Refusal `protobuf:"bytes,2,opt,name=refusal,proto3,oneof"`
+}
+
+func (*ReadJobLogResponse_Log) isReadJobLogResponse_Answer() {}
+
+func (*ReadJobLogResponse_Refusal) isReadJobLogResponse_Answer() {}
+
+type JobLog struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// text is at most the last 256 KB.
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// state is kept or cut.
+	State         JobLogState `protobuf:"varint,2,opt,name=state,proto3,enum=brine.agent.v1.JobLogState" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobLog) Reset() {
+	*x = JobLog{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobLog) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobLog) ProtoMessage() {}
+
+func (x *JobLog) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobLog.ProtoReflect.Descriptor instead.
+func (*JobLog) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{150}
+}
+
+func (x *JobLog) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *JobLog) GetState() JobLogState {
+	if x != nil {
+		return x.State
+	}
+	return JobLogState_JOB_LOG_STATE_UNSPECIFIED
+}
+
+type StopJobRunRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Stack string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	RunId string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// by is who stops it, in at most 200 bytes.
+	By            string `protobuf:"bytes,3,opt,name=by,proto3" json:"by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopJobRunRequest) Reset() {
+	*x = StopJobRunRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopJobRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopJobRunRequest) ProtoMessage() {}
+
+func (x *StopJobRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopJobRunRequest.ProtoReflect.Descriptor instead.
+func (*StopJobRunRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{151}
+}
+
+func (x *StopJobRunRequest) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *StopJobRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *StopJobRunRequest) GetBy() string {
+	if x != nil {
+		return x.By
+	}
+	return ""
+}
+
+// StopJobRunResponse is empty on success. A refusal is "not_found" for no such
+// run and "invalid_request" for one that has ended. After another, the wish may
+// be recorded, and the agent goes on stopping the run.
+type StopJobRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Refusal       *Refusal               `protobuf:"bytes,1,opt,name=refusal,proto3" json:"refusal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopJobRunResponse) Reset() {
+	*x = StopJobRunResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopJobRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopJobRunResponse) ProtoMessage() {}
+
+func (x *StopJobRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopJobRunResponse.ProtoReflect.Descriptor instead.
+func (*StopJobRunResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{152}
+}
+
+func (x *StopJobRunResponse) GetRefusal() *Refusal {
+	if x != nil {
+		return x.Refusal
+	}
+	return nil
+}
+
 type ListSnapshotsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// stack limits the list to the snapshots uploaded for it.
@@ -10754,7 +12149,7 @@ type ListSnapshotsRequest struct {
 
 func (x *ListSnapshotsRequest) Reset() {
 	*x = ListSnapshotsRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[139]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10766,7 +12161,7 @@ func (x *ListSnapshotsRequest) String() string {
 func (*ListSnapshotsRequest) ProtoMessage() {}
 
 func (x *ListSnapshotsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[139]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10779,7 +12174,7 @@ func (x *ListSnapshotsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSnapshotsRequest.ProtoReflect.Descriptor instead.
 func (*ListSnapshotsRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{139}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *ListSnapshotsRequest) GetStack() string {
@@ -10798,7 +12193,7 @@ type ListSnapshotsResponse struct {
 
 func (x *ListSnapshotsResponse) Reset() {
 	*x = ListSnapshotsResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[140]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10810,7 +12205,7 @@ func (x *ListSnapshotsResponse) String() string {
 func (*ListSnapshotsResponse) ProtoMessage() {}
 
 func (x *ListSnapshotsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[140]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10823,7 +12218,7 @@ func (x *ListSnapshotsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSnapshotsResponse.ProtoReflect.Descriptor instead.
 func (*ListSnapshotsResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{140}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *ListSnapshotsResponse) GetSnapshots() []*Snapshot {
@@ -10852,7 +12247,7 @@ type Snapshot struct {
 
 func (x *Snapshot) Reset() {
 	*x = Snapshot{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[141]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10864,7 +12259,7 @@ func (x *Snapshot) String() string {
 func (*Snapshot) ProtoMessage() {}
 
 func (x *Snapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[141]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10877,7 +12272,7 @@ func (x *Snapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Snapshot.ProtoReflect.Descriptor instead.
 func (*Snapshot) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{141}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *Snapshot) GetSnapshotId() string {
@@ -10947,7 +12342,7 @@ type RemoveSnapshotRequest struct {
 
 func (x *RemoveSnapshotRequest) Reset() {
 	*x = RemoveSnapshotRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[142]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10959,7 +12354,7 @@ func (x *RemoveSnapshotRequest) String() string {
 func (*RemoveSnapshotRequest) ProtoMessage() {}
 
 func (x *RemoveSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[142]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10972,7 +12367,7 @@ func (x *RemoveSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*RemoveSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{142}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *RemoveSnapshotRequest) GetSnapshotId() string {
@@ -10990,7 +12385,7 @@ type RemoveSnapshotResponse struct {
 
 func (x *RemoveSnapshotResponse) Reset() {
 	*x = RemoveSnapshotResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[143]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11002,7 +12397,7 @@ func (x *RemoveSnapshotResponse) String() string {
 func (*RemoveSnapshotResponse) ProtoMessage() {}
 
 func (x *RemoveSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[143]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11015,7 +12410,7 @@ func (x *RemoveSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*RemoveSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{143}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{157}
 }
 
 // CancelRequest asks the agent to cancel a running Apply with Dill's cancel
@@ -11030,7 +12425,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[144]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11042,7 +12437,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[144]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11055,7 +12450,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{144}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *CancelRequest) GetRequestId() string {
@@ -11077,7 +12472,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[145]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11089,7 +12484,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[145]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11102,7 +12497,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{145}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *CancelResponse) GetAnswer() *RecordAnswer {
@@ -11141,7 +12536,7 @@ type MoveItem struct {
 
 func (x *MoveItem) Reset() {
 	*x = MoveItem{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[146]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11153,7 +12548,7 @@ func (x *MoveItem) String() string {
 func (*MoveItem) ProtoMessage() {}
 
 func (x *MoveItem) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[146]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11166,7 +12561,7 @@ func (x *MoveItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveItem.ProtoReflect.Descriptor instead.
 func (*MoveItem) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{146}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *MoveItem) GetKind() string {
@@ -11248,7 +12643,7 @@ type MoveReason struct {
 
 func (x *MoveReason) Reset() {
 	*x = MoveReason{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[147]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11260,7 +12655,7 @@ func (x *MoveReason) String() string {
 func (*MoveReason) ProtoMessage() {}
 
 func (x *MoveReason) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[147]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11273,7 +12668,7 @@ func (x *MoveReason) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveReason.ProtoReflect.Descriptor instead.
 func (*MoveReason) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{147}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *MoveReason) GetCode() string {
@@ -11326,7 +12721,7 @@ type MoveHost struct {
 
 func (x *MoveHost) Reset() {
 	*x = MoveHost{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[148]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11338,7 +12733,7 @@ func (x *MoveHost) String() string {
 func (*MoveHost) ProtoMessage() {}
 
 func (x *MoveHost) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[148]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11351,7 +12746,7 @@ func (x *MoveHost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveHost.ProtoReflect.Descriptor instead.
 func (*MoveHost) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{148}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *MoveHost) GetEngine() EngineKind {
@@ -11393,7 +12788,7 @@ type MoveSurvey struct {
 
 func (x *MoveSurvey) Reset() {
 	*x = MoveSurvey{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[149]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11405,7 +12800,7 @@ func (x *MoveSurvey) String() string {
 func (*MoveSurvey) ProtoMessage() {}
 
 func (x *MoveSurvey) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[149]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11418,7 +12813,7 @@ func (x *MoveSurvey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveSurvey.ProtoReflect.Descriptor instead.
 func (*MoveSurvey) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{149}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *MoveSurvey) GetHost() *MoveHost {
@@ -11452,7 +12847,7 @@ type SurveyMoveRequest struct {
 
 func (x *SurveyMoveRequest) Reset() {
 	*x = SurveyMoveRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11464,7 +12859,7 @@ func (x *SurveyMoveRequest) String() string {
 func (*SurveyMoveRequest) ProtoMessage() {}
 
 func (x *SurveyMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11477,7 +12872,7 @@ func (x *SurveyMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SurveyMoveRequest.ProtoReflect.Descriptor instead.
 func (*SurveyMoveRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{150}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *SurveyMoveRequest) GetStack() string {
@@ -11508,7 +12903,7 @@ type SurveyMoveResponse struct {
 
 func (x *SurveyMoveResponse) Reset() {
 	*x = SurveyMoveResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11520,7 +12915,7 @@ func (x *SurveyMoveResponse) String() string {
 func (*SurveyMoveResponse) ProtoMessage() {}
 
 func (x *SurveyMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11533,7 +12928,7 @@ func (x *SurveyMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SurveyMoveResponse.ProtoReflect.Descriptor instead.
 func (*SurveyMoveResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{151}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *SurveyMoveResponse) GetPart() isSurveyMoveResponse_Part {
@@ -11608,7 +13003,7 @@ type CheckMoveTargetRequest struct {
 
 func (x *CheckMoveTargetRequest) Reset() {
 	*x = CheckMoveTargetRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11620,7 +13015,7 @@ func (x *CheckMoveTargetRequest) String() string {
 func (*CheckMoveTargetRequest) ProtoMessage() {}
 
 func (x *CheckMoveTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11633,7 +13028,7 @@ func (x *CheckMoveTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMoveTargetRequest.ProtoReflect.Descriptor instead.
 func (*CheckMoveTargetRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{152}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *CheckMoveTargetRequest) GetStack() string {
@@ -11670,7 +13065,7 @@ type CheckMoveTargetResponse struct {
 
 func (x *CheckMoveTargetResponse) Reset() {
 	*x = CheckMoveTargetResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11682,7 +13077,7 @@ func (x *CheckMoveTargetResponse) String() string {
 func (*CheckMoveTargetResponse) ProtoMessage() {}
 
 func (x *CheckMoveTargetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11695,7 +13090,7 @@ func (x *CheckMoveTargetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMoveTargetResponse.ProtoReflect.Descriptor instead.
 func (*CheckMoveTargetResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{153}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *CheckMoveTargetResponse) GetAnswer() isCheckMoveTargetResponse_Answer {
@@ -11753,7 +13148,7 @@ type MoveTarget struct {
 
 func (x *MoveTarget) Reset() {
 	*x = MoveTarget{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11765,7 +13160,7 @@ func (x *MoveTarget) String() string {
 func (*MoveTarget) ProtoMessage() {}
 
 func (x *MoveTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11778,7 +13173,7 @@ func (x *MoveTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTarget.ProtoReflect.Descriptor instead.
 func (*MoveTarget) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{154}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *MoveTarget) GetHost() *MoveHost {
@@ -11821,7 +13216,7 @@ type MarkMoveRequest struct {
 
 func (x *MarkMoveRequest) Reset() {
 	*x = MarkMoveRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11833,7 +13228,7 @@ func (x *MarkMoveRequest) String() string {
 func (*MarkMoveRequest) ProtoMessage() {}
 
 func (x *MarkMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11846,7 +13241,7 @@ func (x *MarkMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkMoveRequest.ProtoReflect.Descriptor instead.
 func (*MarkMoveRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{155}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *MarkMoveRequest) GetStack() string {
@@ -11901,7 +13296,7 @@ type MoveState struct {
 
 func (x *MoveState) Reset() {
 	*x = MoveState{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11913,7 +13308,7 @@ func (x *MoveState) String() string {
 func (*MoveState) ProtoMessage() {}
 
 func (x *MoveState) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11926,7 +13321,7 @@ func (x *MoveState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveState.ProtoReflect.Descriptor instead.
 func (*MoveState) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{156}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *MoveState) GetMoveId() string {
@@ -11980,7 +13375,7 @@ type MoveItemState struct {
 
 func (x *MoveItemState) Reset() {
 	*x = MoveItemState{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11992,7 +13387,7 @@ func (x *MoveItemState) String() string {
 func (*MoveItemState) ProtoMessage() {}
 
 func (x *MoveItemState) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12005,7 +13400,7 @@ func (x *MoveItemState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveItemState.ProtoReflect.Descriptor instead.
 func (*MoveItemState) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{157}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *MoveItemState) GetItem() *MoveItem {
@@ -12051,7 +13446,7 @@ type MoveAnswer struct {
 
 func (x *MoveAnswer) Reset() {
 	*x = MoveAnswer{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12063,7 +13458,7 @@ func (x *MoveAnswer) String() string {
 func (*MoveAnswer) ProtoMessage() {}
 
 func (x *MoveAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12076,7 +13471,7 @@ func (x *MoveAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveAnswer.ProtoReflect.Descriptor instead.
 func (*MoveAnswer) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{158}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *MoveAnswer) GetAnswer() isMoveAnswer_Answer {
@@ -12129,7 +13524,7 @@ type MarkMoveResponse struct {
 
 func (x *MarkMoveResponse) Reset() {
 	*x = MarkMoveResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12141,7 +13536,7 @@ func (x *MarkMoveResponse) String() string {
 func (*MarkMoveResponse) ProtoMessage() {}
 
 func (x *MarkMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12154,7 +13549,7 @@ func (x *MarkMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkMoveResponse.ProtoReflect.Descriptor instead.
 func (*MarkMoveResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{159}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *MarkMoveResponse) GetAnswer() *MoveAnswer {
@@ -12173,7 +13568,7 @@ type MoveStatusRequest struct {
 
 func (x *MoveStatusRequest) Reset() {
 	*x = MoveStatusRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12185,7 +13580,7 @@ func (x *MoveStatusRequest) String() string {
 func (*MoveStatusRequest) ProtoMessage() {}
 
 func (x *MoveStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12198,7 +13593,7 @@ func (x *MoveStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveStatusRequest.ProtoReflect.Descriptor instead.
 func (*MoveStatusRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{160}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *MoveStatusRequest) GetStack() string {
@@ -12217,7 +13612,7 @@ type MoveStatusResponse struct {
 
 func (x *MoveStatusResponse) Reset() {
 	*x = MoveStatusResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[161]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12229,7 +13624,7 @@ func (x *MoveStatusResponse) String() string {
 func (*MoveStatusResponse) ProtoMessage() {}
 
 func (x *MoveStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[161]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12242,7 +13637,7 @@ func (x *MoveStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveStatusResponse.ProtoReflect.Descriptor instead.
 func (*MoveStatusResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{161}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *MoveStatusResponse) GetAnswer() *MoveAnswer {
@@ -12265,7 +13660,7 @@ type MoveItemRef struct {
 
 func (x *MoveItemRef) Reset() {
 	*x = MoveItemRef{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[162]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12277,7 +13672,7 @@ func (x *MoveItemRef) String() string {
 func (*MoveItemRef) ProtoMessage() {}
 
 func (x *MoveItemRef) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[162]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12290,7 +13685,7 @@ func (x *MoveItemRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveItemRef.ProtoReflect.Descriptor instead.
 func (*MoveItemRef) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{162}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *MoveItemRef) GetStack() string {
@@ -12330,7 +13725,7 @@ type ReadMoveDataRequest struct {
 
 func (x *ReadMoveDataRequest) Reset() {
 	*x = ReadMoveDataRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[163]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12342,7 +13737,7 @@ func (x *ReadMoveDataRequest) String() string {
 func (*ReadMoveDataRequest) ProtoMessage() {}
 
 func (x *ReadMoveDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[163]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12355,7 +13750,7 @@ func (x *ReadMoveDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMoveDataRequest.ProtoReflect.Descriptor instead.
 func (*ReadMoveDataRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{163}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *ReadMoveDataRequest) GetItem() *MoveItemRef {
@@ -12379,7 +13774,7 @@ type ReadMoveDataResponse struct {
 
 func (x *ReadMoveDataResponse) Reset() {
 	*x = ReadMoveDataResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[164]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12391,7 +13786,7 @@ func (x *ReadMoveDataResponse) String() string {
 func (*ReadMoveDataResponse) ProtoMessage() {}
 
 func (x *ReadMoveDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[164]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12404,7 +13799,7 @@ func (x *ReadMoveDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMoveDataResponse.ProtoReflect.Descriptor instead.
 func (*ReadMoveDataResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{164}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *ReadMoveDataResponse) GetPart() isReadMoveDataResponse_Part {
@@ -12478,7 +13873,7 @@ type ReadMoveDataEnd struct {
 
 func (x *ReadMoveDataEnd) Reset() {
 	*x = ReadMoveDataEnd{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[165]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12490,7 +13885,7 @@ func (x *ReadMoveDataEnd) String() string {
 func (*ReadMoveDataEnd) ProtoMessage() {}
 
 func (x *ReadMoveDataEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[165]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12503,7 +13898,7 @@ func (x *ReadMoveDataEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMoveDataEnd.ProtoReflect.Descriptor instead.
 func (*ReadMoveDataEnd) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{165}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ReadMoveDataEnd) GetSha256() []byte {
@@ -12537,7 +13932,7 @@ type WriteMoveDataRequest struct {
 
 func (x *WriteMoveDataRequest) Reset() {
 	*x = WriteMoveDataRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[166]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12549,7 +13944,7 @@ func (x *WriteMoveDataRequest) String() string {
 func (*WriteMoveDataRequest) ProtoMessage() {}
 
 func (x *WriteMoveDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[166]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12562,7 +13957,7 @@ func (x *WriteMoveDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteMoveDataRequest.ProtoReflect.Descriptor instead.
 func (*WriteMoveDataRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{166}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *WriteMoveDataRequest) GetPart() isWriteMoveDataRequest_Part {
@@ -12631,7 +14026,7 @@ type WriteMoveDataResponse struct {
 
 func (x *WriteMoveDataResponse) Reset() {
 	*x = WriteMoveDataResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[167]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12643,7 +14038,7 @@ func (x *WriteMoveDataResponse) String() string {
 func (*WriteMoveDataResponse) ProtoMessage() {}
 
 func (x *WriteMoveDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[167]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12656,7 +14051,7 @@ func (x *WriteMoveDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteMoveDataResponse.ProtoReflect.Descriptor instead.
 func (*WriteMoveDataResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{167}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *WriteMoveDataResponse) GetAnswer() *MoveAnswer {
@@ -12675,7 +14070,7 @@ type VerifyMoveDataRequest struct {
 
 func (x *VerifyMoveDataRequest) Reset() {
 	*x = VerifyMoveDataRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[168]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12687,7 +14082,7 @@ func (x *VerifyMoveDataRequest) String() string {
 func (*VerifyMoveDataRequest) ProtoMessage() {}
 
 func (x *VerifyMoveDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[168]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12700,7 +14095,7 @@ func (x *VerifyMoveDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyMoveDataRequest.ProtoReflect.Descriptor instead.
 func (*VerifyMoveDataRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{168}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *VerifyMoveDataRequest) GetItem() *MoveItemRef {
@@ -12723,7 +14118,7 @@ type VerifyMoveDataResponse struct {
 
 func (x *VerifyMoveDataResponse) Reset() {
 	*x = VerifyMoveDataResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[169]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12735,7 +14130,7 @@ func (x *VerifyMoveDataResponse) String() string {
 func (*VerifyMoveDataResponse) ProtoMessage() {}
 
 func (x *VerifyMoveDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[169]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12748,7 +14143,7 @@ func (x *VerifyMoveDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyMoveDataResponse.ProtoReflect.Descriptor instead.
 func (*VerifyMoveDataResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{169}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *VerifyMoveDataResponse) GetPart() isVerifyMoveDataResponse_Part {
@@ -12804,7 +14199,7 @@ type FinishMoveRequest struct {
 
 func (x *FinishMoveRequest) Reset() {
 	*x = FinishMoveRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[170]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12816,7 +14211,7 @@ func (x *FinishMoveRequest) String() string {
 func (*FinishMoveRequest) ProtoMessage() {}
 
 func (x *FinishMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[170]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12829,7 +14224,7 @@ func (x *FinishMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMoveRequest.ProtoReflect.Descriptor instead.
 func (*FinishMoveRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{170}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *FinishMoveRequest) GetStack() string {
@@ -12855,7 +14250,7 @@ type FinishMoveResponse struct {
 
 func (x *FinishMoveResponse) Reset() {
 	*x = FinishMoveResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[171]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12867,7 +14262,7 @@ func (x *FinishMoveResponse) String() string {
 func (*FinishMoveResponse) ProtoMessage() {}
 
 func (x *FinishMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[171]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12880,7 +14275,7 @@ func (x *FinishMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMoveResponse.ProtoReflect.Descriptor instead.
 func (*FinishMoveResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{171}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *FinishMoveResponse) GetAnswer() *MoveAnswer {
@@ -12900,7 +14295,7 @@ type CancelMoveRequest struct {
 
 func (x *CancelMoveRequest) Reset() {
 	*x = CancelMoveRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[172]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12912,7 +14307,7 @@ func (x *CancelMoveRequest) String() string {
 func (*CancelMoveRequest) ProtoMessage() {}
 
 func (x *CancelMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[172]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12925,7 +14320,7 @@ func (x *CancelMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelMoveRequest.ProtoReflect.Descriptor instead.
 func (*CancelMoveRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{172}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *CancelMoveRequest) GetStack() string {
@@ -12951,7 +14346,7 @@ type CancelMoveResponse struct {
 
 func (x *CancelMoveResponse) Reset() {
 	*x = CancelMoveResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[173]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12963,7 +14358,7 @@ func (x *CancelMoveResponse) String() string {
 func (*CancelMoveResponse) ProtoMessage() {}
 
 func (x *CancelMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[173]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12976,7 +14371,7 @@ func (x *CancelMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelMoveResponse.ProtoReflect.Descriptor instead.
 func (*CancelMoveResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{173}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *CancelMoveResponse) GetAnswer() *MoveAnswer {
@@ -13004,7 +14399,7 @@ type FilePlace struct {
 
 func (x *FilePlace) Reset() {
 	*x = FilePlace{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[174]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13016,7 +14411,7 @@ func (x *FilePlace) String() string {
 func (*FilePlace) ProtoMessage() {}
 
 func (x *FilePlace) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[174]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13029,7 +14424,7 @@ func (x *FilePlace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilePlace.ProtoReflect.Descriptor instead.
 func (*FilePlace) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{174}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *FilePlace) GetKind() string {
@@ -13077,7 +14472,7 @@ type FileMount struct {
 
 func (x *FileMount) Reset() {
 	*x = FileMount{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[175]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13089,7 +14484,7 @@ func (x *FileMount) String() string {
 func (*FileMount) ProtoMessage() {}
 
 func (x *FileMount) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[175]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13102,7 +14497,7 @@ func (x *FileMount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileMount.ProtoReflect.Descriptor instead.
 func (*FileMount) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{175}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *FileMount) GetService() string {
@@ -13134,7 +14529,7 @@ type FileRef struct {
 
 func (x *FileRef) Reset() {
 	*x = FileRef{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[176]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13146,7 +14541,7 @@ func (x *FileRef) String() string {
 func (*FileRef) ProtoMessage() {}
 
 func (x *FileRef) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[176]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13159,7 +14554,7 @@ func (x *FileRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileRef.ProtoReflect.Descriptor instead.
 func (*FileRef) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{176}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *FileRef) GetStack() string {
@@ -13206,7 +14601,7 @@ type FileEntry struct {
 
 func (x *FileEntry) Reset() {
 	*x = FileEntry{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[177]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13218,7 +14613,7 @@ func (x *FileEntry) String() string {
 func (*FileEntry) ProtoMessage() {}
 
 func (x *FileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[177]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13231,7 +14626,7 @@ func (x *FileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
 func (*FileEntry) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{177}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *FileEntry) GetName() []byte {
@@ -13278,7 +14673,7 @@ type ListFilePlacesRequest struct {
 
 func (x *ListFilePlacesRequest) Reset() {
 	*x = ListFilePlacesRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[178]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13290,7 +14685,7 @@ func (x *ListFilePlacesRequest) String() string {
 func (*ListFilePlacesRequest) ProtoMessage() {}
 
 func (x *ListFilePlacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[178]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13303,7 +14698,7 @@ func (x *ListFilePlacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilePlacesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilePlacesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{178}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *ListFilePlacesRequest) GetStack() string {
@@ -13324,7 +14719,7 @@ type ListFilePlacesResponse struct {
 
 func (x *ListFilePlacesResponse) Reset() {
 	*x = ListFilePlacesResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[179]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13336,7 +14731,7 @@ func (x *ListFilePlacesResponse) String() string {
 func (*ListFilePlacesResponse) ProtoMessage() {}
 
 func (x *ListFilePlacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[179]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13349,7 +14744,7 @@ func (x *ListFilePlacesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilePlacesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilePlacesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{179}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *ListFilePlacesResponse) GetPlaces() []*FilePlace {
@@ -13375,7 +14770,7 @@ type ListFilesRequest struct {
 
 func (x *ListFilesRequest) Reset() {
 	*x = ListFilesRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[180]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13387,7 +14782,7 @@ func (x *ListFilesRequest) String() string {
 func (*ListFilesRequest) ProtoMessage() {}
 
 func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[180]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13400,7 +14795,7 @@ func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{180}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *ListFilesRequest) GetRef() *FileRef {
@@ -13424,7 +14819,7 @@ type ListFilesResponse struct {
 
 func (x *ListFilesResponse) Reset() {
 	*x = ListFilesResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[181]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13436,7 +14831,7 @@ func (x *ListFilesResponse) String() string {
 func (*ListFilesResponse) ProtoMessage() {}
 
 func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[181]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13449,7 +14844,7 @@ func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{181}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *ListFilesResponse) GetEntries() []*FileEntry {
@@ -13485,7 +14880,7 @@ type ReadFilesRequest struct {
 
 func (x *ReadFilesRequest) Reset() {
 	*x = ReadFilesRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[182]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13497,7 +14892,7 @@ func (x *ReadFilesRequest) String() string {
 func (*ReadFilesRequest) ProtoMessage() {}
 
 func (x *ReadFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[182]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13510,7 +14905,7 @@ func (x *ReadFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFilesRequest.ProtoReflect.Descriptor instead.
 func (*ReadFilesRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{182}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *ReadFilesRequest) GetRef() *FileRef {
@@ -13542,7 +14937,7 @@ type ReadFilesResponse struct {
 
 func (x *ReadFilesResponse) Reset() {
 	*x = ReadFilesResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[183]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13554,7 +14949,7 @@ func (x *ReadFilesResponse) String() string {
 func (*ReadFilesResponse) ProtoMessage() {}
 
 func (x *ReadFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[183]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13567,7 +14962,7 @@ func (x *ReadFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFilesResponse.ProtoReflect.Descriptor instead.
 func (*ReadFilesResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{183}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *ReadFilesResponse) GetPart() isReadFilesResponse_Part {
@@ -13652,7 +15047,7 @@ type ReadFilesEnd struct {
 
 func (x *ReadFilesEnd) Reset() {
 	*x = ReadFilesEnd{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[184]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13664,7 +15059,7 @@ func (x *ReadFilesEnd) String() string {
 func (*ReadFilesEnd) ProtoMessage() {}
 
 func (x *ReadFilesEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[184]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13677,7 +15072,7 @@ func (x *ReadFilesEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFilesEnd.ProtoReflect.Descriptor instead.
 func (*ReadFilesEnd) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{184}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{198}
 }
 
 type CheckStorageRequest struct {
@@ -13689,7 +15084,7 @@ type CheckStorageRequest struct {
 
 func (x *CheckStorageRequest) Reset() {
 	*x = CheckStorageRequest{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[185]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13701,7 +15096,7 @@ func (x *CheckStorageRequest) String() string {
 func (*CheckStorageRequest) ProtoMessage() {}
 
 func (x *CheckStorageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[185]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13714,7 +15109,7 @@ func (x *CheckStorageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckStorageRequest.ProtoReflect.Descriptor instead.
 func (*CheckStorageRequest) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{185}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *CheckStorageRequest) GetStack() string {
@@ -13738,7 +15133,7 @@ type CheckStorageResponse struct {
 
 func (x *CheckStorageResponse) Reset() {
 	*x = CheckStorageResponse{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[186]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13750,7 +15145,7 @@ func (x *CheckStorageResponse) String() string {
 func (*CheckStorageResponse) ProtoMessage() {}
 
 func (x *CheckStorageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[186]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13763,7 +15158,7 @@ func (x *CheckStorageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckStorageResponse.ProtoReflect.Descriptor instead.
 func (*CheckStorageResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{186}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *CheckStorageResponse) GetStorage() []*HeldStorage {
@@ -13792,7 +15187,7 @@ type HeldStorage struct {
 
 func (x *HeldStorage) Reset() {
 	*x = HeldStorage{}
-	mi := &file_internal_agentapi_agent_proto_msgTypes[187]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13804,7 +15199,7 @@ func (x *HeldStorage) String() string {
 func (*HeldStorage) ProtoMessage() {}
 
 func (x *HeldStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agentapi_agent_proto_msgTypes[187]
+	mi := &file_internal_agentapi_agent_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13817,7 +15212,7 @@ func (x *HeldStorage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeldStorage.ProtoReflect.Descriptor instead.
 func (*HeldStorage) Descriptor() ([]byte, []int) {
-	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{187}
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *HeldStorage) GetServices() []string {
@@ -14367,7 +15762,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x11PlanDraftResponse\x120\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1a.brine.agent.v1.DeployPlanH\x00R\x04plan\x123\n" +
 	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
-	"\x06answer\"\xbe\x05\n" +
+	"\x06answer\"\xee\x05\n" +
 	"\n" +
 	"DeployPlan\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x16\n" +
@@ -14385,7 +15780,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bcommands\x18\f \x01(\v2\x1c.brine.agent.v1.PlanCommandsR\bcommands\x12\x18\n" +
 	"\aimports\x18\r \x03(\tR\aimports\x12'\n" +
 	"\x0fimports_unknown\x18\x0e \x01(\bR\x0eimportsUnknown\x121\n" +
-	"\x04held\x18\x0f \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\"_\n" +
+	"\x04held\x18\x0f \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\x12.\n" +
+	"\x04runs\x18\x10 \x03(\v2\x1a.brine.agent.v1.PlannedRunR\x04runs\"_\n" +
 	"\fPlanCommands\x124\n" +
 	"\x05items\x18\x01 \x03(\v2\x1e.brine.agent.v1.PlannedCommandR\x05items\x12\x19\n" +
 	"\bleft_out\x18\x02 \x01(\rR\aleftOut\"\x90\x01\n" +
@@ -14458,13 +15854,16 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x10\n" +
 	"\x03job\x18\x02 \x01(\tR\x03job\x12\x1a\n" +
 	"\bservices\x18\x03 \x03(\tR\bservices\x12\x16\n" +
-	"\x06manual\x18\x04 \x01(\bR\x06manual\"\xbb\x01\n" +
+	"\x06manual\x18\x04 \x01(\bR\x06manual\"\xa1\x02\n" +
 	"\fApplyRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x127\n" +
 	"\arequest\x18\x02 \x01(\v2\x1d.brine.agent.v1.DeployRequestR\arequest\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x12;\n" +
-	"\x06logins\x18\x04 \x03(\v2#.brine.agent.v1.RegistryCredentialsR\x06logins\"\xb9\x01\n" +
+	"\x06logins\x18\x04 \x03(\v2#.brine.agent.v1.RegistryCredentialsR\x06logins\x12\x1b\n" +
+	"\tstop_runs\x18\x05 \x03(\tR\bstopRuns\x121\n" +
+	"\x05cause\x18\x06 \x01(\x0e2\x1b.brine.agent.v1.JobRunCauseR\x05cause\x12\x14\n" +
+	"\x05actor\x18\a \x01(\tR\x05actor\"\xb9\x01\n" +
 	"\rApplyResponse\x123\n" +
 	"\x05event\x18\x01 \x01(\v2\x1b.brine.agent.v1.DeployEventH\x00R\x05event\x126\n" +
 	"\x06result\x18\x02 \x01(\v2\x1c.brine.agent.v1.DeployResultH\x00R\x06result\x123\n" +
@@ -14600,7 +15999,94 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"request_id\x18\x05 \x01(\tR\trequestId\x12\x19\n" +
 	"\bimage_id\x18\x06 \x01(\tR\aimageId\x12\x12\n" +
 	"\x04kind\x18\b \x01(\tR\x04kind\x12*\n" +
-	"\x11remove_request_id\x18\t \x01(\tR\x0fremoveRequestIdJ\x04\b\a\x10\b\",\n" +
+	"\x11remove_request_id\x18\t \x01(\tR\x0fremoveRequestIdJ\x04\b\a\x10\b\"\xc4\x06\n" +
+	"\x06JobRun\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03job\x18\x02 \x01(\tR\x03job\x121\n" +
+	"\x05cause\x18\x03 \x01(\x0e2\x1b.brine.agent.v1.JobRunCauseR\x05cause\x12\x14\n" +
+	"\x05actor\x18\x04 \x01(\tR\x05actor\x121\n" +
+	"\x05state\x18\x05 \x01(\x0e2\x1b.brine.agent.v1.JobRunStateR\x05state\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x124\n" +
+	"\x05about\x18\a \x01(\v2\x1e.brine.agent.v1.DeployResourceR\x05about\x12\x16\n" +
+	"\x06detail\x18\b \x01(\tR\x06detail\x12\x16\n" +
+	"\x06deploy\x18\t \x01(\tR\x06deploy\x12\x18\n" +
+	"\aattempt\x18\n" +
+	" \x01(\rR\aattempt\x12\x1a\n" +
+	"\battempts\x18\v \x01(\rR\battempts\x120\n" +
+	"\x05asked\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x05asked\x124\n" +
+	"\astarted\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x120\n" +
+	"\x05ended\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x05ended\x12 \n" +
+	"\texit_code\x18\x0f \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x1c\n" +
+	"\tcontainer\x18\x10 \x01(\tR\tcontainer\x12;\n" +
+	"\twaits_for\x18\x11 \x01(\v2\x1e.brine.agent.v1.DeployResourceR\bwaitsFor\x12\x1d\n" +
+	"\n" +
+	"stopped_by\x18\x12 \x01(\tR\tstoppedBy\x12*\n" +
+	"\x11stopped_by_deploy\x18\x13 \x01(\tR\x0fstoppedByDeploy\x12'\n" +
+	"\x0freplacement_due\x18\x14 \x01(\bR\x0ereplacementDue\x12 \n" +
+	"\vreplacement\x18\x15 \x01(\tR\vreplacement\x12-\n" +
+	"\x03log\x18\x16 \x01(\x0e2\x1b.brine.agent.v1.JobLogStateR\x03logB\f\n" +
+	"\n" +
+	"_exit_code\"\xde\x03\n" +
+	"\tJobStatus\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06manual\x18\x02 \x01(\bR\x06manual\x128\n" +
+	"\ton_deploy\x18\x03 \x01(\x0e2\x1b.brine.agent.v1.JobOnDeployR\bonDeploy\x123\n" +
+	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x120\n" +
+	"\acurrent\x18\x05 \x01(\v2\x16.brine.agent.v1.JobRunR\acurrent\x12*\n" +
+	"\x04last\x18\x06 \x01(\v2\x16.brine.agent.v1.JobRunR\x04last\x128\n" +
+	"\tsucceeded\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tsucceeded\x12/\n" +
+	"\x05usual\x18\b \x01(\v2\x19.google.protobuf.DurationR\x05usual\x12\x18\n" +
+	"\askipped\x18\t \x01(\rR\askipped\x129\n" +
+	"\n" +
+	"skipped_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tskippedAt\x12\x18\n" +
+	"\aremoved\x18\v \x01(\bR\aremoved\"\xee\x02\n" +
+	"\n" +
+	"PlannedRun\x12\x10\n" +
+	"\x03run\x18\x01 \x01(\tR\x03run\x12\x10\n" +
+	"\x03job\x18\x02 \x01(\tR\x03job\x121\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1b.brine.agent.v1.JobRunStateR\x05state\x124\n" +
+	"\astarted\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x12/\n" +
+	"\x05usual\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x05usual\x128\n" +
+	"\ton_deploy\x18\x06 \x01(\x0e2\x1b.brine.agent.v1.JobOnDeployR\bonDeploy\x12\x1c\n" +
+	"\tunstarted\x18\a \x01(\bR\tunstarted\x12\x14\n" +
+	"\x05named\x18\b \x01(\tR\x05named\x124\n" +
+	"\x05about\x18\t \x03(\v2\x1e.brine.agent.v1.DeployResourceR\x05about\"'\n" +
+	"\x0fListJobsRequest\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\"}\n" +
+	"\x10ListJobsResponse\x12*\n" +
+	"\x04jobs\x18\x01 \x01(\v2\x14.brine.agent.v1.JobsH\x00R\x04jobs\x123\n" +
+	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
+	"\x06answer\"M\n" +
+	"\x04Jobs\x12\x14\n" +
+	"\x05known\x18\x01 \x01(\bR\x05known\x12/\n" +
+	"\x05items\x18\x02 \x03(\v2\x19.brine.agent.v1.JobStatusR\x05items\"<\n" +
+	"\x12ListJobRunsRequest\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x10\n" +
+	"\x03job\x18\x02 \x01(\tR\x03job\"\x83\x01\n" +
+	"\x13ListJobRunsResponse\x12-\n" +
+	"\x04runs\x18\x01 \x01(\v2\x17.brine.agent.v1.JobRunsH\x00R\x04runs\x123\n" +
+	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
+	"\x06answer\"7\n" +
+	"\aJobRuns\x12,\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.brine.agent.v1.JobRunR\x05items\"R\n" +
+	"\x11ReadJobLogRequest\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x10\n" +
+	"\x03job\x18\x02 \x01(\tR\x03job\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\"\x7f\n" +
+	"\x12ReadJobLogResponse\x12*\n" +
+	"\x03log\x18\x01 \x01(\v2\x16.brine.agent.v1.JobLogH\x00R\x03log\x123\n" +
+	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
+	"\x06answer\"O\n" +
+	"\x06JobLog\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x121\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1b.brine.agent.v1.JobLogStateR\x05state\"P\n" +
+	"\x11StopJobRunRequest\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x0e\n" +
+	"\x02by\x18\x03 \x01(\tR\x02by\"G\n" +
+	"\x12StopJobRunResponse\x121\n" +
+	"\arefusal\x18\x01 \x01(\v2\x17.brine.agent.v1.RefusalR\arefusal\",\n" +
 	"\x14ListSnapshotsRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\"O\n" +
 	"\x15ListSnapshotsResponse\x126\n" +
@@ -14882,7 +16368,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x1cUPDATE_REASON_LOGIN_NOT_SENT\x10\v\x12 \n" +
 	"\x1cUPDATE_REASON_PRIVATE_TOKENS\x10\f\x12\x1d\n" +
 	"\x19UPDATE_REASON_TAG_UNCLEAR\x10\r\x12\x1f\n" +
-	"\x1bUPDATE_REASON_TOO_MANY_TAGS\x10\x0e*\xa7\x02\n" +
+	"\x1bUPDATE_REASON_TOO_MANY_TAGS\x10\x0e*\xc4\x02\n" +
 	"\fDeployAction\x12\x1d\n" +
 	"\x19DEPLOY_ACTION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEPLOY_ACTION_UP\x10\x01\x12\x16\n" +
@@ -14895,7 +16381,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x11DEPLOY_ACTION_JOB\x10\b\x12\x19\n" +
 	"\x15DEPLOY_ACTION_RECOVER\x10\t\x12\x16\n" +
 	"\x12DEPLOY_ACTION_SAVE\x10\n" +
-	"*h\n" +
+	"\x12\x1b\n" +
+	"\x17DEPLOY_ACTION_JOB_START\x10\v*h\n" +
 	"\rRecoverChoice\x12\x1e\n" +
 	"\x1aRECOVER_CHOICE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17RECOVER_CHOICE_PREVIOUS\x10\x01\x12\x1a\n" +
@@ -14905,7 +16392,32 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x17PULL_POLICY_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12PULL_POLICY_ALWAYS\x10\x01\x12\x17\n" +
 	"\x13PULL_POLICY_MISSING\x10\x02\x12\x15\n" +
-	"\x11PULL_POLICY_NEVER\x10\x03*Q\n" +
+	"\x11PULL_POLICY_NEVER\x10\x03*v\n" +
+	"\vJobOnDeploy\x12\x1d\n" +
+	"\x19JOB_ON_DEPLOY_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11JOB_ON_DEPLOY_ASK\x10\x01\x12\x19\n" +
+	"\x15JOB_ON_DEPLOY_RESTART\x10\x02\x12\x16\n" +
+	"\x12JOB_ON_DEPLOY_WAIT\x10\x03*\xcf\x01\n" +
+	"\vJobRunState\x12\x1d\n" +
+	"\x19JOB_RUN_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15JOB_RUN_STATE_WAITING\x10\x01\x12\x19\n" +
+	"\x15JOB_RUN_STATE_RUNNING\x10\x02\x12\x1b\n" +
+	"\x17JOB_RUN_STATE_SUCCEEDED\x10\x03\x12\x18\n" +
+	"\x14JOB_RUN_STATE_FAILED\x10\x04\x12\x19\n" +
+	"\x15JOB_RUN_STATE_STOPPED\x10\x05\x12\x19\n" +
+	"\x15JOB_RUN_STATE_UNKNOWN\x10\x06*\x9f\x01\n" +
+	"\vJobRunCause\x12\x1d\n" +
+	"\x19JOB_RUN_CAUSE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14JOB_RUN_CAUSE_PERSON\x10\x01\x12\x1a\n" +
+	"\x16JOB_RUN_CAUSE_SCHEDULE\x10\x02\x12\x1b\n" +
+	"\x17JOB_RUN_CAUSE_AFTER_JOB\x10\x03\x12\x1e\n" +
+	"\x1aJOB_RUN_CAUSE_AFTER_DEPLOY\x10\x04*\x92\x01\n" +
+	"\vJobLogState\x12\x1d\n" +
+	"\x19JOB_LOG_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12JOB_LOG_STATE_NONE\x10\x01\x12\x16\n" +
+	"\x12JOB_LOG_STATE_KEPT\x10\x02\x12\x15\n" +
+	"\x11JOB_LOG_STATE_CUT\x10\x03\x12\x1d\n" +
+	"\x19JOB_LOG_STATE_UNAVAILABLE\x10\x04*Q\n" +
 	"\bMoveRole\x12\x19\n" +
 	"\x15MOVE_ROLE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MOVE_ROLE_SOURCE\x10\x01\x12\x14\n" +
@@ -14914,7 +16426,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x19STORAGE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15STORAGE_STATE_PRESENT\x10\x01\x12\x19\n" +
 	"\x15STORAGE_STATE_MISSING\x10\x02\x12\x1c\n" +
-	"\x18STORAGE_STATE_UNREADABLE\x10\x032\xd0%\n" +
+	"\x18STORAGE_STATE_UNREADABLE\x10\x032\xa1(\n" +
 	"\vHostService\x12M\n" +
 	"\bDescribe\x12\x1f.brine.agent.v1.DescribeRequest\x1a .brine.agent.v1.DescribeResponse\x12J\n" +
 	"\aUpgrade\x12\x1e.brine.agent.v1.UpgradeRequest\x1a\x1f.brine.agent.v1.UpgradeResponse\x12_\n" +
@@ -14949,7 +16461,13 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\vAcknowledge\x12\".brine.agent.v1.AcknowledgeRequest\x1a#.brine.agent.v1.AcknowledgeResponse\x12\\\n" +
 	"\rListSnapshots\x12$.brine.agent.v1.ListSnapshotsRequest\x1a%.brine.agent.v1.ListSnapshotsResponse\x12_\n" +
 	"\x0eRemoveSnapshot\x12%.brine.agent.v1.RemoveSnapshotRequest\x1a&.brine.agent.v1.RemoveSnapshotResponse\x12h\n" +
-	"\x11ListDataSnapshots\x12(.brine.agent.v1.ListDataSnapshotsRequest\x1a).brine.agent.v1.ListDataSnapshotsResponse\x12_\n" +
+	"\x11ListDataSnapshots\x12(.brine.agent.v1.ListDataSnapshotsRequest\x1a).brine.agent.v1.ListDataSnapshotsResponse\x12M\n" +
+	"\bListJobs\x12\x1f.brine.agent.v1.ListJobsRequest\x1a .brine.agent.v1.ListJobsResponse\x12V\n" +
+	"\vListJobRuns\x12\".brine.agent.v1.ListJobRunsRequest\x1a#.brine.agent.v1.ListJobRunsResponse\x12S\n" +
+	"\n" +
+	"ReadJobLog\x12!.brine.agent.v1.ReadJobLogRequest\x1a\".brine.agent.v1.ReadJobLogResponse\x12S\n" +
+	"\n" +
+	"StopJobRun\x12!.brine.agent.v1.StopJobRunRequest\x1a\".brine.agent.v1.StopJobRunResponse\x12_\n" +
 	"\x0eKeptContainers\x12%.brine.agent.v1.KeptContainersRequest\x1a&.brine.agent.v1.KeptContainersResponse\x12q\n" +
 	"\x14RemoveKeptContainers\x12+.brine.agent.v1.RemoveKeptContainersRequest\x1a,.brine.agent.v1.RemoveKeptContainersResponse\x12k\n" +
 	"\x12SecretRequirements\x12).brine.agent.v1.SecretRequirementsRequest\x1a*.brine.agent.v1.SecretRequirementsResponse\x12Y\n" +
@@ -14986,8 +16504,8 @@ func file_internal_agentapi_agent_proto_rawDescGZIP() []byte {
 	return file_internal_agentapi_agent_proto_rawDescData
 }
 
-var file_internal_agentapi_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
-var file_internal_agentapi_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 197)
+var file_internal_agentapi_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 20)
+var file_internal_agentapi_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 211)
 var file_internal_agentapi_agent_proto_goTypes = []any{
 	(Access)(0),                          // 0: brine.agent.v1.Access
 	(EngineKind)(0),                      // 1: brine.agent.v1.EngineKind
@@ -15003,527 +16521,585 @@ var file_internal_agentapi_agent_proto_goTypes = []any{
 	(DeployAction)(0),                    // 11: brine.agent.v1.DeployAction
 	(RecoverChoice)(0),                   // 12: brine.agent.v1.RecoverChoice
 	(PullPolicy)(0),                      // 13: brine.agent.v1.PullPolicy
-	(MoveRole)(0),                        // 14: brine.agent.v1.MoveRole
-	(StorageState)(0),                    // 15: brine.agent.v1.StorageState
-	(*DescribeRequest)(nil),              // 16: brine.agent.v1.DescribeRequest
-	(*DescribeResponse)(nil),             // 17: brine.agent.v1.DescribeResponse
-	(*SelfUpgrade)(nil),                  // 18: brine.agent.v1.SelfUpgrade
-	(*UpgradeRequest)(nil),               // 19: brine.agent.v1.UpgradeRequest
-	(*UpgradeResponse)(nil),              // 20: brine.agent.v1.UpgradeResponse
-	(*DeployInfo)(nil),                   // 21: brine.agent.v1.DeployInfo
-	(*HostInfo)(nil),                     // 22: brine.agent.v1.HostInfo
-	(*EngineInfo)(nil),                   // 23: brine.agent.v1.EngineInfo
-	(*ListContainersRequest)(nil),        // 24: brine.agent.v1.ListContainersRequest
-	(*ListContainersResponse)(nil),       // 25: brine.agent.v1.ListContainersResponse
-	(*Container)(nil),                    // 26: brine.agent.v1.Container
-	(*InspectContainerRequest)(nil),      // 27: brine.agent.v1.InspectContainerRequest
-	(*InspectContainerResponse)(nil),     // 28: brine.agent.v1.InspectContainerResponse
-	(*NetworkAttachments)(nil),           // 29: brine.agent.v1.NetworkAttachments
-	(*NetworkAttachment)(nil),            // 30: brine.agent.v1.NetworkAttachment
-	(*MountAttachments)(nil),             // 31: brine.agent.v1.MountAttachments
-	(*MountAttachment)(nil),              // 32: brine.agent.v1.MountAttachment
-	(*StreamContainerLogsRequest)(nil),   // 33: brine.agent.v1.StreamContainerLogsRequest
-	(*StreamContainerLogsResponse)(nil),  // 34: brine.agent.v1.StreamContainerLogsResponse
-	(*GetContainerStatsRequest)(nil),     // 35: brine.agent.v1.GetContainerStatsRequest
-	(*GetContainerStatsResponse)(nil),    // 36: brine.agent.v1.GetContainerStatsResponse
-	(*ChangeContainerStateRequest)(nil),  // 37: brine.agent.v1.ChangeContainerStateRequest
-	(*ChangeContainerStateResponse)(nil), // 38: brine.agent.v1.ChangeContainerStateResponse
-	(*ListImagesRequest)(nil),            // 39: brine.agent.v1.ListImagesRequest
-	(*ListImagesResponse)(nil),           // 40: brine.agent.v1.ListImagesResponse
-	(*Image)(nil),                        // 41: brine.agent.v1.Image
-	(*PullImageRequest)(nil),             // 42: brine.agent.v1.PullImageRequest
-	(*RegistryCredentials)(nil),          // 43: brine.agent.v1.RegistryCredentials
-	(*PullImageResponse)(nil),            // 44: brine.agent.v1.PullImageResponse
-	(*ConsoleRequest)(nil),               // 45: brine.agent.v1.ConsoleRequest
-	(*ConsoleSize)(nil),                  // 46: brine.agent.v1.ConsoleSize
-	(*ConsoleOpen)(nil),                  // 47: brine.agent.v1.ConsoleOpen
-	(*ConsoleResponse)(nil),              // 48: brine.agent.v1.ConsoleResponse
-	(*ConsoleReady)(nil),                 // 49: brine.agent.v1.ConsoleReady
-	(*RemoveImageRequest)(nil),           // 50: brine.agent.v1.RemoveImageRequest
-	(*RemoveImageResponse)(nil),          // 51: brine.agent.v1.RemoveImageResponse
-	(*GetDiskUsageRequest)(nil),          // 52: brine.agent.v1.GetDiskUsageRequest
-	(*Amount)(nil),                       // 53: brine.agent.v1.Amount
-	(*GetDiskUsageResponse)(nil),         // 54: brine.agent.v1.GetDiskUsageResponse
-	(*DiskImage)(nil),                    // 55: brine.agent.v1.DiskImage
-	(*RemoveUnusedImageRequest)(nil),     // 56: brine.agent.v1.RemoveUnusedImageRequest
-	(*RemoveUnusedImageResponse)(nil),    // 57: brine.agent.v1.RemoveUnusedImageResponse
-	(*ListResourcesRequest)(nil),         // 58: brine.agent.v1.ListResourcesRequest
-	(*ListResourcesResponse)(nil),        // 59: brine.agent.v1.ListResourcesResponse
-	(*Networks)(nil),                     // 60: brine.agent.v1.Networks
-	(*Network)(nil),                      // 61: brine.agent.v1.Network
-	(*CreateNetworkRequest)(nil),         // 62: brine.agent.v1.CreateNetworkRequest
-	(*CreateNetworkResponse)(nil),        // 63: brine.agent.v1.CreateNetworkResponse
-	(*RemoveNetworkRequest)(nil),         // 64: brine.agent.v1.RemoveNetworkRequest
-	(*RemoveNetworkResponse)(nil),        // 65: brine.agent.v1.RemoveNetworkResponse
-	(*Volumes)(nil),                      // 66: brine.agent.v1.Volumes
-	(*Volume)(nil),                       // 67: brine.agent.v1.Volume
-	(*DescribeProjectResponse)(nil),      // 68: brine.agent.v1.DescribeProjectResponse
-	(*DescribeProjectsRequest)(nil),      // 69: brine.agent.v1.DescribeProjectsRequest
-	(*ProjectChoice)(nil),                // 70: brine.agent.v1.ProjectChoice
-	(*DescribeProjectsResponse)(nil),     // 71: brine.agent.v1.DescribeProjectsResponse
-	(*DescribedProject)(nil),             // 72: brine.agent.v1.DescribedProject
-	(*ProjectService)(nil),               // 73: brine.agent.v1.ProjectService
-	(*SharedPart)(nil),                   // 74: brine.agent.v1.SharedPart
-	(*ServiceEnvironment)(nil),           // 75: brine.agent.v1.ServiceEnvironment
-	(*CheckImageUpdateRequest)(nil),      // 76: brine.agent.v1.CheckImageUpdateRequest
-	(*CheckRegistryLoginRequest)(nil),    // 77: brine.agent.v1.CheckRegistryLoginRequest
-	(*CheckRegistryLoginResponse)(nil),   // 78: brine.agent.v1.CheckRegistryLoginResponse
-	(*CheckImageUpdateResponse)(nil),     // 79: brine.agent.v1.CheckImageUpdateResponse
-	(*CheckImageVersionsRequest)(nil),    // 80: brine.agent.v1.CheckImageVersionsRequest
-	(*NewerTag)(nil),                     // 81: brine.agent.v1.NewerTag
-	(*CheckImageVersionsResponse)(nil),   // 82: brine.agent.v1.CheckImageVersionsResponse
-	(*StreamHostMetricsRequest)(nil),     // 83: brine.agent.v1.StreamHostMetricsRequest
-	(*StreamHostMetricsResponse)(nil),    // 84: brine.agent.v1.StreamHostMetricsResponse
-	(*DiskUsage)(nil),                    // 85: brine.agent.v1.DiskUsage
-	(*UploadProjectRequest)(nil),         // 86: brine.agent.v1.UploadProjectRequest
-	(*UploadBegin)(nil),                  // 87: brine.agent.v1.UploadBegin
-	(*UploadEnd)(nil),                    // 88: brine.agent.v1.UploadEnd
-	(*UploadProjectResponse)(nil),        // 89: brine.agent.v1.UploadProjectResponse
-	(*DeployRecipe)(nil),                 // 90: brine.agent.v1.DeployRecipe
-	(*DeployRequest)(nil),                // 91: brine.agent.v1.DeployRequest
-	(*HostDefaults)(nil),                 // 92: brine.agent.v1.HostDefaults
-	(*PlanCheck)(nil),                    // 93: brine.agent.v1.PlanCheck
-	(*PlanChecks)(nil),                   // 94: brine.agent.v1.PlanChecks
-	(*PlannedImage)(nil),                 // 95: brine.agent.v1.PlannedImage
-	(*PlanImages)(nil),                   // 96: brine.agent.v1.PlanImages
-	(*PlanRequest)(nil),                  // 97: brine.agent.v1.PlanRequest
-	(*Refusal)(nil),                      // 98: brine.agent.v1.Refusal
-	(*HeldContainer)(nil),                // 99: brine.agent.v1.HeldContainer
-	(*KeptContainersRequest)(nil),        // 100: brine.agent.v1.KeptContainersRequest
-	(*KeptContainers)(nil),               // 101: brine.agent.v1.KeptContainers
-	(*KeptContainer)(nil),                // 102: brine.agent.v1.KeptContainer
-	(*KeptContainersResponse)(nil),       // 103: brine.agent.v1.KeptContainersResponse
-	(*RemoveKeptContainersRequest)(nil),  // 104: brine.agent.v1.RemoveKeptContainersRequest
-	(*RemoveKeptContainersResponse)(nil), // 105: brine.agent.v1.RemoveKeptContainersResponse
-	(*Diagnostic)(nil),                   // 106: brine.agent.v1.Diagnostic
-	(*PlanResponse)(nil),                 // 107: brine.agent.v1.PlanResponse
-	(*PlanDraftRequest)(nil),             // 108: brine.agent.v1.PlanDraftRequest
-	(*PlanDraftBegin)(nil),               // 109: brine.agent.v1.PlanDraftBegin
-	(*PlanDraftResponse)(nil),            // 110: brine.agent.v1.PlanDraftResponse
-	(*DeployPlan)(nil),                   // 111: brine.agent.v1.DeployPlan
-	(*PlanCommands)(nil),                 // 112: brine.agent.v1.PlanCommands
-	(*PlannedCommand)(nil),               // 113: brine.agent.v1.PlannedCommand
-	(*PlannedRemoval)(nil),               // 114: brine.agent.v1.PlannedRemoval
-	(*RemovableSnapshot)(nil),            // 115: brine.agent.v1.RemovableSnapshot
-	(*PlannedSnapshot)(nil),              // 116: brine.agent.v1.PlannedSnapshot
-	(*UnknownData)(nil),                  // 117: brine.agent.v1.UnknownData
-	(*DeployResource)(nil),               // 118: brine.agent.v1.DeployResource
-	(*PlannedChange)(nil),                // 119: brine.agent.v1.PlannedChange
-	(*PlannedContainer)(nil),             // 120: brine.agent.v1.PlannedContainer
-	(*PlannedField)(nil),                 // 121: brine.agent.v1.PlannedField
-	(*PlannedHook)(nil),                  // 122: brine.agent.v1.PlannedHook
-	(*ApplyRequest)(nil),                 // 123: brine.agent.v1.ApplyRequest
-	(*ApplyResponse)(nil),                // 124: brine.agent.v1.ApplyResponse
-	(*DeployEvent)(nil),                  // 125: brine.agent.v1.DeployEvent
-	(*DeployResult)(nil),                 // 126: brine.agent.v1.DeployResult
-	(*DeployStep)(nil),                   // 127: brine.agent.v1.DeployStep
-	(*FailedOutputRequest)(nil),          // 128: brine.agent.v1.FailedOutputRequest
-	(*FailedOutputResponse)(nil),         // 129: brine.agent.v1.FailedOutputResponse
-	(*FailedOutput)(nil),                 // 130: brine.agent.v1.FailedOutput
-	(*ResourceResult)(nil),               // 131: brine.agent.v1.ResourceResult
-	(*StatusRequest)(nil),                // 132: brine.agent.v1.StatusRequest
-	(*FenceRequest)(nil),                 // 133: brine.agent.v1.FenceRequest
-	(*AcknowledgeRequest)(nil),           // 134: brine.agent.v1.AcknowledgeRequest
-	(*RecordAnswer)(nil),                 // 135: brine.agent.v1.RecordAnswer
-	(*StatusResponse)(nil),               // 136: brine.agent.v1.StatusResponse
-	(*FenceResponse)(nil),                // 137: brine.agent.v1.FenceResponse
-	(*AcknowledgeResponse)(nil),          // 138: brine.agent.v1.AcknowledgeResponse
-	(*SecretGrant)(nil),                  // 139: brine.agent.v1.SecretGrant
-	(*SecretState)(nil),                  // 140: brine.agent.v1.SecretState
-	(*SecretRequirementsRequest)(nil),    // 141: brine.agent.v1.SecretRequirementsRequest
-	(*SecretRequirementsResponse)(nil),   // 142: brine.agent.v1.SecretRequirementsResponse
-	(*SecretGrants)(nil),                 // 143: brine.agent.v1.SecretGrants
-	(*SecretStatusRequest)(nil),          // 144: brine.agent.v1.SecretStatusRequest
-	(*SecretStatusResponse)(nil),         // 145: brine.agent.v1.SecretStatusResponse
-	(*SecretStates)(nil),                 // 146: brine.agent.v1.SecretStates
-	(*WriteSecretRequest)(nil),           // 147: brine.agent.v1.WriteSecretRequest
-	(*WriteSecretResponse)(nil),          // 148: brine.agent.v1.WriteSecretResponse
-	(*RemoveSecretRequest)(nil),          // 149: brine.agent.v1.RemoveSecretRequest
-	(*RemoveSecretResponse)(nil),         // 150: brine.agent.v1.RemoveSecretResponse
-	(*ListDataSnapshotsRequest)(nil),     // 151: brine.agent.v1.ListDataSnapshotsRequest
-	(*ListDataSnapshotsResponse)(nil),    // 152: brine.agent.v1.ListDataSnapshotsResponse
-	(*DataSnapshots)(nil),                // 153: brine.agent.v1.DataSnapshots
-	(*DataSnapshot)(nil),                 // 154: brine.agent.v1.DataSnapshot
-	(*ListSnapshotsRequest)(nil),         // 155: brine.agent.v1.ListSnapshotsRequest
-	(*ListSnapshotsResponse)(nil),        // 156: brine.agent.v1.ListSnapshotsResponse
-	(*Snapshot)(nil),                     // 157: brine.agent.v1.Snapshot
-	(*RemoveSnapshotRequest)(nil),        // 158: brine.agent.v1.RemoveSnapshotRequest
-	(*RemoveSnapshotResponse)(nil),       // 159: brine.agent.v1.RemoveSnapshotResponse
-	(*CancelRequest)(nil),                // 160: brine.agent.v1.CancelRequest
-	(*CancelResponse)(nil),               // 161: brine.agent.v1.CancelResponse
-	(*MoveItem)(nil),                     // 162: brine.agent.v1.MoveItem
-	(*MoveReason)(nil),                   // 163: brine.agent.v1.MoveReason
-	(*MoveHost)(nil),                     // 164: brine.agent.v1.MoveHost
-	(*MoveSurvey)(nil),                   // 165: brine.agent.v1.MoveSurvey
-	(*SurveyMoveRequest)(nil),            // 166: brine.agent.v1.SurveyMoveRequest
-	(*SurveyMoveResponse)(nil),           // 167: brine.agent.v1.SurveyMoveResponse
-	(*CheckMoveTargetRequest)(nil),       // 168: brine.agent.v1.CheckMoveTargetRequest
-	(*CheckMoveTargetResponse)(nil),      // 169: brine.agent.v1.CheckMoveTargetResponse
-	(*MoveTarget)(nil),                   // 170: brine.agent.v1.MoveTarget
-	(*MarkMoveRequest)(nil),              // 171: brine.agent.v1.MarkMoveRequest
-	(*MoveState)(nil),                    // 172: brine.agent.v1.MoveState
-	(*MoveItemState)(nil),                // 173: brine.agent.v1.MoveItemState
-	(*MoveAnswer)(nil),                   // 174: brine.agent.v1.MoveAnswer
-	(*MarkMoveResponse)(nil),             // 175: brine.agent.v1.MarkMoveResponse
-	(*MoveStatusRequest)(nil),            // 176: brine.agent.v1.MoveStatusRequest
-	(*MoveStatusResponse)(nil),           // 177: brine.agent.v1.MoveStatusResponse
-	(*MoveItemRef)(nil),                  // 178: brine.agent.v1.MoveItemRef
-	(*ReadMoveDataRequest)(nil),          // 179: brine.agent.v1.ReadMoveDataRequest
-	(*ReadMoveDataResponse)(nil),         // 180: brine.agent.v1.ReadMoveDataResponse
-	(*ReadMoveDataEnd)(nil),              // 181: brine.agent.v1.ReadMoveDataEnd
-	(*WriteMoveDataRequest)(nil),         // 182: brine.agent.v1.WriteMoveDataRequest
-	(*WriteMoveDataResponse)(nil),        // 183: brine.agent.v1.WriteMoveDataResponse
-	(*VerifyMoveDataRequest)(nil),        // 184: brine.agent.v1.VerifyMoveDataRequest
-	(*VerifyMoveDataResponse)(nil),       // 185: brine.agent.v1.VerifyMoveDataResponse
-	(*FinishMoveRequest)(nil),            // 186: brine.agent.v1.FinishMoveRequest
-	(*FinishMoveResponse)(nil),           // 187: brine.agent.v1.FinishMoveResponse
-	(*CancelMoveRequest)(nil),            // 188: brine.agent.v1.CancelMoveRequest
-	(*CancelMoveResponse)(nil),           // 189: brine.agent.v1.CancelMoveResponse
-	(*FilePlace)(nil),                    // 190: brine.agent.v1.FilePlace
-	(*FileMount)(nil),                    // 191: brine.agent.v1.FileMount
-	(*FileRef)(nil),                      // 192: brine.agent.v1.FileRef
-	(*FileEntry)(nil),                    // 193: brine.agent.v1.FileEntry
-	(*ListFilePlacesRequest)(nil),        // 194: brine.agent.v1.ListFilePlacesRequest
-	(*ListFilePlacesResponse)(nil),       // 195: brine.agent.v1.ListFilePlacesResponse
-	(*ListFilesRequest)(nil),             // 196: brine.agent.v1.ListFilesRequest
-	(*ListFilesResponse)(nil),            // 197: brine.agent.v1.ListFilesResponse
-	(*ReadFilesRequest)(nil),             // 198: brine.agent.v1.ReadFilesRequest
-	(*ReadFilesResponse)(nil),            // 199: brine.agent.v1.ReadFilesResponse
-	(*ReadFilesEnd)(nil),                 // 200: brine.agent.v1.ReadFilesEnd
-	(*CheckStorageRequest)(nil),          // 201: brine.agent.v1.CheckStorageRequest
-	(*CheckStorageResponse)(nil),         // 202: brine.agent.v1.CheckStorageResponse
-	(*HeldStorage)(nil),                  // 203: brine.agent.v1.HeldStorage
-	nil,                                  // 204: brine.agent.v1.Container.LabelsEntry
-	nil,                                  // 205: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
-	nil,                                  // 206: brine.agent.v1.ServiceEnvironment.ValuesEntry
-	nil,                                  // 207: brine.agent.v1.DeployRecipe.VariablesEntry
-	nil,                                  // 208: brine.agent.v1.DeployRequest.ImagesEntry
-	nil,                                  // 209: brine.agent.v1.DeployRequest.JobImagesEntry
-	nil,                                  // 210: brine.agent.v1.DeployRequest.RestoreEntry
-	nil,                                  // 211: brine.agent.v1.PlanDraftBegin.VariablesEntry
-	nil,                                  // 212: brine.agent.v1.MoveItem.LabelsEntry
-	(*timestamppb.Timestamp)(nil),        // 213: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),          // 214: google.protobuf.Duration
+	(JobOnDeploy)(0),                     // 14: brine.agent.v1.JobOnDeploy
+	(JobRunState)(0),                     // 15: brine.agent.v1.JobRunState
+	(JobRunCause)(0),                     // 16: brine.agent.v1.JobRunCause
+	(JobLogState)(0),                     // 17: brine.agent.v1.JobLogState
+	(MoveRole)(0),                        // 18: brine.agent.v1.MoveRole
+	(StorageState)(0),                    // 19: brine.agent.v1.StorageState
+	(*DescribeRequest)(nil),              // 20: brine.agent.v1.DescribeRequest
+	(*DescribeResponse)(nil),             // 21: brine.agent.v1.DescribeResponse
+	(*SelfUpgrade)(nil),                  // 22: brine.agent.v1.SelfUpgrade
+	(*UpgradeRequest)(nil),               // 23: brine.agent.v1.UpgradeRequest
+	(*UpgradeResponse)(nil),              // 24: brine.agent.v1.UpgradeResponse
+	(*DeployInfo)(nil),                   // 25: brine.agent.v1.DeployInfo
+	(*HostInfo)(nil),                     // 26: brine.agent.v1.HostInfo
+	(*EngineInfo)(nil),                   // 27: brine.agent.v1.EngineInfo
+	(*ListContainersRequest)(nil),        // 28: brine.agent.v1.ListContainersRequest
+	(*ListContainersResponse)(nil),       // 29: brine.agent.v1.ListContainersResponse
+	(*Container)(nil),                    // 30: brine.agent.v1.Container
+	(*InspectContainerRequest)(nil),      // 31: brine.agent.v1.InspectContainerRequest
+	(*InspectContainerResponse)(nil),     // 32: brine.agent.v1.InspectContainerResponse
+	(*NetworkAttachments)(nil),           // 33: brine.agent.v1.NetworkAttachments
+	(*NetworkAttachment)(nil),            // 34: brine.agent.v1.NetworkAttachment
+	(*MountAttachments)(nil),             // 35: brine.agent.v1.MountAttachments
+	(*MountAttachment)(nil),              // 36: brine.agent.v1.MountAttachment
+	(*StreamContainerLogsRequest)(nil),   // 37: brine.agent.v1.StreamContainerLogsRequest
+	(*StreamContainerLogsResponse)(nil),  // 38: brine.agent.v1.StreamContainerLogsResponse
+	(*GetContainerStatsRequest)(nil),     // 39: brine.agent.v1.GetContainerStatsRequest
+	(*GetContainerStatsResponse)(nil),    // 40: brine.agent.v1.GetContainerStatsResponse
+	(*ChangeContainerStateRequest)(nil),  // 41: brine.agent.v1.ChangeContainerStateRequest
+	(*ChangeContainerStateResponse)(nil), // 42: brine.agent.v1.ChangeContainerStateResponse
+	(*ListImagesRequest)(nil),            // 43: brine.agent.v1.ListImagesRequest
+	(*ListImagesResponse)(nil),           // 44: brine.agent.v1.ListImagesResponse
+	(*Image)(nil),                        // 45: brine.agent.v1.Image
+	(*PullImageRequest)(nil),             // 46: brine.agent.v1.PullImageRequest
+	(*RegistryCredentials)(nil),          // 47: brine.agent.v1.RegistryCredentials
+	(*PullImageResponse)(nil),            // 48: brine.agent.v1.PullImageResponse
+	(*ConsoleRequest)(nil),               // 49: brine.agent.v1.ConsoleRequest
+	(*ConsoleSize)(nil),                  // 50: brine.agent.v1.ConsoleSize
+	(*ConsoleOpen)(nil),                  // 51: brine.agent.v1.ConsoleOpen
+	(*ConsoleResponse)(nil),              // 52: brine.agent.v1.ConsoleResponse
+	(*ConsoleReady)(nil),                 // 53: brine.agent.v1.ConsoleReady
+	(*RemoveImageRequest)(nil),           // 54: brine.agent.v1.RemoveImageRequest
+	(*RemoveImageResponse)(nil),          // 55: brine.agent.v1.RemoveImageResponse
+	(*GetDiskUsageRequest)(nil),          // 56: brine.agent.v1.GetDiskUsageRequest
+	(*Amount)(nil),                       // 57: brine.agent.v1.Amount
+	(*GetDiskUsageResponse)(nil),         // 58: brine.agent.v1.GetDiskUsageResponse
+	(*DiskImage)(nil),                    // 59: brine.agent.v1.DiskImage
+	(*RemoveUnusedImageRequest)(nil),     // 60: brine.agent.v1.RemoveUnusedImageRequest
+	(*RemoveUnusedImageResponse)(nil),    // 61: brine.agent.v1.RemoveUnusedImageResponse
+	(*ListResourcesRequest)(nil),         // 62: brine.agent.v1.ListResourcesRequest
+	(*ListResourcesResponse)(nil),        // 63: brine.agent.v1.ListResourcesResponse
+	(*Networks)(nil),                     // 64: brine.agent.v1.Networks
+	(*Network)(nil),                      // 65: brine.agent.v1.Network
+	(*CreateNetworkRequest)(nil),         // 66: brine.agent.v1.CreateNetworkRequest
+	(*CreateNetworkResponse)(nil),        // 67: brine.agent.v1.CreateNetworkResponse
+	(*RemoveNetworkRequest)(nil),         // 68: brine.agent.v1.RemoveNetworkRequest
+	(*RemoveNetworkResponse)(nil),        // 69: brine.agent.v1.RemoveNetworkResponse
+	(*Volumes)(nil),                      // 70: brine.agent.v1.Volumes
+	(*Volume)(nil),                       // 71: brine.agent.v1.Volume
+	(*DescribeProjectResponse)(nil),      // 72: brine.agent.v1.DescribeProjectResponse
+	(*DescribeProjectsRequest)(nil),      // 73: brine.agent.v1.DescribeProjectsRequest
+	(*ProjectChoice)(nil),                // 74: brine.agent.v1.ProjectChoice
+	(*DescribeProjectsResponse)(nil),     // 75: brine.agent.v1.DescribeProjectsResponse
+	(*DescribedProject)(nil),             // 76: brine.agent.v1.DescribedProject
+	(*ProjectService)(nil),               // 77: brine.agent.v1.ProjectService
+	(*SharedPart)(nil),                   // 78: brine.agent.v1.SharedPart
+	(*ServiceEnvironment)(nil),           // 79: brine.agent.v1.ServiceEnvironment
+	(*CheckImageUpdateRequest)(nil),      // 80: brine.agent.v1.CheckImageUpdateRequest
+	(*CheckRegistryLoginRequest)(nil),    // 81: brine.agent.v1.CheckRegistryLoginRequest
+	(*CheckRegistryLoginResponse)(nil),   // 82: brine.agent.v1.CheckRegistryLoginResponse
+	(*CheckImageUpdateResponse)(nil),     // 83: brine.agent.v1.CheckImageUpdateResponse
+	(*CheckImageVersionsRequest)(nil),    // 84: brine.agent.v1.CheckImageVersionsRequest
+	(*NewerTag)(nil),                     // 85: brine.agent.v1.NewerTag
+	(*CheckImageVersionsResponse)(nil),   // 86: brine.agent.v1.CheckImageVersionsResponse
+	(*StreamHostMetricsRequest)(nil),     // 87: brine.agent.v1.StreamHostMetricsRequest
+	(*StreamHostMetricsResponse)(nil),    // 88: brine.agent.v1.StreamHostMetricsResponse
+	(*DiskUsage)(nil),                    // 89: brine.agent.v1.DiskUsage
+	(*UploadProjectRequest)(nil),         // 90: brine.agent.v1.UploadProjectRequest
+	(*UploadBegin)(nil),                  // 91: brine.agent.v1.UploadBegin
+	(*UploadEnd)(nil),                    // 92: brine.agent.v1.UploadEnd
+	(*UploadProjectResponse)(nil),        // 93: brine.agent.v1.UploadProjectResponse
+	(*DeployRecipe)(nil),                 // 94: brine.agent.v1.DeployRecipe
+	(*DeployRequest)(nil),                // 95: brine.agent.v1.DeployRequest
+	(*HostDefaults)(nil),                 // 96: brine.agent.v1.HostDefaults
+	(*PlanCheck)(nil),                    // 97: brine.agent.v1.PlanCheck
+	(*PlanChecks)(nil),                   // 98: brine.agent.v1.PlanChecks
+	(*PlannedImage)(nil),                 // 99: brine.agent.v1.PlannedImage
+	(*PlanImages)(nil),                   // 100: brine.agent.v1.PlanImages
+	(*PlanRequest)(nil),                  // 101: brine.agent.v1.PlanRequest
+	(*Refusal)(nil),                      // 102: brine.agent.v1.Refusal
+	(*HeldContainer)(nil),                // 103: brine.agent.v1.HeldContainer
+	(*KeptContainersRequest)(nil),        // 104: brine.agent.v1.KeptContainersRequest
+	(*KeptContainers)(nil),               // 105: brine.agent.v1.KeptContainers
+	(*KeptContainer)(nil),                // 106: brine.agent.v1.KeptContainer
+	(*KeptContainersResponse)(nil),       // 107: brine.agent.v1.KeptContainersResponse
+	(*RemoveKeptContainersRequest)(nil),  // 108: brine.agent.v1.RemoveKeptContainersRequest
+	(*RemoveKeptContainersResponse)(nil), // 109: brine.agent.v1.RemoveKeptContainersResponse
+	(*Diagnostic)(nil),                   // 110: brine.agent.v1.Diagnostic
+	(*PlanResponse)(nil),                 // 111: brine.agent.v1.PlanResponse
+	(*PlanDraftRequest)(nil),             // 112: brine.agent.v1.PlanDraftRequest
+	(*PlanDraftBegin)(nil),               // 113: brine.agent.v1.PlanDraftBegin
+	(*PlanDraftResponse)(nil),            // 114: brine.agent.v1.PlanDraftResponse
+	(*DeployPlan)(nil),                   // 115: brine.agent.v1.DeployPlan
+	(*PlanCommands)(nil),                 // 116: brine.agent.v1.PlanCommands
+	(*PlannedCommand)(nil),               // 117: brine.agent.v1.PlannedCommand
+	(*PlannedRemoval)(nil),               // 118: brine.agent.v1.PlannedRemoval
+	(*RemovableSnapshot)(nil),            // 119: brine.agent.v1.RemovableSnapshot
+	(*PlannedSnapshot)(nil),              // 120: brine.agent.v1.PlannedSnapshot
+	(*UnknownData)(nil),                  // 121: brine.agent.v1.UnknownData
+	(*DeployResource)(nil),               // 122: brine.agent.v1.DeployResource
+	(*PlannedChange)(nil),                // 123: brine.agent.v1.PlannedChange
+	(*PlannedContainer)(nil),             // 124: brine.agent.v1.PlannedContainer
+	(*PlannedField)(nil),                 // 125: brine.agent.v1.PlannedField
+	(*PlannedHook)(nil),                  // 126: brine.agent.v1.PlannedHook
+	(*ApplyRequest)(nil),                 // 127: brine.agent.v1.ApplyRequest
+	(*ApplyResponse)(nil),                // 128: brine.agent.v1.ApplyResponse
+	(*DeployEvent)(nil),                  // 129: brine.agent.v1.DeployEvent
+	(*DeployResult)(nil),                 // 130: brine.agent.v1.DeployResult
+	(*DeployStep)(nil),                   // 131: brine.agent.v1.DeployStep
+	(*FailedOutputRequest)(nil),          // 132: brine.agent.v1.FailedOutputRequest
+	(*FailedOutputResponse)(nil),         // 133: brine.agent.v1.FailedOutputResponse
+	(*FailedOutput)(nil),                 // 134: brine.agent.v1.FailedOutput
+	(*ResourceResult)(nil),               // 135: brine.agent.v1.ResourceResult
+	(*StatusRequest)(nil),                // 136: brine.agent.v1.StatusRequest
+	(*FenceRequest)(nil),                 // 137: brine.agent.v1.FenceRequest
+	(*AcknowledgeRequest)(nil),           // 138: brine.agent.v1.AcknowledgeRequest
+	(*RecordAnswer)(nil),                 // 139: brine.agent.v1.RecordAnswer
+	(*StatusResponse)(nil),               // 140: brine.agent.v1.StatusResponse
+	(*FenceResponse)(nil),                // 141: brine.agent.v1.FenceResponse
+	(*AcknowledgeResponse)(nil),          // 142: brine.agent.v1.AcknowledgeResponse
+	(*SecretGrant)(nil),                  // 143: brine.agent.v1.SecretGrant
+	(*SecretState)(nil),                  // 144: brine.agent.v1.SecretState
+	(*SecretRequirementsRequest)(nil),    // 145: brine.agent.v1.SecretRequirementsRequest
+	(*SecretRequirementsResponse)(nil),   // 146: brine.agent.v1.SecretRequirementsResponse
+	(*SecretGrants)(nil),                 // 147: brine.agent.v1.SecretGrants
+	(*SecretStatusRequest)(nil),          // 148: brine.agent.v1.SecretStatusRequest
+	(*SecretStatusResponse)(nil),         // 149: brine.agent.v1.SecretStatusResponse
+	(*SecretStates)(nil),                 // 150: brine.agent.v1.SecretStates
+	(*WriteSecretRequest)(nil),           // 151: brine.agent.v1.WriteSecretRequest
+	(*WriteSecretResponse)(nil),          // 152: brine.agent.v1.WriteSecretResponse
+	(*RemoveSecretRequest)(nil),          // 153: brine.agent.v1.RemoveSecretRequest
+	(*RemoveSecretResponse)(nil),         // 154: brine.agent.v1.RemoveSecretResponse
+	(*ListDataSnapshotsRequest)(nil),     // 155: brine.agent.v1.ListDataSnapshotsRequest
+	(*ListDataSnapshotsResponse)(nil),    // 156: brine.agent.v1.ListDataSnapshotsResponse
+	(*DataSnapshots)(nil),                // 157: brine.agent.v1.DataSnapshots
+	(*DataSnapshot)(nil),                 // 158: brine.agent.v1.DataSnapshot
+	(*JobRun)(nil),                       // 159: brine.agent.v1.JobRun
+	(*JobStatus)(nil),                    // 160: brine.agent.v1.JobStatus
+	(*PlannedRun)(nil),                   // 161: brine.agent.v1.PlannedRun
+	(*ListJobsRequest)(nil),              // 162: brine.agent.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),             // 163: brine.agent.v1.ListJobsResponse
+	(*Jobs)(nil),                         // 164: brine.agent.v1.Jobs
+	(*ListJobRunsRequest)(nil),           // 165: brine.agent.v1.ListJobRunsRequest
+	(*ListJobRunsResponse)(nil),          // 166: brine.agent.v1.ListJobRunsResponse
+	(*JobRuns)(nil),                      // 167: brine.agent.v1.JobRuns
+	(*ReadJobLogRequest)(nil),            // 168: brine.agent.v1.ReadJobLogRequest
+	(*ReadJobLogResponse)(nil),           // 169: brine.agent.v1.ReadJobLogResponse
+	(*JobLog)(nil),                       // 170: brine.agent.v1.JobLog
+	(*StopJobRunRequest)(nil),            // 171: brine.agent.v1.StopJobRunRequest
+	(*StopJobRunResponse)(nil),           // 172: brine.agent.v1.StopJobRunResponse
+	(*ListSnapshotsRequest)(nil),         // 173: brine.agent.v1.ListSnapshotsRequest
+	(*ListSnapshotsResponse)(nil),        // 174: brine.agent.v1.ListSnapshotsResponse
+	(*Snapshot)(nil),                     // 175: brine.agent.v1.Snapshot
+	(*RemoveSnapshotRequest)(nil),        // 176: brine.agent.v1.RemoveSnapshotRequest
+	(*RemoveSnapshotResponse)(nil),       // 177: brine.agent.v1.RemoveSnapshotResponse
+	(*CancelRequest)(nil),                // 178: brine.agent.v1.CancelRequest
+	(*CancelResponse)(nil),               // 179: brine.agent.v1.CancelResponse
+	(*MoveItem)(nil),                     // 180: brine.agent.v1.MoveItem
+	(*MoveReason)(nil),                   // 181: brine.agent.v1.MoveReason
+	(*MoveHost)(nil),                     // 182: brine.agent.v1.MoveHost
+	(*MoveSurvey)(nil),                   // 183: brine.agent.v1.MoveSurvey
+	(*SurveyMoveRequest)(nil),            // 184: brine.agent.v1.SurveyMoveRequest
+	(*SurveyMoveResponse)(nil),           // 185: brine.agent.v1.SurveyMoveResponse
+	(*CheckMoveTargetRequest)(nil),       // 186: brine.agent.v1.CheckMoveTargetRequest
+	(*CheckMoveTargetResponse)(nil),      // 187: brine.agent.v1.CheckMoveTargetResponse
+	(*MoveTarget)(nil),                   // 188: brine.agent.v1.MoveTarget
+	(*MarkMoveRequest)(nil),              // 189: brine.agent.v1.MarkMoveRequest
+	(*MoveState)(nil),                    // 190: brine.agent.v1.MoveState
+	(*MoveItemState)(nil),                // 191: brine.agent.v1.MoveItemState
+	(*MoveAnswer)(nil),                   // 192: brine.agent.v1.MoveAnswer
+	(*MarkMoveResponse)(nil),             // 193: brine.agent.v1.MarkMoveResponse
+	(*MoveStatusRequest)(nil),            // 194: brine.agent.v1.MoveStatusRequest
+	(*MoveStatusResponse)(nil),           // 195: brine.agent.v1.MoveStatusResponse
+	(*MoveItemRef)(nil),                  // 196: brine.agent.v1.MoveItemRef
+	(*ReadMoveDataRequest)(nil),          // 197: brine.agent.v1.ReadMoveDataRequest
+	(*ReadMoveDataResponse)(nil),         // 198: brine.agent.v1.ReadMoveDataResponse
+	(*ReadMoveDataEnd)(nil),              // 199: brine.agent.v1.ReadMoveDataEnd
+	(*WriteMoveDataRequest)(nil),         // 200: brine.agent.v1.WriteMoveDataRequest
+	(*WriteMoveDataResponse)(nil),        // 201: brine.agent.v1.WriteMoveDataResponse
+	(*VerifyMoveDataRequest)(nil),        // 202: brine.agent.v1.VerifyMoveDataRequest
+	(*VerifyMoveDataResponse)(nil),       // 203: brine.agent.v1.VerifyMoveDataResponse
+	(*FinishMoveRequest)(nil),            // 204: brine.agent.v1.FinishMoveRequest
+	(*FinishMoveResponse)(nil),           // 205: brine.agent.v1.FinishMoveResponse
+	(*CancelMoveRequest)(nil),            // 206: brine.agent.v1.CancelMoveRequest
+	(*CancelMoveResponse)(nil),           // 207: brine.agent.v1.CancelMoveResponse
+	(*FilePlace)(nil),                    // 208: brine.agent.v1.FilePlace
+	(*FileMount)(nil),                    // 209: brine.agent.v1.FileMount
+	(*FileRef)(nil),                      // 210: brine.agent.v1.FileRef
+	(*FileEntry)(nil),                    // 211: brine.agent.v1.FileEntry
+	(*ListFilePlacesRequest)(nil),        // 212: brine.agent.v1.ListFilePlacesRequest
+	(*ListFilePlacesResponse)(nil),       // 213: brine.agent.v1.ListFilePlacesResponse
+	(*ListFilesRequest)(nil),             // 214: brine.agent.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),            // 215: brine.agent.v1.ListFilesResponse
+	(*ReadFilesRequest)(nil),             // 216: brine.agent.v1.ReadFilesRequest
+	(*ReadFilesResponse)(nil),            // 217: brine.agent.v1.ReadFilesResponse
+	(*ReadFilesEnd)(nil),                 // 218: brine.agent.v1.ReadFilesEnd
+	(*CheckStorageRequest)(nil),          // 219: brine.agent.v1.CheckStorageRequest
+	(*CheckStorageResponse)(nil),         // 220: brine.agent.v1.CheckStorageResponse
+	(*HeldStorage)(nil),                  // 221: brine.agent.v1.HeldStorage
+	nil,                                  // 222: brine.agent.v1.Container.LabelsEntry
+	nil,                                  // 223: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
+	nil,                                  // 224: brine.agent.v1.ServiceEnvironment.ValuesEntry
+	nil,                                  // 225: brine.agent.v1.DeployRecipe.VariablesEntry
+	nil,                                  // 226: brine.agent.v1.DeployRequest.ImagesEntry
+	nil,                                  // 227: brine.agent.v1.DeployRequest.JobImagesEntry
+	nil,                                  // 228: brine.agent.v1.DeployRequest.RestoreEntry
+	nil,                                  // 229: brine.agent.v1.PlanDraftBegin.VariablesEntry
+	nil,                                  // 230: brine.agent.v1.MoveItem.LabelsEntry
+	(*timestamppb.Timestamp)(nil),        // 231: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),          // 232: google.protobuf.Duration
 }
 var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	0,   // 0: brine.agent.v1.DescribeResponse.access:type_name -> brine.agent.v1.Access
 	2,   // 1: brine.agent.v1.DescribeResponse.features:type_name -> brine.agent.v1.Feature
-	22,  // 2: brine.agent.v1.DescribeResponse.host:type_name -> brine.agent.v1.HostInfo
-	23,  // 3: brine.agent.v1.DescribeResponse.engine:type_name -> brine.agent.v1.EngineInfo
-	21,  // 4: brine.agent.v1.DescribeResponse.deploy:type_name -> brine.agent.v1.DeployInfo
-	18,  // 5: brine.agent.v1.DescribeResponse.self_upgrade:type_name -> brine.agent.v1.SelfUpgrade
+	26,  // 2: brine.agent.v1.DescribeResponse.host:type_name -> brine.agent.v1.HostInfo
+	27,  // 3: brine.agent.v1.DescribeResponse.engine:type_name -> brine.agent.v1.EngineInfo
+	25,  // 4: brine.agent.v1.DescribeResponse.deploy:type_name -> brine.agent.v1.DeployInfo
+	22,  // 5: brine.agent.v1.DescribeResponse.self_upgrade:type_name -> brine.agent.v1.SelfUpgrade
 	3,   // 6: brine.agent.v1.SelfUpgrade.refusal:type_name -> brine.agent.v1.UpgradeCode
 	3,   // 7: brine.agent.v1.SelfUpgrade.failure:type_name -> brine.agent.v1.UpgradeCode
 	3,   // 8: brine.agent.v1.UpgradeResponse.code:type_name -> brine.agent.v1.UpgradeCode
 	1,   // 9: brine.agent.v1.EngineInfo.kind:type_name -> brine.agent.v1.EngineKind
-	213, // 10: brine.agent.v1.ListContainersResponse.observed_at:type_name -> google.protobuf.Timestamp
-	26,  // 11: brine.agent.v1.ListContainersResponse.containers:type_name -> brine.agent.v1.Container
-	204, // 12: brine.agent.v1.Container.labels:type_name -> brine.agent.v1.Container.LabelsEntry
-	213, // 13: brine.agent.v1.Container.created_at:type_name -> google.protobuf.Timestamp
-	213, // 14: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
-	26,  // 15: brine.agent.v1.InspectContainerResponse.container:type_name -> brine.agent.v1.Container
-	29,  // 16: brine.agent.v1.InspectContainerResponse.networks:type_name -> brine.agent.v1.NetworkAttachments
-	31,  // 17: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
-	30,  // 18: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
-	32,  // 19: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
-	213, // 20: brine.agent.v1.StreamContainerLogsRequest.since:type_name -> google.protobuf.Timestamp
-	213, // 21: brine.agent.v1.StreamContainerLogsRequest.until:type_name -> google.protobuf.Timestamp
-	213, // 22: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	231, // 10: brine.agent.v1.ListContainersResponse.observed_at:type_name -> google.protobuf.Timestamp
+	30,  // 11: brine.agent.v1.ListContainersResponse.containers:type_name -> brine.agent.v1.Container
+	222, // 12: brine.agent.v1.Container.labels:type_name -> brine.agent.v1.Container.LabelsEntry
+	231, // 13: brine.agent.v1.Container.created_at:type_name -> google.protobuf.Timestamp
+	231, // 14: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
+	30,  // 15: brine.agent.v1.InspectContainerResponse.container:type_name -> brine.agent.v1.Container
+	33,  // 16: brine.agent.v1.InspectContainerResponse.networks:type_name -> brine.agent.v1.NetworkAttachments
+	35,  // 17: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
+	34,  // 18: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
+	36,  // 19: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
+	231, // 20: brine.agent.v1.StreamContainerLogsRequest.since:type_name -> google.protobuf.Timestamp
+	231, // 21: brine.agent.v1.StreamContainerLogsRequest.until:type_name -> google.protobuf.Timestamp
+	231, // 22: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
 	4,   // 23: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
-	213, // 24: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	41,  // 25: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
-	213, // 26: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
-	43,  // 27: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
-	47,  // 28: brine.agent.v1.ConsoleRequest.open:type_name -> brine.agent.v1.ConsoleOpen
-	46,  // 29: brine.agent.v1.ConsoleRequest.size:type_name -> brine.agent.v1.ConsoleSize
-	49,  // 30: brine.agent.v1.ConsoleResponse.ready:type_name -> brine.agent.v1.ConsoleReady
-	213, // 31: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
-	53,  // 32: brine.agent.v1.GetDiskUsageResponse.images:type_name -> brine.agent.v1.Amount
-	53,  // 33: brine.agent.v1.GetDiskUsageResponse.stopped_containers:type_name -> brine.agent.v1.Amount
-	53,  // 34: brine.agent.v1.GetDiskUsageResponse.volumes:type_name -> brine.agent.v1.Amount
-	53,  // 35: brine.agent.v1.GetDiskUsageResponse.build_cache:type_name -> brine.agent.v1.Amount
-	53,  // 36: brine.agent.v1.GetDiskUsageResponse.unused_images:type_name -> brine.agent.v1.Amount
-	55,  // 37: brine.agent.v1.GetDiskUsageResponse.disk_images:type_name -> brine.agent.v1.DiskImage
-	213, // 38: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
-	213, // 39: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
+	231, // 24: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	45,  // 25: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
+	231, // 26: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
+	47,  // 27: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
+	51,  // 28: brine.agent.v1.ConsoleRequest.open:type_name -> brine.agent.v1.ConsoleOpen
+	50,  // 29: brine.agent.v1.ConsoleRequest.size:type_name -> brine.agent.v1.ConsoleSize
+	53,  // 30: brine.agent.v1.ConsoleResponse.ready:type_name -> brine.agent.v1.ConsoleReady
+	231, // 31: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
+	57,  // 32: brine.agent.v1.GetDiskUsageResponse.images:type_name -> brine.agent.v1.Amount
+	57,  // 33: brine.agent.v1.GetDiskUsageResponse.stopped_containers:type_name -> brine.agent.v1.Amount
+	57,  // 34: brine.agent.v1.GetDiskUsageResponse.volumes:type_name -> brine.agent.v1.Amount
+	57,  // 35: brine.agent.v1.GetDiskUsageResponse.build_cache:type_name -> brine.agent.v1.Amount
+	57,  // 36: brine.agent.v1.GetDiskUsageResponse.unused_images:type_name -> brine.agent.v1.Amount
+	59,  // 37: brine.agent.v1.GetDiskUsageResponse.disk_images:type_name -> brine.agent.v1.DiskImage
+	231, // 38: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
+	231, // 39: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
 	5,   // 40: brine.agent.v1.RemoveUnusedImageResponse.outcome:type_name -> brine.agent.v1.ImageRemoval
-	213, // 41: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	60,  // 42: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
-	66,  // 43: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
-	61,  // 44: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
+	231, // 41: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	64,  // 42: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
+	70,  // 43: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
+	65,  // 44: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
 	6,   // 45: brine.agent.v1.CreateNetworkResponse.outcome:type_name -> brine.agent.v1.NetworkOutcome
 	6,   // 46: brine.agent.v1.RemoveNetworkResponse.outcome:type_name -> brine.agent.v1.NetworkOutcome
-	67,  // 47: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
-	205, // 48: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
-	70,  // 49: brine.agent.v1.DescribeProjectsRequest.projects:type_name -> brine.agent.v1.ProjectChoice
-	72,  // 50: brine.agent.v1.DescribeProjectsResponse.projects:type_name -> brine.agent.v1.DescribedProject
+	71,  // 47: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
+	223, // 48: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
+	74,  // 49: brine.agent.v1.DescribeProjectsRequest.projects:type_name -> brine.agent.v1.ProjectChoice
+	76,  // 50: brine.agent.v1.DescribeProjectsResponse.projects:type_name -> brine.agent.v1.DescribedProject
 	7,   // 51: brine.agent.v1.DescribedProject.refusal:type_name -> brine.agent.v1.ProjectRefusal
-	68,  // 52: brine.agent.v1.DescribedProject.description:type_name -> brine.agent.v1.DescribeProjectResponse
-	73,  // 53: brine.agent.v1.DescribedProject.services:type_name -> brine.agent.v1.ProjectService
-	74,  // 54: brine.agent.v1.DescribedProject.shared:type_name -> brine.agent.v1.SharedPart
-	206, // 55: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
-	43,  // 56: brine.agent.v1.CheckImageUpdateRequest.login:type_name -> brine.agent.v1.RegistryCredentials
-	43,  // 57: brine.agent.v1.CheckRegistryLoginRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	72,  // 52: brine.agent.v1.DescribedProject.description:type_name -> brine.agent.v1.DescribeProjectResponse
+	77,  // 53: brine.agent.v1.DescribedProject.services:type_name -> brine.agent.v1.ProjectService
+	78,  // 54: brine.agent.v1.DescribedProject.shared:type_name -> brine.agent.v1.SharedPart
+	224, // 55: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
+	47,  // 56: brine.agent.v1.CheckImageUpdateRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	47,  // 57: brine.agent.v1.CheckRegistryLoginRequest.login:type_name -> brine.agent.v1.RegistryCredentials
 	8,   // 58: brine.agent.v1.CheckRegistryLoginResponse.state:type_name -> brine.agent.v1.LoginState
 	9,   // 59: brine.agent.v1.CheckImageUpdateResponse.state:type_name -> brine.agent.v1.UpdateState
 	10,  // 60: brine.agent.v1.CheckImageUpdateResponse.reason:type_name -> brine.agent.v1.UpdateReason
-	43,  // 61: brine.agent.v1.CheckImageVersionsRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	47,  // 61: brine.agent.v1.CheckImageVersionsRequest.login:type_name -> brine.agent.v1.RegistryCredentials
 	9,   // 62: brine.agent.v1.CheckImageVersionsResponse.state:type_name -> brine.agent.v1.UpdateState
 	10,  // 63: brine.agent.v1.CheckImageVersionsResponse.reason:type_name -> brine.agent.v1.UpdateReason
-	81,  // 64: brine.agent.v1.CheckImageVersionsResponse.newer:type_name -> brine.agent.v1.NewerTag
-	81,  // 65: brine.agent.v1.CheckImageVersionsResponse.also:type_name -> brine.agent.v1.NewerTag
-	213, // 66: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	85,  // 67: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
-	87,  // 68: brine.agent.v1.UploadProjectRequest.begin:type_name -> brine.agent.v1.UploadBegin
-	88,  // 69: brine.agent.v1.UploadProjectRequest.end:type_name -> brine.agent.v1.UploadEnd
-	207, // 70: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
+	85,  // 64: brine.agent.v1.CheckImageVersionsResponse.newer:type_name -> brine.agent.v1.NewerTag
+	85,  // 65: brine.agent.v1.CheckImageVersionsResponse.also:type_name -> brine.agent.v1.NewerTag
+	231, // 66: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	89,  // 67: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
+	91,  // 68: brine.agent.v1.UploadProjectRequest.begin:type_name -> brine.agent.v1.UploadBegin
+	92,  // 69: brine.agent.v1.UploadProjectRequest.end:type_name -> brine.agent.v1.UploadEnd
+	225, // 70: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
 	11,  // 71: brine.agent.v1.DeployRequest.action:type_name -> brine.agent.v1.DeployAction
-	90,  // 72: brine.agent.v1.DeployRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	94,  // 72: brine.agent.v1.DeployRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
 	13,  // 73: brine.agent.v1.DeployRequest.pull:type_name -> brine.agent.v1.PullPolicy
-	214, // 74: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
+	232, // 74: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
 	12,  // 75: brine.agent.v1.DeployRequest.recover:type_name -> brine.agent.v1.RecoverChoice
-	208, // 76: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
-	209, // 77: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
-	210, // 78: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
-	92,  // 79: brine.agent.v1.DeployRequest.defaults:type_name -> brine.agent.v1.HostDefaults
-	118, // 80: brine.agent.v1.PlanCheck.resource:type_name -> brine.agent.v1.DeployResource
-	93,  // 81: brine.agent.v1.PlanChecks.items:type_name -> brine.agent.v1.PlanCheck
-	95,  // 82: brine.agent.v1.PlanImages.items:type_name -> brine.agent.v1.PlannedImage
-	91,  // 83: brine.agent.v1.PlanRequest.request:type_name -> brine.agent.v1.DeployRequest
-	140, // 84: brine.agent.v1.Refusal.secrets:type_name -> brine.agent.v1.SecretState
-	106, // 85: brine.agent.v1.Refusal.diagnostics:type_name -> brine.agent.v1.Diagnostic
-	93,  // 86: brine.agent.v1.Refusal.checks:type_name -> brine.agent.v1.PlanCheck
-	117, // 87: brine.agent.v1.Refusal.data_unknown:type_name -> brine.agent.v1.UnknownData
-	99,  // 88: brine.agent.v1.Refusal.held:type_name -> brine.agent.v1.HeldContainer
-	102, // 89: brine.agent.v1.KeptContainers.items:type_name -> brine.agent.v1.KeptContainer
-	101, // 90: brine.agent.v1.KeptContainersResponse.kept:type_name -> brine.agent.v1.KeptContainers
-	98,  // 91: brine.agent.v1.KeptContainersResponse.refusal:type_name -> brine.agent.v1.Refusal
-	98,  // 92: brine.agent.v1.RemoveKeptContainersResponse.refusal:type_name -> brine.agent.v1.Refusal
-	111, // 93: brine.agent.v1.PlanResponse.plan:type_name -> brine.agent.v1.DeployPlan
-	98,  // 94: brine.agent.v1.PlanResponse.refusal:type_name -> brine.agent.v1.Refusal
-	109, // 95: brine.agent.v1.PlanDraftRequest.begin:type_name -> brine.agent.v1.PlanDraftBegin
-	88,  // 96: brine.agent.v1.PlanDraftRequest.end:type_name -> brine.agent.v1.UploadEnd
-	211, // 97: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
-	92,  // 98: brine.agent.v1.PlanDraftBegin.defaults:type_name -> brine.agent.v1.HostDefaults
-	111, // 99: brine.agent.v1.PlanDraftResponse.plan:type_name -> brine.agent.v1.DeployPlan
-	98,  // 100: brine.agent.v1.PlanDraftResponse.refusal:type_name -> brine.agent.v1.Refusal
-	119, // 101: brine.agent.v1.DeployPlan.changes:type_name -> brine.agent.v1.PlannedChange
-	122, // 102: brine.agent.v1.DeployPlan.hooks:type_name -> brine.agent.v1.PlannedHook
-	94,  // 103: brine.agent.v1.DeployPlan.checks:type_name -> brine.agent.v1.PlanChecks
-	96,  // 104: brine.agent.v1.DeployPlan.images:type_name -> brine.agent.v1.PlanImages
-	116, // 105: brine.agent.v1.DeployPlan.snapshots:type_name -> brine.agent.v1.PlannedSnapshot
-	117, // 106: brine.agent.v1.DeployPlan.data_unknown:type_name -> brine.agent.v1.UnknownData
-	114, // 107: brine.agent.v1.DeployPlan.removals:type_name -> brine.agent.v1.PlannedRemoval
-	112, // 108: brine.agent.v1.DeployPlan.commands:type_name -> brine.agent.v1.PlanCommands
-	99,  // 109: brine.agent.v1.DeployPlan.held:type_name -> brine.agent.v1.HeldContainer
-	113, // 110: brine.agent.v1.PlanCommands.items:type_name -> brine.agent.v1.PlannedCommand
-	115, // 111: brine.agent.v1.PlannedRemoval.snapshots:type_name -> brine.agent.v1.RemovableSnapshot
-	213, // 112: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
-	213, // 113: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
-	118, // 114: brine.agent.v1.PlannedChange.resource:type_name -> brine.agent.v1.DeployResource
-	121, // 115: brine.agent.v1.PlannedChange.fields:type_name -> brine.agent.v1.PlannedField
-	120, // 116: brine.agent.v1.PlannedChange.container:type_name -> brine.agent.v1.PlannedContainer
-	121, // 117: brine.agent.v1.PlannedChange.defaults:type_name -> brine.agent.v1.PlannedField
-	213, // 118: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
-	91,  // 119: brine.agent.v1.ApplyRequest.request:type_name -> brine.agent.v1.DeployRequest
-	43,  // 120: brine.agent.v1.ApplyRequest.logins:type_name -> brine.agent.v1.RegistryCredentials
-	125, // 121: brine.agent.v1.ApplyResponse.event:type_name -> brine.agent.v1.DeployEvent
-	126, // 122: brine.agent.v1.ApplyResponse.result:type_name -> brine.agent.v1.DeployResult
-	98,  // 123: brine.agent.v1.ApplyResponse.refusal:type_name -> brine.agent.v1.Refusal
-	213, // 124: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
-	118, // 125: brine.agent.v1.DeployEvent.resource:type_name -> brine.agent.v1.DeployResource
-	131, // 126: brine.agent.v1.DeployResult.resources:type_name -> brine.agent.v1.ResourceResult
-	93,  // 127: brine.agent.v1.DeployResult.checks:type_name -> brine.agent.v1.PlanCheck
-	127, // 128: brine.agent.v1.DeployResult.steps:type_name -> brine.agent.v1.DeployStep
-	118, // 129: brine.agent.v1.DeployStep.resource:type_name -> brine.agent.v1.DeployResource
-	213, // 130: brine.agent.v1.DeployStep.start:type_name -> google.protobuf.Timestamp
-	213, // 131: brine.agent.v1.DeployStep.end:type_name -> google.protobuf.Timestamp
-	130, // 132: brine.agent.v1.FailedOutputResponse.outputs:type_name -> brine.agent.v1.FailedOutput
-	118, // 133: brine.agent.v1.FailedOutput.resource:type_name -> brine.agent.v1.DeployResource
-	118, // 134: brine.agent.v1.ResourceResult.resource:type_name -> brine.agent.v1.DeployResource
-	126, // 135: brine.agent.v1.RecordAnswer.result:type_name -> brine.agent.v1.DeployResult
-	98,  // 136: brine.agent.v1.RecordAnswer.refusal:type_name -> brine.agent.v1.Refusal
-	135, // 137: brine.agent.v1.StatusResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	135, // 138: brine.agent.v1.FenceResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	135, // 139: brine.agent.v1.AcknowledgeResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	139, // 140: brine.agent.v1.SecretState.grant:type_name -> brine.agent.v1.SecretGrant
-	90,  // 141: brine.agent.v1.SecretRequirementsRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
-	143, // 142: brine.agent.v1.SecretRequirementsResponse.grants:type_name -> brine.agent.v1.SecretGrants
-	98,  // 143: brine.agent.v1.SecretRequirementsResponse.refusal:type_name -> brine.agent.v1.Refusal
-	139, // 144: brine.agent.v1.SecretGrants.items:type_name -> brine.agent.v1.SecretGrant
-	139, // 145: brine.agent.v1.SecretStatusRequest.grants:type_name -> brine.agent.v1.SecretGrant
-	146, // 146: brine.agent.v1.SecretStatusResponse.states:type_name -> brine.agent.v1.SecretStates
-	98,  // 147: brine.agent.v1.SecretStatusResponse.refusal:type_name -> brine.agent.v1.Refusal
-	140, // 148: brine.agent.v1.SecretStates.items:type_name -> brine.agent.v1.SecretState
-	139, // 149: brine.agent.v1.WriteSecretRequest.grant:type_name -> brine.agent.v1.SecretGrant
-	98,  // 150: brine.agent.v1.WriteSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
-	98,  // 151: brine.agent.v1.RemoveSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
-	153, // 152: brine.agent.v1.ListDataSnapshotsResponse.snapshots:type_name -> brine.agent.v1.DataSnapshots
-	98,  // 153: brine.agent.v1.ListDataSnapshotsResponse.refusal:type_name -> brine.agent.v1.Refusal
-	154, // 154: brine.agent.v1.DataSnapshots.items:type_name -> brine.agent.v1.DataSnapshot
-	213, // 155: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
-	157, // 156: brine.agent.v1.ListSnapshotsResponse.snapshots:type_name -> brine.agent.v1.Snapshot
-	213, // 157: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
-	135, // 158: brine.agent.v1.CancelResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	212, // 159: brine.agent.v1.MoveItem.labels:type_name -> brine.agent.v1.MoveItem.LabelsEntry
-	118, // 160: brine.agent.v1.MoveReason.resource:type_name -> brine.agent.v1.DeployResource
-	1,   // 161: brine.agent.v1.MoveHost.engine:type_name -> brine.agent.v1.EngineKind
-	164, // 162: brine.agent.v1.MoveSurvey.host:type_name -> brine.agent.v1.MoveHost
-	162, // 163: brine.agent.v1.MoveSurvey.items:type_name -> brine.agent.v1.MoveItem
-	163, // 164: brine.agent.v1.MoveSurvey.reasons:type_name -> brine.agent.v1.MoveReason
-	90,  // 165: brine.agent.v1.SurveyMoveRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
-	162, // 166: brine.agent.v1.SurveyMoveResponse.measuring:type_name -> brine.agent.v1.MoveItem
-	165, // 167: brine.agent.v1.SurveyMoveResponse.survey:type_name -> brine.agent.v1.MoveSurvey
-	98,  // 168: brine.agent.v1.SurveyMoveResponse.refusal:type_name -> brine.agent.v1.Refusal
-	90,  // 169: brine.agent.v1.CheckMoveTargetRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
-	165, // 170: brine.agent.v1.CheckMoveTargetRequest.source:type_name -> brine.agent.v1.MoveSurvey
-	170, // 171: brine.agent.v1.CheckMoveTargetResponse.target:type_name -> brine.agent.v1.MoveTarget
-	98,  // 172: brine.agent.v1.CheckMoveTargetResponse.refusal:type_name -> brine.agent.v1.Refusal
-	164, // 173: brine.agent.v1.MoveTarget.host:type_name -> brine.agent.v1.MoveHost
-	163, // 174: brine.agent.v1.MoveTarget.reasons:type_name -> brine.agent.v1.MoveReason
-	111, // 175: brine.agent.v1.MoveTarget.plan:type_name -> brine.agent.v1.DeployPlan
-	14,  // 176: brine.agent.v1.MarkMoveRequest.role:type_name -> brine.agent.v1.MoveRole
-	162, // 177: brine.agent.v1.MarkMoveRequest.items:type_name -> brine.agent.v1.MoveItem
-	14,  // 178: brine.agent.v1.MoveState.role:type_name -> brine.agent.v1.MoveRole
-	173, // 179: brine.agent.v1.MoveState.items:type_name -> brine.agent.v1.MoveItemState
-	162, // 180: brine.agent.v1.MoveItemState.item:type_name -> brine.agent.v1.MoveItem
-	172, // 181: brine.agent.v1.MoveAnswer.state:type_name -> brine.agent.v1.MoveState
-	98,  // 182: brine.agent.v1.MoveAnswer.refusal:type_name -> brine.agent.v1.Refusal
-	174, // 183: brine.agent.v1.MarkMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	174, // 184: brine.agent.v1.MoveStatusResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	178, // 185: brine.agent.v1.ReadMoveDataRequest.item:type_name -> brine.agent.v1.MoveItemRef
-	181, // 186: brine.agent.v1.ReadMoveDataResponse.end:type_name -> brine.agent.v1.ReadMoveDataEnd
-	98,  // 187: brine.agent.v1.ReadMoveDataResponse.refusal:type_name -> brine.agent.v1.Refusal
-	178, // 188: brine.agent.v1.WriteMoveDataRequest.begin:type_name -> brine.agent.v1.MoveItemRef
-	181, // 189: brine.agent.v1.WriteMoveDataRequest.end:type_name -> brine.agent.v1.ReadMoveDataEnd
-	174, // 190: brine.agent.v1.WriteMoveDataResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	178, // 191: brine.agent.v1.VerifyMoveDataRequest.item:type_name -> brine.agent.v1.MoveItemRef
-	174, // 192: brine.agent.v1.VerifyMoveDataResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	174, // 193: brine.agent.v1.FinishMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	174, // 194: brine.agent.v1.CancelMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	191, // 195: brine.agent.v1.FilePlace.mounts:type_name -> brine.agent.v1.FileMount
-	213, // 196: brine.agent.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
-	190, // 197: brine.agent.v1.ListFilePlacesResponse.places:type_name -> brine.agent.v1.FilePlace
-	98,  // 198: brine.agent.v1.ListFilePlacesResponse.refusal:type_name -> brine.agent.v1.Refusal
-	192, // 199: brine.agent.v1.ListFilesRequest.ref:type_name -> brine.agent.v1.FileRef
-	193, // 200: brine.agent.v1.ListFilesResponse.entries:type_name -> brine.agent.v1.FileEntry
-	98,  // 201: brine.agent.v1.ListFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
-	192, // 202: brine.agent.v1.ReadFilesRequest.ref:type_name -> brine.agent.v1.FileRef
-	193, // 203: brine.agent.v1.ReadFilesResponse.begin:type_name -> brine.agent.v1.FileEntry
-	200, // 204: brine.agent.v1.ReadFilesResponse.end:type_name -> brine.agent.v1.ReadFilesEnd
-	98,  // 205: brine.agent.v1.ReadFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
-	203, // 206: brine.agent.v1.CheckStorageResponse.storage:type_name -> brine.agent.v1.HeldStorage
-	15,  // 207: brine.agent.v1.HeldStorage.state:type_name -> brine.agent.v1.StorageState
-	75,  // 208: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
-	16,  // 209: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
-	19,  // 210: brine.agent.v1.HostService.Upgrade:input_type -> brine.agent.v1.UpgradeRequest
-	24,  // 211: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
-	27,  // 212: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
-	33,  // 213: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
-	35,  // 214: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
-	37,  // 215: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
-	39,  // 216: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
-	42,  // 217: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
-	50,  // 218: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
-	52,  // 219: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
-	56,  // 220: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
-	76,  // 221: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
-	77,  // 222: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
-	80,  // 223: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
-	45,  // 224: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
-	58,  // 225: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
-	62,  // 226: brine.agent.v1.HostService.CreateNetwork:input_type -> brine.agent.v1.CreateNetworkRequest
-	64,  // 227: brine.agent.v1.HostService.RemoveNetwork:input_type -> brine.agent.v1.RemoveNetworkRequest
-	69,  // 228: brine.agent.v1.HostService.DescribeProjects:input_type -> brine.agent.v1.DescribeProjectsRequest
-	83,  // 229: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
-	86,  // 230: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
-	97,  // 231: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
-	108, // 232: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
-	123, // 233: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
-	160, // 234: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
-	132, // 235: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
-	128, // 236: brine.agent.v1.HostService.FailedOutput:input_type -> brine.agent.v1.FailedOutputRequest
-	133, // 237: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
-	134, // 238: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
-	155, // 239: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
-	158, // 240: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
-	151, // 241: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
-	100, // 242: brine.agent.v1.HostService.KeptContainers:input_type -> brine.agent.v1.KeptContainersRequest
-	104, // 243: brine.agent.v1.HostService.RemoveKeptContainers:input_type -> brine.agent.v1.RemoveKeptContainersRequest
-	141, // 244: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
-	144, // 245: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
-	147, // 246: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
-	149, // 247: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
-	166, // 248: brine.agent.v1.HostService.SurveyMove:input_type -> brine.agent.v1.SurveyMoveRequest
-	168, // 249: brine.agent.v1.HostService.CheckMoveTarget:input_type -> brine.agent.v1.CheckMoveTargetRequest
-	171, // 250: brine.agent.v1.HostService.MarkMove:input_type -> brine.agent.v1.MarkMoveRequest
-	176, // 251: brine.agent.v1.HostService.MoveStatus:input_type -> brine.agent.v1.MoveStatusRequest
-	179, // 252: brine.agent.v1.HostService.ReadMoveData:input_type -> brine.agent.v1.ReadMoveDataRequest
-	182, // 253: brine.agent.v1.HostService.WriteMoveData:input_type -> brine.agent.v1.WriteMoveDataRequest
-	184, // 254: brine.agent.v1.HostService.VerifyMoveData:input_type -> brine.agent.v1.VerifyMoveDataRequest
-	186, // 255: brine.agent.v1.HostService.FinishMove:input_type -> brine.agent.v1.FinishMoveRequest
-	188, // 256: brine.agent.v1.HostService.CancelMove:input_type -> brine.agent.v1.CancelMoveRequest
-	194, // 257: brine.agent.v1.HostService.ListFilePlaces:input_type -> brine.agent.v1.ListFilePlacesRequest
-	196, // 258: brine.agent.v1.HostService.ListFiles:input_type -> brine.agent.v1.ListFilesRequest
-	198, // 259: brine.agent.v1.HostService.ReadFiles:input_type -> brine.agent.v1.ReadFilesRequest
-	201, // 260: brine.agent.v1.HostService.CheckStorage:input_type -> brine.agent.v1.CheckStorageRequest
-	17,  // 261: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
-	20,  // 262: brine.agent.v1.HostService.Upgrade:output_type -> brine.agent.v1.UpgradeResponse
-	25,  // 263: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
-	28,  // 264: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
-	34,  // 265: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
-	36,  // 266: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
-	38,  // 267: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
-	40,  // 268: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
-	44,  // 269: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
-	51,  // 270: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
-	54,  // 271: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
-	57,  // 272: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
-	79,  // 273: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
-	78,  // 274: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
-	82,  // 275: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
-	48,  // 276: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
-	59,  // 277: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
-	63,  // 278: brine.agent.v1.HostService.CreateNetwork:output_type -> brine.agent.v1.CreateNetworkResponse
-	65,  // 279: brine.agent.v1.HostService.RemoveNetwork:output_type -> brine.agent.v1.RemoveNetworkResponse
-	71,  // 280: brine.agent.v1.HostService.DescribeProjects:output_type -> brine.agent.v1.DescribeProjectsResponse
-	84,  // 281: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
-	89,  // 282: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
-	107, // 283: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
-	110, // 284: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
-	124, // 285: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
-	161, // 286: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
-	136, // 287: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
-	129, // 288: brine.agent.v1.HostService.FailedOutput:output_type -> brine.agent.v1.FailedOutputResponse
-	137, // 289: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
-	138, // 290: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
-	156, // 291: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
-	159, // 292: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
-	152, // 293: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
-	103, // 294: brine.agent.v1.HostService.KeptContainers:output_type -> brine.agent.v1.KeptContainersResponse
-	105, // 295: brine.agent.v1.HostService.RemoveKeptContainers:output_type -> brine.agent.v1.RemoveKeptContainersResponse
-	142, // 296: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
-	145, // 297: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
-	148, // 298: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
-	150, // 299: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
-	167, // 300: brine.agent.v1.HostService.SurveyMove:output_type -> brine.agent.v1.SurveyMoveResponse
-	169, // 301: brine.agent.v1.HostService.CheckMoveTarget:output_type -> brine.agent.v1.CheckMoveTargetResponse
-	175, // 302: brine.agent.v1.HostService.MarkMove:output_type -> brine.agent.v1.MarkMoveResponse
-	177, // 303: brine.agent.v1.HostService.MoveStatus:output_type -> brine.agent.v1.MoveStatusResponse
-	180, // 304: brine.agent.v1.HostService.ReadMoveData:output_type -> brine.agent.v1.ReadMoveDataResponse
-	183, // 305: brine.agent.v1.HostService.WriteMoveData:output_type -> brine.agent.v1.WriteMoveDataResponse
-	185, // 306: brine.agent.v1.HostService.VerifyMoveData:output_type -> brine.agent.v1.VerifyMoveDataResponse
-	187, // 307: brine.agent.v1.HostService.FinishMove:output_type -> brine.agent.v1.FinishMoveResponse
-	189, // 308: brine.agent.v1.HostService.CancelMove:output_type -> brine.agent.v1.CancelMoveResponse
-	195, // 309: brine.agent.v1.HostService.ListFilePlaces:output_type -> brine.agent.v1.ListFilePlacesResponse
-	197, // 310: brine.agent.v1.HostService.ListFiles:output_type -> brine.agent.v1.ListFilesResponse
-	199, // 311: brine.agent.v1.HostService.ReadFiles:output_type -> brine.agent.v1.ReadFilesResponse
-	202, // 312: brine.agent.v1.HostService.CheckStorage:output_type -> brine.agent.v1.CheckStorageResponse
-	261, // [261:313] is the sub-list for method output_type
-	209, // [209:261] is the sub-list for method input_type
-	209, // [209:209] is the sub-list for extension type_name
-	209, // [209:209] is the sub-list for extension extendee
-	0,   // [0:209] is the sub-list for field type_name
+	226, // 76: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
+	227, // 77: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
+	228, // 78: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
+	96,  // 79: brine.agent.v1.DeployRequest.defaults:type_name -> brine.agent.v1.HostDefaults
+	122, // 80: brine.agent.v1.PlanCheck.resource:type_name -> brine.agent.v1.DeployResource
+	97,  // 81: brine.agent.v1.PlanChecks.items:type_name -> brine.agent.v1.PlanCheck
+	99,  // 82: brine.agent.v1.PlanImages.items:type_name -> brine.agent.v1.PlannedImage
+	95,  // 83: brine.agent.v1.PlanRequest.request:type_name -> brine.agent.v1.DeployRequest
+	144, // 84: brine.agent.v1.Refusal.secrets:type_name -> brine.agent.v1.SecretState
+	110, // 85: brine.agent.v1.Refusal.diagnostics:type_name -> brine.agent.v1.Diagnostic
+	97,  // 86: brine.agent.v1.Refusal.checks:type_name -> brine.agent.v1.PlanCheck
+	121, // 87: brine.agent.v1.Refusal.data_unknown:type_name -> brine.agent.v1.UnknownData
+	103, // 88: brine.agent.v1.Refusal.held:type_name -> brine.agent.v1.HeldContainer
+	106, // 89: brine.agent.v1.KeptContainers.items:type_name -> brine.agent.v1.KeptContainer
+	105, // 90: brine.agent.v1.KeptContainersResponse.kept:type_name -> brine.agent.v1.KeptContainers
+	102, // 91: brine.agent.v1.KeptContainersResponse.refusal:type_name -> brine.agent.v1.Refusal
+	102, // 92: brine.agent.v1.RemoveKeptContainersResponse.refusal:type_name -> brine.agent.v1.Refusal
+	115, // 93: brine.agent.v1.PlanResponse.plan:type_name -> brine.agent.v1.DeployPlan
+	102, // 94: brine.agent.v1.PlanResponse.refusal:type_name -> brine.agent.v1.Refusal
+	113, // 95: brine.agent.v1.PlanDraftRequest.begin:type_name -> brine.agent.v1.PlanDraftBegin
+	92,  // 96: brine.agent.v1.PlanDraftRequest.end:type_name -> brine.agent.v1.UploadEnd
+	229, // 97: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
+	96,  // 98: brine.agent.v1.PlanDraftBegin.defaults:type_name -> brine.agent.v1.HostDefaults
+	115, // 99: brine.agent.v1.PlanDraftResponse.plan:type_name -> brine.agent.v1.DeployPlan
+	102, // 100: brine.agent.v1.PlanDraftResponse.refusal:type_name -> brine.agent.v1.Refusal
+	123, // 101: brine.agent.v1.DeployPlan.changes:type_name -> brine.agent.v1.PlannedChange
+	126, // 102: brine.agent.v1.DeployPlan.hooks:type_name -> brine.agent.v1.PlannedHook
+	98,  // 103: brine.agent.v1.DeployPlan.checks:type_name -> brine.agent.v1.PlanChecks
+	100, // 104: brine.agent.v1.DeployPlan.images:type_name -> brine.agent.v1.PlanImages
+	120, // 105: brine.agent.v1.DeployPlan.snapshots:type_name -> brine.agent.v1.PlannedSnapshot
+	121, // 106: brine.agent.v1.DeployPlan.data_unknown:type_name -> brine.agent.v1.UnknownData
+	118, // 107: brine.agent.v1.DeployPlan.removals:type_name -> brine.agent.v1.PlannedRemoval
+	116, // 108: brine.agent.v1.DeployPlan.commands:type_name -> brine.agent.v1.PlanCommands
+	103, // 109: brine.agent.v1.DeployPlan.held:type_name -> brine.agent.v1.HeldContainer
+	161, // 110: brine.agent.v1.DeployPlan.runs:type_name -> brine.agent.v1.PlannedRun
+	117, // 111: brine.agent.v1.PlanCommands.items:type_name -> brine.agent.v1.PlannedCommand
+	119, // 112: brine.agent.v1.PlannedRemoval.snapshots:type_name -> brine.agent.v1.RemovableSnapshot
+	231, // 113: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
+	231, // 114: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
+	122, // 115: brine.agent.v1.PlannedChange.resource:type_name -> brine.agent.v1.DeployResource
+	125, // 116: brine.agent.v1.PlannedChange.fields:type_name -> brine.agent.v1.PlannedField
+	124, // 117: brine.agent.v1.PlannedChange.container:type_name -> brine.agent.v1.PlannedContainer
+	125, // 118: brine.agent.v1.PlannedChange.defaults:type_name -> brine.agent.v1.PlannedField
+	231, // 119: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
+	95,  // 120: brine.agent.v1.ApplyRequest.request:type_name -> brine.agent.v1.DeployRequest
+	47,  // 121: brine.agent.v1.ApplyRequest.logins:type_name -> brine.agent.v1.RegistryCredentials
+	16,  // 122: brine.agent.v1.ApplyRequest.cause:type_name -> brine.agent.v1.JobRunCause
+	129, // 123: brine.agent.v1.ApplyResponse.event:type_name -> brine.agent.v1.DeployEvent
+	130, // 124: brine.agent.v1.ApplyResponse.result:type_name -> brine.agent.v1.DeployResult
+	102, // 125: brine.agent.v1.ApplyResponse.refusal:type_name -> brine.agent.v1.Refusal
+	231, // 126: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
+	122, // 127: brine.agent.v1.DeployEvent.resource:type_name -> brine.agent.v1.DeployResource
+	135, // 128: brine.agent.v1.DeployResult.resources:type_name -> brine.agent.v1.ResourceResult
+	97,  // 129: brine.agent.v1.DeployResult.checks:type_name -> brine.agent.v1.PlanCheck
+	131, // 130: brine.agent.v1.DeployResult.steps:type_name -> brine.agent.v1.DeployStep
+	122, // 131: brine.agent.v1.DeployStep.resource:type_name -> brine.agent.v1.DeployResource
+	231, // 132: brine.agent.v1.DeployStep.start:type_name -> google.protobuf.Timestamp
+	231, // 133: brine.agent.v1.DeployStep.end:type_name -> google.protobuf.Timestamp
+	134, // 134: brine.agent.v1.FailedOutputResponse.outputs:type_name -> brine.agent.v1.FailedOutput
+	122, // 135: brine.agent.v1.FailedOutput.resource:type_name -> brine.agent.v1.DeployResource
+	122, // 136: brine.agent.v1.ResourceResult.resource:type_name -> brine.agent.v1.DeployResource
+	130, // 137: brine.agent.v1.RecordAnswer.result:type_name -> brine.agent.v1.DeployResult
+	102, // 138: brine.agent.v1.RecordAnswer.refusal:type_name -> brine.agent.v1.Refusal
+	139, // 139: brine.agent.v1.StatusResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	139, // 140: brine.agent.v1.FenceResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	139, // 141: brine.agent.v1.AcknowledgeResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	143, // 142: brine.agent.v1.SecretState.grant:type_name -> brine.agent.v1.SecretGrant
+	94,  // 143: brine.agent.v1.SecretRequirementsRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	147, // 144: brine.agent.v1.SecretRequirementsResponse.grants:type_name -> brine.agent.v1.SecretGrants
+	102, // 145: brine.agent.v1.SecretRequirementsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	143, // 146: brine.agent.v1.SecretGrants.items:type_name -> brine.agent.v1.SecretGrant
+	143, // 147: brine.agent.v1.SecretStatusRequest.grants:type_name -> brine.agent.v1.SecretGrant
+	150, // 148: brine.agent.v1.SecretStatusResponse.states:type_name -> brine.agent.v1.SecretStates
+	102, // 149: brine.agent.v1.SecretStatusResponse.refusal:type_name -> brine.agent.v1.Refusal
+	144, // 150: brine.agent.v1.SecretStates.items:type_name -> brine.agent.v1.SecretState
+	143, // 151: brine.agent.v1.WriteSecretRequest.grant:type_name -> brine.agent.v1.SecretGrant
+	102, // 152: brine.agent.v1.WriteSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
+	102, // 153: brine.agent.v1.RemoveSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
+	157, // 154: brine.agent.v1.ListDataSnapshotsResponse.snapshots:type_name -> brine.agent.v1.DataSnapshots
+	102, // 155: brine.agent.v1.ListDataSnapshotsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	158, // 156: brine.agent.v1.DataSnapshots.items:type_name -> brine.agent.v1.DataSnapshot
+	231, // 157: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
+	16,  // 158: brine.agent.v1.JobRun.cause:type_name -> brine.agent.v1.JobRunCause
+	15,  // 159: brine.agent.v1.JobRun.state:type_name -> brine.agent.v1.JobRunState
+	122, // 160: brine.agent.v1.JobRun.about:type_name -> brine.agent.v1.DeployResource
+	231, // 161: brine.agent.v1.JobRun.asked:type_name -> google.protobuf.Timestamp
+	231, // 162: brine.agent.v1.JobRun.started:type_name -> google.protobuf.Timestamp
+	231, // 163: brine.agent.v1.JobRun.ended:type_name -> google.protobuf.Timestamp
+	122, // 164: brine.agent.v1.JobRun.waits_for:type_name -> brine.agent.v1.DeployResource
+	17,  // 165: brine.agent.v1.JobRun.log:type_name -> brine.agent.v1.JobLogState
+	14,  // 166: brine.agent.v1.JobStatus.on_deploy:type_name -> brine.agent.v1.JobOnDeploy
+	232, // 167: brine.agent.v1.JobStatus.timeout:type_name -> google.protobuf.Duration
+	159, // 168: brine.agent.v1.JobStatus.current:type_name -> brine.agent.v1.JobRun
+	159, // 169: brine.agent.v1.JobStatus.last:type_name -> brine.agent.v1.JobRun
+	231, // 170: brine.agent.v1.JobStatus.succeeded:type_name -> google.protobuf.Timestamp
+	232, // 171: brine.agent.v1.JobStatus.usual:type_name -> google.protobuf.Duration
+	231, // 172: brine.agent.v1.JobStatus.skipped_at:type_name -> google.protobuf.Timestamp
+	15,  // 173: brine.agent.v1.PlannedRun.state:type_name -> brine.agent.v1.JobRunState
+	231, // 174: brine.agent.v1.PlannedRun.started:type_name -> google.protobuf.Timestamp
+	232, // 175: brine.agent.v1.PlannedRun.usual:type_name -> google.protobuf.Duration
+	14,  // 176: brine.agent.v1.PlannedRun.on_deploy:type_name -> brine.agent.v1.JobOnDeploy
+	122, // 177: brine.agent.v1.PlannedRun.about:type_name -> brine.agent.v1.DeployResource
+	164, // 178: brine.agent.v1.ListJobsResponse.jobs:type_name -> brine.agent.v1.Jobs
+	102, // 179: brine.agent.v1.ListJobsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	160, // 180: brine.agent.v1.Jobs.items:type_name -> brine.agent.v1.JobStatus
+	167, // 181: brine.agent.v1.ListJobRunsResponse.runs:type_name -> brine.agent.v1.JobRuns
+	102, // 182: brine.agent.v1.ListJobRunsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	159, // 183: brine.agent.v1.JobRuns.items:type_name -> brine.agent.v1.JobRun
+	170, // 184: brine.agent.v1.ReadJobLogResponse.log:type_name -> brine.agent.v1.JobLog
+	102, // 185: brine.agent.v1.ReadJobLogResponse.refusal:type_name -> brine.agent.v1.Refusal
+	17,  // 186: brine.agent.v1.JobLog.state:type_name -> brine.agent.v1.JobLogState
+	102, // 187: brine.agent.v1.StopJobRunResponse.refusal:type_name -> brine.agent.v1.Refusal
+	175, // 188: brine.agent.v1.ListSnapshotsResponse.snapshots:type_name -> brine.agent.v1.Snapshot
+	231, // 189: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
+	139, // 190: brine.agent.v1.CancelResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	230, // 191: brine.agent.v1.MoveItem.labels:type_name -> brine.agent.v1.MoveItem.LabelsEntry
+	122, // 192: brine.agent.v1.MoveReason.resource:type_name -> brine.agent.v1.DeployResource
+	1,   // 193: brine.agent.v1.MoveHost.engine:type_name -> brine.agent.v1.EngineKind
+	182, // 194: brine.agent.v1.MoveSurvey.host:type_name -> brine.agent.v1.MoveHost
+	180, // 195: brine.agent.v1.MoveSurvey.items:type_name -> brine.agent.v1.MoveItem
+	181, // 196: brine.agent.v1.MoveSurvey.reasons:type_name -> brine.agent.v1.MoveReason
+	94,  // 197: brine.agent.v1.SurveyMoveRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	180, // 198: brine.agent.v1.SurveyMoveResponse.measuring:type_name -> brine.agent.v1.MoveItem
+	183, // 199: brine.agent.v1.SurveyMoveResponse.survey:type_name -> brine.agent.v1.MoveSurvey
+	102, // 200: brine.agent.v1.SurveyMoveResponse.refusal:type_name -> brine.agent.v1.Refusal
+	94,  // 201: brine.agent.v1.CheckMoveTargetRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	183, // 202: brine.agent.v1.CheckMoveTargetRequest.source:type_name -> brine.agent.v1.MoveSurvey
+	188, // 203: brine.agent.v1.CheckMoveTargetResponse.target:type_name -> brine.agent.v1.MoveTarget
+	102, // 204: brine.agent.v1.CheckMoveTargetResponse.refusal:type_name -> brine.agent.v1.Refusal
+	182, // 205: brine.agent.v1.MoveTarget.host:type_name -> brine.agent.v1.MoveHost
+	181, // 206: brine.agent.v1.MoveTarget.reasons:type_name -> brine.agent.v1.MoveReason
+	115, // 207: brine.agent.v1.MoveTarget.plan:type_name -> brine.agent.v1.DeployPlan
+	18,  // 208: brine.agent.v1.MarkMoveRequest.role:type_name -> brine.agent.v1.MoveRole
+	180, // 209: brine.agent.v1.MarkMoveRequest.items:type_name -> brine.agent.v1.MoveItem
+	18,  // 210: brine.agent.v1.MoveState.role:type_name -> brine.agent.v1.MoveRole
+	191, // 211: brine.agent.v1.MoveState.items:type_name -> brine.agent.v1.MoveItemState
+	180, // 212: brine.agent.v1.MoveItemState.item:type_name -> brine.agent.v1.MoveItem
+	190, // 213: brine.agent.v1.MoveAnswer.state:type_name -> brine.agent.v1.MoveState
+	102, // 214: brine.agent.v1.MoveAnswer.refusal:type_name -> brine.agent.v1.Refusal
+	192, // 215: brine.agent.v1.MarkMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	192, // 216: brine.agent.v1.MoveStatusResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	196, // 217: brine.agent.v1.ReadMoveDataRequest.item:type_name -> brine.agent.v1.MoveItemRef
+	199, // 218: brine.agent.v1.ReadMoveDataResponse.end:type_name -> brine.agent.v1.ReadMoveDataEnd
+	102, // 219: brine.agent.v1.ReadMoveDataResponse.refusal:type_name -> brine.agent.v1.Refusal
+	196, // 220: brine.agent.v1.WriteMoveDataRequest.begin:type_name -> brine.agent.v1.MoveItemRef
+	199, // 221: brine.agent.v1.WriteMoveDataRequest.end:type_name -> brine.agent.v1.ReadMoveDataEnd
+	192, // 222: brine.agent.v1.WriteMoveDataResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	196, // 223: brine.agent.v1.VerifyMoveDataRequest.item:type_name -> brine.agent.v1.MoveItemRef
+	192, // 224: brine.agent.v1.VerifyMoveDataResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	192, // 225: brine.agent.v1.FinishMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	192, // 226: brine.agent.v1.CancelMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
+	209, // 227: brine.agent.v1.FilePlace.mounts:type_name -> brine.agent.v1.FileMount
+	231, // 228: brine.agent.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
+	208, // 229: brine.agent.v1.ListFilePlacesResponse.places:type_name -> brine.agent.v1.FilePlace
+	102, // 230: brine.agent.v1.ListFilePlacesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	210, // 231: brine.agent.v1.ListFilesRequest.ref:type_name -> brine.agent.v1.FileRef
+	211, // 232: brine.agent.v1.ListFilesResponse.entries:type_name -> brine.agent.v1.FileEntry
+	102, // 233: brine.agent.v1.ListFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	210, // 234: brine.agent.v1.ReadFilesRequest.ref:type_name -> brine.agent.v1.FileRef
+	211, // 235: brine.agent.v1.ReadFilesResponse.begin:type_name -> brine.agent.v1.FileEntry
+	218, // 236: brine.agent.v1.ReadFilesResponse.end:type_name -> brine.agent.v1.ReadFilesEnd
+	102, // 237: brine.agent.v1.ReadFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	221, // 238: brine.agent.v1.CheckStorageResponse.storage:type_name -> brine.agent.v1.HeldStorage
+	19,  // 239: brine.agent.v1.HeldStorage.state:type_name -> brine.agent.v1.StorageState
+	79,  // 240: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
+	20,  // 241: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
+	23,  // 242: brine.agent.v1.HostService.Upgrade:input_type -> brine.agent.v1.UpgradeRequest
+	28,  // 243: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
+	31,  // 244: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
+	37,  // 245: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
+	39,  // 246: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
+	41,  // 247: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
+	43,  // 248: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
+	46,  // 249: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
+	54,  // 250: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
+	56,  // 251: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
+	60,  // 252: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
+	80,  // 253: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
+	81,  // 254: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
+	84,  // 255: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
+	49,  // 256: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
+	62,  // 257: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
+	66,  // 258: brine.agent.v1.HostService.CreateNetwork:input_type -> brine.agent.v1.CreateNetworkRequest
+	68,  // 259: brine.agent.v1.HostService.RemoveNetwork:input_type -> brine.agent.v1.RemoveNetworkRequest
+	73,  // 260: brine.agent.v1.HostService.DescribeProjects:input_type -> brine.agent.v1.DescribeProjectsRequest
+	87,  // 261: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
+	90,  // 262: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
+	101, // 263: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
+	112, // 264: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
+	127, // 265: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
+	178, // 266: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
+	136, // 267: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
+	132, // 268: brine.agent.v1.HostService.FailedOutput:input_type -> brine.agent.v1.FailedOutputRequest
+	137, // 269: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
+	138, // 270: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
+	173, // 271: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
+	176, // 272: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
+	155, // 273: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
+	162, // 274: brine.agent.v1.HostService.ListJobs:input_type -> brine.agent.v1.ListJobsRequest
+	165, // 275: brine.agent.v1.HostService.ListJobRuns:input_type -> brine.agent.v1.ListJobRunsRequest
+	168, // 276: brine.agent.v1.HostService.ReadJobLog:input_type -> brine.agent.v1.ReadJobLogRequest
+	171, // 277: brine.agent.v1.HostService.StopJobRun:input_type -> brine.agent.v1.StopJobRunRequest
+	104, // 278: brine.agent.v1.HostService.KeptContainers:input_type -> brine.agent.v1.KeptContainersRequest
+	108, // 279: brine.agent.v1.HostService.RemoveKeptContainers:input_type -> brine.agent.v1.RemoveKeptContainersRequest
+	145, // 280: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
+	148, // 281: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
+	151, // 282: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
+	153, // 283: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
+	184, // 284: brine.agent.v1.HostService.SurveyMove:input_type -> brine.agent.v1.SurveyMoveRequest
+	186, // 285: brine.agent.v1.HostService.CheckMoveTarget:input_type -> brine.agent.v1.CheckMoveTargetRequest
+	189, // 286: brine.agent.v1.HostService.MarkMove:input_type -> brine.agent.v1.MarkMoveRequest
+	194, // 287: brine.agent.v1.HostService.MoveStatus:input_type -> brine.agent.v1.MoveStatusRequest
+	197, // 288: brine.agent.v1.HostService.ReadMoveData:input_type -> brine.agent.v1.ReadMoveDataRequest
+	200, // 289: brine.agent.v1.HostService.WriteMoveData:input_type -> brine.agent.v1.WriteMoveDataRequest
+	202, // 290: brine.agent.v1.HostService.VerifyMoveData:input_type -> brine.agent.v1.VerifyMoveDataRequest
+	204, // 291: brine.agent.v1.HostService.FinishMove:input_type -> brine.agent.v1.FinishMoveRequest
+	206, // 292: brine.agent.v1.HostService.CancelMove:input_type -> brine.agent.v1.CancelMoveRequest
+	212, // 293: brine.agent.v1.HostService.ListFilePlaces:input_type -> brine.agent.v1.ListFilePlacesRequest
+	214, // 294: brine.agent.v1.HostService.ListFiles:input_type -> brine.agent.v1.ListFilesRequest
+	216, // 295: brine.agent.v1.HostService.ReadFiles:input_type -> brine.agent.v1.ReadFilesRequest
+	219, // 296: brine.agent.v1.HostService.CheckStorage:input_type -> brine.agent.v1.CheckStorageRequest
+	21,  // 297: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
+	24,  // 298: brine.agent.v1.HostService.Upgrade:output_type -> brine.agent.v1.UpgradeResponse
+	29,  // 299: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
+	32,  // 300: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
+	38,  // 301: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
+	40,  // 302: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
+	42,  // 303: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
+	44,  // 304: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
+	48,  // 305: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
+	55,  // 306: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
+	58,  // 307: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
+	61,  // 308: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
+	83,  // 309: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
+	82,  // 310: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
+	86,  // 311: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
+	52,  // 312: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
+	63,  // 313: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
+	67,  // 314: brine.agent.v1.HostService.CreateNetwork:output_type -> brine.agent.v1.CreateNetworkResponse
+	69,  // 315: brine.agent.v1.HostService.RemoveNetwork:output_type -> brine.agent.v1.RemoveNetworkResponse
+	75,  // 316: brine.agent.v1.HostService.DescribeProjects:output_type -> brine.agent.v1.DescribeProjectsResponse
+	88,  // 317: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
+	93,  // 318: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
+	111, // 319: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
+	114, // 320: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
+	128, // 321: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
+	179, // 322: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
+	140, // 323: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
+	133, // 324: brine.agent.v1.HostService.FailedOutput:output_type -> brine.agent.v1.FailedOutputResponse
+	141, // 325: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
+	142, // 326: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
+	174, // 327: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
+	177, // 328: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
+	156, // 329: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
+	163, // 330: brine.agent.v1.HostService.ListJobs:output_type -> brine.agent.v1.ListJobsResponse
+	166, // 331: brine.agent.v1.HostService.ListJobRuns:output_type -> brine.agent.v1.ListJobRunsResponse
+	169, // 332: brine.agent.v1.HostService.ReadJobLog:output_type -> brine.agent.v1.ReadJobLogResponse
+	172, // 333: brine.agent.v1.HostService.StopJobRun:output_type -> brine.agent.v1.StopJobRunResponse
+	107, // 334: brine.agent.v1.HostService.KeptContainers:output_type -> brine.agent.v1.KeptContainersResponse
+	109, // 335: brine.agent.v1.HostService.RemoveKeptContainers:output_type -> brine.agent.v1.RemoveKeptContainersResponse
+	146, // 336: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
+	149, // 337: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
+	152, // 338: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
+	154, // 339: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
+	185, // 340: brine.agent.v1.HostService.SurveyMove:output_type -> brine.agent.v1.SurveyMoveResponse
+	187, // 341: brine.agent.v1.HostService.CheckMoveTarget:output_type -> brine.agent.v1.CheckMoveTargetResponse
+	193, // 342: brine.agent.v1.HostService.MarkMove:output_type -> brine.agent.v1.MarkMoveResponse
+	195, // 343: brine.agent.v1.HostService.MoveStatus:output_type -> brine.agent.v1.MoveStatusResponse
+	198, // 344: brine.agent.v1.HostService.ReadMoveData:output_type -> brine.agent.v1.ReadMoveDataResponse
+	201, // 345: brine.agent.v1.HostService.WriteMoveData:output_type -> brine.agent.v1.WriteMoveDataResponse
+	203, // 346: brine.agent.v1.HostService.VerifyMoveData:output_type -> brine.agent.v1.VerifyMoveDataResponse
+	205, // 347: brine.agent.v1.HostService.FinishMove:output_type -> brine.agent.v1.FinishMoveResponse
+	207, // 348: brine.agent.v1.HostService.CancelMove:output_type -> brine.agent.v1.CancelMoveResponse
+	213, // 349: brine.agent.v1.HostService.ListFilePlaces:output_type -> brine.agent.v1.ListFilePlacesResponse
+	215, // 350: brine.agent.v1.HostService.ListFiles:output_type -> brine.agent.v1.ListFilesResponse
+	217, // 351: brine.agent.v1.HostService.ReadFiles:output_type -> brine.agent.v1.ReadFilesResponse
+	220, // 352: brine.agent.v1.HostService.CheckStorage:output_type -> brine.agent.v1.CheckStorageResponse
+	297, // [297:353] is the sub-list for method output_type
+	241, // [241:297] is the sub-list for method input_type
+	241, // [241:241] is the sub-list for extension type_name
+	241, // [241:241] is the sub-list for extension extendee
+	0,   // [0:241] is the sub-list for field type_name
 }
 
 func init() { file_internal_agentapi_agent_proto_init() }
@@ -15591,35 +17167,48 @@ func file_internal_agentapi_agent_proto_init() {
 		(*ListDataSnapshotsResponse_Snapshots)(nil),
 		(*ListDataSnapshotsResponse_Refusal)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[146].OneofWrappers = []any{}
-	file_internal_agentapi_agent_proto_msgTypes[151].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[139].OneofWrappers = []any{}
+	file_internal_agentapi_agent_proto_msgTypes[143].OneofWrappers = []any{
+		(*ListJobsResponse_Jobs)(nil),
+		(*ListJobsResponse_Refusal)(nil),
+	}
+	file_internal_agentapi_agent_proto_msgTypes[146].OneofWrappers = []any{
+		(*ListJobRunsResponse_Runs)(nil),
+		(*ListJobRunsResponse_Refusal)(nil),
+	}
+	file_internal_agentapi_agent_proto_msgTypes[149].OneofWrappers = []any{
+		(*ReadJobLogResponse_Log)(nil),
+		(*ReadJobLogResponse_Refusal)(nil),
+	}
+	file_internal_agentapi_agent_proto_msgTypes[160].OneofWrappers = []any{}
+	file_internal_agentapi_agent_proto_msgTypes[165].OneofWrappers = []any{
 		(*SurveyMoveResponse_Measuring)(nil),
 		(*SurveyMoveResponse_Survey)(nil),
 		(*SurveyMoveResponse_Refusal)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[153].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[167].OneofWrappers = []any{
 		(*CheckMoveTargetResponse_Target)(nil),
 		(*CheckMoveTargetResponse_Refusal)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[158].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[172].OneofWrappers = []any{
 		(*MoveAnswer_State)(nil),
 		(*MoveAnswer_Refusal)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[164].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[178].OneofWrappers = []any{
 		(*ReadMoveDataResponse_Chunk)(nil),
 		(*ReadMoveDataResponse_End)(nil),
 		(*ReadMoveDataResponse_Refusal)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[166].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[180].OneofWrappers = []any{
 		(*WriteMoveDataRequest_Begin)(nil),
 		(*WriteMoveDataRequest_Chunk)(nil),
 		(*WriteMoveDataRequest_End)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[169].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[183].OneofWrappers = []any{
 		(*VerifyMoveDataResponse_ReadBytes)(nil),
 		(*VerifyMoveDataResponse_Answer)(nil),
 	}
-	file_internal_agentapi_agent_proto_msgTypes[183].OneofWrappers = []any{
+	file_internal_agentapi_agent_proto_msgTypes[197].OneofWrappers = []any{
 		(*ReadFilesResponse_Begin)(nil),
 		(*ReadFilesResponse_Chunk)(nil),
 		(*ReadFilesResponse_End)(nil),
@@ -15630,8 +17219,8 @@ func file_internal_agentapi_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_agentapi_agent_proto_rawDesc), len(file_internal_agentapi_agent_proto_rawDesc)),
-			NumEnums:      16,
-			NumMessages:   197,
+			NumEnums:      20,
+			NumMessages:   211,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

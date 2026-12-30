@@ -295,13 +295,13 @@ func TestJobRunsAndTheirLogsAreRead(t *testing.T) {
 		t.Fatal(runs, err)
 	}
 	for n, want := range []string{"", "run 1\nended"} {
-		if text, err := h.JobLog(t.Context(), "shop", "sync", fmt.Sprintf("sync-%d", n)); err != nil || text != want {
+		if text, state, err := h.JobLog(t.Context(), "shop", "sync", fmt.Sprintf("sync-%d", n)); err != nil || text != want || state != JobLogKept {
 			t.Fatalf("run %d: %q %v", n, text, err)
 		}
 	}
 	// One that was not kept, one of another job or stack, and one that never was.
 	for _, of := range [][3]string{{"shop", "sync", "sync-2"}, {"shop", "other", "sync-1"}, {"blog", "sync", "sync-1"}, {"shop", "sync", "../x"}} {
-		_, err := h.JobLog(t.Context(), of[0], of[1], of[2])
+		_, _, err := h.JobLog(t.Context(), of[0], of[1], of[2])
 		wants(t, err, ReasonNotFound)
 	}
 }

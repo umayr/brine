@@ -45,6 +45,10 @@ jobs { ["report"] {
 	}
 	r.up()
 	r.startJob()
+	// Brine writes it before every start, and that takes no log away.
+	if err := r.h.WriteSecret(context.Background(), "app", grant, []byte(inFile+"\n")); err != nil {
+		t.Fatal(err)
+	}
 	records := func() string {
 		t.Helper()
 		kept, err := r.h.ReadKeptJobs("app")
@@ -130,7 +134,7 @@ jobs { ["report"] {
 	if run := r.ran("report"); run.State != host.JobRunSucceeded || run.Log != host.JobLogUnavailable {
 		t.Fatalf("%+v", run)
 	}
-	_, err := r.h.JobLog(context.Background(), "app", "report", id)
+	_, _, err := r.h.JobLog(context.Background(), "app", "report", id)
 	if failure, ok := err.(*host.Error); !ok || failure.Reason != host.ReasonNotFound {
 		t.Fatal(err)
 	}

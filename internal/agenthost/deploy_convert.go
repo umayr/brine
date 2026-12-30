@@ -18,6 +18,8 @@ var actions = map[agentapi.DeployAction]host.Action{
 	agentapi.DeployAction_DEPLOY_ACTION_JOB:      host.Job,
 	agentapi.DeployAction_DEPLOY_ACTION_RECOVER:  host.Recover,
 	agentapi.DeployAction_DEPLOY_ACTION_SAVE:     host.Save,
+	// It starts a job as job runs one, and is checked as that is.
+	agentapi.DeployAction_DEPLOY_ACTION_JOB_START: host.JobStart,
 }
 
 // recoverChoices map the choice of a recover. Unspecified is none: Dill refuses
@@ -145,7 +147,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 			})
 		}
 	}
-	if p.Action == host.Up || p.Action == host.Job || p.Action == host.Save {
+	if p.Action == host.Up || p.Action == host.Job || p.Action == host.JobStart || p.Action == host.Save {
 		out.Commands = &agentapi.PlanCommands{LeftOut: uint32(p.CommandsLeftOut)}
 		for _, c := range p.Commands {
 			out.Commands.Items = append(out.Commands.Items, &agentapi.PlannedCommand{Job: c.Job, Service: c.Service, Name: c.Name, Before: c.Before, After: c.After, Cut: c.Cut})
@@ -161,6 +163,9 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		out.Snapshots = append(out.Snapshots, m)
 	}
 	out.DataUnknown = unknownMessages(p.DataUnknown)
+	for _, run := range p.Runs {
+		out.Runs = append(out.Runs, plannedRunMessage(run))
+	}
 	for _, r := range p.Removals {
 		m := &agentapi.PlannedRemoval{Service: r.Service, Waiting: uint32(r.Waiting), Why: r.Why}
 		for _, s := range r.Snapshots {
