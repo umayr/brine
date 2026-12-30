@@ -34,6 +34,8 @@ At the top, **Plan**, **Update**, **Restart**, **Stop** and **Start** show a rev
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
 | **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
 
+Brine refuses to stop, restart, take down, tear down, save or move its own stack. The same holds for a stack that runs a host's agent.
+
 ## Open the app
 
 A stack that publishes one TCP port shows it, such as `:8201`. To link your own address, add a label to the service and deploy. The deploy recreates that container.
