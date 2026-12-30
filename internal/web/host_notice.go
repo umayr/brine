@@ -57,6 +57,8 @@ type hostNotice struct {
 	Title string `json:"title"`
 	Text  string `json:"text"`
 	Tone  string `json:"tone,omitempty"`
+	// Jobs is the Jobs tab to link to, where a job is why it was not done.
+	Jobs string `json:"jobs,omitempty"`
 }
 
 func setNotice(w http.ResponseWriter, n hostNotice) {
@@ -87,4 +89,13 @@ func refuse(w http.ResponseWriter, status int, title, text string) {
 	setNotice(w, hostNotice{Title: title, Text: text})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, text, status)
+}
+
+// refuseForJobs is refuse for a change that a job's run is in the way of, with
+// where the stack's jobs are.
+func refuseForJobs(w http.ResponseWriter, text, jobs string) {
+	setNotice(w, hostNotice{Title: "Not done", Text: text, Jobs: jobs})
+	w.Header().Set("X-Brine-Jobs", jobs)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, text, http.StatusConflict)
 }

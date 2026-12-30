@@ -49,13 +49,17 @@ func (h *containerPages) hostServiceOK(host hosts.Host, c *engine.ContainerInfo)
 // serviceRun plans a start, stop or restart of one service and sends that plan,
 // as the stack's own actions do. What a person would have to review first is
 // refused with its reason, and nothing is sent. The record is the request as it
-// was left, which may not be final.
-func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
+// was left, which may not be final. jobs is the Jobs tab of a stack whose job
+// is in the way.
+func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal, jobs string) {
 	st, err := h.Stacks.Find(storedHost(host), stack)
 	if err != nil {
-		return nil, "The stack cannot be read. Nothing was started."
+		return nil, "The stack cannot be read. Nothing was started.", ""
 	}
 	out, err := h.Deploys.RunServices(ctx, st.ID, auth.Identity(r), action, []string{service})
+	if held := hostdeploy.HeldBy(out, err); held != nil {
+		return nil, jobsRunning(held.JobNames()) + " Nothing was changed.", "/stacks/" + h.at(st) + "?tab=jobs"
+	}
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
 		msg := strings.TrimSuffix(strings.TrimSpace(n.Title+". "+n.Text), ".") + "."
@@ -65,9 +69,9 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 		if held, _ := hostdeploy.HeldReason(err); (strings.HasPrefix(held, "agent_source") || held == "source_restored") && action == hostdeploy.ActionStop {
 			msg += " Stop on the stack's page stops all of it without reading its source."
 		}
-		return nil, strings.TrimSpace(msg)
+		return nil, strings.TrimSpace(msg), ""
 	}
-	return out.Record, ""
+	return out.Record, "", ""
 }
 
 // hostServiceChange runs a managed container's start, stop or restart on its
@@ -76,8 +80,10 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, host.ID, stack, service, hostdeploy.Action(verb))
+	rec, refusal, jobs := h.serviceRun(ctx, r, host.ID, stack, service, hostdeploy.Action(verb))
 	switch {
+	case jobs != "":
+		refuseForJobs(w, refusal, jobs)
 	case refusal != "":
 		refuse(w, http.StatusConflict, "Not sent", refusal)
 	case rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded:
