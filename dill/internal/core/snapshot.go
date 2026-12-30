@@ -118,6 +118,7 @@ type snapshotNeed struct {
 	running     bool
 	current     string        // the image ID the data was run with
 	grace       time.Duration // of its stop
+	joins       *config.Job   // see joinedNetworks
 	saved       bool
 }
 
@@ -209,7 +210,7 @@ func (r *snapshotRun) find(ctx context.Context, selected map[string]*config.Serv
 	r.needs = map[string]*snapshotNeed{}
 	for _, name := range names {
 		svc := selected[name]
-		need := &snapshotNeed{service: name, spec: svc.Snapshot, container: svc.EffectiveContainerName(r.stack, name)}
+		need := &snapshotNeed{service: name, spec: svc.Snapshot, container: svc.EffectiveContainerName(r.stack, name), joins: joinedNetworks(svc)}
 		if actions[name] == dag.ActionRecreate {
 			live, err := r.engine.InspectConfig(ctx, need.container)
 			if err != nil {
@@ -409,6 +410,32 @@ func (r *snapshotRun) within(ctx context.Context, spec *config.Snapshot) (contex
 	return context.WithTimeout(ctx, time.Duration(*spec.Timeout)*time.Second)
 }
 
+// joinedNetworks says, as a job would, what the containers of a save and a
+// restore join: the stack's network and the service's, without its aliases and
+// addresses. It is nil for a service with no other network than the stack's.
+func joinedNetworks(svc *config.Service) *config.Job {
+	joins := &config.Job{Networks: []config.NetworkAttachment{{Network: config.DefaultNetwork}}, DeclaredNetworks: svc.DeclaredNetworks}
+	for _, a := range svc.Networks {
+		if a.Network != config.DefaultNetwork {
+			joins.Networks = append(joins.Networks, config.NetworkAttachment{Network: a.Network})
+		}
+	}
+	if len(joins.Networks) == 1 {
+		return nil
+	}
+	return joins
+}
+
+// makeNetworks has those made, before anything is stopped, and returns the
+// attachments. None leaves a container on the stack's network, which is also all
+// it gets on an engine that cannot join several.
+func (r *snapshotRun) makeNetworks(ctx context.Context, need *snapshotNeed) ([]config.ResolvedNetwork, error) {
+	if need.joins == nil || r.engine.CheckNetworkAttachments(config.SnapshotWorkload(need.service), len(need.joins.Networks)) != nil {
+		return nil, nil
+	}
+	return (&jobRun{engine: r.engine, stack: r.stack}).makeNetworks(ctx, need.joins)
+}
+
 func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) error {
 	name := need.service
 	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
@@ -418,6 +445,10 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	workload := config.SnapshotWorkload(name)
 	mounts, secrets, err := jobStorage(r.files, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
 		DeclaredVolumes: need.spec.DeclaredVolumes, BaseDir: need.spec.BaseDir})
+	if err != nil {
+		return refuse(SnapshotFailed, "%v", err)
+	}
+	networks, err := r.makeNetworks(ctx, need)
 	if err != nil {
 		return refuse(SnapshotFailed, "%v", err)
 	}
@@ -434,7 +465,7 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	}
 	sort.Strings(env)
 	created, err := r.engine.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: need.spec.Image, Command: need.spec.Save, Env: env,
-		User: need.spec.User, Network: r.stack, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		User: need.spec.User, Network: r.stack, Networks: networks, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:        r.stack,
 			orchestrator.JobNameLabel:         workload,
 			orchestrator.JobStartedLabel:      time.Now().UTC().Format(time.RFC3339Nano),
