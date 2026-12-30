@@ -28,7 +28,11 @@ var progressWords = map[string][2]string{
 // progress turns a run's events into the lines of the page. It holds back the
 // text of errors: the result says them, and only what it leaves out is added at
 // the end.
-type progress struct{ errors []heldError }
+type progress struct {
+	errors []heldError
+	// starts is a job_start, whose jobs are started and not waited for.
+	starts bool
+}
 
 type heldError struct{ line, text string }
 
@@ -45,6 +49,9 @@ func (p *progress) line(e *agentapi.DeployEvent) string {
 		}
 	}
 	words, known := progressWords[e.GetVerb()]
+	if p.starts && r.GetKind() == "job" && e.GetVerb() == "run" {
+		words = progressWords["start"]
+	}
 	switch e.GetKind() {
 	case "operation_started":
 		return ""

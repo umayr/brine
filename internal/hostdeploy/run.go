@@ -22,6 +22,8 @@ const (
 type Run struct {
 	ID    string
 	Stack store.StackID
+	// Action is the request's, for the words of its progress.
+	Action Action
 
 	mu      sync.Mutex
 	events  []*agentapi.DeployEvent

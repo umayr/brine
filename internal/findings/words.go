@@ -24,6 +24,10 @@ func RecordAction(rec *hostdeploy.Record) string {
 		return "recover " + string(choice)
 	}
 	if job, _ := rec.Job(); job != "" {
+		// A start says nothing of how the job's run goes.
+		if rec.ActionName() == hostdeploy.ActionJobStart {
+			return "start of job " + job
+		}
 		return "job " + job
 	}
 	if rec.ActionName() == hostdeploy.ActionSave {
@@ -93,7 +97,7 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 		return "nothing changed"
 	}
 	steps := sentSteps(rec)
-	if failed := FailedStep(steps); failed != nil && rec.ActionName() != hostdeploy.ActionJob {
+	if failed := FailedStep(steps); failed != nil && !hostdeploy.IsJob(rec.ActionName()) {
 		if of := StepName(failed.GetResource()); of != "" {
 			switch cause := host.Reason(failed.GetCause()); {
 			case failed.GetKind() == string(host.StepCheck):
@@ -204,7 +208,7 @@ func failedReason(rec *hostdeploy.Record) string {
 	}
 	said := FailedWords(s, StepName(s.GetResource()))
 	// Of a job run it is a service that the job needs, and the job is as it was.
-	if kind := host.StepKind(s.GetKind()); said != "" && rec.ActionName() == hostdeploy.ActionJob && (kind == host.StepHealth || kind == host.StepWaiting) {
+	if kind := host.StepKind(s.GetKind()); said != "" && hostdeploy.IsJob(rec.ActionName()) && (kind == host.StepHealth || kind == host.StepWaiting) {
 		if host.Reason(s.GetCause()) == host.ReasonExited {
 			said = Sentence(StepName(s.GetResource())) + " is stopped."
 		}

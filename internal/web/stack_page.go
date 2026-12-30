@@ -161,6 +161,9 @@ func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
 	switch {
 	case rec == nil:
 		return nil
+	case h.atWork(rec) && rec.ActionName() == hostdeploy.ActionJobStart:
+		// "Start of job x running" would read as if the job ran.
+		return []stackAlert{{Level: levelRunning, Text: capitalize(underWay(rec))}}
 	case h.atWork(rec):
 		return []stackAlert{{Level: levelRunning, Text: capitalize(findings.ActionWord(findings.RecordAction(rec))) + " running"}}
 	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:

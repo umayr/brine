@@ -131,6 +131,8 @@ func plainAction(action hostdeploy.Action) string {
 		return "deploy"
 	case hostdeploy.ActionSave:
 		return webhooks.ActionBackup
+	case hostdeploy.ActionJobStart:
+		return "job start"
 	}
 	return string(action)
 }
@@ -154,8 +156,11 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Stack action",
 			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: cmp.Or(r.HostName, hostName(r.Host)), Source: "Browser", Actor: r.Actor,
 		}
-		if r.ActionName() == hostdeploy.ActionJob {
+		switch r.ActionName() {
+		case hostdeploy.ActionJob:
 			rec.RecordKind = "Job run"
+		case hostdeploy.ActionJobStart:
+			rec.RecordKind = "Job start"
 		}
 		rec.run = string(r.StackID) + "\x00" + r.RequestID
 		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>",
@@ -177,6 +182,8 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, link
 		switch {
 		case r.Fenced:
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Fenced", "The request was fenced. Nothing is reported as deployed; inspect the target before retrying."
+		case r.Outcome == hostdeploy.OutcomeSucceeded && r.ActionName() == hostdeploy.ActionJobStart:
+			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Started", "The job was started. This does not say how its run ends."
 		case r.Outcome == hostdeploy.OutcomeSucceeded:
 			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "Dill reported success. Brine did not check the target afterwards."
 		case r.Outcome == hostdeploy.OutcomeFailed:

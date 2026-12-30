@@ -203,6 +203,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		done = s.Journal.Begin(ctx, rec)
 	}
 	run := newRun(rec.StackID, rec.RequestID)
+	run.Action = rec.ActionName()
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
 	s.mu.Unlock()

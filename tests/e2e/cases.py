@@ -413,27 +413,41 @@ def job(case):
     s, _ = deployed(case, brine, jobs=jobs)
     data = s.checksums()
 
-    s.ok("job", {"job": "ok"})
+    run = run_job(s, "ok")
+    ensure(run["state"] == "succeeded", "the job succeeds", run)
     copied = s.in_volume("ctl", "sha256sum < /d/copy")
     ensure(copied == s.in_volume("data", "sha256sum < /d/blob"), "the job ran and read the data", copied)
-    answer = s.op("job", {"job": "bad"})
-    ensure(answer["outcome"] != "success", "a non-zero exit is not a success", answer["raw"])
+    run = run_job(s, "bad")
+    ensure(run["state"] == "failed", "a non-zero exit is not a success", run)
 
-    thread, box = in_background(lambda: s.op("job", {"job": "slow"}))
-    cid = wait_for(lambda: case.engine.lines("ps", "-q", "--filter", f"label=dill.job-stack={s.name}"), 90, "the job container")[0]
+    started = s.op("job", {"job": "slow"})
+    ensure(started["status"] == 200, "the start answers while the job runs", started["raw"])
+    again = s.op("job", {"job": "slow"})
+    ensure(again["status"] == 409 and "job_running" in again["raw"], "a second start is refused", again["raw"])
     brine.kill()
-    thread.join(400)
-    ensure(not thread.is_alive(), "the interrupted call ended")
-    ensure(box.get("result", {}).get("outcome") != "success", "a job cut off is not a success", box)
     brine.resume()
-    answer = s.op("job", {"job": "ok"})
-    ensure(answer["outcome"] != "success", "the stack blocks until the unknown attempt is acknowledged", answer["raw"])
-    s.acknowledge()
-    case.engine.run("wait", cid, check=False)  # it may be gone already
-    answer = s.op("job", {"job": "slow"})
-    if answer["outcome"] != "success":
-        s.ok("job", {"job": "slow", "retry_job": True})
+    run = ended_run(s, "slow", started["run"])
+    if run["state"] != "succeeded":  # cut off with Brine, so it has to be asked for
+        run = run_job(s, "slow", retry_job=True)
+    ensure(run["state"] == "succeeded", "the job can end after Brine was away", run)
     ensure(s.checksums() == data, "jobs left the data as it was")
+
+
+def run_job(s, job, **extra):
+    """start a job and give its run once it has ended, or what refused the start"""
+    answer = s.op("job", {"job": job, **extra})
+    if answer["status"] != 200:
+        return {"state": "refused", "raw": answer["raw"]}
+    return ended_run(s, job, answer["run"])
+
+
+def ended_run(s, job, run):
+    def ended():
+        status, body = s.brine.api("GET", f"/api/stacks/{s.at}/jobs/{job}/runs")
+        if status != 200:  # such as while the host's agent reconnects
+            return None
+        return next((r for r in json.loads(body) if r["id"] == run and r["state"] not in ("waiting", "running")), None)
+    return wait_for(ended, 180, f"the run of job {job} to end")
 
 
 def git(case):
@@ -625,8 +639,8 @@ def alerts(case):
         return sorted(f["about"]["name"] for f in json.loads(body)["findings"] if f["about"].get("job") == "bad"), body
 
     for s in here, there:
-        answer = s.op("job", {"job": "bad"})
-        ensure("exited with 3" in answer["raw"], "the job fails, and says how", answer["raw"])
+        run = run_job(s, "bad")
+        ensure(run["state"] == "failed" and run.get("exit_code") == 3, "the job fails, and says how", run)
     for s in here, there:
         wait_for(lambda: inbox.of("bad", s.name), 240, f"the alert of {s.name}")
     listed, said = found()

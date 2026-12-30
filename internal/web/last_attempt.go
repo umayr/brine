@@ -11,6 +11,9 @@ import (
 // name: "deploying".
 func underWay(rec *hostdeploy.Record) string {
 	if job, _ := rec.Job(); job != "" {
+		if rec.ActionName() == hostdeploy.ActionJobStart {
+			return "starting job " + job
+		}
 		return "running " + job
 	}
 	return map[hostdeploy.Action]string{
