@@ -268,6 +268,10 @@ or `unknown`.
 | `POST …/job` with `{"job": "<job>"}` | Starts it from the current files. Add `"retry_job": true` only when told to | Deployer |
 | `POST …/jobs/<job>/runs/<run>/stop` | Stops a run that waits or runs | Deployer |
 
+`run` uses the job as last deployed: after a change to a job, deploy first. A plan
+lists such jobs in `jobs`, each `added`, `changed` or `removed`. Deploying them
+replaces no container.
+
 `job_running` (409) from a start means the job already runs or waits to.
 `host_no_answer` (502) after a start or a stop means it is unknown whether it was
 done: read the runs, do not send it again. A log can hold anything the job

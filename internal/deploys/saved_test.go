@@ -6,8 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/testutil"
 )
+
+func TestAPlanThatOnlyChangesAJobIsSomethingToDo(t *testing.T) {
+	t.Parallel()
+	plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{Verb: "none"}}}
+	if !NothingToDo(plan) {
+		t.Fatal("nothing changes")
+	}
+	plan.Jobs = []*agentapi.PlannedJob{{Job: "hello", Change: "added"}}
+	if NothingToDo(plan) {
+		t.Fatal("a job is added")
+	}
+}
 
 // A saved change is planned once, and says it is not deployed only when a deploy
 // would change something or the host does not answer.
@@ -38,6 +51,11 @@ func TestASavedChangeIsPlannedOnce(t *testing.T) {
 	r.host.Verb = "none"
 	write("// a comment\n")
 	check("a change that changes nothing", 1, false)
+
+	r.host.PlanJobs = []*agentapi.PlannedJob{{Job: "hello", Change: "changed"}}
+	write("// a job's command\n")
+	check("a change of a job alone", 1, true)
+	r.host.PlanJobs = nil
 
 	r.host.Verb = "recreate"
 	write("// a new image\n")
