@@ -28,7 +28,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 			}
 		}
 		page := func() string { return r.do("GET", "/stacks/synthetic/web", r.session, nil).Body.String() }
-		if body := page(); !strings.Contains(body, "host-job-button") || !strings.Contains(body, `hx-get="`+r.onHost("/web/stacks/synthetic/web/jobs")+`"`) || strings.Contains(body, `<input class="ui-input ui-input-sm ui-mono" name="job"`) {
+		if body := page(); !strings.Contains(body, `id="host-job-form"`) || strings.Contains(body, "host-job-button") || !strings.Contains(body, `hx-get="`+r.onHost("/web/stacks/synthetic/web/jobs")+`"`) || strings.Contains(body, `<input class="ui-input ui-input-sm ui-mono" name="job"`) {
 			t.Fatalf("local=%v: no job form: %s", local, body)
 		}
 		// A recipe that cannot be evaluated has unknown jobs, never none.

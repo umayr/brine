@@ -161,6 +161,8 @@ GET /web/stacks/{host}/{name}/host/output	viewer	-	POST:405 PUT:405 PATCH:405 DE
 GET /web/stacks/{host}/{name}/host/review	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/host/snapshots	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/host/status	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{host}/{name}/job-tab	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{host}/{name}/job-tab/{job}/runs/{run}/log	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/jobs	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/managed-secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -359,6 +361,8 @@ POST /web/stacks/{host}/{name}/host/fence	owner	csrf	GET:405 PUT:405 PATCH:405 D
 POST /web/stacks/{host}/{name}/host/kept/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/host/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/host/update-pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/job-tab/{job}/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/job-tab/{job}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/logs/save	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/move/cancel	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/move/continue	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

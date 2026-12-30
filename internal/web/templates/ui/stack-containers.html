@@ -9,8 +9,6 @@
   {{else if .NotDeployed}}<p class="ui-none" id="stack-not-deployed">Not deployed</p>
   {{else}}<p class="ui-none">No containers</p>{{end}}
   {{with .Unlimited}}<p class="ui-note" data-unlimited>No memory limit: {{range $i, $s := .}}{{if $i}}, {{end}}<bdi>{{$s}}</bdi>{{end}}.</p>{{end}}
-  {{if .Jobs}}{{template "ui/opens" (dict "ID" "stack-jobs" "Text" "Finished jobs")}}
-  <ul class="stack-rows" id="stack-jobs" aria-label="Finished jobs" hidden>{{range .Jobs}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Name)}}{{end}}</ul>{{end}}
 </div>{{end}}
 {{- /* Last: a reply that begins with a template is parsed into the head, and htmx drops it. */}}
 <template data-inventory-head>

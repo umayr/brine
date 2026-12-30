@@ -280,6 +280,7 @@ var RefusalSentences = map[string]string{
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save failed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
+	"job_required":             "A job this needs has not run successfully yet. Run it, then plan again.",
 	// A start of the job itself and a deploy that may not stop it say this.
 	"job_running": "A job of this stack runs or waits to. Try again once its run has ended.",
 }

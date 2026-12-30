@@ -162,6 +162,8 @@ var Routes = map[string]Rule{
 	"POST /web/runs/{id}/delete":                                {"run.delete", []string{"id"}},
 	"POST /web/runs/{id}/plan":                                  {"run.plan", []string{"id"}},
 	"POST /web/runs/{id}/start":                                 {"run.start", []string{"id"}},
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":          {"stack.job", []string{"name", "job"}},
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":         {"stack.job.stop", []string{"name", "job"}},
 	"POST /web/stacks/{host}/{name}/backups":                    {"stack.backup.schedule", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/run":                {"stack.backup.run", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/remove":             {"stack.backup.remove", []string{"name"}},

@@ -63,7 +63,10 @@ type hostRecordView struct {
 	// go on doing so. Follows is whether its output can be read as it comes.
 	Ask, Poll, Follows                  bool
 	CanCancel, CanAcknowledge, CanFence bool
-	Acknowledged, TakeOver, Retry       bool
+	// RunJob offers to run a job, where the host refused for one that has not
+	// succeeded.
+	RunJob                        bool
+	Acknowledged, TakeOver, Retry bool
 	// HasLogs is whether a failed request left containers whose logs tell more:
 	// one that changed nothing left none of its own.
 	HasLogs              bool
@@ -129,6 +132,7 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	v := &hostRecordView{
 		Stack: rec.Stack, Ref: h.refOf(rec.StackID, rec.Host, rec.Stack), HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Fallback: fallbackText(rec.Fallback),
 		Outcome: string(rec.Outcome), Reason: string(rec.Reason), Actor: rec.Actor, At: rec.Sent(),
+		RunJob:       rec.Reason == host.ReasonJobRequired,
 		Acknowledged: rec.Acknowledged, TakeOver: rec.TakeOver, NoRollback: rec.NoRollback, Restored: RestoredNote(rec),
 		Course: courseOf(rec), Poll: rec.Unresolved() || rec.State == hostdeploy.StateReviewed, Follows: h.Deploys.Following(rec.StackID, rec.RequestID),
 	}
@@ -317,6 +321,7 @@ func (v *hostRecordView) limit(m may) {
 		v.Changes[len(v.Changes)-1] = variablesChanged + ": " + strings.Join(v.changedVariables, ", ")
 	}
 	v.CanCancel = v.CanCancel && m.CanRun()
+	v.RunJob = v.RunJob && m.CanRun()
 	v.CanGoBack = v.CanGoBack && m.CanRun()
 	v.CanFence = v.CanFence && m.CanOwn()
 	v.CanAcknowledge = v.CanAcknowledge && m.CanOwn()
