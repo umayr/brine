@@ -2,7 +2,7 @@ const group = (label, ...slugs) => ({ label, collapsed: label !== 'Start', items
 
 export const sidebar = [
   group('Start', 'start/what', 'start/why-pkl', 'start/showcase', 'start/compare', 'start/install', 'start/first-stack', 'start/how-a-deploy-works', 'start/getting-around', 'start/bring-in', 'start/from-compose'),
-  group('Stacks', 'stacks/page', 'stacks/editor', 'stacks/deploy', 'stacks/going-back', 'stacks/file-versions', 'stacks/variables', 'stacks/secrets', 'stacks/jobs', 'stacks/data', 'stacks/keep-running', 'stacks/git', 'stacks/catalog', 'stacks/groups', 'stacks/move', 'stacks/move-by-hand', 'stacks/remove'),
+  group('Stacks', 'stacks/page', 'stacks/editor', 'stacks/deploy', 'stacks/going-back', 'stacks/file-versions', 'stacks/variables', 'stacks/secrets', 'stacks/jobs', 'stacks/running-jobs', 'stacks/data', 'stacks/keep-running', 'stacks/git', 'stacks/catalog', 'stacks/groups', 'stacks/move', 'stacks/move-by-hand', 'stacks/remove'),
   group('Updates and backups', 'updates/images', 'updates/registries', 'backups/daily', 'backups/data', 'backups/offsite', 'backups/brine', 'backups/server-died'),
   group('Hosts', 'hosts/add', 'hosts/settings', 'hosts/containers', 'hosts/resources', 'hosts/podman'),
   group('People and access', 'access/sign-in', 'access/provider', 'access/people', 'access/tokens', 'access/audit', 'access/https', 'access/security'),

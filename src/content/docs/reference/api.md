@@ -95,6 +95,10 @@ Starting a job answers when it has started, not when it ends. The answer is `{"r
 | `GET …/jobs/{job}/runs` | Its runs, newest first |
 | `GET …/jobs/{job}/runs/{run}/log` | A run's log as plain text |
 | `POST …/jobs/{job}/runs/{run}/stop` | Stop a run |
+| `GET …/waiting` | What waits for a job to end |
+| `DELETE …/waiting` | Cancel what waits |
+
+A `409` with `job_running` means a job is in the way, and nothing was sent. Its `runs` lists the runs. Send the same call with their IDs in `stop_runs` to stop them.
 
 A `502` with `host_no_answer` means the host did not answer. Read the runs before you try again.
 

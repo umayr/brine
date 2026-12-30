@@ -217,6 +217,7 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 | `dependsOn` | none | List of services that must run first |
 | `afterJobs` | none | List of jobs that must finish first |
 | `trigger` | `"eachDeployment"` | Or `"manual"` |
+| `onDeploy` | `"ask"` | What a [deploy that meets a running job](/stacks/running-jobs/) does: also `"restart"` or `"wait"` |
 | `timeout` | none | Longest one attempt, whole seconds |
 | `successExitCodes` | `{ 0 }` | `= new Listing { 2 }` replaces, `{ 2 }` adds |
 | `attempts` | 1 | 1 to 5. Only failures are tried again |

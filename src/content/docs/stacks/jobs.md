@@ -85,7 +85,7 @@ A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, s
 1. Press **Run now** on the job's line. It runs as last deployed.
 2. Press the job's name, then a run, to see its log.
 
-**Stop** ends a job that runs or waits. Only an owner or a deployer can run or stop jobs.
+**Stop** ends a job that runs or waits. Only an owner or a deployer can run or stop jobs. A deploy can [wait for a running job](/stacks/running-jobs/).
 
 ![The Jobs tab with a job and its last run open](shot:jobs)
 
