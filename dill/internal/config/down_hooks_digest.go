@@ -41,9 +41,10 @@ func DownHookDigest(cfg *DillConfig, service string) (string, error) {
 			}
 		}
 		delete(visiting, name)
-		// Changing what a deployment does with a run recreates nothing.
+		// Changing what a deployment does with a run, or when the job runs,
+		// recreates nothing.
 		committed := *job
-		committed.OnDeploy = ""
+		committed.OnDeploy, committed.Schedule = "", nil
 		jobs[name] = &committed
 		return nil
 	}

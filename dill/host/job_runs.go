@@ -1,6 +1,10 @@
 package host
 
-import "time"
+import (
+	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
+)
 
 // JobRunState is where a run of a job is. Of these only JobRunUnknown is not
 // certain: the engine answered, and the run's container is gone or it lost how it
@@ -127,12 +131,29 @@ func (r JobRunRecord) Length() time.Duration {
 	return r.Ended.Sub(r.Started)
 }
 
+// JobSchedule is when Brine runs a job by itself. The zero one is no schedule.
+type JobSchedule struct {
+	// Every is how often, counted from At or from midnight, and 0 for a daily or
+	// weekly run.
+	Every time.Duration `json:"every,omitempty"`
+	// At is a time of day, "HH:MM", and Day the weekday of a weekly run.
+	At  string `json:"at,omitempty"`
+	Day string `json:"day,omitempty"`
+	// Zone is an IANA name. Without one the time zone is that of Brine's
+	// settings.
+	Zone string `json:"zone,omitempty"`
+}
+
+// Check refuses what no recipe can say, the zero one too.
+func (s JobSchedule) Check() error { return config.CheckSchedule(s.Every, s.At, s.Day, s.Zone) }
+
 // JobStatus is a job of a stack as it was last deployed, for a list of them.
 type JobStatus struct {
 	Name     string
 	Manual   bool
 	OnDeploy JobOnDeploy
 	Timeout  time.Duration // 0 for none
+	Schedule JobSchedule
 	// Current is the run that waits or runs, and Last the newest that ended.
 	Current, Last *JobRunRecord
 	// Succeeded is when it last did, and zero when it never did here. Usual is the

@@ -24,7 +24,8 @@ var (
 	ErrNoRun      = hostdeploy.Named("no_such_run", hostdeploy.NewNotSent("there is no such run"))
 	// ErrJobRunning refuses to start a job again while it runs or waits to.
 	ErrJobRunning = hostdeploy.Named("job_running", hostdeploy.NewNotSent("the job already runs or waits to"))
-	// ErrRunUnreadable is an answer about a run that says no state.
+	// ErrRunUnreadable is an answer about a run that says no state, or about a
+	// job with a schedule that Brine does not know.
 	ErrRunUnreadable = hostdeploy.Named("run_unreadable", errors.New("the host's answer about a run cannot be read"))
 )
 

@@ -3,6 +3,10 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
+	"os"
+
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 )
 
@@ -59,4 +63,14 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 		return err
 	}
 	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
+}
+
+// noteSchedules says that this command runs no job at its time.
+func noteSchedules(cfg *config.DillConfig) {
+	for _, job := range cfg.Jobs {
+		if job != nil && job.Schedule != nil {
+			fmt.Fprintln(os.Stderr, "Note: Only Brine runs jobs on a schedule.")
+			return
+		}
+	}
 }
