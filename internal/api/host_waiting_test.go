@@ -83,6 +83,13 @@ func TestACallAJobIsInTheWayOfNamesItsRuns(t *testing.T) {
 		}
 		host.calls = nil
 	}
+	const confirm = `"confirm":"demo"`
+	if w := do(h.teardown, "{"+confirm+"}"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), heldRun) || len(host.calls) != 0 {
+		t.Errorf("teardown: %d %s", w.Code, w.Body)
+	}
+	if w := do(h.teardown, "{"+confirm+`,"stop_runs":["`+heldRun+`"]}`); w.Code != http.StatusOK || !slices.Equal(host.Applied.GetStopRuns(), []string{heldRun}) {
+		t.Errorf("teardown with consent: %d %s", w.Code, w.Body)
+	}
 }
 
 func TestWhatWaitsIsReadAndCancelled(t *testing.T) {

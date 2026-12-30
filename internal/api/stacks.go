@@ -742,10 +742,12 @@ func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) { h.lifec
 func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	var confirmation string
-	if !decodeOptions(w, r, map[string]any{"confirm": &confirmation}) {
+	var stop []string
+	if !decodeOptions(w, r, map[string]any{"confirm": &confirmation, "stop_runs": &stop}) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	r = agreed(r, stop)
 	name := chi.URLParam(r, "name")
 	id, ok := h.stackAt(w, r)
 	if !ok {
