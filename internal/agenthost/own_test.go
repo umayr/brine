@@ -140,8 +140,8 @@ func TestTheAgentDoesNotReplaceItsOwnContainer(t *testing.T) {
 	const (
 		up       = agentapi.DeployAction_DEPLOY_ACTION_UP
 		recovery = agentapi.DeployAction_DEPLOY_ACTION_RECOVER
-		brine    = "This would replace Brine's own container; run dill up on the host instead"
-		agent    = "This would replace the Brine agent's own container; run dill up on the host instead"
+		brine    = "Brine cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
+		agent    = "The Brine agent cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
 		unread   = "The Brine agent cannot inspect its own container, so it cannot tell whether this replaces it"
 	)
 	left := func(id string) []host.Change {

@@ -65,9 +65,9 @@ func (s *Service) ownStop(ctx context.Context, stack string, replaces bool, stop
 // ownReplaced are the words for a request that replaces the container.
 func (s *Service) ownReplaced() string {
 	if s.OwnDataFolder {
-		return "This would replace Brine's own container; run dill up on the host instead"
+		return "Brine cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
 	}
-	return "This would replace the Brine agent's own container; run dill up on the host instead"
+	return "The Brine agent cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
 }
 
 // ownRefusal refuses a request that would stop or replace the agent's own
