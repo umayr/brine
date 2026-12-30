@@ -18,6 +18,7 @@ type PreparedJob struct {
 	Timeout              time.Duration // 0 for none
 	SuccessExitCodes     []int         // nil for 0 alone
 	Attempts             int
+	OnDeploy             string // "" is "ask"
 }
 
 // JobNeed is a service that a job needs ready before it starts.
@@ -48,7 +49,7 @@ func PrepareJobs(ctx context.Context, engine orchestrator.Engine, stack string, 
 }
 
 func (r *jobRun) prepare(ctx context.Context, n string, j *config.Job, run string) (PreparedJob, error) {
-	out := PreparedJob{Name: n, Run: run, SuccessExitCodes: j.SuccessExitCodes, Attempts: max(1, j.Attempts)}
+	out := PreparedJob{Name: n, Run: run, SuccessExitCodes: j.SuccessExitCodes, Attempts: max(1, j.Attempts), OnDeploy: j.OnDeploy}
 	if j.Timeout != nil {
 		out.Timeout = time.Duration(*j.Timeout) * time.Second
 	}
@@ -103,6 +104,24 @@ func pending(ctx context.Context, job string) (bool, error) {
 	f, ok := ctx.Value(pendingKey{}).(func(string) (bool, error))
 	if !ok {
 		return false, nil
+	}
+	return f(job)
+}
+
+type stoppingKey struct{}
+
+// WithStoppingRuns says that the caller, before the first change, stops the runs
+// that are in its way or refuses over them. f names the recorded run of a job
+// that has not ended, or "". The hooks' preflight, which comes before that, does
+// not refuse the job for it.
+func WithStoppingRuns(ctx context.Context, f func(job string) (run string, err error)) context.Context {
+	return context.WithValue(ctx, stoppingKey{}, f)
+}
+
+func stopping(ctx context.Context, job string) (string, error) {
+	f, ok := ctx.Value(stoppingKey{}).(func(string) (string, error))
+	if !ok {
+		return "", nil
 	}
 	return f(job)
 }

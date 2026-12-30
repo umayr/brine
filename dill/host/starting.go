@@ -230,6 +230,9 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		return nil, &Error{Reason: ReasonInternal}
 	}
 	out.plan.Digest = h.state.Sign(review)
+	if err := h.planRuns(ctx, engine, engineID, stack, &out.plan, cfg, ""); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 

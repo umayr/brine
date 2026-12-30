@@ -76,6 +76,10 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, &Error{Reason: ReasonReviewChanged})
 	}
 	a.removal = found
+	runs, err := a.holdRuns(ctx, found.plan, "")
+	if err != nil {
+		return a.finish(ctx, err)
+	}
 	if len(found.Before)+len(found.After) > 0 {
 		// Only the hooks' jobs read the secret files, so only they need them: a
 		// stack whose files are gone can still be taken down.
@@ -98,6 +102,9 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	a.with(a.save)
 	if applyHook != nil {
 		applyHook("started")
+	}
+	if err := a.stopRuns(ctx, runs); err != nil {
+		return a.finish(ctx, err)
 	}
 	err = found.Run(ctx, engine, a.wrap(engine), removalSteps{a})
 	// No later Up may come to remove the tags of saves that are over.

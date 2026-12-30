@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -148,11 +149,13 @@ func (a *applyRun) recordRuns(ctx context.Context, prepared []core.PreparedJob) 
 			if i > 0 {
 				run.WaitsFor = &Resource{Kind: JobRun, Name: prepared[i-1].Name}
 			}
+			f.replaced(p.Name, p.Run)
 			if err := f.put(run); err != nil {
 				return err
 			}
 			kept := f.entry(p.Name, p.Run)
 			kept.Timeout, kept.SuccessExitCodes = p.Timeout, slices.Clone(p.SuccessExitCodes)
+			kept.OnDeploy = cmp.Or(JobOnDeploy(p.OnDeploy), JobAsk)
 			kept.Since, kept.jobHidden = asked, hidden[i]
 			for _, need := range p.Needs {
 				kept.Needs = append(kept.Needs, jobNeed(need))
@@ -191,7 +194,7 @@ func (h *Host) startJobRun(ctx context.Context, engine orchestrator.Engine, engi
 		return nil
 	}
 	run := *found
-	if run.State != JobRunWaiting || run.StoppedBy != "" || run.waitsForJob() {
+	if run.State != JobRunWaiting || run.stopped() || run.waitsForJob() {
 		return nil
 	}
 	fail := func(reason Reason, about *Resource, why string) error {
@@ -277,7 +280,7 @@ func (e jobRunEntry) unstarted(state orchestrator.JobState) bool {
 func (h *Host) markStarting(ctx context.Context, engineID, stack string, run jobRunEntry) (bool, error) {
 	asked := false
 	err := h.changeRun(ctx, engineID, stack, run, func(kept *jobRunEntry, r *JobRunRecord) {
-		if asked = r.StoppedBy == ""; asked {
+		if asked = !r.stopped(); asked {
 			kept.Starting = true
 		}
 	})

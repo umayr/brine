@@ -37,6 +37,8 @@ type jobRunEntry struct {
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	SuccessExitCodes []int         `json:"successExitCodes,omitempty"` // nil for 0 alone
 	Next             string        `json:"next,omitempty"`             // the ID of the run that follows
+	// OnDeploy is what the run was started with. Without one it is JobAsk.
+	OnDeploy JobOnDeploy `json:"onDeploy,omitempty"`
 	jobPending
 }
 
@@ -204,6 +206,18 @@ func (f *jobFile) follow(done JobRunRecord, next string, at time.Time) ([]JobRun
 	return ended, nil
 }
 
+// replaced notes that the run with this ID was started in place of those of the
+// job whose replacement is due.
+func (f *jobFile) replaced(job, id string) {
+	if notes := f.Jobs[job]; notes != nil {
+		for i := range notes.Runs {
+			if run := &notes.Runs[i]; run.ReplacementDue {
+				run.Replacement, run.ReplacementDue = id, false
+			}
+		}
+	}
+}
+
 // entry is the run of the job with this ID, or nil.
 func (f *jobFile) entry(job, id string) *jobRunEntry {
 	if notes := f.Jobs[job]; notes != nil {
@@ -242,7 +256,7 @@ func (f *jobFile) trim() []string {
 			keep := !run.State.Ended()
 			if !keep {
 				ended++
-				keep = ended <= keptJobRuns || run.State == JobRunFailed && !failed
+				keep = ended <= keptJobRuns || run.State == JobRunFailed && !failed || run.ReplacementDue
 				failed = failed || run.State == JobRunFailed
 			}
 			if keep {
@@ -278,12 +292,17 @@ func (n *jobNotes) status(s JobStatus) JobStatus {
 	}
 	s.Current, s.Last = n.current(), n.newest(JobRunState.Ended)
 	s.Succeeded, s.Skipped, s.SkippedAt = n.Succeeded, n.Skipped, n.SkippedAt
-	if len(n.Lengths) > 0 {
-		sorted := slices.Sorted(slices.Values(n.Lengths))
-		mid := len(sorted) / 2
-		s.Usual = (sorted[mid] + sorted[(len(sorted)-1)/2]) / 2
-	}
+	s.Usual = n.usual()
 	return s
+}
+
+// usual is the median length of the last successes, or 0 without one.
+func (n *jobNotes) usual() time.Duration {
+	if len(n.Lengths) == 0 {
+		return 0
+	}
+	sorted := slices.Sorted(slices.Values(n.Lengths))
+	return (sorted[len(sorted)/2] + sorted[(len(sorted)-1)/2]) / 2
 }
 
 // JobRuns lists the kept runs of a job on this host's engine, newest first: the

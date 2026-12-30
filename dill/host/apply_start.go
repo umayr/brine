@@ -79,6 +79,10 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 		return a.finish(ctx, &Error{Reason: ReasonReviewChanged})
 	}
 	a.starting = found
+	runs, err := a.holdRuns(ctx, found.plan, "")
+	if err != nil {
+		return a.finish(ctx, err)
+	}
 	if applyHook != nil {
 		applyHook("gated")
 	}
@@ -100,6 +104,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	a.with(a.save)
 	if applyHook != nil {
 		applyHook("started")
+	}
+	if err := a.stopRuns(ctx, runs); err != nil {
+		return a.finish(ctx, err)
 	}
 	return a.finish(ctx, a.runStartSteps(ctx, ev.timeout()))
 }

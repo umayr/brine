@@ -156,4 +156,32 @@ type Plan struct {
 	// part of Digest, which covers the recipe.
 	Commands        []PlanCommand `json:",omitempty"`
 	CommandsLeftOut int           `json:",omitempty"`
+	// Runs are the runs of jobs that the request is in the way of, in the order
+	// of their jobs' names, see "Runs in the way of a request". They are not part
+	// of Digest, as runs come and go.
+	Runs []PlanRun `json:",omitempty"`
+}
+
+// PlanRun is a chain of runs that a request is in the way of: the run that is
+// current, with those that follow it.
+type PlanRun struct {
+	// Run and Job are of the current run, and so are State and Started. Run is
+	// what [ApplyRequest.StopRuns] names.
+	Run, Job string
+	State    JobRunState
+	Started  time.Time `json:",omitzero"`
+	// Usual is as [JobStatus.Usual], of Job.
+	Usual time.Duration `json:",omitempty"`
+	// OnDeploy is the strictest that a run of the chain was started with:
+	// JobWait, then JobAsk, then JobRestart.
+	OnDeploy JobOnDeploy
+	// Unstarted says that no run of the chain has started, ended ones included.
+	Unstarted bool
+	// Named is the job of the chain's last run, which a replacement starts.
+	Named string
+	// About is what of the request the chain is in the way of: containers,
+	// networks, volumes, shipped files and folders, and a job that a hook runs
+	// too. Of an rm or teardown, which every run is in the way of, it can be
+	// empty.
+	About []Resource
 }

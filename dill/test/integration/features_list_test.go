@@ -35,7 +35,7 @@ var features = map[string][]string{
 		"host_reboot", "host_ship_binds", "host_storage_marker", "propagation_hostname", "relabel", "secret_beside_mount", "secret_files",
 	},
 	"containers": {
-		"capabilities_conformance", "entrypoint", "image_defaults", "image_healthcheck", "job_entrypoint", "job_mounts", "job_outcomes",
+		"capabilities_conformance", "entrypoint", "image_defaults", "image_healthcheck", "job_entrypoint", "job_mounts", "job_on_deploy", "job_outcomes",
 		"job_settings", "job_start", "job_waits", "job_watch", "process_fields", "resources", "runtime_fields", "secret_variables", "security_fields",
 	},
 }

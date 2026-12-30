@@ -95,7 +95,7 @@ func (w *jobWatcher) look(ctx context.Context, stack string, run jobRunEntry) (j
 		}
 	}
 	switch {
-	case run.StoppedBy != "":
+	case run.stopped():
 		return jobWait{}, w.h.endStopped(ctx, w.engine, w.engineID, stack, run)
 	case run.waitsForJob():
 		return jobWait{again: jobRescan}, nil
@@ -146,7 +146,7 @@ func (w *jobWatcher) running(ctx context.Context, stack string, run jobRunEntry)
 			next.again = min(next.again, left)
 		}
 	}
-	if run.StoppedBy == "" && !overdue {
+	if !run.stopped() && !overdue {
 		return next, nil
 	}
 	atJobPoint("stopping")
@@ -190,18 +190,26 @@ func (w *jobWatcher) unrecorded(ctx context.Context, stack string, run *jobRunEn
 		return jobWait{}, true, nil
 	}
 	*run = *now
+	settled, err := w.settleStart(ctx, stack, run)
+	return jobWait{}, settled, err
+}
+
+// settleStart records what the container says of a start that is over and was
+// not recorded. It reports false when the container was not started, and the run
+// waits as any other. The caller holds the stack's lock.
+func (w *jobWatcher) settleStart(ctx context.Context, stack string, run *jobRunEntry) (bool, error) {
 	state, err := w.inspect(ctx, *run)
 	switch {
 	case err != nil:
-		return jobWait{}, true, err
+		return true, err
 	case state == nil:
-		return jobWait{}, true, w.h.loseJobRun(ctx, w.engine, w.engineID, stack, *run)
+		return true, w.h.loseJobRun(ctx, w.engine, w.engineID, stack, *run)
 	case !run.unstarted(*state):
-		return jobWait{}, true, w.h.recordRunning(ctx, w.engineID, stack, *run, state.StartedAt)
+		return true, w.h.recordRunning(ctx, w.engineID, stack, *run, state.StartedAt)
 	}
 	run.Starting = false
 	err = w.h.changeRun(ctx, w.engineID, stack, *run, func(kept *jobRunEntry, _ *JobRunRecord) { kept.Starting = false })
-	return jobWait{}, false, err
+	return false, err
 }
 
 // start starts a waiting run if it can be. The stack's lock is taken only for
@@ -252,7 +260,7 @@ func (w *jobWatcher) start(ctx context.Context, stack string, run jobRunEntry) (
 	if err != nil {
 		return jobWait{}, err
 	}
-	if now := file.entry(run.Job, run.ID); now != nil && now.State == JobRunWaiting && now.StoppedBy == "" {
+	if now := file.entry(run.Job, run.ID); now != nil && now.State == JobRunWaiting && !now.stopped() {
 		return later, nil
 	}
 	return jobWait{}, nil

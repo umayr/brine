@@ -23,6 +23,8 @@ type saving struct {
 	present []string
 	// containers are those of present, as they were seen.
 	containers []savedContainer
+	// stop are the runs that Apply stops before it saves.
+	stop []PlanRun
 }
 
 type savedContainer struct {
@@ -154,6 +156,9 @@ func (h *Host) observeSave(ctx context.Context, ev *evaluated, engine orchestrat
 	commands, more := h.planCommands(cfg, recorded.Commands, func(string) bool { return false }, true)
 	out.plan.Commands = slices.DeleteFunc(commands, func(c PlanCommand) bool { return !slices.Contains(names, c.Service) })
 	out.plan.CommandsLeftOut = more
+	if err := h.planRuns(ctx, engine, engineID, stack, &out.plan, cfg, ""); err != nil {
+		return fail(err)
+	}
 	return out, h.signSave(ev, out)
 }
 

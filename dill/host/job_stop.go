@@ -44,7 +44,7 @@ func (h *Host) StopJobRun(ctx context.Context, stack, run, by string) error {
 			return &Error{Reason: ReasonInvalidRequest, Detail: "the run has ended"}
 		}
 		// The first to ask is the one who stopped it.
-		if kept.StoppedBy == "" {
+		if !kept.stopped() {
 			kept.StoppedBy = by
 		}
 		found = *kept

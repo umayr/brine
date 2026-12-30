@@ -105,7 +105,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 		asked.Snapshots = slices.ContainsFunc(file.Records, func(r SnapshotRecord) bool { return r.State != SnapshotRemoved })
 	}
-	r, err := core.ReviewRemoval(ctx, engine, asked)
+	r, err := core.ReviewRemoval(h.stoppingRuns(ctx, engineID, stack), engine, asked)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):
 		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
@@ -208,5 +208,8 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		return nil, &Error{Reason: ReasonInternal}
 	}
 	out.plan.Digest = h.state.Sign(review)
+	if err := h.planRuns(ctx, engine, engineID, stack, &out.plan, cfg, ""); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }

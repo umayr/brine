@@ -62,6 +62,9 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkLogins(request.Logins); err != nil {
 		return Result{}, err
 	}
+	if err := checkStopRuns(request.StopRuns); err != nil {
+		return Result{}, err
+	}
 	fingerprint := marshal(struct {
 		Request Request
 		Digest  string
@@ -305,7 +308,7 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		records := &snapshotRecords{a: a}
 		recorder, restoreNotes = records, records
 	}
-	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
+	err = core.Deploy(h.stoppingRuns(ctx, engineID, a.stack), ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
 		Timeout:         timeout,
 		Open:            h.opener(ev, &a.engine, &a.engineID),
@@ -388,6 +391,11 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if failed := a.refused(reviewed.Checks, reviewed.DataUnknown); failed != nil {
 		return failed
 	}
+	// Likewise a run that may not be stopped. What is carried out can differ, and
+	// is looked at again before the first change.
+	if _, err := a.holdRuns(ctx, reviewed, a.ev.bindRoot); err != nil {
+		return err
+	}
 	// Before anything is changed, and after every reason not to go on.
 	clear := clearing{saving: map[string]bool{}, restoring: map[string]bool{}, accepting: accepting(a.req.Request)}
 	for _, step := range a.steps {
@@ -464,6 +472,14 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// After the pulls, which can change what is replaced.
+	found := a.found
+	found.live, found.ship = live, a.ev.ship.changes()
+	runs, err := a.holdRuns(ctx, Plan{Action: Up, Changes: changes(a.ev.cfg, a.stack, a.final, found),
+		Hooks: hooksOf(a.final), Snapshots: a.steps}, a.ev.bindRoot)
+	if err != nil {
+		return err
+	}
 	a.live = live
 	a.with(func() {
 		a.resolved = resolved
@@ -480,6 +496,9 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	a.with(a.save)
 	if applyHook != nil {
 		applyHook("started")
+	}
+	if err := a.stopRuns(ctx, runs); err != nil {
+		return err
 	}
 	// Before any container is changed: what is about to be replaced is named,
 	// so that nothing removes it.

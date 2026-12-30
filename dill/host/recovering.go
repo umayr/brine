@@ -30,6 +30,14 @@ type recovering struct {
 	moving bool
 }
 
+// bindRoot is where the files that are put back are.
+func (r *recovering) bindRoot() string {
+	if r.kept == nil {
+		return ""
+	}
+	return r.kept.BindRoot
+}
+
 // checkRecover refuses fields that recover does not have.
 func checkRecover(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
@@ -253,6 +261,9 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 		return nil, &Error{Reason: ReasonInternal}
 	}
 	out.plan.Digest = h.state.Sign(review)
+	if err := h.planRuns(ctx, engine, engineID, stack, &out.plan, nil, out.bindRoot()); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 
@@ -315,6 +326,10 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	if found.plan.Digest != a.req.Digest {
 		return a.finish(ctx, &Error{Reason: ReasonReviewChanged})
 	}
+	runs, err := a.holdRuns(ctx, found.plan, found.bindRoot())
+	if err != nil {
+		return a.finish(ctx, err)
+	}
 	if applyHook != nil {
 		applyHook("gated")
 	}
@@ -340,6 +355,9 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	a.with(a.save)
 	if applyHook != nil {
 		applyHook("started")
+	}
+	if err := a.stopRuns(ctx, runs); err != nil {
+		return a.finish(ctx, err)
 	}
 	return a.finish(ctx, a.recoverFiles(ctx, found))
 }
