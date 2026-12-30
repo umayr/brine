@@ -133,9 +133,10 @@ func CurrentRuns(ctx context.Context, c agentapi.HostServiceClient, stack string
 		return nil, nil, err
 	case resp.GetRefusal() != nil:
 		return nil, nil, &Refused{Refusal: resp.GetRefusal()}
-	case !resp.GetJobs().GetKnown():
-		return nil, nil, errors.New("the host does not know the stack's jobs")
+	case resp.GetJobs() == nil:
+		return nil, nil, errors.New("the host's answer has no jobs")
 	}
+	// A list that is not of a deploy still has every run that has not ended.
 	// all has every run that has not ended, holding only those a request does
 	// not stop by itself.
 	holding, all := map[string]HeldRun{}, map[string]bool{}

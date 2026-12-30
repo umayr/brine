@@ -465,3 +465,22 @@ func TestAnUpdateIsHeldByARun(t *testing.T) {
 		t.Fatalf("%+v, %v", out, err)
 	}
 }
+
+// A stack that was never deployed lists the run of a job started by hand, and
+// knows no jobs.
+func TestAWaitEndsForAStackNeverDeployed(t *testing.T) {
+	t.Parallel()
+	r, at, _ := waitRig(t)
+	r.running(runOne, "seed", waitJob)
+	r.host.Jobs.Known = false
+	rec := reviewAndWait(t, r)
+	r.pass(t.Context())
+	if r.host.Applies != 0 {
+		t.Fatal("applied while the job ran")
+	}
+	r.host.Jobs, r.host.PlanRuns = &agentapi.Jobs{}, nil
+	r.next(t, at)
+	if got := r.record(t, rec.RequestID); r.host.Applies != 1 || !got.Succeeded() {
+		t.Fatalf("applies %d, %+v", r.host.Applies, got)
+	}
+}

@@ -2,10 +2,17 @@ package deploys
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -20,6 +27,21 @@ func (r *rig) stopped(by string) {
 func (r *rig) look(ctx context.Context) {
 	r.startDueAsked(ctx)
 	r.waiter.going.Wait()
+}
+
+// outcome closes once a request of action has its record written with how it
+// ended: the loop does not wait for what it sent, and a test that ends before it
+// cannot remove its folders.
+func (r *rig) outcome(action hostdeploy.Action) <-chan struct{} {
+	got, once := make(chan struct{}), sync.Once{}
+	heard := r.Requests.OnEnded
+	r.Requests.OnEnded = func(rec *hostdeploy.Record) {
+		heard(rec)
+		if rec.ActionName() == action {
+			once.Do(func() { close(got) })
+		}
+	}
+	return got
 }
 
 func startsOf(r *rig) (n int) {
@@ -97,8 +119,7 @@ func TestAStoppedJobStartsAgainAfterARestartOfBrine(t *testing.T) {
 	s, err := New(r.deps)
 	testutil.OK(t, err)
 	r.Service = s
-	started := make(chan struct{}, 1)
-	r.host.OnApply = func() { started <- struct{}{} }
+	started := r.outcome(hostdeploy.ActionJobStart)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); r.RunWaits(ctx) }()
@@ -142,5 +163,164 @@ func TestAStartWithoutAnAnswerIsNotSentAgain(t *testing.T) {
 	r.StartDue(t.Context(), "web")
 	if r.host.Applies != applies {
 		t.Fatal("sent again with no answer to the first")
+	}
+}
+
+var silence = status.Error(codes.Unavailable, "no answer")
+
+// A host that does not answer is looked at again, less often the longer, until
+// it does.
+func TestAStoppedJobIsLookedForUntilTheHostAnswers(t *testing.T) {
+	t.Parallel()
+	r, first := deployed(t)
+	at := &clock{at: time.Now()}
+	r.clock(at)
+	r.stopped(first.RequestID)
+	r.host.JobsErr = silence
+	asked := func() int32 {
+		before := r.host.JobCalls.Load()
+		r.look(t.Context())
+		return r.host.JobCalls.Load() - before
+	}
+	if asked() != 1 {
+		t.Fatal("not looked at")
+	}
+	const m = time.Minute
+	for _, pause := range []time.Duration{m / 4, m / 2, m, 2 * m, 4 * m, 5 * m, 5 * m} {
+		at.at = at.at.Add(pause - time.Second)
+		if n := asked(); n != 0 {
+			t.Fatalf("asked %d times before %v", n, pause)
+		}
+		at.at = at.at.Add(time.Second)
+		if n := asked(); n != 1 {
+			t.Fatalf("asked %d times after %v", n, pause)
+		}
+	}
+	r.host.JobsErr = nil
+	at.at = at.at.Add(askSlow)
+	r.look(t.Context())
+	if startsOf(r) == 0 {
+		t.Fatal("not started", r.NotStartedAgain("web"))
+	}
+	at.at = at.at.Add(time.Hour)
+	if n := asked(); n != 0 {
+		t.Fatalf("asked %d times once answered", n)
+	}
+}
+
+// A refusal is an answer, and a paired host that is not connected is looked at
+// when it connects: neither is asked again.
+func TestOnlyAReachableHostThatDidNotAnswerIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*testing.T, *rig){
+		"the start is refused": func(t *testing.T, r *rig) {
+			r.host.Outcome = hostdeploy.OutcomeFailed
+			out, err := r.Run(t.Context(), "web", "sam", hostdeploy.ActionUp, "", nil)
+			testutil.OK(t, err)
+			r.stopped(out.Record.RequestID)
+		},
+		"the listing is refused": func(_ *testing.T, r *rig) {
+			r.host.JobsRefusal = &agentapi.Refusal{Reason: "not_supported"}
+		},
+		"a paired host is not connected": func(t *testing.T, r *rig) {
+			r.pair(t)
+			r.deps.Hosts.Paired = away{r.deps.Hosts.Paired}
+			r.host.JobsErr = silence
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, first := deployed(t)
+			at := &clock{at: time.Now()}
+			r.clock(at)
+			r.stopped(first.RequestID)
+			set(t, r)
+			r.askStartDue("web")
+			r.look(t.Context())
+			calls := r.host.JobCalls.Load()
+			at.at = at.at.Add(time.Hour)
+			if next := r.startDueAsked(t.Context()); !next.IsZero() {
+				t.Error("to be looked at again at", next)
+			}
+			r.waiter.going.Wait()
+			if r.host.JobCalls.Load() != calls {
+				t.Error("asked again")
+			}
+		})
+	}
+}
+
+// away is a directory whose hosts are not connected.
+type away struct{ hosts.Directory }
+
+func (away) Client(string) (agentapi.HostServiceClient, error) { return nil, hosts.ErrNotConnected }
+
+// A start the host has under way is asked about again, and never sent again.
+func TestAStartUnderWayIsAskedAbout(t *testing.T) {
+	t.Parallel()
+	r, first := deployed(t)
+	at := &clock{at: time.Now()}
+	r.clock(at)
+	r.look(t.Context())
+	r.stopped(first.RequestID)
+	r.host.NoResult = true
+	r.StartDue(t.Context(), "web")
+	applies := r.host.Applies
+	if startsOf(r) == 0 {
+		t.Fatal(r.NotStartedAgain("web"))
+	}
+	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "running"}}}
+	for range 2 {
+		at.at = at.at.Add(askSlow)
+		r.look(t.Context())
+		if next := r.startDueAsked(t.Context()); next.IsZero() || r.host.Applies != applies {
+			t.Fatalf("next %v, applies %d", next, r.host.Applies-applies)
+		}
+	}
+	// As Dill: the start cleared the mark.
+	r.host.Runs[0].Replacement = r.host.Applied.GetRequestId()
+	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
+	at.at = at.at.Add(askSlow)
+	r.look(t.Context())
+	if next := r.startDueAsked(t.Context()); !next.IsZero() || r.host.Applies != applies {
+		t.Fatalf("next %v, applies %d", next, r.host.Applies-applies)
+	}
+}
+
+// The loop wakes for a silent host, and ends with Brine.
+func TestTheLoopLooksAgainAtASilentHost(t *testing.T) {
+	t.Parallel()
+	r, first := deployed(t)
+	r.stopped(first.RequestID)
+	r.host.JobsErr = silence
+	var passed atomic.Int64
+	start := time.Now()
+	r.waiter.now = func() time.Time { return start.Add(time.Duration(passed.Load())) }
+	slept, wake := make(chan time.Duration, 64), make(chan time.Time)
+	r.waiter.after = func(d time.Duration) <-chan time.Time {
+		slept <- d
+		return wake
+	}
+	started := r.outcome(hostdeploy.ActionJobStart)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); r.RunWaits(ctx) }()
+	defer func() { cancel(); <-done }()
+	soon := time.After(20 * time.Second)
+	select {
+	case d := <-slept:
+		if d != askEvery {
+			t.Fatal("slept", d)
+		}
+	case <-soon:
+		t.Fatal("never looks again")
+	}
+	r.host.JobsErr = nil
+	passed.Store(int64(askEvery))
+	wake <- time.Time{}
+	select {
+	case <-started:
+	case <-soon:
+		t.Fatal("not started")
 	}
 }

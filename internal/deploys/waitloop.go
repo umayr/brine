@@ -52,12 +52,17 @@ func (s *Service) wakeWaits() {
 // the jobs deploys stopped. Nothing is asked of a host while nothing waits.
 func (s *Service) RunWaits(ctx context.Context) {
 	defer s.waiter.going.Wait()
+	s.listMarked(ctx)
 	// Paired hosts are looked at once they are read.
 	s.askStartDue(s.stacksOn(hostdeploy.LocalHost)...)
 	for ctx.Err() == nil {
-		s.startDueAsked(ctx)
+		again := s.startDueAsked(ctx)
 		var timer <-chan time.Time
-		if at := s.waitPass(ctx); !at.IsZero() {
+		at := s.waitPass(ctx)
+		if at.IsZero() || !again.IsZero() && again.Before(at) {
+			at = again
+		}
+		if !at.IsZero() {
 			timer = s.waiter.after(max(0, at.Sub(s.now())))
 		}
 		select {
@@ -259,6 +264,9 @@ func (s *Service) waitingReview(ctx context.Context, stack *store.Stack, id stri
 		return rec, false
 	case !rec.Final() && !rec.HostGone:
 		return nil, true
+	case s.Requests.Locked(stack.ID):
+		// The loop waits for no stack: every other stack's work would wait with it.
+		return nil, true
 	case rec.JobsDeclined() == nil:
 		if err := s.Requests.EndWait(ctx, stack.ID, id, ""); err != nil {
 			return nil, true
@@ -267,15 +275,23 @@ func (s *Service) waitingReview(ctx context.Context, stack *store.Stack, id stri
 		return nil, false
 	}
 	// Declined over a run that came after the plan: it goes on waiting.
-	err = s.held.change(stack.ID, func(w *stackWaits) error {
-		again, err := s.Requests.WaitAgain(ctx, stack.ID, id)
-		if err != nil {
-			return err
-		}
-		w.Review = again.RequestID
-		return nil
-	})
-	return nil, err == nil || !errors.Is(err, hostdeploy.ErrNotReviewed)
+	unlock, ok := s.held.tryListing(stack.ID)
+	if !ok {
+		return nil, true
+	}
+	defer unlock()
+	// Someone may have chosen to wait with another review meanwhile.
+	if w, err := s.held.get(stack.ID); err != nil || w.Review != id {
+		return nil, err == nil
+	}
+	again, err := s.Requests.WaitAgain(ctx, stack.ID, id)
+	if err != nil {
+		return nil, !errors.Is(err, hostdeploy.ErrNotReviewed)
+	}
+	if err := s.listReview(ctx, stack.ID, again.RequestID); err != nil {
+		log.Printf("stack %s: a review could not go on waiting: %v", stack.Name, err)
+	}
+	return nil, true
 }
 
 // applyWaiting sends a review whose runs have ended, with the standing its person

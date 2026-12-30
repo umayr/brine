@@ -59,24 +59,73 @@ func (s *Service) WaitForJobs(ctx context.Context, stack *store.Stack, in hostde
 	if in.Variables, err = s.Variables(stack.ID); err != nil {
 		return nil, ErrVariables
 	}
-	var rec *hostdeploy.Record
-	// The index first: a record that is marked and not listed would never go on.
-	err = s.held.change(stack.ID, func(w *stackWaits) error {
-		marked, err := s.Requests.MarkWaiting(ctx, in, hostdeploy.Wait{By: cmp.Or(auth.By(ctx), grant.User), Pause: pause, Person: grant})
-		if err != nil {
-			return err
-		}
-		rec, w.Review = marked, marked.RequestID
-		return nil
-	})
+	// Nothing is marked where it could not be listed.
+	if _, err := s.held.get(stack.ID); err != nil {
+		return nil, err
+	}
+	unlock, err := s.held.listing(ctx, stack.ID)
 	if err != nil {
-		if rec != nil {
-			err = errors.Join(err, s.Requests.EndWait(ctx, stack.ID, rec.RequestID, "state_unavailable"))
-		}
+		return nil, err
+	}
+	defer unlock()
+	rec, err := s.Requests.MarkWaiting(ctx, in, hostdeploy.Wait{By: cmp.Or(auth.By(ctx), grant.User), Pause: pause, Person: grant})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.listReview(ctx, stack.ID, rec.RequestID); err != nil {
 		return nil, err
 	}
 	s.wakeWaits()
 	return rec, nil
+}
+
+// listReview lists a review that was just marked. One that cannot be listed
+// would never go on, so its wait ends.
+func (s *Service) listReview(ctx context.Context, stack store.StackID, id string) error {
+	err := s.held.change(stack, func(w *stackWaits) error {
+		w.Review = id
+		return nil
+	})
+	if err != nil {
+		return errors.Join(err, s.Requests.EndWait(context.WithoutCancel(ctx), stack, id, "state_unavailable"))
+	}
+	return nil
+}
+
+// listMarked lists the reviews that are marked and not listed, as a Brine that
+// stopped between the two left them.
+func (s *Service) listMarked(ctx context.Context) {
+	stacks, err := s.stacks.List()
+	if err != nil {
+		log.Printf("the stacks cannot be listed, so a review that waits may not go on: %v", err)
+		return
+	}
+	for _, stack := range stacks {
+		if err := s.listMarkedOf(ctx, stack.ID); err != nil && ctx.Err() == nil {
+			log.Printf("stack %s: a review that waits could not be listed: %v", stack.Name, err)
+		}
+	}
+}
+
+func (s *Service) listMarkedOf(ctx context.Context, id store.StackID) error {
+	unlock, err := s.held.listing(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	records, err := s.Records(id)
+	if err != nil {
+		return err
+	}
+	for _, rec := range records { // newest first
+		if rec.Waits != nil && rec.State == hostdeploy.StateReviewed {
+			return s.held.change(id, func(w *stackWaits) error {
+				w.Review = rec.RequestID
+				return nil
+			})
+		}
+	}
+	return nil
 }
 
 // Waiting is what waits at stack. What can no longer go on is not listed.
@@ -138,6 +187,12 @@ func (s *Service) CancelWait(ctx context.Context, stack *store.Stack, by string)
 	if role, ok := auth.ContextRole(ctx); ok && role < auth.RoleDeployer || !auth.MayStack(ctx, stack.ID, stack.CreatedAt) {
 		return hostdeploy.ErrOwnerOnly
 	}
+	// No review is marked between reading what waits and ending it.
+	unlock, err := s.held.listing(ctx, stack.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	was, err := s.Waiting(stack)
 	if err != nil {
 		return err
@@ -151,6 +206,8 @@ func (s *Service) CancelWait(ctx context.Context, stack *store.Stack, by string)
 		}
 	}
 	err = s.held.change(stack.ID, func(w *stackWaits) error {
+		// What began to wait since it was read is cancelled with the rest.
+		was.Deploy, was.Save = w.Deploy, w.Save
 		// The next poll would ask for the commit again.
 		if w.Deploy != nil && w.Deploy.Commit != "" {
 			w.Skip = w.Deploy.Commit
