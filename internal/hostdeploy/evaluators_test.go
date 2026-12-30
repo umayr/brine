@@ -39,7 +39,10 @@ var evaluators = map[string]string{
 	"deploys.Service.WaitForJobs":  "evaluates nothing new: it marks a review, after the checks of Apply",
 	"deploys.Service.applyWaiting": "calls Apply, as the person who chose to wait",
 	"deploys.Service.dueRuns":      "asks the host for jobs, and evaluates nothing",
-	"web.deployPages.hostApply":    "calls it",
+	// The clock of the job schedules, which reads what was last deployed.
+	"deploys.Service.readSchedules": "asks the host for jobs, and evaluates nothing",
+	"deploys.Service.tryDue":        "asks the host for jobs, and evaluates nothing",
+	"web.deployPages.hostApply":     "calls it",
 
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",
