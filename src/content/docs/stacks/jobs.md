@@ -82,7 +82,7 @@ A check must change nothing. It cannot be manual, be in another hook, or mount a
 
 A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, schedule and next time.
 
-1. Press **Run now** on the job's line. It runs as last deployed.
+1. Press **Run now** on the job's line. It runs as last deployed, so deploy a new or changed job first. That restarts no container.
 2. Press the job's name, then a run, to see its log.
 
 **Stop** ends a job that runs or waits. Only an owner or a deployer can run or stop jobs. A deploy can [wait for a running job](/stacks/running-jobs/).
