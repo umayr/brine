@@ -262,6 +262,16 @@ type Record struct {
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
 
+	// Held are the runs that had Dill decline the request, as far as the host
+	// said.
+	Held []HeldRun `json:"held_runs,omitempty"`
+	// Waits marks a review that is applied once its runs have ended. WaitEnded
+	// is why a wait ended without that, and ReplacedWait who had a review
+	// waiting that this one replaced.
+	Waits        *Wait  `json:"waits,omitempty"`
+	WaitEnded    string `json:"wait_ended,omitempty"`
+	ReplacedWait string `json:"replaced_wait,omitempty"`
+
 	// decoded is set by the store, and shared by the copies of one version.
 	decoded *decoded
 }

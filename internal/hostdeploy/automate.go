@@ -42,6 +42,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if err := s.named(&in); err != nil {
 		return AutomateResult{}, err
 	}
+	in.automated = true
 	var out AutomateResult
 	// A restore or an accept is only ever a person's: a trigger, a Git deploy
 	// and a retry name no stack to confirm it.
@@ -140,6 +141,17 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	if _, err := s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
 		s.notSent(in.Stack, rec, err)
+		return out, err
+	}
+	// Asked before before, as the approval is.
+	plan, err := PlanOf(rec)
+	if err != nil {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, ErrUnreadable
+	}
+	in.StopRuns = agreedTo(ctx, in.StopRuns)
+	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
+		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err
 	}
 	if before != nil {

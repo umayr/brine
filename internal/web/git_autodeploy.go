@@ -4,6 +4,7 @@ import (
 	"cmp"
 
 	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/webhooks"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
@@ -43,6 +44,8 @@ func (s autoStatus) Label() string {
 		return "Refused"
 	case "waiting":
 		return "Waiting for approval"
+	case "waits":
+		return webhooks.WaitWords(s.Job)
 	case "superseded":
 		return "Waiting for a person"
 	}
@@ -55,7 +58,7 @@ func (s autoStatus) Tone() string {
 		return "ok"
 	case "failed":
 		return "err"
-	case "refused", "waiting", "superseded":
+	case "refused", "waiting", "waits", "superseded":
 		return "warn"
 	}
 	return "unknown"

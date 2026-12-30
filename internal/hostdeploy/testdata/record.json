@@ -99,5 +99,47 @@
   "host_removals": {
     "key": "HostRemovals"
   },
-  "cancel_requested_at": "2026-03-04T05:06:07Z"
+  "cancel_requested_at": "2026-03-04T05:06:07Z",
+  "held_runs": [
+    {
+      "id": "ID",
+      "job": "Job",
+      "started": "2026-03-04T05:06:07Z",
+      "usual": 1,
+      "on_deploy": "OnDeploy"
+    }
+  ],
+  "waits": {
+    "by": "By",
+    "since": "2026-03-04T05:06:07Z",
+    "runs": [
+      {
+        "id": "ID",
+        "job": "Job",
+        "started": "2026-03-04T05:06:07Z",
+        "usual": 1,
+        "on_deploy": "OnDeploy"
+      }
+    ],
+    "actor": "Actor",
+    "confirm": "Confirm",
+    "restore_unrecorded": [
+      "RestoreUnrecorded"
+    ],
+    "stop_runs": [
+      "StopRuns"
+    ],
+    "take_over": true,
+    "pause_auto_deploy": true,
+    "person": {
+      "method": "Method",
+      "user": "User",
+      "person": "Person",
+      "token": "Token",
+      "limited": true,
+      "key": "Key"
+    }
+  },
+  "wait_ended": "WaitEnded",
+  "replaced_wait": "ReplacedWait"
 }

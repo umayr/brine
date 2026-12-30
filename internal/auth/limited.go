@@ -99,6 +99,7 @@ var limitedRoutes = map[string]Right{
 	"GET /api/stacks/{host}/{name}/requests/{id}":               RightRead,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": RightRead,
 	"GET /api/stacks/{host}/{name}/jobs":                        RightRead,
+	"GET /api/stacks/{host}/{name}/waiting":                     RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   RightRead,
 	"GET /api/runs":      RightRead,
@@ -108,6 +109,7 @@ var limitedRoutes = map[string]Right{
 	"POST /api/stacks/{host}/{name}/plan":    RightPlan,
 	"POST /api/stacks/{host}/{name}/updates": RightPlan,
 
+	"DELETE /api/stacks/{host}/{name}/waiting":   RightDeploy,
 	"POST /api/stacks/{host}/{name}/apply":       RightDeploy,
 	"POST /api/stacks/{host}/{name}/update/pull": RightDeploy,
 	"POST /api/stacks/{host}/{name}/update":      RightDeploy,
@@ -400,7 +402,7 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 			a.limited.Tokens[at].Used = hour
 		}
 	}
-	return requestInfo{method: "bearer", user: tokenActor(found.Name, found.Person), role: limit.Right.role(), holder: found.Person, limit: limit}, expires, a.liveLocked(found.ID), true
+	return requestInfo{method: "bearer", user: tokenActor(found.Name, found.Person), role: limit.Right.role(), holder: found.Person, limit: limit, token: found.ID}, expires, a.liveLocked(found.ID), true
 }
 
 // permitsLimited is what a limited token is refused with, or 0. A stack that is

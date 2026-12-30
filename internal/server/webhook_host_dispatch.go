@@ -212,7 +212,8 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 	}
 	actor := triggerActor(t)
 	before := func() error {
-		if e := run.op.Started(runCtx); e != nil {
+		// A request that was held may have started once.
+		if e := run.op.Started(runCtx); e != nil && !(request.Waited() && errors.Is(e, webhooks.ErrConflict)) {
 			return errHostHistory
 		}
 		return nil
@@ -250,6 +251,16 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 			return run.refuse(d.s.deploys.Reason(err))
 		}
 		return run.succeed()
+	}
+	if held := hostdeploy.HeldBy(out, err); held != nil && mayWait(t) {
+		if out.Sent {
+			d.settleRule(runCtx, t, request, out.Record)
+		}
+		waits, err := d.hold(runCtx, st, t, request, held.Runs, "")
+		if err != nil {
+			return run.refuse(d.s.deploys.Reason(err))
+		}
+		return waits
 	}
 	if !out.Sent && err != nil {
 		if t.Action == webhooks.ActionBackup {

@@ -193,6 +193,10 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	}
 	var err error
 	run.op, err = d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: run.name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: t.EventAction()})
+	// A request that was held kept its operation open.
+	if errors.Is(err, webhooks.ErrConflict) && request.Waited() {
+		run.op, err = d.s.webhooks.ResumeOperation(request.ID), nil
+	}
 	switch {
 	case errors.Is(err, webhooks.ErrCapacity), errors.Is(err, webhooks.ErrInvalid):
 		return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}

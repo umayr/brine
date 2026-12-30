@@ -102,6 +102,25 @@ type syntheticHost struct {
 	status string
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
+	// runs are those a plan is in the way of, and jobs what the host lists.
+	runs []*agentapi.PlannedRun
+	jobs *agentapi.Jobs
+	// stopRuns is all that any Apply agreed to stop.
+	stopRuns []string
+	// snapshots are the uploads the host kept.
+	snapshots []*agentapi.Snapshot
+	// saves are the data a plan would save.
+	saves []*agentapi.PlannedSnapshot
+}
+
+func (h *syntheticHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	jobs := h.jobs
+	if jobs == nil {
+		jobs = &agentapi.Jobs{Known: true}
+	}
+	return &agentapi.ListJobsResponse{Answer: &agentapi.ListJobsResponse_Jobs{Jobs: jobs}}, nil
 }
 
 func (h *syntheticHost) FailedOutput(context.Context, *agentapi.FailedOutputRequest, ...grpc.CallOption) (*agentapi.FailedOutputResponse, error) {
@@ -209,7 +228,9 @@ func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainers
 
 // ListSnapshots answers with no project copies, so none is removed.
 func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
-	return &agentapi.ListSnapshotsResponse{}, nil
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return &agentapi.ListSnapshotsResponse{Snapshots: h.snapshots}, nil
 }
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return upStream{sum: sha256.New()}, nil
@@ -225,7 +246,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {
@@ -236,6 +257,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	h.mu.Lock()
 	h.last, h.logins = in.GetRequest(), in.GetLogins()
+	h.stopRuns = append(h.stopRuns, in.GetStopRuns()...)
 	h.applies++
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}

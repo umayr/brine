@@ -124,8 +124,9 @@ func TestAPIJobRoutesDenied(t *testing.T) {
 	rig := newLimitedRig(t)
 	viewer, deployer := rig.session(t, "sso:viewer", auth.RoleViewer), rig.session(t, "sso:deployer", auth.RoleDeployer)
 	run := strings.Repeat("a", 32)
-	reads := []string{"/jobs", "/jobs/report/runs", "/jobs/report/runs/" + run + "/log"}
-	changes := []string{"/jobs/report/run", "/jobs/report/runs/" + run + "/stop"}
+	reads := []string{"/waiting", "/jobs", "/jobs/report/runs", "/jobs/report/runs/" + run + "/log"}
+	changes := [][2]string{{http.MethodDelete, "/waiting"},
+		{http.MethodPost, "/jobs/report/run"}, {http.MethodPost, "/jobs/report/runs/" + run + "/stop"}}
 	const app, other = "/api/stacks/local/app", "/api/stacks/local/other"
 	status := func(r *http.Request) int {
 		w := httptest.NewRecorder()
@@ -152,15 +153,16 @@ func TestAPIJobRoutesDenied(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range changes {
-		denied("no session", fixtureRequest(http.MethodPost, app+path, ""), http.StatusUnauthorized)
-		denied("a role too low", rig.as(viewer, true, http.MethodPost, app+path), http.StatusForbidden)
-		denied("no CSRF token", rig.as(deployer, false, http.MethodPost, app+path), http.StatusForbidden)
-		denied("a token that reads", withToken(reading, http.MethodPost, app+path), http.StatusForbidden)
-		denied("a token that plans", withToken(planning, http.MethodPost, app+path), http.StatusForbidden)
-		denied("a stack not visible", withToken(elsewhere, http.MethodPost, app+path), http.StatusNotFound)
-		if !rig.admits(rig.as(deployer, true, http.MethodPost, app+path)) {
-			t.Errorf("POST %s is refused to a deployer", path)
+	for _, change := range changes {
+		method, path := change[0], change[1]
+		denied("no session", fixtureRequest(method, app+path, ""), http.StatusUnauthorized)
+		denied("a role too low", rig.as(viewer, true, method, app+path), http.StatusForbidden)
+		denied("no CSRF token", rig.as(deployer, false, method, app+path), http.StatusForbidden)
+		denied("a token that reads", withToken(reading, method, app+path), http.StatusForbidden)
+		denied("a token that plans", withToken(planning, method, app+path), http.StatusForbidden)
+		denied("a stack not visible", withToken(elsewhere, method, app+path), http.StatusNotFound)
+		if !rig.admits(rig.as(deployer, true, method, app+path)) {
+			t.Errorf("%s %s is refused to a deployer", method, path)
 		}
 	}
 	// A token for one stack reaches that one only.

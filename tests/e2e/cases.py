@@ -433,6 +433,39 @@ def job(case):
     ensure(s.checksums() == data, "jobs left the data as it was")
 
 
+def meets(case):
+    """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""
+    brine = brine_of(case)
+    # The job has the app's data, so a deploy that replaces app would take it away.
+    s, _ = deployed(case, brine, jobs=(f'jobs {{ ["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; '
+                                      f'command {{ "sh"; "-c"; "sleep 45; echo ended >> /ctl/slow-ended" }} '
+                                      f'mounts {{ {mount("data")} {mount("ctl")} }} }} }}'))
+    data = s.checksums()
+
+    def runs():
+        status, body = brine.api("GET", f"/api/stacks/{s.at}/jobs/slow/runs")
+        return json.loads(body) if status == 200 else []
+
+    s.build(2, writes=False)
+    run = s.op("job", {"job": "slow"})
+    ensure(run["status"] == 200, "the job starts", run["raw"])
+    held = s.op()
+    ensure(held["status"] == 409 and "job_running" in held["raw"], "the deploy is refused over the job", held["raw"])
+    named = held.get("runs", [])
+    ensure([(r["id"], r["job"], r["can_stop"]) for r in named] == [(run["run"], "slow", True)], "it names the run", named)
+    ensure(s.on(1) and [r["state"] for r in runs()] == ["running"], "nothing was changed and the job runs on", (s.service(), runs()))
+
+    s.ok("up", {"stop_runs": [run["run"]]})
+    s.expect(2)
+    again = wait_for(lambda: next((r for r in runs() if r.get("cause") == "after_deploy"), None), 90, "the job to start again")
+    stopped = next(r for r in runs() if r["id"] == run["run"])
+    ensure(stopped["state"] == "stopped" and stopped.get("stopped_by_deploy"), "the first run is stopped, not failed", stopped)
+    ensure(ended_run(s, "slow", again["id"])["state"] == "succeeded", "the new run succeeds", runs())
+    ensure(len(runs()) == 2, "it was started again once", runs())
+    ensure(s.in_volume("ctl", "wc -l < /d/slow-ended").strip() == "1", "only the new run reached its end")
+    ensure(s.checksums() == data, "the data is as it was")
+
+
 def run_job(s, job, **extra):
     """start a job and give its run once it has ended, or what refused the start"""
     answer = s.op("job", {"job": job, **extra})
@@ -1591,6 +1624,7 @@ FEATURES = {
         "upgrade": upgrade,
         "recipes": recipes,
         "job": job,
+        "meets": meets,
         "runs": runs,
         "paired": paired,
         "alerts": alerts,

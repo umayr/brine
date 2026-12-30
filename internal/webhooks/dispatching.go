@@ -104,7 +104,7 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 			return e
 		}
 		r.UpdatedAt = s.now()
-		reason, late := r.Binding.late(r.CreatedAt, r.UpdatedAt)
+		reason, late := r.Binding.late(r.since(), r.UpdatedAt)
 		switch {
 		case !stands:
 			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked
@@ -112,6 +112,11 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 			r.Status, r.Reason = StatusCancelled, reason
 		default:
 			r.Status = StatusRunning
+		}
+		if r.Status == StatusCancelled && r.Waited() {
+			if e := closeWaited(ctx, tx, r.ID, r.Reason, r.UpdatedAt); e != nil {
+				return e
+			}
 		}
 		if e := saveRequest(ctx, tx, r, StatusAccepted); e != nil {
 			return e
@@ -146,7 +151,7 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 			return IncomingRequest{}, e
 		}
 		t := w.Binding
-		_, late := t.late(w.CreatedAt, s.now())
+		_, late := t.late(w.since(), s.now())
 		if late || !w.held && (s.on() || !t.signed()) && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
@@ -245,7 +250,7 @@ func (s *requests) recordResult(ctx context.Context, r IncomingRequest, result T
 
 // finishIncoming records how a claimed request ended.
 func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error {
-	if !slices.Contains([]RequestStatus{StatusCompleted, StatusRejected, StatusUnknown}, result.Status) {
+	if !slices.Contains([]RequestStatus{StatusCompleted, StatusRejected, StatusUnknown, StatusWaiting}, result.Status) {
 		result = unconfirmed
 	}
 	if len(result.OperationID) > 256 || len(result.Outcome) > 128 || len(result.Reason) > 128 {
@@ -260,11 +265,19 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 		r.Deploy = result.Deploy
 	}
 	r.UpdatedAt = s.now()
+	r.Job = result.Job
 	ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
 	if e := s.inTx(ctx, func(tx *sql.Tx) error {
 		if e := saveRequest(ctx, tx, r, was); e != nil {
 			return e
+		}
+		// One that was held keeps its operation open until here, where the
+		// dispatcher did not end it.
+		if r.Waited() && r.Status == StatusRejected {
+			if e := closeWaited(ctx, tx, r.ID, r.Reason, r.UpdatedAt); e != nil {
+				return e
+			}
 		}
 		return holdFailed(ctx, tx, r)
 	}); e != nil {
@@ -303,7 +316,7 @@ func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool,
 			return e
 		}
 		r.UpdatedAt = s.now()
-		reason, late := r.Binding.late(r.CreatedAt, r.UpdatedAt)
+		reason, late := r.Binding.late(r.since(), r.UpdatedAt)
 		switch {
 		case !allowed:
 			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked
@@ -312,6 +325,11 @@ func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool,
 			r.Status, r.Reason = StatusCancelled, reason
 		default:
 			r.Reason = ReasonDispatchAdmitted
+		}
+		if r.Status == StatusCancelled && r.Waited() {
+			if e := closeWaited(ctx, tx, r.ID, r.Reason, r.UpdatedAt); e != nil {
+				return e
+			}
 		}
 		return saveRequest(ctx, tx, *r, StatusRunning)
 	})

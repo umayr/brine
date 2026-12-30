@@ -565,6 +565,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	n := hostNoticeData{Tone: "warn", Title: "Not done"}
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
+	var jobs *hostdeploy.JobsError
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
@@ -579,6 +580,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &blocked):
 		n.Title = "Blocked by an earlier request"
 		n.Text = fmt.Sprintf("Request %.8s has no final answer yet. Settle it on the stack's Overview first.", blocked.Record.RequestID)
+	case errors.As(err, &jobs):
+		n.Text = jobs.Error() + " Nothing was sent."
 	case errors.As(err, &refused):
 		n.Title, n.Code = "The host refused the request", refused.Refusal.GetReason()
 		n.Text = "Reason: " + strings.ReplaceAll(n.Code, "_", " ")

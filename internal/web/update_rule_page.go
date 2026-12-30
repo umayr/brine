@@ -264,6 +264,8 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	case last == nil || last.Status == "completed" && last.Outcome == "success":
 	case last.Status == "rejected":
 		v.Last, v.LastWhy = last, "Left to you: "+ruleReason(last.Reason)
+	case last.Status == "waiting":
+		v.Last, v.LastWhy = last, webhooks.WaitWords(last.Job)+"."
 	case last.Status == "unknown":
 		v.Last, v.LastWhy = last, "The outcome of its last update is unknown. Nothing more happens by itself until someone has looked."
 	case last.Status == "completed" && last.Reason == "rolled_back":

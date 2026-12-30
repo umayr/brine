@@ -472,3 +472,21 @@ func TestKeeperDoesNotCallStorageBackForAStop(t *testing.T) {
 	f.stops = stopsOf(t, "web")
 	f.want(f.runs(time.Hour, keptSample{down: []string{"web"}}))
 }
+
+// A job in the way is no try that failed: the restart is asked for again a
+// minute later, for as long as it takes, and counts as the first once sent.
+func TestKeeperCountsNoRestartAJobIsInTheWayOf(t *testing.T) {
+	t.Parallel()
+	f := newFakeKeeping(t)
+	f.set.Restart = true
+	f.fails = &hostdeploy.JobsError{Runs: []hostdeploy.HeldRun{{ID: heldRunID, Job: "backup"}}}
+	f.want(f.runs(8*time.Minute, appIll), "5 restart web", "6 restart web", "7 restart web")
+	if f.kept.Restarts != 0 || f.kept.Spent != "" {
+		t.Fatalf("%+v", f.kept)
+	}
+	f.fails = nil
+	f.want(f.runs(5*time.Minute, appIll), "0 restart web")
+	if f.kept.Restarts != 1 {
+		t.Fatalf("%+v", f.kept)
+	}
+}

@@ -17,6 +17,9 @@ const (
 	// StatusSent is a result's status when the deploy it sent has no final answer
 	// yet. The request stays running until Settle says how it ended.
 	StatusSent RequestStatus = "sent"
+	// StatusWaiting is a request held by a run of a job: it holds nothing, and is
+	// queued again once the run has ended.
+	StatusWaiting RequestStatus = "waiting"
 )
 
 // Outcome is what an operation reported.
@@ -99,6 +102,10 @@ const (
 	// ReasonNothingRunning is a save skipped since none of its services runs,
 	// which is no alert either.
 	ReasonNothingRunning = "nothing_running"
+	// ReasonJobWaiting is a request that waits for a job, and ReasonReplaced one
+	// that newer work took the place of.
+	ReasonJobWaiting = "waits_for_job"
+	ReasonReplaced   = "replaced"
 )
 
 // Why a delivery was not made, or not yet.

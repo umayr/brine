@@ -28,6 +28,10 @@ func (s *Service) Occupied(stack store.StackID, born time.Time) bool {
 	return err == nil && r != nil && r.Outcome != OutcomeUnknown
 }
 
+// Locked reports whether the stack's lock is held, so that what would take it
+// would wait.
+func (s *Service) Locked(stack store.StackID) bool { return s.busy(stack) }
+
 // SettleOpen asks once what became of the request of the stack made at born
 // that has no outcome yet and that Brine is not driving, and saves the answer.
 // It sends nothing. A host that cannot answer now leaves the request open.

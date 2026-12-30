@@ -94,6 +94,9 @@ func (s *Service) Keep(ctx context.Context, id store.StackID, action hostdeploy.
 		}
 	}
 	out, err := s.automate(ctx, id, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone}, nil)
+	if held := hostdeploy.HeldBy(out, err); held != nil {
+		return held
+	}
 	if err == nil && (out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded) {
 		err = fmt.Errorf("%s did not succeed", action)
 	}

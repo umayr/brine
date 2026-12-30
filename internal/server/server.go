@@ -337,6 +337,7 @@ func (s *Server) work() {
 	}
 	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
 	s.workers.start("a move", s.moves.Run)
+	s.workers.start("the waiting for jobs", s.deploys.RunWaits)
 	if s.backup != nil {
 		s.workers.start("a backup", func(ctx context.Context) { s.backup.Schedule(ctx, s.nextBackup) })
 	}

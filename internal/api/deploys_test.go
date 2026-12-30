@@ -36,7 +36,7 @@ type deployRig struct {
 	onApply func()
 }
 
-func newDeployRig(t testing.TB, stacks *store.FSStore) *deployRig {
+func newDeployRig(t testing.TB, stacks *store.FSStore, change ...func(*deploys.Deps)) *deployRig {
 	t.Helper()
 	d := &deployRig{DeployHost: &hosttest.DeployHost{}, dir: t.TempDir()}
 	d.records = hostdeploy.NewStore(d.dir)
@@ -47,8 +47,12 @@ func newDeployRig(t testing.TB, stacks *store.FSStore) *deployRig {
 		}
 	}
 	var err error
-	d.service, err = deploys.New(deploys.Deps{Stacks: stacks, Requests: hosttest.Requests(nil, d.records),
-		Hosts: &deploys.Hosts{Local: d, Paired: everyHost{d}}, Dill: dill.New(), Git: git.New()})
+	deps := deploys.Deps{Stacks: stacks, Requests: hosttest.Requests(nil, d.records),
+		Hosts: &deploys.Hosts{Local: d, Paired: everyHost{d}}, Dill: dill.New(), Git: git.New()}
+	for _, set := range change {
+		set(&deps)
+	}
+	d.service, err = deploys.New(deps)
 	testutil.OK(t, err)
 	return d
 }

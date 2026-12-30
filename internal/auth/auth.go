@@ -123,6 +123,10 @@ type requestInfo struct {
 	proposer *Proposer
 	// limit is set for a limited token.
 	limit *Limit
+	// token is the ID of a personal or limited token, and ownerKey is set for
+	// the owner's API token instead.
+	token    string
+	ownerKey bool
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -257,7 +261,7 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 			refuseRole(w, r, "bearer", user, RoleOwner)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user, role: RoleOwner})))
+		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user, role: RoleOwner, ownerKey: true})))
 		return
 	// The metrics key reads that one page and nothing else.
 	case metrics:
@@ -290,7 +294,7 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		refuseRole(w, r, "bearer", actor, role)
 		return
 	}
-	serveBearer(w, r, next, requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer}, expires, revoked)
+	serveBearer(w, r, next, requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(token)}, expires, revoked)
 }
 
 // serveBearer serves an admitted request of a token that ends at expires, or

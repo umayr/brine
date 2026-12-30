@@ -57,6 +57,12 @@ type SendOptions struct {
 	// WriteSource, when set, runs after BeforeSend: it writes the planned files
 	// to the stack, which has them only now. If it fails, nothing is sent.
 	WriteSource func() error
+	// StopRuns are the IDs of the runs a person agreed to stop. Nothing that
+	// works by itself sets them.
+	StopRuns []string
+	// AfterDeploy marks the start of a job that a deploy stopped. Only Brine
+	// sets it, and Waited, which marks the send of a review that waited.
+	AfterDeploy, Waited bool
 }
 
 // reviewed is the record in asks to send, with nothing left to confirm or
@@ -147,6 +153,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
+	in.StopRuns = agreedTo(ctx, in.StopRuns)
+	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
+		return nil, err
+	}
 	// Read now, not kept from the review: a login changed or removed since is
 	// used as it is.
 	pulls, err := s.pullPlan(rec, plan)
@@ -191,6 +201,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		audit.NoteVolumes(ctx, rec.DeletedVolumes())
 	}
 	rec.State = StateSending
+	if !in.Waited {
+		rec.Waits = nil
+	}
 	rec.Actor = in.Actor
 	rec.AppliedByPerson = in.Seen && personHere(ctx)
 	sent := time.Now().UTC()
@@ -212,10 +225,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.ActionName() == ActionSave {
 		bound = saveReadBound
 	}
-	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}
+	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins, StopRuns: in.StopRuns}
 	if rec.ActionName() == ActionJobStart {
 		// The run says who asked for it, which only the start can tell it.
 		apply.Cause, apply.Actor = agentapi.JobRunCause_JOB_RUN_CAUSE_PERSON, ActorName(in.Actor)
+		if in.AfterDeploy {
+			apply.Cause = agentapi.JobRunCause_JOB_RUN_CAUSE_AFTER_DEPLOY
+		}
 	}
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	go func() {
@@ -304,10 +320,15 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			if (touched || declined) && req.GetRecipe() != nil {
 				unknown = s.askUnknown(ctx, c, req)
 			}
+			var held []HeldRun
+			if outcome == OutcomeDeclined && Reason(m.GetResult().GetReason()) == host.ReasonJobRunning {
+				held = runsNow(ctx, c, req.GetStack())
+			}
 			save(func(rec *Record) error {
 				if unknown != nil && touched {
 					rec.HostUnknown = unknown
 				}
+				rec.Held = held
 				return s.keep(rec, m.GetResult())
 			})
 			if unknown != nil && declined && final != nil {
@@ -322,11 +343,16 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			if reason == host.ReasonRequestIDReused {
 				return // an earlier call with this ID exists; Status tells which
 			}
+			var held []HeldRun
+			if reason == host.ReasonJobRunning {
+				held = runsNow(ctx, c, req.GetStack())
+			}
 			save(func(rec *Record) error {
 				if rec.Final() {
 					return nil
 				}
 				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, reason
+				rec.Held = held
 				return s.Store.Save(rec)
 			})
 			if reason == ReasonDataUnknown && final != nil {
@@ -385,6 +411,10 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	r.Acknowledged = res.GetAcknowledged()
 	if r.Outcome != "" {
 		r.State = StateRecorded
+	}
+	if !wasFinal && r.Final() && s.OnEnded != nil {
+		// Once it is saved.
+		defer s.OnEnded(r)
 	}
 	if r.Final() && r.AfterSave == nil {
 		r.AfterSave = s.afterSave(context.Background(), r)

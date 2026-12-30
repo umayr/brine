@@ -57,10 +57,12 @@ type AutoDeployer struct {
 
 // NewAutoDeployer returns the schedule of s, which starts with Run.
 func NewAutoDeployer(s *Service, tell func(ctx context.Context, id store.StackID, reason string)) *AutoDeployer {
-	return &AutoDeployer{
+	g := &AutoDeployer{
 		deploys: s, tell: tell, deploy: s.AutoDeployGit, now: time.Now, logf: log.Printf,
 		due: map[store.StackID]time.Time{}, logged: map[store.StackID]string{}, running: map[store.StackID]chan struct{}{}, owed: map[store.StackID]bool{},
 	}
+	s.auto = g
+	return g
 }
 
 // Owe has the next tick pull the stack, or the first one after a running pass.
@@ -158,7 +160,8 @@ func (g *AutoDeployer) pass(ctx context.Context, id store.StackID) (out AutoDepl
 	out, err = g.deploy(ctx, id)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
-		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) {
+		// What waits has not passed yet.
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) || out.Held != nil {
 			return
 		}
 		reason := ""
@@ -219,6 +222,10 @@ func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, n
 	switch {
 	case errors.Is(err, ErrAutoDeployOff):
 		return AutoDeployStatus{}, false
+	case out.Held != nil:
+		return AutoDeployStatus{Commit: out.Commit, State: "waits", Job: out.Held.Job(), At: now}, true
+	case out.Cancelled:
+		return AutoDeployStatus{Commit: out.Commit, State: "refused", Reason: hostdeploy.WaitCancelled, At: now}, true
 	case out.Waiting || errors.Is(err, hostdeploy.ErrNeedsApproval):
 		return AutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
 	case err != nil && !out.Deploy.Sent:

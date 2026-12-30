@@ -228,6 +228,7 @@ var auditActions = map[string]string{
 	"stack.image.version":        "Change image version of",
 	"stack.job":                  "Run job of",
 	"stack.job.stop":             "Stop job run of",
+	"stack.wait.cancel":          "Cancel wait of",
 	"stack.logs.save":            "Save logs of",
 	"stack.managed-secrets.bind": "Change managed secrets of",
 	"stack.managed-secrets.type": "Save managed secret",

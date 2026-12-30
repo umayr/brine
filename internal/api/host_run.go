@@ -40,6 +40,10 @@ func (h *API) run(r *http.Request, stack store.StackID, send automated) HostRun 
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	out, err := send(ctx, apiActor(r))
+	if held := hostdeploy.HeldBy(out, err); held != nil {
+		run.Refused, run.Words, run.Held = "job_running", held.Error(), held
+		return run
+	}
 	if err != nil && !out.Sent {
 		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, err)
 		return run
@@ -65,6 +69,10 @@ func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) Hos
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	out, err := h.Deploys.TakeDown(ctx, stack, apiActor(r), confirm)
+	if held := hostdeploy.HeldBy(out, err); held != nil {
+		run.Refused, run.Words, run.Held = "job_running", held.Error(), held
+		return run
+	}
 	if err != nil && !out.Sent {
 		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, err)
 		return run
@@ -79,6 +87,10 @@ func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) Hos
 
 // refuseFor answers that what was refused over err: nothing was sent.
 func (h *API) refuseFor(w http.ResponseWriter, what string, stack store.StackID, after string, err error) {
+	if held := hostdeploy.HeldBy(hostdeploy.AutomateResult{}, err); held != nil {
+		writeHeld(w, what, held)
+		return
+	}
 	refuse(w, what, h.Deploys.ReasonInFull(err), h.Words(stack, err), after)
 }
 
