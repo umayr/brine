@@ -85,6 +85,21 @@ jobs {
     }
     mounts { ["/backups"] { volume = "dumps" } }
   }
+  ["tidy"] {
+    trigger = "manual"
+    schedule { at = "02:40"; day = "sunday"; zone = "Europe/Berlin" }
+    image = "docker.io/library/postgres:17.11-alpine"
+    dependsOn { "db" }
+    secrets { ["db-password"] { uid = 65534 } }
+    command {
+      "sh"
+      "-c"
+      """
+      export PGPASSWORD="$(cat /run/secrets/db-password)"
+      exec vacuumdb -h db -U miniflux --analyze miniflux
+      """
+    }
+  }
 }
 
 volumes {

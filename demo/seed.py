@@ -196,16 +196,17 @@ print(json.dumps(backed_up())[:600])
 # The save started the database again, and a job wants it healthy.
 wait_for(lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Health.Status}}", "rss_db"],
                                 capture_output=True, text=True).stdout.strip() == "healthy", "the database after its save")
-answer("POST", "/api/stacks/local/rss/job", {"job": "backup"})
 
 
-def job_ended():
+def job_ended(name):
     jobs = json.loads(b.api("GET", "/api/stacks/local/rss/jobs", ok=(200,))[1])["jobs"]
-    return next((job["last"]["state"] for job in jobs if job["name"] == "backup" and job.get("last")), None)
+    return next((job["last"]["state"] for job in jobs if job["name"] == name and job.get("last")), None)
 
 
-if wait_for(job_ended, "the job to end") != "succeeded":
-    raise SystemExit("demo: the job backup did not succeed")
+for name in ("backup", "tidy"):
+    answer("POST", "/api/stacks/local/rss/job", {"job": name})
+    if wait_for(lambda: job_ended(name), "the job to end") != "succeeded":
+        raise SystemExit(f"demo: the job {name} did not succeed")
 
 
 # ---- the stacks of a Git repository
