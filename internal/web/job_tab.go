@@ -268,7 +268,8 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 }
 
 // ofSchedule notes on the row what is known of the recipe's schedule. What a run
-// that waits or runs, or one that failed, says goes before it.
+// that waits or runs, or one asked for after the missed time, says goes before
+// it.
 func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 	if !job.InRecipe {
 		return
@@ -290,10 +291,10 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 		row.LeftOut = at + ", still ran"
 	case job.DueWhy == "held_for_deploy":
 		row.LeftOut = at + ", a deploy waited"
-	case job.Current != nil:
+	case job.Current != nil, job.Last != nil && job.Last.Asked.After(job.Due):
 	default:
 		row.Mark, row.Label = "unknown", "Missed"
-		row.Note = "missed " + at + ", " + waitReason(job.DueWhy)
+		row.Note, row.LastSuccess = "missed "+at+", "+waitReason(job.DueWhy), hostStamp{}
 	}
 }
 
