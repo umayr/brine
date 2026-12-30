@@ -19,8 +19,8 @@ type StackBackup struct {
 	Stack    string
 	Schedule webhooks.Trigger
 	Last     *webhooks.IncomingRequest
-	// Success is the newest run that succeeded, read only when the last one was
-	// skipped, which says nothing of how old the last backup is.
+	// Success is the newest run that succeeded, read only when the last one did
+	// not.
 	Success *webhooks.IncomingRequest
 	// Moved is set when the stack's target is no longer the schedule's.
 	Moved bool

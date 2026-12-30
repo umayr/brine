@@ -6,6 +6,7 @@ package secretfiles
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,14 +64,21 @@ var (
 	ErrBusy = errors.New("the stack is busy on the host")
 	// ErrRetype matches an Error that only setting the value again cures.
 	ErrRetype = errors.New("set it again")
+	// ErrConflictingGrants matches an Error of Conflicting.
+	ErrConflictingGrants = errors.New("Give every grant the same uid, gid and mode")
 )
 
 // Error is safe to show: a secret name and a fixed reason, never a value.
 type Error struct{ Name, Reason string }
 
-// Is matches ErrRetype.
+// Is matches ErrRetype and ErrConflictingGrants.
 func (e *Error) Is(target error) bool {
-	return target == ErrRetype && strings.HasSuffix(e.Reason, ErrRetype.Error())
+	return (target == ErrRetype || target == ErrConflictingGrants) && strings.HasSuffix(e.Reason, target.Error())
+}
+
+// Conflicting is the error of a secret whose grants differ in ownership or mode.
+func Conflicting(name string) *Error {
+	return &Error{Reason: fmt.Sprintf("Secret %q is granted with different uid, gid or mode. %s", name, ErrConflictingGrants)}
 }
 
 func (e *Error) Error() string {
