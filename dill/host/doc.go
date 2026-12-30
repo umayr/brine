@@ -856,6 +856,7 @@
 //   - removes or recreates a network or volume the run's container uses;
 //   - writes or removes a shipped file or folder that the container binds;
 //   - runs the same job in a hook;
+//   - removes the job's own container, as a [Down] of the whole stack does;
 //   - is a [Teardown] or [Remove], which every run of the stack is in the way of.
 //
 // A [Save] counts for the services it stops, and nothing for what is started and

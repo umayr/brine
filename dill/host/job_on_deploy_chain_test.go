@@ -111,3 +111,24 @@ func TestARunThatHasNotStartedIsStoppedUnasked(t *testing.T) {
 		})
 	}
 }
+
+// A down removes a job's container, though the job needs none of the services. A
+// stop does not.
+func TestADownTakesARunWithItsContainer(t *testing.T) {
+	t.Parallel()
+	r := startRig(t, `amends "../dill.pkl"
+engine = "docker"
+jobs { ["report"] { image = "busybox"; command { "true" }; trigger = "manual"; onDeploy = "wait" } }
+services { ["db"] { image = "busybox" } }
+`)
+	r.startJob()
+	if plan := r.planOf(r.action(host.Stop)); len(plan.Runs) != 0 {
+		t.Fatalf("%+v", plan.Runs)
+	}
+	request := r.action(host.Down)
+	plan := r.planOf(request)
+	if len(plan.Runs) != 1 || !slices.Equal(about(plan.Runs[0]), []string{"container " + jobContainer("report")}) {
+		t.Fatalf("%+v", plan.Runs)
+	}
+	r.declinedChain(request, plan)
+}
