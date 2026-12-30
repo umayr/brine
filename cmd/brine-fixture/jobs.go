@@ -67,7 +67,8 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 	failed := host.JobRunRecord{ID: "audit2", Job: "check-links", Cause: host.JobRunBySchedule, State: host.JobRunFailed, Reason: host.ReasonExited,
 		Attempt: 2, Attempts: 2, Asked: ago(9 * time.Hour), Started: ago(9 * time.Hour), Ended: ago(9*time.Hour - 2*time.Minute), ExitCode: code(1), Log: host.JobLogCut}
 	f.runs["check-links"] = []host.JobRunRecord{failed, done("audit1", "check-links", host.JobRunBySchedule, 33*time.Hour, 2*time.Minute)}
-	f.runs["dump-databases"] = []host.JobRunRecord{done("dbs1", "dump-databases", host.JobRunBySchedule, 13*time.Hour, 48*time.Second)}
+	// Before the time that it missed, whatever the time of day is.
+	f.runs["dump-databases"] = []host.JobRunRecord{done("dbs1", "dump-databases", host.JobRunBySchedule, 37*time.Hour, 48*time.Second)}
 	f.runs["weekly-report"] = []host.JobRunRecord{done("kids1", "weekly-report", host.JobRunBySchedule, 9*24*time.Hour, time.Minute)}
 	f.runs["refresh-posters"] = []host.JobRunRecord{{ID: "posters1", Job: "refresh-posters", Cause: host.JobRunByPerson, Actor: "admin", State: host.JobRunFailed,
 		Reason: host.ReasonImageUnavailable, About: &host.Resource{Kind: host.Image, Name: "ghcr.io/example/posters:2.1"}, Detail: "manifest unknown", Asked: ago(3 * time.Hour)}}
