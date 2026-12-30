@@ -276,7 +276,7 @@ func TestStackJobRows(t *testing.T) {
 		{name: "succeeded", run: ptr(run(host.JobRunSucceeded, func(r *host.JobRunRecord) { r.Log = host.JobLogKept })),
 			job: StackJob{Schedule: "daily 07:40", Next: time.Date(2026, 3, 11, 7, 40, 0, 0, time.UTC)}, mark: "ok", label: "Succeeded", next: "tomorrow 07:40", says: []string{"schedule", "6 min"}},
 		{name: "failed", run: ptr(run(host.JobRunFailed, exited)), job: StackJob{JobStatus: host.JobStatus{Succeeded: ago(24 * time.Hour)}},
-			mark: "wrong", label: "Failed", note: "exit 1", next: "by hand", says: []string{"last success", "Exit code", "2 of 2", "Only the end is kept"}},
+			mark: "wrong", label: "Failed", note: "exited with 1", next: "by hand", says: []string{"last success", "Exit code", "2 of 2", "Only the end is kept"}},
 		{name: "timed out", run: ptr(run(host.JobRunFailed, func(r *host.JobRunRecord) { r.Reason, r.Log = host.ReasonTimeout, host.JobLogUnavailable })),
 			mark: "wrong", label: "Failed", note: "timed out", next: "by hand", says: []string{"Log unavailable", "timed out"}},
 		{name: "did not start", run: ptr(run(host.JobRunFailed, noStart)), mark: "wrong", label: "Did not start", note: "image not pulled", next: "by hand",
