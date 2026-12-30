@@ -19,6 +19,7 @@
   "planned_by_token": true,
   "agent_source": true,
   "applied_by_person": true,
+  "scheduled": true,
   "backup_job": "BackupJob",
   "bindings_revision": 1,
   "action": "Action",

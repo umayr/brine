@@ -165,6 +165,8 @@ type Record struct {
 	// AppliedByPerson says a signed-in person sent the plan from the page that
 	// showed it.
 	AppliedByPerson bool `json:"applied_by_person,omitempty"`
+	// Scheduled says that a job's schedule asked for the request.
+	Scheduled bool `json:"scheduled,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
 	// BindingsRevision is the revision of the stack's secret bindings at the

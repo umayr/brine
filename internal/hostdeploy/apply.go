@@ -63,6 +63,9 @@ type SendOptions struct {
 	// AfterDeploy marks the start of a job that a deploy stopped. Only Brine
 	// sets it, and Waited, which marks the send of a review that waited.
 	AfterDeploy, Waited bool
+	// Scheduled marks the start of a job at a time of its schedule. Its plan
+	// replaces no review that a person has open. Only Brine sets it.
+	Scheduled bool
 }
 
 // reviewed is the record in asks to send, with nothing left to confirm or
@@ -238,8 +241,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.ActionName() == ActionJobStart {
 		// The run says who asked for it, which only the start can tell it.
 		apply.Cause, apply.Actor = agentapi.JobRunCause_JOB_RUN_CAUSE_PERSON, ActorName(in.Actor)
-		if in.AfterDeploy {
+		switch {
+		case in.AfterDeploy:
 			apply.Cause = agentapi.JobRunCause_JOB_RUN_CAUSE_AFTER_DEPLOY
+		case in.Scheduled:
+			apply.Cause = agentapi.JobRunCause_JOB_RUN_CAUSE_SCHEDULE
 		}
 	}
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
