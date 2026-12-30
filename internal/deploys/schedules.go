@@ -157,6 +157,9 @@ func (s *Service) SchedulesUnread() error {
 // from.
 func (s *Service) TimeZone() (string, jobclock.From, error) { return s.zone.Zone() }
 
+// FixTimeZone has the zone that the settings file names count.
+func (s *Service) FixTimeZone(name string) error { return s.zone.Fix(name) }
+
 // SetTimeZone saves the time zone an owner chose, or with "" clears it.
 func (s *Service) SetTimeZone(name string) error {
 	var err error

@@ -16,6 +16,7 @@ import (
 type timeZoneData struct {
 	// Set is what an owner chose, and Else what counts without it.
 	Set, Else string
+	ByFile    bool
 	// Unreadable is a saved setting that cannot be read.
 	Unreadable bool
 }
@@ -25,8 +26,8 @@ func (h *updatePages) timeZoneOf() *timeZoneData {
 	switch {
 	case err != nil:
 		return &timeZoneData{Unreadable: true}
-	case from == jobclock.FromSettings:
-		return &timeZoneData{Set: zone}
+	case from == jobclock.FromSettings || from == jobclock.FromFile:
+		return &timeZoneData{Set: zone, ByFile: from == jobclock.FromFile}
 	}
 	return &timeZoneData{Else: zone}
 }
@@ -37,6 +38,10 @@ func (h *updatePages) timeZoneSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	if d := h.timeZoneOf(); d.ByFile {
+		h.renderAlert(w, "error", setByFile)
+		return
+	}
 	zone := strings.TrimSpace(r.PostForm.Get("zone"))
 	if zone != "" {
 		if _, err := jobclock.Zone(zone); err != nil {

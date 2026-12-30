@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
@@ -156,6 +157,13 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	}
 	if err := h.presentLimits(f); err != nil {
 		return nil, err
+	}
+	zone, from, err := h.Deploys.TimeZone()
+	if err != nil {
+		return nil, errors.New("the time zone of job schedules cannot be read")
+	}
+	if from == jobclock.FromFile || from == jobclock.FromSettings {
+		f.JobSchedules.TimeZone = &zone
 	}
 	if h.Webhooks == nil {
 		return f, nil

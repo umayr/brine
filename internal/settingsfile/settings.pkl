@@ -22,6 +22,9 @@ reliability: Reliability
 /// Settings, Reliability: limits for apps without their own.
 limits: Limits
 
+/// Settings, Reliability: job schedules.
+jobSchedules: JobSchedules
+
 /// Settings, Git: new repositories and Git stacks.
 git: Git
 
@@ -105,6 +108,11 @@ class Limits {
 
   /// Free disk a deploy needs, in GiB. 0 checks nothing.
   freeDiskGiB: Int(isBetween(0, 100000))?
+}
+
+class JobSchedules {
+  /// The time zone of schedules that name none, such as "Europe/Berlin".
+  timeZone: String(!isBlank)?
 }
 
 class Reliability {

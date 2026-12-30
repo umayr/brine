@@ -35,9 +35,9 @@
     <form hx-post="/settings/time-zone" hx-target="#time-zone-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not $.BrowserSession}} disabled{{end}}>
       <legend class="sr-only">Job schedules</legend>
       {{template "ui/row" (dict "For" "time-zone" "Label" "Time zone" "Help" "For schedules that name none. Empty is that of Brine's container, or UTC.")}}
-        <input class="ui-input" id="time-zone" name="zone" maxlength="100" value="{{.Set}}" placeholder="{{.Else}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="time-zone-help">
+        <input class="ui-input" id="time-zone" name="zone" maxlength="100" value="{{.Set}}" placeholder="{{.Else}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="time-zone-help"{{if .ByFile}} disabled{{end}}>{{if .ByFile}}{{template "ui/by-file"}}{{end}}
       {{template "ui/row-end"}}
-      {{template "ui/save" (dict "Answer" "time-zone-result")}}
+      {{if not .ByFile}}{{template "ui/save" (dict "Answer" "time-zone-result")}}{{end}}
     </fieldset></form>
   </section>
   {{end}}
