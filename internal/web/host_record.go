@@ -241,6 +241,9 @@ func (v *hostRecordView) readResult(rec *hostdeploy.Record) {
 			v.KeptImages++
 			continue
 		}
+		if row.Kind == "job" && row.Verb == "run" && rec.ActionName() == hostdeploy.ActionJobStart {
+			row.Verb = "start" // done is of the start, not of the run
+		}
 		if row.Kind == "snapshot" {
 			row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
 			if row.Verb == "keep" && row.State == "kept" {

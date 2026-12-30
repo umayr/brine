@@ -145,7 +145,7 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "remove"}, volume}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 	}
-	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
+	if a := req.GetAction(); a == agentapi.DeployAction_DEPLOY_ACTION_JOB || a == agentapi.DeployAction_DEPLOY_ACTION_JOB_START {
 		return fixtureJobPlan(req, plan), nil
 	}
 	switch {

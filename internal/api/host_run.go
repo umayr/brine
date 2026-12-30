@@ -173,7 +173,12 @@ func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 func jobsRun(rec *hostdeploy.Record) (out []string) {
 	for _, res := range hostdeploy.ResultOf(rec).GetResources() {
 		if res.GetResource().GetKind() == "job" {
-			out = append(out, res.GetResource().GetName()+": "+res.GetState())
+			state := res.GetState()
+			// Done there says the job was started, not how it ran.
+			if rec.ActionName() == hostdeploy.ActionJobStart && state == string(host.ResourceDone) {
+				state = "started"
+			}
+			out = append(out, res.GetResource().GetName()+": "+state)
 		}
 	}
 	return out

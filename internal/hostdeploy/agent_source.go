@@ -102,9 +102,9 @@ func (in *PlanInput) byLabels(ctx context.Context) bool {
 // agentSource refuses to send rec without a person who saw it. seen is
 // ApplyInput.Seen.
 func (s *Service) agentSource(ctx context.Context, rec *Record, seen bool) error {
-	// Neither a recover, a save nor one by the stack's labels has anything of the
-	// source.
-	if rec.ActionName() == ActionRecover || rec.ActionName() == ActionSave || rec.Fallback != "" || (seen && personHere(ctx)) {
+	// Neither a recover, a run of what is deployed nor one by the stack's labels
+	// has anything of the source.
+	if rec.ActionName() == ActionRecover || rec.RunsDeployed() || rec.Fallback != "" || (seen && personHere(ctx)) {
 		return nil
 	}
 	held := s.AgentSourceHeld(rec.StackID)

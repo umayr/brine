@@ -190,59 +190,6 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshotsShown(items, images))
 }
 
-// job runs one job of a stack, under the same role and grant checks as a deploy.
-func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
-	privateResponse(w)
-	var in struct {
-		Job             string   `json:"job"`
-		RetryJob        bool     `json:"retry_job"`
-		TakeOverVolumes []string `json:"take_over_volumes"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil || in.Job == "" || len(in.Job) > hostdeploy.MaxJobName || dec.Decode(&struct{}{}) != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	name := chi.URLParam(r, "name")
-	id, ok := h.stackAt(w, r)
-	if !ok {
-		return
-	}
-	unlock, admitted := h.admitRun(w, r, id)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	stack, err := h.Stacks.Get(id)
-	if err != nil {
-		writeStackLookupError(w, name, err)
-		return
-	}
-	if h.refuseUnreachable(w, stack) {
-		return
-	}
-	var last *hostdeploy.Record
-	var refusal error
-	run := h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		out, err := h.Deploys.Job(ctx, stack.ID, by, in.Job, in.RetryJob, in.TakeOverVolumes...)
-		last, refusal = out.Record, err
-		return out, err
-	})
-	// The two refusals a caller can act on have words of their own.
-	switch {
-	case run.Refused == "":
-	case hostdeploy.NeedsRetry(refusal, in.Job):
-		run.Refused = "job_retry_required"
-	case hostdeploy.UnknownJob(refusal):
-		run.Refused = "unknown_job"
-	}
-	if run.Refused == "" && last != nil {
-		run.Jobs = jobsRun(last)
-	}
-	writeHostRun(w, "job", run)
-}
-
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {

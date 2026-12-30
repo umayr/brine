@@ -210,7 +210,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Outcome == hostdeploy.OutcomeUnknown && r.Unresolved() {
 			s.outcomeUnknown = true
 		}
-		if r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave && (newest == nil || at.After(newest.Sent())) {
+		if !hostdeploy.IsJob(r.ActionName()) && r.ActionName() != hostdeploy.ActionSave && (newest == nil || at.After(newest.Sent())) {
 			newest = r
 		}
 		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced {

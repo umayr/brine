@@ -39,7 +39,7 @@ func mutating(method string) bool {
 // runs, so a crash mid-operation still leaves a record, and a result entry after.
 func StartsOperation(action string) bool {
 	switch action {
-	case "stack.deploy", "stack.down", "stack.stop", "stack.start", "stack.restart", "stack.teardown", "stack.data_restore", "stack.data_accept", "stack.job", "stack.delete",
+	case "stack.deploy", "stack.down", "stack.stop", "stack.start", "stack.restart", "stack.teardown", "stack.data_restore", "stack.data_accept", "stack.job", "stack.job.stop", "stack.delete",
 		"stack.restore.confirm", "stack.git.pull", "stack.git.push", "stack.git.source",
 		"container.start", "container.stop", "container.restart", "backup.run",
 		"webhook.delivery.redeliver":

@@ -162,7 +162,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
 			return nil, err
 		}
-	case ActionStart, ActionRestart, ActionJob, ActionSave:
+	case ActionStart, ActionRestart, ActionJob, ActionJobStart, ActionSave:
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.StackID, rec.Host, req.GetRecipe()); err != nil {
@@ -203,6 +203,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		done = s.Journal.Begin(ctx, rec)
 	}
 	run := newRun(rec.StackID, rec.RequestID)
+	run.Action = rec.ActionName()
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
 	s.mu.Unlock()
@@ -211,10 +212,15 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.ActionName() == ActionSave {
 		bound = saveReadBound
 	}
+	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}
+	if rec.ActionName() == ActionJobStart {
+		// The run says who asked for it, which only the start can tell it.
+		apply.Cause, apply.Actor = agentapi.JobRunCause_JOB_RUN_CAUSE_PERSON, ActorName(in.Actor)
+	}
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec.StackID, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}, run, done)
+		s.drive(callCtx, client, rec.StackID, apply, run, done)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()

@@ -57,11 +57,11 @@ POST /api/stacks/h1/paired/teardown {"confirm":"paired"}
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id8>\n\n[brine:done] teardown complete\n"
 POST /api/stacks/h1/paired/job {"job":"seed"}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id9>\n\n[brine:done] job complete\n"
+  200 "application/json" "no-store"
+  "{\"run\":\"<id9>\",\"state\":\"running\"}\n"
 POST /api/stacks/h1/paired/job {"job":"seed","retry_job":true}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id10>\n\n[brine:done] job complete\n"
+  200 "application/json" "no-store"
+  "{\"run\":\"<id10>\",\"state\":\"running\"}\n"
 POST /api/stacks/h1/paired/recover {"choice":"previous"}
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id11>\n\n[brine:done] recover complete\n"
@@ -88,7 +88,7 @@ POST /api/stacks/h1/paired/apply {"request":"$last"}
   "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
 GET /api/stacks/h1/paired/requests
   200 "application/json" "no-store"
-  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job_start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job_start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
 GET /api/stacks/h1/paired/requests/$last
   200 "application/json" "no-store"
   "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
@@ -130,11 +130,11 @@ POST /api/stacks/local/local/teardown {"confirm":"local"}
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id8>\n\n[brine:done] teardown complete\n"
 POST /api/stacks/local/local/job {"job":"seed"}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id9>\n\n[brine:done] job complete\n"
+  200 "application/json" "no-store"
+  "{\"run\":\"<id9>\",\"state\":\"running\"}\n"
 POST /api/stacks/local/local/job {"job":"seed","retry_job":true}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id10>\n\n[brine:done] job complete\n"
+  200 "application/json" "no-store"
+  "{\"run\":\"<id10>\",\"state\":\"running\"}\n"
 POST /api/stacks/local/local/recover {"choice":"previous"}
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id11>\n\n[brine:done] recover complete\n"
@@ -161,7 +161,7 @@ POST /api/stacks/local/local/apply {"request":"$last"}
   "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
 GET /api/stacks/local/local/requests
   200 "application/json" "no-store"
-  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job_start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job_start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
 GET /api/stacks/local/local/requests/$last
   200 "application/json" "no-store"
   "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
@@ -374,17 +374,17 @@ POST /api/stacks/h1/paired/up
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id1>\n[brine] output job seed failed: \n[brine] output job seed | synthetic line\n[brine] Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\n[brine] save db: failed\n[brine] remove db s0: remove_failed\n\n[brine:error] up failed: execution_failed\n"
 POST /api/stacks/h1/paired/job {"job":"seed"}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id2>\n[brine] job seed: failed\n[brine] output job seed failed: \n[brine] output job seed | synthetic line\n[brine] Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\n[brine] save db: failed\n[brine] remove db s0: remove_failed\n\n[brine:error] job failed: execution_failed\n"
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (execution_failed). The job was not started. The host said: synthetic detail\"}\n"
 POST /api/stacks/h1/paired/plan
   200 "application/json" "no-store"
-  "{\"request_id\":\"<id3>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+  "{\"request_id\":\"<id2>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
 POST /api/stacks/h1/paired/apply {"request":"$last"}
   202 "application/json" "no-store"
-  "{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+  "{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
 GET /api/stacks/h1/paired/requests/$last
   200 "application/json" "no-store"
-  "{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"failure\",\"reason\":\"execution_failed\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\",\"note\":\"Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\",\"jobs\":[\"seed: failed\"],\"snapshots\":[\"save db: failed\",\"remove db s0: remove_failed\"],\"output\":[\"job seed failed: \",\"job seed | synthetic line\"]}\n"
+  "{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"failure\",\"reason\":\"execution_failed\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\",\"note\":\"Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\",\"jobs\":[\"seed: failed\"],\"snapshots\":[\"save db: failed\",\"remove db s0: remove_failed\"],\"output\":[\"job seed failed: \",\"job seed | synthetic line\"]}\n"
 POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
   502 "application/json" ""
   "{\"error\":\"Dill restart of web failed (execution_failed); open the stack's History for the reason\"}\n"
@@ -403,8 +403,8 @@ POST /api/stacks/h1/paired/up
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id1>\n[brine] check {\"id\":\"ports\",\"status\":\"failed\",\"kind\":\"container\",\"name\":\"web-app\",\"service\":\"web\",\"detail\":\"synthetic detail\",\"remedy\":\"synthetic remedy\"}\n\n[brine:error] up failed: check_failed\n"
 POST /api/stacks/h1/paired/job {"job":"seed"}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id2>\n[brine] check {\"id\":\"ports\",\"status\":\"failed\",\"kind\":\"container\",\"name\":\"web-app\",\"service\":\"web\",\"detail\":\"synthetic detail\",\"remedy\":\"synthetic remedy\"}\n\n[brine:error] job failed: check_failed\n"
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (check_failed). The job was not started. container web-app: synthetic detail (synthetic remedy)\"}\n"
 DELETE /api/stacks/local/local {"remove_containers":true,"confirm":"local"}
   502 "application/json" ""
   "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
@@ -493,8 +493,8 @@ POST /api/stacks/h1/paired/up {"rollback":true,"take_over_volumes":["paired_data
   200 "text/plain; charset=utf-8" "no-store"
   "[brine] request <id1>\n\n[brine:done] up complete\n"
 POST /api/stacks/h1/paired/job {"job":"seed","take_over_volumes":["paired_data"]}
-  200 "text/plain; charset=utf-8" "no-store"
-  "[brine] request <id1>\n\n[brine:done] job complete\n"
+  200 "application/json" "no-store"
+  "{\"run\":\"<id1>\",\"state\":\"running\"}\n"
 POST /api/stacks/h1/paired/update/pull {"take_over_volumes":["paired_data"]}
   200 "application/json" "no-store"
   "{\"request_id\":\"<id1>\",\"up_to_date\":false,\"pulled\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"

@@ -57,6 +57,7 @@ func errorCases() map[string]error {
 		"hostdeploy.ErrAutoCannot":            hostdeploy.ErrAutoCannot,
 		"hostdeploy.ErrBackupChanged":         hostdeploy.ErrBackupChanged,
 		"hostdeploy.ErrBackupWaits":           hostdeploy.ErrBackupWaits,
+		"hostdeploy.ErrDeployedChanged":       hostdeploy.ErrDeployedChanged,
 		"hostdeploy.ErrBindingsChanged":       hostdeploy.ErrBindingsChanged,
 		"hostdeploy.ErrConfirmStack":          hostdeploy.ErrConfirmStack,
 		"hostdeploy.ErrDataRequest":           hostdeploy.ErrDataRequest,
@@ -143,6 +144,10 @@ func errorCases() map[string]error {
 		"deploys.ErrHostConnected":    deploys.ErrHostConnected,
 		"deploys.ErrConfirmName":      deploys.ErrConfirmName,
 		"deploys.ErrStoppedByPerson":  deploys.ErrStoppedByPerson,
+		"deploys.ErrHostSilent":       deploys.ErrHostSilent,
+		"deploys.ErrNoRun":            deploys.ErrNoRun,
+		"deploys.ErrJobRunning":       deploys.ErrJobRunning,
+		"deploys.ErrRunUnreadable":    deploys.ErrRunUnreadable,
 		"deploys.errNeverDeployed":    errNeverDeployed,
 		"deploys.errUnresolved":       errUnresolved,
 
@@ -217,6 +222,10 @@ type errorWords struct {
 }
 
 var wordsByError = map[string]errorWords{
+	"deploys.ErrHostSilent":                 {"host_no_answer", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the host did not answer. Nothing is known about it from here."}},
+	"deploys.ErrNoRun":                      {"no_such_run", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "There is no such run. Nothing was sent."}},
+	"deploys.ErrJobRunning":                 {"job_running", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The job already runs or waits to. Nothing was sent."}},
+	"deploys.ErrRunUnreadable":              {"run_unreadable", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the host's answer about a run cannot be read. Nothing is known about it from here."}},
 	"deploys.ErrAutoDeployOff":              {"auto_deploy_off", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "Git auto-deploy does not run for this stack. Nothing was sent."}},
 	"deploys.ErrConfirmName":                {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the stack's name was not typed. Nothing is known about it from here."}},
 	"deploys.ErrContainersUnread":           {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the containers on the stack's target cannot be read. Nothing is known about it from here."}},
@@ -251,6 +260,7 @@ var wordsByError = map[string]errorWords{
 	"hostdeploy.ErrAutoCannot":              {"waiting_for_approval", "", hostNoticeData{Tone: "warn", Title: "Waiting for approval", Text: "A person has to approve it. Nothing was sent."}},
 	"hostdeploy.ErrBackupChanged":           {"deploy_refused", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The backup schedule names another job than when this was planned, so plan again. Nothing was sent."}},
 	"hostdeploy.ErrBackupWaits":             {"backup_source_not_approved", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The backup was skipped: the stack's files or variables are not those last approved and deployed. Nothing was sent."}},
+	"hostdeploy.ErrDeployedChanged":         {"deployed_source_changed", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The last deploy changed since this was planned, or nobody approved it; deploy the stack. Nothing was sent."}},
 	"hostdeploy.ErrBindingsChanged":         {"deploy_refused", "bindings_changed", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The stack's secret bindings changed since this was planned; plan again. Nothing was sent."}},
 	"hostdeploy.ErrConfirmStack":            {"confirmation_mismatch", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The stack's exact name must be typed to confirm this. Nothing was sent."}},
 	"hostdeploy.ErrDataRequest":             {"deploy_refused", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "A restore, accepted data or a skipped save cannot go with this action. Nothing was sent."}},

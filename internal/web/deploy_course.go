@@ -89,6 +89,8 @@ var courseWords = map[string][3]string{
 	string(host.StepWaiting):    {"Waiting for %s", "%s runs", "%s did not stay up"},
 	string(host.StepHealth):     {"Waiting for %s", "%s healthy", "%s not healthy"},
 	string(host.StepReturning):  {"Putting %s back", "Put %s back"},
+	// A job step of job_start, which does not see the job's end.
+	string(host.JobStart): {"Starting %s", "Started %s", "Start of %s failed"},
 }
 
 func sayStep(kind, name, state string) string {
@@ -163,7 +165,11 @@ func courseOf(rec *hostdeploy.Record) deployCourse {
 	failed := findings.FailedStep(steps)
 	for _, s := range steps {
 		name := findings.StepName(s.GetResource())
-		step := deployStep{Kind: s.GetKind(), State: s.GetState(), Words: sayStep(s.GetKind(), name, s.GetState()), Of: name, Start: c.Began.Add(s.GetStart().AsTime().Sub(first))}
+		said := s.GetKind()
+		if said == string(host.StepJob) && rec.ActionName() == hostdeploy.ActionJobStart {
+			said = string(host.JobStart)
+		}
+		step := deployStep{Kind: s.GetKind(), State: s.GetState(), Words: sayStep(said, name, s.GetState()), Of: name, Start: c.Began.Add(s.GetStart().AsTime().Sub(first))}
 		if s.GetEnd() != nil {
 			last = s.GetEnd().AsTime()
 			step.At = clock(last.Sub(first))

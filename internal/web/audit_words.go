@@ -69,6 +69,8 @@ var auditApplied = map[string]string{
 	"teardown": "Tear down",
 	"job":      "Run job of",
 	"recover":  "Recover",
+
+	"job_start": "Run job of",
 }
 
 // auditActions are the actions in the words of their buttons. They say what was
@@ -225,6 +227,7 @@ var auditActions = map[string]string{
 	"stack.host_update_pull":     "Pull update of",
 	"stack.image.version":        "Change image version of",
 	"stack.job":                  "Run job of",
+	"stack.job.stop":             "Stop job run of",
 	"stack.logs.save":            "Save logs of",
 	"stack.managed-secrets.bind": "Change managed secrets of",
 	"stack.managed-secrets.type": "Save managed secret",

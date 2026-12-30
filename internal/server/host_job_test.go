@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 )
 
@@ -31,7 +32,7 @@ type jobDir struct {
 
 func (d jobDir) Client(string) (agentapi.HostServiceClient, error) { return d.job, nil }
 
-// The API's job run plans and applies on the host, and words the two refusals a
+// The API's job start plans and applies on the host, and words the two refusals a
 // caller can act on. It never sets a retry itself.
 func TestAPIJobOfAHostStack(t *testing.T) {
 	t.Parallel()
@@ -59,7 +60,7 @@ func TestAPIJobOfAHostStack(t *testing.T) {
 	if out.Refused != "" || out.Outcome != "success" || host.applies != 1 || host.last.GetJobName() != "seed" || !host.last.GetRetryJob() {
 		t.Fatalf("run: %+v %v", out, host.last)
 	}
-	if recs := records(t, s); len(recs) != 1 || !strings.HasPrefix(recs[0].Actor, "api: ") || recs[0].Action != "job" {
+	if recs := records(t, s); len(recs) != 1 || !strings.HasPrefix(recs[0].Actor, "api: ") || recs[0].Action != hostdeploy.ActionJobStart {
 		t.Fatalf("records: %+v", recs)
 	}
 }

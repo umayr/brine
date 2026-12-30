@@ -33,8 +33,11 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"GET /api/stacks/{host}/{name}/requests":                    auth.RightRead,
 	"GET /api/stacks/{host}/{name}/requests/{id}":               auth.RightRead,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": auth.RightRead,
-	"GET /api/runs":                                             auth.RightRead,
-	"GET /api/runs/{id}":                                        auth.RightRead,
+	"GET /api/stacks/{host}/{name}/jobs":                        auth.RightRead,
+	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             auth.RightRead,
+	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   auth.RightRead,
+	"GET /api/runs":      auth.RightRead,
+	"GET /api/runs/{id}": auth.RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     auth.RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    auth.RightPlan,
@@ -47,6 +50,9 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"POST /api/stacks/{host}/{name}/stop":        auth.RightDeploy,
 	"POST /api/stacks/{host}/{name}/restart":     auth.RightDeploy,
 	"POST /api/stacks/{host}/{name}/job":         auth.RightDeploy,
+
+	"POST /api/stacks/{host}/{name}/jobs/{job}/run":             auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop": auth.RightDeploy,
 }
 
 // limited makes a token limited to those stacks, or to all without any.

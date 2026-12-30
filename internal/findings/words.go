@@ -24,6 +24,10 @@ func RecordAction(rec *hostdeploy.Record) string {
 		return "recover " + string(choice)
 	}
 	if job, _ := rec.Job(); job != "" {
+		// A start says nothing of how the job's run goes.
+		if rec.ActionName() == hostdeploy.ActionJobStart {
+			return "start of job " + job
+		}
 		return "job " + job
 	}
 	if rec.ActionName() == hostdeploy.ActionSave {
@@ -93,7 +97,7 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 		return "nothing changed"
 	}
 	steps := sentSteps(rec)
-	if failed := FailedStep(steps); failed != nil && rec.ActionName() != hostdeploy.ActionJob {
+	if failed := FailedStep(steps); failed != nil && !hostdeploy.IsJob(rec.ActionName()) {
 		if of := StepName(failed.GetResource()); of != "" {
 			switch cause := host.Reason(failed.GetCause()); {
 			case failed.GetKind() == string(host.StepCheck):
@@ -204,7 +208,7 @@ func failedReason(rec *hostdeploy.Record) string {
 	}
 	said := FailedWords(s, StepName(s.GetResource()))
 	// Of a job run it is a service that the job needs, and the job is as it was.
-	if kind := host.StepKind(s.GetKind()); said != "" && rec.ActionName() == hostdeploy.ActionJob && (kind == host.StepHealth || kind == host.StepWaiting) {
+	if kind := host.StepKind(s.GetKind()); said != "" && hostdeploy.IsJob(rec.ActionName()) && (kind == host.StepHealth || kind == host.StepWaiting) {
 		if host.Reason(s.GetCause()) == host.ReasonExited {
 			said = Sentence(StepName(s.GetResource())) + " is stopped."
 		}
@@ -276,6 +280,8 @@ var RefusalSentences = map[string]string{
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save failed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
+	// A start of the job itself and a deploy that may not stop it say this.
+	"job_running": "A job of this stack runs or waits to. Try again once its run has ended.",
 }
 
 // CheckLines are checks as sentences, for notices and the API.

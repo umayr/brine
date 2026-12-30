@@ -50,8 +50,13 @@ const (
 	ActionRestart         = host.Restart
 	ActionDown            = host.Down
 	ActionTeardown        = host.Teardown
-	// ActionJob runs one job of the stack, and the jobs it says run before it.
+	// ActionJob runs one job of the stack, and the jobs it says run before it,
+	// and holds the stack until it has ended. A backup job is run so.
 	ActionJob = host.Job
+	// ActionJobStart starts the same and returns: the agent follows the run,
+	// whose ID is the request's. The record's outcome is that of the start and
+	// says nothing of how the job ends.
+	ActionJobStart = host.JobStart
 	// ActionRecover keeps the previous or the current containers of an update
 	// that was interrupted. It needs no project.
 	ActionRecover = host.Recover
@@ -330,7 +335,7 @@ func (r *Record) Services() []string {
 // Job is the job a job request runs, and whether it was asked to retry it; ""
 // for another action or a request that cannot be read.
 func (r *Record) Job() (name string, retry bool) {
-	if r.ActionName() != ActionJob {
+	if !IsJob(r.ActionName()) {
 		return "", false
 	}
 	req := r.peek()
@@ -706,7 +711,7 @@ func (s *Store) MadeLocally(stack store.StackID, since time.Time, volumes []stri
 	for _, name := range volumes {
 		if slices.ContainsFunc(all, func(r *Record) bool {
 			return r.Host == LocalHost && r.State != StateReviewed && r.Outcome != OutcomeDeclined &&
-				(IsDeploy(r.ActionName()) || r.ActionName() == ActionJob) &&
+				(IsDeploy(r.ActionName()) || IsJob(r.ActionName())) &&
 				!r.VolumesUnknown && !slices.Contains(r.TakeOverVolumes, name)
 		}) {
 			made = append(made, name)

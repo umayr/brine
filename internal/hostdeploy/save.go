@@ -4,7 +4,8 @@ package hostdeploy
 // Brine's backup of a stack's own data: nobody reviews one. It runs the files
 // the host kept of the stack's last successful deploy, never newer ones, so
 // that no recipe nobody deployed goes live through a backup, and with the
-// variables and secrets that deploy ran.
+// variables and secrets that deploy ran. A job started as last deployed runs
+// them in the same way and is refused for the same reasons.
 
 import (
 	"context"
@@ -16,7 +17,7 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// Why a save is not made.
+// Why what was deployed cannot be run again.
 var (
 	ErrSaveNeverDeployed = Named("never_deployed", NewNotSent("the stack has no deploy on this host; deploy it first"))
 	ErrSaveDeployFailed  = Named("last_deploy_unsuccessful", NewNotSent("the last deploy did not succeed; deploy the stack again"))
@@ -66,7 +67,7 @@ func (s *Service) lastDeploy(stack store.StackID, host string) (*Record, error) 
 	return newestSent(records, func(r *Record) bool { return r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName()) }), nil
 }
 
-// runningDeploy is the deploy a save goes by, or nil: the newest of the stack on
+// runningDeploy is the deploy a run of what is deployed goes by, or nil: the newest of the stack on
 // host that did not certainly leave the containers as they were. recovered is
 // set when a recover may have changed them since: which deploy they are of is
 // then not known.
@@ -107,28 +108,35 @@ func (s *Service) SavedServices(stack store.StackID, host string) (services []st
 	return services, last, nil
 }
 
-// askSaved plans a save with the files of the deploy that runs on the host.
-func (p *planning) askSaved(ctx context.Context) (err error) {
-	p.earlier, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, p.savedDeploy)
+// askKept plans a save, or a job's start, with the files of the deploy that
+// runs on the host.
+func (p *planning) askKept(ctx context.Context) (err error) {
+	p.earlier, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, p.keptDeploy)
 	if err != nil {
 		return err
 	}
 	p.in.Entrypoint = p.earlier.request().GetRecipe().GetEntrypoint()
 	p.req = request(&p.in, p.earlier.SnapshotID)
+	// A job makes containers, which get the host's limits; a save makes none.
+	if IsJob(p.in.Action) {
+		if err := p.limit(p.req, p.in.Host); err != nil {
+			return err
+		}
+	}
 	p.plan, err = p.planProject(ctx, p.req)
 	var refused *Refused
 	switch {
 	case errors.As(err, &refused) && refused.Refusal.GetDetail() == noSnapshots:
 		return ErrNoSnapshotBlock
-	case err != nil:
+	case err != nil || p.in.Action != ActionSave:
 		return err
 	}
 	return p.somethingRuns(ctx)
 }
 
-// savedDeploy is the deploy whose files a save runs: the one the stack runs on
-// the host, while the host can still run it with what it ran with.
-func (p *planning) savedDeploy(ctx context.Context) (*Record, error) {
+// keptDeploy is the deploy whose files are run: the one the stack runs on the
+// host, while the host can still run it with what it ran with.
+func (p *planning) keptDeploy(ctx context.Context) (*Record, error) {
 	last, recovered, err := p.runningDeploy(p.in.Stack, p.in.Host)
 	switch {
 	case err != nil:

@@ -29,9 +29,12 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
+// stays is a next run that has not ended when it is looked at again.
+const stays = -2
+
 // jobEngine is just enough of Docker's API for Dill to run jobs: no daemon is
 // involved. exits says how the next run of a job ends: an exit code, or -1 for
-// one whose exit is never known.
+// one whose exit is never known, or stays. What is under "" is for services.
 type jobEngine struct {
 	mu         sync.Mutex
 	exits      map[string]int
@@ -118,13 +121,16 @@ func (f *jobEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case parts[len(parts)-1] == "json":
 			now := time.Now().UTC().Format(time.RFC3339Nano)
 			answer(200, map[string]any{"Id": c.id, "Name": "/" + c.name, "Image": "sha256:" + strings.Repeat("1", 64),
-				"State":  map[string]any{"Status": c.status, "ExitCode": c.exit, "StartedAt": now, "FinishedAt": now},
-				"Config": map[string]any{"Labels": c.labels}})
+				"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "ExitCode": c.exit, "StartedAt": now, "FinishedAt": now},
+				"Config": map[string]any{"Labels": c.labels}, "HostConfig": map[string]any{}, "NetworkSettings": map[string]any{"Networks": map[string]any{}}})
 		case parts[len(parts)-1] == "start":
 			job := c.labels["dill.job-name"]
 			f.started = append(f.started, job)
 			c.status, c.exit = "exited", f.exits[job]
-			if c.exit < 0 {
+			switch {
+			case c.exit == stays:
+				c.status, c.exit = "running", 0
+			case c.exit < 0:
 				c.status, c.exit = "dead", 0
 			}
 			w.WriteHeader(204)

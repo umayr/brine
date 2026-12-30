@@ -448,6 +448,8 @@ func doneWords(rec *hostdeploy.Record) string {
 		return "Torn down, data deleted"
 	case rec.GoBack != "":
 		return "Went back to " + findings.EarlierWhat(rec)
+	case job != "" && rec.ActionName() == hostdeploy.ActionJobStart:
+		return "Started job " + job
 	case job != "":
 		return "Ran " + job
 	}
@@ -486,7 +488,7 @@ func actionLabel(a hostdeploy.Action) string {
 		return "Down"
 	case hostdeploy.ActionTeardown:
 		return "Teardown"
-	case hostdeploy.ActionJob:
+	case hostdeploy.ActionJob, hostdeploy.ActionJobStart:
 		return "Run job"
 	case hostdeploy.ActionRecover:
 		return "Recover"
@@ -930,7 +932,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 	}
 	w.WriteHeader(http.StatusOK)
 	flush()
-	var shown progress
+	shown := progress{starts: run.Action == hostdeploy.ActionJobStart}
 	// A reader that joins late is not shown what it has seen, but the errors
 	// among it are still held.
 	skip := from

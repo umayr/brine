@@ -40,13 +40,13 @@ func TestStackPageRunsAJob(t *testing.T) {
 		}
 
 		// A request that is not from the signed-in owner's browser sends nothing.
-		form := url.Values{"action": {"job"}, "job": {"seed"}}
+		form := url.Values{"action": {"job_start"}, "job": {"seed"}}
 		if w := r.do("POST", "/web/stacks/synthetic/web/host/plan", nil, form); w.Code == 200 || len(r.host.PlanReqs) != 0 {
 			t.Fatalf("local=%v: signed out: %d", local, w.Code)
 		}
 
 		r.host.Refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "unknown job"}
-		if body := r.post("/web/stacks/synthetic/web/host/plan", url.Values{"action": {"job"}, "job": {"nothing"}}).Body.String(); !strings.Contains(body, "Unknown job") || strings.Contains(body, "retry_job") {
+		if body := r.post("/web/stacks/synthetic/web/host/plan", url.Values{"action": {"job_start"}, "job": {"nothing"}}).Body.String(); !strings.Contains(body, "Unknown job") || strings.Contains(body, "retry_job") {
 			t.Fatalf("local=%v: unknown job: %s", local, body)
 		}
 		r.host.Refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "job \"seed\" last outcome is unknown (container web-job-seed): check what it changed, then run `dill job seed --retry`"}
@@ -80,7 +80,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 			t.Fatalf("local=%v: unresolved: %s", local, body)
 		}
 		r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}
-		if body := r.do("GET", "/web/stacks/synthetic/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, `data-host-outcome>Job seed`) || !strings.Contains(body, "<dt>Retry</dt>") {
+		if body := r.do("GET", "/web/stacks/synthetic/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, `data-host-outcome>Start of job seed`) || !strings.Contains(body, "<dt>Retry</dt>") {
 			t.Fatalf("local=%v: history: %s", local, body)
 		}
 	}
