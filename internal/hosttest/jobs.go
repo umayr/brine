@@ -9,6 +9,14 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
+// started keeps the run a job start records, newest first as a host lists them.
+func (d *DeployHost) started(in *agentapi.ApplyRequest) {
+	d.Runs = slices.Insert(d.Runs, 0, &agentapi.JobRun{
+		Id: in.GetRequestId(), Job: in.GetRequest().GetJobName(), State: agentapi.JobRunState_JOB_RUN_STATE_RUNNING,
+		Cause: in.GetCause(), Actor: in.GetActor(), Log: agentapi.JobLogState_JOB_LOG_STATE_NONE,
+	})
+}
+
 func (d *DeployHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
 	switch {
 	case d.JobsErr != nil:

@@ -183,12 +183,12 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 // An update and a job run are each one operation under their own names.
 func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 	t.Parallel()
-	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJobStart} {
 		t.Run(string(action), func(t *testing.T) {
 			s, _, host, _ := hostAutomationRig(t)
 			var out hostdeploy.AutomateResult
 			var err error
-			if action == hostdeploy.ActionJob {
+			if action == hostdeploy.ActionJobStart {
 				out, err = s.deploys.Job(context.Background(), "example", "api: test", "seed", false)
 			} else {
 				out, err = s.deploys.Run(context.Background(), "example", "api: test", action, "", nil)

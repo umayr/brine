@@ -469,17 +469,19 @@ func TestHostStackJobRoute(t *testing.T) {
 			t.Errorf("%q: %d calls=%v", body, w.Code, host.calls)
 		}
 	}
-	do(`{"job":"seed"}`)
-	do(`{"job":"seed","retry_job":true}`)
-	if got := strings.Join(host.calls, ","); got != "job seed:demo,job seed retry:demo" {
+	for _, body := range []string{`{"job":"seed"}`, `{"job":"seed","retry_job":true}`} {
+		if w := do(body); w.Code != 200 || w.Body.String() != `{"run":"`+host.Applied.GetRequestId()+`","state":"running"}`+"\n" {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if got := strings.Join(host.calls, ","); got != "job_start seed:demo,job_start seed retry:demo" {
 		t.Errorf("calls: %s", got)
 	}
-	host.Outcome, host.Resources = hostdeploy.OutcomeUnknown, []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, State: "unknown"}}
+	// A start whose outcome nobody said is never answered as one that started.
+	host.Outcome = hostdeploy.OutcomeUnknown
 	w := do(`{"job":"seed"}`)
-	for _, want := range []string{"[brine] job seed: unknown", "[brine:unknown] job outcome unknown"} {
-		if w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "[brine:done]") {
-			t.Errorf("%d %s", w.Code, w.Body.String())
-		}
+	if w.Code != 502 || !strings.Contains(w.Body.String(), "host_no_answer") || !strings.Contains(w.Body.String(), host.Applied.GetRequestId()) {
+		t.Errorf("%d %s", w.Code, w.Body.String())
 	}
 }
 

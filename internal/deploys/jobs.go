@@ -151,7 +151,13 @@ func (s *Service) JobLog(ctx context.Context, stack store.StackID, job, run stri
 // StartJob starts the job as it was last deployed, with the files the host kept
 // of that deploy, and returns the run's ID once the host has recorded it.
 func (s *Service) StartJob(ctx context.Context, stack store.StackID, by, job string) (string, error) {
-	return Started(s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, Deployed: true}, nil))
+	return Started(s.DeployedJob(ctx, stack, by, job))
+}
+
+// DeployedJob is StartJob for a caller that reads the request's record: see
+// Started.
+func (s *Service) DeployedJob(ctx context.Context, stack store.StackID, by, job string) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, Deployed: true}, nil)
 }
 
 // Started reads what became of a job start: the run's ID once the host has

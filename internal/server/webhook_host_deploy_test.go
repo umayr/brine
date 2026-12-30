@@ -188,6 +188,11 @@ func (h *syntheticHost) ListDataSnapshots(context.Context, *agentapi.ListDataSna
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
 
+// ListJobRuns has none: a job start is answered with its state unknown.
+func (h *syntheticHost) ListJobRuns(context.Context, *agentapi.ListJobRunsRequest, ...grpc.CallOption) (*agentapi.ListJobRunsResponse, error) {
+	return &agentapi.ListJobRunsResponse{Answer: &agentapi.ListJobRunsResponse_Runs{Runs: &agentapi.JobRuns{}}}, nil
+}
+
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
 	d := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Features: h.features, Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{}}
 	if h.readOnly {

@@ -331,6 +331,9 @@ func (d *DeployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	if outcome == "" {
 		outcome = "succeeded"
 	}
+	if req := in.GetRequest(); req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB_START && outcome == "succeeded" && !d.NoResult && d.ApplyRefusal == nil {
+		d.started(in)
+	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
 		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.Reason, Detail: d.Detail, Checks: d.ResultChecks, Resources: d.Resources, Steps: d.Did}}},

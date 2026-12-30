@@ -54,8 +54,10 @@ func (h hostStacks) send(method, path, body string) (run api.HostRun) {
 	w := httptest.NewRecorder()
 	h.s.router.ServeHTTP(w, r)
 	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
-		var answer struct{ Error, Containers string }
+		// Run is the ID a job start answers with.
+		var answer struct{ Error, Containers, Run string }
 		_ = json.Unmarshal(w.Body.Bytes(), &answer)
+		run.RequestID = answer.Run
 		switch code := refusedAs.FindStringSubmatch(answer.Error); {
 		case code != nil:
 			run.Refused = code[1]

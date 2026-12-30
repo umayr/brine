@@ -160,6 +160,8 @@ func (a *API) Mount(r chi.Router) {
 			r.Post("/stacks/{host}/{name}/restore-data", sh.restoreData)
 			r.Post("/stacks/{host}/{name}/accept-data", sh.acceptData)
 			r.Post("/stacks/{host}/{name}/job", sh.job)
+			r.Post("/stacks/{host}/{name}/jobs/{job}/run", sh.runDeployedJob)
+			r.Post("/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop", sh.stopJob)
 			r.Post("/stacks/{host}/{name}/recover", sh.recover)
 			r.Post("/stacks/{host}/{name}/goback", sh.goBack)
 			r.Get("/disk-usage", ih.diskUsage)
@@ -190,6 +192,9 @@ func (a *API) Mount(r chi.Router) {
 					r.Get("/snapshots", sh.snapshots)
 					r.Get("/requests", sh.requests)
 					r.Get("/requests/{id}", sh.request)
+					r.Get("/jobs", sh.jobs)
+					r.Get("/jobs/{job}/runs", sh.jobRuns)
+					r.Get("/jobs/{job}/runs/{run}/log", sh.jobLog)
 					r.Get("/validate", sh.validate)
 					r.Get("/containers", sh.containers)
 

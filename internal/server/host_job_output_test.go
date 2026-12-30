@@ -14,8 +14,8 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// A failed job's answer ends with the last lines it wrote, which Brine reads
-// from the host for that answer and keeps nowhere.
+// The answer of a deploy whose job failed ends with the last lines it wrote,
+// which Brine reads from the host for that answer and keeps nowhere.
 func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
@@ -24,8 +24,8 @@ func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 	host.resources = []*agentapi.ResourceResult{{Verb: "run", State: "failed", Reason: "job_failed", Detail: "job seed exited with 3", Resource: seed}}
 	host.steps = []*agentapi.DeployStep{hosttest.FailedStep("job", "job", "seed", 3)}
 	host.failed = []*agentapi.FailedOutput{{Resource: seed, Lines: []string{"starting", "no such table"}}}
-	r := httptest.NewRequest("POST", "/api/stacks/h1/example/job", nil)
-	out := hostStacks{s}.RunJob(r, "example", "owner", "seed", false)
+	r := httptest.NewRequest("POST", "/api/stacks/h1/example/up", nil)
+	out := hostStacks{s}.RunUp(r, "example", "owner", false, false)
 	want := []string{
 		"job seed failed: job seed exited with 3",
 		"job seed | starting",
@@ -58,7 +58,7 @@ func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 
 	// A host that restarted since no longer has it, which is said.
 	host.failed = nil
-	out = hostStacks{s}.RunJob(r, "example", "owner", "seed", true)
+	out = hostStacks{s}.RunUp(r, "example", "owner", false, false)
 	if strings.Join(out.Output, "\n") != "job seed failed: job seed exited with 3\njob seed: its output could not be read" {
 		t.Fatalf("without output: %+v", out)
 	}

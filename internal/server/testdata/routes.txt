@@ -51,6 +51,9 @@ GET /api/stacks/{host}/{name}/files	deployer	-	POST:405 PUT:405 PATCH:405 DELETE
 GET /api/stacks/{host}/{name}/files/{filename}/	deployer	-	POST:/api/stacks/{host}/{name}/files/{filename} PATCH:/api/stacks/{host}/{name}/files/{filename}
 GET /api/stacks/{host}/{name}/git	deployer	-	POST:405 PUT:405 DELETE:405
 GET /api/stacks/{host}/{name}/git/push	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{host}/{name}/jobs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{host}/{name}/jobs/{job}/runs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/plan	deployer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/recipe	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -205,6 +208,8 @@ POST /api/stacks/{host}/{name}/git/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 
 POST /api/stacks/{host}/{name}/git/push	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/goback	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/job	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/jobs/{job}/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/plan	deployer	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/recover	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

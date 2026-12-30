@@ -98,8 +98,11 @@ var limitedRoutes = map[string]Right{
 	"GET /api/stacks/{host}/{name}/requests":                    RightRead,
 	"GET /api/stacks/{host}/{name}/requests/{id}":               RightRead,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": RightRead,
-	"GET /api/runs":                                             RightRead,
-	"GET /api/runs/{id}":                                        RightRead,
+	"GET /api/stacks/{host}/{name}/jobs":                        RightRead,
+	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             RightRead,
+	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   RightRead,
+	"GET /api/runs":      RightRead,
+	"GET /api/runs/{id}": RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    RightPlan,
@@ -112,6 +115,9 @@ var limitedRoutes = map[string]Right{
 	"POST /api/stacks/{host}/{name}/stop":        RightDeploy,
 	"POST /api/stacks/{host}/{name}/restart":     RightDeploy,
 	"POST /api/stacks/{host}/{name}/job":         RightDeploy,
+
+	"POST /api/stacks/{host}/{name}/jobs/{job}/run":             RightDeploy,
+	"POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop": RightDeploy,
 }
 
 // Limit is what a limited token is for. Groups of stacks belong here, beside
