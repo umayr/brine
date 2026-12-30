@@ -171,7 +171,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 	var unjudged []findings.Unjudged
 	for _, n := range judged.NotJudged {
 		switch n.Source {
-		case findings.SourceContainers:
+		case findings.SourceContainers, findings.SourceJobRuns:
 			if !on[n.Host] {
 				continue
 			}

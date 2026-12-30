@@ -100,6 +100,7 @@ type Service struct {
 	held     *waitStore
 	waiter   waiter
 	starts   startAgain
+	seen     seenRuns
 	// auto makes the passes of Git auto-deploy, once there is one.
 	auto *AutoDeployer
 }
@@ -117,7 +118,8 @@ func New(d Deps) (*Service, error) {
 		return nil, errors.New("deploys need Git")
 	}
 	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{},
-		standing: d.Standing, held: openWaitStore(d.WaitFile), waiter: newWaiter(), starts: newStartAgain()}
+		standing: d.Standing, held: openWaitStore(d.WaitFile), waiter: newWaiter(), starts: newStartAgain(),
+		seen: seenRuns{stacks: map[store.StackID]*runsOf{}, every: runsEvery}}
 	r := d.Requests
 	if r.Dir == nil {
 		r.Dir = d.Hosts

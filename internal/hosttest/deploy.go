@@ -373,7 +373,8 @@ type DeployDir struct {
 	Listed []hosts.Host
 }
 
-func (d *DeployDir) List() []hosts.Host { return d.Listed }
+// List is a copy, as a directory's is.
+func (d *DeployDir) List() []hosts.Host { return slices.Clone(d.Listed) }
 
 func (d *DeployDir) Get(id string) (hosts.Host, bool) {
 	for _, h := range d.Listed {

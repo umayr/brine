@@ -345,6 +345,46 @@ func FailedWords(s *agentapi.DeployStep, name string) string {
 	return ""
 }
 
+// ReasonWords are the few words of why a run failed.
+func ReasonWords(reason host.Reason) string {
+	switch reason {
+	case "":
+		return ""
+	case host.ReasonExited:
+		return "exited"
+	case host.ReasonTimeout:
+		return "timed out"
+	case host.ReasonOutOfMemory:
+		return "out of memory"
+	case host.ReasonImageUnavailable:
+		return "image not pulled"
+	case host.ReasonSecretFileUnavailable:
+		return "secret file not readable"
+	case host.ReasonJobFailed:
+		return "a job it needs failed"
+	case host.ReasonUnhealthy:
+		return "a service it needs is unhealthy"
+	case host.ReasonCheckFailed:
+		return "something it needs is missing"
+	case host.ReasonEngineError:
+		return "engine error"
+	}
+	return strings.ReplaceAll(string(reason), "_", " ")
+}
+
+// RunWords is how a run that failed, or whose end is not known, ended.
+func RunWords(run host.JobRunRecord) string {
+	switch {
+	case run.State == host.JobRunUnknown:
+		return "Outcome unknown"
+	case run.Reason == host.ReasonOutOfMemory:
+		return "Killed, out of memory"
+	case run.ExitCode != nil && *run.ExitCode != 0 && (run.Reason == host.ReasonExited || run.Reason == ""):
+		return fmt.Sprintf("Exited with %d", *run.ExitCode)
+	}
+	return Sentence(cmp.Or(ReasonWords(run.Reason), "failed"))
+}
+
 // HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
 // names. The host's own words are shown with it and say which command is left.
 const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that its dill-snapshot- container has ended, then try again; the host asks again each time. Updating the service without saving it is not held back."
