@@ -144,7 +144,14 @@ func runAgent(args []string) error {
 		log.Printf("deploying is off: %v", err)
 	} else {
 		defer closeDeploy()
-		go agenthost.KeepOpen(ctx, service, open, log.Printf)
+		// Deferred after it, so that the runs of jobs are no longer followed
+		// when Dill's is closed.
+		var opening sync.WaitGroup
+		defer func() {
+			stop()
+			opening.Wait()
+		}()
+		opening.Go(func() { agenthost.KeepOpen(ctx, service, open, log.Printf) })
 	}
 	go func() {
 		select {

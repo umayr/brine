@@ -23,6 +23,11 @@ import (
 // infoOnly is Dill's host package as far as Describe needs it.
 type infoOnly struct{ agenthost.Deployer }
 
+func (infoOnly) WatchJobs(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func (infoOnly) Info(context.Context) (host.Info, error) {
 	return host.Info{Engine: host.Docker, EngineID: "docker:OWN"}, nil
 }

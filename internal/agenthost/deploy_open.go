@@ -10,7 +10,9 @@ import (
 // KeepOpen opens Dill's host package and hands the agent its Deploying once it
 // has, retrying for as long as the engine does not answer: host.Open fails when
 // the engine has not answered in 10 seconds, and the agent must stay connected
-// to Brine meanwhile, so it runs beside the connection and not before it.
+// to Brine meanwhile, so it runs beside the connection and not before it. It
+// then follows the runs of jobs, and returns only when ctx has ended and that
+// is over, so that the agent can wait for it before it closes Dill's.
 //
 // It opens nothing until the host allows deploying. Opening leaves a marker on
 // the engine that makes a hand-run dill use the agent's folder, which only root
@@ -40,6 +42,7 @@ func KeepOpen(ctx context.Context, service *Service, open func(context.Context) 
 		if err == nil {
 			service.EnableDeploy(deploying)
 			logf("deploying is available")
+			watchJobs(ctx, deploying.Deployer, logf)
 			return
 		}
 		if ctx.Err() != nil {

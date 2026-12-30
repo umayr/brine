@@ -48,6 +48,16 @@ type fakeDeployer struct {
 	ignoreCancel  bool  // Apply keeps going when its context ends
 	saved         []host.SnapshotRecord
 	output        map[string][]host.FailedOutput // of a request, by its ID
+	applied       []host.ApplyRequest
+	planRuns      []host.PlanRun
+	jobList       host.JobList
+	jobRuns       []host.JobRunRecord
+	jobLog        string
+	jobLogState   host.JobLogState
+	jobErr        error    // the calls about jobs fail with this
+	jobCalls      []string // those made, with what they named
+	// watch is what WatchJobs does. Without it, it runs until ctx ends.
+	watch func(context.Context) error
 }
 
 func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord, error) {
@@ -106,7 +116,7 @@ func (f *fakeDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error
 	if f.planErr != nil {
 		return host.Plan{}, f.planErr
 	}
-	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1", Changes: f.changes}, nil
+	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1", Changes: f.changes, Runs: f.planRuns}, nil
 }
 
 func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events func(host.Event)) (host.Result, error) {
@@ -115,6 +125,7 @@ func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events fu
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, r.Request)
+	f.applied = append(f.applied, r)
 	f.results[r.RequestID] = host.Result{RequestID: r.RequestID, Stack: r.Request.Stack, Outcome: host.OutcomeRunning}
 	f.mu.Unlock()
 	events(host.Event{Seq: 1, RequestID: r.RequestID, Kind: host.EventOperationStarted, Time: time.Now()})
@@ -861,17 +872,14 @@ func TestKeepOpenRetriesUntilItOpens(t *testing.T) {
 	defer func() { openRetry = old }()
 	c, _, service := connect(t)
 	var tries atomic.Int32
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		KeepOpen(t.Context(), service, func(context.Context) (*Deploying, error) {
-			if tries.Add(1) < 3 {
-				return nil, &host.Error{Reason: host.ReasonEngineUnavailable}
-			}
-			return &Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()}, nil
-		}, t.Logf)
-	}()
-	<-done
+	watching := make(chan struct{})
+	keepOpen(t, service, func(context.Context) (*Deploying, error) {
+		if tries.Add(1) < 3 {
+			return nil, &host.Error{Reason: host.ReasonEngineUnavailable}
+		}
+		return &Deploying{Deployer: watched(watching), Snapshots: t.TempDir()}, nil
+	})
+	<-watching
 	if tries.Load() != 3 {
 		t.Fatalf("%d tries", tries.Load())
 	}
@@ -895,13 +903,10 @@ func TestKeepOpenWaitsForDeployAccess(t *testing.T) {
 	})
 	var tries atomic.Int32
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		KeepOpen(t.Context(), service, func(context.Context) (*Deploying, error) {
-			tries.Add(1)
-			return &Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()}, nil
-		}, t.Logf)
-	}()
+	keepOpen(t, service, func(context.Context) (*Deploying, error) {
+		tries.Add(1)
+		return &Deploying{Deployer: watched(done), Snapshots: t.TempDir()}, nil
+	})
 	time.Sleep(20 * accessPoll)
 	if tries.Load() != 0 {
 		t.Fatal("a read-only host opened Dill's host package")
