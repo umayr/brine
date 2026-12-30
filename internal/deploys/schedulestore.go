@@ -41,7 +41,7 @@ type scheduledJob struct {
 	// not start.
 	Done time.Time `json:"done,omitzero"`
 	Why  string    `json:"why,omitempty"`
-	// Missed is the first due time that was missed since the last scheduled
+	// Missed is the newest due time that was missed since the last scheduled
 	// start, and MissedWhy why.
 	Missed    time.Time `json:"missed,omitzero"`
 	MissedWhy string    `json:"missed_why,omitempty"`

@@ -551,6 +551,19 @@ func TestWhatWaitsForAJobHoldsItsTimesBack(t *testing.T) {
 			t.Fatal("a time left for a deploy is overdue", o)
 		}
 	})
+	t.Run("a deploy, and then the host is away", func(t *testing.T) {
+		t.Parallel()
+		tt := scheduled(t, monday, quarterly)
+		hold(tt, "backup")
+		tt.to(t, "2031-03-10T10:15:00Z")
+		hold(tt, "")
+		tt.host.JobsErr = unreachable()
+		tt.to(t, "2031-03-10T10:30:01Z")
+		tt.to(t, "2031-03-10T10:45:02Z")
+		if o, ok := tt.overdue(t); !ok || o.Why == whyHeld {
+			t.Fatal("missed, and not for the deploy", o, ok)
+		}
+	})
 	t.Run("another job's", func(t *testing.T) {
 		t.Parallel()
 		tt := scheduled(t, monday, quarterly)
@@ -796,4 +809,42 @@ func TestAScheduleWithItsOwnZoneFollowsNoSetting(t *testing.T) {
 	testutil.OK(t, tt.SetTimeZone("Asia/Tokyo"))
 	tt.tick(t)
 	tt.starts(t, 1, "due")
+}
+
+// A run by hand that succeeds makes up for the time that was missed, and the
+// next one that is missed is told of again.
+func TestARunByHandMakesUpForAMissedTime(t *testing.T) {
+	t.Parallel()
+	tt := scheduled(t, monday, daily("10:15"))
+	tt.SetRunsEvery(0)
+	overdue := func() bool {
+		stacks := []*store.Stack{tt.stack(t)}
+		tt.runsChanged("web")
+		tt.JobRunsSeen(stacks, nil)
+		tt.WaitForJobRuns()
+		_, is := tt.JobRunsSeen(stacks, nil)["web"].Overdue["backup"]
+		return is
+	}
+	miss := func(day string) {
+		tt.host.JobsErr = unreachable()
+		tt.to(t, day+"T10:15:00Z")
+		tt.to(t, day+"T11:15:02Z")
+		tt.host.JobsErr = nil
+	}
+	miss("2031-03-10")
+	if !overdue() {
+		t.Fatal("a missed time is not told of")
+	}
+	tt.job().Succeeded = timestamppb.New(instant(t, "2031-03-10T09:00:00Z"))
+	if !overdue() {
+		t.Fatal("a success before it counts")
+	}
+	tt.job().Succeeded = timestamppb.New(instant(t, "2031-03-10T12:00:00Z"))
+	if overdue() {
+		t.Fatal("told of after a run succeeded")
+	}
+	miss("2031-03-11")
+	if !overdue() {
+		t.Fatal("the next missed time is not told of")
+	}
 }

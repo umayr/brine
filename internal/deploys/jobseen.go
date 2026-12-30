@@ -37,7 +37,8 @@ type StackRuns struct {
 	Others map[string]bool
 	// NotStarted is NotStartedAgain.
 	NotStarted map[string]string
-	// Overdue are the jobs that missed a time of their schedule.
+	// Overdue are the jobs that missed a time of their schedule, and are not
+	// known to have succeeded since.
 	Overdue map[string]Overdue
 }
 
@@ -90,7 +91,12 @@ func (s *Service) JobRunsSeen(stacks []*store.Stack, containers map[string][]eng
 	out := map[store.StackID]StackRuns{}
 	for _, stack := range stacks {
 		runs, ok := s.jobRunsSeen(stack, containers)
-		if runs.Overdue = s.overdueJobs(stack); ok || runs.Overdue != nil {
+		runs.Overdue = s.overdueJobs(stack)
+		maps.DeleteFunc(runs.Overdue, func(name string, o Overdue) bool {
+			job := runs.Job(name)
+			return job != nil && job.Succeeded.After(o.At)
+		})
+		if ok || len(runs.Overdue) > 0 {
 			runs.NotStarted = s.NotStartedAgain(stack.ID)
 			out[stack.ID] = runs
 		}

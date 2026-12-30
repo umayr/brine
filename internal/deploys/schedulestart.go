@@ -47,7 +47,8 @@ type due struct {
 	job   string
 	at    time.Time
 	// late is set once the late limit has passed, and before is why the time was
-	// not started at the last try.
+	// not started at the last try, unless it was held back: that is no reason to
+	// have missed it.
 	late   bool
 	before string
 }
@@ -92,7 +93,7 @@ func (s *Service) startDueJob(ctx context.Context, id store.StackID, job string)
 	s.sched.mu.Unlock()
 	switch {
 	case !tried:
-	case last.due.Equal(at):
+	case last.due.Equal(at) && last.why != whyHeld:
 		d.before = last.why
 	case last.due.Before(at) && last.due.After(j.Done) && last.why != whyHeld:
 		// The next time came while the one before was still being tried.
@@ -371,7 +372,7 @@ func (s *Service) endDue(d due, end ending, why string) {
 		switch {
 		case end == endStarted:
 			j.Missed, j.MissedWhy = time.Time{}, ""
-		case end == endMissed && j.Missed.IsZero():
+		case end == endMissed:
 			j.Missed, j.MissedWhy = d.at, why
 		}
 		e.Jobs[d.job] = j

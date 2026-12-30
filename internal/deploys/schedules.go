@@ -28,8 +28,8 @@ type Scheduled struct {
 	Why string
 }
 
-// Overdue is a job that missed a time and has not been started by its schedule
-// since.
+// Overdue is a job that missed a time, and has neither been started by its
+// schedule nor succeeded since.
 type Overdue struct {
 	At  time.Time
 	Why string
