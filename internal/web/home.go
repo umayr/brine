@@ -465,9 +465,8 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 			needed[key] = true
 		}
 		if n < attentionPanelLimit {
-			alert := alertOf(item)
-			alert.On = cmp.Or(alert.On, on[key])
-			alerts = append(alerts, alert)
+			item.Meta = cmp.Or(item.Meta, on[key])
+			alerts = append(alerts, alertOf(item))
 			told[key] = told[key] || !backup
 		}
 	}
