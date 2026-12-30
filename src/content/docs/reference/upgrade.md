@@ -64,13 +64,23 @@ Do not delete it: Brine would take what it held as never set.
 
 ## When Brine or an agent runs in a stack
 
-Brine refuses to replace its own container, or its agent's. Do it on that host:
+Brine refuses to replace its own container. Do it on the host:
 
-1. [Install `dill`](/dill/start/) there, and copy the stack's recipe and files to a folder.
-2. Change the version in the recipe.
-3. Run `dill up` in that folder.
+1. In Brine, change the version in the recipe and save. Do not deploy it.
+2. On the host, open a folder with the same recipe files.
+3. Plan with the new image. Use the data volume and socket paths of Brine's own container:
 
-Make the same change in Brine, so that its recipe matches. An agent in a stack does not upgrade itself.
+   ```sh
+   docker run --rm -v brine_data:/data \
+     -v /var/run/docker.sock:/var/run/docker.sock \
+     -v "$PWD":/recipe -w /recipe \
+     --entrypoint dill ghcr.io/umayr/brine:v%VERSION% plan
+   ```
+
+4. Stop if the plan changes anything but Brine's own service. Variables, secret files and relative folders that Brine keeps are missing here.
+5. Run the same command with `up` in place of `plan`.
+
+An agent in a stack does not upgrade itself. Do the same on its host, with its data folder.
 
 <details>
 <summary>When a host shows Refused</summary>
