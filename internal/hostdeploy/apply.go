@@ -153,6 +153,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
+	in.StopRuns = agreedTo(ctx, in.StopRuns)
 	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
 		return nil, err
 	}

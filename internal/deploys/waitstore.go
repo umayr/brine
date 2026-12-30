@@ -59,7 +59,7 @@ type waitStore struct {
 	broken error
 }
 
-var errWaitsUnread = hostdeploy.Named("state_unavailable", hostdeploy.NewNotSent("what waits for jobs cannot be read"))
+var ErrWaitsUnread = hostdeploy.Named("state_unavailable", hostdeploy.NewNotSent("what waits for jobs cannot be read"))
 
 func openWaitStore(path string) *waitStore {
 	s := &waitStore{path: path, stacks: map[store.StackID]stackWaits{}}
@@ -75,7 +75,7 @@ func openWaitStore(path string) *waitStore {
 	}
 	if err != nil {
 		log.Printf("what waits for jobs cannot be read, so nothing waits until it can: %v", err)
-		s.broken, s.stacks = errWaitsUnread, map[store.StackID]stackWaits{}
+		s.broken, s.stacks = ErrWaitsUnread, map[store.StackID]stackWaits{}
 	}
 	return s
 }

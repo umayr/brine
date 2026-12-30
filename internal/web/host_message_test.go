@@ -204,6 +204,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrSnapshotGone":          hostdeploy.ErrSnapshotGone,
 		"ErrStackGone":             hostdeploy.ErrStackGone,
 		"ErrStackMoving":           hostdeploy.ErrStackMoving,
+		"ErrNothingToWaitFor":      hostdeploy.ErrNothingToWaitFor,
 		"ErrStackOnHost":           hostdeploy.ErrStackOnHost,
 		"ErrTakeOverLabel":         hostdeploy.ErrTakeOverLabel,
 		"ErrTokenCannot":           hostdeploy.ErrTokenCannot,

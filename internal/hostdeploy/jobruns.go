@@ -74,7 +74,7 @@ func (e *JobsError) Error() string {
 	if e.Gone {
 		return "A run to stop has ended or is not in this plan. Review the stack again."
 	}
-	switch jobs := e.Jobs(); len(jobs) {
+	switch jobs := e.JobNames(); len(jobs) {
 	case 0:
 		return "A job of this stack is running. Try again once its run has ended."
 	case 1:
@@ -84,8 +84,8 @@ func (e *JobsError) Error() string {
 	}
 }
 
-// Jobs are the names of the jobs that are in the way, each once.
-func (e *JobsError) Jobs() []string {
+// JobNames are the jobs that are in the way, each once.
+func (e *JobsError) JobNames() []string {
 	var out []string
 	for _, r := range e.Runs {
 		if !slices.Contains(out, r.Job) {
@@ -156,6 +156,22 @@ func CurrentRuns(ctx context.Context, c agentapi.HostServiceClient, stack string
 		holding[h.ID] = h
 	}
 	return holding, all, nil
+}
+
+type agreedKey struct{}
+
+// AgreedToStop carries the IDs of the runs a person agreed to stop with their
+// request, to the Apply it leads to. Nothing that works by itself calls it.
+func AgreedToStop(ctx context.Context, ids []string) context.Context {
+	return context.WithValue(ctx, agreedKey{}, ids)
+}
+
+// agreedTo is stop, or what ctx carries where stop says nothing.
+func agreedTo(ctx context.Context, stop []string) []string {
+	if ids, ok := ctx.Value(agreedKey{}).([]string); ok && stop == nil {
+		return ids
+	}
+	return stop
 }
 
 // jobsInTheWay refuses, before anything is sent, a request Dill would certainly

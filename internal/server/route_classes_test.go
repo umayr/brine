@@ -423,6 +423,8 @@ var routeClasses = map[string]string{
 	"GET /api/stacks/{host}/{name}/requests":                    "viewer",
 	"GET /api/stacks/{host}/{name}/requests/{id}":               "viewer",
 	"GET /api/stacks/{host}/{name}/jobs":                        "viewer",
+	"GET /api/stacks/{host}/{name}/waiting":                     "viewer",
+	"DELETE /api/stacks/{host}/{name}/waiting":                  "deployer",
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             "viewer",
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   "viewer",
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs": "viewer",

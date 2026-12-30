@@ -139,6 +139,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Request         string   `json:"request"`
 		TakeOverVolumes []string `json:"take_over_volumes"`
+		StopRuns        []string `json:"stop_runs"`
 	}
 	if !updateBody(w, r, &body) || body.Request == "" {
 		writeError(w, http.StatusBadRequest, "call update/pull first, then send its request_id as {\"request\": ...}. No operation was started.")
@@ -149,7 +150,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	writeHostRun(w, "update", h.run(r, stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+	writeHostRun(w, "update", h.run(agreed(r, body.StopRuns), stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
 		return h.Deploys.ApplyUpdate(ctx, stack.ID, by, body.Request, body.TakeOverVolumes...)
 	}))
 }

@@ -212,7 +212,7 @@ func (s *Service) startUnanswered(ctx context.Context, stack *store.Stack, host,
 	return false, nil
 }
 
-var errStartNotConfirmed = hostdeploy.Named("start_not_confirmed", errors.New("the start has no answer"))
+var ErrStartNotConfirmed = hostdeploy.Named("start_not_confirmed", errors.New("the start has no answer"))
 
 func (s *Service) startJobAgain(ctx context.Context, stack *store.Stack, job, stoppedBy string) error {
 	actor := afterDeployActor
@@ -225,7 +225,7 @@ func (s *Service) startJobAgain(ctx context.Context, stack *store.Stack, job, st
 	case err != nil:
 		return err
 	case out.Record == nil || !out.Record.Final():
-		return errStartNotConfirmed
+		return ErrStartNotConfirmed
 	case !out.Record.Succeeded():
 		return hostdeploy.Named(cmp.Or(string(out.Record.Reason), "start_failed"), errors.New("the job was not started"))
 	}

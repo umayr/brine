@@ -148,6 +148,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrUnreadable
 	}
+	in.StopRuns = agreedTo(ctx, in.StopRuns)
 	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err

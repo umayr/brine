@@ -31,6 +31,9 @@ type Waiting struct {
 	Review *hostdeploy.Record
 	// Deploy and Save are automatic work, or nil.
 	Deploy, Save *Held
+	// Ended is the newest review whose wait ended without its plan applied, with
+	// the reason in WaitEnded, or nil.
+	Ended *hostdeploy.Record
 }
 
 // Any reports whether anything waits.
@@ -92,6 +95,11 @@ func (s *Service) Waiting(stack *store.Stack) (Waiting, error) {
 			out.Review = rec
 		}
 	}
+	if out.Review == nil {
+		if out.Ended, err = s.endedWait(stack); err != nil {
+			return out, err
+		}
+	}
 	if w.Deploy != nil && s.stillWanted(context.Background(), stack, w.Deploy) {
 		out.Deploy = w.Deploy
 	}
@@ -99,6 +107,26 @@ func (s *Service) Waiting(stack *store.Stack) (Waiting, error) {
 		out.Save = w.Save
 	}
 	return out, nil
+}
+
+// endedWait is the newest review that says why a wait ended.
+func (s *Service) endedWait(stack *store.Stack) (*hostdeploy.Record, error) {
+	records, err := s.Records(stack.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, rec := range records { // newest first
+		switch {
+		case rec.State != hostdeploy.StateReviewed:
+		case rec.WaitEnded != "":
+			return rec, nil
+		case rec.ReplacedWait != "":
+			ended := *rec
+			ended.WaitEnded = hostdeploy.WaitReplaced
+			return &ended, nil
+		}
+	}
+	return nil, nil
 }
 
 // ErrNothingWaits means there is no wait to cancel.

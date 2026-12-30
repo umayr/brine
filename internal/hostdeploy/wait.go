@@ -37,7 +37,7 @@ const (
 )
 
 // ErrNothingToWaitFor means no run holds the plan up.
-var ErrNothingToWaitFor = Named("nothing_to_wait_for", NewNotSent("No job holds this up. Apply it."))
+var ErrNothingToWaitFor = Named("nothing_to_wait_for", NewNotSent("no job holds this up"))
 
 // MarkWaiting marks a review as waiting for the runs that hold it up, after all
 // the checks of Apply but the one for them. w says what was confirmed.
