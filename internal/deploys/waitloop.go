@@ -56,9 +56,13 @@ func (s *Service) RunWaits(ctx context.Context) {
 	// Paired hosts are looked at once they are read.
 	s.askStartDue(s.stacksOn(hostdeploy.LocalHost)...)
 	for ctx.Err() == nil {
-		s.startDueAsked(ctx)
+		again := s.startDueAsked(ctx)
 		var timer <-chan time.Time
-		if at := s.waitPass(ctx); !at.IsZero() {
+		at := s.waitPass(ctx)
+		if at.IsZero() || !again.IsZero() && again.Before(at) {
+			at = again
+		}
+		if !at.IsZero() {
 			timer = s.waiter.after(max(0, at.Sub(s.now())))
 		}
 		select {
