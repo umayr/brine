@@ -163,7 +163,11 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 	if err != nil {
 		return nil, err
 	}
-	return h.dryRun(ctx, ev)
+	up, err := h.dryRun(ctx, ev)
+	if err != nil {
+		return nil, err
+	}
+	return up, h.upRuns(ctx, ev, up)
 }
 
 // evaluate checks a request, evaluates its recipe and validates the result.
@@ -393,9 +397,7 @@ func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found
 	// Unreadable records leave every command shown.
 	recorded, _ := h.readSnapshots(engineID, stack)
 	result.Commands, result.CommandsLeftOut = h.planCommands(cfg, recorded.Commands, func(string) bool { return true }, true)
-	for _, hook := range computed.Hooks {
-		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
-	}
+	result.Hooks = hooksOf(computed)
 	// Everything a reviewer's answer depends on. The keyed hash keeps the
 	// values in it from being guessed. It holds what Plan would do, not the
 	// state a container is in: a crash-looping one moves between states by
@@ -432,6 +434,33 @@ func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found
 // previous containers; the file and the reason follow. A caller may tell it
 // from the other refusals of a rollback by it.
 const RollbackChangesFile = "this update cannot be rolled back: it changes the bound file "
+
+// hooksOf are the hooks a deployment runs, as a plan lists them.
+func hooksOf(p *plan.Plan) []Hook {
+	out := []Hook{}
+	for _, hook := range p.Hooks {
+		out = append(out, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
+	}
+	return out
+}
+
+// upRuns adds to the plan of an up the runs that it is in the way of. The
+// engine is asked only where there is a run.
+func (h *Host) upRuns(ctx context.Context, ev *evaluated, up *preparedUp) error {
+	file, err := h.readJobs(up.engineID, ev.stack)
+	if err != nil || len(file.chains()) == 0 {
+		return err
+	}
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return planError(ctx, err, ev.values)
+	}
+	defer engine.Close()
+	if err := h.planRuns(ctx, engine, up.engineID, ev.stack, &up.plan, ev.cfg, ev.bindRoot); err != nil {
+		return planError(ctx, err, ev.values)
+	}
+	return nil
+}
 
 // checkRollback refuses a rollback of an update that changes a bound file where
 // the previous file could not go back with the previous container: its content

@@ -21,6 +21,11 @@ type ApplyRequest struct {
 	// names. Docker also sends the one for docker.io to the mirrors its daemon is
 	// configured with.
 	Logins []Login `json:"-"`
+	// StopRuns are [PlanRun.Run] of the runs that the person agreed to stop,
+	// at most 100. It is used by this call only and no part of Digest, as
+	// Logins. Only a chain with [JobAsk] needs to be named; an ID of no run that
+	// is in the way, or of one that has ended, is ignored.
+	StopRuns []string
 }
 
 // EventKind is a step of an operation.

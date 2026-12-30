@@ -75,7 +75,7 @@ func (h *Host) failJobRun(ctx context.Context, engine orchestrator.Engine, engin
 	return h.endRun(ctx, engine, engineID, stack, was, func(found *jobRunEntry) (JobRunRecord, bool) {
 		run := found.JobRunRecord
 		// One that was stopped meanwhile ends as stopped.
-		if run.State != JobRunWaiting || run.Attempt != was.Attempt || run.StoppedBy != "" {
+		if run.State != JobRunWaiting || run.Attempt != was.Attempt || run.stopped() {
 			return run, false
 		}
 		run.State, run.WaitsFor, run.Log = JobRunFailed, nil, log
@@ -106,7 +106,7 @@ func (h *Host) endStopped(ctx context.Context, engine orchestrator.Engine, engin
 	}
 	return h.endRun(ctx, engine, engineID, stack, was, func(found *jobRunEntry) (JobRunRecord, bool) {
 		run := found.JobRunRecord
-		if run.State != JobRunWaiting || run.Attempt != was.Attempt || run.StoppedBy == "" || found.Starting {
+		if run.State != JobRunWaiting || run.Attempt != was.Attempt || !run.stopped() || found.Starting {
 			return run, false
 		}
 		run.State, run.WaitsFor, run.Log = JobRunStopped, nil, log
@@ -156,7 +156,7 @@ func outcome(run *jobRunEntry, state *orchestrator.JobState) (JobRunState, Reaso
 	switch {
 	case state == nil:
 		return JobRunUnknown, "", "the run's container is gone"
-	case run.StoppedBy != "":
+	case run.stopped():
 		return JobRunStopped, "", ""
 	case state.ExitCode < 0:
 		return JobRunUnknown, "", "the engine lost how it ended"

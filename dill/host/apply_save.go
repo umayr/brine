@@ -82,6 +82,9 @@ func (a *applyRun) runSave(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("started")
 	}
+	if err := a.stopRuns(ctx, found.stop); err != nil {
+		return a.finish(ctx, err)
+	}
 	err = a.saveEach(ctx, saver, found)
 	a.tidySaved(ctx, engine, err)
 	return a.finish(ctx, err)
@@ -100,6 +103,10 @@ func (a *applyRun) readySave(ctx context.Context, saver *core.DataSaver) (*savin
 	}
 	if failed := a.refused(found.plan.Checks, found.plan.DataUnknown); failed != nil {
 		return nil, failed
+	}
+	// Before anything is changed. Runs only end from here on.
+	if found.stop, err = a.holdRuns(ctx, found.plan, ""); err != nil {
+		return nil, err
 	}
 	if applyHook != nil {
 		applyHook("gated")

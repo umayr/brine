@@ -37,6 +37,8 @@ type jobRunEntry struct {
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	SuccessExitCodes []int         `json:"successExitCodes,omitempty"` // nil for 0 alone
 	Next             string        `json:"next,omitempty"`             // the ID of the run that follows
+	// OnDeploy is what the run was started with. Without one it is JobAsk.
+	OnDeploy JobOnDeploy `json:"onDeploy,omitempty"`
 	jobPending
 }
 
@@ -204,6 +206,18 @@ func (f *jobFile) follow(done JobRunRecord, next string, at time.Time) ([]JobRun
 	return ended, nil
 }
 
+// replaced notes that the run with this ID was started in place of those of the
+// job whose replacement is due.
+func (f *jobFile) replaced(job, id string) {
+	if notes := f.Jobs[job]; notes != nil {
+		for i := range notes.Runs {
+			if run := &notes.Runs[i]; run.ReplacementDue {
+				run.Replacement, run.ReplacementDue = id, false
+			}
+		}
+	}
+}
+
 // entry is the run of the job with this ID, or nil.
 func (f *jobFile) entry(job, id string) *jobRunEntry {
 	if notes := f.Jobs[job]; notes != nil {
@@ -242,7 +256,7 @@ func (f *jobFile) trim() []string {
 			keep := !run.State.Ended()
 			if !keep {
 				ended++
-				keep = ended <= keptJobRuns || run.State == JobRunFailed && !failed
+				keep = ended <= keptJobRuns || run.State == JobRunFailed && !failed || run.ReplacementDue
 				failed = failed || run.State == JobRunFailed
 			}
 			if keep {

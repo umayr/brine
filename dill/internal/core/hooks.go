@@ -235,6 +235,14 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 		if err != nil {
 			return err
 		}
+		run, err := stopping(ctx, n)
+		if err != nil {
+			return err
+		}
+		// Another container of the job's name is none of that run's.
+		if run != "" && (last.id == "" || last.run == run) {
+			return nil
+		}
 		return r.blocked(ctx, n, last, false)
 	}
 	for _, n := range names {
@@ -508,6 +516,7 @@ func (o jobOutcome) String() string {
 
 type jobRecord struct {
 	id       string
+	run      string // the recorded run the container was made for
 	outcome  jobOutcome
 	exit     int
 	timedOut bool
@@ -601,7 +610,7 @@ func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision str
 	if state.Labels["dill.managed"] != "" || (stack != "" && stack != r.stack) || (job != "" && job != n) {
 		return jobRecord{}, fmt.Errorf("job %q: %w: container %s is not this job's", n, orchestrator.ErrOwnershipConflict, name)
 	}
-	record := jobRecord{id: state.ID, outcome: jobUnknown, exit: state.ExitCode}
+	record := jobRecord{id: state.ID, run: state.Labels[orchestrator.JobRunLabel], outcome: jobUnknown, exit: state.ExitCode}
 	ran := state.Labels[orchestrator.JobRevisionLabel]
 	switch {
 	case state.Running:

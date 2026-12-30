@@ -100,13 +100,20 @@ type JobRunRecord struct {
 	Container string `json:"container,omitempty"` // the last attempt's full ID
 	// WaitsFor is what holds back a waiting run: a service, a job or a request.
 	WaitsFor *Resource `json:"waitsFor,omitempty"`
-	// StoppedBy is who stopped it, or, with StoppedByDeploy, which request.
-	// Replacement is the run that was started in its place.
-	StoppedBy       string      `json:"stoppedBy,omitempty"`
-	StoppedByDeploy string      `json:"stoppedByDeploy,omitempty"`
-	Replacement     string      `json:"replacement,omitempty"`
-	Log             JobLogState `json:"log,omitempty"`
+	// StoppedBy is who stopped it, or StoppedByDeploy the request that did.
+	StoppedBy       string `json:"stoppedBy,omitempty"`
+	StoppedByDeploy string `json:"stoppedByDeploy,omitempty"`
+	// ReplacementDue is set on the last run of a chain that a request stopped,
+	// unless it was a stop, down, rm or teardown: the job is to be started again
+	// with [JobStart], which Dill does not do by itself. Replacement is then the
+	// run that was started in its place.
+	ReplacementDue bool        `json:"replacementDue,omitempty"`
+	Replacement    string      `json:"replacement,omitempty"`
+	Log            JobLogState `json:"log,omitempty"`
 }
+
+// stopped is whether someone, or a request, has asked for the run to be stopped.
+func (r JobRunRecord) stopped() bool { return r.StoppedBy != "" || r.StoppedByDeploy != "" }
 
 // MaxJobDetailBytes bounds the Detail of a run.
 const MaxJobDetailBytes = 512
