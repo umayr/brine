@@ -297,3 +297,63 @@ func TestJobsThatCannotBeRecordedFailNoUp(t *testing.T) {
 		t.Fatal(kept, err)
 	}
 }
+
+// jobsPlanned are the jobs an up of the recipe as it is now would change.
+func (r *upRig) jobsPlanned() (out []string) {
+	r.t.Helper()
+	plan, err := r.h.Plan(context.Background(), r.request())
+	if err != nil {
+		r.t.Fatal(err, detailOf(err))
+	}
+	for _, j := range plan.Jobs {
+		out = append(out, j.Job+" "+string(j.Change))
+	}
+	return out
+}
+
+func (r *upRig) plannedAre(when string, want ...string) {
+	r.t.Helper()
+	if got := r.jobsPlanned(); !slices.Equal(got, want) {
+		r.t.Fatalf("%s: %q, want %q", when, got, want)
+	}
+}
+
+func TestAPlanNamesTheJobsThatTheLastUpDidNotHave(t *testing.T) {
+	t.Parallel()
+	const manual = `["hello"] { image = "busybox"; command { "echo"; "%s" }; trigger = "manual"; environment { ["A"] = "%s" } } `
+	r := newUpRig(t, fmt.Sprintf(listRecipe, "", "busybox"), nil)
+	r.timeout = unhurried
+	r.engine.health = func(*upContainer) string { return "healthy" }
+	// Without a record, as an earlier release leaves it.
+	r.plannedAre("no jobs and no record")
+	r.up()
+	r.plannedAre("no jobs")
+
+	ids := func() (out []string) {
+		for _, c := range r.engine.containers {
+			out = append(out, c.name+" "+c.id)
+		}
+		slices.Sort(out)
+		return out
+	}
+	before := ids()
+	for _, step := range []struct{ jobs, want string }{
+		{fmt.Sprintf(manual, "one", "x"), "hello added"},
+		{fmt.Sprintf(manual, "two", "x"), "hello changed"},
+		{fmt.Sprintf(manual, "two", "y"), "hello changed"},
+		{strings.Replace(fmt.Sprintf(manual, "two", "y"), "trigger", `onDeploy = "wait"; trigger`, 1), "hello changed"},
+		{"", "hello removed"},
+	} {
+		r.recipe(step.jobs, "busybox")
+		r.plannedAre(step.jobs, step.want)
+		r.up()
+		r.plannedAre("deployed: " + step.jobs)
+	}
+	if after := ids(); !slices.Equal(before, after) {
+		t.Fatalf("a change of jobs replaced containers: %q, then %q", before, after)
+	}
+	kept, err := r.h.ReadKeptJobs("app")
+	if err != nil || strings.Contains(kept, "echo") {
+		t.Fatal("the record holds what the recipe says", err)
+	}
+}

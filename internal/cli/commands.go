@@ -221,6 +221,10 @@ type readPlan struct {
 			Resource resource `json:"resource"`
 			Fields   []field  `json:"fields"`
 		} `json:"changes"`
+		Jobs []struct {
+			Job    string `json:"job"`
+			Change string `json:"change"`
+		} `json:"jobs"`
 		Hooks []struct {
 			Phase string `json:"phase"`
 			Job   string `json:"job"`
@@ -245,6 +249,9 @@ type resource struct {
 	Service string `json:"service"`
 }
 
+// jobActions are the changes of a job as the actions they come to.
+var jobActions = map[string]string{"added": "add", "changed": "change", "removed": "remove"}
+
 func (p readPlan) of(stack string) planned {
 	out := planned{Stack: stack, RequestID: p.RequestID, UpToDate: p.UpToDate, Rollback: p.Rollback, Changes: []plannedItem{}}
 	for _, x := range p.Plan.Changes {
@@ -256,6 +263,9 @@ func (p readPlan) of(stack string) planned {
 			}
 			out.Changes = append(out.Changes, plannedItem{Action: x.Verb, Kind: x.Resource.Kind, Name: x.Resource.Name, Service: x.Resource.Service, Fields: x.Fields})
 		}
+	}
+	for _, x := range p.Plan.Jobs {
+		out.Changes = append(out.Changes, plannedItem{Action: jobActions[x.Change], Kind: "job", Name: x.Job})
 	}
 	for _, x := range p.Plan.Hooks {
 		out.Jobs = append(out.Jobs, x.Phase+": "+x.Job)

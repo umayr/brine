@@ -262,7 +262,8 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 var ErrNothingToUpdate = NewNotSent("nothing newer to update")
 
 // unchanged reports a plan that certainly changes nothing: its images were
-// pulled first, and the last deploy left nothing to settle.
+// pulled first, and the last deploy left nothing to settle. Jobs that changed do
+// not count, as they are nothing newer.
 func (s *Service) unchanged(in PlanInput, rec *Record) bool {
 	plan, err := PlanOf(rec)
 	if err != nil || !in.Pulled || rec.TakeOver {

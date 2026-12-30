@@ -160,7 +160,28 @@ type Plan struct {
 	// of their jobs' names, see "Runs in the way of a request". They are not part
 	// of Digest, as runs come and go.
 	Runs []PlanRun `json:",omitempty"`
+	// Jobs are the jobs of the recipe of an [Up] that are not as the last up on
+	// this host left them, in name order. No container changes with them, but
+	// only an Up has this host know of them. They are not part of Digest, which
+	// covers the recipe.
+	Jobs []PlanJob `json:",omitempty"`
 }
+
+// PlanJob is a job that differs from the last up. Where that left no record,
+// each job of the recipe is added.
+type PlanJob struct {
+	Job    string
+	Change JobChange
+}
+
+// JobChange is what became of a job since the last up.
+type JobChange string
+
+const (
+	JobAdded   JobChange = "added"
+	JobChanged JobChange = "changed"
+	JobRemoved JobChange = "removed"
+)
 
 // PlanRun is a chain of runs that a request is in the way of: the run that is
 // current, with those that follow it.

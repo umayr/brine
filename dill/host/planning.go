@@ -444,12 +444,16 @@ func hooksOf(p *plan.Plan) []Hook {
 	return out
 }
 
-// upRuns adds to the plan of an up the runs that it is in the way of. The
-// engine is asked only where there is a run.
+// upRuns adds to the plan of an up the jobs it changes and the runs that it is
+// in the way of. The engine is asked only where there is a run.
 func (h *Host) upRuns(ctx context.Context, ev *evaluated, up *preparedUp) error {
 	file, err := h.readJobs(up.engineID, ev.stack)
-	if err != nil || len(file.chains()) == 0 {
+	if err != nil {
 		return err
+	}
+	up.plan.Jobs = h.planJobs(ev.cfg, file.Deployed)
+	if len(file.chains()) == 0 {
+		return nil
 	}
 	engine, err := h.connect(ctx)
 	if err != nil {
