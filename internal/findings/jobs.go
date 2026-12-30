@@ -81,7 +81,8 @@ func (j *judging) runFindings() []Finding {
 				continue
 			}
 			r := job.Last
-			if r == nil || r.State != host.JobRunFailed && r.State != host.JobRunUnknown {
+			// Nobody can run a job again that the recipe no longer has.
+			if r == nil || job.Removed || r.State != host.JobRunFailed && r.State != host.JobRunUnknown {
 				continue
 			}
 			f := Finding{Kind: JobFailed, Severity: Err, Word: "Job failed", Reason: RunWords(*r), Subject: j.jobSubject(at, job.Name),

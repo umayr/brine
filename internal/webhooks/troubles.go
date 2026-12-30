@@ -43,6 +43,8 @@ type Trouble struct {
 	Job           string
 	// Why is the fixed words of why a job was not started again.
 	Why string
+	// Run is set where the host has a record of the run, which the Jobs tab shows.
+	Run bool
 	// LeftAt is when a run ended whose container is gone, and zero for every
 	// other trouble. One from before runs were judged here is not told: it may
 	// have been told by its container, and forgotten when that was removed.
@@ -91,7 +93,7 @@ func (r jobRun) after(was string) (keep string, another bool) {
 func (t Trouble) change() alertChange {
 	a := troubleAlerts[t.Of]
 	c := alertChange{kinds: []string{a.kind}, subject: troublePrefix + t.Subject, state: a.state, quiet: t.Quiet, unless: t.Unless,
-		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job, Why: t.Why}}
+		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job, Why: t.Why, Run: t.Run}}
 	if t.Of == TroubleJob {
 		c.run = &jobRun{t.Request, t.Container}
 	}

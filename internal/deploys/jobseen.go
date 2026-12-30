@@ -64,6 +64,7 @@ type seenRuns struct {
 
 type runsOf struct {
 	host string
+	born time.Time // when the stack was made: another may have its ID later
 	// none is a stack without jobs, which is not asked about.
 	none bool
 	// containers are the job containers of the last reading, by ID.
@@ -109,17 +110,17 @@ func (s *Service) jobRunsSeen(stack *store.Stack, containers map[string][]engine
 	s.seen.mu.Lock()
 	defer s.seen.mu.Unlock()
 	e := s.seen.stacks[stack.ID]
-	if e != nil && e.host != on {
+	if e != nil && (e.host != on || !e.born.Equal(stack.CreatedAt)) {
 		e = nil
 	}
 	if e == nil || e.none && len(own) > 0 {
 		if len(own) == 0 {
 			if names, err := s.Requests.DeployedJobsSince(stack.ID, stack.CreatedAt, on); err == nil && len(names) == 0 {
-				s.seen.stacks[stack.ID] = &runsOf{host: on, none: true}
+				s.seen.stacks[stack.ID] = &runsOf{host: on, born: stack.CreatedAt, none: true}
 				return StackRuns{}, false
 			}
 		}
-		e = &runsOf{host: on, changes: 1}
+		e = &runsOf{host: on, born: stack.CreatedAt, changes: 1}
 		s.seen.stacks[stack.ID] = e
 	}
 	if e.none {

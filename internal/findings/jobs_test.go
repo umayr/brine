@@ -246,3 +246,15 @@ func TestUnreadRunsAreNotJudged(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailedRunOfARemovedJobIsPast(t *testing.T) {
+	t.Parallel()
+	job := host.JobStatus{Name: "migrate", Last: aRun("r", host.JobRunFailed)}
+	if said := jobSaid(jobFacts(current(job), left("c-r", "3"))); len(said) != 1 {
+		t.Fatalf("while the recipe has it: %q", said)
+	}
+	job.Removed = true
+	if said := jobSaid(jobFacts(current(job), left("c-r", "3"))); len(said) != 0 {
+		t.Fatalf("once it has not: %q", said)
+	}
+}

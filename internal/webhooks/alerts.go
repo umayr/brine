@@ -531,6 +531,7 @@ type alertItem struct {
 	ServiceWords []string `json:"service_words,omitempty"`
 	Job          string   `json:"job,omitempty"`
 	Why          string   `json:"why,omitempty"`
+	Run          bool     `json:"run,omitempty"`
 }
 
 // alertChange is what one event means for alerts.

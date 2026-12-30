@@ -200,3 +200,21 @@ func TestOnlyStacksWithJobsAreAskedAbout(t *testing.T) {
 		t.Fatalf("after a restart: %d calls, %+v", calls, runs)
 	}
 }
+
+func TestAStackMadeAgainDoesNotShowTheRunsOfTheEarlierOne(t *testing.T) {
+	t.Parallel()
+	s := newSeeing(t)
+	s.lists(nil, ended("a", "c1", agentapi.JobRunState_JOB_RUN_STATE_FAILED))
+	exited := jobContainerOf("c1", "exited")
+	s.see(t, exited)
+	if runs, _ := s.see(t, exited); !runs.Answered || runs.Job("migrate").Last == nil {
+		t.Fatalf("the runs were not read: %+v", runs)
+	}
+	again := *s.stack(t)
+	again.CreatedAt = again.CreatedAt.Add(time.Hour)
+	runs := s.JobRunsSeen([]*store.Stack{&again}, map[string][]engine.ContainerInfo{hostdeploy.LocalHost: {exited}})[again.ID]
+	s.WaitForJobRuns()
+	if runs.Answered || len(runs.Jobs) != 0 {
+		t.Fatalf("it shows the earlier stack's: %+v", runs)
+	}
+}

@@ -166,7 +166,7 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 				// The container of another run would make this one look told.
 				t.Request, t.Container = f.Run, ""
 				if r := runOf(status, f.Run); r != nil {
-					t.Container = r.Container
+					t.Container, t.Run = r.Container, true
 					if f.Kind != findings.JobNotStarted && f.Subject.Container == "" {
 						t.LeftAt = cmp.Or(r.Ended, r.Asked)
 					}
