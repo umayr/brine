@@ -157,9 +157,6 @@ type jobRow struct {
 	Usual string
 	// OnDeploy is what a deploy does with a run.
 	OnDeploy string
-	Skipped  string
-	// SkippedAt is the newest of the times left out.
-	SkippedAt hostStamp
 	// LeftOut is a time of the schedule that was left out on purpose, and why.
 	LeftOut string
 	Runs    []jobRunRow
@@ -260,13 +257,6 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 	default:
 		row.Next, row.NextExact = nextWords(job.Next, now), job.Next.Format("2006-01-02 15:04 MST")
 	}
-	if job.Skipped > 0 {
-		row.Skipped = strconv.Itoa(job.Skipped) + " time"
-		if job.Skipped > 1 {
-			row.Skipped += "s"
-		}
-		row.SkippedAt = timeStamp(job.SkippedAt)
-	}
 	byID := map[string]host.JobRunRecord{}
 	for _, run := range runs {
 		byID[run.ID] = run
@@ -302,8 +292,8 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 		row.LeftOut = at + ", a deploy waited"
 	case job.Current != nil:
 	default:
-		row.Mark, row.Label = "unknown", "Did not start"
-		row.Note = "not started " + at + ", " + waitReason(job.DueWhy)
+		row.Mark, row.Label = "unknown", "Missed"
+		row.Note = "missed " + at + ", " + waitReason(job.DueWhy)
 	}
 }
 

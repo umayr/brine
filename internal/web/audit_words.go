@@ -134,7 +134,6 @@ var auditActions = map[string]string{
 	"host.upgrade":         "Upgrade host",
 	"host.upgrade.request": "Ask to upgrade host",
 	"limits.set":           "Change limits",
-	"time_zone.set":        "Change the time zone",
 
 	"image.pull":          "Pull image",
 	"image.remove":        "Remove image",

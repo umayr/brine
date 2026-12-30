@@ -301,7 +301,7 @@ func TestStackJobRows(t *testing.T) {
 		{name: "paused by nobody known", run: ptr(run(host.JobRunFailed, exited)), job: StackJob{InRecipe: true, Schedule: "sunday 09:00", Paused: &deploys.Pause{}},
 			mark: "wrong", label: "Failed", note: "exited with 1", next: "paused", says: []string{"by someone", `data-job-act="resume"`}},
 		{name: "missed", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Next: time.Date(2026, 3, 11, 7, 40, 0, 0, time.UTC), Due: ago(time.Hour), DueWhy: "host_not_connected"},
-			mark: "unknown", label: "Did not start", note: "not started " + pastWords(ago(time.Hour), now) + ", the host is not connected", next: "tomorrow 07:40", says: []string{`data-job-act="pause"`}},
+			mark: "unknown", label: "Missed", note: "missed " + pastWords(ago(time.Hour), now) + ", the host is not connected", next: "tomorrow 07:40", says: []string{`data-job-act="pause"`}},
 		{name: "missed while it runs", run: ptr(run(host.JobRunRunning)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Due: ago(time.Minute), DueWhy: "host_not_connected"},
 			mark: "running", label: "Running", next: "running 1 h 00 min", says: []string{`data-job-act="stop"`, `data-job-act="pause"`}},
 		{name: "left out by the schedule", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "every 30 min", Due: ago(time.Hour), DueWhy: "job_running"},
@@ -310,8 +310,8 @@ func TestStackJobRows(t *testing.T) {
 			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{"a deploy waited"}},
 		{name: "no longer in the recipe", job: StackJob{JobStatus: host.JobStatus{Removed: true}}, mark: "off", label: "No runs", next: "removed"},
 		{name: "no runs", job: StackJob{Schedule: "daily 03:15"}, mark: "off", label: "No runs", next: "next unknown", says: []string{"No runs</p>", "not known"}},
-		{name: "left out", job: StackJob{JobStatus: host.JobStatus{Skipped: 2, SkippedAt: ago(time.Minute), Usual: 48 * time.Second, OnDeploy: host.JobWait}},
-			mark: "off", label: "No runs", next: "by hand", says: []string{"2 times", "still ran", "48 s", "<dd>waits</dd>"}},
+		{name: "usual length", job: StackJob{JobStatus: host.JobStatus{Usual: 48 * time.Second, OnDeploy: host.JobWait}},
+			mark: "off", label: "No runs", next: "by hand", says: []string{"48 s", "<dd>waits</dd>"}},
 	} {
 		job := c.job
 		job.Name = "media-sync"

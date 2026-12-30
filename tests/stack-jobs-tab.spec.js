@@ -155,9 +155,9 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
-test('a time that did not start is said in the row', async ({ page }) => {
+test('a missed time is said in the row', async ({ page }) => {
   await open(page);
-  await expect(row(page, 'dump-databases').locator('[data-job-note]')).toContainText(/not started .*03:15, the host is not connected/);
+  await expect(row(page, 'dump-databases').locator('[data-job-note]')).toContainText(/missed .*03:15, the host is not connected/);
 });
 
 test('a job is run and stopped from its row', async ({ page }) => {

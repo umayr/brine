@@ -91,10 +91,10 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 		// The host lists no run of it: only Brine's records do.
 		job(nightlyJob, "daily at 02:00 (UTC)", next(2, 0), host.JobAsk, 0),
 	}
-	f.jobs[0].Skipped, f.jobs[0].SkippedAt = 1, ago(34*time.Minute)
 	for i := range 4 {
 		f.jobs[i].InRecipe, f.jobs[i].Zone = true, "UTC"
 	}
+	f.jobs[0].Due, f.jobs[0].DueWhy = ago(34*time.Minute), "job_running"
 	f.jobs[2].Due, f.jobs[2].DueWhy = next(3, 15).AddDate(0, 0, -1), "host_not_connected"
 	f.jobs[3].Paused, f.jobs[3].Next = &deploys.Pause{By: "maya", At: ago(2 * 24 * time.Hour)}, time.Time{}
 	f.weekly = next(9, 0, time.Sunday)

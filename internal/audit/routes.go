@@ -273,7 +273,7 @@ var Routes = map[string]Rule{
 	"POST /settings/registries/test":   {"registry.login.test", nil},
 	"POST /settings/reliability":       {"reliability.set", nil},
 	"POST /settings/limits":            {"limits.set", nil},
-	"POST /settings/time-zone":         {"time_zone.set", nil},
+	"POST /settings/time-zone":         {"time-zone.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},

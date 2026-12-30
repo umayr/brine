@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/jobclock"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -76,9 +77,9 @@ func (h *stackHandler) changeSchedule(w http.ResponseWriter, r *http.Request, wh
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// TimeZone is the time zone of a schedule that names none. From is "set" for the
-// one an owner chose, "container" for Brine's TZ and "none" for UTC without
-// either.
+// TimeZone is the time zone of a schedule that names none. From is "file" for
+// the one the settings file names, "set" for the one an owner chose, "container"
+// for Brine's TZ and "none" for UTC without any.
 type TimeZone struct {
 	Zone string `json:"zone"`
 	From string `json:"from"`
@@ -116,6 +117,8 @@ func (a *API) saveTimeZone(w http.ResponseWriter, r *http.Request, zone string) 
 	switch err := a.Deploys.SetTimeZone(zone); {
 	case errors.Is(err, jobclock.ErrZone):
 		writeError(w, http.StatusBadRequest, "not an IANA time zone, such as Europe/London")
+	case errors.Is(err, settingsfile.ErrSet):
+		writeError(w, http.StatusConflict, err.Error())
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "the time zone could not be saved, so nothing changed")
 	default:

@@ -115,6 +115,8 @@ func TestSettingsFile(t *testing.T) {
 	}
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPut, "/api/groups/" + saved.ID, `{"name":"home","stacks":[],"version":1}`},
+		{http.MethodPut, "/api/time-zone", `{"zone":"Europe/Berlin"}`},
+		{http.MethodDelete, "/api/time-zone", ""},
 		{http.MethodPost, "/api/groups", `{"name":"home","stacks":[]}`},
 		{http.MethodDelete, "/api/groups/" + saved.ID + "?version=1", ""},
 	} {
