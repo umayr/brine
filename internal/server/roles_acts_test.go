@@ -63,7 +63,9 @@ func withStack(t *testing.T) *classFixture {
 }
 
 func (f *classFixture) send(r *http.Request) *httptest.ResponseRecorder {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	// Only so that an answer without an end fails the test: a repository's git
+	// commands take seconds on a busy machine.
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	w := httptest.NewRecorder()
 	f.s.router.ServeHTTP(w, r.WithContext(ctx))
