@@ -206,6 +206,8 @@ func (s *Service) CancelWait(ctx context.Context, stack *store.Stack, by string)
 		}
 	}
 	err = s.held.change(stack.ID, func(w *stackWaits) error {
+		// What began to wait since it was read is cancelled with the rest.
+		was.Deploy, was.Save = w.Deploy, w.Save
 		// The next poll would ask for the commit again.
 		if w.Deploy != nil && w.Deploy.Commit != "" {
 			w.Skip = w.Deploy.Commit

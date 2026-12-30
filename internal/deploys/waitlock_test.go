@@ -144,3 +144,23 @@ func TestAMarkedReviewThatIsNotListedGoesOn(t *testing.T) {
 		t.Fatal("it never went on")
 	}
 }
+
+// Work that begins to wait while a cancel waits for the stack's lock is ended
+// with the rest, not only unlisted.
+func TestACancelEndsWhatBeganToWaitMeanwhile(t *testing.T) {
+	t.Parallel()
+	r, at, _ := waitRig(t)
+	waits(t, r)
+	unlock, err := r.Requests.Hold(t.Context(), "web")
+	testutil.OK(t, err)
+	cancelling, done := waitingAtLock(t.Context()), make(chan error, 1)
+	st := r.stack(t)
+	go func() { done <- r.CancelWait(cancelling, st, "admin") }()
+	<-cancelling.reached
+	testutil.OK(t, r.HoldWork(t.Context(), st, Held{Kind: HeldGit, Host: hostdeploy.LocalHost, Commit: "abc", Asked: at.at}, false))
+	unlock()
+	testutil.OK(t, <-done)
+	if got := r.last["web"]; got.State != "refused" || got.Reason != hostdeploy.WaitCancelled {
+		t.Fatalf("%+v", got)
+	}
+}
