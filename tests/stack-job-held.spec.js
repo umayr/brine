@@ -100,8 +100,13 @@ test('waiting is said on the page, and Cancel ends it', async ({ page }) => {
   await expect(cancelWait(page)).toBeFocused();
   await page.locator('#stack-waits-line').press('Enter');
   await expect(page.locator('[data-waits-who]')).toContainText('the local owner, since');
-  // It is there for a page opened later.
+  // It is there for a page opened later, and beside a new plan that is not sent.
   await page.reload();
+  await expect(line(page)).toHaveText('Waits for job sync');
+  await expect(page.locator('[data-host-ends-wait]')).toHaveCount(0);
+  await page.locator('#host-plan-button').click();
+  await expect(page.locator('[data-host-ends-wait]')).toHaveText('Replaces the deploy that the local owner has waiting');
+  await page.locator('#tab-Overview').click();
   await expect(line(page)).toHaveText('Waits for job sync');
   await cancelWait(page).press('Enter');
   await expect(line(page)).toHaveCount(0);

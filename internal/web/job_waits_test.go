@@ -164,13 +164,13 @@ func TestWaitingIsSaidAndCancelled(t *testing.T) {
 		t.Errorf("who may not deploy: %+v", v)
 	}
 
-	// A newer review takes the waiting one's place and says so.
+	// A newer review says what it would replace, which waits on beside it.
 	review := r.post("/web/stacks/local/web/host/plan", nil).Body.String()
-	if !strings.Contains(review, "Replaces the deploy that the local owner had waiting") {
+	if !strings.Contains(review, "Replaces the deploy that the local owner has waiting") {
 		t.Errorf("the review does not say what it replaces: %s", review)
 	}
-	if body = r.waits(t, ""); !strings.Contains(body, "Not deployed: replaced by a newer plan") {
-		t.Errorf("replaced: %s", body)
+	if body = r.waits(t, ""); !strings.Contains(body, "data-stack-waiting") || strings.Contains(body, "data-waits-ended") {
+		t.Errorf("beside a new plan: %s", body)
 	}
 
 	testutil.OK(t, errorsOnly(r.post(applyWeb, url.Values{"request": {requestID(t, review)}, "wait": {"on"}}).Header().Get("X-Brine-Host-Apply"), "waiting"))

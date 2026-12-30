@@ -193,8 +193,8 @@ type goneService struct {
 }
 
 type hostReviewData struct {
-	// ReplacedWait is who had a review waiting that this one replaced.
-	ReplacedWait                       string
+	// EndsWaitOf is who has another review waiting, which sending this one ends.
+	EndsWaitOf                         string
 	Ref                                string
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -395,8 +395,11 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
-	if rec.ReplacedWait != "" {
-		d.ReplacedWait = personName(rec.ReplacedWait)
+	if stack, err := h.Stacks.Get(rec.StackID); err == nil {
+		// What waits is on the stack's page, which also says when it cannot be read.
+		if now, err := h.Deploys.Waiting(stack); err == nil && now.Review != nil && now.Review.RequestID != rec.RequestID {
+			d.EndsWaitOf = personName(now.Review.Waits.By)
+		}
 	}
 	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
