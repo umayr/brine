@@ -10,7 +10,7 @@ person reads the plan and deploys it.**
 ## Rules
 
 1. **Do not deploy.** Do not call `up`, `down`, `teardown`, `update`, `job`,
-   a job's `run` or `stop`, `restore-data` or `DELETE`, and do not run `dill up`
+   a job's `run`, `stop`, `pause` or `resume`, `restore-data` or `DELETE`, and do not run `dill up`
    or change containers with `docker` or `podman`, unless the person asked for
    that action in this conversation. "Set up X" means: ready to be planned.
 2. **Never handle a secret's value.** Do not ask for one, make one up, print one
@@ -267,6 +267,16 @@ or `unknown`.
 | `POST …/jobs/<job>/run` | Starts the job as last deployed | Deployer |
 | `POST …/job` with `{"job": "<job>"}` | Starts it from the current files. Add `"retry_job": true` only when told to | Deployer |
 | `POST …/jobs/<job>/runs/<run>/stop` | Stops a run that waits or runs | Deployer |
+| `POST …/jobs/<job>/pause` | Keeps a job with a schedule from starting by itself | Deployer |
+| `POST …/jobs/<job>/resume` | Ends the pause. Times that passed meanwhile do not run | Deployer |
+
+A job whose last deploy gave it a `schedule` is started by Brine at each of its
+times. `GET …/jobs` gives such a job `schedule` (`every_seconds`, or `at`, with
+`day` for a weekly one, and the `zone` that counts), `next`, and, while it is
+paused, `paused` with `at` and `by`. The owner's `GET /api/time-zone` gives the
+zone of a schedule that names none and where it comes `from`: `set`, `container`
+(Brine's `TZ`) or `none` (UTC). `PUT` it with `{"zone": "Europe/London"}`;
+`DELETE` goes back to `TZ`, or UTC.
 
 `run` uses the job as last deployed: after a change to a job, deploy first. A plan
 lists such jobs in `jobs`, each `added`, `changed` or `removed`. Deploying them
