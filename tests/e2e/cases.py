@@ -454,7 +454,7 @@ def job(case):
 def meets(case):
     """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""
     brine = brine_of(case)
-    s, _ = deployed(case, brine, jobs=slow_job(45))
+    s, _ = deployed(case, brine, jobs=slow_job(600, again=5))
     data = s.checksums()
 
     def runs():
@@ -476,12 +476,18 @@ def meets(case):
     ensure(stopped["state"] == "stopped" and stopped.get("stopped_by_deploy"), "the first run is stopped, not failed", stopped)
     ensure(ended_run(s, "slow", again["id"])["state"] == "succeeded", "the new run succeeds", runs())
     ensure(len(runs()) == 2, "it was started again once", runs())
-    ensure(s.in_volume("ctl", "wc -l < /d/slow-ended").strip() == "1", "only the new run reached its end")
+    ensure(reached_end(s) == 1, "only the new run reached its end", (reached_end(s), runs()))
     ensure(s.checksums() == data, "the data is as it was")
 
 
-def slow_job(seconds):
-    """a job that has the app's data, so a deploy that replaces app would take it away"""
+def slow_job(seconds, again=None):
+    """a job that has the app's data, so a deploy that replaces app would take it away
+
+    again: how long each run after the first takes. A run that is stopped may
+    still end by itself before the engine kills it, so one that must not reach
+    its end has to be far from it on the slowest machine."""
+    if again is not None:
+        seconds = f"$(if mkdir /ctl/ran 2>/dev/null; then echo {seconds}; else echo {again}; fi)"
     return (f'jobs {{ ["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; '
             f'command {{ "sh"; "-c"; "sleep {seconds}; echo ended >> /ctl/slow-ended" }} '
             f'mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
