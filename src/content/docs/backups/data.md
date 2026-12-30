@@ -39,6 +39,8 @@ The copy goes where your command puts it, often the same disk. To send it elsewh
 
 Keep the checksum, so that a damaged copy never replaces your data. For a database dump, set `saveWhile = "running"`. Without `restore` you can save but not restore.
 
+Save and restore join the stack's network and the service's networks. Podman older than 5 joins only the stack's network.
+
 Brine saves before a deploy or update that changes the service's image. For daily or weekly copies, [set a schedule](/backups/daily/). The service stops while it saves. A failed save stops the update.
 
 The plan lists each save and how long the service may be down. **Update … without saving it** skips the save once.
