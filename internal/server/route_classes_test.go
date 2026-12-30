@@ -259,6 +259,7 @@ var routeClasses = map[string]string{
 	"GET /web/stacks/{host}/{name}/host/snapshots":               "viewer",
 	"GET /web/stacks/{host}/{name}/host/output":                  "viewer",
 	"GET /web/stacks/{host}/{name}/host/status":                  "viewer",
+	"GET /web/stacks/{host}/{name}/host/waits":                   "viewer",
 	"GET /api/stacks/{host}/{name}/updates":                      "viewer",
 	"GET /web/stacks/{host}/{name}/managed-secrets":              "owner",
 	"GET /web/stacks/{host}/{name}/needed-secrets":               "owner",
