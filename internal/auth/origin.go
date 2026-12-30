@@ -21,13 +21,14 @@ func (a *Authenticator) refuseOtherSite(w http.ResponseWriter, r *http.Request) 
 	} else if origins := r.Header.Values("Origin"); len(origins) == 0 || len(origins) == 1 && a.ownOrigin(r, origins[0]) {
 		return false
 	}
-	http.Error(w, "cross-site login rejected", http.StatusForbidden)
+	http.Error(w, "This sign-in came from another address. Open Brine at its own address; a proxy in front of it has to pass the Host header.", http.StatusForbidden)
 	return true
 }
 
 // ownOrigin reports whether origin names an address of this Brine: the one the
 // request is for, --public-url, or the one a trusted proxy says it was asked
-// for. The scheme is not compared, as a proxy may end TLS.
+// for. The scheme is not compared, as a proxy may end TLS, nor is the port,
+// which some proxies leave out: Sec-Fetch-Site allows another port as well.
 func (a *Authenticator) ownOrigin(r *http.Request, origin string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
@@ -37,19 +38,15 @@ func (a *Authenticator) ownOrigin(r *http.Request, origin string) bool {
 	if a.public != nil {
 		own = append(own, a.public.Host)
 	}
-	want := hostAndPort(u.Host)
-	return slices.ContainsFunc(own, func(host string) bool { return hostAndPort(host) == want })
+	want := hostName(u.Host)
+	return slices.ContainsFunc(own, func(host string) bool { return hostName(host) == want })
 }
 
-// hostAndPort is address in one spelling, to compare with another. The default
-// ports of http and https count as no port.
-func hostAndPort(address string) string {
-	host, port, err := net.SplitHostPort(address)
+// hostName is address without its port, in one spelling to compare with another.
+func hostName(address string) string {
+	host, _, err := net.SplitHostPort(address)
 	if err != nil {
-		host, port = strings.Trim(address, "[]"), ""
+		host = strings.Trim(address, "[]")
 	}
-	if port == "80" || port == "443" {
-		port = ""
-	}
-	return net.JoinHostPort(strings.ToLower(host), port)
+	return strings.ToLower(host)
 }
