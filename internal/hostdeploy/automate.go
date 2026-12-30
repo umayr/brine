@@ -42,6 +42,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if err := s.named(&in); err != nil {
 		return AutomateResult{}, err
 	}
+	in.automated = true
 	var out AutomateResult
 	// A restore or an accept is only ever a person's: a trigger, a Git deploy
 	// and a retry name no stack to confirm it.
