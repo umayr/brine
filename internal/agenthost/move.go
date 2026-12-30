@@ -175,6 +175,14 @@ func (s *Service) SurveyMove(in *agentapi.SurveyMoveRequest, stream agentapi.Hos
 		return stream.Send(&agentapi.SurveyMoveResponse{Part: &agentapi.SurveyMoveResponse_Refusal{Refusal: refusal}})
 	}
 	survey.Reasons = append(survey.Reasons, s.unseenReason(ctx, request.Recipe.BindRoot, survey.Items, nil)...)
+	// A move takes the whole stack down.
+	why, err := s.ownStop(ctx, request.Stack, func(string) (bool, error) { return true, nil })
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		survey.Reasons = append(survey.Reasons, host.MoveReason{Code: moveOwnStack, Detail: why})
+	}
 	out, err := fit(&agentapi.SurveyMoveResponse{Part: &agentapi.SurveyMoveResponse_Survey{Survey: &agentapi.MoveSurvey{
 		Host: moveHostMessage(survey.Host), Items: itemMessages(survey.Items), Reasons: reasonMessages(survey.Reasons)}}})
 	if err != nil {
