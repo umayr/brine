@@ -35,7 +35,7 @@ Look up any flag of `brine` and `brine agent`.
 | `--api-token` (`BRINE_API_TOKEN`) | made at first start | Token of the [API](/reference/api/) |
 | `--session-ttl` | `12h` | How long a sign-in lasts |
 | `--secure-cookies` | off | Use when you serve over HTTPS |
-| `--trusted-proxy` | none | Proxy address or range whose `X-Forwarded-For` is believed. Can repeat |
+| `--trusted-proxy` | none | Proxy address or range whose `X-Forwarded-For` and `X-Forwarded-Host` are believed. Can repeat |
 | `--public-url` | none | Address people open, for passkeys and a provider |
 | `--no-auth` | off | No sign-in, for development. Refused unless `--bind` is a loopback address |
 | `--oidc-issuer` | off | Provider's address. Turns on [sign-in through it](/access/provider/) |

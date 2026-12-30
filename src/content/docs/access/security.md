@@ -22,6 +22,8 @@ Never sign in or send a token over plain HTTP from another machine. Anyone on th
 
 If the proxy is on another machine, use a tunnel or a network you trust between them.
 
+Over plain HTTP, sign-in answers `403` unless the proxy passes the `Host` header. A [trusted proxy](/reference/flags/) may send `X-Forwarded-Host` instead.
+
 :::danger
 Never put a proxy in front of `--no-auth`, which turns off sign-in. Use it only on a loopback address, on your own machine, for development.
 :::
