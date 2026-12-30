@@ -80,7 +80,7 @@ func TestOnlyTheCheckCopyIsNotWaitedFor(t *testing.T) {
 	target := filepath.Join(root, "restored")
 	*synced = nil
 	restored := recordSyncs(t, target)
-	_, err = Restore(snapshot, target)
+	_, _, err = Restore(snapshot, target)
 	must(t, err)
 	if want := below(t, target, false); len(want) == 0 || !slices.Equal(*restored, want) {
 		t.Fatalf("restore synced\n%q\nwant\n%q", *restored, want)
@@ -101,7 +101,7 @@ func TestAFailedSyncFailsTheSnapshotAndTheRestore(t *testing.T) {
 	if got := published(t, destination); !slices.Equal(got, []string{name}) {
 		t.Fatal("published", got)
 	}
-	if _, err := Restore(filepath.Join(destination, name), filepath.Join(root, "restored")); err == nil {
+	if _, _, err := Restore(filepath.Join(destination, name), filepath.Join(root, "restored")); err == nil {
 		t.Fatal("an unsynced restore succeeded")
 	}
 }

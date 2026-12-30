@@ -164,9 +164,11 @@ func (h *backupPages) stackBackupOf(ctx context.Context, stack *store.Stack, t w
 		return nil, err
 	}
 	b := &stackBackup{Stack: h.at(stack), Schedule: t, Last: last}
-	if last != nil && findings.NotRunning(last) {
-		if b.Success, err = h.Webhooks.LastBackupSuccess(ctx, t.ID); err != nil {
-			return nil, err
+	if last != nil {
+		if tone, _, _ := findings.BackupResult(last); tone != "ok" {
+			if b.Success, err = h.Webhooks.LastBackupSuccess(ctx, t.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if targets, ok := h.Triggers.(backupTargets); ok {
