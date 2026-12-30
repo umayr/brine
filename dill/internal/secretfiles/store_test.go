@@ -138,6 +138,30 @@ func TestMarkerLifecycle(t *testing.T) {
 	}
 }
 
+// The stamp stays while the file does, and tells one of the same content that
+// took its place.
+func TestStamp(t *testing.T) {
+	root, grant := testRoot(t)
+	if _, err := root.Stamp("app", "db"); err == nil {
+		t.Fatal("a file that is not there has a stamp")
+	}
+	stamp := func() string {
+		t.Helper()
+		got, err := root.Stamp("app", "db")
+		must(t, err)
+		return got
+	}
+	must(t, root.Write("app", "db", grant, []byte("one")))
+	first := stamp()
+	if _, _, err := root.Read("app", "db", grant); err != nil || stamp() != first {
+		t.Fatal("reading changed the stamp", err)
+	}
+	must(t, root.Write("app", "db", grant, []byte("one")))
+	if stamp() == first {
+		t.Fatal("a replaced file has the stamp of the old one")
+	}
+}
+
 func TestExternalFilesAreNeverChanged(t *testing.T) {
 	root, grant := testRoot(t)
 	p := path(t, root, "db")

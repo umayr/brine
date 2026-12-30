@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -164,6 +165,24 @@ func (r Root) Inspect(stack, name string, grant Grant) (managed bool, err error)
 func (r Root) Read(stack, name string, grant Grant) ([]byte, string, error) {
 	data, rev, _, err := r.read(stack, name, grant)
 	return data, rev, err
+}
+
+// Stamp changes whenever the file is replaced or written, and says nothing of
+// its content.
+func (r Root) Stamp(stack, name string) (string, error) {
+	if _, err := r.Path(stack, name); err != nil {
+		return "", InvalidRequest
+	}
+	dir, err := r.stack(stack, false)
+	if err != nil {
+		return "", err
+	}
+	defer unix.Close(dir)
+	st, err := stat(dir, name)
+	if err != nil {
+		return "", Unavailable
+	}
+	return fmt.Sprintf("%d-%d.%09d", st.Ino, st.Ctim.Sec, st.Ctim.Nsec), nil
 }
 
 func (r Root) read(stack, name string, grant Grant) ([]byte, string, bool, error) {

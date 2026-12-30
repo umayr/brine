@@ -235,7 +235,7 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 		if err != nil {
 			return err
 		}
-		return r.blocked(n, last, false)
+		return r.blocked(ctx, n, last, false)
 	}
 	for _, n := range names {
 		if err := visit(n); err != nil {
@@ -288,7 +288,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		return err
 	}
 	retry := r.retry && n == r.named
-	if err := r.blocked(n, last, retry); err != nil {
+	if err := r.blocked(ctx, n, last, retry); err != nil {
 		return err
 	}
 	for _, d := range j.DependsOn {
@@ -625,7 +625,7 @@ func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision str
 				record.outcome = jobUnknown
 				break
 			}
-			record.timedOut = !state.StartedAt.IsZero() && state.FinishedAt.Sub(state.StartedAt) >= time.Duration(seconds)*time.Second
+			record.timedOut = Overran(state, time.Duration(seconds)*time.Second)
 		}
 		record.outcome = jobFailed
 		if !record.timedOut && j.Succeeded(state.ExitCode) {
@@ -633,6 +633,12 @@ func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision str
 		}
 	}
 	return record, nil
+}
+
+// Overran is whether, by the engine's own times, a container that has ended ran
+// as long as its timeout or longer.
+func Overran(state orchestrator.JobState, timeout time.Duration) bool {
+	return !state.StartedAt.IsZero() && state.FinishedAt.Sub(state.StartedAt) >= timeout
 }
 
 // forgetJobs removes, after a deployment of the whole stack, the containers of
@@ -675,9 +681,15 @@ func (d *deployment) forgetJobs(ctx context.Context) error {
 
 // blocked reports why a new attempt must not start. A check that never started
 // does not block: it changes nothing, so it is just run.
-func (r *jobRun) blocked(n string, last jobRecord, retry bool) error {
+func (r *jobRun) blocked(ctx context.Context, n string, last jobRecord, retry bool) error {
 	name := jobContainerName(r.stack, n)
+	busy, err := pending(ctx, n)
+	if err != nil {
+		return err
+	}
 	switch {
+	case busy:
+		return blockedError{fmt.Errorf("job %q has a run that has not ended: wait for it, or stop it", n)}
 	case last.outcome == jobRunning:
 		return blockedError{fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)}
 	case !retry && (last.outcome == jobCreated && !r.cfg.Checks()[n] || last.outcome == jobUnknown):

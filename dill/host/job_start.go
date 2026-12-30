@@ -11,7 +11,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
-	"github.com/umayr/brine/dill/internal/log"
+	logger "github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -25,8 +25,9 @@ func jobRunID(request Request, requestID, job string) string {
 	return hex.EncodeToString(sum[:])[:32]
 }
 
-// jobBusy refuses to start a job while one that would be started has a run that
-// has not ended, or runs.
+// jobBusy refuses a job while one that would be run has a run that has not
+// ended. job_start refuses one whose container runs as well; job leaves that to
+// its own plan.
 func (h *Host) jobBusy(ctx context.Context, engine orchestrator.Engine, engineID string, ev *evaluated) error {
 	file, err := h.readJobs(engineID, ev.stack)
 	if err != nil {
@@ -36,6 +37,9 @@ func (h *Host) jobBusy(ctx context.Context, engine orchestrator.Engine, engineID
 	for _, job := range append(jobChain(ev.cfg, ev.cfg.Jobs[name].AfterJobs), name) {
 		if notes := file.Jobs[job]; notes != nil && notes.current() != nil {
 			return &Error{Reason: ReasonJobRunning, Detail: detail(fmt.Sprintf("job %q has a run that has not ended", job), ev.values)}
+		}
+		if ev.request.Action != JobStart {
+			continue
 		}
 		state, err := engine.InspectJob(ctx, core.JobContainerName(ev.stack, job))
 		switch {
@@ -49,11 +53,13 @@ func (h *Host) jobBusy(ctx context.Context, engine orchestrator.Engine, engineID
 	return nil
 }
 
-// unstartedRuns tells core which containers made for a run were never started
-// and never will be: those of a run that no records name, or that ended. Records
-// that cannot be read say nothing, and the container then stays in the way.
-func (h *Host) unstartedRuns(ctx context.Context, engineID func() string, stack string) context.Context {
-	return core.WithUnstartedRuns(ctx, func(job, run string) bool {
+// recordedJobs tells core what the records say of the stack's jobs: which
+// containers made for a run were never started and never will be, those of a run
+// that no records name or that ended, and which jobs have a run that has not
+// ended. Records that cannot be read say nothing of the first, so that the
+// container stays in the way, and refuse the second.
+func (h *Host) recordedJobs(ctx context.Context, engineID func() string, stack string) context.Context {
+	ctx = core.WithUnstartedRuns(ctx, func(job, run string) bool {
 		id := engineID()
 		if id == "" {
 			return false
@@ -64,6 +70,18 @@ func (h *Host) unstartedRuns(ctx context.Context, engineID func() string, stack 
 		}
 		found := file.entry(job, run)
 		return found == nil || found.State.Ended()
+	})
+	return core.WithPendingRuns(ctx, func(job string) (bool, error) {
+		id := engineID()
+		if id == "" {
+			return false, nil
+		}
+		file, err := h.readJobs(id, stack)
+		if err != nil {
+			return false, err
+		}
+		notes := file.Jobs[job]
+		return notes != nil && notes.current() != nil, nil
 	})
 }
 
@@ -99,6 +117,8 @@ func (a *applyRun) startJobs(ctx context.Context) error {
 		}
 		return err
 	}
+	// Told once the first is started, so that a watcher does not try to.
+	defer a.h.runs.send()
 	if applyHook != nil {
 		applyHook("recorded")
 	}
@@ -113,6 +133,10 @@ func (a *applyRun) startJobs(ctx context.Context) error {
 // recordRuns records, in one change, that every run waits: each for the one
 // before it.
 func (a *applyRun) recordRuns(ctx context.Context, prepared []core.PreparedJob) error {
+	hidden := make([]jobHidden, len(prepared))
+	for i, p := range prepared {
+		hidden[i] = a.hiddenValues(ctx, p)
+	}
 	asked := time.Now().UTC()
 	return a.h.changeJobs(ctx, a.engineID, a.stack, func(f *jobFile) error {
 		for i, p := range prepared {
@@ -129,6 +153,7 @@ func (a *applyRun) recordRuns(ctx context.Context, prepared []core.PreparedJob) 
 			}
 			kept := f.entry(p.Name, p.Run)
 			kept.Timeout, kept.SuccessExitCodes = p.Timeout, slices.Clone(p.SuccessExitCodes)
+			kept.Since, kept.jobHidden = asked, hidden[i]
 			for _, need := range p.Needs {
 				kept.Needs = append(kept.Needs, jobNeed(need))
 			}
@@ -140,7 +165,7 @@ func (a *applyRun) recordRuns(ctx context.Context, prepared []core.PreparedJob) 
 	})
 }
 
-// jobReadTimeout bounds each look at the engine as a run is started.
+// jobReadTimeout bounds each look at the engine for a run.
 const jobReadTimeout = 30 * time.Second
 
 func readWithin[T any](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
@@ -149,76 +174,152 @@ func readWithin[T any](ctx context.Context, read func(context.Context) (T, error
 	return read(ctx)
 }
 
-// startJobRun starts the run, if it still waits, for no other job, and every
-// service it needs is ready at one look. A service that is starting leaves it
-// waiting for that one; one that is stopped or unhealthy fails it, and the runs
-// that wait for it. What the engine does not say leaves it waiting. The caller
-// holds the stack's lock.
+// startJobRun starts the run, if it still waits, for no other job, nobody has
+// stopped it, and every service it needs is ready at one look. A service that is
+// starting leaves it waiting for that one, for as long as the need allows; one
+// that is stopped or unhealthy fails it, and the runs that wait for it. What the
+// engine does not say leaves it waiting. A run that had an attempt has its
+// container started again, and one that was started already, which only was not
+// recorded, is recorded. The caller holds the stack's lock.
 func (h *Host) startJobRun(ctx context.Context, engine orchestrator.Engine, engineID, stack, id string) error {
 	file, err := h.readJobs(engineID, stack)
 	if err != nil {
 		return err
 	}
-	run := file.run(id)
-	if run == nil || run.State != JobRunWaiting || run.WaitsFor != nil && run.WaitsFor.Kind == JobRun {
+	found := file.run(id)
+	if found == nil {
+		return nil
+	}
+	run := *found
+	if run.State != JobRunWaiting || run.StoppedBy != "" || run.waitsForJob() {
 		return nil
 	}
 	fail := func(reason Reason, about *Resource, why string) error {
-		return h.failJobRun(ctx, engine, engineID, stack, run.Job, id, reason, about, why)
+		return h.failJobRun(ctx, engine, engineID, stack, run, reason, about, why)
 	}
-	var starting *Resource
+	inspect := func(ctx context.Context) (orchestrator.JobState, error) { return engine.InspectJob(ctx, run.Container) }
+	// Gone after a start was asked for, it may have run.
+	lost := func() error { return h.loseJobRun(ctx, engine, engineID, stack, run) }
+	running := func(at time.Time) error {
+		err := h.recordRunning(ctx, engineID, stack, run, at)
+		atJobPoint("running")
+		return err
+	}
+	// The container comes first: one that was started counts, whatever the
+	// services do since.
+	state, err := readWithin(ctx, inspect)
+	if errors.Is(err, orchestrator.ErrNotFound) {
+		if run.Starting {
+			return lost()
+		}
+		return fail(ReasonEngineError, nil, "the run's container is gone")
+	}
+	if err != nil {
+		return err
+	}
+	if !run.unstarted(state) {
+		return running(state.StartedAt)
+	}
+	needs, err := lookAtNeeds(ctx, engine, stack, run)
+	switch {
+	case needs.failed != nil:
+		return fail(ReasonUnhealthy, needs.failed, needs.why)
+	case err != nil:
+		return err
+	case needs.starting != nil:
+		return h.waitsFor(ctx, engineID, stack, run, needs.starting)
+	}
+	asked, err := h.markStarting(ctx, engineID, stack, run)
+	if err != nil || !asked {
+		return err
+	}
+	atJobPoint("starting")
+	start, cancel := context.WithTimeout(ctx, changeDeadline)
+	startErr := engine.StartJob(start, run.Container)
+	cancel()
+	atJobPoint("started")
+	state, err = readWithin(ctx, inspect)
+	switch {
+	case errors.Is(err, orchestrator.ErrNotFound):
+		return lost()
+	case err != nil && startErr != nil:
+		return err
+	case err != nil:
+		// It started, and only its time is not known.
+		state = orchestrator.JobState{}
+	case run.unstarted(state) && answered(startErr):
+		return fail(ReasonEngineError, nil, "the engine did not start its container")
+	case run.unstarted(state):
+		return startErr
+	}
+	return running(state.StartedAt)
+}
+
+// recordRunning records that the run's next attempt was started.
+func (h *Host) recordRunning(ctx context.Context, engineID, stack string, run jobRunEntry, at time.Time) error {
+	return h.changeRun(ctx, engineID, stack, run, func(kept *jobRunEntry, r *JobRunRecord) {
+		kept.Starting = false
+		r.State, r.WaitsFor, r.Attempt, r.Started = JobRunRunning, nil, run.Attempt+1, at
+		r.Ended, r.ExitCode = time.Time{}, nil
+	})
+}
+
+func (e jobRunEntry) waitsForJob() bool { return e.WaitsFor != nil && e.WaitsFor.Kind == JobRun }
+
+// unstarted is whether the container has yet to be started for the run's next
+// attempt.
+func (e jobRunEntry) unstarted(state orchestrator.JobState) bool {
+	return state.Created || e.Attempt > 0 && !state.Running && state.StartedAt.Equal(e.Retried)
+}
+
+// markStarting notes, before the engine is asked, that the run's start is under
+// way. It reports false when the run is not to be started any more.
+func (h *Host) markStarting(ctx context.Context, engineID, stack string, run jobRunEntry) (bool, error) {
+	asked := false
+	err := h.changeRun(ctx, engineID, stack, run, func(kept *jobRunEntry, r *JobRunRecord) {
+		if asked = r.StoppedBy == ""; asked {
+			kept.Starting = true
+		}
+	})
+	return asked && err == nil, err
+}
+
+// waitsFor notes the service that holds the run back, or with nil that none
+// does.
+func (h *Host) waitsFor(ctx context.Context, engineID, stack string, run jobRunEntry, service *Resource) error {
+	if run.WaitsFor == service || run.WaitsFor != nil && service != nil && *run.WaitsFor == *service {
+		return nil
+	}
+	return h.changeRun(ctx, engineID, stack, run, func(_ *jobRunEntry, r *JobRunRecord) { r.WaitsFor = service })
+}
+
+// jobNeeds is one look at the services a run needs.
+type jobNeeds struct {
+	starting *Resource // the first that is not ready yet
+	failed   *Resource // one that the run fails for, and why
+	why      string
+}
+
+// lookAtNeeds looks once at each service the run needs. An error is what the
+// engine did not say.
+func lookAtNeeds(ctx context.Context, engine orchestrator.Engine, stack string, run jobRunEntry) (jobNeeds, error) {
+	var out jobNeeds
 	var unsaid error
 	for _, need := range run.Needs {
 		ready, err := serviceReady(ctx, engine, stack, need)
 		service := &Resource{Kind: Container, Name: need.Container, Service: need.Service}
 		switch {
 		case errors.Is(err, orchestrator.ErrConditionFailed):
-			return fail(ReasonUnhealthy, service, detail(err.Error(), nil))
+			return jobNeeds{failed: service, why: detail(err.Error(), nil)}, nil
 		case err != nil:
 			unsaid = err
-		case !ready && starting == nil:
-			starting = service
+		case !ready && time.Since(run.Since) > need.Limit:
+			return jobNeeds{failed: service, why: fmt.Sprintf("service %q was not ready after %s", need.Service, need.Limit)}, nil
+		case !ready && out.starting == nil:
+			out.starting = service
 		}
 	}
-	switch {
-	case unsaid != nil:
-		return unsaid
-	case starting != nil:
-		return h.changeRun(ctx, engineID, stack, run.Job, id, func(r *JobRunRecord) { r.WaitsFor = starting })
-	}
-
-	inspect := func(ctx context.Context) (orchestrator.JobState, error) { return engine.InspectJob(ctx, run.Container) }
-	gone := func() error { return fail(ReasonEngineError, nil, "the run's container is gone") }
-	state, err := readWithin(ctx, inspect)
-	if errors.Is(err, orchestrator.ErrNotFound) {
-		return gone()
-	}
-	if err != nil {
-		return err
-	}
-	// One that is no longer created was started, and that was not recorded.
-	if state.Created {
-		start, cancel := context.WithTimeout(ctx, changeDeadline)
-		startErr := engine.StartJob(start, run.Container)
-		cancel()
-		state, err = readWithin(ctx, inspect)
-		switch {
-		case errors.Is(err, orchestrator.ErrNotFound):
-			return gone()
-		case err != nil && startErr != nil:
-			return err
-		case err != nil:
-			// It started, and only its time is not known.
-			state = orchestrator.JobState{}
-		case state.Created && answered(startErr):
-			return fail(ReasonEngineError, nil, "the engine did not start its container")
-		case state.Created:
-			return startErr
-		}
-	}
-	return h.changeRun(ctx, engineID, stack, run.Job, id, func(r *JobRunRecord) {
-		r.State, r.WaitsFor, r.Attempt, r.Started = JobRunRunning, nil, 1, state.StartedAt
-	})
+	return out, unsaid
 }
 
 // serviceReady looks once at a service that a job needs. One that is stopped,
@@ -256,47 +357,18 @@ func serviceReady(ctx context.Context, engine orchestrator.Engine, stack string,
 	return false, nil
 }
 
-// changeRun changes the record of a run that still waits.
-func (h *Host) changeRun(ctx context.Context, engineID, stack, job, id string, change func(*JobRunRecord)) error {
+// changeRun changes the record of a run that still waits, for the attempt it was
+// read for.
+func (h *Host) changeRun(ctx context.Context, engineID, stack string, was jobRunEntry, change func(*jobRunEntry, *JobRunRecord)) error {
 	return h.changeJobs(ctx, engineID, stack, func(f *jobFile) error {
-		found := f.entry(job, id)
-		if found == nil || found.State != JobRunWaiting {
-			return nil
+		found := f.entry(was.Job, was.ID)
+		if found == nil || found.State != JobRunWaiting || found.Attempt != was.Attempt {
+			return errUnchanged
 		}
 		run := found.JobRunRecord
-		change(&run)
+		change(found, &run)
 		return f.put(run)
 	})
-}
-
-// failJobRun records that a waiting run could not start, and that the runs which
-// wait for it did not either. Their containers are then removed: left there they
-// would look like jobs that may have run.
-func (h *Host) failJobRun(ctx context.Context, engine orchestrator.Engine, engineID, stack, job, id string, reason Reason, about *Resource, why string) error {
-	var failed []JobRunRecord
-	err := h.changeJobs(ctx, engineID, stack, func(f *jobFile) error {
-		for next := f.entry(job, id); next != nil && next.State == JobRunWaiting; next = f.run(next.Next) {
-			run := next.JobRunRecord
-			run.State, run.WaitsFor = JobRunFailed, nil
-			run.Reason, run.About, run.Detail = reason, about, why
-			if run.ID != id {
-				run.Reason, run.About = ReasonJobFailed, &Resource{Kind: JobRun, Name: job}
-				run.Detail = fmt.Sprintf("job %s was not started", job)
-			}
-			if err := f.put(run); err != nil {
-				return err
-			}
-			failed = append(failed, run)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for _, run := range failed {
-		removeUnstarted(ctx, engine, stack, run.Job, run.ID)
-	}
-	return nil
 }
 
 // removeUnstarted removes the job's container if it was made for this run and

@@ -75,7 +75,7 @@ func PlanJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 		if err != nil {
 			return err
 		}
-		if err := r.blocked(n, last, retry && n == name); err != nil {
+		if err := r.blocked(ctx, n, last, retry && n == name); err != nil {
 			return err
 		}
 		steps = append(steps, JobStep{Name: n, ID: last.id, Last: last.outcome.String()})

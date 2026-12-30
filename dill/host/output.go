@@ -183,7 +183,8 @@ type tailWriter struct {
 func (w *tailWriter) Write(p []byte) (int, error) {
 	limit := cmp.Or(w.limit, outputReadBytes)
 	if w.data = append(w.data, p...); len(w.data) > limit {
-		w.data, w.cut = append([]byte(nil), w.data[len(w.data)-limit:]...), true
+		// Not copied: a long log would be copied whole at each write.
+		w.data, w.cut = w.data[len(w.data)-limit:], true
 	}
 	return len(p), nil
 }

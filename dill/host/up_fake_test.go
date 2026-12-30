@@ -70,6 +70,10 @@ type upEngine struct {
 	health func(*upContainer) string
 	// hangs, if set, says which job containers keep running until stopped.
 	hangs func(*upContainer) bool
+	// started, if set, is told of each container as it has started. realTime
+	// stamps them with the clock of this machine.
+	started  func(*upContainer)
+	realTime bool
 	// fullPools refuses a network that names no subnet, as an engine does
 	// whose own address pools are used up.
 	fullPools bool
@@ -249,6 +253,9 @@ func notFound(w http.ResponseWriter, what string) {
 }
 
 func (e *upEngine) now() string {
+	if e.realTime {
+		return time.Now().UTC().Format(time.RFC3339Nano)
+	}
 	e.clock++
 	return time.Date(2030, 1, 1, 0, 0, e.clock, 0, time.UTC).Format(time.RFC3339Nano)
 }
@@ -418,8 +425,11 @@ func (e *upEngine) start(c *upContainer) {
 	if c.status == "running" {
 		return
 	}
-	c.status, c.startedAt = "running", e.now()
+	c.status, c.startedAt, c.finishedAt, c.end = "running", e.now(), "", nil
 	c.starts++
+	if e.started != nil {
+		defer e.started(c)
+	}
 	c.read = ""
 	for _, m := range e.mounts(c) {
 		if m["Type"] == "bind" {
@@ -519,6 +529,7 @@ type upRig struct {
 	vars           map[string]string
 	rollback       bool
 	prune          bool
+	options        host.Options
 	restore        map[string]string
 	images         map[string]string // pins, which a restore needs
 	timeout        time.Duration
@@ -557,7 +568,7 @@ func newUpRig(t *testing.T, recipe string, files map[string]string, set ...func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &upRig{t: t, engine: engine, h: h, root: root, bindRoot: bindRoot, vars: map[string]string{"VERSION": "1"}}
+	return &upRig{t: t, engine: engine, h: h, options: options, root: root, bindRoot: bindRoot, vars: map[string]string{"VERSION": "1"}}
 }
 
 func (r *upRig) write(rel, body string) {

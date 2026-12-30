@@ -193,11 +193,12 @@ func TestRecordsOfJobsChangedAtOnceAreAllKept(t *testing.T) {
 func TestDamagedJobRecordsAreNotReplaced(t *testing.T) {
 	t.Parallel()
 	for name, data := range map[string]string{
-		"cut": `{"version":1,"stack":"shop","jobs":{"sync"`, "newer": `{"version":2,"stack":"shop","jobs":{}}`,
-		"another stack": `{"version":1,"stack":"blog","jobs":{}}`, "no jobs": `{"version":1,"stack":"shop"}`,
-		"no notes":        `{"version":1,"stack":"shop","jobs":{"sync":null}}`,
-		"of another job":  `{"version":1,"stack":"shop","jobs":{"sync":{"runs":[{"id":"a","job":"x"}]}}}`,
-		"run without ID":  `{"version":1,"stack":"shop","jobs":{"sync":{"runs":[{"job":"sync"}]}}}`,
+		"cut": `{"version":1,"stack":"shop","jobs":{"sync"`, "newer": `{"version":2,"engine":"engine","stack":"shop","jobs":{}}`,
+		"another stack": `{"version":1,"engine":"engine","stack":"blog","jobs":{}}`, "no jobs": `{"version":1,"engine":"engine","stack":"shop"}`,
+		"another engine":  `{"version":1,"engine":"other","stack":"shop","jobs":{}}`,
+		"no notes":        `{"version":1,"engine":"engine","stack":"shop","jobs":{"sync":null}}`,
+		"of another job":  `{"version":1,"engine":"engine","stack":"shop","jobs":{"sync":{"runs":[{"id":"a","job":"x"}]}}}`,
+		"run without ID":  `{"version":1,"engine":"engine","stack":"shop","jobs":{"sync":{"runs":[{"job":"sync"}]}}}`,
 		"empty":           ``,
 		"not even object": `[]`,
 	} {

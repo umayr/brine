@@ -757,7 +757,9 @@
 // a job has its own. A manual job that comes before it has to have succeeded,
 // and is kept in the plan, not run; the job that is named runs whether or not
 // it is manual. A job that is still running is refused, and so is one whose
-// last attempt has no known exit unless [Request.RetryJob] is set. A service in
+// last attempt has no known exit unless [Request.RetryJob] is set. A job with a
+// run that has not ended is refused with [ReasonJobRunning], RetryJob or not,
+// and a hook that would run it is refused as for a running job. A service in
 // the job's dependsOn that is still starting is waited for, for as long as its
 // health check can take to decide, as a [StepHealth]. One that is stopped,
 // unhealthy or not ready in time ends the request with [ReasonUnhealthy], and the
@@ -786,8 +788,8 @@
 // fails it with [ReasonUnhealthy], a start that the engine refuses fails it with
 // [ReasonEngineError], and the runs that wait for a failed one fail with
 // [ReasonJobFailed]; none of those keeps a container. A start that the engine did
-// not answer is told by the container. Nothing is waited for, and nothing reads
-// yet how a run ended: it stays as Apply left it.
+// not answer is told by the container. Apply waits for nothing:
+// [Host.WatchJobs] does.
 //
 // No run is started before it is recorded, so the outcome is never unknown and an
 // interrupted request is failed with [ReasonInterrupted]: it does not block its
@@ -808,6 +810,38 @@
 // Records that cannot be read are [ReasonStateUnavailable], and are not written
 // over. A log of which Dill does not know every secret value is not kept, and
 // the run says [JobLogUnavailable].
+//
+// # Watching runs
+//
+// [Host.WatchJobs] brings the runs in the records of the host's engine to their
+// end, until its context ends. One works on a state folder and engine at a time.
+// A program that starts jobs keeps it running: without one a run stays as it
+// is, and a container runs on past its timeout. What ended meanwhile is read
+// from its container later. The watcher reads the records again when this Host
+// starts or stops a run, and every 30 seconds. Records it cannot read it logs
+// and leaves. While the engine does not answer it changes no run.
+//
+// A waiting run starts once the run before it has succeeded and its services are
+// ready. For the start the watcher takes the stack's lock without waiting, and
+// while the stack is busy, blocked or moving the run waits. One that waits
+// longer for a service than its health check can take to decide, counted from
+// when it could first have started, fails with [ReasonUnhealthy].
+//
+// How a run ended is read from its container, by the engine's own times. One
+// that ran as long as its timeout failed with [ReasonTimeout]; any other by the
+// job's successful exit codes, and with [ReasonOutOfMemory] or [ReasonExited].
+// A container that is gone, or whose end the engine lost, is [JobRunUnknown]. At
+// the timeout the container is stopped. A failed attempt with attempts left
+// starts the same container again, and the run waits until it has. The runs
+// after one that did not succeed fail with [ReasonJobFailed], or are stopped as
+// it was. [Host.StopJobRun] stops a run that waits or runs.
+//
+// The log of all attempts, at most its last 5000 lines, is kept before the end
+// is recorded. To remove the known values from it the records say where they
+// are, never what they are: the variables the recipe set, the places of other
+// known values in the container's environment and command, and the job's secret
+// files, which are read again. So a secret file that was replaced while the job
+// ran no longer says what the job was given, and that value is not removed.
 //
 // # Panics
 //

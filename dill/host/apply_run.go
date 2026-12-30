@@ -107,7 +107,7 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()
-	res, err = apply(a, h.unstartedRuns(a.notingRange(ctx), func() string { return a.engineID }, a.stack))
+	res, err = apply(a, h.recordedJobs(a.notingRange(ctx), func() string { return a.engineID }, a.stack))
 	if res.Outcome == OutcomeSucceeded && a.ev != nil {
 		a.noteCommands()
 	}

@@ -56,7 +56,7 @@ func (r *jobRun) prepare(ctx context.Context, n string, j *config.Job, run strin
 	if err != nil {
 		return out, err
 	}
-	if err := r.blocked(n, last, r.retry && n == r.named); err != nil {
+	if err := r.blocked(ctx, n, last, r.retry && n == r.named); err != nil {
 		return out, err
 	}
 	for _, d := range j.DependsOn {
@@ -88,4 +88,21 @@ func WithUnstartedRuns(ctx context.Context, f func(job, run string) bool) contex
 func unstarted(ctx context.Context, job, run string) bool {
 	f, ok := ctx.Value(unstartedKey{}).(func(string, string) bool)
 	return ok && run != "" && f(job, run)
+}
+
+type pendingKey struct{}
+
+// WithPendingRuns has a job of which f says that a recorded run has not ended
+// refused as one that runs: its container may be waiting to be started, or to
+// be started again.
+func WithPendingRuns(ctx context.Context, f func(job string) (bool, error)) context.Context {
+	return context.WithValue(ctx, pendingKey{}, f)
+}
+
+func pending(ctx context.Context, job string) (bool, error) {
+	f, ok := ctx.Value(pendingKey{}).(func(string) (bool, error))
+	if !ok {
+		return false, nil
+	}
+	return f(job)
 }
