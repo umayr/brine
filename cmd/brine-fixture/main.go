@@ -117,7 +117,10 @@ func main() {
 		}
 	}
 	if *syntheticJobs {
-		for _, name := range jobStacks {
+		if _, err := createGitStack(st, gardenStack, fixturePkl(gardenStack), &store.GitSource{URL: "https://example.invalid/fixture/garden.git", Branch: "main", AutoDeploy: true}); err != nil {
+			log.Fatal(err)
+		}
+		for _, name := range append(slices.Clone(jobStacks), pantryStack, cellarStack) {
 			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
 			if _, err := st.Create(name, pkl); err != nil {
 				log.Fatal(err)
@@ -287,9 +290,12 @@ func main() {
 			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
 			// Networks are only kept in the fixture's memory.
 			jobsOnly := *syntheticJobs && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/job-tab/")
+			// Choosing what to do about a held request, and cancelling a wait.
+			heldOnly := *syntheticJobs && (r.Method == http.MethodPost && slices.Contains([]string{"/web/stacks/local/" + pantryStack + "/host/apply", "/web/stacks/local/" + cellarStack + "/host/apply"}, r.URL.Path) ||
+				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly && !heldOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -330,7 +336,12 @@ func main() {
 		stack, err := st.Find("", name)
 		return *syntheticManaged || err == nil && stack.CreatedAt.After(serving)
 	}
-	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins, lacks)
+	var jobRuns *heldRuns
+	if *syntheticJobs {
+		jobRuns, deps.Standing = &heldRuns{over: map[string]bool{}}, authn
+		r.Get("/fixture/held", jobRuns.set)
+	}
+	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, jobRuns, eng, manager, logins, lacks)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -405,6 +416,10 @@ func main() {
 		}
 	}
 	if *syntheticJobs {
+		if err := seedHeld(service, st); err != nil {
+			log.Fatal(err)
+		}
+		go service.RunWaits(context.Background())
 		pages.StackJobs = newFixtureJobs(time.Now())
 		if err := seedNightlyRuns(service.Requests.Store, idOf(jobsStack), time.Now().UTC()); err != nil {
 			log.Fatal(err)

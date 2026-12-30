@@ -79,6 +79,11 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 }
 
 func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreamingServer[agentapi.ApplyResponse]) error {
+	// A request that a job held up succeeds once it is sent.
+	if _, ok := held[in.GetRequest().GetStack()]; a.held != nil && ok {
+		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
+			RequestId: in.GetRequestId(), Stack: in.GetRequest().GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "succeeded"}}})
+	}
 	if !a.rollback {
 		return a.Service.Apply(in, stream)
 	}
