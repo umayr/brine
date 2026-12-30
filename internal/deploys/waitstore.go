@@ -1,6 +1,7 @@
 package deploys
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -57,12 +58,14 @@ type waitStore struct {
 	path   string // empty: in memory only
 	stacks map[store.StackID]stackWaits
 	broken error
+	// lists has a lock for each stack, apart from mu: see listing.
+	lists map[store.StackID]chan struct{}
 }
 
 var ErrWaitsUnread = hostdeploy.Named("state_unavailable", hostdeploy.NewNotSent("what waits for jobs cannot be read"))
 
 func openWaitStore(path string) *waitStore {
-	s := &waitStore{path: path, stacks: map[store.StackID]stackWaits{}}
+	s := &waitStore{path: path, stacks: map[store.StackID]stackWaits{}, lists: map[store.StackID]chan struct{}{}}
 	if path == "" {
 		return s
 	}
@@ -92,8 +95,42 @@ func (s *waitStore) all() map[store.StackID]stackWaits {
 	return maps.Clone(s.stacks)
 }
 
+// listing has one review of a stack at a time be marked and then listed, so that
+// an older mark never takes a newer one's place. Marking waits for the stack's
+// lock, so mu is not held meanwhile.
+func (s *waitStore) listing(ctx context.Context, id store.StackID) (unlock func(), err error) {
+	l := s.list(id)
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// tryListing is listing for the loop, which waits for no stack.
+func (s *waitStore) tryListing(id store.StackID) (unlock func(), ok bool) {
+	l := s.list(id)
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, true
+	default:
+		return nil, false
+	}
+}
+
+func (s *waitStore) list(id store.StackID) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lists[id] == nil {
+		s.lists[id] = make(chan struct{}, 1)
+	}
+	return s.lists[id]
+}
+
 // change saves what f makes of a stack's waits. Nothing changes where f fails or
-// the result cannot be saved.
+// the result cannot be saved. f only changes: mu is every stack's, so it takes
+// no lock, calls no host and reads no record.
 func (s *waitStore) change(id store.StackID, f func(*stackWaits) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
