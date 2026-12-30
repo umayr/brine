@@ -104,8 +104,11 @@ test('waiting is said on the page, and Cancel ends it', async ({ page }) => {
   await page.reload();
   await expect(line(page)).toHaveText('Waits for job sync');
   await cancelWait(page).press('Enter');
-  await expect(page.locator('[data-waits-ended]')).toContainText('Not deployed: cancelled');
-  await expect(cancelWait(page)).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
+  await expect(page.locator('[data-waits-ended]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('#stack-waits')).toBeAttached();
+  await expect(line(page)).toHaveCount(0);
 });
 
 test('the line turns into the deploy once the run has ended', async ({ page }) => {

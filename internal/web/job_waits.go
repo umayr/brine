@@ -168,9 +168,10 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 		}
 		return v
 	}
-	if ended := now.Ended; ended != nil && !h.sentAfter(stack, ended.CreatedAt) {
+	// One that was cancelled needs no word: the page says what is not deployed.
+	if ended := now.Ended; ended != nil && ended.WaitEnded != hostdeploy.WaitCancelled && !h.sentAfter(stack, ended.CreatedAt) {
 		v.Ended, v.Level = notDone(ended.ActionName())+": "+waitReason(ended.WaitEnded), levelWrong
-		if ended.WaitEnded == hostdeploy.WaitCancelled || ended.WaitEnded == hostdeploy.WaitReplaced {
+		if ended.WaitEnded == hostdeploy.WaitReplaced {
 			v.Level = levelWaiting
 		}
 	}

@@ -176,7 +176,7 @@ func TestWaitingIsSaidAndCancelled(t *testing.T) {
 	testutil.OK(t, errorsOnly(r.post(applyWeb, url.Values{"request": {requestID(t, review)}, "wait": {"on"}}).Header().Get("X-Brine-Host-Apply"), "waiting"))
 	testutil.OK(t, r.handler.Deploys.CancelWait(t.Context(), stack, "admin"))
 	body = r.waits(t, "?since="+url.QueryEscape(since[1]))
-	if !strings.Contains(body, "Not deployed: cancelled") || strings.Contains(body, "data-waits-record") {
+	if strings.Contains(body, "data-waits-ended") || strings.Contains(body, "data-stack-waiting") || strings.Contains(body, "data-waits-record") {
 		t.Errorf("cancelled: %s", body)
 	}
 
