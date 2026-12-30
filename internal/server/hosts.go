@@ -42,6 +42,10 @@ func (s *Server) openDeploys() error {
 	}
 	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
+	deps.WaitFile = filepath.Join(s.Config.DataDir, "job-waits.json")
+	if s.Auth != nil {
+		deps.Standing = s.Auth
+	}
 	// Opened after this, where it is.
 	deps.Webhooks = func() *webhooks.Service { return s.webhooks }
 	deps.Waits = func(st *store.Stack) ([]string, time.Time) {

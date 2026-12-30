@@ -97,6 +97,18 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 		return result
 	}
 	out, err := d.s.gitDeployer.Now(ctx, st.ID)
+	if out.Held != nil && err == nil {
+		waits, err := d.hold(ctx, st, t, request, out.Held.Runs, out.Commit)
+		if err == nil {
+			return waits
+		}
+		result.Reason = d.s.deploys.Reason(err)
+		return result
+	}
+	if out.Cancelled {
+		result.Reason = hostdeploy.WaitCancelled
+		return result
+	}
 	if sent, ok := sentResult(out.Deploy); ok {
 		return sent
 	}

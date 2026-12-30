@@ -160,6 +160,10 @@ func inspectAll(ctx context.Context, eng engine.Engine, listed []engine.Containe
 // not replaced, so that coming back reports only what differs and a host that
 // is offline is never said to have stopped anything.
 func (s *Server) observeHost(ctx context.Context, read fleet.HostRead) {
+	// A host that connects may have jobs a deploy stopped.
+	if paired, connected := read.Current(); paired && ctx.Err() == nil {
+		s.deploys.HostSeen(read.Host.ID, connected && read.Err == nil)
+	}
 	if s.webhooks == nil {
 		return
 	}

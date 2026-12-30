@@ -282,7 +282,12 @@ func (k *keeper) request(s keptSample, action hostdeploy.Action, services []stri
 	k.requests++
 	k.mu.Unlock()
 	defer func() { k.mu.Lock(); k.requests--; k.mu.Unlock() }()
-	return true, k.work.Request(k.ctx, s.stack, action, services, alone)
+	err = k.work.Request(k.ctx, s.stack, action, services, alone)
+	// A job is in the way: nothing was tried.
+	if held := (*hostdeploy.JobsError)(nil); errors.As(err, &held) {
+		return false, nil
+	}
+	return true, err
 }
 
 // storage looks at the app's storage. It starts what waited for it, and tells
