@@ -256,7 +256,10 @@ export const pictures = {
   },
 
   jobs: async ({ page }) => {
-    await opened(page, '/stacks/nas/rss?tab=history', 'Ran backup', 'job backup');
+    await page.go('/stacks/nas/rss?tab=jobs');
+    await page.locator('#job-backup-opens').click();
+    await page.locator('#job-backup [data-job-run] button.ui-opens').first().click();
+    await page.locator('#job-backup [data-job-run]').first().getByText('Exit code').waitFor();
     return {};
   },
 

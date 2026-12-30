@@ -87,7 +87,7 @@ A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, s
 
 **Stop** ends a job that runs or waits. Only an owner or a deployer can run or stop jobs.
 
-![A stack with a job and the result of its last run](shot:jobs)
+![The Jobs tab with a job and its last run open](shot:jobs)
 
 The tab does not list runs inside a deploy. Find those in **History**. Set schedules on [**Backups**](/backups/daily/#set-the-schedule).
 

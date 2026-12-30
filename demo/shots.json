@@ -18,7 +18,7 @@
   "variables": "Variables of a stack",
   "secrets": "The Secrets panel of a stack: one set, one missing",
   "secret-bind": "Binding a secret to a provider, or typing its value",
-  "jobs": "A stack with a job and the result of its last run",
+  "jobs": "The Jobs tab with a job and its last run open",
   "image-update": "The update line of a stack and its rule",
   "updates-settings": "Settings, Updates",
   "backups-tab": "The Backups tab of a stack, with a daily backup and its last runs",
