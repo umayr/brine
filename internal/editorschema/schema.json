@@ -682,7 +682,7 @@
       }
     },
     "ContainerSnapshot": {
-      "doc": "Saves a service's data before an update changes its image, by a command run\nin a container of its own. Dill does not know where the data goes. It saves\nonly: restoring is by hand.\n\nThe command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,\n`DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is\nattached to the stack network. Exit 0 means saved.",
+      "doc": "Saves a service's data before an update changes its image, by a command run\nin a container of its own. Dill does not know where the data goes. It saves\nonly: restoring is by hand.\n\nThe command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,\n`DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is\nattached to the stack network. `save` and `restore` also join the service's\nown networks, without its aliases and addresses, except on Podman older than\n5 (`remove` does not). Exit 0 means saved.",
       "props": {
         "image": {
           "type": "ImageReference",

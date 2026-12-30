@@ -472,10 +472,7 @@ func (a *Authenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) {
-	// Login has no session yet, so no CSRF token: refuse browser-marked
-	// cross-site submissions (login CSRF).
-	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
-		http.Error(w, "cross-site login rejected", http.StatusForbidden)
+	if a.refuseOtherSite(w, r) {
 		return
 	}
 	// Anyone can post here: a name, a password and where to go next.
@@ -750,6 +747,9 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		data.Notice = "That sign-in has ended. Sign in again."
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Under no-referrer, which the provider's way back sets, a browser posts
+	// this form with Origin "null", which refuseOtherSite refuses.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = loginTemplate.Execute(w, data)

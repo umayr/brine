@@ -1,0 +1,4 @@
+{{with .Refusal}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+{{if .Problem}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Problem "Why" .Why "Role" "status" "Attr" (attr "data-jobs-unread" ""))}}
+{{else if .Jobs}}<ul class="stack-rows" aria-label="Jobs">{{range .Jobs}}{{template "ui/job-row" .}}{{end}}</ul>
+{{else}}<p class="ui-none">No jobs</p>{{end}}

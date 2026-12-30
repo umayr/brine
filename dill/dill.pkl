@@ -637,7 +637,9 @@ class SnapshotKeep {
 ///
 /// The command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,
 /// `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is
-/// attached to the stack network. Exit 0 means saved.
+/// attached to the stack network. `save` and `restore` also join the service's
+/// own networks, without its aliases and addresses, except on Podman older than
+/// 5 (`remove` does not). Exit 0 means saved.
 class ContainerSnapshot extends Container {
   /// Appended to the image's entrypoint, so on an image with none the first is
   /// the executable. It must not be blank.

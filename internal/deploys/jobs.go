@@ -117,35 +117,41 @@ func (s *Service) JobRun(ctx context.Context, stack store.StackID, job, run stri
 // shown and never logged or kept. A run without a log has none, or one that is
 // unavailable, and no text.
 func (s *Service) JobLog(ctx context.Context, stack store.StackID, job, run string) (string, host.JobLogState, error) {
+	text, state, _, err := s.JobOutput(ctx, stack, job, run)
+	return text, state, err
+}
+
+// JobOutput is JobLog with what the host said of a log that it cannot show.
+func (s *Service) JobOutput(ctx context.Context, stack store.StackID, job, run string) (text string, state host.JobLogState, why string, err error) {
 	if !hostdeploy.ValidRequestID(run) {
-		return "", "", ErrNoRun
+		return "", "", "", ErrNoRun
 	}
 	client, name, err := s.jobsClient(stack)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, hostdeploy.PlanAnswerTimeout)
 	defer cancel()
 	resp, err := client.ReadJobLog(ctx, &agentapi.ReadJobLogRequest{Stack: name, Job: job, RunId: run})
 	if err != nil {
-		return "", "", failedCall(err)
+		return "", "", "", failedCall(err)
 	}
 	switch refusal := resp.GetRefusal(); {
 	case refusal.GetReason() == "log_unavailable":
-		return "", host.JobLogUnavailable, nil
+		return "", host.JobLogUnavailable, refusal.GetDetail(), nil
 	// Dill's word for no log, of a run there is as of one there is not.
 	case refusal.GetReason() == string(host.ReasonNotFound):
 		record, err := s.JobRun(ctx, stack, job, run)
 		if err != nil || record.Log == host.JobLogNone {
-			return "", host.JobLogNone, err
+			return "", host.JobLogNone, "", err
 		}
-		return "", host.JobLogUnavailable, nil
+		return "", host.JobLogUnavailable, "", nil
 	case refusal != nil:
-		return "", "", &hostdeploy.Refused{Refusal: refusal}
+		return "", "", "", &hostdeploy.Refused{Refusal: refusal}
 	case resp.GetLog() == nil:
-		return "", "", ErrHostSilent
+		return "", "", "", ErrHostSilent
 	}
-	return resp.GetLog().GetText(), logState(resp.GetLog().GetState()), nil
+	return resp.GetLog().GetText(), logState(resp.GetLog().GetState()), "", nil
 }
 
 // StartJob starts the job as it was last deployed, with the files the host kept

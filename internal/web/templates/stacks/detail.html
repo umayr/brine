@@ -25,6 +25,7 @@
     <button type="button" id="tab-Overview" role="tab" aria-controls="panel-Overview" aria-selected="{{$overview}}" tabindex="{{if $overview}}0{{else}}-1{{end}}" data-stack-tab="Overview" data-tip="Overview (1)">Overview</button>
     {{if .CanRun}}<button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="{{not $overview}}" tabindex="{{if $overview}}-1{{else}}0{{end}}" data-stack-tab="Compose" data-key="c" data-tip="Compose (c)">Compose</button>{{end}}
     <button type="button" id="tab-Logs" role="tab" aria-controls="panel-Logs" aria-selected="false" tabindex="-1" data-stack-tab="Logs" data-key="l" data-tip="Logs (l)">Logs</button>
+    {{if .JobTab}}<button type="button" id="tab-Jobs" role="tab" aria-controls="panel-Jobs" aria-selected="false" tabindex="-1" data-stack-tab="Jobs" data-palette-action="Run job">Jobs</button>{{end}}
     {{if .CanOwn}}<button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" data-behind>Variables</button>{{end}}
     {{if .DataFiles}}<button type="button" id="tab-Files" role="tab" aria-controls="panel-Files" aria-selected="false" tabindex="-1" data-stack-tab="Files" data-behind>Files</button>{{end}}
     <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" data-behind>History</button>
@@ -36,6 +37,7 @@
     <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
   </details>
   <button type="button" hx-get="/web/stacks/{{$ref}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-live" id="stack-containers-refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}<span>Refresh</span></button>
+  {{if .JobTab}}<button type="button" hx-get="/web/stacks/{{$ref}}/job-tab" hx-target="[data-job-tab]" hx-swap="innerHTML" hx-sync="[data-job-tab]:replace" class="ui-live" id="stack-jobs-refresh" hidden>{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}
   </div>
   {{if .ManagedSecrets}}<div id="stack-secrets-needed" class="ui-alerts" hx-get="/web/stacks/{{$ref}}/needed-secrets" hx-trigger="load, brine:stack-changed from:body, git-refresh from:body, click from:#stack-containers-refresh" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":30000}'></div>{{end}}
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
@@ -155,6 +157,12 @@
     {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true "Stack" $ref)}}
   </section>
 
+  {{if .JobTab}}
+  <section id="panel-Jobs" role="tabpanel" aria-labelledby="tab-Jobs" tabindex="0" class="stack-section" hidden>
+    <div data-job-tab hx-get="/web/stacks/{{$ref}}/job-tab" hx-trigger="intersect once, jobs-refresh" hx-target="this" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}'><div class="stack-loading" role="status">Loading jobs…</div></div>
+  </section>
+  {{end}}
+
   {{if .CanOwn}}
   <section id="panel-Variables" role="tabpanel" aria-labelledby="tab-Variables" tabindex="0" class="stack-section" hidden>
     {{template "ui/stack-variables" .}}
@@ -216,6 +224,7 @@
 {{if .Drift}}<script src="{{static "stack-drift.js"}}" defer></script>{{end}}
 <script src="{{static "stack-page.js"}}" defer></script>
 <script src="{{static "stack-workspace.js"}}" defer></script>
+{{if .JobTab}}<script src="{{static "stack-jobs-tab.js"}}" defer></script>{{end}}
 {{if .CanOwn}}<script src="{{static "stack-variables.js"}}" defer></script>{{end}}
 {{if .Stack.Git}}<script src="{{static "stack-push.js"}}" defer></script>{{end}}
 {{if or .Stack.Host .LocalDeploy}}<script src="{{static "host-deploy.js"}}" defer></script>{{end}}

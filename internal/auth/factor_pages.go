@@ -9,7 +9,6 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"strings"
 	"time"
 	"unicode"
 )
@@ -95,8 +94,7 @@ func (a *Authenticator) HandleSignInFactor(w http.ResponseWriter, r *http.Reques
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPost {
-		if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
-			http.Error(w, "cross-site login rejected", http.StatusForbidden)
+		if a.refuseOtherSite(w, r) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)

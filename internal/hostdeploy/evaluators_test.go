@@ -132,6 +132,10 @@ var evaluators = map[string]string{
 	"agenthost.Service.CheckMoveTarget":    "the host's side of a request that Brine let through",
 	"agenthost.Service.ListJobs":           lastDeploy,
 	"api.stackHandler.jobs":                "asks the host, which takes the list of the last deploy that succeeded and evaluates nothing",
+	"web.deployedJobs.Jobs":                lastDeploy,
+	"web.keptRuns.Jobs":                    lastDeploy,
+	"web.jobPages.find":                    lastDeploy,
+	"web.jobPages.tab":                     lastDeploy,
 	"cmd/brine-fixture.fixtureAgent.Apply": "the browser tests' host",
 }
 

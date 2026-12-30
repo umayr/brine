@@ -60,6 +60,7 @@ func main() {
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full or unreadable (deploy records unreadable)")
 	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
+	syntheticJobs := flag.Bool("synthetic-jobs", false, "adds stacks whose Jobs tab is answered from memory; requires --auth; nothing runs")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticVersions := flag.Bool("synthetic-versions", false, "with --synthetic-rollback, a stack \"wiki\" whose files can be saved, deployed and restored and their history cleared, in the fixture's own temporary data")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
@@ -70,7 +71,7 @@ func main() {
 	if *syntheticAgents || *syntheticFactors {
 		*withAuth = true
 	}
-	if *syntheticRollback {
+	if *syntheticRollback || *syntheticJobs {
 		*withAuth = true
 	}
 	if *syntheticActivity {
@@ -113,6 +114,14 @@ func main() {
 		}
 		if err != nil {
 			log.Fatal(err)
+		}
+	}
+	if *syntheticJobs {
+		for _, name := range jobStacks {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
 		}
 	}
 	if *syntheticVersions {
@@ -277,9 +286,10 @@ func main() {
 			// Its files are in memory, and the setting is the fixture's own.
 			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
 			// Networks are only kept in the fixture's memory.
+			jobsOnly := *syntheticJobs && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/job-tab/")
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -391,6 +401,12 @@ func main() {
 		}
 		defer stop()
 		if err := seedActivity(service.Requests.Store, dir, *activityMode); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *syntheticJobs {
+		pages.StackJobs = newFixtureJobs(time.Now())
+		if err := seedNightlyRuns(service.Requests.Store, idOf(jobsStack), time.Now().UTC()); err != nil {
 			log.Fatal(err)
 		}
 	}

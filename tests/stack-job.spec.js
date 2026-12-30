@@ -27,21 +27,25 @@ for (const theme of ['dark', 'light']) {
     test(`a job is chosen, reviewed, and retried only when the host asks for it: ${theme} ${label}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize(size);
-      // The fixture cannot evaluate this recipe, so its jobs are unknown.
-      // At phone width Run job is in the sheet behind More.
+      // The host refuses a restart here for a job that has not run: the refusal offers to run it, by keyboard too.
+      const open = page.locator('#plan-result [data-host-run-job]');
       const runJob = async () => {
-        if (size.width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
-        await page.locator('#host-job-button').click();
+        await page.locator('#host-restart-button').click();
+        await open.focus();
+        await page.keyboard.press('Enter');
       };
-      await page.goto(new URL(stackPath('observability'), baseURL).href);
+      // A list of jobs that cannot be read offers nothing to run.
+      await page.route('**/homepage/jobs', route => route.abort());
+      await page.goto(new URL(stackPath('homepage'), baseURL).href);
       await runJob();
-      await expect(page.locator('#host-job-form [data-jobs-unknown]')).toBeVisible();
+      await expect(page.locator('#host-job-form')).toContainText('The jobs are unknown');
       await expect(page.locator('#host-job-form select')).toHaveCount(0);
+      await page.unroute('**/homepage/jobs');
       await page.goto(new URL(stackPath('homepage'), baseURL).href);
       const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
       const form = page.locator('#host-job-form');
       await expect(form).toBeHidden();
-      const open = page.locator('#host-job-button');
+      await expect(page.locator('#host-job-button')).toHaveCount(0);
       await runJob();
       await expect(open).toHaveAttribute('aria-expanded', 'true');
       const name = form.getByLabel('Job');

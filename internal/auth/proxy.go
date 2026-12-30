@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -22,12 +23,28 @@ func ParseProxy(text string) (netip.Prefix, error) {
 	return prefix.Masked(), nil
 }
 
+type forwardedHostKey struct{}
+
+// forwardedHosts are the hosts a trusted proxy says r was asked for, none from
+// any other sender. Proxies behind one another may each add theirs.
+func forwardedHosts(r *http.Request) []string {
+	sent, _ := r.Context().Value(forwardedHostKey{}).([]string)
+	var out []string
+	for _, value := range sent {
+		for host := range strings.SplitSeq(value, ",") {
+			out = append(out, strings.TrimSpace(host))
+		}
+	}
+	return out
+}
+
 // TrustProxies makes a request that comes from one of proxies carry the address
 // the proxy says it is from, so that sign-in limits and the audit log see the
 // person and not the proxy. X-Forwarded-For is read from the right, up to the
 // first address that is not a proxy: whatever stands left of that one, its
 // sender chose. With no proxies, or from any other address, the header is not
-// read. Nothing else is taken from it.
+// read. The only other header taken from a proxy is X-Forwarded-Host, which
+// forwardedHosts gives.
 func TrustProxies(proxies []netip.Prefix, next http.Handler) http.Handler {
 	if len(proxies) == 0 {
 		return next
@@ -63,7 +80,7 @@ func TrustProxies(proxies []netip.Prefix, next http.Handler) http.Handler {
 				break
 			}
 		}
-		out := r.Clone(r.Context())
+		out := r.Clone(context.WithValue(r.Context(), forwardedHostKey{}, r.Header.Values("X-Forwarded-Host")))
 		out.RemoteAddr = net.JoinHostPort(client.String(), "0")
 		next.ServeHTTP(w, out)
 	})

@@ -92,7 +92,6 @@ if (group && sheet) {
     const button = event.target.closest('button');
     if (!button || reason(button)) return;
     sheet.close();
-    if (button.id === 'host-job-button') requestAnimationFrame(() => document.getElementById('host-job-form')?.scrollIntoView({ block: 'nearest' }));
   }, true);
 
   PHONE.addEventListener('change', arrange);
