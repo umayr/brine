@@ -796,14 +796,22 @@
 // stack. A container it made and recorded no run for was never started. The next
 // run of its job removes it and needs no [Request.RetryJob].
 //
+// [ApplyRequest.Cause] and [ApplyRequest.Actor] say why the named job was asked
+// for and by whom, and go into its run.
+//
 // # Runs of jobs
 //
 // A [JobRunRecord] is a run that is started and then looked at, so that it does
 // not hold its stack. A job of a hook or a check is part of its request and has
 // none. [Host.JobRuns] lists what is kept of a job: the run that waits or runs,
 // the last 20 that ended and the newest that failed, each with what it wrote in
-// [Host.JobLog]. When it last succeeded, and how long its last 20 successes ran,
-// is kept apart from the runs. A run that ended stays as it ended.
+// [Host.JobLog], which also reads that of a run that has not ended. When it last
+// succeeded, and how long its last 20 successes ran, is kept apart from the
+// runs. A run that ended stays as it ended.
+//
+// [Host.Jobs] lists a stack's jobs without its recipe: an [Up] that succeeds
+// records which there are, and a [Down], [Remove] or [Teardown] of the whole
+// stack forgets them. Their runs stay.
 //
 // They live in [Options.StateDir], under a lock of their own that is held only
 // while they are read and written, and taken after the stack's where both are.

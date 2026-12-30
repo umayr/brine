@@ -65,6 +65,9 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkStopRuns(request.StopRuns); err != nil {
 		return Result{}, err
 	}
+	if err := checkAsked(request); err != nil {
+		return Result{}, err
+	}
 	fingerprint := marshal(struct {
 		Request Request
 		Digest  string

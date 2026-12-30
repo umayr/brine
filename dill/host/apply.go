@@ -26,6 +26,13 @@ type ApplyRequest struct {
 	// Logins. Only a chain with [JobAsk] needs to be named; an ID of no run that
 	// is in the way, or of one that has ended, is ignored.
 	StopRuns []string
+	// Cause and Actor say why the run of [Request.JobName] was asked for, and by
+	// whom, in at most 200 bytes. Only [JobStart] takes them, and they go into
+	// that run's record: the runs before it are [JobRunAfterJob]. Cause is
+	// [JobRunByPerson], which empty means, [JobRunBySchedule] or
+	// [JobRunAfterDeploy]. They are no part of Digest.
+	Cause JobRunCause
+	Actor string
 }
 
 // EventKind is a step of an operation.
