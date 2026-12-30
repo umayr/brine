@@ -80,21 +80,27 @@ A check must change nothing. It cannot be manual, be in another hook, or mount a
 
 ## Run it by hand
 
-1. Press **Run job** on the stack's page.
-2. Choose the job and press **Plan job**.
-3. Read the plan and apply.
+A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, schedule and next time.
+
+1. Press **Run now** on the job's line. It runs as last deployed.
+2. Press the job's name, then a run, to see its log.
+
+**Stop** ends a job that runs or waits. Only an owner or a deployer can run or stop jobs.
 
 ![A stack with a job and the result of its last run](shot:jobs)
 
+The tab does not list runs inside a deploy or a scheduled backup. Find those in **History**. Set schedules on [**Backups**](/backups/daily/#set-the-schedule).
+
 ## Fix a failed job
 
-The result shows why and the job's last 20 lines. For more, run `docker logs` or `podman logs` on the kept `dill-job-…` container.
+For a run on **Jobs**, open it. For a job in a deploy, open that line in **History**.
 
 | Result | Do |
 |---|---|
-| Failed | Fix it and run it again |
-| Still running | Wait, or stop the container on the host |
-| Unknown | The stack is blocked. Check what the job changed, press **Unblock**, then **Plan a retry** |
+| Failed | Fix it and run it again. **Run now** needs a deploy first to use changed files |
+| Still running | Wait, or press **Stop**. In a deploy, stop the container on the host |
+| Unknown in a deploy | The stack is blocked. Check what the job changed, press **Unblock**, then **Plan a retry** |
+| Unknown on **Jobs** | Check what it changed, then press **Run now**. If Brine asks for a retry, press **Run job**, **Plan job**, **Plan a retry** |
 
 A job waits until the services in its `dependsOn` are healthy. If one is stopped or unhealthy, the job does not start.
 
@@ -104,6 +110,11 @@ Jobs that run after a service do not run again if a deploy fails before them. Ru
 <summary>A manual job stops a deploy</summary>
 
 A manual job cannot be in `afterUp` or a down hook. In `beforeUp`, or another job's `afterJobs`, it must have succeeded for this version first. Otherwise the deploy is refused and changes nothing.
+
+1. Press **Run job** beside the refusal. It uses the current files.
+2. Choose the job and press **Plan job**.
+3. Read the plan and apply.
+4. When the job has succeeded, plan the deploy again.
 
 A changed image, command or setting makes it count as not run.
 
@@ -141,7 +152,7 @@ Brine never retries an unknown job by itself. Set `attempts`, up to 5, to retry 
 <details>
 <summary>More about jobs</summary>
 
-A job run shows in **History** but is not a deploy. Down and Teardown remove job containers and their records.
+Starting a job by hand shows in **History**, but is not a deploy. **Down** and **Teardown** remove job containers and the **Jobs** tab.
 
 To use a job as a backup, see [Back up on a schedule](/backups/daily/#write-the-job). All settings are in [All fields](/recipes/fields/).
 

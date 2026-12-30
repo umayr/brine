@@ -30,7 +30,6 @@ At the top, **Plan**, **Update**, **Restart**, **Stop** and **Start** show a rev
 | **Plan** | Shows what a [deploy](/stacks/deploy/) would change |
 | **Update** | Pulls newer [images](/updates/images/), then plans |
 | **Restart**, **Stop**, **Start** | Acts on containers that exist |
-| **Run job** | Runs one of the stack's [jobs](/stacks/jobs/) |
 | **Restore** | Puts [earlier files](/stacks/file-versions/) back, not data. Deploys nothing. Owner only, not for Git stacks |
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
 | **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
@@ -69,6 +68,7 @@ The label takes an `http` or `https` address, or a bare host name, which opens w
 | **Overview** | The last deploy, what needs you, and the containers |
 | **Compose** | The stack's files, with **Validate** and [**Edit**](/stacks/editor/) |
 | **Logs** | All containers together, or one of them |
+| **Jobs** | [Jobs](/stacks/jobs/#run-it-by-hand), only for a stack that has them |
 | **Variables** | [Variables](/stacks/variables/) and [secrets](/stacks/secrets/) |
 | **Files** | The [data](/stacks/data/) of the stack, when it can be browsed |
 | **History** | Each request, who started it, its steps and output, [**Go back**](/stacks/going-back/) and [file versions](/stacks/file-versions/) |

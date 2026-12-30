@@ -47,7 +47,7 @@ Keep a copy of the repository password somewhere else. Without it the backups ca
 
 2. Set the secrets `backup-password`, `backup-restic-rest-username` and `backup-restic-rest-password`.
 3. Deploy.
-4. Press **Run job** and run `backup-tools` once, then `init` once. Until then every save fails, and so does each update that needs one.
+4. Open the **Jobs** tab and press **Run now** on `backup-tools`. After it succeeds, do the same for `init`. Until both succeed, every save fails, and so does each update that needs one.
 5. [Set a schedule](/backups/daily/#set-the-schedule) with **Stack data**. To copy while the app runs, choose the job `backup`.
 
 Give each stack its own `address`. Two stacks of the same name that share one remove each other's backups, even from two hosts or two Brines.
