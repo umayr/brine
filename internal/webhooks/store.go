@@ -208,7 +208,7 @@ func (s *Service) prune(ctx context.Context) error {
 		"DELETE FROM observations WHERE updated<?",
 		"DELETE FROM metadata_mutations WHERE state IN ('published','aborted') AND updated<?",
 		"DELETE FROM lifecycle_records WHERE terminal_sent=1 AND updated<?",
-		`DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown')
+		`DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown','waiting')
 		AND NOT (COALESCE(json_extract(CAST(binding AS TEXT),'$.action'),'')='backup' AND EXISTS(SELECT 1 FROM triggers t WHERE t.id=incoming_requests.trigger_id)
 		AND rowid IN (
 			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id ORDER BY x.created DESC,x.rowid DESC LIMIT 1),
