@@ -80,7 +80,7 @@ Brine refuses to replace its own container. Do it on the host:
 4. Stop if the plan changes anything but Brine's own service. Variables, secret files and relative folders that Brine keeps are missing here.
 5. Run the same command with `up` in place of `plan`.
 
-An agent in a stack does not upgrade itself. Do the same on its host, with its data folder.
+An agent in a stack does not upgrade itself. Do the same on its host, with `-v /var/lib/brine-agent:/var/lib/brine-agent` in place of the data volume.
 
 <details>
 <summary>When a host shows Refused</summary>
