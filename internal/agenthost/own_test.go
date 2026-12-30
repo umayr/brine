@@ -135,18 +135,56 @@ func TestTheAgentDoesNotStopItsOwnStack(t *testing.T) {
 	}
 }
 
-func TestStartAndUpOfTheAgentsOwnStackAreNotRefused(t *testing.T) {
+func TestTheAgentDoesNotReplaceItsOwnContainer(t *testing.T) {
 	t.Parallel()
-	for action, verb := range map[agentapi.DeployAction]host.Verb{
-		agentapi.DeployAction_DEPLOY_ACTION_START: host.VerbStart,
-		agentapi.DeployAction_DEPLOY_ACTION_UP:    host.VerbRecreate,
+	const (
+		up       = agentapi.DeployAction_DEPLOY_ACTION_UP
+		recovery = agentapi.DeployAction_DEPLOY_ACTION_RECOVER
+		brine    = "Brine cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
+		agent    = "The Brine agent cannot replace its own container; run dill up in a one-off container with its data, as the upgrade page shows"
+		unread   = "The Brine agent cannot inspect its own container, so it cannot tell whether this replaces it"
+	)
+	left := func(id string) []host.Change {
+		c := changed("agent", host.VerbRemove)
+		c.Container = &host.ContainerInfo{ID: id}
+		return []host.Change{c}
+	}
+	for name, tc := range map[string]struct {
+		action     agentapi.DeployAction
+		stack      string
+		changes    []host.Change
+		takeOver   []string
+		local      bool
+		unreadable bool
+		want       string
+	}{
+		"replaced":                  {action: up, stack: "brine", changes: []host.Change{changed("agent", host.VerbRecreate)}, want: agent},
+		"replaced beside others":    {action: up, stack: "brine", changes: []host.Change{changed("web", host.VerbRecreate), changed("agent", host.VerbRecreate)}, want: agent},
+		"replaced, Brine's machine": {action: up, stack: "brine", local: true, changes: []host.Change{changed("agent", host.VerbRecreate)}, want: brine},
+		"no longer in the recipe":   {action: up, stack: "brine", changes: []host.Change{changed("agent", host.VerbRemove)}, want: agent},
+		"only another service":      {action: up, stack: "brine", changes: []host.Change{changed("web", host.VerbRecreate), changed("agent", host.VerbNone)}},
+		"another stack":             {action: up, stack: "shop", changes: []host.Change{changed("agent", host.VerbRecreate)}},
+		"not inspectable":           {action: up, stack: "shop", unreadable: true, changes: []host.Change{changed("web", host.VerbRecreate)}, want: unread},
+		"nothing replaced":          {action: up, stack: "shop", unreadable: true, changes: []host.Change{changed("web", host.VerbCreate)}},
+		"taken over":                {action: up, stack: "shop", takeOver: []string{"me"}, want: agent},
+		"another taken over":        {action: up, stack: "shop", takeOver: []string{"other"}},
+		"a recover of it":           {action: recovery, stack: "brine", changes: left("me"), want: agent},
+		"a recover of the other":    {action: recovery, stack: "brine", changes: left("other")},
+		"started":                   {action: agentapi.DeployAction_DEPLOY_ACTION_START, stack: "brine", changes: []host.Change{changed("agent", host.VerbStart)}},
 	} {
-		c, fake, service, _ := deploying(t)
-		service.Engine, service.Self = ownEngine{Engine: service.Engine}, "me"
-		fake.changes = []host.Change{changed("agent", verb)}
-		if got := refused(t, c, fake, "request-1", &agentapi.DeployRequest{Action: action, Stack: "brine"}); got != "" {
-			t.Errorf("%s: %q", action, got)
-		}
+		t.Run(name, func(t *testing.T) {
+			c, fake, service, _ := deploying(t)
+			own := ownEngine{Engine: service.Engine}
+			if tc.unreadable {
+				own.err = errors.New("no answer")
+			}
+			service.Engine, service.Self, service.OwnDataFolder = own, "me", tc.local
+			fake.changes = tc.changes
+			request := &agentapi.DeployRequest{Action: tc.action, Stack: tc.stack, TakeOver: tc.takeOver}
+			if got := refused(t, c, fake, "request-1", request); got != tc.want {
+				t.Fatalf("refused with %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

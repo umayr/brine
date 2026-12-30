@@ -28,8 +28,8 @@ type waitsView struct {
 	Items []waitItem
 	// Button cancels it all, and is empty for who may not deploy.
 	Button string
-	// Ended says why a wait ended, in a few words, and Level marks it.
-	Ended, Level string
+	// Ended says why a wait ended, in a few words.
+	Ended string
 	// Unread says that what waits is not known.
 	Unread bool
 	// Record is the request that was sent since the wait the page knew of.
@@ -63,7 +63,7 @@ var waitReasons = map[string]string{
 	"cannot_wait":              "only a signed-in person can wait",
 	"nothing_to_wait_for":      "no job held it up",
 	"nothing_waits":            "nothing was waiting",
-	webhooks.ReasonReplaced:    "replaced by a newer plan",
+	webhooks.ReasonReplaced:    "replaced by a newer deploy",
 	hostdeploy.WaitCancelled:   "cancelled",
 	hostdeploy.WaitNotAsked:    "who asked may no longer deploy",
 	"job_running":              "a job is running",
@@ -170,10 +170,7 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 	}
 	// One that was cancelled needs no word: the page says what is not deployed.
 	if ended := now.Ended; ended != nil && ended.WaitEnded != hostdeploy.WaitCancelled && !h.sentAfter(stack, ended.CreatedAt) {
-		v.Ended, v.Level = notDone(ended.ActionName())+": "+waitReason(ended.WaitEnded), levelWrong
-		if ended.WaitEnded == hostdeploy.WaitReplaced {
-			v.Level = levelWaiting
-		}
+		v.Ended = notDone(ended.ActionName()) + ": " + waitReason(ended.WaitEnded)
 	}
 	return v
 }

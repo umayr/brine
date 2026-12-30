@@ -7,5 +7,5 @@
     <div class="stack-record-more" id="stack-waits-more" hidden>{{range .Items}}<p class="stack-break" data-waits-who>{{.Who}}, since {{template "ui/time" .Since}}{{with .Note}}. {{.}}{{end}}</p>{{end}}</div>
   </section>
   {{- else if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "What waits is not readable" "Role" "status")}}
-  {{- else if .Ended}}{{template "ui/alert" (dict "Level" .Level "Text" .Ended "Role" "status" "Attr" (attr "data-waits-ended" ""))}}{{end}}
+  {{- else if .Ended}}{{template "ui/alert" (dict "Level" "wrong" "Text" .Ended "Role" "status" "Attr" (attr "data-waits-ended" ""))}}{{end}}
 </div>{{end}}

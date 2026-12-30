@@ -84,7 +84,8 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if (rec.ActionName() == ActionTeardown || rec.DeletesData() || len(rec.Restores())+len(rec.Accepts())+len(rec.Skips())+len(rec.Unrecorded)+len(in.RestoreUnrecorded) > 0 || rec.TakeOver || in.TakeOver) && !auth.OwnerAct(ctx) {
 		return nil, ErrOwnerOnly
 	}
-	if rec.State != StateReviewed {
+	// The loop may hold a review that was replaced or cancelled since it read it.
+	if rec.State != StateReviewed || in.Waited && rec.Waits == nil {
 		return nil, ErrNotReviewed
 	}
 	// Nor does an API token send the take-over a person reviewed.
@@ -186,6 +187,14 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	if in.WriteSource != nil {
 		if err = in.WriteSource(); err != nil {
+			return nil, err
+		}
+	}
+	// A person's next request takes the place of the review that waits. Only now,
+	// so that a refused send leaves it, and before this one is saved as sending,
+	// so that the two are never both sent.
+	if in.Seen && !in.Waited {
+		if err := s.replaceWaiting(rec); err != nil {
 			return nil, err
 		}
 	}
