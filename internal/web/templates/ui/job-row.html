@@ -13,6 +13,7 @@
     <dl class="stack-row-facts">
       <div><dt>Usual length</dt><dd>{{.Usual}}</dd></div>
       <div><dt>On deploy</dt><dd>{{.OnDeploy}}</dd></div>
+      {{- with .NotStarted}}<div data-job-not-started><dt>Not started again</dt><dd>{{.}}</dd></div>{{end}}
       {{- if .Skipped}}<div><dt>Left out</dt><dd>{{.Skipped}}{{if .SkippedAt.ISO}}, <time data-clock datetime="{{.SkippedAt.ISO}}">{{.SkippedAt.Exact}}</time>{{end}}: still ran</dd></div>{{end}}
     </dl>
     <div class="job-runs">

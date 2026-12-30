@@ -161,6 +161,114 @@ const hostRecords = (() => {
   };
 })();
 
+// What waits at the stack for runs of its jobs (ui/stack-waits). It is read again only while something does, at the
+// Live Updates setting of this browser, and turns into the request's progress once that is sent.
+const hostWaits = (() => {
+  const box = () => document.getElementById('stack-waits');
+  if (!box()) return { read: async () => {}, focus() {} };
+  const panel = document.getElementById('panel-Overview');
+  // since is the wait the page knows of. Automatic work is taken from the list a moment before its request is
+  // recorded, so the page goes on asking a few times after a wait it saw.
+  let since = box().dataset.since, settle = 0, timer = 0, reading;
+
+  const shown = () => !panel.hidden && document.visibilityState === 'visible' && !document.querySelector('dialog[open]');
+  function schedule() {
+    const { enabled, interval } = BrineUI.live.read();
+    if (!enabled || !shown() || !(since || settle > 0)) {
+      clearTimeout(timer);
+      timer = 0;
+      return;
+    }
+    timer ||= setTimeout(() => {
+      timer = 0;
+      if (settle > 0) settle--;
+      read();
+    }, interval * 1000);
+  }
+
+  function draw(html) {
+    const part = document.createElement('template');
+    part.innerHTML = html;
+    const next = part.content.querySelector('#stack-waits');
+    if (!next) return;
+    const now = box();
+    const record = part.content.querySelector('[data-waits-record]')?.content.querySelector('[data-host-record]');
+    const known = since;
+    if (next.dataset.key !== now.dataset.key) {
+      const at = now.contains(document.activeElement) ? document.activeElement.id : null;
+      const open = now.querySelector('#stack-waits-line')?.getAttribute('aria-expanded') === 'true';
+      now.replaceWith(next);
+      window.brineFormatTimes?.(next);
+      if (open && next.querySelector('#stack-waits-line')) {
+        next.querySelector('#stack-waits-line').setAttribute('aria-expanded', 'true');
+        next.querySelector('#stack-waits-more').hidden = false;
+      }
+      if (at !== null) (document.getElementById(at) || next).focus({ preventScroll: true });
+    }
+    if (next.dataset.since) {
+      since = next.dataset.since;
+      settle = 0;
+      return;
+    }
+    if (!known) return;
+    if (record) {
+      settle = 0;
+      since = '';
+      const slot = document.getElementById('stack-deploy');
+      slot.replaceChildren(record);
+      window.brineFormatTimes?.(record);
+      htmx.process(record);
+      document.body.dispatchEvent(new CustomEvent('brine:stack-changed'));
+    } else if (next.querySelector('[data-waits-ended]')) {
+      settle = 0;
+      since = '';
+    } else if (!settle) {
+      settle = 6;
+    } else if (settle === 1) {
+      since = '';
+    }
+  }
+
+  function read() {
+    // One read at a time, and one more where something was said meanwhile.
+    if (reading) return reading.then(read);
+    const { stack } = box().dataset;
+    reading = fetch(`/web/stacks/${stack}/host/waits?since=${encodeURIComponent(since)}`)
+      .then(response => response.ok && !response.redirected ? response.text().then(draw) : null)
+      .catch(() => {}) // what is shown stays, and is asked for again
+      .finally(() => { reading = undefined; schedule(); });
+    return reading;
+  }
+
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-waits-cancel]');
+    if (button) {
+      button.disabled = true;
+      let said = 'Brine did not answer, so whether it was cancelled is not known.';
+      try {
+        const response = await fetch(`/api/stacks/${box().dataset.stack}/waiting`, { method: 'DELETE', headers: brineHeaders() });
+        // One that waits no longer is answered as a conflict, and the read says what became of it.
+        said = response.ok || response.status === 409 ? '' : ((await response.json().catch(() => null))?.error || 'It was not cancelled.');
+      } catch { /* said already */ }
+      if (said) showToast('Not cancelled', 'error', said);
+      await read();
+      const left = box().querySelector('[data-waits-cancel]');
+      if (left) left.disabled = false;
+      else if (!document.activeElement || document.activeElement === document.body) box().focus({ preventScroll: true });
+      htmx.trigger(document.body, 'git-refresh');
+    } else if (event.target.closest('#stack-containers-refresh')) {
+      read();
+    }
+  });
+  document.body.addEventListener('brine:stack-changed', () => read());
+  document.querySelector('[role="tablist"][aria-label="Stack sections"]')?.addEventListener('brine:stack-tab-change', () => queueMicrotask(schedule));
+  document.addEventListener('visibilitychange', schedule);
+  window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) schedule(); });
+  new MutationObserver(schedule).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  schedule();
+  return { read, focus: () => (box().querySelector('[data-waits-cancel]') || box()).focus({ preventScroll: true }) };
+})();
+
 // Planning on a host, and what is asked before a plan is applied. The request is sent once.
 (() => {
   const button = document.getElementById('host-plan-button');
@@ -405,15 +513,70 @@ const hostRecords = (() => {
     if (apply.dataset.paletteAction) apply.dataset.paletteAction = 'Plan again';
   }
 
-  async function hostApply(form) {
+  // What is asked while a job's run holds a plan up. The review stays as it is under the dialog, and each choice sends
+  // its form again.
+  function askJobs(form, html) {
+    const part = document.createElement('div');
+    part.innerHTML = html;
+    const next = part.querySelector('#job-dialog');
+    let dialog = document.getElementById('job-dialog');
+    if (dialog) {
+      dialog.replaceChildren(...next.children);
+      window.brineFormatTimes?.(dialog);
+      dialog.querySelector('[data-job-choice="cancel"]').focus();
+      return;
+    }
+    dialog = next;
+    document.body.append(dialog);
+    window.brineFormatTimes?.(dialog);
+    const busy = () => dialog.hasAttribute('data-busy');
+    // Escape is Cancel, which is off while a choice is being sent.
+    dialog.addEventListener('keydown', event => { if (event.key === 'Escape' && busy()) event.preventDefault(); });
+    dialog.addEventListener('cancel', event => { if (busy()) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      const submit = form.querySelector('[data-host-apply-button]');
+      if (!dialog.hasAttribute('data-done') && submit?.isConnected) submit.focus();
+    });
+    dialog.addEventListener('click', event => {
+      const choice = event.target.closest('[data-job-choice]')?.dataset.jobChoice;
+      if (choice === 'wait') hostApply(form, { wait: true });
+      if (choice === 'restart') hostApply(form, { stop: event.target.closest('[data-job-runs]').dataset.jobRuns.split(' ') });
+    });
+    dialog.showModal();
+  }
+  function jobsBusy(busy) {
+    const dialog = document.getElementById('job-dialog');
+    if (!dialog) return;
+    dialog.toggleAttribute('data-busy', busy);
+    dialog.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+  }
+  function closeJobs(done) {
+    const dialog = document.getElementById('job-dialog');
+    if (!dialog) return;
+    if (done) dialog.setAttribute('data-done', '');
+    dialog.close();
+  }
+
+  async function hostApply(form, choice) {
     const { stack, request: id } = form.closest('[data-host-review]').dataset;
     const submit = form.querySelector('[data-host-apply-button]');
+    if (submit.getAttribute('aria-busy')) return;
+    const body = new URLSearchParams(new FormData(form));
+    if (choice?.wait) body.set('wait', 'on');
+    for (const run of choice?.stop || []) body.append('stop_runs', run);
     submit.disabled = true;
     submit.setAttribute('aria-busy', 'true');
+    jobsBusy(true);
     form.querySelector('[data-host-refusal]').replaceChildren();
+    const free = () => {
+      submit.disabled = false;
+      submit.removeAttribute('aria-busy');
+    };
     let sent = false;
     const toRecord = () => {
       sent = true;
+      closeJobs(true);
       closePlan(document.getElementById('tab-Overview'));
       hostRecords.start(stack, id);
     };
@@ -421,19 +584,39 @@ const hostRecords = (() => {
       const res = await fetch(`/web/stacks/${stack}/host/apply`, {
         method: 'POST',
         headers: brineHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
-        body: new URLSearchParams(new FormData(form)),
+        body,
       });
-      if (res.headers.get('X-Brine-Host-Apply') === 'sent') {
+      const answer = res.headers.get('X-Brine-Host-Apply');
+      if (answer === 'sent') {
         toRecord();
         await hostRecords.keepLines(id, res);
+      } else if (answer === 'waiting') {
+        closeJobs(true);
+        closePlan(document.getElementById('tab-Overview'));
+        await hostWaits.read();
+        hostWaits.focus();
+        return;
       } else {
         const message = (await res.text()).trim();
-        submit.disabled = false;
-        submit.removeAttribute('aria-busy');
+        free();
+        if (answer === 'jobs') {
+          jobsBusy(false);
+          askJobs(form, message);
+          return;
+        }
+        closeJobs();
         notSent(form, message, res.headers.get('X-Brine-Plan') === 'out-of-date');
         return;
       }
     } catch {
+      // A wait sends nothing to the host, so only the stack's page can say whether it was taken.
+      if (choice?.wait) {
+        free();
+        closeJobs();
+        notSent(form, 'Brine did not answer, so whether it waits is not known.', false);
+        hostWaits.read();
+        return;
+      }
       // Whether it arrived is not known here. It is not sent again: the record says.
       if (!sent) toRecord();
       hostRecords.lost(id);

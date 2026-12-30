@@ -50,6 +50,8 @@ type fixtureAgent struct {
 	written *sync.Map
 	// lacks says of which stacks a secret is still to be set.
 	lacks func(stack string) bool
+	// held are the runs of --synthetic-jobs that hold requests up.
+	held *heldRuns
 }
 
 // WriteSecret answers success, a refusal for the value "refused" and a failure
@@ -114,7 +116,7 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 			{Id: host.CheckExternalNetwork, Status: "fail", Resource: &agentapi.DeployResource{Kind: "network", Name: missingNetworkName}},
 		}}}}, nil
 	}
-	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest", Runs: a.held.planned(req.GetStack())}
 	// A restart of this one waits for a job that has not run.
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_RESTART && req.GetStack() == "homepage" {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRequired),
@@ -280,7 +282,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store, lacks func(stack string) bool) (func(), *deploys.Service, error) {
+func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, jobRuns *heldRuns, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store, lacks func(stack string) bool) (func(), *deploys.Service, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
@@ -312,7 +314,7 @@ func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitSt
 		return nil, nil, err
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	host := fixtureAgent{rollback: rollback, down: eng.scenario == "unavailable", written: &sync.Map{}, lacks: lacks, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	host := fixtureAgent{held: jobRuns, rollback: rollback, down: eng.scenario == "unavailable", written: &sync.Map{}, lacks: lacks, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	if eng.networks != nil {
 		// A removal waits for no deploy, which needs a deployer to ask.
 		host.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
