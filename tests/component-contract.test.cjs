@@ -72,7 +72,7 @@ test('source styles use Brine tokens and not DaisyUI selectors or theme variable
 });
 
 // Exercise preference behavior without a browser, server or third-party DOM.
-function themeHarness(initial = {}, { dark = false, failReads = false, failWrites = false } = {}) {
+function themeHarness(initial = {}, { dark = false, failReads = false, failWrites = false, links = [] } = {}) {
   const values = new Map(Object.entries(initial));
   const listeners = {};
   const docListeners = {};
@@ -86,7 +86,8 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
   });
   const pressed = property => prefs.filter(b => b.pressed === 'true' && b.dataset.pref.startsWith(property + ':')).map(b => b.dataset.pref.split(':')[1]);
   const switches = [{}];
-  const found = { '[data-pref]': prefs, 'input[name="brine-accent"]': radios, '[data-theme-toggle]': switches };
+  const found = { '[data-pref]': prefs, 'input[name="brine-accent"]': radios, '[data-theme-toggle]': switches,
+    'link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]': links };
   const root = { dataset: {}, style: {} };
   const storage = {
     getItem(key) { if (failReads) throw new Error('storage disabled'); return values.get(key) ?? null; },
@@ -157,6 +158,18 @@ test('appearance updates controls, persists selections and resets only owned key
   assert.deepEqual([...h.values], [['draft', 'unsaved source']]);
   assert.deepEqual(h.root.dataset, { theme: 'light', accent: 'sage', density: 'comfortable' });
   assert.match(h.controls['preference-feedback'].textContent, /reset/);
+});
+
+test('the icons of the page follow the accent', () => {
+  const sage = ['/static/phone/sage-192.png?v=a1', '/static/phone/sage-touch.png?v=b2', '/static/phone/app.webmanifest'];
+  const links = sage.map(href => ({ dataset: {}, href, getAttribute() { return this.href; }, setAttribute(_, value) { this.href = value; } }));
+  const h = themeHarness({ 'brine-accent': 'rose' }, { links });
+  const shown = () => links.map(link => link.href);
+  assert.deepEqual(shown(), ['/static/phone/rose-192.png', '/static/phone/rose-touch.png', '/static/phone/rose.webmanifest']);
+  h.window.setBrineAccent('lilac');
+  assert.deepEqual(shown(), ['/static/phone/lilac-192.png', '/static/phone/lilac-touch.png', '/static/phone/lilac.webmanifest']);
+  h.window.resetBrinePreferences();
+  assert.deepEqual(shown(), sage);
 });
 
 test('appearance synchronizes local storage and system changes but ignores session storage', () => {

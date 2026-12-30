@@ -19,7 +19,7 @@ Layers, in order: `base` (reset and element defaults), `components` (one `ui-` f
 Edit only `static/theme.css`:
 
 - Change tier-1 values, or add a `:root[data-theme="name"]` block defining the same primitives as dark and light, and add the name to `themes` in `static/theme.js`.
-- Accent: edit `--accent-*`; set `--pal-accent` to pin one color for every palette.
+- Accent: edit `--accent-*`; set `--pal-accent` to pin one color for every palette. Then draw Brine's icons again: `node scripts/draw-accent-icons.mjs`.
 - Change tier 2 only to change what a role means.
 
 `tests/theme-swap.spec.js` checks that overriding tier 1 alone re-themes both modes.
