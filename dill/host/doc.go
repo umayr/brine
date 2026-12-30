@@ -843,6 +843,56 @@
 // files, which are read again. So a secret file that was replaced while the job
 // ran no longer says what the job was given, and that value is not removed.
 //
+// # Runs in the way of a request
+//
+// A request that changes a stack would take from under a run what it works with.
+// A run that has not ended is taken together with those that follow it, and they
+// are in the way when the request, for any of them:
+//
+//   - replaces, stops, restarts, removes, takes over or restores the data of a
+//     service the run needs, or of one that shares a volume or folder with it
+//     that at least one of the two can write. Folders are compared by their
+//     paths, and one inside another is shared;
+//   - removes or recreates a network or volume the run's container uses;
+//   - writes or removes a shipped file or folder that the container binds;
+//   - runs the same job in a hook;
+//   - is a [Teardown] or [Remove], which every run of the stack is in the way of.
+//
+// A [Save] counts for the services it stops, and nothing for what is started and
+// did not run. Both sides are read from the engine, except which services the
+// job depends on. A container that is gone uses nothing, and what the engine
+// does not say fails the request.
+//
+// [Plan.Runs] names them. It is no part of the Digest, as runs come and go. What
+// a request does with one follows from the job's onDeploy, as it was when the
+// run was started, and of a chain's runs that have not ended the strictest:
+//
+//   - "restart": it is stopped;
+//   - "ask", the default: it is stopped if [ApplyRequest.StopRuns] has the ID
+//     from [PlanRun.Run];
+//   - "wait": it is never stopped.
+//
+// A chain none of whose runs has started is stopped whatever onDeploy says. When
+// one may not be stopped the request is declined with [ReasonJobRunning], whose
+// Detail names the job, and nothing is changed, except that a run which had
+// ended by itself is recorded as ended. That is judged before anything is
+// pulled, and again from what is carried out, before the first change.
+//
+// The runs are stopped before any other change. [JobRunRecord.StoppedByDeploy]
+// is recorded with the request's ID, the container is stopped, and then the end
+// with its log, so that no watcher is needed and one may run beside. Whoever
+// asked first stopped the run. A container that the engine does not stop fails
+// the request before it changes anything else; the watcher goes on stopping it.
+//
+// Unless the request is [Stop], [Down], [Remove] or [Teardown], the last run of a
+// stopped chain has [JobRunRecord.ReplacementDue], also when the request fails
+// later. Dill does not start it again: the caller does, with [JobStart] of
+// [PlanRun.Named], which sets [JobRunRecord.Replacement] of every run that is
+// due for the jobs it records.
+//
+// [Host.MarkMove] is refused while a run has a container. [Host.WriteSecret] and
+// [Host.RemoveSecret] are not held back.
+//
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with
