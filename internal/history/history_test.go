@@ -562,3 +562,30 @@ func TestCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A stack may be deleted, and its history with it, while a save waits for that
+// history.
+func TestAStackDeletedDuringASave(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	h := open(t, data)
+	keep(t, h, web, text("one"))
+	folders, err := filepath.Glob(filepath.Join(data, "history", "web-*"))
+	if err != nil || len(folders) != 1 {
+		t.Fatal(folders, err)
+	}
+	folder := folders[0]
+	held, err := h.hold(t.Context(), folder, unix.LOCK_EX)
+	testutil.OK(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Keep(context.Background(), web, Version{Entrypoint: "compose.pkl"}, text("two"))
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond) // so that it waits
+	testutil.OK(t, os.RemoveAll(folder))
+	held.release()
+	if err := <-done; !errors.Is(err, store.ErrStackNotFound) {
+		t.Fatal(err)
+	}
+}
