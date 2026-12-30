@@ -71,19 +71,33 @@ func (s *Service) MarkWaiting(ctx context.Context, in ApplyInput, w Wait) (*Reco
 	w.Actor, w.Confirm, w.RestoreUnrecorded, w.StopRuns, w.TakeOver = in.Actor, in.Confirm, in.RestoreUnrecorded, in.StopRuns, in.TakeOver
 	w.Since = time.Now().UTC()
 	// One review of a stack waits.
-	all, err := s.Store.List(in.Stack)
-	if err != nil {
+	if err := s.replaceWaiting(rec); err != nil {
 		return nil, err
-	}
-	for _, other := range all {
-		if other.Waits != nil && other.State == StateReviewed && other.RequestID != rec.RequestID {
-			if err := s.endWait(other, WaitReplaced); err != nil {
-				return nil, err
-			}
-		}
 	}
 	rec.Waits, rec.WaitEnded = &w, ""
 	return rec, s.Store.Save(rec)
+}
+
+// replaceWaiting ends the wait of every other review of rec's stack, and names
+// in rec, which it does not save, who had chosen it. The caller holds the
+// stack's lock.
+func (s *Service) replaceWaiting(rec *Record) error {
+	all, err := s.Store.List(rec.StackID)
+	if err != nil {
+		return err
+	}
+	for _, o := range all {
+		// One declined over a run that came later is about to wait again.
+		if o.Waits == nil || o.RequestID == rec.RequestID || o.State != StateReviewed && o.JobsDeclined() == nil {
+			continue
+		}
+		by := o.Waits.By
+		if err := s.endWait(o, WaitReplaced); err != nil {
+			return err
+		}
+		rec.ReplacedWait = by
+	}
+	return nil
 }
 
 func (s *Service) endWait(rec *Record, why string) error {

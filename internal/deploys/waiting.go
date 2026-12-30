@@ -166,14 +166,8 @@ func (s *Service) endedWait(stack *store.Stack) (*hostdeploy.Record, error) {
 		return nil, err
 	}
 	for _, rec := range records { // newest first
-		switch {
-		case rec.State != hostdeploy.StateReviewed:
-		case rec.WaitEnded != "":
+		if rec.State == hostdeploy.StateReviewed && rec.WaitEnded != "" {
 			return rec, nil
-		case rec.ReplacedWait != "":
-			ended := *rec
-			ended.WaitEnded = hostdeploy.WaitReplaced
-			return &ended, nil
 		}
 	}
 	return nil, nil
