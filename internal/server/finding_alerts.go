@@ -177,6 +177,14 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			// A backup's run has the backup's own alert.
 			t.Quiet = f.Backup || f.Acknowledged || f.Kind == findings.DeployCancelled
 			add(t)
+		case findings.JobOverdue:
+			t, _, ok := ofStack(f, webhooks.TroubleMissed)
+			if !ok {
+				continue
+			}
+			t.Subject, t.Job = webhooks.TroubleMissed+"|"+t.Stack.ID+"|"+f.Subject.Job, f.Subject.Job
+			t.State = f.Since.Format("15:04")
+			add(t)
 		case findings.StackBackupOverdue, findings.StackBackupMissing:
 			t, _, ok := ofStack(f, webhooks.TroubleBackup)
 			if !ok {
@@ -223,9 +231,16 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 		if of == webhooks.TroubleBackup {
 			return read(findings.SourceStacks, findings.SourceStackBackups)
 		}
+		_, job, _ := strings.Cut(rest, "|")
+		if of == webhooks.TroubleMissed {
+			// Nothing is found of a host that is away, so that is not well.
+			_, overdue := facts.JobRuns[st.ID].Overdue[job]
+			away := st.Host != "" && (facts.HostsRead != findings.Done ||
+				slices.ContainsFunc(facts.Hosts, func(h hosts.Host) bool { return h.ID == st.Host && !h.Connected }))
+			return jobsRead && !away && !overdue
+		}
 		// Runs that are not of now say nothing, and a job that still awaits its
 		// start is not well.
-		_, job, _ := strings.Cut(rest, "|")
 		if runs, known := facts.JobRuns[st.ID]; known && (!runs.Current || deploys.AwaitsStart(runs.Job(job))) {
 			return false
 		}
