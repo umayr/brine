@@ -44,7 +44,7 @@ jobs {
 | `"restart"` | The job restarts | The job restarts |
 | `"wait"` | You can only wait | It waits |
 
-Use `"wait"` for a job that must not be cut off, such as a backup.
+Use `"wait"` for a job that must not be cut off or run twice, such as a backup.
 
 ## Fix what can go wrong
 
