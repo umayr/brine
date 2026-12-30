@@ -34,6 +34,8 @@ Press `?` to see every shortcut. They do not act while you type in a field.
 1. [Make Brine reachable](/start/install/#use-it-without-a-tunnel) from the phone. The install commands alone do not.
 2. Open Brine in Safari and press **Share → Add to Home Screen**. In Chrome on Android, open the menu and press **Add to Home screen**.
 
+The icon takes your **Accent color** when you add it. To change it later, remove Brine from the phone and add it again.
+
 ## See what happened
 
 Open **Activity**. It lists what you, schedules and webhooks did to your stacks. Press a line for details.
