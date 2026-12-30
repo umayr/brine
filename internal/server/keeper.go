@@ -33,6 +33,9 @@ const (
 	// keepTurn is how long an app is given to be healthy before those after it
 	// in a group are started all the same.
 	keepTurn = 2 * time.Minute
+	// keepJobPause is how long an app is left after a job was in the way, as
+	// each try plans on its host.
+	keepJobPause = time.Minute
 )
 
 // startPauses and restartPauses are the time after the first, second and later
@@ -132,13 +135,14 @@ type keeper struct {
 	apps     map[string]*keptApp // by target and stack ID
 	looking  map[string]bool     // by target ID
 	requests int
+	blocked  map[string]time.Time // by target and stack ID, while a job is in the way
 	workers  sync.WaitGroup
 	ctx      context.Context // ends when Brine stops
 	stopped  bool
 }
 
 func newKeeper(ctx context.Context, work keeperWork) *keeper {
-	return &keeper{work: work, now: time.Now, ctx: ctx, apps: map[string]*keptApp{}, looking: map[string]bool{}}
+	return &keeper{work: work, now: time.Now, ctx: ctx, apps: map[string]*keptApp{}, looking: map[string]bool{}, blocked: map[string]time.Time{}}
 }
 
 // wait returns when ctx has ended and with it all that was started.
@@ -274,17 +278,22 @@ func (k *keeper) start(a *keptApp, do func()) {
 
 // request sends a start or restart, unless as many run as may.
 func (k *keeper) request(s keptSample, action hostdeploy.Action, services []string, alone bool) (sent bool, err error) {
+	key := keptKey(s.target.ID, s.res.ID)
 	k.mu.Lock()
-	if k.requests >= keepRequests || s.held() {
+	if k.requests >= keepRequests || s.held() || k.now().Before(k.blocked[key]) {
 		k.mu.Unlock()
 		return false, nil
 	}
+	delete(k.blocked, key)
 	k.requests++
 	k.mu.Unlock()
 	defer func() { k.mu.Lock(); k.requests--; k.mu.Unlock() }()
 	err = k.work.Request(k.ctx, s.stack, action, services, alone)
 	// A job is in the way: nothing was tried.
 	if held := (*hostdeploy.JobsError)(nil); errors.As(err, &held) {
+		k.mu.Lock()
+		k.blocked[key] = k.now().Add(keepJobPause)
+		k.mu.Unlock()
 		return false, nil
 	}
 	return true, err
