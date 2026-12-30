@@ -79,7 +79,8 @@ func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bo
 // none, whatever the stack is called. Otherwise it refuses a stack name that
 // cannot have secret files and a recipe that names another stack, with
 // [ReasonInvalidRequest], and one secret granted with different ownership or
-// mode, with [ReasonInvalidConfig] (dill secrets says invalid_request).
+// mode, with [ReasonInvalidConfig] and that secret in Secrets as
+// [SecretConflictingGrants] (dill secrets says invalid_request).
 func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Recipe) ([]SecretGrant, error) {
 	evaluator, path, err := prepare(h.pkl, recipe)
 	if err != nil {
@@ -120,7 +121,8 @@ func secretGrants(cfg *config.DillConfig) ([]SecretGrant, error) {
 	grants := []SecretGrant{}
 	for _, need := range secretfiles.Requirements(cfg) {
 		if need.Conflict {
-			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode"}
+			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode",
+				Secrets: []SecretState{{SecretGrant: SecretGrant{Name: need.Name}, Status: SecretConflictingGrants}}}
 		}
 		grants = append(grants, SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)})
 	}

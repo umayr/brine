@@ -446,7 +446,7 @@ func take(ctx context.Context, destination string, src Source) (string, error) {
 	unlock()
 	// Verify by restoring the staged copy and loading it before it counts.
 	// That copy is removed again, so it is not waited for.
-	if err := materialize(staging, manifest, check, false); err != nil {
+	if err := materialize(staging, manifest, leftOut(manifest.Entries), check, false); err != nil {
 		return "", err
 	}
 	if src.Inventory != nil {
@@ -590,21 +590,28 @@ func verify(snapshot string, contents bool) (Manifest, error) {
 }
 
 // Restore verifies a snapshot and recreates its directories below a new or
-// empty target, one per role, with their recorded modes and links.
-func Restore(snapshot, target string) (Manifest, error) {
+// empty target, one per role, with their recorded modes and links. It returns
+// the names of the links it left out, as they lead outside or nowhere.
+func Restore(snapshot, target string) (Manifest, []string, error) {
 	manifest, err := Verify(snapshot)
 	if err != nil {
-		return manifest, err
+		return manifest, nil, err
 	}
 	if entries, err := os.ReadDir(target); err == nil && len(entries) != 0 {
-		return manifest, errors.New("restore target must be new or empty")
+		return manifest, nil, errors.New("restore target must be new or empty")
 	}
-	return manifest, materialize(snapshot, manifest, target, true)
+	out := leftOut(manifest.Entries)
+	return manifest, out, materialize(snapshot, manifest, out, target, true)
 }
 
-func materialize(snapshot string, manifest Manifest, target string, durably bool) error {
+// materialize writes what the manifest lists, but not the links named in out.
+func materialize(snapshot string, manifest Manifest, out []string, target string, durably bool) error {
 	if err := os.MkdirAll(target, 0700); err != nil {
 		return errors.New("cannot create the restore target")
+	}
+	skip := map[string]bool{}
+	for _, name := range out {
+		skip[name] = true
 	}
 	var dirs []Entry
 	for _, e := range manifest.Entries {
@@ -615,7 +622,9 @@ func materialize(snapshot string, manifest Manifest, target string, durably bool
 			err = os.Mkdir(path, 0700)
 			dirs = append(dirs, e)
 		case typeSymlink:
-			err = os.Symlink(e.Target, path)
+			if !skip[e.Path] {
+				err = os.Symlink(e.Target, path)
+			}
 		case typeFile:
 			var sum string
 			_, sum, err = copyFile(filepath.Join(snapshot, filesName, filepath.FromSlash(e.Path)), path, durably)
