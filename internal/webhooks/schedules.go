@@ -83,6 +83,18 @@ func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
 	}
 }
 
+// Next is the first of the schedule's times that is after now.
+func (s DailySchedule) Next(now time.Time) (time.Time, error) {
+	// Half a day at a step passes no time of a schedule by: none are so close.
+	for step := 1; step <= 18; step++ {
+		slot, err := s.Latest(now.Add(time.Duration(step) * 12 * time.Hour))
+		if err != nil || slot.After(now) {
+			return slot, err
+		}
+	}
+	return time.Time{}, ErrInvalid
+}
+
 // LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
 const LateLimit = time.Hour

@@ -20,6 +20,8 @@
       }
       showMore(next);
       document.getElementById('stack-containers-refresh').hidden = name !== 'Overview';
+      const jobs = document.getElementById('stack-jobs-refresh');
+      if (jobs) jobs.hidden = name !== 'Jobs';
       const url = new URL(location.href);
       if (name === list.dataset.defaultTab) url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());
@@ -164,7 +166,7 @@
     const busy = document.querySelector('#stack-deploy [data-blocks]')?.dataset.blocks;
     const observed = document.querySelector('#stack-state [data-observed]');
     const { total, up } = observed?.dataset || {};
-    for (const action of ['plan', 'update', 'job', 'teardown', ...Object.keys(idle)]) {
+    for (const action of ['plan', 'update', 'teardown', ...Object.keys(idle)]) {
       const button = document.getElementById(`host-${action}-button`);
       const verb = idle[action];
       // One that is off for its host stays off whatever the containers say.

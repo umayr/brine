@@ -112,7 +112,7 @@ test('a stack has its actions on the bar and the rest behind More, one set for b
   for (const id of ['host-plan-button', 'host-start-button', 'host-down-button', 'stack-delete-button']) await expect(page.locator('#' + id)).toHaveCount(1);
 
   await more(page).click();
-  await expect.poll(() => words(sheet(page).locator('[data-sheet-actions] > button'))).toEqual(['Start', 'Run job', 'Down', 'Teardown', 'Delete']);
+  await expect.poll(() => words(sheet(page).locator('[data-sheet-actions] > button'))).toEqual(['Start', 'Down', 'Teardown', 'Delete']);
   await expect(sheet(page).locator('#host-start-button .ui-action-does')).toHaveText('Off: Every container is already running.');
   await expect(sheet(page).locator('#host-down-button .ui-action-does')).toContainText('Keeps images, volumes, networks and files.');
   // The line stands between what runs and what removes.
@@ -121,7 +121,7 @@ test('a stack has its actions on the bar and the rest behind More, one set for b
   // Wide again, every button is back where it was.
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(sheet(page)).toBeHidden();
-  await expect.poll(() => words(page.getByRole('group', { name: 'Stack actions' }).getByRole('button'))).toEqual(['Plan', 'Update', 'Restart', 'Stop', 'Start', 'Run job', 'Down', 'Teardown', 'Delete']);
+  await expect.poll(() => words(page.getByRole('group', { name: 'Stack actions' }).getByRole('button'))).toEqual(['Plan', 'Update', 'Restart', 'Stop', 'Start', 'Down', 'Teardown', 'Delete']);
   await expect(page.locator('.ui-action-does').first()).toBeHidden();
   await expect(page.locator('.ui-bar-nav')).toBeHidden();
 });

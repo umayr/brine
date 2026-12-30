@@ -37,6 +37,9 @@ import (
 // Deps is what the pages are made of. New refuses it without what the first part
 // names; the rest is off where it is not given.
 type Deps struct {
+	// StackJobs answers the Jobs tab of a stack in place of its host, as the
+	// test server does. Without it, the hosts of Deploys answer.
+	StackJobs      StackJobs
 	Agent          agent.Agent
 	Stacks         *store.FSStore
 	Recipes        store.RecipeStore
@@ -125,6 +128,7 @@ type Handler struct {
 	moves        *movePages
 	updates      *updatePages
 	backups      *backupPages
+	jobs         *jobPages
 	secrets      *secretPages
 	groups       *groupPages
 	runs         *runPages
@@ -170,6 +174,10 @@ func New(d Deps) (*Handler, error) {
 	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
 	h.settings, h.accounts, h.metrics, h.versions = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}, &versionPages{h}
+	h.jobs = &jobPages{h}
+	if h.StackJobs == nil && h.Deploys != nil {
+		h.StackJobs = deployedJobs{h}
+	}
 	h.engines = h.readsHere(d.Fleet)
 	if d.Paired != nil && d.Pairing != nil {
 		h.fleet = h.hosts.hostsAccessTo(d.Paired, d.Pairing)

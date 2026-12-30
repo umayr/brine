@@ -265,14 +265,18 @@ const hostRecords = (() => {
     });
   }
 
-  // Run job opens a form that lists the recipe's jobs, read each time it opens; its plan is a plan like any other.
-  const jobButton = document.getElementById('host-job-button');
+  // A refusal that asks for a job opens the form that runs one of the recipe's jobs, read each time it opens; its
+  // plan is a plan like any other.
   const jobForm = document.getElementById('host-job-form');
   const jobChoice = document.getElementById('host-job-choice');
-  jobButton?.addEventListener('click', () => {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-host-run-job]');
+    if (!button || !jobForm) return;
     jobForm.hidden = !jobForm.hidden;
-    jobButton.setAttribute('aria-expanded', String(!jobForm.hidden));
-    if (!jobForm.hidden) window.htmx.trigger(jobChoice, 'brine:jobs');
+    button.setAttribute('aria-expanded', String(!jobForm.hidden));
+    if (jobForm.hidden) return;
+    jobForm.scrollIntoView({ block: 'nearest' });
+    window.htmx.trigger(jobChoice, 'brine:jobs');
   });
   jobChoice?.addEventListener('htmx:afterSwap', () => jobForm.elements.job?.focus());
   // A list that could not be read at all says so, and offers nothing to run.

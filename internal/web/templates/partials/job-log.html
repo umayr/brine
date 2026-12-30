@@ -1,0 +1,4 @@
+{{if .Problem}}<p class="ui-none" role="status">{{.Problem}} <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="{{.Path}}" hx-target="closest .job-log" hx-swap="innerHTML">Retry</button></p>
+{{else if .Gone}}<p class="ui-none" data-job-log-gone>{{.Gone}}</p>
+{{else if .Text}}{{if .Cut}}<p class="ui-none" data-job-log-cut>Only the end is kept</p>{{end}}<pre class="ui-log" tabindex="0" aria-label="Log of the run">{{.Text}}</pre>
+{{else}}<p class="ui-none">Nothing written</p>{{end}}

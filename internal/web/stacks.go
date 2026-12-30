@@ -233,6 +233,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
+	detail.JobTab = auth.IsAccount(r) && h.jobs.hasTab(stack)
 	detail.Waiting = h.deploys.waitingOf(id)
 	detail.Drafts = h.accounts.waitingDrafts(r, id)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
@@ -486,6 +487,8 @@ type stackDetailData struct {
 	NewerRecipe bool
 	// DataFiles is whether the stack has a Files tab, for its containers' data.
 	DataFiles bool
+	// JobTab is whether the stack has a Jobs tab.
+	JobTab bool
 	pageData
 	Variables      stackVariablesData
 	ManagedSecrets bool

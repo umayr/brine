@@ -20,7 +20,7 @@ type router struct {
 func (h *Handler) Mount(r chi.Router) {
 	at := router{r, r.With(httpx.Timeout(h.Timeouts.Default)), r.With(httpx.Timeout(h.Timeouts.Lifecycle))}
 	for _, area := range []interface{ routes(router) }{
-		h.home, h.activity, h.stacks, h.editor, h.deploys, h.moves, h.updates, h.backups, h.secrets, h.groups, h.runs,
+		h.home, h.activity, h.stacks, h.editor, h.deploys, h.moves, h.updates, h.backups, h.jobs, h.secrets, h.groups, h.runs,
 		h.repositories, h.catalog, h.bring, h.hosts, h.containers, h.logs, h.console, h.objects, h.files, h.settings, h.accounts, h.versions,
 	} {
 		area.routes(at)

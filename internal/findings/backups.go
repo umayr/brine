@@ -97,7 +97,7 @@ var BackupReasons = map[string]string{
 	"operation_journal_capacity":     "The operation journal is full.",
 	"stack_busy":                     "The stack was busy.",
 	"unresolved_request":             "An earlier request on this stack has no confirmed outcome. Inspect it in History.",
-	"job_retry_required":             "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
+	"job_retry_required":             "The job's last attempt has no known exit. Check what it changed, then press Run now on the Jobs tab, which leads to the retry.",
 	"unknown_job":                    "The stack has no job of this name.",
 	"take_over_needs_review":         "The stack was not deployed by Brine. Deploy it from its page first.",
 	"execution_failed":               "The job failed. See History.",

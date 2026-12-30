@@ -1,0 +1,33 @@
+{{/* ui/job-row: one job of a stack's Jobs tab, from web.jobRow: a line that opens to what is known of the job and to
+     its recent runs. data-job-busy marks a job that waits or runs, which static/stack-jobs-tab.js reads again. */ -}}
+{{define "ui/job-row"}}{{$job := .Name}}{{$id := printf "job-%s" .Name}}<li class="stack-row ui-line job-row" id="{{$id}}-row" data-row data-job="{{.Name}}"{{if .Current}} data-job-busy{{end}}>
+  {{template "ui/mark" (dict "Kind" .Mark "Label" .Label)}}
+  <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" $id "Row" true "Attr" (attr "id" (printf "%s-opens" $id)))}}<span class="stack-row-says"><b>{{.Name}}</b>{{with .Schedule}} <span class="stack-row-version">{{.}}</span>{{end}}</span></button>
+    {{- if .Note}}<span class="job-note" data-job-note>{{.Note}}{{if .LastSuccess.ISO}} · last success {{template "ui/time" .LastSuccess}}{{end}}</span>{{end}}</span>
+  <span class="job-next" data-job-next{{with .NextExact}} data-tip="{{.}}"{{end}}>{{.Next}}</span>
+  <span class="stack-row-acts job-acts">
+    {{- if .CanRun}}{{if .Current}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-run" data-job-act="stop"{{if .Stopping}} disabled{{end}} aria-label="Stop {{.Name}}" hx-post="/web/stacks/{{.Ref}}/job-tab/{{.Name}}/stop" hx-vals='{"run":"{{.Current}}"}' hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>Stop</button>
+    {{- else if not .Removed}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-run" data-job-act="run" aria-label="Run now {{.Name}}" hx-post="/web/stacks/{{.Ref}}/job-tab/{{.Name}}/run" hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>Run now</button>{{end}}{{end}}</span>
+  {{- with .Refusal}}<div class="job-refusal" data-job-refusal>{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{if $.Retry}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-run-job aria-controls="host-job-form">Run job</button>{{end}}</div>{{end}}
+  <div class="stack-row-more" id="{{$id}}" hidden>
+    <dl class="stack-row-facts">
+      <div><dt>Usual length</dt><dd>{{.Usual}}</dd></div>
+      <div><dt>On deploy</dt><dd>{{.OnDeploy}}</dd></div>
+      {{- if .Skipped}}<div><dt>Left out</dt><dd>{{.Skipped}}{{if .SkippedAt.ISO}}, <time data-clock datetime="{{.SkippedAt.ISO}}">{{.SkippedAt.Exact}}</time>{{end}}: still ran</dd></div>{{end}}
+    </dl>
+    <div class="job-runs">
+      {{- range .Runs}}{{$run := printf "%s-run-%s" $id .ID}}
+      <section class="stack-record" data-job-run="{{.ID}}">
+        <div class="stack-record-row ui-line">{{template "ui/mark" (dict "Kind" .Mark)}}{{template "ui/opens-start" (dict "ID" $run "Row" true "Attr" (attr "id" (printf "%s-opens" $run)))}}<span class="stack-record-says"><b>{{.Word}}</b> <small>{{.By}}{{if .Deploy.ISO}} <time data-clock datetime="{{.Deploy.ISO}}">{{.Deploy.Exact}}</time>{{end}}{{with .Said}} · {{.}}{{end}}{{if .At.ISO}} · {{template "ui/time" .At}}{{end}}</small></span></button></div>
+        <div class="stack-record-more" id="{{$run}}" hidden>
+          {{- with .Facts}}<dl class="stack-row-facts">{{range .}}<div><dt>{{.Name}}</dt><dd>{{if .Clock.ISO}}<time data-clock datetime="{{.Clock.ISO}}">{{.Clock.Exact}}</time>, {{end}}{{.Value}}</dd></div>{{end}}</dl>{{end}}
+          {{- if eq .Log "cut"}}<p class="ui-none" data-job-log-cut>Only the end is kept</p>{{end}}
+          {{- if eq .Log "unavailable"}}<p class="ui-none">Log unavailable</p>
+          {{- else if eq .Log "none"}}<p class="ui-none">No log kept</p>
+          {{- else if .Log}}{{$live := eq .Log "live"}}{{/* Kept as it is when the row is drawn again; a run that ended has another ID, so that its log is read once more. */}}<div class="job-log" id="{{$run}}-{{if $live}}live{{else}}log{{end}}" hx-preserve="true"{{if $live}} data-job-log-live{{end}} hx-get="/web/stacks/{{$.Ref}}/job-tab/{{$job}}/runs/{{.ID}}/log" hx-trigger="intersect once, job-log" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":20000}'><p class="ui-none" role="status">Loading log…</p></div>{{end}}
+        </div>
+      </section>
+      {{- else}}<p class="ui-none">{{if .RunsUnread}}Runs not readable{{else}}Never ran{{end}}</p>{{end}}
+    </div>
+  </div>
+</li>{{end}}

@@ -31,6 +31,7 @@ if (managedAuth) {
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
 }
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
+process.env.BRINE_JOBS_BASE_URL ||= testURL(170);
 process.env.BRINE_BIG_FIXTURE_BASE_URL ||= testURL(87);
 process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= testURL(88);
 process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= testURL(94);
@@ -78,6 +79,8 @@ module.exports = defineConfig(startTogether({
     fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
+    // Its own: jobs are run and stopped, which takes a signed-in browser.
+    fixture('--auth --synthetic-local-deploys --synthetic-jobs', 170),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login` }] : []),
     ...(!externalFixture ? [fixture('', 82, '')] : []),
     ...(managedAuth ? [

@@ -299,7 +299,12 @@ func weekday(day string) string {
 
 // When is how often the schedule runs, in words.
 func (p backupPanel) When() string {
-	if day := p.Schedule.Schedule.Day; day != "" {
+	return scheduleDays(p.Schedule.Schedule.Day)
+}
+
+// scheduleDays are the days of a schedule in words.
+func scheduleDays(day string) string {
+	if day != "" {
 		return "weekly on " + weekday(day)
 	}
 	return "daily"
