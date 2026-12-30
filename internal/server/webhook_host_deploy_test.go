@@ -105,6 +105,8 @@ type syntheticHost struct {
 	// runs are those a plan is in the way of, and jobs what the host lists.
 	runs []*agentapi.PlannedRun
 	jobs *agentapi.Jobs
+	// stopRuns is all that any Apply agreed to stop.
+	stopRuns []string
 }
 
 func (h *syntheticHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
@@ -249,6 +251,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	h.mu.Lock()
 	h.last, h.logins = in.GetRequest(), in.GetLogins()
+	h.stopRuns = append(h.stopRuns, in.GetStopRuns()...)
 	h.applies++
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}

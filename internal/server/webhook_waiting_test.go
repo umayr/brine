@@ -21,26 +21,23 @@ func (h *syntheticHost) backupRuns() {
 
 // heldTrigger sends a signed delivery whose deploy a run of "backup" holds up,
 // by the plan or by Dill's decline, and waits for its request to say so.
-func heldTrigger(t *testing.T, declined bool) (*Server, *syntheticHost, webhooks.Trigger, func() webhooks.IncomingRequest) {
+func heldTrigger(t *testing.T, declined bool) (s *Server, host *syntheticHost, tr webhooks.Trigger, last func() webhooks.IncomingRequest, stop func()) {
 	t.Helper()
-	s, _, host, tr := hostAutomationRig(t)
+	s, _, host, tr = hostAutomationRig(t)
 	host.backupRuns()
 	if declined {
 		host.outcome, host.reason = "declined", "job_running"
 	} else {
 		host.runs = []*agentapi.PlannedRun{{Run: heldRunID, Job: "backup", OnDeploy: agentapi.JobOnDeploy_JOB_ON_DEPLOY_WAIT}}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _ = s.webhooks.RunTriggers(ctx, s.webhookDispatcher) }()
-	t.Cleanup(func() { cancel(); <-done })
+	stop = runTriggers(t, s)
 	tr, key, err := s.webhooks.SaveTrigger(t.Context(), tr)
 	testutil.OK(t, err)
 	body, ts := `{"id":"release-one"}`, strconv.FormatInt(time.Now().Unix(), 10)
 	if w := request(s, "POST", "/hooks/"+tr.ID, body, map[string]string{"Content-Type": asJSON, "Brine-Timestamp": ts, "Brine-Signature": webhooks.Sign([]byte(key), ts, []byte(body))}); w.Code != http.StatusAccepted {
 		t.Fatal(w.Code, w.Body)
 	}
-	last := func() webhooks.IncomingRequest {
+	last = func() webhooks.IncomingRequest {
 		all, err := s.webhooks.Requests(context.Background(), tr.ID)
 		testutil.OK(t, err)
 		if len(all) != 1 {
@@ -55,7 +52,18 @@ func heldTrigger(t *testing.T, declined bool) (*Server, *syntheticHost, webhooks
 	if rows := lifecycleRows(t, s); len(rows) != 1 || rows[0].terminal != nil {
 		t.Fatalf("a waiting request's operation ended: %+v", rows)
 	}
-	return s, host, tr, last
+	return s, host, tr, last, stop
+}
+
+// runTriggers acts on what was asked until the test ends or stop.
+func runTriggers(t *testing.T, s *Server) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = s.webhooks.RunTriggers(ctx, s.webhookDispatcher) }()
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
 }
 
 // waitForJobs runs the loop until the test ends.
@@ -72,7 +80,7 @@ func TestAHeldTriggerDeploysOnceTheRunEnds(t *testing.T) {
 	for name, declined := range map[string]bool{"held by the plan": false, "declined by the host": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, host, _, last := heldTrigger(t, declined)
+			s, host, _, last, _ := heldTrigger(t, declined)
 			host.mu.Lock()
 			host.outcome, host.reason, host.runs, host.jobs = "succeeded", "", nil, nil
 			host.mu.Unlock()
@@ -90,7 +98,7 @@ func TestAHeldTriggerDeploysOnceTheRunEnds(t *testing.T) {
 
 func TestDeletingATriggerDropsWhatItHadWaiting(t *testing.T) {
 	t.Parallel()
-	s, host, tr, last := heldTrigger(t, false)
+	s, host, tr, last, _ := heldTrigger(t, false)
 	testutil.OK(t, s.webhooks.DeleteTrigger(t.Context(), tr.ID, tr.Version))
 	if got := last(); got.Status != webhooks.StatusCancelled {
 		t.Fatalf("%+v", got)

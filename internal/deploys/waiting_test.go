@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -440,5 +441,19 @@ func TestNewerWorkReplacesOlderAndASaveDoesNotReplaceADeploy(t *testing.T) {
 	}
 	if w := r.waits(t); w.Deploy.Request != "newer" || w.Save.Request != "save" {
 		t.Fatalf("%+v %+v", w.Deploy, w.Save)
+	}
+}
+
+func TestAnUpdateIsHeldByARun(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.host.RunsTwoImages(hosttest.NewImage())
+	r.deploy(t)
+	r.host.Existing = []*agentapi.Container{{Id: "web", Name: "web-web", Stack: "web", State: "running", Status: "Up 1 hour", Labels: map[string]string{"dill.stack": "web", "dill.service": "web"}}}
+	r.running(runOne, "backup", agentapi.JobOnDeploy_JOB_ON_DEPLOY_ASK)
+	applies := r.host.Applies
+	out, err := r.UnattendedUpdate(t.Context(), "web", "schedule: nightly", nil)
+	if hostdeploy.HeldBy(out, err) == nil || out.Sent || r.host.Applies != applies {
+		t.Fatalf("%+v, %v", out, err)
 	}
 }
