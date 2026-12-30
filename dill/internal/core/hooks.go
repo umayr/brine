@@ -383,9 +383,9 @@ func (r *jobRun) spec(ctx context.Context, n string, j *config.Job) (orchestrato
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
-	networks, err := r.makeNetworks(ctx, n, j)
+	networks, err := r.makeNetworks(ctx, j)
 	if err != nil {
-		return none, err
+		return none, fmt.Errorf("job %q: %w", n, err)
 	}
 	timeout := ""
 	if j.Timeout != nil {

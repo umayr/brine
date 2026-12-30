@@ -95,7 +95,7 @@ func (r *snapshotRun) findRestores(ctx context.Context, cfg *Config, selected ma
 		if svc == nil || svc.Snapshot == nil {
 			return fmt.Errorf("service %q has nothing to restore", name)
 		}
-		need := &restoreNeed{snapshotNeed: snapshotNeed{service: name, spec: svc.Snapshot}, restore: r.restores[name]}
+		need := &restoreNeed{snapshotNeed: snapshotNeed{service: name, spec: svc.Snapshot, joins: joinedNetworks(svc)}, restore: r.restores[name]}
 		if err := container(&need.snapshotNeed, svc); err != nil {
 			return err
 		}
@@ -168,6 +168,10 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		e := saveRefused(name, state, format, args...)
 		e.Restore = true
 		return e
+	}
+	networks, err := r.makeNetworks(ctx, &need.snapshotNeed)
+	if err != nil {
+		return refuse(SnapshotFailed, "%v", err)
 	}
 	runID, err := r.notes.Restoring(name, need.restore.SnapshotID, need.current)
 	if err != nil {
@@ -243,7 +247,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		r.mu.Unlock()
 		return nil
 	}
-	if failure := r.restoreContainer(ctx, need, runID, remove, abandon, refuse); failure != nil {
+	if failure := r.restoreContainer(ctx, need, networks, runID, remove, abandon, refuse); failure != nil {
 		return failure
 	}
 	r.at("restore-ran")
@@ -289,7 +293,7 @@ func (r *snapshotRun) lost(need *restoreNeed, failure *SnapshotError) error {
 
 type restoreRefusal = func(SnapshotState, string, ...any) *SnapshotError
 
-func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, runID string,
+func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, networks []config.ResolvedNetwork, runID string,
 	remove func() error, abandon func(string, ...any) error, refuse restoreRefusal) error {
 	name := need.service
 	workload := config.SnapshotWorkload(name)
@@ -305,7 +309,7 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, r
 	}
 	sort.Strings(env)
 	created, err := r.engine.CreateJob(ctx, orchestrator.JobSpec{Name: orchestrator.SnapshotContainerName(r.stack, name), Image: need.spec.Image,
-		Command: need.spec.Restore, Env: env, User: need.spec.User, Network: r.stack, Stack: r.stack, Mounts: mounts, Secrets: secrets,
+		Command: need.spec.Restore, Env: env, User: need.spec.User, Network: r.stack, Networks: networks, Stack: r.stack, Mounts: mounts, Secrets: secrets,
 		Labels: map[string]string{
 			orchestrator.JobStackLabel:        r.stack,
 			orchestrator.JobNameLabel:         workload,
