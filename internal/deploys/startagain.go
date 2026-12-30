@@ -226,7 +226,7 @@ func (s *Service) startJobAgain(ctx context.Context, stack *store.Stack, job, st
 		return err
 	case out.Record == nil || !out.Record.Final():
 		return ErrStartNotConfirmed
-	case !out.Record.Succeeded():
+	case out.Record.Outcome != hostdeploy.OutcomeSucceeded:
 		return hostdeploy.Named(cmp.Or(string(out.Record.Reason), "start_failed"), errors.New("the job was not started"))
 	}
 	return nil
