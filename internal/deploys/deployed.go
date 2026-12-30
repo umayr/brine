@@ -187,7 +187,7 @@ func StateFrom(mine []*hostdeploy.Record, host string, pendingAfter time.Duratio
 // mayChange reports whether the request's action can change what the stack
 // runs or whether it does.
 func mayChange(r *hostdeploy.Record) bool {
-	return r.ActionName() != hostdeploy.ActionJob && r.ActionName() != hostdeploy.ActionSave
+	return !hostdeploy.IsJob(r.ActionName()) && r.ActionName() != hostdeploy.ActionSave
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed

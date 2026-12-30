@@ -179,6 +179,15 @@ type DeployHost struct {
 	// outcome.
 	Reason, Detail string
 	ResultChecks   []*agentapi.PlanCheck
+	// Jobs is the host's list of jobs, Runs their runs and Log what ReadJobLog
+	// answers; a nil Log is no log. JobsRefusal and JobsErr answer every call
+	// about jobs, and Stopped is every stop asked for.
+	Jobs        *agentapi.Jobs
+	Runs        []*agentapi.JobRun
+	Log         *agentapi.JobLog
+	JobsRefusal *agentapi.Refusal
+	JobsErr     error
+	Stopped     []*agentapi.StopJobRunRequest
 }
 
 func (d *DeployHost) plannedRemovals(asked bool) []*agentapi.PlannedRemoval {
@@ -303,7 +312,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 		plan.Checks = d.Checks
 		plan.Images = &agentapi.PlanImages{Items: d.Images}
 	}
-	if in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
+	if a := in.GetRequest().GetAction(); a == agentapi.DeployAction_DEPLOY_ACTION_JOB || a == agentapi.DeployAction_DEPLOY_ACTION_JOB_START {
 		plan.Checks = d.Checks
 	}
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil

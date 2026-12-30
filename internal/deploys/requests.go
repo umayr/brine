@@ -49,10 +49,11 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 	if in.Action == hostdeploy.ActionRecover {
 		return nil // so it works when the stack's files are missing or broken
 	}
-	// Going back and a save take the files the host kept, so what the stack's own
-	// say of the engine does not gate them. Stop and down are not gated either, so
-	// that a wrong recipe can still be taken down.
-	kept := in.GoBack != "" || in.Action == hostdeploy.ActionSave
+	// Going back, a save and a job started as last deployed take the files the
+	// host kept, so what the stack's own say of the engine does not gate them.
+	// Stop and down are not gated either, so that a wrong recipe can still be
+	// taken down.
+	kept := in.GoBack != "" || in.Action == hostdeploy.ActionSave || in.Deployed
 	project := hostdeploy.NeedsProject(in.Action) && !kept
 	if project && s.EngineBlocked(stack) {
 		return ErrEngine
@@ -152,9 +153,10 @@ func (s *Service) unattended(ctx context.Context, stack *store.Stack, in hostdep
 	return out, err
 }
 
-// Job runs one job of a stack. retry is the caller's explicit choice.
+// Job starts one job of a stack from its current files and returns once the host
+// has recorded the run: see Started. retry is the caller's explicit choice.
 func (s *Service) Job(ctx context.Context, id store.StackID, by, job string, retry bool, takeOver ...string) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJob, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
+	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
 }
 
 // backupIDVariable is what a backup job reads its run's ID from. Stack variables

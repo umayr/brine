@@ -155,7 +155,7 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 		var forward []*agentapi.PlannedImage
 		for _, r := range records {
 			var plan agentapi.DeployPlan
-			if r.Host == host && r.Succeeded() && r.ActionName() != hostdeploy.ActionJob && !r.PulledFirst() && !wentBack(records, r) &&
+			if r.Host == host && r.Succeeded() && !r.PulledFirst() && !wentBack(records, r) &&
 				(source == nil || r.Sent().After(source.Sent())) && protojson.Unmarshal(r.Plan, &plan) == nil && plan.GetImages() != nil {
 				source, forward = r, plan.GetImages().GetItems()
 			}
