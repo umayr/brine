@@ -813,6 +813,11 @@
 // records which there are, and a [Down], [Remove] or [Teardown] of the whole
 // stack forgets them. Their runs stay.
 //
+// A manual job may have a schedule. Dill checks it, notes it with the job and
+// lists it as [JobStatus.Schedule], and starts nothing at its times: that is for
+// the caller. It is no part of what a job is, so changing it runs and replaces
+// nothing, and a plan names the job in [Plan.Jobs].
+//
 // They live in [Options.StateDir], under a lock of their own that is held only
 // while they are read and written, and taken after the stack's where both are.
 // Records that cannot be read are [ReasonStateUnavailable], and are not written

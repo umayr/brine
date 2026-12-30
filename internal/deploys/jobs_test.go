@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -55,6 +57,7 @@ func TestJobsSurviveTheAgent(t *testing.T) {
 	status := host.JobStatus{
 		Name: "report", Manual: true, OnDeploy: host.JobRestart, Timeout: time.Hour, Current: &run, Last: &run,
 		Succeeded: at, Usual: time.Minute, Skipped: 2, SkippedAt: at, Removed: true,
+		Schedule: host.JobSchedule{Every: 6 * time.Hour, At: "02:15", Zone: "Europe/Berlin"},
 	}
 	noZero(t, status)
 	list := host.JobList{Known: true, Jobs: []host.JobStatus{status}}
@@ -73,6 +76,42 @@ func TestJobsSurviveTheAgent(t *testing.T) {
 	records, err := runRecords(runs.GetRuns().GetItems())
 	if err != nil || !reflect.DeepEqual(records, []host.JobRunRecord{run}) {
 		t.Fatalf("%v\n%+v", err, records)
+	}
+}
+
+// Each form of a schedule survives the agent, and none stays none. One that no
+// recipe can say fails the list.
+func TestJobSchedulesThroughTheAgent(t *testing.T) {
+	t.Parallel()
+	for _, schedule := range []host.JobSchedule{
+		{}, {Every: 15 * time.Minute}, {Every: 12 * time.Hour, At: "02:15"}, {At: "07:40"},
+		{At: "07:40", Day: "sunday", Zone: "Europe/Berlin"},
+	} {
+		list := host.JobList{Known: true, Jobs: []host.JobStatus{{Name: "report", Schedule: schedule}}}
+		agent := &agenthost.Service{Version: "test"}
+		agent.EnableDeploy(&agenthost.Deploying{Deployer: jobAnswers{list: list}})
+		jobs, err := agent.ListJobs(t.Context(), &agentapi.ListJobsRequest{Stack: "web"})
+		testutil.OK(t, err)
+		if sent := jobs.GetJobs().GetItems()[0].GetSchedule(); (sent == nil) != (schedule == host.JobSchedule{}) {
+			t.Fatal(schedule, sent)
+		}
+		got, err := jobList(jobs.GetJobs())
+		if err != nil || !reflect.DeepEqual(got, list) {
+			t.Fatalf("%v\n%+v\n%+v", err, got, list)
+		}
+	}
+	for name, schedule := range map[string]*agentapi.JobSchedule{
+		"nothing": {},
+		"period":  {Every: durationpb.New(45 * time.Minute)},
+		"time":    {At: "7:40"},
+		"day":     {At: "07:40", Day: "someday"},
+		"zone":    {At: "07:40", Zone: "Mars/Base"},
+		"both":    {Every: durationpb.New(time.Hour), Day: "monday"},
+	} {
+		_, err := jobList(&agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{{Name: "report", Schedule: schedule}}})
+		if !errors.Is(err, ErrRunUnreadable) {
+			t.Error(name, err)
+		}
 	}
 }
 

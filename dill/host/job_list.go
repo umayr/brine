@@ -25,6 +25,7 @@ type deployedJob struct {
 	Manual   bool          `json:"manual,omitempty"`
 	OnDeploy JobOnDeploy   `json:"onDeploy"`
 	Timeout  time.Duration `json:"timeout,omitempty"`
+	Schedule JobSchedule   `json:"schedule,omitzero"`
 	// Recipe is a keyed hash of all that the recipe says of the job, so that no
 	// value of its environment can be guessed from it.
 	Recipe string `json:"recipe,omitempty"`
@@ -62,6 +63,9 @@ func (h *Host) jobsOf(cfg *config.DillConfig) map[string]deployedJob {
 		noted := deployedJob{Manual: job.Manual(), OnDeploy: cmp.Or(JobOnDeploy(job.OnDeploy), JobAsk), Recipe: h.state.Sign(marshal(job))}
 		if job.Timeout != nil {
 			noted.Timeout = time.Duration(*job.Timeout) * time.Second
+		}
+		if s := job.Schedule; s != nil {
+			noted.Schedule = JobSchedule{Every: s.Period(), At: s.At, Day: s.Day, Zone: s.Zone}
 		}
 		out[name] = noted
 	}
@@ -129,7 +133,7 @@ func (h *Host) Jobs(ctx context.Context, stack string) (JobList, error) {
 	for _, name := range names {
 		notes := file.Jobs[name]
 		job, ok := deployed[name]
-		status := JobStatus{Name: name, Manual: job.Manual, OnDeploy: job.OnDeploy, Timeout: job.Timeout}
+		status := JobStatus{Name: name, Manual: job.Manual, OnDeploy: job.OnDeploy, Timeout: job.Timeout, Schedule: job.Schedule}
 		if !ok {
 			// Only what the run was started with is known of it.
 			run := file.entry(name, notes.current().ID)

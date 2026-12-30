@@ -1819,6 +1819,15 @@ message JobRun {
   JobLogState log = 22;
 }
 
+// JobSchedule is host.JobSchedule.
+message JobSchedule {
+  // every is unset for a daily or weekly one.
+  google.protobuf.Duration every = 1;
+  string at = 2;
+  string day = 3;
+  string zone = 4;
+}
+
 // JobStatus is host.JobStatus.
 message JobStatus {
   string name = 1;
@@ -1835,6 +1844,8 @@ message JobStatus {
   google.protobuf.Timestamp skipped_at = 10;
   // removed is a job the last up no longer had, listed for its run.
   bool removed = 11;
+  // schedule is unset for none.
+  JobSchedule schedule = 12;
 }
 
 // PlannedJob is host.PlanJob.

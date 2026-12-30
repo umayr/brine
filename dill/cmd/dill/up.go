@@ -99,6 +99,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 
 	logger.Debug("loaded config", "engine", cfg.Engine, "services", len(cfg.Services))
+	noteSchedules(cfg)
 
 	if _, err := selectServices(cfg.Services, names, !noDeps); err != nil {
 		return err

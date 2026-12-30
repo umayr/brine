@@ -5,6 +5,7 @@ package deploys
 // is one Dill itself did not know how to send.
 
 import (
+	"fmt"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -93,6 +94,9 @@ func jobList(m *agentapi.Jobs) (host.JobList, error) {
 			Skipped: int(j.GetSkipped()), SkippedAt: jobTime(j.GetSkippedAt()), Removed: j.GetRemoved(),
 		}
 		var err error
+		if status.Schedule, err = jobSchedule(j.GetSchedule()); err != nil {
+			return host.JobList{}, err
+		}
 		if status.Current, err = optionalRun(j.GetCurrent()); err != nil {
 			return host.JobList{}, err
 		}
@@ -100,6 +104,19 @@ func jobList(m *agentapi.Jobs) (host.JobList, error) {
 			return host.JobList{}, err
 		}
 		out.Jobs = append(out.Jobs, status)
+	}
+	return out, nil
+}
+
+// jobSchedule refuses a schedule that no recipe can say: none would read as a
+// job that does not run by itself.
+func jobSchedule(m *agentapi.JobSchedule) (host.JobSchedule, error) {
+	if m == nil {
+		return host.JobSchedule{}, nil
+	}
+	out := host.JobSchedule{Every: m.GetEvery().AsDuration(), At: m.GetAt(), Day: m.GetDay(), Zone: m.GetZone()}
+	if err := out.Check(); err != nil {
+		return host.JobSchedule{}, fmt.Errorf("%w: its schedule: %w", ErrRunUnreadable, err)
 	}
 	return out, nil
 }

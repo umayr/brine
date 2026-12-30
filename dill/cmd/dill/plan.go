@@ -71,6 +71,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
+	noteSchedules(cfg)
 	taken, err := takeEngine(ctx, cfg, opts)
 	if err != nil {
 		return err

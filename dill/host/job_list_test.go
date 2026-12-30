@@ -357,3 +357,59 @@ func TestAPlanNamesTheJobsThatTheLastUpDidNotHave(t *testing.T) {
 		t.Fatal("the record holds what the recipe says", err)
 	}
 }
+
+// A change of only a schedule is planned and noted, and replaces nothing.
+func TestAScheduleIsPlannedAndListed(t *testing.T) {
+	t.Parallel()
+	const job = `["sweep"] { image = "busybox"; command { "true" }; trigger = "manual"%s } `
+	r := startRig(t, fmt.Sprintf(listRecipe, fmt.Sprintf(job, ""), "busybox"))
+	ids := func() (out []string) {
+		for _, c := range r.engine.containers {
+			out = append(out, c.name+" "+c.id)
+		}
+		slices.Sort(out)
+		return out
+	}
+	before := ids()
+	listed := func() host.JobSchedule {
+		t.Helper()
+		list, err := r.h.Jobs(context.Background(), "app")
+		if err != nil || len(list.Jobs) != 1 {
+			t.Fatal(list, err)
+		}
+		return list.Jobs[0].Schedule
+	}
+	if got := listed(); got != (host.JobSchedule{}) {
+		t.Fatal(got)
+	}
+	for _, step := range []struct {
+		schedule string
+		want     host.JobSchedule
+	}{
+		{`; schedule { every = 30.min }`, host.JobSchedule{Every: 30 * time.Minute}},
+		{`; schedule { every = 6.h; at = "02:15" }`, host.JobSchedule{Every: 6 * time.Hour, At: "02:15"}},
+		{`; schedule { at = "07:40" }`, host.JobSchedule{At: "07:40"}},
+		{`; schedule { at = "07:40"; day = "sunday" }`, host.JobSchedule{At: "07:40", Day: "sunday"}},
+		{`; schedule { at = "07:40"; day = "sunday"; zone = "Europe/Berlin" }`, host.JobSchedule{At: "07:40", Day: "sunday", Zone: "Europe/Berlin"}},
+		{"", host.JobSchedule{}},
+	} {
+		was := listed()
+		r.recipe(fmt.Sprintf(job, step.schedule), "busybox")
+		r.plannedAre(step.schedule, "sweep changed")
+		if got := listed(); got != was {
+			t.Fatal("a plan changed the schedule: ", got)
+		}
+		r.up()
+		r.plannedAre("deployed: " + step.schedule)
+		if got := listed(); got != step.want {
+			t.Fatalf("%s: %+v", step.schedule, got)
+		}
+		kept, err := r.h.ReadKeptJobs("app")
+		if err != nil || strings.Contains(kept, `"schedule"`) != (step.want != host.JobSchedule{}) {
+			t.Fatal(kept, err)
+		}
+	}
+	if after := ids(); !slices.Equal(before, after) {
+		t.Fatalf("a change of schedule replaced containers: %q, then %q", before, after)
+	}
+}
