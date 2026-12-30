@@ -145,7 +145,8 @@ func (s *journal) lifecycleRecords(ctx context.Context, where string) ([]lifecyc
 
 func (s *journal) recoverOperations(ctx context.Context) error {
 	pending, e := s.lifecycleRecords(ctx, `terminal IS NULL AND id NOT IN
- (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL)`)
+ (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL
+ OR status='waiting' OR status='accepted' AND json_extract(CAST(record AS TEXT),'$.resumed') IS NOT NULL)`)
 	if e != nil {
 		return e
 	}

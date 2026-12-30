@@ -86,6 +86,14 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 		return webhooks.TriggerResult{}, false
 	}
 	d.settleRule(ctx, t, r, rec)
+	// Declined over a run that came after the plan.
+	if held := rec.JobsDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) && mayWait(t) {
+		if st, err := d.findStack(ctx, t.StackID); err == nil {
+			if waits, err := d.hold(ctx, st, t, r, held.Runs, ""); err == nil {
+				return waits, true
+			}
+		}
+	}
 	result, kind, outcome, effects, reason := recordResult(rec)
 	result.OperationID = r.ID
 	// A push has no operation of its own: the deploy's is journaled as any is.

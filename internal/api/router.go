@@ -150,6 +150,8 @@ func (a *API) Mount(r chi.Router) {
 			r.Post("/stacks/{host}/{name}/up", sh.up)
 			r.Post("/stacks/{host}/{name}/plan", sh.planUp)
 			r.Post("/stacks/{host}/{name}/apply", sh.sendPlan)
+			r.Get("/stacks/{host}/{name}/waiting", sh.waiting)
+			r.Delete("/stacks/{host}/{name}/waiting", sh.cancelWaiting)
 			r.Post("/stacks/{host}/{name}/update/pull", sh.updatePull)
 			r.Post("/stacks/{host}/{name}/update", sh.updateApply)
 			r.Post("/stacks/{host}/{name}/down", sh.down)

@@ -32,9 +32,14 @@ var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs Backabl
 // be written here, so that whoever adds it chooses.
 var evaluators = map[string]string{
 	// A person's own Plan and Apply, the only ones that set Seen.
-	"deploys.Service.Review":    "evaluates it; a stop or down of all of the stack goes by its labels",
-	"deploys.Service.Apply":     "evaluates it",
-	"web.deployPages.hostApply": "calls it",
+	"deploys.Service.Review": "evaluates it; a stop or down of all of the stack goes by its labels",
+	"deploys.Service.Apply":  "evaluates it",
+	// A wait is a person's choice for a plan they saw, held to what their Apply
+	// is, when it is made and when it is sent.
+	"deploys.Service.WaitForJobs":  "evaluates nothing new: it marks a review, after the checks of Apply",
+	"deploys.Service.applyWaiting": "calls Apply, as the person who chose to wait",
+	"deploys.Service.dueRuns":      "asks the host for jobs, and evaluates nothing",
+	"web.deployPages.hostApply":    "calls it",
 
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",

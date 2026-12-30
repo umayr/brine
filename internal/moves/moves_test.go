@@ -1055,3 +1055,15 @@ func TestAMoveIsKeptByTheStacksID(t *testing.T) {
 		}
 	})
 }
+
+// A move does not wait for a job: it stops and says which.
+func TestAMoveARunIsInTheWayOfIsNotTriedAgainByItself(t *testing.T) {
+	err := on("local", &hostdeploy.JobsError{Runs: []hostdeploy.HeldRun{{Job: "backup"}}})
+	if passing(err) {
+		t.Error("tried again by itself")
+	}
+	why := Move{From: Host{ID: "local", Name: "This host"}}.reasonOf(err)
+	if why.Code != "job_running" || why.Host != "This host" || why.Detail != "Job backup is running. Try again once its run has ended." {
+		t.Errorf("%+v", why)
+	}
+}

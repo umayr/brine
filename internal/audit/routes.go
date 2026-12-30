@@ -190,6 +190,7 @@ var Routes = map[string]Rule{
 	"PATCH /api/recipes/{slug}":                                 {"snippet.update", []string{"slug"}},
 	"DELETE /api/recipes/{slug}":                                {"snippet.delete", []string{"slug"}},
 	"POST /web/stacks/{host}/{name}/backups/destination":        {"stack.backup.destination", []string{"name"}},
+	"DELETE /api/stacks/{host}/{name}/waiting":                  {"stack.wait.cancel", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/apply":                      {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/plan":                       {"stack.host_plan", []string{"name"}},
 

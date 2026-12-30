@@ -120,7 +120,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	if h.refuseUnreachable(w, stack) {
 		return true
 	}
-	run := h.runService(r, stack.ID, action, t.Service)
+	run := h.runService(stopRuns(w, r), stack.ID, action, t.Service)
 	serviceRunResponse(w, run, action, t.Service, done)
 	return true
 }
@@ -129,6 +129,8 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 // agent or a paired host reported it.
 func serviceRunResponse(w http.ResponseWriter, run HostRun, action, service, done string) {
 	switch {
+	case run.Held != nil:
+		writeHeld(w, action+" of "+service, run.Held)
 	case run.Refused != "":
 		writeError(w, hostRefusalStatus(run.Refused), refusalText(action+" of "+service+" was refused", run.Refused, run.Words, "Nothing was sent."))
 	case run.Outcome == "success":
@@ -157,7 +159,7 @@ func (h *containerHandler) hostServiceRun(w http.ResponseWriter, r *http.Request
 	if err != nil || st == nil || st.Name != stackName || st.Host != rm.host.ID {
 		return false
 	}
-	run := h.runService(r, st.ID, verb, service)
+	run := h.runService(stopRuns(w, r), st.ID, verb, service)
 	serviceRunResponse(w, run, verb, service, done)
 	return true
 }

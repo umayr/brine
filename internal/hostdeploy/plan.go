@@ -80,7 +80,14 @@ type PlanInput struct {
 	// SentOnly has ApplyReviewed return once the request is sent, without its
 	// answer.
 	SentOnly bool
+	// OffPage says the plan is not a person's review on the stack's page: it is
+	// for the API or a step of a run. automated is Automate's own.
+	OffPage   bool
+	automated bool
 }
+
+// keepsWait reports a plan that leaves a review that waits for jobs in place.
+func (in PlanInput) keepsWait() bool { return in.automated || in.OffPage }
 
 // DeployOptions are what an up or an update takes.
 type DeployOptions struct {
@@ -490,7 +497,9 @@ func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	old = slices.DeleteFunc(old, func(o *Record) bool { return o.State != StateReviewed })
+	// Only a person's next review replaces one that waits. Any other plan neither
+	// removes it nor takes it for its own.
+	old = slices.DeleteFunc(old, func(o *Record) bool { return o.State != StateReviewed || o.Waits != nil && p.in.keepsWait() })
 	replaces := rec.NeedsSecondPerson() && p.in.PerRunVariable == ""
 	// One plan waits for each thing to deploy, so that a trigger or a poll that
 	// asks again does not start its seven days again.
@@ -499,14 +508,21 @@ func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
 			return old[i], nil
 		}
 	}
+	gone := slices.DeleteFunc(old, func(o *Record) bool {
+		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
+		return p.protected && o.NeedsSecondPerson() && (!replaces || theirs)
+	})
+	// A new review replaces one that waits, as any other, and says so.
+	for _, o := range gone {
+		if o.Waits != nil {
+			rec.ReplacedWait = o.Waits.By
+		}
+	}
 	if err := p.Store.Save(rec); err != nil {
 		return nil, err
 	}
-	for _, o := range old {
-		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
-		if !p.protected || !o.NeedsSecondPerson() || (replaces && !theirs) {
-			_ = p.Store.Delete(o)
-		}
+	for _, o := range gone {
+		_ = p.Store.Delete(o)
 	}
 	return rec, nil
 }

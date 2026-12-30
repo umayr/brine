@@ -45,9 +45,10 @@ import (
 // webhook changes), and some fields of a deployer's route are the owner's
 // (roles_acts_test.go).
 var routeClasses = map[string]string{
-	"GET /runs":          "viewer",
-	"GET /runs/{id}":     "viewer",
-	"GET /web/runs/{id}": "viewer",
+	"GET /api/stacks/{host}/{name}/waiting": "viewer",
+	"GET /runs":                             "viewer",
+	"GET /runs/{id}":                        "viewer",
+	"GET /web/runs/{id}":                    "viewer",
 
 	"GET /stacks/{host}/{name}/move":               "viewer",
 	"GET /web/stacks/{host}/{name}/move":           "viewer",
@@ -69,6 +70,7 @@ var routeClasses = map[string]string{
 	"GET /api/groups":                                  "viewer",
 	"POST /api/groups":                                 "owner",
 	"PUT /api/groups/{id}":                             "owner",
+	"DELETE /api/stacks/{host}/{name}/waiting":         "deployer",
 	"DELETE /api/groups/{id}":                          "owner",
 	"POST /web/stacks/{host}/{name}/update-rule/group": "owner",
 	"PUT /api/stacks/{host}/{name}/update-rule/group":  "owner",

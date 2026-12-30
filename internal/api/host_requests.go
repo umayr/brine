@@ -92,7 +92,8 @@ func (h *stackHandler) planUp(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	var body struct {
-		Request string `json:"request"`
+		Request  string   `json:"request"`
+		StopRuns []string `json:"stop_runs"`
 	}
 	if !updateBody(w, r, &body) || body.Request == "" {
 		writeError(w, http.StatusBadRequest, "plan first, then send its request_id as {\"request\": ...}. No operation was started.")
@@ -107,9 +108,13 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "apply", "host_not_deployable", "", noOperation)
 		return
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
+	ctx, cancel := httpx.Detached(agreed(r, body.StopRuns).Context(), h.DeployTimeout)
 	defer cancel()
 	out, err := h.Deploys.SendPlanned(ctx, stack.ID, apiActor(r), body.Request)
+	if held := hostdeploy.HeldBy(out, err); held != nil {
+		writeHeld(w, "apply", held)
+		return
+	}
 	if err != nil && !out.Sent {
 		h.refuseFor(w, "apply", stack.ID, noOperation, err)
 		return

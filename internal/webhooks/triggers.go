@@ -96,6 +96,21 @@ type IncomingRequest struct {
 	Deploy *DeployRef `json:"deploy,omitempty"`
 	// Change is what an update rule's request is to update.
 	Change *UpdateChange `json:"change,omitempty"`
+	// Job is what a waiting request waits for. Resumed is when it was last queued
+	// again after a wait, from which it is late.
+	Job     string    `json:"job,omitempty"`
+	Resumed time.Time `json:"resumed,omitzero"`
+}
+
+// Waited reports whether the request has been held by a run of a job.
+func (r IncomingRequest) Waited() bool { return r.Status == StatusWaiting || !r.Resumed.IsZero() }
+
+// since is when the request's time to start counts from.
+func (r IncomingRequest) since() time.Time {
+	if r.Resumed.After(r.CreatedAt) {
+		return r.Resumed
+	}
+	return r.CreatedAt
 }
 
 // DeployRef names a deploy record: by its stack's name when it was sent, which
@@ -154,6 +169,8 @@ type TriggerResult struct {
 	OperationID, Reason string
 	// Deploy goes with StatusSent.
 	Deploy *DeployRef
+	// Job goes with StatusWaiting.
+	Job string
 }
 
 const triggerSchema = `
@@ -286,13 +303,19 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 
 // cancelQueued ends what a trigger has queued and nobody has claimed.
 func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, reason string) error {
-	queued, e := records[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE trigger_id=? AND status='accepted'", id)
+	queued, e := records[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE trigger_id=? AND status IN ('accepted','waiting')", id)
 	if e != nil {
 		return e
 	}
 	for _, r := range queued {
-		r.Status, r.Reason, r.UpdatedAt = StatusCancelled, reason, now
-		if e := saveRequest(ctx, tx, r, StatusAccepted); e != nil {
+		was := r.Status
+		if r.Waited() {
+			if e := closeWaited(ctx, tx, r.ID, reason, now); e != nil {
+				return e
+			}
+		}
+		r.Status, r.Reason, r.UpdatedAt, r.Job = StatusCancelled, reason, now, ""
+		if e := saveRequest(ctx, tx, r, was); e != nil {
 			return e
 		}
 	}

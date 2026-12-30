@@ -35,6 +35,7 @@ func (s *Service) PauseAutoDeploy(id store.StackID) error {
 		log.Printf("stack %s: auto-deploy could not be paused: %v", s.stacks.Label(id), err)
 		return ErrPauseAutoDeploy
 	}
+	s.wakeWaits() // what waits for it is dropped
 	return nil
 }
 
@@ -70,6 +71,10 @@ var ErrGitRevision = hostdeploy.Named("revision_unavailable", hostdeploy.NewNotS
 type AutoDeployResult struct {
 	// Waiting is set when the commit's plan is already waiting for approval.
 	Waiting bool
+	// Held is set while the commit waits for runs of jobs, and Cancelled once
+	// someone cancelled that wait.
+	Held      *Held
+	Cancelled bool
 	// Commit is the checkout's revision after the pull.
 	Commit string
 	// AlreadySent means a deploy of Commit was already sent to the stack's host,
@@ -92,9 +97,11 @@ type AutoDeployStatus struct {
 	// Commit is the checkout's revision; empty when the pull failed.
 	Commit string
 	// State is succeeded, failed, refused (nothing was sent), waiting (planned,
-	// for a person to approve), unknown (sent, with no final outcome) or
-	// superseded (sent, but another commit was deployed since).
+	// for a person to approve), waits (for runs of jobs), unknown (sent, with no
+	// final outcome) or superseded (sent, but another commit was deployed since).
 	State string
+	// Job is the job waited for where State is waits.
+	Job string
 	// Last is the revision deployed last where State is superseded, empty when
 	// its record names none.
 	Last string
@@ -189,6 +196,19 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
+	// What waits for a job is made again when its runs end, not at every poll.
+	held, err := s.held.get(id)
+	if err != nil {
+		return out, err
+	}
+	if held.Skip == out.Commit {
+		out.Cancelled = true
+		return out, nil
+	}
+	if w := held.Deploy; w != nil && w.Commit == out.Commit && w.Host == host {
+		out.Held = w
+		return out, nil
+	}
 	// One plan waits for each commit, and is not planned again, which would
 	// upload and ask the host. A person's waiting plan holds nothing up.
 	waiting, err := s.Requests.WaitingPlans(id)
@@ -222,7 +242,31 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		}
 		return nil
 	})
+	if refused := hostdeploy.HeldBy(out.Deploy, err); refused != nil {
+		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit, Runs: refused.Runs}
+		if err := s.HoldWork(ctx, stack, h, false); err != nil {
+			return out, err
+		}
+		out.Held, out.Deploy = &h, hostdeploy.AutomateResult{}
+		return out, nil
+	}
 	return out, err
+}
+
+// Job is the name of the first job h waits for, or "".
+func (h *Held) Job() string {
+	if len(h.Runs) == 0 {
+		return ""
+	}
+	return h.Runs[0].Job
+}
+
+// gitPass is a pass of Git auto-deploy outside its schedule.
+func (s *Service) gitPass(ctx context.Context, id store.StackID) (AutoDeployResult, error) {
+	if s.auto != nil {
+		return s.auto.Now(ctx, id)
+	}
+	return s.AutoDeployGit(ctx, id)
 }
 
 // bounded ends with the deploy timeout, where there is one.

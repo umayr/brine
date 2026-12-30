@@ -9,6 +9,7 @@ DELETE /api/stacks/{host}/{name}/change	owner	csrf	POST:405 PUT:405 PATCH:405
 DELETE /api/stacks/{host}/{name}/change/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /api/stacks/{host}/{name}/files/{filename}/	owner	csrf	POST:/api/stacks/{host}/{name}/files/{filename} PATCH:/api/stacks/{host}/{name}/files/{filename}
 DELETE /api/stacks/{host}/{name}/update-rule	owner	csrf	POST:405 PATCH:405
+DELETE /api/stacks/{host}/{name}/waiting	deployer	csrf	POST:405 PUT:405 PATCH:405
 DELETE /api/webhooks/endpoints/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /api/webhooks/triggers/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /mcp	nobody	-	PUT:405 PATCH:405
@@ -65,6 +66,7 @@ GET /api/stacks/{host}/{name}/updates	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/validate	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/versions	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{host}/{name}/waiting	viewer	-	POST:405 PUT:405 PATCH:405
 GET /api/webhooks/	owner	-	POST:/api/webhooks PUT:/api/webhooks PATCH:/api/webhooks DELETE:/api/webhooks
 GET /api/webhooks/deliveries/{id}/attempts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/webhooks/requests	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -266,6 +268,7 @@ POST /settings/groups/{id}/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:40
 POST /settings/groups/{id}/move	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/groups/{id}/rule	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/groups/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/limits	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/metrics-history/clear	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/metrics-history/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/people/disable	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -276,7 +279,6 @@ POST /settings/people/role	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/registries	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/registries/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/registries/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /settings/limits	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/reliability	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/switches/{name}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

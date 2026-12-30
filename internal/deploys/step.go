@@ -32,7 +32,7 @@ func (s *Service) planStep(ctx context.Context, id store.StackID, by string, act
 		u.In.Rollback = hostdeploy.IfSupported
 		return s.reviewUpdate(ctx, u, nil)
 	}
-	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action})
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: action, OffPage: true})
 	if err != nil {
 		return UpdateReview{}, err
 	}

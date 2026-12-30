@@ -64,6 +64,10 @@ type Deps struct {
 	Webhooks func() *webhooks.Service
 	// Timeout bounds one deploy, and a pull of a checkout. Zero is no bound.
 	Timeout time.Duration
+	// Standing is who may still deploy when a wait ends; without it no person
+	// waits. WaitFile keeps what waits, which is otherwise forgotten.
+	Standing Standing
+	WaitFile string
 }
 
 // Service does what is asked with a stack. A nil one, in a Handler that a
@@ -91,6 +95,13 @@ type Service struct {
 	// last is what the last Git auto-deploy pass of each stack came to.
 	lastMu sync.Mutex
 	last   map[store.StackID]AutoDeployStatus
+
+	standing Standing
+	held     *waitStore
+	waiter   waiter
+	starts   startAgain
+	// auto makes the passes of Git auto-deploy, once there is one.
+	auto *AutoDeployer
 }
 
 // New returns a Service, and gives d.Dill the rule of what it holds back.
@@ -105,7 +116,8 @@ func New(d Deps) (*Service, error) {
 	case d.Git == nil:
 		return nil, errors.New("deploys need Git")
 	}
-	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{}}
+	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{},
+		standing: d.Standing, held: openWaitStore(d.WaitFile), waiter: newWaiter(), starts: newStartAgain()}
 	r := d.Requests
 	if r.Dir == nil {
 		r.Dir = d.Hosts
@@ -142,6 +154,7 @@ func New(d Deps) (*Service, error) {
 		return source, st.EffectiveEntrypoint(), err
 	}
 	r.Confined = s.confined
+	r.OnEnded = s.requestEnded
 	var err error
 	if s.Requests, err = hostdeploy.New(r); err != nil {
 		return nil, err
