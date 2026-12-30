@@ -124,6 +124,7 @@ var routeRoles = map[string]Role{
 	"GET /web/stacks/{host}/{name}/host/snapshots":               logsRole,
 	"GET /web/stacks/{host}/{name}/host/output":                  logsRole,
 	"GET /web/stacks/{host}/{name}/host/status":                  logsRole,
+	"GET /web/stacks/{host}/{name}/host/waits":                   logsRole,
 	"GET /api/stacks/{host}/{name}/containers/{container}/logs":  logsRole,
 	"GET /api/stacks/{host}/{name}/requests":                     logsRole,
 	"GET /api/stacks/{host}/{name}/requests/{id}":                logsRole,

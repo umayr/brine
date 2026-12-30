@@ -1,0 +1,11 @@
+{{/* ui/stack-waits: what waits at a stack for runs of its jobs, from web.waitsView. host-deploy.js reads it again while
+     something waits. */ -}}
+{{define "ui/stack-waits"}}<div id="stack-waits" tabindex="-1" data-stack="{{.Ref}}" data-since="{{.Since}}" data-key="{{.Key}}">
+  {{- if .Waiting}}<section class="stack-record" aria-label="Waiting" data-stack-waiting>
+    {{- template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens-start" (dict "ID" "stack-waits-more" "Attr" (attr "id" "stack-waits-line"))}}<span><b data-waits-says>{{.Line}}</b></span></button>
+    {{- template "ui/alert-buttons"}}{{with .Button}}<button type="button" id="stack-waits-cancel" class="ui-button ui-button-outline ui-button-sm" data-waits-cancel>{{.}}</button>{{end}}{{template "ui/alert-end"}}
+    <div class="stack-record-more" id="stack-waits-more" hidden>{{range .Items}}<p class="stack-break" data-waits-who>{{.Who}}, since {{template "ui/time" .Since}}{{with .Note}}. {{.}}{{end}}</p>{{end}}</div>
+  </section>
+  {{- else if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "What waits is not readable" "Role" "status")}}
+  {{- else if .Ended}}{{template "ui/alert" (dict "Level" .Level "Text" .Ended "Role" "status" "Attr" (attr "data-waits-ended" ""))}}{{end}}
+</div>{{end}}

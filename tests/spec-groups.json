@@ -33,6 +33,7 @@
     "stack-host-delete.spec.js",
     "stack-idle-actions.spec.js",
     "stack-inventory-responsive.spec.js",
+    "stack-job-held.spec.js",
     "stack-job.spec.js",
     "stack-jobs-tab.spec.js",
     "stack-lifecycle-unknown.spec.js",

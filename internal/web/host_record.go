@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/umayr/brine/internal/findings"
 
 	"github.com/umayr/brine/dill/host"
@@ -67,6 +69,9 @@ type hostRecordView struct {
 	// succeeded.
 	RunJob                        bool
 	Acknowledged, TakeOver, Retry bool
+	// PlanAgain are the values of a new plan of a request that a job kept from
+	// being carried out, whose review cannot be sent again.
+	PlanAgain map[string]string
 	// HasLogs is whether a failed request left containers whose logs tell more:
 	// one that changed nothing left none of its own.
 	HasLogs              bool
@@ -196,6 +201,10 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 			v.Why = "A check failed on the host, so nothing was changed. Images may have been pulled."
 		}
 	}
+	if held := rec.JobsDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) {
+		v.Why = jobsRunning(held.JobNames()) + " Nothing was changed."
+		v.PlanAgain = planAgain(rec)
+	}
 	if v.Level == levelWrong && rec.Outcome != hostdeploy.OutcomeSucceeded {
 		v.Brief = v.mainReason(rec)
 	}
@@ -207,6 +216,36 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	}
 	v.HasLogs = v.Course.Reported() && findings.WhatIsLeft(rec) != "nothing changed"
 	return v
+}
+
+// jobsRunning says which jobs are in the way.
+func jobsRunning(jobs []string) string {
+	switch len(jobs) {
+	case 0:
+		return "A job is running."
+	case 1:
+		return "Job " + jobs[0] + " is running."
+	}
+	return "Jobs " + strings.Join(jobs, ", ") + " are running."
+}
+
+// planAgain are what the page asks for to plan rec again, or nil where it does
+// not say enough of what was asked: of some services, or of data.
+func planAgain(rec *hostdeploy.Record) map[string]string {
+	switch action := rec.ActionName(); action {
+	case hostdeploy.ActionUp, hostdeploy.ActionUpdate, hostdeploy.ActionStart, hostdeploy.ActionStop,
+		hostdeploy.ActionRestart, hostdeploy.ActionDown, hostdeploy.ActionTeardown:
+		var req agentapi.DeployRequest
+		if protojson.Unmarshal(rec.Request, &req) != nil || len(req.GetServices()) > 0 || req.GetDeleteVolumes() || len(rec.Restores())+len(rec.Accepts()) > 0 {
+			return nil
+		}
+		values := map[string]string{"action": string(action)}
+		if rec.GoBack != "" {
+			values["goback"] = rec.GoBack
+		}
+		return values
+	}
+	return nil
 }
 
 // mainReason picks from what the line opens to, so it says nothing that an
@@ -322,6 +361,9 @@ func (v *hostRecordView) limit(m may) {
 	}
 	v.CanCancel = v.CanCancel && m.CanRun()
 	v.RunJob = v.RunJob && m.CanRun()
+	if !m.CanRun() {
+		v.PlanAgain = nil
+	}
 	v.CanGoBack = v.CanGoBack && m.CanRun()
 	v.CanFence = v.CanFence && m.CanOwn()
 	v.CanAcknowledge = v.CanAcknowledge && m.CanOwn()

@@ -103,6 +103,7 @@ window.pkSwitchTab = function (btn) {
     if (!release) return;
     result.textContent = 'Deleting stack…';
     let deleted = false;
+    let refused;
     let message = 'Delete could not be confirmed. Check stack inventory and inspect containers before retrying.';
     try {
       const res = await fetch(`/api/stacks/${at}`, {
@@ -125,11 +126,16 @@ window.pkSwitchTab = function (btn) {
       }
       // A fixed answer from Brine's own agent says what happened; nothing else is shown.
       if (answer && answer.code === 'not_deleted' && typeof answer.error === 'string') message = answer.error;
+      if (answer && answer.code === 'job_running') {
+        const jobs = [...new Set((answer.runs || []).map(run => run.job))];
+        refused = [`${jobs.length > 1 ? `Jobs ${jobs.join(', ')} are` : jobs.length ? `Job ${jobs[0]} is` : 'A job is'} running. Nothing was deleted. `,
+          Object.assign(document.createElement('a'), { href: `/stacks/${at}?tab=jobs`, textContent: 'Jobs', id: 'jobs-refused-link' })];
+      }
     } catch {
       // A lost response does not tell us whether Down or deletion ran.
     } finally {
       if (!deleted) {
-        result.textContent = message;
+        result.replaceChildren(...(refused || [message]));
         release();
         if (restoreFocus && document.activeElement === document.body) button.focus();
       }
@@ -162,6 +168,8 @@ document.body.addEventListener('htmx:afterRequest', event => {
     const plain = xhr && xhr.status >= 400 && (xhr.getResponseHeader('Content-Type') || '').startsWith('text/plain');
     const text = plain ? xhr.responseText.trim().slice(0, 300) : '';
     notice.querySelector('[data-notice-text]').textContent = text || 'The container action could not be confirmed. Inventory may be stale; inspect the stack before retrying.';
+    const jobs = xhr?.getResponseHeader('X-Brine-Jobs');
+    if (jobs) notice.querySelector('[data-notice-text]').append(' ', Object.assign(document.createElement('a'), { href: jobs, textContent: 'Jobs', id: 'jobs-refused-link' }));
     notice.hidden = false;
   }
   htmx.trigger('#stack-containers', 'stack-inventory');
