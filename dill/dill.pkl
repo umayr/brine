@@ -46,40 +46,43 @@ secrets: Listing<SecretName>(isDistinct)
 
 /// Whether each schedule says when, and is of a job that runs only when asked.
 local const function schedulesFit(jobs: Mapping): Boolean =
-  jobs.toMap().entries.every((entry) ->
-    let (name = entry.key)
-    let (job = entry.value)
-    let (schedule = job.schedule)
-      schedule == null
-        || (
-          (
-            job.trigger == "manual"
-              || throw(
-                "Job \(name): only a manual job can have a schedule. Write trigger = \"manual\", or leave schedule out."
+  jobs
+    .toMap()
+    .entries
+    .every((entry) ->
+      let (name = entry.key)
+      let (job = entry.value)
+      let (schedule = job.schedule)
+        schedule == null
+          || (
+            (
+              job.trigger == "manual"
+                || throw(
+                  "Job \(name): only a manual job can have a schedule. Write trigger = \"manual\", or leave schedule out."
+                )
+            )
+              && (
+                schedule.every != null
+                  || schedule.at != null
+                  || schedule.day != null
+                  || throw(
+                    "Job \(name): schedule needs every or at. Write every = 6.h, or at = \"07:40\"."
+                  )
+              )
+              && (
+                schedule.day == null
+                  || schedule.every == null
+                  || throw(
+                    "Job \(name): schedule takes day or every, not both. Leave out every for a weekly run, or leave out day."
+                  )
+              )
+              && (
+                schedule.day == null
+                  || schedule.at != null
+                  || throw("Job \(name): schedule with day needs at. Write at = \"07:40\".")
               )
           )
-            && (
-              schedule.every != null
-                || schedule.at != null
-                || schedule.day != null
-                || throw(
-                  "Job \(name): schedule needs every or at. Write every = 6.h, or at = \"07:40\"."
-                )
-            )
-            && (
-              schedule.day == null
-                || schedule.every == null
-                || throw(
-                  "Job \(name): schedule takes day or every, not both. Leave out every for a weekly run, or leave out day."
-                )
-            )
-            && (
-              schedule.day == null
-                || schedule.at != null
-                || throw("Job \(name): schedule with day needs at. Write at = \"07:40\".")
-            )
-        )
-  )
+    )
 
 /// Whether each check job is one that can be held to changing nothing.
 local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
