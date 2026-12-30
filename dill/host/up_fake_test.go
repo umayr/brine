@@ -62,6 +62,8 @@ type upEngine struct {
 	// pulls, if set, gets each pull's image and login header, and returns the
 	// error the engine reports of it, if any.
 	pulls func(image, auth string) string
+	// tags are the images that a tag has moved to, by reference.
+	tags map[string]string
 	// ends, if set, is what a starting container of the stack ends with at
 	// once, or nil for one that stays up, and logs is what a container wrote.
 	ends func(*upContainer) *upEnd
@@ -120,6 +122,10 @@ func imageID(ref string) string {
 	}
 	sum := sha256.Sum256([]byte(ref))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func (e *upEngine) idOf(ref string) string {
+	return cmp.Or(e.tags[ref], imageID(ref))
 }
 
 func newUpEngine(t *testing.T) *upEngine {
@@ -350,7 +356,7 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 			notFound(w, "image")
 			return
 		}
-		reply(map[string]any{"Id": imageID(ref), "Os": "linux", "Architecture": runtime.GOARCH, "Config": map[string]any{}})
+		reply(map[string]any{"Id": e.idOf(ref), "Os": "linux", "Architecture": runtime.GOARCH, "Config": map[string]any{}})
 	case part[0] == "networks" && path == "/networks/create":
 		var request struct {
 			Name   string
@@ -396,7 +402,7 @@ func (e *upEngine) create(w http.ResponseWriter, r *http.Request, body []byte, r
 	if name == "" {
 		name = "unnamed-" + id[:12]
 	}
-	e.containers[id] = &upContainer{id: id, name: name, config: config, image: typed.Image, imageID: imageID(typed.Image), labels: typed.Labels, status: "created"}
+	e.containers[id] = &upContainer{id: id, name: name, config: config, image: typed.Image, imageID: e.idOf(typed.Image), labels: typed.Labels, status: "created"}
 	w.WriteHeader(http.StatusCreated)
 	reply(map[string]any{"Id": id})
 }

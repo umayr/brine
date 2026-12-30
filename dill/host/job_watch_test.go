@@ -651,8 +651,9 @@ services {
 	}
 	r.engine.arm(0, "")
 	res, err := r.apply(plan, 0, "")
-	if err == nil || res.Outcome == host.OutcomeSucceeded || !strings.Contains(detailOf(err), "has a run that has not ended") {
-		t.Fatal(res.Outcome, err, detailOf(err))
+	refusedRunning(t, err)
+	if res.Outcome != host.OutcomeDeclined || !strings.Contains(detailOf(err), `job "migrate"`) {
+		t.Fatal(res.Outcome, detailOf(err))
 	}
 	if changed := r.changes(); slices.ContainsFunc(changed, func(call string) bool { return strings.Contains(call, "/containers/") }) {
 		t.Fatal(changed)
