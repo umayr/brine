@@ -144,6 +144,15 @@ func (s *Service) changeSchedule(ctx context.Context, id store.StackID, job stri
 	return nil
 }
 
+// SchedulesUnread is ErrSchedulesUnread while what Brine keeps of the job
+// schedules cannot be read.
+func (s *Service) SchedulesUnread() error {
+	if s.schedules.unread() {
+		return ErrSchedulesUnread
+	}
+	return nil
+}
+
 // TimeZone is the time zone of a schedule that names none, and where it comes
 // from.
 func (s *Service) TimeZone() (string, jobclock.From, error) { return s.zone.Zone() }

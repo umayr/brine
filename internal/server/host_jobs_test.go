@@ -126,7 +126,8 @@ func TestAPIJobRoutesDenied(t *testing.T) {
 	run := strings.Repeat("a", 32)
 	reads := []string{"/waiting", "/jobs", "/jobs/report/runs", "/jobs/report/runs/" + run + "/log"}
 	changes := [][2]string{{http.MethodDelete, "/waiting"},
-		{http.MethodPost, "/jobs/report/run"}, {http.MethodPost, "/jobs/report/runs/" + run + "/stop"}}
+		{http.MethodPost, "/jobs/report/run"}, {http.MethodPost, "/jobs/report/runs/" + run + "/stop"},
+		{http.MethodPost, "/jobs/report/pause"}, {http.MethodPost, "/jobs/report/resume"}}
 	const app, other = "/api/stacks/local/app", "/api/stacks/local/other"
 	status := func(r *http.Request) int {
 		w := httptest.NewRecorder()
@@ -165,9 +166,83 @@ func TestAPIJobRoutesDenied(t *testing.T) {
 			t.Errorf("%s %s is refused to a deployer", method, path)
 		}
 	}
+	// The time zone is the owner's alone.
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		const zone = "/api/time-zone"
+		denied("no session", fixtureRequest(method, zone, ""), http.StatusUnauthorized)
+		denied("not the owner", rig.as(deployer, true, method, zone), http.StatusForbidden)
+		denied("a limited token", withToken(rig.limited("zone-"+strings.ToLower(method), auth.RightDeploy), method, zone), http.StatusForbidden)
+	}
 	// A token for one stack reaches that one only.
 	denied("another stack", withToken(reading, http.MethodGet, other+"/jobs"), http.StatusNotFound)
 	if rig.host.syntheticHost.sent() != 0 {
 		t.Error("the host was asked")
+	}
+}
+
+// A job with a schedule is listed with its next time, paused and resumed, and
+// the owner chooses the time zone of a schedule that names none.
+func TestAPIScheduledJobs(t *testing.T) {
+	t.Setenv("TZ", "Asia/Tokyo")
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	testutil.OK(t, err)
+	t.Cleanup(lab.Close)
+	host := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"report"}}}}
+	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
+	const job = "/api/stacks/h1/example/jobs"
+	send := func(method, path, body string, status int, says ...string) string {
+		t.Helper()
+		r := fixtureRequest(method, path, body)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer fixture-token")
+		w := httptest.NewRecorder()
+		s.router.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		for _, want := range says {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Fatalf("%s %s: %s, want %q", method, path, w.Body, want)
+			}
+		}
+		return w.Body.String()
+	}
+	send("POST", "/api/stacks/h1/example/up", "", 200, "[brine:done]")
+	host.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{{Name: "report", Manual: true, Schedule: &agentapi.JobSchedule{At: "07:40"}}, {Name: "seed", Manual: true}}}
+
+	listed := send("GET", job, "", 200, `"schedule":{"at":"07:40","zone":"Asia/Tokyo"}`, `"next":"`)
+	if strings.Count(listed, `"schedule"`) != 1 || strings.Contains(listed, `"paused"`) {
+		t.Fatal(listed)
+	}
+	send("POST", job+"/report/pause", "", 204)
+	if listed = send("GET", job, "", 200, `"paused":{"at":"`, `"by":"api: `); strings.Contains(listed, `"next"`) {
+		t.Fatal(listed)
+	}
+	send("POST", job+"/report/resume", "", 204)
+	if listed = send("GET", job, "", 200, `"next":"`); strings.Contains(listed, `"paused"`) {
+		t.Fatal(listed)
+	}
+	send("POST", job+"/seed/pause", "", 404, "no_schedule")
+	send("POST", job+"/seed/resume", "", 404, "no_schedule")
+
+	const zone = "/api/time-zone"
+	send("GET", zone, "", 200, `{"zone":"Asia/Tokyo","from":"container"}`)
+	send("PUT", zone, `{"zone":"Europe/London"}`, 200, `{"zone":"Europe/London","from":"set"}`)
+	send("GET", job, "", 200, `"zone":"Europe/London"`)
+	for _, bad := range []string{"", "{}", `{"zone":"Mars/Olympus"}`, `{"zone":"Local"}`, `{"zone":"../x"}`, `{"name":"UTC"}`} {
+		send("PUT", zone, bad, 400)
+	}
+	send("GET", zone, "", 200, `"zone":"Europe/London"`)
+	send("DELETE", zone, "", 200, `{"zone":"Asia/Tokyo","from":"container"}`)
+
+	s.audit.Flush()
+	for action, object := range map[string]string{"stack.job.pause": "example/report", "stack.job.resume": "example/report", "time-zone.set": "", "time-zone.clear": ""} {
+		page, err := s.audit.Read(action, 0, 20)
+		testutil.OK(t, err)
+		if len(page.Entries) == 0 || object != "" && page.Entries[len(page.Entries)-1].Object != object {
+			t.Errorf("%s does not name %q: %+v", action, object, page.Entries)
+		}
 	}
 }

@@ -10,6 +10,7 @@ DELETE /api/stacks/{host}/{name}/change/files/{filename}	owner	csrf	GET:405 POST
 DELETE /api/stacks/{host}/{name}/files/{filename}/	owner	csrf	POST:/api/stacks/{host}/{name}/files/{filename} PATCH:/api/stacks/{host}/{name}/files/{filename}
 DELETE /api/stacks/{host}/{name}/update-rule	owner	csrf	POST:405 PATCH:405
 DELETE /api/stacks/{host}/{name}/waiting	deployer	csrf	POST:405 PUT:405 PATCH:405
+DELETE /api/time-zone	owner	csrf	POST:405 PATCH:405
 DELETE /api/webhooks/endpoints/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /api/webhooks/triggers/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /mcp	nobody	-	PUT:405 PATCH:405
@@ -67,6 +68,7 @@ GET /api/stacks/{host}/{name}/validate	deployer	-	POST:405 PUT:405 PATCH:405 DEL
 GET /api/stacks/{host}/{name}/versions	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{host}/{name}/waiting	viewer	-	POST:405 PUT:405 PATCH:405
+GET /api/time-zone	owner	-	POST:405 PATCH:405
 GET /api/webhooks/	owner	-	POST:/api/webhooks PUT:/api/webhooks PATCH:/api/webhooks DELETE:/api/webhooks
 GET /api/webhooks/deliveries/{id}/attempts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/webhooks/requests	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -213,6 +215,8 @@ POST /api/stacks/{host}/{name}/git/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 
 POST /api/stacks/{host}/{name}/git/push	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/goback	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/job	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/jobs/{job}/pause	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/jobs/{job}/resume	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/jobs/{job}/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/plan	deployer	csrf	PUT:405 PATCH:405 DELETE:405
@@ -393,6 +397,7 @@ PUT /api/stacks/{host}/{name}/change/files/{filename}	owner	csrf	GET:405 POST:40
 PUT /api/stacks/{host}/{name}/files/{filename}/	owner	csrf	POST:/api/stacks/{host}/{name}/files/{filename} PATCH:/api/stacks/{host}/{name}/files/{filename}
 PUT /api/stacks/{host}/{name}/update-rule	owner	csrf	POST:405 PATCH:405
 PUT /api/stacks/{host}/{name}/update-rule/group	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /api/time-zone	owner	csrf	POST:405 PATCH:405
 PUT /api/webhooks/endpoints/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 PUT /api/webhooks/triggers/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 PUT /web/recipes/{slug}	owner	csrf	GET:405 POST:405 PATCH:405

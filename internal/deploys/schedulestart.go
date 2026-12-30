@@ -40,11 +40,6 @@ const (
 	endGone           // the job is not due any more
 )
 
-var (
-	errHeldBack = errors.New("a deploy waits for this job")
-	errNotDue   = errors.New("the job is not due any more")
-)
-
 // due is one due time of one job of a stack.
 type due struct {
 	stack *store.Stack
@@ -251,6 +246,8 @@ func startedBySchedule(records []*hostdeploy.Record, job string, at time.Time) b
 // sendDue starts the job as last deployed, as Run now does, with the same
 // refusals.
 func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
+	// Why the plan is not sent after all.
+	heldBack, notDue := errors.New("a deploy waits for this job"), errors.New("the job is not due any more")
 	var sent func(started bool)
 	audit := func() func(bool) {
 		if s.auditStart == nil {
@@ -264,9 +261,9 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 		Check: func(rec *hostdeploy.Record) error {
 			switch {
 			case !s.stillDue(d):
-				return errNotDue
+				return notDue
 			case s.waitsForRun(d.stack.ID, chainOf(rec, d.job)...):
-				return errHeldBack
+				return heldBack
 			}
 			return nil
 		}}, func() error {
@@ -279,9 +276,9 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 	switch {
 	case failed == nil:
 		end = endStarted
-	case errors.Is(err, errNotDue):
+	case errors.Is(err, notDue):
 		end = endGone
-	case errors.Is(err, errHeldBack):
+	case errors.Is(err, heldBack):
 		end, why = d.held()
 	case errors.Is(failed, ErrJobRunning):
 		end, why = endSkipped, whyRuns

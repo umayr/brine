@@ -51,6 +51,11 @@ type HostJob struct {
 	Skipped        int         `json:"skipped,omitempty"`
 	SkippedAt      *time.Time  `json:"skipped_at,omitempty"`
 	Removed        bool        `json:"removed,omitempty"`
+	// Schedule is set for a job that Brine starts at its times, Next is its next
+	// time unless it is paused, and Paused who paused it.
+	Schedule *HostSchedule `json:"schedule,omitempty"`
+	Next     *time.Time    `json:"next,omitempty"`
+	Paused   *HostPause    `json:"paused,omitempty"`
 }
 
 // HostJobRun is one run of a job, as the host recorded it.
@@ -148,6 +153,10 @@ func (h *stackHandler) jobFailed(w http.ResponseWriter, stack store.StackID, wha
 	switch {
 	case errors.Is(err, deploys.ErrNoRun):
 		status, code = http.StatusNotFound, "no_such_run"
+	case errors.Is(err, deploys.ErrNoSchedule):
+		status, code = http.StatusNotFound, "no_schedule"
+	case errors.Is(err, deploys.ErrSchedulesUnread):
+		status, code = http.StatusServiceUnavailable, "schedule_state_unavailable"
 	case errors.Is(err, deploys.ErrHostSilent):
 		status, code = http.StatusBadGateway, "host_no_answer"
 	case errors.Is(err, deploys.ErrRunUnreadable):
@@ -177,11 +186,13 @@ func (h *stackHandler) jobs(w http.ResponseWriter, r *http.Request) {
 	}
 	out := HostJobs{Known: list.Known, Jobs: []HostJob{}}
 	for _, j := range list.Jobs {
-		out.Jobs = append(out.Jobs, HostJob{
+		job := HostJob{
 			Name: j.Name, Manual: j.Manual, OnDeploy: string(j.OnDeploy), TimeoutSeconds: int64(j.Timeout / time.Second),
 			Current: optionalShown(j.Current), Last: optionalShown(j.Last), Succeeded: when(j.Succeeded),
 			UsualSeconds: int64(j.Usual / time.Second), Skipped: j.Skipped, SkippedAt: when(j.SkippedAt), Removed: j.Removed,
-		})
+		}
+		h.scheduleShown(&job, stack, j)
+		out.Jobs = append(out.Jobs, job)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

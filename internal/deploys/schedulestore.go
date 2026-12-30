@@ -95,8 +95,6 @@ func (e scheduledStack) clone() scheduledStack {
 // ErrSchedulesUnread refuses a change while the saved schedules cannot be read.
 var ErrSchedulesUnread = hostdeploy.Named("schedule_state_unavailable", hostdeploy.NewNotSent("what Brine knows of the job schedules cannot be read"))
 
-var errSchedulesSave = errors.New("the job schedules could not be saved, so nothing changed")
-
 // scheduleStore keeps the schedules, by stack. A file that cannot be read starts
 // nothing and is never written over.
 type scheduleStore struct {
@@ -175,7 +173,7 @@ func (s *scheduleStore) set(id store.StackID, f func(*scheduledStack)) error {
 	}
 	if err := s.save(next); err != nil {
 		log.Printf("stack %s: a pause or resume could not be saved: %v", id, err)
-		return errSchedulesSave
+		return errors.New("the job schedules could not be saved, so nothing changed")
 	}
 	s.stacks = next
 	return nil
