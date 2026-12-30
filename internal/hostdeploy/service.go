@@ -221,6 +221,9 @@ type Deps struct {
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
 	OnWaiting func(*Record)
+	// OnEnded hears a request that got its outcome. It runs under the stack's
+	// lock, so it only notes.
+	OnEnded func(*Record)
 }
 
 // Service runs deploys. One Brine process owns it. Variables are read again at

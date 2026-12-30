@@ -67,7 +67,10 @@ func (r *Record) NeedsSecondPerson() bool {
 }
 
 // Expired reports whether a waiting plan is too old to be approved.
-func (r *Record) Expired(now time.Time) bool { return now.Sub(r.CreatedAt) > ApprovalExpiry }
+// A review that waits for a job does not age.
+func (r *Record) Expired(now time.Time) bool {
+	return r.Waits == nil && now.Sub(r.CreatedAt) > ApprovalExpiry
+}
 
 // approval is the stack's setting, nil when it was never set. One that cannot
 // be read refuses.

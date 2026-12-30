@@ -142,6 +142,16 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		s.notSent(in.Stack, rec, err)
 		return out, err
 	}
+	// Asked before before, as the approval is.
+	plan, err := PlanOf(rec)
+	if err != nil {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, ErrUnreadable
+	}
+	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, err
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			_ = s.Discard(in.Stack, rec.RequestID)

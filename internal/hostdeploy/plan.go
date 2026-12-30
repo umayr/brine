@@ -499,14 +499,21 @@ func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
 			return old[i], nil
 		}
 	}
+	gone := slices.DeleteFunc(old, func(o *Record) bool {
+		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
+		return p.protected && o.NeedsSecondPerson() && (!replaces || theirs)
+	})
+	// A new review replaces one that waits, as any other, and says so.
+	for _, o := range gone {
+		if o.Waits != nil {
+			rec.ReplacedWait = o.Waits.By
+		}
+	}
 	if err := p.Store.Save(rec); err != nil {
 		return nil, err
 	}
-	for _, o := range old {
-		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
-		if !p.protected || !o.NeedsSecondPerson() || (replaces && !theirs) {
-			_ = p.Store.Delete(o)
-		}
+	for _, o := range gone {
+		_ = p.Store.Delete(o)
 	}
 	return rec, nil
 }
