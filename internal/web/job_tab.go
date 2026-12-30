@@ -286,7 +286,7 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 	if job.Due.IsZero() || job.DueWhy == "" {
 		return
 	}
-	switch at := pastWords(job.Due, now); {
+	switch at := findings.PastTime(job.Due, now); {
 	case job.DueWhy == "job_running":
 		row.LeftOut = at + ", still ran"
 	case job.DueWhy == "held_for_deploy":
@@ -489,29 +489,10 @@ func jobSince(at, now time.Time) string {
 	return jobLength(max(now.Sub(at), time.Second))
 }
 
-// daysTo is how many days at is after now, by the days of its own time zone.
-func daysTo(at, now time.Time) int {
-	now = now.In(at.Location())
-	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
-	return int(day(at).Sub(day(now)) / (24 * time.Hour))
-}
-
-// pastWords is a time gone by, by the days of its own time zone.
-func pastWords(at, now time.Time) string {
-	clock := at.Format("15:04")
-	switch days := daysTo(at, now); {
-	case days == 0:
-		return clock
-	case days == -1:
-		return "yesterday " + clock
-	}
-	return at.Format("2 Jan ") + clock
-}
-
 // nextWords is a time to come, by the days of its own time zone.
 func nextWords(at, now time.Time) string {
 	clock := at.Format("15:04")
-	switch days := daysTo(at, now); {
+	switch days := findings.DaysTo(at, now); {
 	case !at.After(now):
 		return "due"
 	case days == 0:

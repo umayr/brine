@@ -40,7 +40,7 @@ type Trouble struct {
 	Of      string
 	// State is what a message says of it: of a job "failed" or "unknown", of a
 	// backup "overdue" or "missing", of a disk how full it is, and of a missed
-	// job the time, such as "07:40".
+	// job the time, such as "07:40" or "yesterday 07:40".
 	State         string
 	Stack, Target Resource
 	Job           string

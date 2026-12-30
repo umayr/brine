@@ -183,7 +183,7 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 				continue
 			}
 			t.Subject, t.Job = webhooks.TroubleMissed+"|"+t.Stack.ID+"|"+f.Subject.Job, f.Subject.Job
-			t.State = f.Since.Format("15:04")
+			t.State = strings.TrimPrefix(f.Word, "Missed ")
 			add(t)
 		case findings.StackBackupOverdue, findings.StackBackupMissing:
 			t, _, ok := ofStack(f, webhooks.TroubleBackup)

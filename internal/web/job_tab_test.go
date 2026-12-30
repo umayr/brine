@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -301,7 +302,7 @@ func TestStackJobRows(t *testing.T) {
 		{name: "paused by nobody known", run: ptr(run(host.JobRunFailed, exited)), job: StackJob{InRecipe: true, Schedule: "sunday 09:00", Paused: &deploys.Pause{}},
 			mark: "wrong", label: "Failed", note: "exited with 1", next: "paused", says: []string{"by someone", `data-job-act="resume"`}},
 		{name: "missed", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Next: time.Date(2026, 3, 11, 7, 40, 0, 0, time.UTC), Due: ago(time.Minute), DueWhy: "host_not_connected"},
-			mark: "unknown", label: "Missed", note: "missed " + pastWords(ago(time.Minute), now) + ", the host is not connected", next: "tomorrow 07:40", says: []string{`data-job-act="pause"`}},
+			mark: "unknown", label: "Missed", note: "missed " + findings.PastTime(ago(time.Minute), now) + ", the host is not connected", next: "tomorrow 07:40", says: []string{`data-job-act="pause"`}},
 		{name: "missed, then run by hand", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Due: ago(48 * time.Hour), DueWhy: "host_not_connected"},
 			mark: "ok", label: "Succeeded", next: "next unknown"},
 		{name: "missed, then failed by hand", run: ptr(run(host.JobRunFailed, exited)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Due: ago(48 * time.Hour), DueWhy: "host_not_connected"},
@@ -309,7 +310,7 @@ func TestStackJobRows(t *testing.T) {
 		{name: "missed while it runs", run: ptr(run(host.JobRunRunning)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Due: ago(time.Minute), DueWhy: "host_not_connected"},
 			mark: "running", label: "Running", next: "running 1 h 00 min", says: []string{`data-job-act="stop"`, `data-job-act="pause"`}},
 		{name: "left out by the schedule", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "every 30 min", Due: ago(time.Hour), DueWhy: "job_running"},
-			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{pastWords(ago(time.Hour), now) + ", still ran"}},
+			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{findings.PastTime(ago(time.Hour), now) + ", still ran"}},
 		{name: "left out for a deploy", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "every 30 min", Due: ago(time.Hour), DueWhy: "held_for_deploy"},
 			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{"a deploy waited"}},
 		{name: "no longer in the recipe", job: StackJob{JobStatus: host.JobStatus{Removed: true}}, mark: "off", label: "No runs", next: "removed"},
@@ -358,24 +359,6 @@ func TestJobRowsOfARole(t *testing.T) {
 		(&Handler{}).render(w, "job-row", row)
 		if got := strings.Contains(w.Body.String(), `data-job-act="run"`); got != c.run {
 			t.Errorf("%+v: Run now %v", c.may, got)
-		}
-	}
-}
-
-func TestJobPastWords(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 3, 10, 0, 30, 0, 0, time.UTC)
-	for _, c := range []struct {
-		at   time.Time
-		want string
-	}{
-		{now.Add(-10 * time.Minute), "00:20"},
-		{now.Add(-time.Hour), "yesterday 23:30"},
-		{now.Add(-3 * 24 * time.Hour), "7 Mar 00:30"},
-		{now.Add(-time.Hour).In(time.FixedZone("east", 3600)), "00:30"},
-	} {
-		if got := pastWords(c.at, now); got != c.want {
-			t.Errorf("%v: %q, want %q", c.at, got, c.want)
 		}
 	}
 }
