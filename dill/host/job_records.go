@@ -292,12 +292,17 @@ func (n *jobNotes) status(s JobStatus) JobStatus {
 	}
 	s.Current, s.Last = n.current(), n.newest(JobRunState.Ended)
 	s.Succeeded, s.Skipped, s.SkippedAt = n.Succeeded, n.Skipped, n.SkippedAt
-	if len(n.Lengths) > 0 {
-		sorted := slices.Sorted(slices.Values(n.Lengths))
-		mid := len(sorted) / 2
-		s.Usual = (sorted[mid] + sorted[(len(sorted)-1)/2]) / 2
-	}
+	s.Usual = n.usual()
 	return s
+}
+
+// usual is the median length of the last successes, or 0 without one.
+func (n *jobNotes) usual() time.Duration {
+	if len(n.Lengths) == 0 {
+		return 0
+	}
+	sorted := slices.Sorted(slices.Values(n.Lengths))
+	return (sorted[len(sorted)/2] + sorted[(len(sorted)-1)/2]) / 2
 }
 
 // JobRuns lists the kept runs of a job on this host's engine, newest first: the

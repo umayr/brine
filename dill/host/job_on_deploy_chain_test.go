@@ -71,6 +71,33 @@ func TestAChainInTheWayOfAnUpdate(t *testing.T) {
 	}
 }
 
+// Once its first run has ended, a chain has work to lose, though the one that is
+// next has not started.
+func TestAChainThatHasBegunIsNotUnstarted(t *testing.T) {
+	t.Parallel()
+	r := startRig(t, fmt.Sprintf(onDeployChainRecipe, host.JobAsk))
+	r.startJob()
+	r.vars["VERSION"] = "2"
+	request := r.request()
+	plan := r.planOf(request)
+	r.finish("prepare", 0, false)
+	_, _, err := r.applyStopping(request, plan)
+	refusedRunning(t, err)
+	if first, next := r.latest("prepare"), r.latest("migrate"); first.State != host.JobRunSucceeded || next.State != host.JobRunWaiting {
+		t.Fatalf("%+v %+v", first, next)
+	}
+	plan = r.planOf(request)
+	if len(plan.Runs) != 1 || plan.Runs[0].Job != "migrate" || plan.Runs[0].Unstarted {
+		t.Fatalf("%+v", plan.Runs)
+	}
+	if _, res, err := r.applyStopping(request, plan, plan.Runs[0].Run); err != nil {
+		t.Fatal(err, detailOf(err), res)
+	}
+	if run := r.latest("report"); run.State != host.JobRunStopped || !run.ReplacementDue {
+		t.Fatalf("%+v", run)
+	}
+}
+
 func (r *upRig) declinedChain(request host.Request, plan host.Plan, stop ...string) {
 	r.t.Helper()
 	before := r.state()

@@ -170,10 +170,12 @@ type PlanRun struct {
 	Run, Job string
 	State    JobRunState
 	Started  time.Time `json:",omitzero"`
+	// Usual is as [JobStatus.Usual], of Job.
+	Usual time.Duration `json:",omitempty"`
 	// OnDeploy is the strictest that a run of the chain was started with:
 	// JobWait, then JobAsk, then JobRestart.
 	OnDeploy JobOnDeploy
-	// Unstarted says that no run of the chain has started.
+	// Unstarted says that no run of the chain has started, ended ones included.
 	Unstarted bool
 	// Named is the job of the chain's last run, which a replacement starts.
 	Named string

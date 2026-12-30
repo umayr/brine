@@ -44,6 +44,17 @@ func (f *jobFile) chains() [][]jobRunEntry {
 	return out
 }
 
+// follows is whether the run comes after another of its chain. That one may have
+// ended, and its work would be done again.
+func (f *jobFile) follows(id string) bool {
+	for _, notes := range f.Jobs {
+		if slices.ContainsFunc(notes.Runs, func(r jobRunEntry) bool { return r.Next == id }) {
+			return true
+		}
+	}
+	return false
+}
+
 // touched is what a request does that a run can be in the way of.
 type touched struct {
 	all        bool // every run of the stack is in the way
@@ -93,7 +104,8 @@ func (h *Host) runsInWay(ctx context.Context, engine orchestrator.Engine, engine
 	for _, chain := range chains {
 		first := chain[0]
 		found := PlanRun{Run: first.ID, Job: first.Job, State: first.State, Started: first.Started,
-			OnDeploy: JobRestart, Unstarted: true, Named: chain[len(chain)-1].Job}
+			Usual:    file.Jobs[first.Job].usual(),
+			OnDeploy: JobRestart, Unstarted: !file.follows(first.ID), Named: chain[len(chain)-1].Job}
 		for _, run := range chain {
 			use, started, err := lookAtRun(ctx, engine, run, len(does.storage) > 0)
 			if err != nil {
