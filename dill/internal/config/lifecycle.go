@@ -31,6 +31,9 @@ type Job struct {
 	Timeout          *GracePeriod `json:"timeout,omitempty"`
 	SuccessExitCodes []int        `json:"successExitCodes,omitempty"` // nil means [0]
 	Attempts         int          `json:"attempts,omitempty"`         // 0 means 1
+	// OnDeploy is about a run, not about what runs: no revision, digest of down
+	// hooks or label covers it.
+	OnDeploy string `json:"onDeploy,omitempty"` // "" or "ask", "restart", "wait"
 
 	// As a service's. Omitted when unused, so digests stay stable.
 	Mounts  []json.RawMessage `json:"mounts,omitempty"`
@@ -239,6 +242,9 @@ func normalizeJobDefaults(jobs map[string]*Job) {
 		if j.Attempts == 1 {
 			j.Attempts = 0
 		}
+		if j.OnDeploy == "ask" {
+			j.OnDeploy = ""
+		}
 	}
 }
 
@@ -427,6 +433,9 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 	}
 	if j.Timeout != nil && *j.Timeout < 1 {
 		return fmt.Errorf("job %q: timeout must be at least 1s", name)
+	}
+	if !slices.Contains([]string{"", "ask", "restart", "wait"}, j.OnDeploy) {
+		return fmt.Errorf("job %q: invalid onDeploy", name)
 	}
 	if j.Attempts < 0 || j.Attempts > 5 {
 		return fmt.Errorf("job %q: attempts must be from 1 to 5", name)

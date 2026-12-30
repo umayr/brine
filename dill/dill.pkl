@@ -581,6 +581,11 @@ class Job extends Workload {
 
   /// Attempts per run. Only a failed attempt is retried, never an unknown one.
   attempts: Int(isBetween(1, 5)) = 1
+
+  /// What a deployment does with a run of this job that it is in the way of:
+  /// "ask" leaves it to whoever deploys, "restart" stops it for the job to be
+  /// started again, and "wait" never stops it. Changing it runs nothing.
+  onDeploy: "ask" | "restart" | "wait" = "ask"
 }
 
 typealias UpChange = "create" | "replace" | "createOrReplace"

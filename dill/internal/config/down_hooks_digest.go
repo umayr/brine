@@ -41,7 +41,10 @@ func DownHookDigest(cfg *DillConfig, service string) (string, error) {
 			}
 		}
 		delete(visiting, name)
-		jobs[name] = job
+		// Changing what a deployment does with a run recreates nothing.
+		committed := *job
+		committed.OnDeploy = ""
+		jobs[name] = &committed
 		return nil
 	}
 	for _, h := range append(append([]Hook(nil), hooks.BeforeDown...), hooks.AfterDown...) {
