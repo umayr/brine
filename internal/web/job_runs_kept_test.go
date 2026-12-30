@@ -88,8 +88,8 @@ func TestKeptRunOfARecord(t *testing.T) {
 	if failed.ExitCode == nil || *failed.ExitCode != 3 || failed.Length() != 59*time.Second {
 		t.Errorf("failed: %+v", failed)
 	}
-	person := keptRun(keptRecord(t, 1, hostdeploy.OutcomeSucceeded, host.StepDone, func(r *hostdeploy.Record) { r.Actor = "labkeeper" }), "copy")
-	if person.Cause != host.JobRunByPerson || startedBy(person) != "labkeeper" {
+	person := keptRun(keptRecord(t, 1, hostdeploy.OutcomeSucceeded, host.StepDone, func(r *hostdeploy.Record) { r.Actor = "sam" }), "copy")
+	if person.Cause != host.JobRunByPerson || startedBy(person) != "sam" {
 		t.Errorf("person: %+v", person)
 	}
 }
