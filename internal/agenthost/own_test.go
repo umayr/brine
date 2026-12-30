@@ -7,6 +7,8 @@ import (
 	"io"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -98,6 +100,7 @@ func TestTheAgentDoesNotStopItsOwnStack(t *testing.T) {
 			changes     []host.Change
 			local       bool
 			unreadable  bool
+			elsewhere   bool
 			want        string
 		}{
 			"whole stack":              {self: "me", stack: "brine", changes: whole, want: agent},
@@ -109,6 +112,7 @@ func TestTheAgentDoesNotStopItsOwnStack(t *testing.T) {
 			"another stack":            {self: "me", stack: "shop", changes: whole},
 			"not in a container":       {stack: "brine", changes: whole},
 			"not inspectable":          {self: "me", stack: "shop", changes: other, unreadable: true, want: unread},
+			"on another engine":        {self: "me", stack: "brine", changes: whole, elsewhere: true},
 			"nothing is stopped":       {self: "me", stack: "shop", changes: []host.Change{changed("web", host.VerbNone)}, unreadable: true},
 		} {
 			t.Run(fmt.Sprintf("%s %s", action, name), func(t *testing.T) {
@@ -116,6 +120,9 @@ func TestTheAgentDoesNotStopItsOwnStack(t *testing.T) {
 				own := ownEngine{Engine: service.Engine}
 				if tc.unreadable {
 					own.err = errors.New("no answer")
+				}
+				if tc.elsewhere {
+					own.err = fmt.Errorf("inspect: %w", cerrdefs.ErrNotFound)
 				}
 				service.Engine, service.Self, service.OwnDataFolder = own, tc.self, tc.local
 				fake.changes = tc.changes

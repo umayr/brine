@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -25,6 +27,9 @@ func (s *Service) ownStop(ctx context.Context, stack string, stops func(service 
 	inspecting, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	info, err := s.Engine.InspectContainer(inspecting, s.Self)
+	if cerrdefs.IsNotFound(err) {
+		return "", nil // it runs on another engine, so no stack of this one holds it
+	}
 	known := err == nil && info != nil
 	var service string
 	if known {
