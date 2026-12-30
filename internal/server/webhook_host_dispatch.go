@@ -211,11 +211,14 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		defer cancel()
 	}
 	actor := triggerActor(t)
+	// One that was held, or whose host was not ready once it had started, is
+	// journaled as started already.
+	started := request.Waited()
 	before := func() error {
-		// A request that was held may have started once.
-		if e := run.op.Started(runCtx); e != nil && !(request.Waited() && errors.Is(e, webhooks.ErrConflict)) {
+		if e := run.op.Started(runCtx); e != nil && !(started && errors.Is(e, webhooks.ErrConflict)) {
 			return errHostHistory
 		}
+		started = true
 		return nil
 	}
 	out, err := askAgain(runCtx, hostPause, func() (hostdeploy.AutomateResult, error) {

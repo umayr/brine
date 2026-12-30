@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -205,6 +206,41 @@ func TestAStoppedJobIsLookedForUntilTheHostAnswers(t *testing.T) {
 	at.at = at.at.Add(time.Hour)
 	if n := asked(); n != 0 {
 		t.Fatalf("asked %d times once answered", n)
+	}
+}
+
+// Whoever plans the stack as the job is about to start takes the place of that
+// start, of which nothing was sent: it is made again.
+func TestAStartThatAPlanTookThePlaceOfIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	r, first := deployed(t)
+	at := &clock{at: time.Now()}
+	r.clock(at)
+	r.stopped(first.RequestID)
+	approval, planned := r.Requests.Approval, false
+	r.Requests.Approval = func(id store.StackID) (*store.Approval, error) {
+		// Between the plan of the start and its sending nobody has the stack.
+		if !planned && !r.Requests.Locked(id) {
+			planned = true
+			in, _, err := r.input(t.Context(), id, hostdeploy.PlanInput{Actor: "sam", Action: hostdeploy.ActionUp})
+			if err == nil {
+				_, err = r.Requests.Plan(t.Context(), in)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		return approval(id)
+	}
+	r.askStartDue("web")
+	r.look(t.Context())
+	if !planned || startsOf(r) != 0 {
+		t.Fatalf("planned %v, %d applies", planned, r.host.Applies)
+	}
+	at.at = at.at.Add(askEvery)
+	r.look(t.Context())
+	if startsOf(r) == 0 || len(r.NotStartedAgain("web")) != 0 {
+		t.Fatal("not started", r.NotStartedAgain("web"))
 	}
 }
 

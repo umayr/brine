@@ -184,6 +184,7 @@ func (s *Service) startDue(ctx context.Context, id store.StackID) (silent bool) 
 	}
 	due, err := s.dueRuns(ctx, id)
 	if err != nil {
+		log.Printf("stack %s: whether a deploy stopped a job is not known: %s", stack.Name, s.Reason(err))
 		return unanswered(err)
 	}
 	why := map[string]string{}
@@ -205,7 +206,8 @@ func (s *Service) startDue(ctx context.Context, id store.StackID) (silent bool) 
 			err = s.startJobAgain(ctx, stack, job, due[job])
 		}
 		if err != nil {
-			silent = silent || unanswered(err)
+			// Someone planned the stack meanwhile, so nothing was sent.
+			silent = silent || unanswered(err) || errors.Is(err, hostdeploy.ErrReviewReplaced)
 			why[job] = s.Reason(err)
 			log.Printf("stack %s: job %s, which a deploy stopped, was not started again: %s", stack.Name, job, why[job])
 		}
