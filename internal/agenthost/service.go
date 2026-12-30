@@ -78,6 +78,7 @@ type Service struct {
 	NetworkRange netip.Prefix
 	// OwnDataFolder is that of Brine's own agent: what it deploys from is in
 	// Brine's data folder, so it refuses when the engine does not see it there.
+	// It also says Brine, not the Brine agent, of its own container's stack.
 	OwnDataFolder bool
 	// Upgrades replaces the agent's own container. Brine's own agent has none:
 	// it is upgraded with Brine.

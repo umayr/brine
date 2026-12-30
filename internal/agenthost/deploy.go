@@ -210,6 +210,13 @@ func (s *Service) Plan(ctx context.Context, in *agentapi.PlanRequest) (*agentapi
 		}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: refusal}}, nil
 	}
+	refusal, err := s.ownRefusal(ctx, request, func() (host.Plan, error) { return plan, nil })
+	if err != nil {
+		return nil, err
+	}
+	if refusal != nil {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: refusal}}, nil
+	}
 	if request.Recipe != nil {
 		s.refuseUnseen(ctx, request.Recipe.BindRoot, &plan)
 	}
@@ -230,6 +237,18 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 	cause, err := askedCause(in.GetCause())
 	if err != nil {
 		return err
+	}
+	// A request can be sent without a Plan having been asked of this agent.
+	planning, stopPlanning := context.WithTimeout(stream.Context(), deployReadTimeout)
+	defer stopPlanning()
+	refusal, err := s.ownRefusal(planning, request, func() (host.Plan, error) { return d.Deployer.Plan(planning, request) })
+	if err != nil {
+		if refusal, err = refusalOf(planning, err); err != nil {
+			return err
+		}
+	}
+	if refusal != nil {
+		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}})
 	}
 	// An automatic deploy applies without a person having seen the checks.
 	if refusal := s.unseenRefusal(stream.Context(), d, request); refusal != nil {
