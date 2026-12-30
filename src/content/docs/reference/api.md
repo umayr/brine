@@ -91,10 +91,11 @@ Starting a job answers when it has started, not when it ends. The answer is `{"r
 |---|---|
 | `POST …/job` | `{"job":"name"}` runs it from the current files; `retry_job` to retry |
 | `POST …/jobs/{job}/run` | Runs it as last deployed |
-| `GET …/jobs` | Each job with its current and last run |
+| `GET …/jobs` | Each job with its current and last run, `schedule`, `next` and `paused` |
 | `GET …/jobs/{job}/runs` | Its runs, newest first |
 | `GET …/jobs/{job}/runs/{run}/log` | A run's log as plain text |
 | `POST …/jobs/{job}/runs/{run}/stop` | Stop a run |
+| `POST …/jobs/{job}/pause`, `…/resume` | Stop or go on starting it by its schedule |
 | `GET …/waiting` | What waits for a job to end |
 | `DELETE …/waiting` | Cancel what waits |
 
@@ -178,6 +179,7 @@ A viewer reads runs, groups and attention. The rest is the owner's.
 | `GET /api/runs`, `/{id}` | Runs |
 | `POST /api/runs`; `PUT`, `DELETE /api/runs/{id}` | Save or delete a run. One with a schedule needs a browser session |
 | `POST /api/runs/{id}/plan`, `/start` | Deployer or owner |
+| `GET`, `PUT`, `DELETE /api/time-zone` | The time zone of [job schedules](/stacks/scheduled-jobs/#set-the-time-zone). Send `{"zone":"Europe/Berlin"}`. Owner only |
 | `GET /api/groups`; `POST /api/groups`; `PUT`, `DELETE /api/groups/{id}` | Groups. Changes need a browser session |
 | `GET /api/catalog`; `POST /api/catalog/stacks` | Apps; make a stack `{"source","app","name","values"?}` |
 | `POST /api/compose` | Convert Compose or Quadlet text, or read a running project. Stores nothing |

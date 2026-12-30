@@ -73,6 +73,7 @@ The file never holds a secret. It names a file that does: an absolute path, one 
 | `updates` | `check`, `waitDays` (0 to 30), `upgradeAgents` |
 | `reliability` | `startWhenStorageIsBack`, `alertAfter`, `restartUnhealthy`, `unhealthyFor`, `tries` (1 to 10) |
 | `limits` | `memoryPercent` (0 or 5 to 95), `processes`, `logSizeMiB`, `logFiles`, `freeDiskGiB` |
+| `jobSchedules` | `timeZone`, such as `"Europe/Berlin"` |
 | `git` | `pollInterval` (1 min or more), `submodules`, `submoduleHosts` |
 | `networks` | `range` |
 | `groups` | Name, then stacks in start order |
@@ -99,4 +100,4 @@ With `folder` and `keep` but no `every`, Brine backs up only by hand.
 
 ## What it cannot set
 
-People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.
+People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules of backups and triggers, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.

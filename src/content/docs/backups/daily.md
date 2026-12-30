@@ -70,6 +70,8 @@ Use a job of your own to dump a database while the app runs.
 
 3. Set the [secret](/stacks/secrets/), deploy, and [set the schedule](#set-the-schedule) with **A job** and this **Job**.
 
+A job with a [`schedule` in its recipe](/stacks/scheduled-jobs/) needs none here: with both it runs twice.
+
 Any job must write a temporary name then rename, fail on errors and delete old backups. `BRINE_BACKUP_ID` names each run.
 
 ## Check a backup

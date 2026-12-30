@@ -48,7 +48,7 @@ The hooks are `beforeUp`, `check`, `afterUp`, `beforeDown` and `afterDown`. `che
 | `trigger` | When it runs |
 |---|---|
 | `"eachDeployment"` (default) | When a hook's service is created or replaced |
-| `"manual"` | Only when you ask |
+| `"manual"` | When you ask, or [on a schedule](/stacks/scheduled-jobs/) |
 
 ## Check an update
 
@@ -89,7 +89,7 @@ A deployed stack with jobs has the tab **Jobs**. It shows each job's last run, s
 
 ![The Jobs tab with a job and its last run open](shot:jobs)
 
-The tab does not list runs inside a deploy. Find those in **History**. Set schedules on [**Backups**](/backups/daily/#set-the-schedule).
+The tab does not list runs inside a deploy. Find those in **History**.
 
 ## Fix a failed job
 

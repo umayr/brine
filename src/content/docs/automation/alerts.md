@@ -51,10 +51,11 @@ On at first:
 - a backup failed or is overdue;
 - a snapshot save failed;
 - a scheduled run was skipped;
+- a [scheduled job](/stacks/scheduled-jobs/) was missed;
 - a move of a stack waits for you;
 - an automatic deploy is waiting for you.
 
-A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed** and **A disk is 90% full**.
+A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job was missed** and **A disk is 90% full**.
 
 Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
 
