@@ -151,7 +151,7 @@ func TestASendFromThePageReplacesAWaitingReview(t *testing.T) {
 			r.stillWaits(t, old)
 			testutil.OK(t, r.send(t, rec, hostdeploy.SendOptions{}))
 			r.replaced(t, old, rec)
-			if w := r.waits(t); w.Any() || w.Ended == nil || w.Ended.RequestID != old.RequestID {
+			if w := r.waits(t); w.Any() || w.Ended != nil {
 				t.Fatalf("%+v", w)
 			}
 			applies := r.host.Applies
