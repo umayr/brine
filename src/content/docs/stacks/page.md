@@ -34,7 +34,7 @@ At the top, **Plan**, **Update**, **Restart**, **Stop** and **Start** show a rev
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
 | **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
 
-Brine refuses to stop, restart, take down, tear down, save or move its own stack. The same holds for a stack that runs a host's agent.
+Brine refuses to stop, restart, take down, tear down, save or move its own stack. The same holds for a stack that runs a host's agent. A deploy that would replace that container is refused too: [run it on the host](/reference/upgrade/#when-brine-or-an-agent-runs-in-a-stack).
 
 ## Open the app
 

@@ -28,6 +28,7 @@ This copy is the only sure way back. An older Brine may refuse or lose what a ne
 | Docker, Unraid or Podman | `docker rm brine`, then your `run` command with the new tag, the same flags and mounts |
 | Compose | Change the tag, then `docker compose up -d` |
 | systemd | [Download](/start/install/) the new `brine`, check its sum, install it over the old one, start the service |
+| A stack in Brine | See [below](#when-brine-or-an-agent-runs-in-a-stack) |
 
 Then read Brine's log, sign in and check your stacks and history.
 
@@ -60,6 +61,16 @@ If Brine says a file "is damaged, or a newer Brine wrote it":
 - Otherwise restore that file from a backup.
 
 Do not delete it: Brine would take what it held as never set.
+
+## When Brine or an agent runs in a stack
+
+Brine refuses to replace its own container, or its agent's. Do it on that host:
+
+1. [Install `dill`](/dill/start/) there, and copy the stack's recipe and files to a folder.
+2. Change the version in the recipe.
+3. Run `dill up` in that folder.
+
+Make the same change in Brine, so that its recipe matches. An agent in a stack does not upgrade itself.
 
 <details>
 <summary>When a host shows Refused</summary>
