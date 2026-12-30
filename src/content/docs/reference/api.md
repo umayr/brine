@@ -72,7 +72,6 @@ The answer ends `[brine:done]`, `[brine:error]` or `[brine:unknown]`. Check for 
 | `…/teardown` | `{"confirm":"<stack name>"}` |
 | `…/update/pull` | `rollback`, `remove_snapshots`; answers `request_id`. Registry `credentials` only with a browser session |
 | `…/update` | `{"request":"…"}` |
-| `…/job` | `{"job":"name"}`, `retry_job` to retry |
 | `…/recover` | `{"choice":"previous"}` or `"current"` |
 | `…/goback` | `{"request":"…"}`, `pause_auto_deploy` |
 
@@ -83,6 +82,21 @@ The answer ends `[brine:done]`, `[brine:error]` or `[brine:unknown]`. Check for 
 | All calls, until a person applies the stack in the page | An agent wrote its files, its repository address changed or its files were restored |
 
 If a refusal lists existing volumes, send `take_over_volumes` with exactly those names.
+
+## Jobs
+
+Starting a job answers when it has started, not when it ends. The answer is `{"run":"…","state":"…"}`, where `run` is the run's ID.
+
+| Route | Does |
+|---|---|
+| `POST …/job` | `{"job":"name"}` runs it from the current files; `retry_job` to retry |
+| `POST …/jobs/{job}/run` | Runs it as last deployed |
+| `GET …/jobs` | Each job with its current and last run |
+| `GET …/jobs/{job}/runs` | Its runs, newest first |
+| `GET …/jobs/{job}/runs/{run}/log` | A run's log as plain text |
+| `POST …/jobs/{job}/runs/{run}/stop` | Stop a run |
+
+A `502` with `host_no_answer` means the host did not answer. Read the runs before you try again.
 
 ## Delete and saved data
 
