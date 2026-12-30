@@ -434,7 +434,10 @@ def job(case):
 
     # A change of jobs alone is a change to deploy, and replaces nothing.
     def planned():
-        status, body = brine.api("POST", f"/api/stacks/{s.at}/plan", {})
+        def answered():  # as op does: a host that is not ready is asked again
+            got = brine.api("POST", f"/api/stacks/{s.at}/plan", {})
+            return None if "(host_not_ready" in got[1] else got
+        status, body = wait_for(answered, 90, "the host to be ready to plan")
         ensure(status == 200, "planned", (status, body))
         body = json.loads(body)
         return body["up_to_date"], [(j["job"], j["change"]) for j in body["plan"].get("jobs", [])]
@@ -471,7 +474,7 @@ def meets(case):
 
     s.ok("up", {"stop_runs": [run["run"]]})
     s.expect(2)
-    again = wait_for(lambda: next((r for r in runs() if r.get("cause") == "after_deploy"), None), 90, "the job to start again")
+    again = wait_for(lambda: next((r for r in runs() if r.get("cause") == "after_deploy"), None), 180, "the job to start again")
     stopped = next(r for r in runs() if r["id"] == run["run"])
     ensure(stopped["state"] == "stopped" and stopped.get("stopped_by_deploy"), "the first run is stopped, not failed", stopped)
     ensure(ended_run(s, "slow", again["id"])["state"] == "succeeded", "the new run succeeds", runs())

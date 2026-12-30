@@ -76,6 +76,10 @@ type syntheticHost struct {
 	// readOnly is a host without deploy access, and refused one that Brine does
 	// not use, as an agent of another version.
 	readOnly, refused bool
+	// notReady is how often it says, once it has planned, that it is not ready.
+	notReady int
+	// busy is how many uploads it refuses, as it takes two at once.
+	busy int
 	// features are what Describe lists, pull is an image every plan pulls, and
 	// logins are those the last Apply came with.
 	features []agentapi.Feature
@@ -217,6 +221,12 @@ func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...
 	if h.readOnly {
 		d.Access, d.Deploy = agentapi.Access_ACCESS_READ_ONLY, nil
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.plans > 0 && h.notReady > 0 {
+		h.notReady--
+		d.Deploy = nil
+	}
 	return d, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
@@ -226,6 +236,10 @@ func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainers
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
 }
 
+func (h *syntheticHost) PullImage(ctx context.Context, in *agentapi.PullImageRequest, o ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.PullImageResponse], error) {
+	return (&hosttest.DeployHost{}).PullImage(ctx, in, o...)
+}
+
 // ListSnapshots answers with no project copies, so none is removed.
 func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
 	h.mu.Lock()
@@ -233,6 +247,12 @@ func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRe
 	return &agentapi.ListSnapshotsResponse{Snapshots: h.snapshots}, nil
 }
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.busy > 0 {
+		h.busy--
+		return nil, agentapi.NewError(agentapi.ReasonBusy, "two uploads are running")
+	}
 	return upStream{sum: sha256.New()}, nil
 }
 func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
