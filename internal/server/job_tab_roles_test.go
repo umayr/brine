@@ -25,6 +25,8 @@ func TestTheJobsTabRefuses(t *testing.T) {
 		{http.MethodGet, "/job-tab/sync/runs/r1/log", auth.RoleViewer},
 		{http.MethodPost, "/job-tab/sync/run", auth.RoleDeployer},
 		{http.MethodPost, "/job-tab/sync/stop", auth.RoleDeployer},
+		{http.MethodPost, "/job-tab/sync/pause", auth.RoleDeployer},
+		{http.MethodPost, "/job-tab/sync/resume", auth.RoleDeployer},
 	} {
 		for _, stack := range []string{"app", "other"} {
 			path := "/web/stacks/local/" + stack + route.path

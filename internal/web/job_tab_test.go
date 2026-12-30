@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -63,6 +64,12 @@ func (f *stackJobsFake) Run(_ context.Context, st *store.Stack, job, actor strin
 }
 func (f *stackJobsFake) Stop(_ context.Context, st *store.Stack, job, run, _ string) error {
 	return f.did(st, "stop", job, run)
+}
+func (f *stackJobsFake) Pause(_ context.Context, st *store.Stack, job, actor string) error {
+	return f.did(st, "pause", job, actor)
+}
+func (f *stackJobsFake) Resume(_ context.Context, st *store.Stack, job string) error {
+	return f.did(st, "resume", job)
 }
 func TestStackJobsTab(t *testing.T) {
 	t.Parallel()
@@ -123,7 +130,7 @@ func TestStackJobsTab(t *testing.T) {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/foreign/run", "/foreign/stop"} {
+	for _, path := range []string{"/foreign/run", "/foreign/stop", "/foreign/pause", "/foreign/resume"} {
 		if w := r.post(tab+path, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, w.Code)
 		}
@@ -134,7 +141,7 @@ func TestStackJobsTab(t *testing.T) {
 	// Only a browser session with its CSRF token changes anything, and no token
 	// reads.
 	noCSRF := map[string]string{"Cookie": r.session["Cookie"]}
-	for _, path := range []string{"/sync/run", "/sync/stop"} {
+	for _, path := range []string{"/sync/run", "/sync/stop", "/sync/pause", "/sync/resume"} {
 		for who, headers := range map[string]map[string]string{"signed out": nil, "API token": hostsBearer(), "no CSRF": noCSRF} {
 			if w := r.do("POST", tab+path, headers, url.Values{"run": {"r2"}}); w.Code < 300 {
 				t.Errorf("%s %s: %d", who, path, w.Code)
@@ -158,6 +165,8 @@ func TestStackJobsTab(t *testing.T) {
 	}{
 		{"/byhand/run", nil, "run byhand web"},
 		{"/sync/stop", url.Values{"run": {"r2"}}, "stop sync r2 web"},
+		{"/sync/pause", nil, "pause sync admin web"},
+		{"/sync/resume", nil, "resume sync web"},
 	} {
 		f.asked = nil
 		w := r.post(tab+c.path, c.form)
@@ -287,6 +296,18 @@ func TestStackJobRows(t *testing.T) {
 			mark: "off", label: "Stopped", next: "by hand", says: []string{"by the deploy of <time data-clock", "Started again", "after the deploy"}},
 		{name: "unknown", run: ptr(run(host.JobRunUnknown)), mark: "unknown", label: "Unknown", note: "outcome unknown", next: "by hand"},
 		{name: "schedule that does not run", run: ptr(run(host.JobRunSucceeded)), job: StackJob{Schedule: "daily at 03:15 (UTC)", Off: "schedule off"}, mark: "ok", label: "Succeeded", next: "schedule off"},
+		{name: "paused", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "sunday 09:00", Zone: "Europe/Berlin", Paused: &deploys.Pause{By: "maya", At: ago(48 * time.Hour)}},
+			mark: "off", label: "Paused", next: "paused", says: []string{"<dt>Time zone</dt><dd>Europe/Berlin</dd>", "by maya", `data-job-act="resume"`, "/job-tab/media-sync/resume"}},
+		{name: "paused by nobody known", run: ptr(run(host.JobRunFailed, exited)), job: StackJob{InRecipe: true, Schedule: "sunday 09:00", Paused: &deploys.Pause{}},
+			mark: "wrong", label: "Failed", note: "exited with 1", next: "paused", says: []string{"by someone", `data-job-act="resume"`}},
+		{name: "missed", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Next: time.Date(2026, 3, 11, 7, 40, 0, 0, time.UTC), Due: ago(time.Hour), DueWhy: "host_not_connected"},
+			mark: "unknown", label: "Did not start", note: "not started " + pastWords(ago(time.Hour), now) + ", the host is not connected", next: "tomorrow 07:40", says: []string{`data-job-act="pause"`}},
+		{name: "missed while it runs", run: ptr(run(host.JobRunRunning)), job: StackJob{InRecipe: true, Schedule: "daily 07:40", Due: ago(time.Minute), DueWhy: "host_not_connected"},
+			mark: "running", label: "Running", next: "running 1 h 00 min", says: []string{`data-job-act="stop"`, `data-job-act="pause"`}},
+		{name: "left out by the schedule", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "every 30 min", Due: ago(time.Hour), DueWhy: "job_running"},
+			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{pastWords(ago(time.Hour), now) + ", still ran"}},
+		{name: "left out for a deploy", run: ptr(run(host.JobRunSucceeded)), job: StackJob{InRecipe: true, Schedule: "every 30 min", Due: ago(time.Hour), DueWhy: "held_for_deploy"},
+			mark: "ok", label: "Succeeded", next: "next unknown", says: []string{"a deploy waited"}},
 		{name: "no longer in the recipe", job: StackJob{JobStatus: host.JobStatus{Removed: true}}, mark: "off", label: "No runs", next: "removed"},
 		{name: "no runs", job: StackJob{Schedule: "daily 03:15"}, mark: "off", label: "No runs", next: "next unknown", says: []string{"No runs</p>", "not known"}},
 		{name: "left out", job: StackJob{JobStatus: host.JobStatus{Skipped: 2, SkippedAt: ago(time.Minute), Usual: 48 * time.Second, OnDeploy: host.JobWait}},
@@ -333,6 +354,38 @@ func TestJobRowsOfARole(t *testing.T) {
 		(&Handler{}).render(w, "job-row", row)
 		if got := strings.Contains(w.Body.String(), `data-job-act="run"`); got != c.run {
 			t.Errorf("%+v: Run now %v", c.may, got)
+		}
+	}
+}
+
+func TestJobPastWords(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 3, 10, 0, 30, 0, 0, time.UTC)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{now.Add(-10 * time.Minute), "00:20"},
+		{now.Add(-time.Hour), "yesterday 23:30"},
+		{now.Add(-3 * 24 * time.Hour), "7 Mar 00:30"},
+		{now.Add(-time.Hour).In(time.FixedZone("east", 3600)), "00:30"},
+	} {
+		if got := pastWords(c.at, now); got != c.want {
+			t.Errorf("%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+}
+
+func TestRecipeScheduleWords(t *testing.T) {
+	t.Parallel()
+	for want, s := range map[string]host.JobSchedule{
+		"every 30 min":         {Every: 30 * time.Minute},
+		"every 6 h from 02:15": {Every: 6 * time.Hour, At: "02:15"},
+		"daily 07:40":          {At: "07:40"},
+		"sunday 09:00":         {At: "09:00", Day: "sunday"},
+	} {
+		if got := recipeSchedule(s); got != want {
+			t.Errorf("%+v: %q, want %q", s, got, want)
 		}
 	}
 }

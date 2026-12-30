@@ -168,6 +168,8 @@ var Routes = map[string]Rule{
 	"POST /web/runs/{id}/start":                                 {"run.start", []string{"id"}},
 	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":          {"stack.job", []string{"name", "job"}},
 	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":         {"stack.job.stop", []string{"name", "job"}},
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/pause":        {"stack.job.pause", []string{"name", "job"}},
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/resume":       {"stack.job.resume", []string{"name", "job"}},
 	"POST /web/stacks/{host}/{name}/backups":                    {"stack.backup.schedule", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/run":                {"stack.backup.run", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/remove":             {"stack.backup.remove", []string{"name"}},
@@ -271,6 +273,7 @@ var Routes = map[string]Rule{
 	"POST /settings/registries/test":   {"registry.login.test", nil},
 	"POST /settings/reliability":       {"reliability.set", nil},
 	"POST /settings/limits":            {"limits.set", nil},
+	"POST /settings/time-zone":         {"time_zone.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},
