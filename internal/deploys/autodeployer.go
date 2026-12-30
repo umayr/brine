@@ -160,7 +160,8 @@ func (g *AutoDeployer) pass(ctx context.Context, id store.StackID) (out AutoDepl
 	out, err = g.deploy(ctx, id)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
-		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) {
+		// What waits has not passed yet.
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) || out.Held != nil {
 			return
 		}
 		reason := ""

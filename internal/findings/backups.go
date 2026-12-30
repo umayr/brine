@@ -34,6 +34,8 @@ func BackupResult(r *webhooks.IncomingRequest) (tone, label, why string) {
 		return "run", "Queued", ""
 	case r.Status == "running":
 		return "run", "Running", ""
+	case r.Status == webhooks.StatusWaiting:
+		return "run", "Waiting", webhooks.WaitWords(r.Job) + "."
 	case r.Status == "completed" && r.Outcome == "success":
 		tone, label = "ok", "Succeeded"
 		if r.Binding.SavesData() {
@@ -155,9 +157,9 @@ func StackBackupFinding(b StackBackup, now time.Time) (Finding, bool) {
 	overdue := func(last time.Time) (Finding, bool) {
 		return found(StackBackupOverdue, Warn, "Backup overdue", "The last backup is older than the limit of "+strconv.Itoa(t.MaxAgeHours)+" hours.", last)
 	}
-	if last != nil && NotRunning(last) {
-		// It was skipped since nothing ran, which is no concern of its own: only
-		// the age of the last backup is.
+	if last != nil && (NotRunning(last) || last.Status == webhooks.StatusWaiting) {
+		// It was skipped since nothing ran, or waits for a job, which is no
+		// concern of its own: only the age of the last backup is.
 		since := t.CreatedAt
 		if b.Success != nil {
 			since = b.Success.CreatedAt

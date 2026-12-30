@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// WaitWords is what is said of work that waits for job.
+func WaitWords(job string) string {
+	if job == "" {
+		return "Waits for a job"
+	}
+	return "Waits for job " + job
+}
+
 // RequestWaits reports whether a request still waits for a job, or is on its way
 // to say so.
 func (s *requests) RequestWaits(ctx context.Context, id string) (bool, error) {

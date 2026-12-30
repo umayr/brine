@@ -328,6 +328,8 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			rec.Outcome, rec.Label, rec.Note = outPending, "In progress", "Accepted and waiting to start."
 		case "running":
 			rec.Outcome, rec.Label, rec.Note = outPending, "In progress", "Running; no outcome recorded yet."
+		case "waiting":
+			rec.Outcome, rec.Label, rec.Note = outPending, "Waiting", webhooks.WaitWords(r.Job)+"."
 		case "completed":
 			switch r.Outcome {
 			case "success":
