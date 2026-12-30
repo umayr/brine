@@ -97,7 +97,7 @@ func (e *JobsError) JobNames() []string {
 
 // Unwrap makes it a refusal of Dill's that sent nothing, under Dill's word.
 func (e *JobsError) Unwrap() []error {
-	refused := &Refused{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRunning)}}
+	refused := &Refused{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRunning), Detail: e.Error()}}
 	return []error{Named(string(host.ReasonJobRunning), refused), &NotSent{e.Error()}}
 }
 
