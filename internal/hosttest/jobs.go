@@ -11,6 +11,12 @@ import (
 
 // started keeps the run a job start records, newest first as a host lists them.
 func (d *DeployHost) started(in *agentapi.ApplyRequest) {
+	// As Dill: a start clears the mark on the runs that were due.
+	for _, r := range d.Runs {
+		if r.GetJob() == in.GetRequest().GetJobName() && r.GetReplacementDue() && r.GetReplacement() == "" {
+			r.Replacement = in.GetRequestId()
+		}
+	}
 	d.Runs = slices.Insert(d.Runs, 0, &agentapi.JobRun{
 		Id: in.GetRequestId(), Job: in.GetRequest().GetJobName(), State: agentapi.JobRunState_JOB_RUN_STATE_RUNNING,
 		Cause: in.GetCause(), Actor: in.GetActor(), Log: agentapi.JobLogState_JOB_LOG_STATE_NONE,
@@ -18,6 +24,7 @@ func (d *DeployHost) started(in *agentapi.ApplyRequest) {
 }
 
 func (d *DeployHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
+	d.JobCalls.Add(1)
 	switch {
 	case d.JobsErr != nil:
 		return nil, d.JobsErr

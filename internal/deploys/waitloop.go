@@ -317,6 +317,8 @@ func (s *Service) applyWaiting(ctx context.Context, stack *store.Stack, rec *hos
 		})
 	case ctx.Err() != nil || mayPass(err):
 		// The next pass tries again.
+	case errors.Is(err, ErrVariables) || errors.Is(err, hostdeploy.ErrVariables):
+		end("variables_changed")
 	default:
 		end(s.Reason(err))
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -182,8 +183,12 @@ type DeployHost struct {
 	// Jobs is the host's list of jobs, Runs their runs and Log what ReadJobLog
 	// answers; a nil Log is no log. JobsRefusal and JobsErr answer every call
 	// about jobs, and Stopped is every stop asked for.
-	Jobs        *agentapi.Jobs
-	Runs        []*agentapi.JobRun
+	Jobs *agentapi.Jobs
+	Runs []*agentapi.JobRun
+	// PlanRuns are the runs a plan says it is in the way of, and JobCalls how
+	// often the list of jobs was asked for.
+	PlanRuns    []*agentapi.PlannedRun
+	JobCalls    atomic.Int32
 	Log         *agentapi.JobLog
 	JobsRefusal *agentapi.Refusal
 	JobsErr     error
@@ -307,7 +312,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held, Runs: d.PlanRuns}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.Checks
 		plan.Images = &agentapi.PlanImages{Items: d.Images}

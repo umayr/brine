@@ -1,6 +1,7 @@
 package deploys
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -61,7 +62,7 @@ func (s *Service) WaitForJobs(ctx context.Context, stack *store.Stack, in hostde
 	var rec *hostdeploy.Record
 	// The index first: a record that is marked and not listed would never go on.
 	err = s.held.change(stack.ID, func(w *stackWaits) error {
-		marked, err := s.Requests.MarkWaiting(ctx, in, hostdeploy.Wait{By: auth.By(ctx), Pause: pause, Person: grant})
+		marked, err := s.Requests.MarkWaiting(ctx, in, hostdeploy.Wait{By: cmp.Or(auth.By(ctx), grant.User), Pause: pause, Person: grant})
 		if err != nil {
 			return err
 		}
