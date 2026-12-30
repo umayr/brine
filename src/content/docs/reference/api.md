@@ -50,7 +50,7 @@ A file or stack `PUT` takes `If-Match` with the old content's SHA-256. It answer
 
 ## Deploy
 
-1. `POST …/plan` saves a plan and returns `request_id`, `up_to_date`, `rollback` and `plan`.
+1. `POST …/plan` saves a plan and returns `request_id`, `up_to_date`, `rollback` and `plan`. `plan.jobs` names each job as `added`, `changed` or `removed`.
 2. `POST …/apply` with `{"request":"…"}` sends it and answers `202`.
 3. `GET …/requests/{id}` gives `state`: `planned`, `running`, `unconfirmed` or `ended`. An ended one has `outcome` (`success`, `failure`, `unknown`) and `reason`.
 
