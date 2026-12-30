@@ -35,6 +35,7 @@ const (
 	requestVersion   = "dill.request/1"
 	maxRequestRecord = 4 << 20
 	requestWait      = 10 * time.Second
+	momentsWait      = 2 * time.Second
 	// keptRequests is how many resolved requests of a stack keep their
 	// resources.
 	keptRequests = 20
@@ -536,18 +537,27 @@ func (s *State) Accept(ctx context.Context, id string) (RequestRecord, error) {
 	if err != nil {
 		return r, err
 	}
+	// The watcher of the stack's jobs looks every so often whether the stack is
+	// still blocked. It then holds both locks for a moment.
 	if r.Phase != PhaseFinished {
-		return RequestRecord{}, ErrStackBusy
+		lock, err := s.await(ctx, s.requestKey(id))
+		if err != nil {
+			return RequestRecord{}, err
+		}
+		if r, err = s.readRequest(id); err == nil {
+			r, err = s.settle(r)
+		}
+		lock.Release()
+		if err != nil {
+			return r, err
+		}
 	}
 	if r.Outcome != OutcomeUnknown || r.Acknowledged {
 		return RequestRecord{}, ErrNotBlocking
 	}
-	lock, err := stacklock.TryAcquireAt(s.dir, s.headKey(r.Engine, r.Stack))
-	if errors.Is(err, stacklock.ErrBusy) {
-		return RequestRecord{}, ErrStackBusy
-	}
+	lock, err := s.await(ctx, s.headKey(r.Engine, r.Stack))
 	if err != nil {
-		return RequestRecord{}, ErrRequestState
+		return RequestRecord{}, err
 	}
 	defer lock.Release()
 	// Read again under the lock: another caller may have accepted it.
@@ -562,4 +572,21 @@ func (s *State) Accept(ctx context.Context, id string) (RequestRecord, error) {
 		return RequestRecord{}, err
 	}
 	return r, nil
+}
+
+// await takes a lock that another may hold for a moment. One held for longer is
+// ErrStackBusy.
+func (s *State) await(ctx context.Context, key [32]byte) (*stacklock.Lock, error) {
+	wait, cancel := context.WithTimeout(ctx, momentsWait)
+	defer cancel()
+	lock, err := stacklock.AcquireAt(wait, s.dir, key)
+	switch {
+	case err == nil:
+		return lock, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, stacklock.ErrBusy):
+		return nil, ErrStackBusy
+	}
+	return nil, ErrRequestState
 }
