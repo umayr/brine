@@ -214,6 +214,13 @@ func (j *judging) containersOn(containers []engine.ContainerInfo, known map[stri
 		}
 		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
 			at := place.Prefix + stack
+			// Where a stack's runs are known of, a run's container says nothing:
+			// the run does, and nothing is said of a job that waits or runs.
+			if runs, known := j.runs[at]; known {
+				if status := runs.Job(job); !runs.Others[c.ID] || status != nil && status.Current != nil {
+					continue
+				}
+			}
 			if p, ok := problemOf(c); ok && !j.toldJobs[at+"\x00"+job] && !past(c, at, p) {
 				kind, word := JobWarning, "Job "+strings.ToLower(p.Label)
 				switch p.Sev {

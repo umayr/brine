@@ -6,6 +6,7 @@ package findings
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -107,6 +108,10 @@ const (
 	StackBackupsUnavailable Kind = "stack_backups_unavailable"
 	StackNoBackup           Kind = "stack_no_backup"
 
+	// JobNotStarted is a job that a deploy stopped and that could not be
+	// started again.
+	JobNotStarted Kind = "job_not_started"
+
 	// Brine's backup of itself.
 	BackupFailed             Kind = "backup_failed"
 	BackupOverdue            Kind = "backup_overdue"
@@ -189,6 +194,9 @@ type Finding struct {
 	// has acknowledged its unknown outcome.
 	Request              string
 	Backup, Acknowledged bool
+	// Run is the run of a job that a finding is of, or that the record of a job's
+	// start would have made.
+	Run string
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
@@ -202,6 +210,7 @@ const (
 	SourceContainers   Source = "containers"
 	SourceHosts        Source = "hosts"
 	SourceDisk         Source = "disk"
+	SourceJobRuns      Source = "job_runs"
 	SourceDeploys      Source = "deploys"
 	SourceAutoDeploys  Source = "auto_deploys"
 	SourceWaiting      Source = "waiting_plans"
@@ -283,6 +292,9 @@ type Facts struct {
 	DeploysRead Read
 	Deploys     []Deploy
 	Noted       []Noted
+	// JobRuns is what is known of the runs of each stack's jobs. A stack that is
+	// not in it has none, and its job containers are all there is to go by.
+	JobRuns map[store.StackID]deploys.StackRuns
 	// Changed is the stacks changed outside Brine.
 	Changed []string
 	// AutoDeploys is what the last Git auto-deploy pass of each stack came to,
@@ -336,6 +348,8 @@ type judging struct {
 	// ours is every stack of Brine's, on any host; nil when they could not be
 	// read, and then no container is said to be another's.
 	ours map[string]bool
+	// runs are JobRuns by the stack's "host/name".
+	runs map[string]deploys.StackRuns
 }
 
 // at is the "host/name" of a stack of host, "" or "local" for this machine.
@@ -379,11 +393,21 @@ func Judge(f Facts, now time.Time) Result {
 		}
 	}
 
+	j.runs = map[string]deploys.StackRuns{}
+	for _, s := range j.Stacks {
+		if runs, ok := j.JobRuns[s.ID]; ok {
+			j.runs[j.at(s.Host, s.Name)] = runs
+		}
+	}
+
 	var out []Finding
 	out = append(out, j.stacksNotRead()...)
 	latest := j.latestDeploys()
 	covered := j.coveredJobs()
+	// Of one job only one thing is said, so the order of these three counts.
+	out = append(out, j.notStartedFindings()...)
 	out = append(out, j.deployFindings(latest, covered)...)
+	out = append(out, j.runFindings()...)
 	out = append(out, j.containerFindings()...)
 	out = append(out, j.stackFindings()...)
 	out = append(out, j.deliveryFindings()...)
@@ -479,6 +503,23 @@ func (j *judging) notJudged() (out []NotJudged) {
 	}
 	if j.Disks[hostdeploy.LocalHost] == nil {
 		host(SourceDisk, hostdeploy.LocalHost, j.Machine, false)
+	}
+	// A host's runs are not judged where those of any of its stacks are not.
+	unread := map[string]bool{}
+	for _, s := range j.Stacks {
+		if runs, ok := j.JobRuns[s.ID]; ok && !runs.Current {
+			id := cmp.Or(s.Host, hostdeploy.LocalHost)
+			unread[id] = unread[id] || runs.Failed
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(unread)) {
+		name := j.Machine
+		if i := slices.IndexFunc(j.Hosts, func(h hosts.Host) bool { return h.ID == id }); i >= 0 {
+			name = j.Hosts[i].Name
+		} else if id != hostdeploy.LocalHost {
+			name = ""
+		}
+		host(SourceJobRuns, id, name, unread[id])
 	}
 	for _, h := range j.Hosts {
 		read := j.HostContainers[h.ID]
