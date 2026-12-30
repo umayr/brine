@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -185,6 +186,9 @@ type DeployHost struct {
 	// about jobs, and Stopped is every stop asked for.
 	Jobs *agentapi.Jobs
 	Runs []*agentapi.JobRun
+	// Now, when set, is the host's clock, which says when a started run was asked
+	// for.
+	Now func() time.Time
 	// PlanRuns are the runs a plan says it is in the way of, and JobCalls how
 	// often the list of jobs was asked for.
 	PlanRuns []*agentapi.PlannedRun

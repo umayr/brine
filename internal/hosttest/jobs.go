@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -17,10 +18,14 @@ func (d *DeployHost) started(in *agentapi.ApplyRequest) {
 			r.Replacement = in.GetRequestId()
 		}
 	}
-	d.Runs = slices.Insert(d.Runs, 0, &agentapi.JobRun{
+	run := &agentapi.JobRun{
 		Id: in.GetRequestId(), Job: in.GetRequest().GetJobName(), State: agentapi.JobRunState_JOB_RUN_STATE_RUNNING,
 		Cause: in.GetCause(), Actor: in.GetActor(), Log: agentapi.JobLogState_JOB_LOG_STATE_NONE,
-	})
+	}
+	if d.Now != nil {
+		run.Asked = timestamppb.New(d.Now())
+	}
+	d.Runs = slices.Insert(d.Runs, 0, run)
 }
 
 func (d *DeployHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
