@@ -758,7 +758,7 @@ class Inbox:
 
 
 def alerts(case):
-    """a failed job is alerted of once, here and on a paired host; a failed check takes an update back"""
+    """a failed job is alerted of once, here and on a paired host, and a stopped run never; a failed check takes an update back"""
     brine = Brine(case, case.options.image, agents=True)  # without webhooks: alerts do not need them
     host = Paired(case, brine)
     brine.start()
@@ -777,7 +777,8 @@ def alerts(case):
 
     def with_jobs(check):
         return ("jobs { " + f'["bad"] {{ image = "{BUSYBOX}"; trigger = "manual"; command {{ "sh"; "-c"; "echo hidden-words; exit 3" }} }} '
-                f'["works"] {{ image = "{BUSYBOX}"; command {{ "sh"; "-c"; "{check}" }} }} }}')
+                f'["works"] {{ image = "{BUSYBOX}"; command {{ "sh"; "-c"; "{check}" }} }} '
+                f'["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; command {{ "sleep"; "100000" }} }} }}')
     checked = 'hooks { check { "works" } }'
     here, _ = deployed(case, brine, suffix="here", snapshot=checked, jobs=with_jobs("true"))
     there, _ = deployed(case, brine, suffix="there", snapshot=checked, jobs=with_jobs("true"), host=host.host, engine=host.engine)
@@ -791,6 +792,14 @@ def alerts(case):
     for s in here, there:
         run = run_job(s, "bad")
         ensure(run["state"] == "failed" and run.get("exit_code") == 3, "the job fails, and says how", run)
+    # Its container is killed, which reads as a failure of the container alone.
+    for s in here, there:
+        started = s.op("job", {"job": "slow"})
+        ensure(started["status"] == 200, "the job starts", started["raw"])
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/jobs/slow/runs/{started['run']}/stop", {})
+        ensure(status == 200, "asked to stop it", (status, body))
+        run = ended_run(s, "slow", started["run"])
+        ensure(run["state"] == "stopped", "it is stopped, not failed", run)
     for s in here, there:
         wait_for(lambda: inbox.of("bad", s.name), 240, f"the alert of {s.name}")
     listed, said = found()
@@ -818,6 +827,9 @@ def alerts(case):
         s.expect(2)
     time.sleep(130)  # two more judgements
     ensure(len(inbox.of("bad")) == before, "one alert for each run, also after a restart", inbox.told())
+    ensure(not inbox.of("job slow"), "a stopped run sends nothing", inbox.told())
+    said = found()[1]
+    ensure(not [f for f in json.loads(said)["findings"] if f["about"].get("job") == "slow"], "and is not listed", said)
     inbox.engine.run("rm", "-f", "-v", inbox.name)  # Podman removes it before the container whose network it has
 
 

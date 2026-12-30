@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
@@ -126,7 +128,7 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 				target = webhooks.Resource{ID: hostTargetID(f.Subject.Host), Name: f.Subject.HostName}
 			}
 			add(webhooks.Trouble{Subject: webhooks.TroubleDisk + "|" + f.Subject.Host, Of: webhooks.TroubleDisk, State: strings.ToLower(f.Word), Target: target})
-		case findings.JobFailed, findings.JobUnknown, findings.DeployFailed, findings.DeployUnknown, findings.DeployCancelled:
+		case findings.JobFailed, findings.JobUnknown, findings.JobNotStarted, findings.DeployFailed, findings.DeployUnknown, findings.DeployCancelled:
 			if f.Subject.Job == "" || !jobsRead {
 				continue
 			}
@@ -139,8 +141,37 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			if f.Kind == findings.JobUnknown || f.Kind == findings.DeployUnknown {
 				t.State = "unknown"
 			}
+			runs, known := facts.JobRuns[st.ID]
+			// Before the host's first answer a record may be of what its runs
+			// have long replaced.
+			if known && !runs.Answered {
+				continue
+			}
+			status := runs.Job(f.Subject.Job)
+			switch {
+			case f.Kind == findings.JobNotStarted:
+				// Told by the stopped run, which only a current answer names.
+				if !runs.Current {
+					continue
+				}
+				t.State, t.Why = "not_started", strings.ReplaceAll(runs.NotStarted[f.Subject.Job], "_", " ")
+			// A failed start may yet turn out to be a job that was not started
+			// again, or a run, and each is alerted of as itself.
+			case known && f.Run != "" && f.Kind == findings.DeployFailed && (!runs.Current || deploys.AwaitsStart(status)):
+				continue
+			}
 			t.Request, t.Container = f.Request, f.Subject.Container
-			if t.Container == "" {
+			switch {
+			case f.Run != "":
+				// The container of another run would make this one look told.
+				t.Request, t.Container = f.Run, ""
+				if r := runOf(status, f.Run); r != nil {
+					t.Container, t.Run = r.Container, true
+					if f.Kind != findings.JobNotStarted && f.Subject.Container == "" {
+						t.LeftAt = cmp.Or(r.Ended, r.Asked)
+					}
+				}
+			case t.Container == "":
 				t.Container = jobContainer(facts, st, f.Subject.Job)
 			}
 			// A backup's run has the backup's own alert.
@@ -192,12 +223,31 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 		if of == webhooks.TroubleBackup {
 			return read(findings.SourceStacks, findings.SourceStackBackups)
 		}
+		// Runs that are not of now say nothing, and a job that still awaits its
+		// start is not well.
+		_, job, _ := strings.Cut(rest, "|")
+		if runs, known := facts.JobRuns[st.ID]; known && (!runs.Current || deploys.AwaitsStart(runs.Job(job))) {
+			return false
+		}
 		host := cmp.Or(st.Host, hostdeploy.LocalHost)
 		// A host that is no longer paired is not judged either.
 		containersRead := !unjudged[source{findings.SourceContainers, host}] && (st.Host == "" || facts.HostContainers[host].State == fleet.Known)
 		return jobsRead && containersRead
 	}
 	return out, over
+}
+
+// runOf is the run with that ID among those the job's line names, or nil.
+func runOf(job *host.JobStatus, id string) *host.JobRunRecord {
+	if job == nil {
+		return nil
+	}
+	for _, r := range []*host.JobRunRecord{job.Current, job.Last} {
+		if r != nil && r.ID == id {
+			return r
+		}
+	}
+	return nil
 }
 
 // jobContainer is the ID of the container the job's last run left, or "" where

@@ -62,6 +62,11 @@ func (s *Service) Jobs(ctx context.Context, stack store.StackID) (host.JobList, 
 	if err != nil {
 		return host.JobList{}, err
 	}
+	return listJobs(ctx, client, name)
+}
+
+// listJobs is Jobs of the stack the host knows as name.
+func listJobs(ctx context.Context, client agentapi.HostServiceClient, name string) (host.JobList, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostdeploy.PlanAnswerTimeout)
 	defer cancel()
 	resp, err := client.ListJobs(ctx, &agentapi.ListJobsRequest{Stack: name})
@@ -82,6 +87,10 @@ func (s *Service) JobRuns(ctx context.Context, stack store.StackID, job string) 
 	if err != nil {
 		return nil, err
 	}
+	return listRuns(ctx, client, name, job)
+}
+
+func listRuns(ctx context.Context, client agentapi.HostServiceClient, name, job string) ([]host.JobRunRecord, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostdeploy.PlanAnswerTimeout)
 	defer cancel()
 	resp, err := client.ListJobRuns(ctx, &agentapi.ListJobRunsRequest{Stack: name, Job: job})

@@ -92,9 +92,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	if name.At != "" {
 		page = "/stacks/" + name.At
 	}
-	history, backups := page, page
+	history, backups, jobs := page, page, page
 	if name.At != "" {
-		history, backups = page+"?tab=history", page+"?tab=backups"
+		history, backups, jobs = page+"?tab=history", page+"?tab=backups", page+"?tab=jobs"
 	}
 	action := item.Action
 	if action == "" {
@@ -117,9 +117,16 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	case item.Type == "found.backup":
 		is(toneWarn, "Overdue")
 		text, link = "backup overdue. Open the stack's Backups.", backups
+	case item.Type == "found.job" && item.State == "unknown" && item.Run:
+		is(toneUnknown, "Unknown")
+		text, link = "job "+item.Job+" outcome unknown. Check what it changed before running it again.", jobs
 	case item.Type == "found.job" && item.State == "unknown":
 		is(toneUnknown, "Unknown")
 		text, link = "job "+item.Job+" outcome unknown. Check what it changed before running it again.", history
+	case item.Type == "found.job" && item.State == "not_started":
+		text, link = "job "+item.Job+" not started again ("+item.Why+"). Open the stack's Jobs.", jobs
+	case item.Type == "found.job" && item.Run:
+		text, link = "job "+item.Job+" failed. Open the stack's Jobs.", jobs
 	case item.Type == "found.job":
 		text, link = "job "+item.Job+" failed. Open the stack's History.", history
 	case item.Type == "found.engine" && item.State == "back":

@@ -284,9 +284,9 @@ var ofContainers = map[findings.Kind]bool{
 }
 
 // oneContainer reports whether a finding of containers is of one that is named
-// as itself, and not of a stack as a whole.
+// as itself, and not of a stack as a whole. A job's run may have left none.
 func oneContainer(f findings.Finding) bool {
-	return ofContainers[f.Kind] && (f.Subject.Job != "" || f.Subject.Stack == "")
+	return ofContainers[f.Kind] && (f.Subject.Job != "" && f.Subject.Container != "" || f.Subject.Stack == "")
 }
 
 // metaOf is what an item says beside its name.
@@ -311,7 +311,7 @@ func metaOf(f findings.Finding) string {
 		return "Job " + about.Job
 	}
 	switch f.Kind {
-	case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
+	case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown, findings.JobNotStarted:
 		return about.HostName
 	case findings.ContainersSetAside:
 		if about.Host != hostdeploy.LocalHost && about.HostName != "" {
@@ -352,6 +352,8 @@ func linkOf(f findings.Finding) (href, action string) {
 	case findings.StackNoBackup, findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
 		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
 		return stack + "?tab=backups", "Open"
+	case findings.JobNotStarted:
+		return stack + "?tab=jobs", "Open"
 	case findings.ContainersSetAside:
 		return stack, "Recover"
 	case findings.ChangedOutside, findings.AutoDeployFailed, findings.AutoDeployRefused, findings.AutoDeployUnknown:
@@ -500,8 +502,9 @@ func (h *homePages) pageSight(r *http.Request) (sight, func()) {
 		drafts: auth.IsOwner(r) && auth.CookieAuthenticated(r), people: auth.IsOwner(r), switches: auth.IsOwner(r), audit: auth.IsAccount(r)}, done
 }
 
-// gather reads what see gives of the facts, and asks no host. containers are
-// this machine's as its engine gave them.
+// gather reads what see gives of the facts, and waits for no host: the runs of
+// jobs that have to be read are read beside. containers are this machine's as
+// its engine gave them.
 func (h *homePages) gather(ctx context.Context, see sight, inv inventory, reading ...string) (attentionInput, []engine.ContainerInfo) {
 	in := attentionInput{Now: time.Now().UTC()}
 	in.Off = h.warningsOff()
@@ -656,6 +659,20 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			}
 			in.Observing = true
 		}
+	}
+	// After the records, so that a request that they show as ended has had the
+	// runs marked to be read again.
+	if in.StacksRead == findings.Done {
+		read := map[string][]engine.ContainerInfo{}
+		if in.ContainersRead == findings.Done {
+			read[hostdeploy.LocalHost] = in.Containers
+		}
+		for id, on := range in.HostContainers {
+			if on.State == fleet.Known {
+				read[id] = on.Containers
+			}
+		}
+		in.JobRuns = h.Deploys.JobRunsSeen(stacks, read)
 	}
 	in.HooksMissing = see.switches && h.WebhooksFailed
 	in.SwitchesDamaged = see.switches && h.Switches.Damaged() != nil

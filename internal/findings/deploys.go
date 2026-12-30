@@ -112,6 +112,10 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 		if covered[key] && d.Record.Actor == deploys.BackupActor {
 			continue
 		}
+		job, _ := d.Record.Job()
+		if job != "" && (j.toldJobs[key] || ranSince(d.Record, j.runs[d.Stack].Job(job))) {
+			continue
+		}
 		if f, ok := DeployFinding(d, j.now, j.PendingAfter); ok {
 			// The schedule may have gone from saving to a job, whose runs are
 			// never a newer save.
@@ -119,6 +123,9 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 				continue
 			}
 			f.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
+			if d.Record.ActionName() == hostdeploy.ActionJobStart {
+				f.Run = d.Record.RequestID
+			}
 			out = append(out, f)
 			j.toldJobs[key] = true
 		}

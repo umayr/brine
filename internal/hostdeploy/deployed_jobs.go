@@ -2,6 +2,7 @@ package hostdeploy
 
 import (
 	"slices"
+	"time"
 
 	"github.com/umayr/brine/internal/store"
 )
@@ -10,10 +11,21 @@ import (
 // stack on host, from the plans in its records: the host is not asked. A deploy
 // whose end is not known adds its jobs and takes none away.
 func (s *Service) DeployedJobs(stack store.StackID, host string) ([]string, error) {
-	records, err := s.sentTo(stack, host)
+	born, err := s.known(stack)
 	if err != nil {
 		return nil, err
 	}
+	return s.DeployedJobsSince(stack, born, host)
+}
+
+// DeployedJobsSince is DeployedJobs for a caller that has read the stack, which
+// was made at born.
+func (s *Service) DeployedJobsSince(stack store.StackID, born time.Time, host string) ([]string, error) {
+	records, err := s.Store.ListSince(stack, born)
+	if err != nil {
+		return nil, err
+	}
+	records = slices.DeleteFunc(records, func(r *Record) bool { return r.Host != host || r.SentAt == nil })
 	slices.SortStableFunc(records, func(a, b *Record) int { return a.SentAt.Compare(*b.SentAt) })
 	var jobs []string
 	// From the newest back to the last that settles it: an older record may be

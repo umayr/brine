@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +41,14 @@ type Trouble struct {
 	State         string
 	Stack, Target Resource
 	Job           string
+	// Why is the fixed words of why a job was not started again.
+	Why string
+	// Run is set where the host has a record of the run, which the Jobs tab shows.
+	Run bool
+	// LeftAt is when a run ended whose container is gone, and zero for every
+	// other trouble. One from before runs were judged here is not told: it may
+	// have been told by its container, and forgotten when that was removed.
+	LeftAt time.Time
 	// Request and Container are the run of a job, each as far as it is known.
 	Request, Container string
 	// Quiet is remembered as told and never told, as a cancelled run is.
@@ -50,8 +59,12 @@ type Trouble struct {
 	Unless string
 }
 
-// troublePrefix starts the subjects of troubles in alert_state.
-const troublePrefix = "found|"
+// troublePrefix starts the subjects of troubles in alert_state, and
+// runsSinceSubject is that of runsSince.
+const (
+	troublePrefix    = "found|"
+	runsSinceSubject = "runs-since"
+)
 
 // BackupSubject is that of the alert of a failed backup of a stack on a target,
 // or of Brine's own with neither.
@@ -80,7 +93,7 @@ func (r jobRun) after(was string) (keep string, another bool) {
 func (t Trouble) change() alertChange {
 	a := troubleAlerts[t.Of]
 	c := alertChange{kinds: []string{a.kind}, subject: troublePrefix + t.Subject, state: a.state, quiet: t.Quiet, unless: t.Unless,
-		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job}}
+		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job, Why: t.Why, Run: t.Run}}
 	if t.Of == TroubleJob {
 		c.run = &jobRun{t.Request, t.Container}
 	}
@@ -142,6 +155,13 @@ func (s *alerts) WatchTroubles(ctx context.Context, troubles []Trouble, over fun
 		if e != nil {
 			return e
 		}
+		runsSince, e := s.runsSince(ctx, tx)
+		if e != nil {
+			return e
+		}
+		for i := range due {
+			due[i].Quiet = due[i].Quiet || !due[i].LeftAt.IsZero() && due[i].LeftAt.Before(runsSince)
+		}
 		for _, d := range all {
 			if d.Broken {
 				continue
@@ -161,6 +181,20 @@ func (s *alerts) WatchTroubles(ctx context.Context, troubles []Trouble, over fun
 		s.alertLost()
 	}
 	return e
+}
+
+// runsSince is when troubles were first judged by the runs of jobs, kept under
+// no destination.
+func (s *alerts) runsSince(ctx context.Context, tx *sql.Tx) (time.Time, error) {
+	var kept string
+	if e := ifAny(one(ctx, tx, "SELECT state FROM alert_state WHERE destination='' AND subject=?", runsSinceSubject).into(&kept)); e != nil {
+		return time.Time{}, e
+	}
+	if at, err := strconv.ParseInt(kept, 10, 64); err == nil {
+		return time.UnixMilli(at), nil
+	}
+	now := s.now()
+	return now, write(ctx, tx, keepState, "", runsSinceSubject, strconv.FormatInt(encodeTime(now), 10))
 }
 
 // endTroubles forgets what d was told of that is over. Only the engine is said

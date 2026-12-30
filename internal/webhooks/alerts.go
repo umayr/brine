@@ -530,6 +530,8 @@ type alertItem struct {
 	// ServiceWords are what is wrong with each of Services of a broken app.
 	ServiceWords []string `json:"service_words,omitempty"`
 	Job          string   `json:"job,omitempty"`
+	Why          string   `json:"why,omitempty"`
+	Run          bool     `json:"run,omitempty"`
 }
 
 // alertChange is what one event means for alerts.

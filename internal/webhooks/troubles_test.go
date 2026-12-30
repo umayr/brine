@@ -315,3 +315,16 @@ func TestTroublesAreWantedOnlyByTheirKinds(t *testing.T) {
 		t.Fatal("not wanted")
 	}
 }
+
+func TestARunLeadsToTheJobsTab(t *testing.T) {
+	t.Parallel()
+	s, f, now := troubleService(t)
+	webhookDestination(t, s, nil)
+	failed, unknown := jobFailed("r1", "c1"), jobFailed("r2", "c2")
+	failed.Run, unknown.Run = true, true
+	unknown.State, unknown.Subject = "unknown", unknown.Subject+"2"
+	watch(t, s, never, failed, unknown)
+	wantTold(t, told(t, s, f, now),
+		"job_failed blog on nas: job migrate failed. Open the stack's Jobs. /stacks/nas/blog?tab=jobs",
+		"job_failed blog on nas: job migrate outcome unknown. Check what it changed before running it again. /stacks/nas/blog?tab=jobs")
+}
