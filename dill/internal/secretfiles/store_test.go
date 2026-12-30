@@ -138,8 +138,8 @@ func TestMarkerLifecycle(t *testing.T) {
 	}
 }
 
-// The stamp stays while the file does, and tells one of the same content that
-// took its place.
+// The stamp stays while the file does, also when the same is written again, and
+// tells one that took its place.
 func TestStamp(t *testing.T) {
 	root, grant := testRoot(t)
 	if _, err := root.Stamp("app", "db"); err == nil {
@@ -157,7 +157,15 @@ func TestStamp(t *testing.T) {
 		t.Fatal("reading changed the stamp", err)
 	}
 	must(t, root.Write("app", "db", grant, []byte("one")))
-	if stamp() == first {
+	if stamp() != first {
+		t.Fatal("the same value replaced the file")
+	}
+	other := grant
+	other.Mode = 0440
+	must(t, root.Write("app", "db", other, []byte("one")))
+	second := stamp()
+	must(t, root.Write("app", "db", other, []byte("two")))
+	if second == first || stamp() == second {
 		t.Fatal("a replaced file has the stamp of the old one")
 	}
 }

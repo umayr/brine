@@ -45,6 +45,10 @@ jobs { ["report"] {
 	}
 	r.up()
 	r.startJob()
+	// Brine writes it before every start, and that takes no log away.
+	if err := r.h.WriteSecret(context.Background(), "app", grant, []byte(inFile+"\n")); err != nil {
+		t.Fatal(err)
+	}
 	records := func() string {
 		t.Helper()
 		kept, err := r.h.ReadKeptJobs("app")
