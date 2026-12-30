@@ -39,6 +39,14 @@
     if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue(meta.dataset.from).trim();
   }
   window.addEventListener('load', colorBar);
+  // A page names the icons in sage. Those of another accent lie beside them.
+  function colorIcons() {
+    document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]').forEach(link => {
+      const sage = link.dataset.sage ||= link.getAttribute('href');
+      const href = preferences.accent === 'sage' ? sage : sage.replace(/\?.*/, '').replace(/phone\/(sage|app)/, 'phone/' + preferences.accent);
+      if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+    });
+  }
 
   function apply() {
     const dark = preferences.theme === 'dark' || (preferences.theme === 'system' && media.matches);
@@ -48,6 +56,7 @@
     root.dataset.density = preferences.density;
     root.style.colorScheme = dark ? 'dark' : 'light';
     colorBar();
+    colorIcons();
 
     document.querySelectorAll('[data-pref]').forEach(button => {
       const [property, value] = button.dataset.pref.split(':');

@@ -59,6 +59,9 @@ type managedSecretsData struct {
 	Connections []secretproviders.Connection
 	// Unavailable means the bindings themselves could not be read.
 	Unavailable, DeclaredUnavailable bool
+	// Conflict says why grants of one secret keep the granted ones from being
+	// read, or "".
+	Conflict string
 	// NameRefused is why the stack can have no secret files, or "".
 	NameRefused string
 	// CanType offers the field to type a value in.
@@ -155,6 +158,9 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	// The files are on the stack's host: a paired host, or this machine.
 	declared, err := h.Deploys.DeclaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
+	if conflict, ok := errors.AsType[*secretfiles.Error](err); ok && errors.Is(conflict, secretfiles.ErrConflictingGrants) {
+		d.Conflict = conflict.Reason + "."
+	}
 	read()
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)

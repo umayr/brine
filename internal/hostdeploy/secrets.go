@@ -144,6 +144,11 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 	if err != nil {
 		return nil, err
 	}
+	for _, s := range resp.GetRefusal().GetSecrets() {
+		if name := s.GetGrant().GetName(); s.GetStatus() == string(host.SecretConflictingGrants) && secretfiles.ValidName(name) {
+			return nil, secretfiles.Conflicting(name)
+		}
+	}
 	if ref := resp.GetRefusal(); ref != nil || resp.GetGrants() == nil {
 		return nil, &Refused{Refusal: ref}
 	}

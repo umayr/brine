@@ -45,6 +45,16 @@ test('native accent radios support keyboard selection, preserve semantic status 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('the icons of the tab and the home screen follow the accent', async ({ page }) => {
+  await page.goto(url('/settings'));
+  await accentCard(page, 'rose').click();
+  for (const rel of ['icon', 'apple-touch-icon', 'manifest']) {
+    const link = page.locator(`link[rel="${rel}"]`);
+    await expect(link).toHaveAttribute('href', /\/rose[-.]/);
+    expect((await page.request.get(url(await link.getAttribute('href')))).status()).toBe(200);
+  }
+});
+
 test('density changes table padding, survives HTMX replacement, and synchronizes other tabs', async ({ page }) => {
   await page.goto(url('/settings'));
   const cell = page.locator('.appearance-table tbody td').first();
