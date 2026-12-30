@@ -80,6 +80,10 @@ const (
 	HostService_ListSnapshots_FullMethodName        = "/brine.agent.v1.HostService/ListSnapshots"
 	HostService_RemoveSnapshot_FullMethodName       = "/brine.agent.v1.HostService/RemoveSnapshot"
 	HostService_ListDataSnapshots_FullMethodName    = "/brine.agent.v1.HostService/ListDataSnapshots"
+	HostService_ListJobs_FullMethodName             = "/brine.agent.v1.HostService/ListJobs"
+	HostService_ListJobRuns_FullMethodName          = "/brine.agent.v1.HostService/ListJobRuns"
+	HostService_ReadJobLog_FullMethodName           = "/brine.agent.v1.HostService/ReadJobLog"
+	HostService_StopJobRun_FullMethodName           = "/brine.agent.v1.HostService/StopJobRun"
 	HostService_KeptContainers_FullMethodName       = "/brine.agent.v1.HostService/KeptContainers"
 	HostService_RemoveKeptContainers_FullMethodName = "/brine.agent.v1.HostService/RemoveKeptContainers"
 	HostService_SecretRequirements_FullMethodName   = "/brine.agent.v1.HostService/SecretRequirements"
@@ -193,6 +197,17 @@ type HostServiceClient interface {
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
 	// it. It changes nothing.
 	ListDataSnapshots(ctx context.Context, in *ListDataSnapshotsRequest, opts ...grpc.CallOption) (*ListDataSnapshotsResponse, error)
+	// Jobs that are started with DEPLOY_ACTION_JOB_START and do not hold their
+	// stack. The agent follows their runs while it serves. A stack Dill has no
+	// records of has no jobs known, no runs and no logs.
+	// ListJobs lists a stack's jobs with what is kept of their runs.
+	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
+	// ListJobRuns lists the kept runs of one job, newest first.
+	ListJobRuns(ctx context.Context, in *ListJobRunsRequest, opts ...grpc.CallOption) (*ListJobRunsResponse, error)
+	// ReadJobLog is what a run wrote, without the values Dill knows.
+	ReadJobLog(ctx context.Context, in *ReadJobLogRequest, opts ...grpc.CallOption) (*ReadJobLogResponse, error)
+	// StopJobRun stops a run that waits or runs, and those that wait for it.
+	StopJobRun(ctx context.Context, in *StopJobRunRequest, opts ...grpc.CallOption) (*StopJobRunResponse, error)
 	// KeptContainers lists what a take-over of the stack left stopped.
 	KeptContainers(ctx context.Context, in *KeptContainersRequest, opts ...grpc.CallOption) (*KeptContainersResponse, error)
 	// RemoveKeptContainers removes those of them that are named and do not run:
@@ -639,6 +654,46 @@ func (c *hostServiceClient) ListDataSnapshots(ctx context.Context, in *ListDataS
 	return out, nil
 }
 
+func (c *hostServiceClient) ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListJobsResponse)
+	err := c.cc.Invoke(ctx, HostService_ListJobs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ListJobRuns(ctx context.Context, in *ListJobRunsRequest, opts ...grpc.CallOption) (*ListJobRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListJobRunsResponse)
+	err := c.cc.Invoke(ctx, HostService_ListJobRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ReadJobLog(ctx context.Context, in *ReadJobLogRequest, opts ...grpc.CallOption) (*ReadJobLogResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadJobLogResponse)
+	err := c.cc.Invoke(ctx, HostService_ReadJobLog_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) StopJobRun(ctx context.Context, in *StopJobRunRequest, opts ...grpc.CallOption) (*StopJobRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StopJobRunResponse)
+	err := c.cc.Invoke(ctx, HostService_StopJobRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) KeptContainers(ctx context.Context, in *KeptContainersRequest, opts ...grpc.CallOption) (*KeptContainersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(KeptContainersResponse)
@@ -960,6 +1015,17 @@ type HostServiceServer interface {
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
 	// it. It changes nothing.
 	ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error)
+	// Jobs that are started with DEPLOY_ACTION_JOB_START and do not hold their
+	// stack. The agent follows their runs while it serves. A stack Dill has no
+	// records of has no jobs known, no runs and no logs.
+	// ListJobs lists a stack's jobs with what is kept of their runs.
+	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
+	// ListJobRuns lists the kept runs of one job, newest first.
+	ListJobRuns(context.Context, *ListJobRunsRequest) (*ListJobRunsResponse, error)
+	// ReadJobLog is what a run wrote, without the values Dill knows.
+	ReadJobLog(context.Context, *ReadJobLogRequest) (*ReadJobLogResponse, error)
+	// StopJobRun stops a run that waits or runs, and those that wait for it.
+	StopJobRun(context.Context, *StopJobRunRequest) (*StopJobRunResponse, error)
 	// KeptContainers lists what a take-over of the stack left stopped.
 	KeptContainers(context.Context, *KeptContainersRequest) (*KeptContainersResponse, error)
 	// RemoveKeptContainers removes those of them that are named and do not run:
@@ -1129,6 +1195,18 @@ func (UnimplementedHostServiceServer) RemoveSnapshot(context.Context, *RemoveSna
 }
 func (UnimplementedHostServiceServer) ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDataSnapshots not implemented")
+}
+func (UnimplementedHostServiceServer) ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListJobs not implemented")
+}
+func (UnimplementedHostServiceServer) ListJobRuns(context.Context, *ListJobRunsRequest) (*ListJobRunsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListJobRuns not implemented")
+}
+func (UnimplementedHostServiceServer) ReadJobLog(context.Context, *ReadJobLogRequest) (*ReadJobLogResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadJobLog not implemented")
+}
+func (UnimplementedHostServiceServer) StopJobRun(context.Context, *StopJobRunRequest) (*StopJobRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StopJobRun not implemented")
 }
 func (UnimplementedHostServiceServer) KeptContainers(context.Context, *KeptContainersRequest) (*KeptContainersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method KeptContainers not implemented")
@@ -1741,6 +1819,78 @@ func _HostService_ListDataSnapshots_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_ListJobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListJobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListJobs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListJobs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListJobs(ctx, req.(*ListJobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ListJobRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListJobRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListJobRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListJobRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListJobRuns(ctx, req.(*ListJobRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ReadJobLog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadJobLogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ReadJobLog(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ReadJobLog_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ReadJobLog(ctx, req.(*ReadJobLogRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_StopJobRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StopJobRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).StopJobRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_StopJobRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).StopJobRun(ctx, req.(*StopJobRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_KeptContainers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(KeptContainersRequest)
 	if err := dec(in); err != nil {
@@ -2154,6 +2304,22 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDataSnapshots",
 			Handler:    _HostService_ListDataSnapshots_Handler,
+		},
+		{
+			MethodName: "ListJobs",
+			Handler:    _HostService_ListJobs_Handler,
+		},
+		{
+			MethodName: "ListJobRuns",
+			Handler:    _HostService_ListJobRuns_Handler,
+		},
+		{
+			MethodName: "ReadJobLog",
+			Handler:    _HostService_ReadJobLog_Handler,
+		},
+		{
+			MethodName: "StopJobRun",
+			Handler:    _HostService_StopJobRun_Handler,
 		},
 		{
 			MethodName: "KeptContainers",
