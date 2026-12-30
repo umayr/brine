@@ -257,3 +257,35 @@ func TestReadinessCanceledByAnotherFailureIsNotTheEngineAway(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// readCut has the run end while a container is read.
+type readCut struct {
+	orchestrator.Engine
+	end context.CancelFunc
+}
+
+func (e readCut) InspectConfig(ctx context.Context, _ string) (*orchestrator.LiveConfig, error) {
+	e.end()
+	<-ctx.Done()
+	return nil, &url.Error{Op: "Get", URL: "http://d/json", Err: ctx.Err()}
+}
+
+// A service that fails ends the run, and with it the read of another that has
+// not been changed yet.
+func TestAReadCanceledByAnotherFailureIsNotTheEngineAway(t *testing.T) {
+	t.Parallel()
+	for name, observed := range map[string]bool{"before its change": false, "before its BeforeAction": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			n := &node{name: "web", svc: &config.Service{}}
+			r := &run{Graph: &Graph{nodes: []*node{n}}, slots: make(chan struct{}, 1), ctx: ctx, through: ctx,
+				Options: Options{Stack: "app", Engine: readCut{end: cancel}, Rollback: observed,
+					Actions: map[string]Action{"web": ActionRecreate}, ObserveFirst: map[string]bool{"web": observed}}}
+			if err := r.service(n); !errors.Is(err, context.Canceled) || orchestrator.Transport(err) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

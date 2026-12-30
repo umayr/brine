@@ -165,11 +165,11 @@ func (r *run) service(n *node) error {
 	}
 	live, err := r.inspect(ctx, n)
 	if err != nil {
-		return err
+		return cutRead(ctx, n, err)
 	}
 	desired, err := r.desired(ctx, n, live.ID)
 	if err != nil {
-		return err
+		return cutRead(ctx, n, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("service %q: waiting to start: %w", n.name, err)
@@ -252,11 +252,11 @@ func (r *run) beforeAction(ctx context.Context, n *node) error {
 	noted := r.Rollback && r.Actions[n.name] == ActionRecreate && r.ObserveFirst[n.name]
 	if noted {
 		live, err := r.inspect(ctx, n)
-		if err != nil {
-			return err
+		if err == nil {
+			err = r.observe(ctx, n, live.ID)
 		}
-		if err := r.observe(ctx, n, live.ID); err != nil {
-			return err
+		if err != nil {
+			return cutRead(ctx, n, err)
 		}
 	}
 	if r.BeforeAction == nil {
@@ -307,6 +307,15 @@ func (r *run) freeSlot(n *node) {
 		n.slot = false
 		<-r.slots
 	}
+}
+
+// cutRead is err of a read before the service was changed. One that the end of
+// the run cut off says nothing of the engine, which its connection error would.
+func cutRead(ctx context.Context, n *node, err error) error {
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return fmt.Errorf("service %q: waiting to start: %w", n.name, ctx.Err())
+	}
+	return err
 }
 
 // inspect reads the service's container again just before it is acted on, so
