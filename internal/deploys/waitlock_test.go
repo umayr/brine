@@ -133,8 +133,7 @@ func TestAMarkedReviewThatIsNotListedGoesOn(t *testing.T) {
 	r.Service = s
 	r.clock(at)
 	r.ended()
-	applied := make(chan struct{}, 1)
-	r.host.OnApply = func() { applied <- struct{}{} }
+	applied := r.outcome(hostdeploy.ActionUp)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); r.RunWaits(ctx) }()

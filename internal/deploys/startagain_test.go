@@ -2,6 +2,7 @@ package deploys
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,21 @@ func (r *rig) stopped(by string) {
 func (r *rig) look(ctx context.Context) {
 	r.startDueAsked(ctx)
 	r.waiter.going.Wait()
+}
+
+// outcome closes once a request of action has its record written with how it
+// ended: the loop does not wait for what it sent, and a test that ends before it
+// cannot remove its folders.
+func (r *rig) outcome(action hostdeploy.Action) <-chan struct{} {
+	got, once := make(chan struct{}), sync.Once{}
+	heard := r.Requests.OnEnded
+	r.Requests.OnEnded = func(rec *hostdeploy.Record) {
+		heard(rec)
+		if rec.ActionName() == action {
+			once.Do(func() { close(got) })
+		}
+	}
+	return got
 }
 
 func startsOf(r *rig) (n int) {
@@ -103,8 +119,7 @@ func TestAStoppedJobStartsAgainAfterARestartOfBrine(t *testing.T) {
 	s, err := New(r.deps)
 	testutil.OK(t, err)
 	r.Service = s
-	started := make(chan struct{}, 1)
-	r.host.OnApply = func() { started <- struct{}{} }
+	started := r.outcome(hostdeploy.ActionJobStart)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); r.RunWaits(ctx) }()
@@ -286,8 +301,7 @@ func TestTheLoopLooksAgainAtASilentHost(t *testing.T) {
 		slept <- d
 		return wake
 	}
-	started := make(chan struct{}, 1)
-	r.host.OnApply = func() { started <- struct{}{} }
+	started := r.outcome(hostdeploy.ActionJobStart)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); r.RunWaits(ctx) }()
