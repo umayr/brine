@@ -406,3 +406,49 @@ secrets { ["token"] { uid = %d; gid = %d; variable = "TOKEN" } }`, grant.UID, gr
 		t.Fatalf("the save did not get the value: %+v", records)
 	}
 }
+
+// A save and a restore reach, by name, what is on the service's own network.
+func TestHostApplySnapshotNetworks(t *testing.T) {
+	env := integrationEnv(t)
+	if !joinsTwoNetworks(t, env.engine) {
+		t.Skip("a container joins one network only")
+	}
+	var stack string
+	// Before the fixture, so that it goes after the stack is down.
+	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
+	stack = f.stack
+	f.removeVolumes()
+	runEngine(t, f.env, "pull", snapshotOtherImage)
+	// The save asks the server itself; the restore runs without it, and asks
+	// another on the same network.
+	const commands = `saveWhile = "running"; save { "sh"; "-c"; "wget -q -O /backups/$DILL_SNAPSHOT_ID http://db:8080/f" }
+restore { "sh"; "-c"; "wget -q -O /dev/null http://store:8080/ok && cp /backups/$DILL_SNAPSHOT_ID /data/f" }
+mounts { ["/data"] { volume = "data" }; ["/backups"] { volume = "backups" } }`
+	const onBack = "networks { [\"back\"] {} }\n"
+	store := fmt.Sprintf(`image = %q; command { "sh"; "-c"; "trap 'exit 0' TERM; echo > /tmp/ok; httpd -f -p 8080 -h /tmp & wait" }
+`, applyImage) + onBack
+	use := func(image string) host.Request {
+		f.recipeWith(`networks { ["back"] { internal = true } }; `+snapshotVolumes,
+			map[string]string{"db": onBack + snapshotDB(image, commands), "store": store})
+		r := f.request()
+		r.Recipe.Variables = map[string]string{"VALUE": "x"}
+		r.Timeout = time.Minute
+		return r
+	}
+	f.succeed(use(applyImage))
+	f.write("old")
+	f.succeed(use(snapshotOtherImage))
+	records := f.records()
+	if len(records) != 1 || records[0].State != host.SnapshotSaved || f.saved(records[0].ID) != "old" {
+		t.Fatal(records)
+	}
+	f.write("new")
+	r := use(applyImage)
+	r.Restore = map[string]string{"db": records[0].ID}
+	r.Images = map[string]string{"db": records[0].ImageID, "store": runEngine(t, f.env, "inspect", "--format", "{{.Image}}", f.stack+"_store")}
+	f.succeed(r)
+	if got := f.data(); got != "old" || f.helpers() != "" {
+		t.Fatal("restored", got, f.helpers())
+	}
+}

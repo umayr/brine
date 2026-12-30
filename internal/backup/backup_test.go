@@ -55,7 +55,7 @@ func TestRestoreKeepsContentModesLinksAndEmptyDirectories(t *testing.T) {
 	name, err := Take(context.Background(), destination, src)
 	must(t, err)
 	target := filepath.Join(root, "restored")
-	_, err = Restore(filepath.Join(destination, name), target)
+	_, _, err = Restore(filepath.Join(destination, name), target)
 	must(t, err)
 	restored := filepath.Join(target, "data", "stacks", "demo", "repo")
 	info, err := os.Stat(filepath.Join(restored, "run.sh"))
@@ -80,11 +80,11 @@ func TestRestoreKeepsContentModesLinksAndEmptyDirectories(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "data", "brine.lock")); !os.IsNotExist(err) {
 		t.Fatal("instance lock captured", err)
 	}
-	if _, err := Restore(filepath.Join(destination, name), target); err == nil {
+	if _, _, err := Restore(filepath.Join(destination, name), target); err == nil {
 		t.Fatal("restored over existing files")
 	}
 	must(t, os.WriteFile(filepath.Join(destination, name, "files", "data", "stacks", "demo", "compose.pkl"), []byte("two"), 0600))
-	if _, err := Restore(filepath.Join(destination, name), filepath.Join(root, "tampered")); err == nil {
+	if _, _, err := Restore(filepath.Join(destination, name), filepath.Join(root, "tampered")); err == nil {
 		t.Fatal("tampered snapshot restored")
 	}
 }
@@ -359,7 +359,7 @@ func TestBackupLeavesContainerDataOut(t *testing.T) {
 	name, err := Take(context.Background(), destination, src)
 	must(t, err)
 	target := filepath.Join(root, "restored")
-	_, err = Restore(filepath.Join(destination, name), target)
+	_, _, err = Restore(filepath.Join(destination, name), target)
 	must(t, err)
 	if _, err := os.Stat(filepath.Join(target, "data", "local-agent", "state", "journal")); err != nil {
 		t.Fatalf("the agent's state was left out: %v", err)
@@ -426,7 +426,7 @@ func TestBackupLeavesAgentsOut(t *testing.T) {
 	name, err := Take(context.Background(), destination, src)
 	must(t, err)
 	target := filepath.Join(root, "restored")
-	_, err = Restore(filepath.Join(destination, name), target)
+	_, _, err = Restore(filepath.Join(destination, name), target)
 	must(t, err)
 	for _, left := range []string{"drafts", "agents.json", ".agents-1", "files.json"} {
 		if _, err := os.Lstat(filepath.Join(target, "data", left)); !os.IsNotExist(err) {

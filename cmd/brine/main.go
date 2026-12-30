@@ -163,7 +163,7 @@ func parseFlags() (*config.Config, *offline, error) {
 	secretFlag(&cfg.APIToken, "api-token", "bearer `token` for API clients (default: BRINE_API_TOKEN, or generated and persisted)")
 	flag.BoolVar(&cfg.NoAuth, "no-auth", false, "disable authentication (local development only)")
 	flag.BoolVar(&cfg.SecureCookies, "secure-cookies", false, "mark session cookies Secure (enable when serving over TLS)")
-	flag.Func("trusted-proxy", "address or CIDR of a reverse proxy in front of Brine, whose X-Forwarded-For says who sent a request; repeatable", func(value string) error {
+	flag.Func("trusted-proxy", "address or CIDR of a reverse proxy in front of Brine, whose X-Forwarded-For says who sent a request and X-Forwarded-Host which address it was for; repeatable", func(value string) error {
 		proxy, err := auth.ParseProxy(value)
 		if err != nil {
 			return err

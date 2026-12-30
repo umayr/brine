@@ -107,14 +107,14 @@ func hookedCapabilities(cfg *config.DillConfig, services map[string]*config.Serv
 
 // makeNetworks has the declared networks that the job joins made, and returns
 // its attachments.
-func (r *jobRun) makeNetworks(ctx context.Context, n string, j *config.Job) ([]config.ResolvedNetwork, error) {
+func (r *jobRun) makeNetworks(ctx context.Context, j *config.Job) ([]config.ResolvedNetwork, error) {
 	networks, err := j.ResolveNetworks(r.stack)
 	if err != nil || len(networks) == 0 {
 		return nil, err
 	}
 	ensure := func(ctx context.Context) error { return r.engine.EnsureAddressedNetworks(ctx, r.stack, networks) }
 	if err := dag.Whole(ctx, 0, ensure); err != nil {
-		return nil, fmt.Errorf("job %q: %w", n, err)
+		return nil, err
 	}
 	return networks, nil
 }

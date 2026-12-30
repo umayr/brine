@@ -70,7 +70,7 @@ type Config struct {
 	NoAuth        bool
 	SecureCookies bool
 	// TrustedProxies are the proxies in front of Brine whose X-Forwarded-For
-	// says who sent a request.
+	// says who sent a request, and X-Forwarded-Host which address it was for.
 	TrustedProxies []netip.Prefix
 
 	// Sign-in through an OpenID Connect provider; all empty means none.
