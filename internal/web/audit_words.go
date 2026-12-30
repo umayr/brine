@@ -141,6 +141,8 @@ var auditActions = map[string]string{
 
 	"metrics-history.clear": "Clear metrics history",
 	"metrics-history.keep":  "Change metrics history",
+	"time-zone.set":         "Set time zone",
+	"time-zone.clear":       "Clear time zone",
 	"network.create":        "Create network",
 	"network.remove":        "Remove network",
 
@@ -228,6 +230,8 @@ var auditActions = map[string]string{
 	"stack.image.version":        "Change image version of",
 	"stack.job":                  "Run job of",
 	"stack.job.stop":             "Stop job run of",
+	"stack.job.pause":            "Pause job of",
+	"stack.job.resume":           "Resume job of",
 	"stack.wait.cancel":          "Cancel wait of",
 	"stack.logs.save":            "Save logs of",
 	"stack.managed-secrets.bind": "Change managed secrets of",

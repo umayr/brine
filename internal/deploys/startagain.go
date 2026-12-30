@@ -60,6 +60,7 @@ func (s *Service) NotStartedAgain(id store.StackID) map[string]string {
 // stopped a run, and did not itself end the job's, has the stack looked at.
 func (s *Service) requestEnded(rec *hostdeploy.Record) {
 	s.runsChanged(rec.StackID)
+	s.scheduleRequestEnded(rec)
 	switch rec.ActionName() {
 	case hostdeploy.ActionStop, hostdeploy.ActionDown, hostdeploy.ActionTeardown,
 		hostdeploy.ActionJob, hostdeploy.ActionJobStart:
@@ -84,14 +85,17 @@ func (s *Service) askStartDue(ids ...store.StackID) {
 }
 
 // HostSeen notes a reading of a paired host. One that connects, or is there at
-// the first reading, has its stacks looked at.
+// the first reading, has its stacks looked at and their job schedules read.
 func (s *Service) HostSeen(host string, connected bool) {
 	s.starts.mu.Lock()
 	was := s.starts.connected[host]
 	s.starts.connected[host] = connected
 	s.starts.mu.Unlock()
 	if connected && !was {
-		s.askStartDue(s.stacksOn(host)...)
+		stacks := s.stacksOn(host)
+		s.askStartDue(stacks...)
+		s.askSchedules(stacks...)
+		s.hurrySchedules(stacks...)
 	}
 }
 

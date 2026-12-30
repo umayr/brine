@@ -20,6 +20,7 @@ const (
 	TroubleDisk   = "disk"
 	TroubleJob    = "job"
 	TroubleBackup = "backup" // overdue: a stack's, or Brine's own with no stack
+	TroubleMissed = "missed" // a job that was not started by its schedule
 )
 
 // troubleAlerts is the kind of alert each is told as, and the state that is
@@ -29,6 +30,7 @@ var troubleAlerts = map[string]struct{ kind, state string }{
 	TroubleDisk:   {"disk_full", "full"},
 	TroubleJob:    {"job_failed", ""},
 	TroubleBackup: {"backup_failed", "overdue"},
+	TroubleMissed: {"job_overdue", "overdue"},
 }
 
 // Trouble is one thing that is wrong now.
@@ -37,7 +39,8 @@ type Trouble struct {
 	Subject string
 	Of      string
 	// State is what a message says of it: of a job "failed" or "unknown", of a
-	// backup "overdue" or "missing", of a disk how full it is.
+	// backup "overdue" or "missing", of a disk how full it is, and of a missed
+	// job the time, such as "07:40".
 	State         string
 	Stack, Target Resource
 	Job           string

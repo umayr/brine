@@ -111,6 +111,8 @@ const (
 	// JobNotStarted is a job that a deploy stopped and that could not be
 	// started again.
 	JobNotStarted Kind = "job_not_started"
+	// JobOverdue is a job that was not started at a time of its schedule.
+	JobOverdue Kind = "job_overdue"
 
 	// Brine's backup of itself.
 	BackupFailed             Kind = "backup_failed"
@@ -408,6 +410,7 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.notStartedFindings()...)
 	out = append(out, j.deployFindings(latest, covered)...)
 	out = append(out, j.runFindings()...)
+	out = append(out, j.overdueFindings()...)
 	out = append(out, j.containerFindings()...)
 	out = append(out, j.stackFindings()...)
 	out = append(out, j.deliveryFindings()...)

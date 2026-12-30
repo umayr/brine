@@ -62,6 +62,11 @@ const saveKey = "\x00\x00save"
 func (j *judging) latestDeploys() map[string]Deploy {
 	latest := map[string]Deploy{}
 	for _, d := range j.Deploys {
+		// A scheduled start that did not happen is told as the job being overdue,
+		// if it is told at all: it may have been asked again since.
+		if d.Record.Scheduled && (d.Record.Outcome == hostdeploy.OutcomeDeclined || d.Record.Outcome == hostdeploy.OutcomeFailed) {
+			continue
+		}
 		key := d.Stack
 		if job, _ := d.Record.Job(); job != "" {
 			key += "\x00" + job

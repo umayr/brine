@@ -459,6 +459,40 @@ def job(case):
     ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == app, "app's container is the same")
 
 
+def scheduled(case):
+    """a job due in two minutes starts by itself, once, also after Brine was killed"""
+    brine = brine_of(case)
+    s, _ = deployed(case, brine)
+
+    def ticks():
+        return int(s.in_volume("ctl", "cat /d/ticks 2>/dev/null | wc -l"))
+
+    def listed():
+        status, body = brine.api("GET", f"/api/stacks/{s.at}/jobs")
+        return next((j for j in json.loads(body)["jobs"] if j["name"] == "tick"), None) if status == 200 else None
+
+    # Set just before the deploy that brings the job: only later times run.
+    at = time.strftime("%H:%M", time.gmtime(time.time() + 150))
+    s.put(jobs=f'jobs {{ ["tick"] {{ image = "{BUSYBOX}"; trigger = "manual"; schedule {{ every = 15.min; at = "{at}"; zone = "UTC" }} '
+               f'command {{ "sh"; "-c"; "echo ran >> /ctl/ticks" }} mounts {{ {mount("ctl")} }} }} }}')
+    s.ok()
+    due = wait_for(lambda: (listed() or {}).get("next"), 60, "the job to have its next time")
+    ensure(due[11:16] == at and ticks() == 0, "it is due at its time and has not run", (due, at))
+
+    wait_for(lambda: ticks() == 1, 240, "the job to start by itself")
+    run = wait_for(lambda: next(iter(runs_of(s, "tick")), None), 30, "the run to be listed")
+    ensure(run.get("cause") == "schedule" and run.get("actor") == "schedule", "the schedule started it", run)
+    ensure(ended_run(s, "tick", run["id"])["state"] == "succeeded", "the run succeeds", runs_of(s, "tick"))
+
+    # The time is still the newest due one, within its late limit.
+    brine.kill()
+    brine.resume()
+    after = wait_for(lambda: (listed() or {}).get("next"), 90, "Brine to know the schedule again")
+    ensure(after > due, "the next time is a later one", (due, after))
+    time.sleep(30)
+    ensure(ticks() == 1 and len(runs_of(s, "tick")) == 1, "it did not start a second time", runs_of(s, "tick"))
+
+
 def meets(case):
     """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""
     brine = brine_of(case)
@@ -1784,6 +1818,7 @@ FEATURES = {
         "remade": remade,
         "upgrade": upgrade,
         "recipes": recipes,
+        "scheduled": scheduled,
         "job": job,
         "meets": meets,
         "waits": waits,

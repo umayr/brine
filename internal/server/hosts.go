@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -43,6 +45,10 @@ func (s *Server) openDeploys() error {
 	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
 	deps.WaitFile = filepath.Join(s.Config.DataDir, "job-waits.json")
+	deps.ScheduleFile = filepath.Join(s.Config.DataDir, scheduleFile)
+	zone, set := os.LookupEnv("TZ")
+	deps.Zone = jobclock.OpenZone(filepath.Join(s.Config.DataDir, jobclock.ZoneFile), zone, set)
+	deps.AuditStart = s.recordScheduledStart
 	if s.Auth != nil {
 		deps.Standing = s.Auth
 	}

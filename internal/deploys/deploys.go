@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -68,6 +69,15 @@ type Deps struct {
 	// waits. WaitFile keeps what waits, which is otherwise forgotten.
 	Standing Standing
 	WaitFile string
+	// ScheduleFile keeps what is known of the job schedules, which is otherwise
+	// forgotten.
+	ScheduleFile string
+	// Zone is the time zone of a schedule that names none. Nil is UTC, kept in
+	// memory.
+	Zone *jobclock.Setting
+	// AuditStart records that a job is started by its schedule, and returns what
+	// records how that went.
+	AuditStart func(stack *store.Stack, job string) func(started bool)
 }
 
 // Service does what is asked with a stack. A nil one, in a Handler that a
@@ -101,6 +111,11 @@ type Service struct {
 	waiter   waiter
 	starts   startAgain
 	seen     seenRuns
+	// schedules, sched, zone and auditStart are the clock of the job schedules.
+	schedules  *scheduleStore
+	sched      scheduler
+	zone       *jobclock.Setting
+	auditStart func(*store.Stack, string) func(bool)
 	// auto makes the passes of Git auto-deploy, once there is one.
 	auto *AutoDeployer
 }
@@ -119,7 +134,11 @@ func New(d Deps) (*Service, error) {
 	}
 	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{},
 		standing: d.Standing, held: openWaitStore(d.WaitFile), waiter: newWaiter(), starts: newStartAgain(),
-		seen: seenRuns{stacks: map[store.StackID]*runsOf{}, every: runsEvery}}
+		seen:      seenRuns{stacks: map[store.StackID]*runsOf{}, every: runsEvery},
+		schedules: openScheduleStore(d.ScheduleFile), sched: newScheduler(), zone: d.Zone, auditStart: d.AuditStart}
+	if s.zone == nil {
+		s.zone = jobclock.OpenZone("", "", false)
+	}
 	r := d.Requests
 	if r.Dir == nil {
 		r.Dir = d.Hosts

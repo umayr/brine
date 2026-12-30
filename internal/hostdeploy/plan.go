@@ -419,6 +419,7 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 		}
 	}
 	rec.AgentSource = p.AgentSourceHeld(in.Stack) != nil
+	rec.Scheduled = in.Scheduled
 	if rec.Request, err = protojson.Marshal(p.req); err != nil {
 		return nil, err
 	}
@@ -484,8 +485,11 @@ func (p *planning) recordEarlier(rec *Record) {
 // save keeps rec in place of an older review that was never sent. Where a second
 // person is needed, a plan that waits for one is replaced only by another such
 // plan, and not by a backup's. Another person's stays until it expires or someone
-// who was shown whose it is discards it.
+// who was shown whose it is discards it. A scheduled start replaces none.
 func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
+	if p.in.Scheduled {
+		return rec, p.Store.Save(rec)
+	}
 	old, err := p.Store.List(rec.StackID)
 	if err != nil {
 		return nil, err
