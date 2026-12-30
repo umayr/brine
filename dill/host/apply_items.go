@@ -318,6 +318,10 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	if a.req.Request.Action == JobStart && outcome == OutcomeUnknown {
 		outcome = OutcomeFailed
 	}
+	// Under the stack's lock, and before the request is recorded as succeeded.
+	if outcome == OutcomeSucceeded {
+		a.noteDeployedJobs(ctx)
+	}
 	a.with(func() {
 		a.endSteps(restoredServices(err), outcome, reason)
 		a.pending.SetSteps(a.did.records())

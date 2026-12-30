@@ -23,6 +23,8 @@ type jobFile struct {
 	Engine  string               `json:"engine"` // by which a watcher finds its files
 	Stack   string               `json:"stack"`
 	Jobs    map[string]*jobNotes `json:"jobs"`
+	// Deployed is nil when no up is recorded.
+	Deployed *deployedJobs `json:"deployed,omitempty"`
 }
 
 // jobRunEntry is a run as it is kept: its record, and what starting and

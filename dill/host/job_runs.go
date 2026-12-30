@@ -144,4 +144,6 @@ type JobStatus struct {
 	// started, as it still ran, and SkippedAt the newest of them.
 	Skipped   int
 	SkippedAt time.Time
+	// Removed is a job that the last up no longer had, listed for its run.
+	Removed bool
 }
