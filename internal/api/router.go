@@ -182,6 +182,11 @@ func (a *API) Mount(r chi.Router) {
 		// Everything else is short-lived.
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.Timeout(timeouts.Default))
+			// The time zone of a job's schedule that names none.
+			r.Get("/time-zone", a.timeZone)
+			r.Put("/time-zone", a.setTimeZone)
+			r.Delete("/time-zone", a.clearTimeZone)
+
 			// Stacks
 			r.Route("/stacks", func(r chi.Router) {
 				r.Get("/", sh.list)
@@ -197,6 +202,8 @@ func (a *API) Mount(r chi.Router) {
 					r.Get("/jobs", sh.jobs)
 					r.Get("/jobs/{job}/runs", sh.jobRuns)
 					r.Get("/jobs/{job}/runs/{run}/log", sh.jobLog)
+					r.Post("/jobs/{job}/pause", sh.pauseJob)
+					r.Post("/jobs/{job}/resume", sh.resumeJob)
 					r.Get("/validate", sh.validate)
 					r.Get("/containers", sh.containers)
 

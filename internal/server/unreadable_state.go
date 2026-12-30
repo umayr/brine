@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/store"
 )
@@ -56,6 +57,9 @@ func (s *Server) unreadableState() []string {
 	check("groups.json", err)
 	_, err = s.runs.List()
 	check("runs.json", err)
+	check(scheduleFile, s.deploys.SchedulesUnread())
+	_, _, err = s.deploys.TimeZone()
+	check(jobclock.ZoneFile, err)
 	_, err = s.Agent.Dill().Variables.Values("")
 	check("config-variables/variables.json", err)
 	connected, err := s.repos.List()

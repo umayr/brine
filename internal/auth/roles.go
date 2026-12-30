@@ -167,6 +167,8 @@ var routeRoles = map[string]Role{
 	"DELETE /api/stacks/{host}/{name}/waiting":                  RoleDeployer,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/run":             RoleDeployer,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop": RoleDeployer,
+	"POST /api/stacks/{host}/{name}/jobs/{job}/pause":           RoleDeployer,
+	"POST /api/stacks/{host}/{name}/jobs/{job}/resume":          RoleDeployer,
 	"POST /api/stacks/{host}/{name}/recover":                    RoleDeployer,
 	"POST /api/stacks/{host}/{name}/goback":                     RoleDeployer,
 	"POST /api/stacks/{host}/{name}/update":                     RoleDeployer,
