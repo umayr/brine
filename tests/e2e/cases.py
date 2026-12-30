@@ -528,6 +528,15 @@ def waits(case):
     held = waiting(s).get("review") or {}
     ensure([r["id"] for r in held.get("runs", [])] == [s_run], "it still waits for the run after a restart", held)
     ensure(waiting(g).get("deploy"), "so does the auto-deploy", waiting(g))
+    # Another plan leaves what waits, also once it is discarded, until it waits in its place.
+    look = s.plan()
+    brine.post(f"/web/stacks/{s.at}/host/discard", {"request": look["request"]})
+    ensure((waiting(s).get("review") or {}).get("request") == plan["request"], "a plan that is discarded leaves the one that waits", waiting(s))
+    plan = s.plan()
+    ensure((waiting(s).get("review") or {}).get("request") != plan["request"], "a new plan does not wait by itself", waiting(s))
+    _, _, headers = brine.post(f"/web/stacks/{s.at}/host/apply", {"request": plan["request"], "confirm": s.name, "wait": "on"})
+    ensure(headers.get("X-Brine-Host-Apply") == "waiting" and waiting(s)["review"]["request"] == plan["request"],
+           "the new one waits in its place", waiting(s))
     ensure(s.on(1) and g.on(1), "nothing was changed meanwhile", (s.service(), g.service()))
     for stack, run in ((s, s_run), (g, g_run)):
         ended = ended_run(stack, "slow", run)
