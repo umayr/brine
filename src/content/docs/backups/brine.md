@@ -45,7 +45,7 @@ Restore onto one machine only. Two Brines from one backup share an identity.
      --restore-drill-dir /var/lib/brine-drill
    ```
 
-2. Go on only if the drill ends without an error. Put the files back and start Brine:
+2. Go on only if the drill ends without an error. It names each link that leads outside the backed-up folder or nowhere. Those links are not restored. Put the files back and start Brine:
 
    ```sh
    sudo mv /var/lib/brine-drill/data /var/lib/brine
