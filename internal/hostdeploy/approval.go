@@ -2,6 +2,7 @@ package hostdeploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -39,17 +40,26 @@ var (
 	ErrBindingsChanged = NamedForAPI("bindings_changed", NewNotSent("the stack's secret bindings changed since this was planned; plan again"))
 	ErrApprovalOff     = Named("approval_turned_off", NewNotSent("needing a second person was turned off after this was planned; plan again"))
 	ErrBackupWaits     = Named("backup_source_not_approved", NewNotSent("the backup was skipped: the stack's files or variables are not those last approved and deployed"))
+	// ErrDeployedChanged is ErrBackupWaits for a job started as last deployed.
+	ErrDeployedChanged = Named("deployed_source_changed", NewNotSent("the last deploy changed since this was planned, or nobody approved it; deploy the stack"))
 	ErrBackupChanged   = NewNotSent("the backup schedule names another job than when this was planned, so plan again")
 	errApprovalUnread  = NewNotSent("whether this stack needs a second person cannot be read")
 )
 
+// RunsDeployed reports a request that runs what the host kept of the last
+// deploy and nothing newer: a save, and a job started as last deployed.
+func (r *Record) RunsDeployed() bool {
+	return r.ActionName() == ActionSave || r.ActionName() == ActionJobStart && r.Base != ""
+}
+
 // NeedsSecondPerson reports whether the request deploys or removes anything.
-// Stopping, starting and restarting what is there do not, nor does saving its
-// data with what was deployed.
+// Stopping, starting and restarting what is there do not, nor does running what
+// was deployed, whose commands were approved if they had to be.
 func (r *Record) NeedsSecondPerson() bool {
-	switch r.ActionName() {
-	case ActionSave:
+	if r.RunsDeployed() {
 		return false
+	}
+	switch r.ActionName() {
 	case ActionStop, ActionStart, ActionRestart:
 		return len(r.Restores())+len(r.Accepts())+len(r.Skips()) > 0 || r.GoBack != "" || r.DeletesData()
 	}
@@ -77,10 +87,15 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	if err != nil {
 		return "", err
 	}
-	// A save runs only what was deployed, so it needs nobody, and that is
-	// checked here again whether or not the stack needs a second person.
-	if rec.ActionName() == ActionSave {
-		return "", s.backupCurrent(rec, set, "")
+	// A run of what was deployed needs nobody, and that it still is what is
+	// deployed is checked here again, whether or not the stack needs a second
+	// person.
+	if rec.RunsDeployed() {
+		err := s.backupCurrent(rec, set, "")
+		if errors.Is(err, ErrBackupWaits) && rec.ActionName() == ActionJobStart {
+			return "", ErrDeployedChanged
+		}
+		return "", err
 	}
 	if set == nil || !rec.NeedsSecondPerson() {
 		return "", nil
@@ -198,7 +213,7 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 	var last *Record
 	var recovered bool
 	var err error
-	if rec.ActionName() == ActionSave {
+	if rec.RunsDeployed() {
 		last, recovered, err = s.runningDeploy(rec.StackID, rec.Host)
 	} else {
 		last, err = s.lastDeploy(rec.StackID, rec.Host)
@@ -211,9 +226,9 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() {
 		return ErrBackupWaits
 	}
-	// Only the job that was the backup when that deploy was sent. A save runs
-	// none: its commands are those of the files that were approved.
-	if rec.ActionName() != ActionSave && (jobName(rec) == "" || last.BackupJob != jobName(rec)) {
+	// Only the job that was the backup when that deploy was sent. A run of what
+	// was deployed is not held to it: its commands are those that were approved.
+	if !rec.RunsDeployed() && (jobName(rec) == "" || last.BackupJob != jobName(rec)) {
 		return ErrBackupWaits
 	}
 	now, then := maps.Clone(rec.VariableDigests), maps.Clone(last.VariableDigests)

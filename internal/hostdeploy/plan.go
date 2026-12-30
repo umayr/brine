@@ -58,6 +58,9 @@ type PlanInput struct {
 	// set by Brine itself.
 	Job      string
 	RetryJob bool
+	// Deployed starts the job as last deployed, with the files the host kept of
+	// that deploy, as a save does. Only ActionJobStart takes it.
+	Deployed bool
 	// Recover is what the recover action keeps.
 	Recover RecoverChoice
 	// DeleteData asks a teardown to delete the stack's volumes too. Only a
@@ -147,6 +150,9 @@ func (in *PlanInput) scoped() bool { return len(in.Services) > 0 }
 // data reports whether the input restores or accepts data.
 func (in *PlanInput) data() bool { return len(in.Restore)+len(in.AcceptData) > 0 }
 
+// kept reports a request that runs what the host kept of the last deploy.
+func (in *PlanInput) kept() bool { return in.Action == ActionSave || in.Deployed }
+
 // MaxJobName bounds a job name a request can carry.
 const MaxJobName = 256
 
@@ -170,7 +176,7 @@ func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
 		req.DeleteVolumes = in.DeleteData
 	case ActionRecover:
 		req.Recover = protoChoices[in.Recover]
-	case ActionJob:
+	case ActionJob, ActionJobStart:
 		req.JobName, req.RetryJob = in.Job, in.RetryJob
 	case ActionSave:
 		// Dill takes no timeout: each snapshot block has its own.
@@ -193,7 +199,8 @@ func (in *PlanInput) check(ctx context.Context) error {
 	switch {
 	case in.scoped() && in.Action != ActionStart && in.Action != ActionStop && in.Action != ActionRestart:
 		return ErrServices
-	case (in.Action == ActionJob) != (in.Job != ""), in.Action != ActionJob && in.RetryJob, len(in.Job) > MaxJobName:
+	case IsJob(in.Action) != (in.Job != ""), !IsJob(in.Action) && in.RetryJob, len(in.Job) > MaxJobName,
+		in.Deployed && in.Action != ActionJobStart:
 		return ErrJobName
 	case chosen != (in.Action == ActionRecover), !chosen && in.Recover != "":
 		return ErrRecoverChoice
@@ -317,7 +324,7 @@ func (p *planning) admit(ctx context.Context) (err error) {
 	}
 	p.protected = approval != nil && approval.Required
 	// upload asks again, once the files are read.
-	if p.in.Action != ActionRecover && p.in.Action != ActionSave && !p.in.byLabels(ctx) {
+	if p.in.Action != ActionRecover && !p.in.kept() && !p.in.byLabels(ctx) {
 		if err := p.mayEvaluate(ctx, p.in); err != nil {
 			return err
 		}
@@ -354,8 +361,9 @@ func (p *planning) describeHost(ctx context.Context) (err error) {
 func (p *planning) judge(ctx context.Context) (err error) {
 	switch in := p.in; {
 	// A job makes containers as a deploy does, so on a stack Brine never
-	// deployed it is confirmed as a first deploy is.
-	case IsDeploy(in.Action), in.Action == ActionJob:
+	// deployed it is confirmed as a first deploy is. One run as last deployed
+	// has a deploy to go by.
+	case IsDeploy(in.Action), IsJob(in.Action) && !in.Deployed:
 		p.found, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (onHost, error) {
 			return p.takeOver(ctx, p.client, in, p.born, p.plan)
 		})
@@ -468,7 +476,7 @@ func (p *planning) recordEarlier(rec *Record) {
 		// Of a deploy that went back itself, when the version first ran.
 		rec.GoBack, rec.GoBackFrom = from.RequestID, cmp.Or(from.GoBackFrom, &from.CreatedAt)
 	}
-	if p.in.data() || p.in.Action == ActionSave {
+	if p.in.data() || p.in.kept() {
 		rec.Base = from.RequestID
 	}
 }
@@ -509,8 +517,8 @@ func (p *planning) ask(ctx context.Context) (err error) {
 	switch from := cmp.Or(p.in.GoBack, p.chosen.base); {
 	case p.in.Action == ActionUp && from != "":
 		err = p.askEarlier(ctx, from)
-	case p.in.Action == ActionSave:
-		err = p.askSaved(ctx)
+	case p.in.kept():
+		err = p.askKept(ctx)
 	case p.in.Action == ActionRecover:
 		// A recover takes no project: it acts on the containers that are there,
 		// whether or not the stack's files can still be read.

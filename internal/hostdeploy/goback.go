@@ -32,7 +32,7 @@ func RunningNow(records []*Record) *Record {
 	var out *Record
 	for _, r := range records {
 		switch r.ActionName() {
-		case ActionJob, ActionSave, ActionStart, ActionStop, ActionRestart:
+		case ActionJob, ActionJobStart, ActionSave, ActionStart, ActionStop, ActionRestart:
 			continue
 		}
 		if r.State == StateReviewed || r.LeftNoChange() {

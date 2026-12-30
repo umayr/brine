@@ -160,7 +160,8 @@ func (s *Service) limit(req *agentapi.DeployRequest, hostID string) error {
 	action := req.GetAction()
 	removal := action == protoActions[ActionDown] || action == protoActions[ActionTeardown]
 	up := action == protoActions[ActionUp]
-	if s.Limits == nil || !up && !removal && action != protoActions[ActionJob] {
+	job := action == protoActions[ActionJob] || action == protoActions[ActionJobStart]
+	if s.Limits == nil || !up && !removal && !job {
 		return nil
 	}
 	l, err := s.Limits.For(hostID)

@@ -102,7 +102,7 @@ func pulledBy(plan *agentapi.DeployPlan) []string {
 		if Action(plan.GetAction()) == ActionSave {
 			pulls = image.GetPull() != "never"
 		}
-		if pulls && (len(image.GetSnapshots()) > 0 || Action(plan.GetAction()) == ActionJob) {
+		if pulls && (len(image.GetSnapshots()) > 0 || IsJob(Action(plan.GetAction()))) {
 			out = append(out, image.GetReference())
 		}
 	}
