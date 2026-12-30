@@ -56,6 +56,26 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	}
 }
 
+// A plan that changes only jobs can be applied, and names each.
+func TestHostReviewOffersToApplyJobsOnly(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	body := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")},
+		Jobs: []*agentapi.PlannedJob{{Job: "backup", Change: "added"}, {Job: "scan", Change: "changed"}, {Job: "sync", Change: "removed"}}})
+	if !strings.Contains(body, "data-host-apply-button") || strings.Contains(body, "Nothing to change") {
+		t.Errorf("a plan that changes jobs offers no apply:\n%s", body)
+	}
+	for _, want := range []string{
+		`ui-status-success">add</span>`, "job backup<",
+		`ui-status-info">change</span>`, "job scan<",
+		`ui-status-error">remove</span>`, "job sync<",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in:\n%s", want, body)
+		}
+	}
+}
+
 // A down's review says up front that the network stays, and what removes it,
 // and a network left alone is not a reason to apply.
 func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {

@@ -44,6 +44,9 @@ func TestSnapshotRequestFieldsAndPlanReachDill(t *testing.T) {
 		t.Fatal(request, err)
 	}
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if jobs := planMessage(host.Plan{Jobs: []host.PlanJob{{Job: "hello", Change: host.JobRemoved}}}).GetJobs(); len(jobs) != 1 || jobs[0].GetJob() != "hello" || jobs[0].GetChange() != "removed" {
+		t.Fatal(jobs)
+	}
 	plan := planMessage(host.Plan{
 		Snapshots:   []host.SnapshotStep{{Service: "db", Action: host.SnapshotRestore, SnapshotID: "a1", Created: at, ImageID: "sha256:1", Stops: []string{"web"}}},
 		DataUnknown: []host.DataUnknown{{Service: "db", SnapshotID: "a1", RequestID: "r", Restored: true}},

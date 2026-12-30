@@ -1323,6 +1323,9 @@ message DeployPlan {
   // runs are host.Plan.Runs: the runs of jobs the request is in the way of. They
   // are no part of digest.
   repeated PlannedRun runs = 16;
+  // jobs are host.Plan.Jobs: the jobs that are not as the last up left them. They
+  // are no part of digest.
+  repeated PlannedJob jobs = 17;
 }
 
 message PlanCommands {
@@ -1832,6 +1835,13 @@ message JobStatus {
   google.protobuf.Timestamp skipped_at = 10;
   // removed is a job the last up no longer had, listed for its run.
   bool removed = 11;
+}
+
+// PlannedJob is host.PlanJob.
+message PlannedJob {
+  string job = 1;
+  // change is a host.JobChange: added, changed or removed.
+  string change = 2;
 }
 
 // PlannedRun is host.PlanRun.

@@ -25,6 +25,9 @@ type deployedJob struct {
 	Manual   bool          `json:"manual,omitempty"`
 	OnDeploy JobOnDeploy   `json:"onDeploy"`
 	Timeout  time.Duration `json:"timeout,omitempty"`
+	// Recipe is a keyed hash of all that the recipe says of the job, so that no
+	// value of its environment can be guessed from it.
+	Recipe string `json:"recipe,omitempty"`
 }
 
 // noteDeployedJobs records what a request that succeeded leaves of the stack's
@@ -36,7 +39,7 @@ func (a *applyRun) noteDeployedJobs(ctx context.Context) {
 	var deployed *deployedJobs
 	switch {
 	case r.Action == Up && a.ev != nil:
-		deployed = &deployedJobs{Request: a.req.RequestID, At: time.Now().UTC(), Jobs: jobsOf(a.ev.cfg)}
+		deployed = &deployedJobs{Request: a.req.RequestID, At: time.Now().UTC(), Jobs: a.h.jobsOf(a.ev.cfg)}
 	case (r.Action == Down || r.Action == Remove || r.Action == Teardown) && len(r.Services) == 0:
 	default:
 		return
@@ -53,15 +56,39 @@ func (a *applyRun) noteDeployedJobs(ctx context.Context) {
 	}
 }
 
-func jobsOf(cfg *config.DillConfig) map[string]deployedJob {
+func (h *Host) jobsOf(cfg *config.DillConfig) map[string]deployedJob {
 	out := map[string]deployedJob{}
 	for name, job := range cfg.Jobs {
-		noted := deployedJob{Manual: job.Manual(), OnDeploy: cmp.Or(JobOnDeploy(job.OnDeploy), JobAsk)}
+		noted := deployedJob{Manual: job.Manual(), OnDeploy: cmp.Or(JobOnDeploy(job.OnDeploy), JobAsk), Recipe: h.state.Sign(marshal(job))}
 		if job.Timeout != nil {
 			noted.Timeout = time.Duration(*job.Timeout) * time.Second
 		}
 		out[name] = noted
 	}
+	return out
+}
+
+// planJobs are the jobs of cfg that are not as the last up noted them.
+func (h *Host) planJobs(cfg *config.DillConfig, deployed *deployedJobs) []PlanJob {
+	var before map[string]deployedJob
+	if deployed != nil {
+		before = deployed.Jobs
+	}
+	var out []PlanJob
+	now := h.jobsOf(cfg)
+	for name, job := range now {
+		if was, ok := before[name]; !ok {
+			out = append(out, PlanJob{name, JobAdded})
+		} else if was != job {
+			out = append(out, PlanJob{name, JobChanged})
+		}
+	}
+	for name := range before {
+		if _, ok := now[name]; !ok {
+			out = append(out, PlanJob{name, JobRemoved})
+		}
+	}
+	slices.SortFunc(out, func(a, b PlanJob) int { return cmp.Compare(a.Job, b.Job) })
 	return out
 }
 

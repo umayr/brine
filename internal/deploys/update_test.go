@@ -34,6 +34,8 @@ func TestUnattendedUpdatePullsThenApplies(t *testing.T) {
 		})
 		t.Run(target+" nothing newer", func(t *testing.T) {
 			r := deployed(t, target, hosttest.Unchanged())
+			// A job that changed is no newer image, and has no schedule deploy.
+			r.host.PlanJobs = []*agentapi.PlannedJob{{Job: "hello", Change: "added"}}
 			before := r.saved(t)
 			out, err := r.UnattendedUpdate(context.Background(), "web", "schedule: nightly", nil)
 			if !errors.Is(err, hostdeploy.ErrNothingToUpdate) || out.Sent || r.saved(t) != before {

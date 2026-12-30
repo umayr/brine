@@ -174,7 +174,7 @@ func TestARedirectIsNotFollowed(t *testing.T) {
 
 const aPlan = `{"request_id":"` + planID + `","up_to_date":false,"rollback":true,"plan":{"changes":[
  {"verb":"recreate","resource":{"kind":"container","name":"app-web","service":"web"},"fields":[{"name":"image","before":"a:1","after":"a:2"},{"name":"env.KEY","before":"hidden-1","after":"hidden-2","redacted":true}]},
- {"verb":"none","resource":{"kind":"network","name":"app"}}],"hooks":[{"phase":"pre","job":"migrate"}],"new_field":1}}`
+ {"verb":"none","resource":{"kind":"network","name":"app"}}],"hooks":[{"phase":"pre","job":"migrate"}],"jobs":[{"job":"hello","change":"changed"}],"new_field":1}}`
 
 func TestPlan(t *testing.T) {
 	b := serve(t, map[string]http.HandlerFunc{
@@ -184,7 +184,7 @@ func TestPlan(t *testing.T) {
 		"POST /api/stacks/local/slow/plan": says(504, ""),
 	})
 	got := b.run("plan", "local/app")
-	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "run job pre: migrate", "Plan ID: " + planID, "brine apply local/app " + planID} {
+	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "change job hello\n", "run job pre: migrate", "Plan ID: " + planID, "brine apply local/app " + planID} {
 		if got.code != 0 || !strings.Contains(got.out, want) {
 			t.Errorf("no %q: %+v", want, got)
 		}
@@ -193,7 +193,7 @@ func TestPlan(t *testing.T) {
 		t.Error(got.out)
 	}
 	var doc planned
-	if got := b.run("plan", "--json", "local/app"); json.Unmarshal([]byte(got.out), &doc) != nil || doc.RequestID != planID || len(doc.Changes) != 1 || doc.Changes[0].Service != "web" || strings.Contains(got.out, "hidden") {
+	if got := b.run("plan", "--json", "local/app"); json.Unmarshal([]byte(got.out), &doc) != nil || doc.RequestID != planID || len(doc.Changes) != 2 || doc.Changes[0].Service != "web" || strings.Contains(got.out, "hidden") {
 		t.Errorf("%+v", got)
 	}
 	for stack, want := range map[string]int{"same": exitNothing, "held": exitRefused, "gone": exitRefused, "slow": exitFailed} {

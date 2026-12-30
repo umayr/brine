@@ -432,6 +432,24 @@ def job(case):
     ensure(run["state"] == "succeeded", "the job can end after Brine was away", run)
     ensure(s.checksums() == data, "jobs left the data as it was")
 
+    # A change of jobs alone is a change to deploy, and replaces nothing.
+    def planned():
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/plan", {})
+        ensure(status == 200, "planned", (status, body))
+        body = json.loads(body)
+        return body["up_to_date"], [(j["job"], j["change"]) for j in body["plan"].get("jobs", [])]
+
+    app = s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")
+    ensure(planned() == (True, []), "what is deployed is up to date", planned())
+    s.put(jobs="jobs { " + one("ok", "echo changed > /ctl/copy") + " " + one("late", "true") + " }")
+    ensure(planned() == (False, [("bad", "removed"), ("late", "added"), ("ok", "changed"), ("slow", "removed")]), "the plan names the jobs", planned())
+    s.ok()
+    ensure(planned() == (True, []), "then it is up to date", planned())
+    status, body = brine.api("POST", f"/api/stacks/{s.at}/jobs/ok/run", {})
+    ensure(status == 200, "started as last deployed", (status, body))
+    wait_for(lambda: s.in_volume("ctl", "cat /d/copy") == "changed", 60, "the changed job to run")
+    ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == app, "app's container is the same")
+
 
 def meets(case):
     """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""

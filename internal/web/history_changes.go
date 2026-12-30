@@ -81,6 +81,11 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) (out, varia
 			out = append(out, service+": removed")
 		}
 	}
+	if plan, err := hostdeploy.PlanOf(rec); err == nil {
+		for _, j := range plan.GetJobs() {
+			out = append(out, "job "+j.GetJob()+": "+j.GetChange())
+		}
+	}
 	if prev != nil && prev.VariableDigests != nil && rec.VariableDigests != nil {
 		changed := map[string]bool{}
 		for name, digest := range rec.VariableDigests {

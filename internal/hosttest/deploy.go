@@ -187,7 +187,9 @@ type DeployHost struct {
 	Runs []*agentapi.JobRun
 	// PlanRuns are the runs a plan says it is in the way of, and JobCalls how
 	// often the list of jobs was asked for.
-	PlanRuns    []*agentapi.PlannedRun
+	PlanRuns []*agentapi.PlannedRun
+	// PlanJobs are the jobs a plan says it changes.
+	PlanJobs    []*agentapi.PlannedJob
 	JobCalls    atomic.Int32
 	Log         *agentapi.JobLog
 	JobsRefusal *agentapi.Refusal
@@ -312,7 +314,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held, Runs: d.PlanRuns}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held, Runs: d.PlanRuns, Jobs: d.PlanJobs}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.Checks
 		plan.Images = &agentapi.PlanImages{Items: d.Images}

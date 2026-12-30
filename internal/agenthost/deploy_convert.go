@@ -135,6 +135,9 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	for _, h := range p.Hooks {
 		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual})
 	}
+	for _, j := range p.Jobs {
+		out.Jobs = append(out.Jobs, &agentapi.PlannedJob{Job: j.Job, Change: string(j.Change)})
+	}
 	// Dill leaves both nil on every action but up.
 	if p.Checks != nil {
 		out.Checks = &agentapi.PlanChecks{Items: checkMessages(p.Checks)}

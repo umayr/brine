@@ -404,7 +404,7 @@ func draftChanges(plan *agentapi.DeployPlan) (out []hostChange, quiet int) {
 		}
 		out = append(out, ch)
 	}
-	return out, quiet
+	return append(out, jobChanges(plan)...), quiet
 }
 
 var askWords = map[host.NeedKind]string{
