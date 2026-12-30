@@ -40,7 +40,7 @@ func (s *Service) readSchedules(ctx context.Context, id store.StackID) {
 	defer s.sched.mu.Unlock()
 	// A paired host that is not connected is read when it connects (HostSeen).
 	// Nothing connects later for Brine's own.
-	if err != nil && noAnswer(err) && ctx.Err() == nil {
+	if err != nil && (noAnswer(err) || mayPass(err) || goesAway(hostdeploy.ReasonOf(err))) && ctx.Err() == nil {
 		if _, unreachable := s.Client(on); unreachable == nil || on == hostdeploy.LocalHost {
 			pause := min(max(askEvery, 2*s.sched.unread[id].pause), askSlow)
 			s.sched.unread[id] = lookAgain{at: s.now().Add(pause), pause: pause}

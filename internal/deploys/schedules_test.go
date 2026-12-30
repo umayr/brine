@@ -498,6 +498,20 @@ func TestNothingIsAskedWithoutAScheduleThatIsDue(t *testing.T) {
 	}
 }
 
+// Brine's own machine connects only once, so it is asked again while it says it
+// is busy.
+func TestAListIsReadAgainFromABusyHost(t *testing.T) {
+	t.Parallel()
+	tt := newTimetable(t, monday, quarterly)
+	tt.host.JobsRefusal = &agentapi.Refusal{Reason: "engine_unavailable"}
+	tt.redeploy(t)
+	tt.host.JobsRefusal = nil
+	tt.to(t, "2031-03-10T10:02:00Z")
+	if got := tt.schedules.get("web").Jobs["backup"].Since; got != instant(t, "2031-03-10T10:02:00Z") {
+		t.Fatal("not read again", got)
+	}
+}
+
 // A stack deployed before Brine kept schedules is read when Brine starts.
 func TestSchedulesAreReadWhenBrineStarts(t *testing.T) {
 	t.Parallel()
