@@ -199,6 +199,15 @@ wait_for(lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Health.Sta
 answer("POST", "/api/stacks/local/rss/job", {"job": "backup"})
 
 
+def job_ended():
+    jobs = json.loads(b.api("GET", "/api/stacks/local/rss/jobs", ok=(200,))[1])["jobs"]
+    return next((job["last"]["state"] for job in jobs if job["name"] == "backup" and job.get("last")), None)
+
+
+if wait_for(job_ended, "the job to end") != "succeeded":
+    raise SystemExit("demo: the job backup did not succeed")
+
+
 # ---- the stacks of a Git repository
 
 say("connect the repository and deploy its stacks")

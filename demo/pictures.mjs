@@ -259,7 +259,7 @@ export const pictures = {
     await page.go('/stacks/nas/rss?tab=jobs');
     await page.locator('#job-backup-opens').click();
     await page.locator('#job-backup [data-job-run] button.ui-opens').first().click();
-    await page.locator('#job-backup [data-job-run]').first().getByText('Exit code').waitFor();
+    await page.locator('#job-backup [data-job-run]').first().getByText('Saved ').waitFor();
     return {};
   },
 
