@@ -94,8 +94,9 @@ document.addEventListener('htmx:afterSwap', () => {
 });
 
 // A swap that replaces or disables the focused control would leave the keyboard
-// at the top of the page. The control that answers to the same name takes it, or
-// the region that was swapped.
+// at the top of the page. The control that answers to the same name takes it, the
+// one that opens the same part (its text may tell the time), or the region that
+// was swapped.
 const held = new WeakMap();
 const nameOf = el => el.getAttribute('aria-label') || el.getAttribute('name') || el.textContent.trim();
 function hold({ detail: { elt, target, xhr } }) {
@@ -116,7 +117,8 @@ document.addEventListener('htmx:afterSettle', event => {
   // After whatever else moves the focus on this swap.
   setTimeout(() => {
     if (document.activeElement && document.activeElement !== document.body) return;
-    const again = was.isConnected ? was : $$(was.tagName, target).find(el => nameOf(el) === nameOf(was) && !el.disabled);
+    const opens = was.getAttribute('aria-controls'), usable = $$(was.tagName, target).filter(el => !el.disabled);
+    const again = was.isConnected ? was : opens && usable.find(el => el.getAttribute('aria-controls') === opens) || usable.find(el => nameOf(el) === nameOf(was));
     if (!again && !target.hasAttribute('tabindex')) target.tabIndex = -1;
     (again || target).focus({ preventScroll: true });
   });

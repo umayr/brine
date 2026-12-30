@@ -37,7 +37,7 @@ test('the tab is there for a stack with jobs, or whose jobs are not known', asyn
   expect(await page.locator('[role="tab"]:visible').evaluateAll(tabs => tabs.map(tab => tab.id)))
     .toEqual(expect.arrayContaining(['tab-Logs', 'tab-Jobs', 'tab-Variables']));
   expect(await page.locator('#tab-Jobs').evaluate(tab => [tab.previousElementSibling.id, tab.nextElementSibling.id])).toEqual(['tab-Logs', 'tab-Variables']);
-  await expect(page.locator('[data-job]')).toHaveCount(5);
+  await expect(page.locator('[data-job]')).toHaveCount(6);
 
   await open(page, 'attic');
   await expect(page.locator('[data-jobs-unread]')).toContainText('Jobs not readable');
@@ -67,6 +67,18 @@ test('an open row and run stay open while the running job is read again', async 
   await expect(run).toHaveAttribute('aria-expanded', 'true');
   await expect(run).toBeFocused();
   await expect(log).toContainText('step 2');
+
+  // Also when the run's line says another time.
+  await page.route(url => url.pathname === tabPath, async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const at = body.indexOf('>', body.indexOf('id="job-media-sync-run-sync4-opens"')) + 1;
+    await route.fulfill({ response, body: body.slice(0, at) + '<span>later</span>' + body.slice(at) });
+  });
+  await read(page);
+  await expect(run).toContainText('later');
+  await expect(run).toBeFocused();
+  await page.unroute(url => url.pathname === tabPath);
 
   // And when asked.
   await Promise.all([read(page), page.locator('#stack-jobs-refresh').click()]);
@@ -109,7 +121,7 @@ for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width, height: 900 });
       await open(page);
-      await expect(page.locator('[data-job]')).toHaveCount(5);
+      await expect(page.locator('[data-job]')).toHaveCount(6);
       // The tabs are on one line.
       const tops = await page.locator('[role="tab"]:visible').evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().top));
       expect(new Set(tops).size).toBe(1);
@@ -170,4 +182,24 @@ test('a refusal is said in the row, and stays when the list is read again', asyn
   await Promise.all([read(page), page.locator('#stack-jobs-refresh').click()]);
   await expect(refusal).toContainText('is not pulled, so nothing was run.');
   await expect(refusal).toHaveCount(1);
+});
+
+test('a job that a nightly schedule runs shows those runs', async ({ page }) => {
+  await open(page);
+  const job = row(page, 'copy-offsite');
+  await expect(job.getByRole('img', { name: 'Succeeded' }).first()).toBeVisible();
+  await page.locator('#job-copy-offsite-opens').press('Enter');
+  const runs = job.locator('[data-job-run]');
+  await expect(runs).toHaveCount(2);
+  await expect(runs.nth(0)).toContainText('Succeeded');
+  await expect(runs.nth(0)).toContainText('schedule');
+  await expect(runs.nth(1)).toContainText('Failed');
+  await expect(job).not.toContainText('No runs');
+  await runs.nth(0).locator('button[aria-expanded]').press('Enter');
+  await expect(runs.nth(0)).toContainText('No log kept');
+  await expect(runs.nth(0).locator('.job-log')).toHaveCount(0);
+  // What the host still has of a failed job is read when its run is opened.
+  await runs.nth(1).locator('button[aria-expanded]').press('Enter');
+  await runs.nth(1).locator('.job-log').scrollIntoViewIfNeeded();
+  await expect(runs.nth(1)).toContainText('Log unavailable');
 });

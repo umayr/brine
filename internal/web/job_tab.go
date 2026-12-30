@@ -50,6 +50,8 @@ type StackJob struct {
 	Next time.Time
 	// Off says why the schedule does not run.
 	Off string
+	// Unstoppable says that the current run cannot be stopped from here.
+	Unstoppable bool
 }
 
 // JobOutput is what a run wrote, or why it cannot be shown.
@@ -119,6 +121,8 @@ type jobRow struct {
 	Current string
 	// Stopping is a current run that was asked to end and has not yet.
 	Stopping bool
+	// Unstoppable is a current run that is not offered to be stopped.
+	Unstoppable bool
 	// Removed says that the last deploy no longer has the job, so that it is not
 	// run again.
 	Removed bool
@@ -171,11 +175,11 @@ func (h *jobPages) row(ctx context.Context, r *http.Request, stack *store.Stack,
 func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Time) jobRow {
 	row := jobRow{Name: job.Name, Schedule: job.Schedule, Removed: job.Removed, RunsUnread: unread,
 		Usual: cmp.Or(jobLength(job.Usual), "not known"), OnDeploy: onDeployWords(job.OnDeploy)}
-	row.Mark, row.Label = "off", "Never ran"
+	row.Mark, row.Label = "off", "No runs"
 	current, last := job.Current, job.Last
 	switch {
 	case current != nil:
-		row.Current, row.Stopping = current.ID, stopping(*current)
+		row.Current, row.Stopping, row.Unstoppable = current.ID, stopping(*current), job.Unstoppable
 		row.Mark, row.Label = runMark(*current)
 		if current.State == host.JobRunWaiting {
 			row.Note = "waits for " + waitsFor(current.WaitsFor)
@@ -188,6 +192,12 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 		row.Mark, row.Label = runMark(*last)
 	case !job.Succeeded.IsZero():
 		row.Mark, row.Label = "ok", "Succeeded"
+	case unread:
+		row.Mark, row.Label = "unknown", "Runs not readable"
+	}
+	// What the line says may then not be of the newest run.
+	if unread && row.Note == "" {
+		row.Note, row.LastSuccess = "runs not readable", hostStamp{}
 	}
 	switch {
 	case row.Stopping:
@@ -393,7 +403,7 @@ func reasonWords(reason host.Reason) string {
 	case host.ReasonEngineError:
 		return "engine error"
 	}
-	return string(reason)
+	return strings.ReplaceAll(string(reason), "_", " ")
 }
 
 // wrongWords is the row's note of a last run that failed or is unknown.
@@ -572,13 +582,14 @@ func (h *jobPages) log(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runs, err := h.StackJobs.Runs(ctx, stack, job.Name)
-	if err != nil {
-		fail(err)
-		return
-	}
 	run := chi.URLParam(r, "run")
 	at := slices.IndexFunc(runs, func(x host.JobRunRecord) bool { return x.ID == run })
 	if at < 0 {
+		// The run may be among those that could not be read.
+		if err != nil {
+			fail(err)
+			return
+		}
 		http.Error(w, "Run not found", http.StatusNotFound)
 		return
 	}

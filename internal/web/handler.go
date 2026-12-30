@@ -178,6 +178,9 @@ func New(d Deps) (*Handler, error) {
 	if h.StackJobs == nil && h.Deploys != nil {
 		h.StackJobs = deployedJobs{h}
 	}
+	if h.Deploys != nil {
+		h.StackJobs = withKeptRuns(h, h.StackJobs)
+	}
 	h.engines = h.readsHere(d.Fleet)
 	if d.Paired != nil && d.Pairing != nil {
 		h.fleet = h.hosts.hostsAccessTo(d.Paired, d.Pairing)
