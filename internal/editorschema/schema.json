@@ -630,6 +630,31 @@
           "type": "\"ask\"|\"restart\"|\"wait\"",
           "doc": "What a deployment does with a run of this job that it is in the way of:\n\"ask\" leaves it to whoever deploys, \"restart\" stops it for the job to be\nstarted again, and \"wait\" never stops it. Changing it runs nothing.",
           "def": "ask"
+        },
+        "schedule": {
+          "type": "Schedule?",
+          "doc": "When Brine runs the job by itself; only a \"manual\" job can have one. Dill\nitself runs nothing on a schedule, and changing it runs nothing."
+        }
+      }
+    },
+    "Schedule": {
+      "doc": "When a job runs: `every`, counted from `at` or from midnight, or `at` alone,\nwhich is daily, and weekly with `day`.\n\n```\nschedule { every = 6.h; at = \"02:15\" }\nschedule { at = \"07:40\"; day = \"sunday\" }\n```",
+      "props": {
+        "every": {
+          "type": "Duration?",
+          "doc": "How often: 15.min, 30.min, 1.h, 2.h, 3.h, 4.h, 6.h or 12.h."
+        },
+        "at": {
+          "type": "String?",
+          "doc": "Time of day as \"HH:MM\", on a 24 hour clock."
+        },
+        "day": {
+          "type": "\"monday\"|\"tuesday\"|\"wednesday\"|\"thursday\"|\"friday\"|\"saturday\"|\"sunday\"?",
+          "doc": "Weekday of a weekly run, which takes `at` and no `every`."
+        },
+        "zone": {
+          "type": "String?",
+          "doc": "IANA name of the time zone, such as \"Europe/Berlin\". Without one it is the\ntime zone of Brine's settings."
         }
       }
     },

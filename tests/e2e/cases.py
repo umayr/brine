@@ -402,8 +402,8 @@ def remade(case):
 def job(case):
     brine = brine_of(case)
 
-    def one(name, command):
-        return (f'["{name}"] {{ image = "{BUSYBOX}"; trigger = "manual"; command {{ "sh"; "-c"; "{command}" }} '
+    def one(name, command, more=""):
+        return (f'["{name}"] {{ image = "{BUSYBOX}"; trigger = "manual"; {more} command {{ "sh"; "-c"; "{command}" }} '
                 f'mounts {{ {mount("data")} {mount("ctl")} }} }}')
     jobs = "jobs { " + " ".join([
         one("ok", "cp /data/blob /ctl/copy"),
@@ -451,6 +451,11 @@ def job(case):
     status, body = brine.api("POST", f"/api/stacks/{s.at}/jobs/ok/run", {})
     ensure(status == 200, "started as last deployed", (status, body))
     wait_for(lambda: s.in_volume("ctl", "cat /d/copy") == "changed", 60, "the changed job to run")
+    # So is a schedule alone.
+    s.put(jobs="jobs { " + one("ok", "echo changed > /ctl/copy", 'schedule { at = "07:40"; day = "sunday"; zone = "Europe/Berlin" }') + " " + one("late", "true") + " }")
+    ensure(planned() == (False, [("ok", "changed")]), "the plan names the job with the schedule", planned())
+    s.ok()
+    ensure(planned() == (True, []), "then it is up to date", planned())
     ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == app, "app's container is the same")
 
 

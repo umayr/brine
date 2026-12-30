@@ -34,6 +34,9 @@ type Job struct {
 	// OnDeploy is about a run, not about what runs: no revision, digest of down
 	// hooks or label covers it.
 	OnDeploy string `json:"onDeploy,omitempty"` // "" or "ask", "restart", "wait"
+	// Schedule is as OnDeploy. Omitted when unset, so the keyed hash that the
+	// host notes of the job stays as it was.
+	Schedule *Schedule `json:"schedule,omitempty"`
 
 	// As a service's. Omitted when unused, so digests stay stable.
 	Mounts  []json.RawMessage `json:"mounts,omitempty"`
@@ -436,6 +439,9 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 	}
 	if !slices.Contains([]string{"", "ask", "restart", "wait"}, j.OnDeploy) {
 		return fmt.Errorf("job %q: invalid onDeploy", name)
+	}
+	if err := validateSchedule(name, j); err != nil {
+		return err
 	}
 	if j.Attempts < 0 || j.Attempts > 5 {
 		return fmt.Errorf("job %q: attempts must be from 1 to 5", name)

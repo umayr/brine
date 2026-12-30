@@ -1,6 +1,7 @@
 package agenthost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -398,6 +399,9 @@ func TestJobMessagesKeepEveryField(t *testing.T) {
 	keepsFields(t, func(r host.JobRunRecord) proto.Message { return jobRunMessage(r) })
 	keepsFields(t, func(j host.JobStatus) proto.Message { return jobStatusMessage(j) })
 	keepsFields(t, func(r host.PlanRun) proto.Message { return plannedRunMessage(r) })
+	keepsFields(t, func(s host.JobSchedule) proto.Message {
+		return cmp.Or(jobStatusMessage(host.JobStatus{Schedule: s}).Schedule, &agentapi.JobSchedule{})
+	})
 }
 
 // keepsFields fills each field of T by itself, and holds that the message field
@@ -451,6 +455,9 @@ func fillJob(t *testing.T, v reflect.Value) {
 		return
 	case time.Time:
 		v.Set(reflect.ValueOf(time.Unix(7, 0)))
+		return
+	case host.JobSchedule:
+		v.Set(reflect.ValueOf(host.JobSchedule{At: "07:40"}))
 		return
 	}
 	switch v.Kind() {

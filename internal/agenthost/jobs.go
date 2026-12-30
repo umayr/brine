@@ -212,6 +212,9 @@ func jobStatusMessage(j host.JobStatus) *agentapi.JobStatus {
 		Succeeded: timestamp(j.Succeeded), Usual: duration(j.Usual),
 		Skipped: uint32(max(j.Skipped, 0)), SkippedAt: timestamp(j.SkippedAt), Removed: j.Removed,
 	}
+	if s := j.Schedule; s != (host.JobSchedule{}) {
+		out.Schedule = &agentapi.JobSchedule{Every: duration(s.Every), At: s.At, Day: s.Day, Zone: s.Zone}
+	}
 	if j.Current != nil {
 		out.Current = jobRunMessage(*j.Current)
 	}
