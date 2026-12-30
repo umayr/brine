@@ -12,12 +12,12 @@
   </div>
   {{if .Schedule}}
   {{with .Gone}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "status" "Attr" (attr "data-backup-job-gone" ""))}}{{end}}
-  {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}{{template "ui/opens" (dict "ID" "backup-why" "Text" .ConcernKind)}}{{template "ui/alert-more" "backup-why"}}<p>{{.ConcernReason}}</p>
+  {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}{{template "ui/opens" (dict "ID" "backup-why" "Text" .ConcernKind)}}{{template "ui/alert-more" "backup-why"}}<p>{{.ConcernReason}}{{if and .Last (eq .Last.Reason "job_running")}} <a data-jobs-link href="/stacks/{{.Ref}}?tab=jobs">Jobs</a>{{end}}</p>
     {{if and .BlockedByUnsure .CanOwn}}<p>An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}{{template "ui/alert-end"}}
   {{else if and (eq .Tone "ok") (not .Gone)}}{{if .OfData}}{{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}{{template "ui/opens" (dict "ID" "backup-unproven" "Text" "Not proven")}}{{template "ui/alert-more" "backup-unproven"}}<p>No restore has been tested. Restore from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>{{template "ui/alert-end"}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}{{end}}
   <dl class="ui-rows" data-backup-last>
     {{with .Last}}
-    <div><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}} {{template "ui/time" (stamp .CreatedAt)}}{{with $.Why}} <span class="ui-cell-sub stack-break" data-backup-reason>{{.}}</span>{{end}}</dd></div>
+    <div><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}} {{template "ui/time" (stamp .CreatedAt)}}{{with $.Why}} <span class="ui-cell-sub stack-break" data-backup-reason>{{.}}</span>{{end}}{{if and (eq .Reason "job_running") (not $.ConcernKind)}} <a data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{end}}</dd></div>
     <div><dt>Backup ID</dt><dd class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</dd></div>
     {{else}}<div><dt>Result</dt><dd>No run yet</dd></div>{{end}}
     {{with .Schedule}}<div data-backup-schedule><dt>Schedule</dt><dd>{{if .SavesData}}Stack data{{else}}<span class="stack-mono stack-break">{{.Job}}</span>{{end}} {{$.When}} at {{.Schedule.At}} ({{.Schedule.Zone}})</dd></div>{{end}}

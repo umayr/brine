@@ -44,6 +44,7 @@ func (h *deployPages) routes(r router) {
 	r.Post("/web/stacks/{host}/{name}/host/fence", h.hostRecordAction("fence"))
 	r.Post("/web/stacks/{host}/{name}/host", h.hostSetTarget)
 	r.Get("/web/stacks/{host}/{name}/host/status", h.hostStatus)
+	r.Get("/web/stacks/{host}/{name}/host/waits", h.hostWaits)
 	r.Get("/web/stacks/{host}/{name}/host/history", h.hostHistory)
 	r.Get("/web/stacks/{host}/{name}/host/snapshots", h.hostSnapshots)
 	r.Get("/web/stacks/{host}/{name}/host/kept", h.hostKept)
@@ -192,6 +193,8 @@ type goneService struct {
 }
 
 type hostReviewData struct {
+	// EndsWaitOf is who has another review waiting, which sending this one ends.
+	EndsWaitOf                         string
 	Ref                                string
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -391,6 +394,12 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
+	}
+	if stack, err := h.Stacks.Get(rec.StackID); err == nil {
+		// What waits is on the stack's page, which also says when it cannot be read.
+		if now, err := h.Deploys.Waiting(stack); err == nil && now.Review != nil && now.Review.RequestID != rec.RequestID {
+			d.EndsWaitOf = personName(now.Review.Waits.By)
+		}
 	}
 	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
@@ -859,12 +868,41 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.noteApplied(r.Context(), stack.ID, r.PostFormValue("request"))
-	run, paused, err := h.Deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
+	in := hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
-		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
-	}, r.PostFormValue("pause_auto_deploy") == "on")
+		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], StopRuns: r.PostForm["stop_runs"]},
+	}
+	pause := r.PostFormValue("pause_auto_deploy") == "on"
+	if len(in.StopRuns) > 0 {
+		audit.NoteOption(r.Context(), "stop job runs")
+	}
+	var run *hostdeploy.Run
+	var paused bool
+	var err error
+	// The person may have chosen to have the plan applied once the runs that
+	// hold it up have ended.
+	wait := r.PostFormValue("wait") == "on"
+	if wait {
+		audit.NoteOption(r.Context(), "wait for jobs")
+		_, err = h.Deploys.WaitForJobs(r.Context(), stack, in, pause)
+	} else {
+		run, paused, err = h.Deploys.Apply(r.Context(), stack, in, pause)
+	}
 	if errors.Is(err, deploys.ErrVariables) {
 		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
+		return
+	}
+	// A run holds it up: the page asks what to do, and keeps its review.
+	var jobs *hostdeploy.JobsError
+	if errors.As(err, &jobs) && !jobs.Gone && len(jobs.Runs) > 0 {
+		var action hostdeploy.Action
+		if rec, loadErr := h.Deploys.Requests.Store.Load(stack.ID, in.RequestID); loadErr == nil {
+			action = rec.ActionName()
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Brine-Host-Apply", "jobs")
+		w.WriteHeader(http.StatusConflict)
+		h.render(w, "job-dialog", newJobDialog(jobs.Runs, action))
 		return
 	}
 	if err != nil {
@@ -878,6 +916,10 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		for _, d := range n.Diagnostics {
 			fmt.Fprintln(w, d)
 		}
+		return
+	}
+	if wait {
+		w.Header().Set("X-Brine-Host-Apply", "waiting")
 		return
 	}
 	w.Header().Set("X-Brine-Host-Apply", "sent")

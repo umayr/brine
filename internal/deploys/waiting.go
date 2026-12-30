@@ -159,21 +159,16 @@ func (s *Service) Waiting(stack *store.Stack) (Waiting, error) {
 	return out, nil
 }
 
-// endedWait is the newest review that says why a wait ended.
+// endedWait is the newest review that says why a wait ended. Of one that was
+// replaced, the record that took its place says it.
 func (s *Service) endedWait(stack *store.Stack) (*hostdeploy.Record, error) {
 	records, err := s.Records(stack.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, rec := range records { // newest first
-		switch {
-		case rec.State != hostdeploy.StateReviewed:
-		case rec.WaitEnded != "":
+		if rec.State == hostdeploy.StateReviewed && rec.WaitEnded != "" && rec.WaitEnded != hostdeploy.WaitReplaced {
 			return rec, nil
-		case rec.ReplacedWait != "":
-			ended := *rec
-			ended.WaitEnded = hostdeploy.WaitReplaced
-			return &ended, nil
 		}
 	}
 	return nil, nil

@@ -152,7 +152,11 @@ func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, hostdeploy.LocalHost, t.Stack, t.Service, hostdeploy.Action(action))
+	rec, refusal, jobs := h.serviceRun(ctx, r, hostdeploy.LocalHost, t.Stack, t.Service, hostdeploy.Action(action))
+	if jobs != "" {
+		refuseForJobs(w, refusal, jobs)
+		return
+	}
 	if refusal != "" {
 		http.Error(w, refusal, http.StatusConflict)
 		return

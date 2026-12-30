@@ -176,7 +176,7 @@ func (s *Service) SurveyMove(in *agentapi.SurveyMoveRequest, stream agentapi.Hos
 	}
 	survey.Reasons = append(survey.Reasons, s.unseenReason(ctx, request.Recipe.BindRoot, survey.Items, nil)...)
 	// A move takes the whole stack down.
-	why, err := s.ownStop(ctx, request.Stack, func(string) (bool, error) { return true, nil })
+	why, err := s.ownStop(ctx, request.Stack, false, func(string) (bool, error) { return true, nil })
 	if err != nil {
 		return err
 	}

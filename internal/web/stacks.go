@@ -529,6 +529,8 @@ type stackDetailData struct {
 	// Deploy what the page says of it.
 	LastAttempt *hostdeploy.Record
 	Deploy      *hostRecordView
+	// Waits is what waits for runs of the stack's jobs.
+	Waits *waitsView
 	// LastDeploy is who deployed last, and Sent is set once any request has
 	// been sent.
 	Sent       bool

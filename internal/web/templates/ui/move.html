@@ -12,7 +12,7 @@
   </div>
   <p id="move-app">{{.App}}</p>
   {{with .Progress}}<p id="move-progress" class="set-note">{{.}}</p>{{end}}
-  {{with .Why}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "move-why"))}}{{template "move-reason" .}}{{template "ui/alert-end"}}{{end}}
+  {{with .Why}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "move-why"))}}{{template "move-reason" .}}{{if eq .Code "job_running"}} <a id="jobs-refused-link" href="/stacks/{{$ref}}?tab=jobs">Jobs</a>{{end}}{{template "ui/alert-end"}}{{end}}
   {{if and .Request (eq .Step "down" "back_down")}}<p class="set-note"><a href="/stacks/{{$ref}}?tab=history">Its down in History</a></p>{{end}}
   {{if $own}}
   {{if or .CanContinue .CanCancel}}<div class="ui-actions">

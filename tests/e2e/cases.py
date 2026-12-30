@@ -436,15 +436,11 @@ def job(case):
 def meets(case):
     """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""
     brine = brine_of(case)
-    # The job has the app's data, so a deploy that replaces app would take it away.
-    s, _ = deployed(case, brine, jobs=(f'jobs {{ ["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; '
-                                      f'command {{ "sh"; "-c"; "sleep 45; echo ended >> /ctl/slow-ended" }} '
-                                      f'mounts {{ {mount("data")} {mount("ctl")} }} }} }}'))
+    s, _ = deployed(case, brine, jobs=slow_job(45))
     data = s.checksums()
 
     def runs():
-        status, body = brine.api("GET", f"/api/stacks/{s.at}/jobs/slow/runs")
-        return json.loads(body) if status == 200 else []
+        return runs_of(s)
 
     s.build(2, writes=False)
     run = s.op("job", {"job": "slow"})
@@ -463,6 +459,118 @@ def meets(case):
     ensure(ended_run(s, "slow", again["id"])["state"] == "succeeded", "the new run succeeds", runs())
     ensure(len(runs()) == 2, "it was started again once", runs())
     ensure(s.in_volume("ctl", "wc -l < /d/slow-ended").strip() == "1", "only the new run reached its end")
+    ensure(s.checksums() == data, "the data is as it was")
+
+
+def slow_job(seconds):
+    """a job that has the app's data, so a deploy that replaces app would take it away"""
+    return (f'jobs {{ ["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; '
+            f'command {{ "sh"; "-c"; "sleep {seconds}; echo ended >> /ctl/slow-ended" }} '
+            f'mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
+
+
+def runs_of(s, job="slow"):
+    status, body = s.brine.api("GET", f"/api/stacks/{s.at}/jobs/{job}/runs")
+    return json.loads(body) if status == 200 else []
+
+
+def started_job(s, job="slow"):
+    run = s.op("job", {"job": job})
+    ensure(run["status"] == 200, "the job starts", run["raw"])
+    return run["run"]
+
+
+def reached_end(s):
+    """how many runs of the slow job ran to their end"""
+    return int(s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null | wc -l"))
+
+
+def waits(case):
+    """a reviewed deploy and a Git auto-deploy wait for a job, across a restart of Brine, and then go out once"""
+    brine = brine_of(case)
+    s, _ = deployed(case, brine, jobs=slow_job(100))
+    g = case.stack(brine, "git")
+    for version in (1, 2):
+        g.build(version, f"localhost/{g.name}:c{version}", writes=False)
+    repo = f"/data/e2e-repos/{g.name}"
+
+    def commit(version):
+        local = os.path.join(case.options.work, case.short + "-compose.pkl")
+        with open(local, "w") as f:
+            f.write(g.recipe(image=f"localhost/{g.name}:c{version}", jobs=slow_job(100)))
+        case.engine.run("cp", local, f"{brine.name}:{repo}/compose.pkl")
+        brine.exec("sh", "-c", f"cd {repo} && chown root:root compose.pkl dill.pkl && git add -A && "
+                   "git -c user.name=e2e -c user.email=e2e@invalid commit -qm change")
+
+    brine.exec("sh", "-c", f"mkdir -p {repo} && git init -q -b main {repo}")
+    case.engine.run("cp", case.options.dill_pkl, f"{brine.name}:{repo}/dill.pkl")
+    commit(1)
+    status, body = brine.api("POST", "/api/stacks/git", {"name": g.name, "git": {"url": repo, "branch": "main"}})
+    ensure(status == 201, "made the Git stack", (status, body))
+    g.ok()
+    g.expect(1)
+
+    def waiting(stack):
+        status, body = brine.api("GET", f"/api/stacks/{stack.at}/waiting")
+        return json.loads(body) if status == 200 else {}
+
+    s.build(2, writes=False)
+    s_run, g_run = started_job(s), started_job(g)
+    commit(2)
+    status, body = brine.api("PATCH", f"/api/stacks/{g.at}/git", {"auto_deploy": True, "poll_interval": "1m", "read_only": True})
+    ensure(status in (200, 204), "turned auto-deploy on", (status, body))
+    plan = s.plan()
+    _, _, headers = brine.post(f"/web/stacks/{s.at}/host/apply", {"request": plan["request"], "confirm": s.name, "wait": "on"})
+    ensure(headers.get("X-Brine-Host-Apply") == "waiting", "the reviewed deploy waits", plan["text"][:600])
+    wait_for(lambda: waiting(g).get("deploy"), 80, "the auto-deploy to wait")
+    brine.kill()
+    brine.resume()
+    held = waiting(s).get("review") or {}
+    ensure([r["id"] for r in held.get("runs", [])] == [s_run], "it still waits for the run after a restart", held)
+    ensure(waiting(g).get("deploy"), "so does the auto-deploy", waiting(g))
+    ensure(s.on(1) and g.on(1), "nothing was changed meanwhile", (s.service(), g.service()))
+    for stack, run in ((s, s_run), (g, g_run)):
+        ended = ended_run(stack, "slow", run)
+        ensure(ended["state"] == "succeeded" and reached_end(stack) == 1, "the job was not cut off", ended)
+        stack.expect(2, 120)
+        wait_for(lambda: not {"review", "deploy"} & set(waiting(stack)), 60, "nothing to wait any more")
+        ensure(len(runs_of(stack)) == 1, "the job was not started again", runs_of(stack))
+
+
+def job_away(case):
+    """a job on a paired host while its agent, then its engine, is away: a run ends as it ended, never as a guess"""
+    brine = Brine(case, case.options.image, agents=True)
+    host = Paired(case, brine)  # skips where there is no second engine
+    brine.start()
+    host.start()
+    host.pair(case.options.image)
+    s, _ = deployed(case, brine, host=host.host, engine=host.engine, jobs=slow_job(25))
+    data = s.checksums()
+
+    def agent_back():
+        host.runner.run("start", host.agent)
+        wait_for(host.connected, 120, "the agent to reconnect", every=2)
+
+    # Back while it runs, and back once it has ended.
+    for number, away in enumerate((False, True), 1):
+        run = started_job(s)
+        host.runner.run("kill", host.agent)
+        if away:
+            wait_for(lambda: reached_end(s) == number, 90, "the job to end without the agent")
+        agent_back()
+        ended = ended_run(s, "slow", run)
+        ensure(ended["state"] == "succeeded", "the run is read as it ended", ended)
+        ensure(reached_end(s) == number and len(runs_of(s)) == number, "it ran once", runs_of(s))
+    if case.engine.kind == "docker":  # Podman has no engine that could go away
+        run = started_job(s)
+        host.outer.run("restart", "-t", "20", host.dind)
+        wait_for(lambda: host.engine.run("info", "--format", "{{.ID}}", check=False), 90, "the second engine")
+        host.runner.run("restart", host.agent)  # it is in the network of the engine's container
+        wait_for(host.connected, 120, "the agent to reconnect", every=2)
+        ended = ended_run(s, "slow", run)
+        ensure(ended["state"] in ("failed", "unknown") and reached_end(s) == 2, "a run cut off with its engine is no success", ended)
+        s.ok("start")
+        ensure(run_job(s, "slow", retry_job=True)["state"] == "succeeded", "the job can run again", runs_of(s))
     ensure(s.checksums() == data, "the data is as it was")
 
 
@@ -1637,6 +1745,8 @@ FEATURES = {
         "recipes": recipes,
         "job": job,
         "meets": meets,
+        "waits": waits,
+        "job-away": job_away,
         "runs": runs,
         "paired": paired,
         "alerts": alerts,
