@@ -59,6 +59,7 @@ func (s *Service) NotStartedAgain(id store.StackID) map[string]string {
 // requestEnded hears each request that got its outcome. One that may have
 // stopped a run, and did not itself end the job's, has the stack looked at.
 func (s *Service) requestEnded(rec *hostdeploy.Record) {
+	s.runsChanged(rec.StackID)
 	switch rec.ActionName() {
 	case hostdeploy.ActionStop, hostdeploy.ActionDown, hostdeploy.ActionTeardown,
 		hostdeploy.ActionJob, hostdeploy.ActionJobStart:
