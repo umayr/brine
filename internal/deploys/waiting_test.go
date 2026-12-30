@@ -135,6 +135,12 @@ func TestADeclineOverALaterRunNamesTheJob(t *testing.T) {
 func waits(t *testing.T, r *rig) *hostdeploy.Record {
 	t.Helper()
 	r.running(runOne, "backup", agentapi.JobOnDeploy_JOB_ON_DEPLOY_WAIT)
+	return reviewAndWait(t, r)
+}
+
+// reviewAndWait is waits once the host has the run.
+func reviewAndWait(t *testing.T, r *rig) *hostdeploy.Record {
+	t.Helper()
 	rec, err := r.Review(t.Context(), r.stack(t), hostdeploy.PlanInput{Stack: "web", Actor: "admin", Action: hostdeploy.ActionUp}, nil)
 	testutil.OK(t, err)
 	marked, err := r.WaitForJobs(t.Context(), r.stack(t), hostdeploy.ApplyInput{RequestID: rec.RequestID, Actor: "admin"}, false)
@@ -338,6 +344,8 @@ func TestTheLoopSleepsUntilSomethingWaits(t *testing.T) {
 		slept <- d
 		return nil
 	}
+	// Set up first: the loop looks at the host as it starts.
+	r.running(runOne, "backup", agentapi.JobOnDeploy_JOB_ON_DEPLOY_WAIT)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); r.RunWaits(ctx) }()
@@ -346,7 +354,7 @@ func TestTheLoopSleepsUntilSomethingWaits(t *testing.T) {
 		t.Fatal("a timer with nothing waiting", d)
 	default:
 	}
-	waits(t, r)
+	reviewAndWait(t, r)
 	if d := <-slept; d <= 0 || d > askEvery {
 		t.Error("slept", d)
 	}
