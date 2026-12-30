@@ -402,7 +402,7 @@ func wrongWords(run host.JobRunRecord) string {
 	case run.State == host.JobRunUnknown:
 		return "outcome unknown"
 	case run.ExitCode != nil && *run.ExitCode != 0 && (run.Reason == host.ReasonExited || run.Reason == ""):
-		return "exit " + strconv.Itoa(*run.ExitCode)
+		return "exited with " + strconv.Itoa(*run.ExitCode)
 	}
 	return cmp.Or(findings.ReasonWords(run.Reason), "failed")
 }
