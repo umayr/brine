@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -257,7 +258,7 @@ func newJobRunRow(run host.JobRunRecord, byID map[string]host.JobRunRecord, now 
 	case run.State == host.JobRunWaiting:
 		out.Said = "waits for " + waitsFor(run.WaitsFor)
 	case neverStarted:
-		out.Said = reasonWords(run.Reason)
+		out.Said = findings.ReasonWords(run.Reason)
 	default:
 		out.Said = jobLength(run.Length())
 	}
@@ -290,7 +291,7 @@ func newJobRunRow(run host.JobRunRecord, byID map[string]host.JobRunRecord, now 
 		// The line above a run that did not start says the reason already, and
 		// an exit code says it of one that exited.
 		if why == "" && !neverStarted && run.Reason != host.ReasonExited {
-			why = reasonWords(run.Reason)
+			why = findings.ReasonWords(run.Reason)
 		}
 		// The line above gives the exit code already.
 		if run.ExitCode == nil || why != "exit code "+strconv.Itoa(*run.ExitCode) {
@@ -380,32 +381,6 @@ func aboutWord(kind host.ResourceKind) string {
 	return "About"
 }
 
-func reasonWords(reason host.Reason) string {
-	switch reason {
-	case "":
-		return ""
-	case host.ReasonExited:
-		return "exited"
-	case host.ReasonTimeout:
-		return "timed out"
-	case host.ReasonOutOfMemory:
-		return "out of memory"
-	case host.ReasonImageUnavailable:
-		return "image not pulled"
-	case host.ReasonSecretFileUnavailable:
-		return "secret file not readable"
-	case host.ReasonJobFailed:
-		return "a job it needs failed"
-	case host.ReasonUnhealthy:
-		return "a service it needs is unhealthy"
-	case host.ReasonCheckFailed:
-		return "something it needs is missing"
-	case host.ReasonEngineError:
-		return "engine error"
-	}
-	return strings.ReplaceAll(string(reason), "_", " ")
-}
-
 // wrongWords is the row's note of a last run that failed or is unknown.
 func wrongWords(run host.JobRunRecord) string {
 	switch {
@@ -414,7 +389,7 @@ func wrongWords(run host.JobRunRecord) string {
 	case run.ExitCode != nil && *run.ExitCode != 0 && (run.Reason == host.ReasonExited || run.Reason == ""):
 		return "exit " + strconv.Itoa(*run.ExitCode)
 	}
-	return cmp.Or(reasonWords(run.Reason), "failed")
+	return cmp.Or(findings.ReasonWords(run.Reason), "failed")
 }
 
 func onDeployWords(on host.JobOnDeploy) string {
