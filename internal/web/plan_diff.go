@@ -42,6 +42,15 @@ type hostContainer struct {
 	Created   time.Time
 }
 
+// jobChanges are the jobs that plan changes. They change no container.
+func jobChanges(plan *agentapi.DeployPlan) []hostChange {
+	var out []hostChange
+	for _, j := range plan.GetJobs() {
+		out = append(out, hostChange{Verb: j.Verb(), Kind: "job", Name: j.GetJob()})
+	}
+	return out
+}
+
 // hostCommands are the commands of one job or snapshot block that differ from
 // what the host last deployed or ran.
 type hostCommands struct {
@@ -139,6 +148,7 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			d.Changes = append(d.Changes, ch)
 		}
 	}
+	d.Changes = append(d.Changes, jobChanges(plan)...)
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
