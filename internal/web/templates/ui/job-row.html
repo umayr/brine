@@ -6,7 +6,7 @@
     {{- if .Note}}<span class="job-note" data-job-note>{{.Note}}{{if .LastSuccess.ISO}} · last success {{template "ui/time" .LastSuccess}}{{end}}</span>{{end}}</span>
   <span class="job-next" data-job-next{{with .NextExact}} data-tip="{{.}}"{{end}}>{{.Next}}</span>
   <span class="stack-row-acts job-acts">
-    {{- if .CanRun}}{{if .Current}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-run" data-job-act="stop"{{if .Stopping}} disabled{{end}} aria-label="Stop {{.Name}}" hx-post="/web/stacks/{{.Ref}}/job-tab/{{.Name}}/stop" hx-vals='{"run":"{{.Current}}"}' hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>Stop</button>
+    {{- if .CanRun}}{{if .Current}}{{if not .Unstoppable}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-run" data-job-act="stop"{{if .Stopping}} disabled{{end}} aria-label="Stop {{.Name}}" hx-post="/web/stacks/{{.Ref}}/job-tab/{{.Name}}/stop" hx-vals='{"run":"{{.Current}}"}' hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>Stop</button>{{end}}
     {{- else if not .Removed}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-run" data-job-act="run" aria-label="Run now {{.Name}}" hx-post="/web/stacks/{{.Ref}}/job-tab/{{.Name}}/run" hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>Run now</button>{{end}}{{end}}</span>
   {{- with .Refusal}}<div class="job-refusal" data-job-refusal>{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{if $.Retry}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-run-job aria-controls="host-job-form">Run job</button>{{end}}</div>{{end}}
   <div class="stack-row-more" id="{{$id}}" hidden>
@@ -27,7 +27,8 @@
           {{- else if .Log}}{{$live := eq .Log "live"}}{{/* Kept as it is when the row is drawn again; a run that ended has another ID, so that its log is read once more. */}}<div class="job-log" id="{{$run}}-{{if $live}}live{{else}}log{{end}}" hx-preserve="true"{{if $live}} data-job-log-live{{end}} hx-get="/web/stacks/{{$.Ref}}/job-tab/{{$job}}/runs/{{.ID}}/log" hx-trigger="intersect once, job-log" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":20000}'><p class="ui-none" role="status">Loading log…</p></div>{{end}}
         </div>
       </section>
-      {{- else}}<p class="ui-none">{{if .RunsUnread}}Runs not readable{{else}}Never ran{{end}}</p>{{end}}
+      {{- else}}<p class="ui-none">{{if .RunsUnread}}Runs not readable{{else}}No runs{{end}}</p>{{end}}
+      {{- if and .RunsUnread .Runs}}<p class="ui-none">Runs not readable</p>{{end}}
     </div>
   </div>
 </li>{{end}}

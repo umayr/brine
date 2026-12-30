@@ -224,7 +224,7 @@ func TestStackJobsTab(t *testing.T) {
 		}
 	}
 	f.listErr, f.runsErr = nil, errors.New("unread")
-	if body := get(tab).Body.String(); !strings.Contains(body, "Runs not readable") || strings.Contains(body, "Never ran</p>") {
+	if body := get(tab).Body.String(); !strings.Contains(body, "Runs not readable") || strings.Contains(body, "No runs</p>") {
 		t.Errorf("runs unread: %s", body)
 	}
 	f.runsErr, f.logErr = nil, errors.New("hunter2")
@@ -287,10 +287,10 @@ func TestStackJobRows(t *testing.T) {
 			mark: "off", label: "Stopped", next: "by hand", says: []string{"by the deploy of <time data-clock", "Started again", "after the deploy"}},
 		{name: "unknown", run: ptr(run(host.JobRunUnknown)), mark: "unknown", label: "Unknown", note: "outcome unknown", next: "by hand"},
 		{name: "schedule that does not run", run: ptr(run(host.JobRunSucceeded)), job: StackJob{Schedule: "daily at 03:15 (UTC)", Off: "schedule off"}, mark: "ok", label: "Succeeded", next: "schedule off"},
-		{name: "no longer in the recipe", job: StackJob{JobStatus: host.JobStatus{Removed: true}}, mark: "off", label: "Never ran", next: "removed"},
-		{name: "never ran", job: StackJob{Schedule: "daily 03:15"}, mark: "off", label: "Never ran", next: "next unknown", says: []string{"Never ran</p>", "not known"}},
+		{name: "no longer in the recipe", job: StackJob{JobStatus: host.JobStatus{Removed: true}}, mark: "off", label: "No runs", next: "removed"},
+		{name: "no runs", job: StackJob{Schedule: "daily 03:15"}, mark: "off", label: "No runs", next: "next unknown", says: []string{"No runs</p>", "not known"}},
 		{name: "left out", job: StackJob{JobStatus: host.JobStatus{Skipped: 2, SkippedAt: ago(time.Minute), Usual: 48 * time.Second, OnDeploy: host.JobWait}},
-			mark: "off", label: "Never ran", next: "by hand", says: []string{"2 times", "still ran", "48 s", "<dd>waits</dd>"}},
+			mark: "off", label: "No runs", next: "by hand", says: []string{"2 times", "still ran", "48 s", "<dd>waits</dd>"}},
 	} {
 		job := c.job
 		job.Name = "media-sync"

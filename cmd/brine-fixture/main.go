@@ -406,6 +406,9 @@ func main() {
 	}
 	if *syntheticJobs {
 		pages.StackJobs = newFixtureJobs(time.Now())
+		if err := seedNightlyRuns(service.Requests.Store, idOf(jobsStack), time.Now().UTC()); err != nil {
+			log.Fatal(err)
+		}
 	}
 	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)
