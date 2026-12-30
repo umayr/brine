@@ -31,7 +31,7 @@
     <a class="runs-name" href="/stacks/{{.At}}{{if .RequestID}}?tab=history{{end}}">{{.Stack}}</a>
     <span class="runs-what">{{with .Host}}on {{.}}{{end}}</span>
     <span>{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" (eq .Label "Succeeded"))}}</span>
-    {{if or .Why .Changes .Crashed}}<span class="runs-detail">{{if .Crashed}}<span>It had crashed, so it is not passed over as stopped.</span>{{end}}{{with .Why}}<span>{{.}}</span>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
+    {{if or .Why .Changes .Crashed}}<span class="runs-detail">{{if .Crashed}}<span>It had crashed, so it is not passed over as stopped.</span>{{end}}{{with .Why}}<span>{{.}}</span>{{end}}{{if eq .Reason "job_running"}}<a data-jobs-link href="/stacks/{{.At}}?tab=jobs">Jobs</a>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
   </li>
   {{end}}
 </ol>

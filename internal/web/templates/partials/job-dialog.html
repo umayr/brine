@@ -1,5 +1,5 @@
 {{/* What a deploy asks while jobs that it is in the way of run, from web.jobDialog. Its buttons say which was chosen
-     with data-job-choice: cancel, wait or restart. */ -}}
+     with data-job-choice: cancel, wait or restart (host-deploy.js). */ -}}
 <dialog id="job-dialog" class="ui-dialog" aria-labelledby="job-dialog-title" aria-describedby="job-dialog-text">
   <div class="ui-dialog-panel">
     <h2 id="job-dialog-title" class="ui-dialog-title">{{.Title}}</h2>
@@ -8,9 +8,9 @@
       {{if gt (len .Jobs) 1}}<ul class="ui-dialog-text">{{range .Jobs}}<li><b>{{.Name}}</b>{{if .Started.ISO}} started {{template "ui/time" .Started}}{{with .Usual}}, usually takes {{.}}{{end}}{{else}}{{with .Usual}} usually takes {{.}}{{end}}{{end}}</li>{{end}}</ul>{{end}}
     </div>
     <div class="ui-dialog-actions">
-      <button type="button" class="ui-button ui-button-ghost" data-job-choice="cancel" data-dialog-close autofocus>Cancel</button>
-      <button type="button" class="ui-button {{if .Restart}}ui-button-outline{{else}}ui-button-primary{{end}}" data-job-choice="wait">{{if eq (len .Jobs) 1}}Wait for it{{else}}Wait for them{{end}}</button>
-      {{if .Restart}}<button type="button" class="ui-button ui-button-primary" data-job-choice="restart">{{if eq (len .Jobs) 1}}Restart job{{else}}Restart jobs{{end}}</button>{{end}}
+      <button type="button" id="job-dialog-cancel" class="ui-button ui-button-ghost" data-job-choice="cancel" data-dialog-close autofocus>Cancel</button>
+      <button type="button" id="job-dialog-wait" class="ui-button {{if .Restart}}ui-button-outline{{else}}ui-button-primary{{end}}" data-job-choice="wait">{{if eq .Count 1}}Wait for it{{else}}Wait for them{{end}}</button>
+      {{if .Restart}}<button type="button" id="job-dialog-restart" class="ui-button ui-button-primary" data-job-choice="restart" data-job-runs="{{.Runs}}">{{.Stop}} {{if eq .Count 1}}job{{else}}jobs{{end}}</button>{{end}}
     </div>
   </div>
 </dialog>

@@ -117,6 +117,8 @@ type jobRow struct {
 	Note            string
 	LastSuccess     hostStamp
 	Next, NextExact string
+	// NotStarted says why a job that a deploy stopped was not started again.
+	NotStarted string
 	// Current is the run that waits or runs.
 	Current string
 	// Stopping is a current run that was asked to end and has not yet.
@@ -169,7 +171,20 @@ func (h *jobPages) row(ctx context.Context, r *http.Request, stack *store.Stack,
 	}
 	row := newJobRow(job, runs, err != nil, now)
 	row.Ref, row.may = h.at(stack), mayOf(r)
+	if h.Deploys != nil {
+		if why, not := h.Deploys.NotStartedAgain(stack.ID)[job.Name]; not {
+			row.notStarted(why)
+		}
+	}
 	return row
+}
+
+// notStarted notes on the row of a job that does not run that a deploy stopped
+// it and it was not started again.
+func (row *jobRow) notStarted(why string) {
+	if row.Current == "" {
+		row.Note, row.LastSuccess, row.NotStarted = "not started again", hostStamp{}, waitReason(why)
+	}
 }
 
 func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Time) jobRow {

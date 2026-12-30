@@ -14,10 +14,11 @@
   document.body.addEventListener('brine-host-notice', event => {
     const notice = document.getElementById('host-action-notice');
     if (!notice) return;
-    const { title, text, tone } = event.detail || {};
+    const { title, text, tone, jobs } = event.detail || {};
     if (!text) { notice.hidden = true; return; }
     notice.querySelector('[data-notice-title]').textContent = title || '';
     notice.querySelector('[data-notice-text]').textContent = text;
+    if (jobs) notice.querySelector('[data-notice-text]').append(' ', Object.assign(document.createElement('a'), { href: jobs, textContent: 'Jobs', id: 'jobs-refused-link' }));
     level(notice, tone === 'warn' || !tone ? 'unknown' : 'wrong');
     notice.hidden = false;
   });
