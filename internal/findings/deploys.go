@@ -91,6 +91,20 @@ func (j *judging) coveredJobs() map[string]bool {
 	return covered
 }
 
+// backedUpSince reports whether a run of the stack's backup schedule, a job or
+// a save, succeeded after at. Runs that were not read say nothing.
+func (j *judging) backedUpSince(stack string, at time.Time) bool {
+	return j.StackBackupsRead == Done && slices.ContainsFunc(j.StackBackups, func(b StackBackup) bool {
+		success := b.Success
+		if b.Last != nil {
+			if tone, _, _ := BackupResult(b.Last); tone == "ok" {
+				success = b.Last
+			}
+		}
+		return b.Stack == stack && success != nil && success.CreatedAt.After(at)
+	})
+}
+
 func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bool) []Finding {
 	var out []Finding
 	for _, key := range slices.Sorted(maps.Keys(latest)) {
@@ -99,6 +113,11 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 			continue
 		}
 		if f, ok := DeployFinding(d, j.now, j.PendingAfter); ok {
+			// The schedule may have gone from saving to a job, whose runs are
+			// never a newer save.
+			if f.Kind == DeployFailed && f.Backup && d.Record.ActionName() == hostdeploy.ActionSave && j.backedUpSince(d.Stack, d.Record.Sent()) {
+				continue
+			}
 			f.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
 			out = append(out, f)
 			j.toldJobs[key] = true
