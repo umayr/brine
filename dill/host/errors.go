@@ -80,6 +80,9 @@ const (
 	// ReasonReadFailed is a listing or a read of a stack's data that did not
 	// complete.
 	ReasonReadFailed Reason = "read_failed"
+	// ReasonLogUnavailable is [Host.JobLog] of a run that has not ended whose
+	// output cannot be shown: Detail says why. It is not ReasonNotFound.
+	ReasonLogUnavailable Reason = "log_unavailable"
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"

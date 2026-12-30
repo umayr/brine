@@ -164,14 +164,23 @@ func (h *Host) knownValues(stack string, hidden jobHidden, state orchestrator.Jo
 	return values, true
 }
 
-// keepRunLog keeps what the run's container wrote, in all of its attempts. An
-// error is an engine that does not answer, or a caller that left.
-func (h *Host) keepRunLog(ctx context.Context, engine orchestrator.Engine, engineID, stack string, run jobRunEntry) (JobLogState, error) {
+// runOutput is what a run's container has written, in all of its attempts, and
+// the values to remove from it.
+type runOutput struct {
+	wrote  tailWriter
+	values []string
+	whole  bool // values are all that Dill knows of the run
+	failed bool // the engine did not give the output
+}
+
+// readRunOutput reads it. An error is an engine that does not answer, a caller
+// that left, or [orchestrator.ErrNotFound] for a container that is gone.
+func (h *Host) readRunOutput(ctx context.Context, engine orchestrator.Engine, stack string, run jobRunEntry) (runOutput, error) {
 	read, cancel := context.WithTimeout(ctx, jobLogTimeout)
 	defer cancel()
-	wrote := &tailWriter{limit: coordination.MaxJobLog}
+	out := runOutput{wrote: tailWriter{limit: coordination.MaxJobLog}}
 	// One line more than is kept, to tell that there were more.
-	logErr := engine.Logs(read, run.Container, orchestrator.LogOptions{Tail: jobLogLines + 1}, wrote)
+	out.failed = engine.Logs(read, run.Container, orchestrator.LogOptions{Tail: jobLogLines + 1}, &out.wrote) != nil
 	// Read after the log, this also tells an engine that is gone from a log that
 	// cannot be read.
 	state, err := readWithin(ctx, func(ctx context.Context) (orchestrator.JobState, error) {
@@ -179,14 +188,143 @@ func (h *Host) keepRunLog(ctx context.Context, engine orchestrator.Engine, engin
 	})
 	switch {
 	case ctx.Err() != nil:
-		return "", ctx.Err()
+		return out, ctx.Err()
+	case err != nil:
+		return out, err
+	}
+	out.values, out.whole = h.knownValues(stack, run.jobHidden, state)
+	return out, nil
+}
+
+// keepRunLog keeps what the run's container wrote. An error is an engine that
+// does not answer, or a caller that left.
+func (h *Host) keepRunLog(ctx context.Context, engine orchestrator.Engine, engineID, stack string, run jobRunEntry) (JobLogState, error) {
+	out, err := h.readRunOutput(ctx, engine, stack, run)
+	switch {
 	case errors.Is(err, orchestrator.ErrNotFound):
 		return JobLogUnavailable, nil
 	case err != nil:
 		return "", err
 	}
-	values, whole := h.knownValues(stack, run.jobHidden, state)
-	// keepJobLog drops the first line of a cut log.
-	wrote.cut = wrote.cut || bytes.Count(wrote.data, []byte("\n")) > jobLogLines
-	return h.keepJobLog(engineID, stack, run.ID, wrote, values, whole && logErr == nil), nil
+	// redactedLog drops the first line of a cut log.
+	out.wrote.cut = out.wrote.cut || bytes.Count(out.wrote.data, []byte("\n")) > jobLogLines
+	return h.keepJobLog(engineID, stack, run.ID, &out.wrote, out.values, out.whole && !out.failed), nil
+}
+
+// redactedLog is the output as it may be shown: plain text without the values,
+// at most as much as is kept of a run, and whether that is only its end. It
+// reports false when all there is is a line that lost its start.
+func redactedLog(wrote *tailWriter, values []string) (text string, short, ok bool) {
+	text, short = plainText(wrote.data), wrote.cut
+	if short {
+		// Half a value would not be found: the line that lost its start goes.
+		if _, text, ok = strings.Cut(text, "\n"); !ok {
+			return "", true, false
+		}
+	}
+	text = config.Redact(text, values)
+	// Values shorter than what stands for them can make it longer.
+	if over := len(text) + 1 - coordination.MaxJobLog; over > 0 {
+		text, short = strings.ToValidUTF8(text[over:], ""), true
+	}
+	return text, short, true
+}
+
+// keepJobLog keeps what a run wrote, before the run is recorded as ended. whole
+// says that values are all that Dill knows: without them nothing is kept, since
+// one could then not be found in the output.
+func (h *Host) keepJobLog(engineID, stack, run string, wrote *tailWriter, values []string, whole bool) JobLogState {
+	if !whole {
+		return JobLogUnavailable
+	}
+	text, short, ok := redactedLog(wrote, values)
+	if !ok {
+		return JobLogUnavailable
+	}
+	if h.state.WriteJobLog(engineID, stack, run, []byte(strings.TrimSuffix(text, "\n")+"\n")) != nil {
+		return JobLogUnavailable
+	}
+	if short {
+		return JobLogCut
+	}
+	return JobLogKept
+}
+
+// JobLog is what a run wrote, at most its last 256 KB, without the values Dill
+// knows, as in every Detail. An app can print others, so it is for those who
+// may read the stack's logs. The state is [JobLogKept], or [JobLogCut] when
+// only the end is there.
+//
+// Of a run that has ended it is what was kept: the run's Log says whether there
+// is anything, and without that the error is [ReasonNotFound]. Of one that has
+// not ended and has had an attempt it is what its container has written so far,
+// without a last line that is not finished. It is [ReasonLogUnavailable] when a
+// value to remove cannot be read again, as of a secret file that was replaced,
+// or the engine no longer has the output. Nothing is written.
+func (h *Host) JobLog(ctx context.Context, stack, job, run string) (string, JobLogState, error) {
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return "", JobLogNone, planError(ctx, err, nil)
+	}
+	defer engine.Close()
+	engineID, err := h.identify(ctx, engine)
+	if err != nil {
+		return "", JobLogNone, planError(ctx, err, nil)
+	}
+	file, err := h.readJobs(engineID, stack)
+	if err != nil {
+		return "", JobLogNone, err
+	}
+	found := file.entry(job, run)
+	switch {
+	case found == nil:
+		return "", JobLogNone, &Error{Reason: ReasonNotFound}
+	case !found.State.Ended() && found.Attempt > 0:
+		return h.runningJobLog(ctx, engine, stack, *found)
+	case found.Log != JobLogKept && found.Log != JobLogCut:
+		return "", JobLogNone, &Error{Reason: ReasonNotFound}
+	}
+	data, err := h.state.ReadJobLog(engineID, stack, run)
+	if err != nil {
+		return "", JobLogNone, journalError(err)
+	}
+	if data == nil {
+		return "", JobLogNone, &Error{Reason: ReasonNotFound}
+	}
+	// An empty output is kept as one byte, so that it is not taken for none.
+	return strings.TrimSuffix(string(data), "\n"), found.Log, nil
+}
+
+// runningJobLog is what a run that has not ended has written so far.
+func (h *Host) runningJobLog(ctx context.Context, engine orchestrator.Engine, stack string, run jobRunEntry) (string, JobLogState, error) {
+	unavailable := func(why string) (string, JobLogState, error) {
+		return "", JobLogNone, &Error{Reason: ReasonLogUnavailable, Detail: why}
+	}
+	out, err := h.readRunOutput(ctx, engine, stack, run)
+	switch {
+	case errors.Is(err, orchestrator.ErrNotFound):
+		return unavailable("the run's container is gone")
+	case err != nil:
+		return "", JobLogNone, planError(ctx, err, nil)
+	case !out.whole:
+		return unavailable("a value to remove from it cannot be read again")
+	case out.failed:
+		return unavailable("the engine did not give the container's output")
+	}
+	data := out.wrote.data
+	end := bytes.LastIndexByte(data, '\n') + 1
+	// An unfinished line is one of those asked for too.
+	lines := bytes.Count(data, []byte("\n"))
+	if end < len(data) {
+		lines++
+	}
+	out.wrote.cut = out.wrote.cut || lines > jobLogLines
+	// Half a value would not be found: a line that is not finished is left out.
+	out.wrote.data = data[:end]
+	text, short, _ := redactedLog(&out.wrote, out.values)
+	state := JobLogKept
+	if short {
+		state = JobLogCut
+	}
+	return strings.TrimSuffix(text, "\n"), state, nil
 }

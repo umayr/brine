@@ -130,7 +130,7 @@ jobs { ["report"] {
 	if run := r.ran("report"); run.State != host.JobRunSucceeded || run.Log != host.JobLogUnavailable {
 		t.Fatalf("%+v", run)
 	}
-	_, err := r.h.JobLog(context.Background(), "app", "report", id)
+	_, _, err := r.h.JobLog(context.Background(), "app", "report", id)
 	if failure, ok := err.(*host.Error); !ok || failure.Reason != host.ReasonNotFound {
 		t.Fatal(err)
 	}

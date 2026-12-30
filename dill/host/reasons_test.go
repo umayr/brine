@@ -23,6 +23,7 @@ var contractReasons = []string{
 	"file_refused", "read_failed",
 	"exited", "out_of_memory",
 	"job_running",
+	"log_unavailable",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {

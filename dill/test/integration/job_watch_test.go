@@ -34,6 +34,8 @@ func TestHostWatchJobs(t *testing.T) {
 		job("late", forever, "timeout = 3.s")+
 		job("twice", `"echo tried; exit 1"`, "attempts = 2")+
 		job("slow", forever, "")+
+		// The last line is not finished while it runs.
+		job("chatty", `"trap 'exit 0' TERM; echo token=$TOKEN; printf half=$TOKEN; while true; do sleep 1; done"`, `environment { ["TOKEN"] = read("env:VALUE") }`)+
 		job("alone", `"sleep 3; echo unwatched"`, "")+
 		`}`, map[string]string{"db": sleeper("")})
 	const value = "planted-value-one"
@@ -92,7 +94,7 @@ func TestHostWatchJobs(t *testing.T) {
 			if run.State != state || run.Log != host.JobLogKept {
 				t.Fatalf("%s: %+v", name, run)
 			}
-			text, err := h.JobLog(f.ctx, f.stack, name, run.ID)
+			text, _, err := h.JobLog(f.ctx, f.stack, name, run.ID)
 			if err != nil || strings.Contains(text, value) {
 				t.Fatalf("%s: %q %v", name, text, err)
 			}
@@ -127,12 +129,36 @@ func TestHostWatchJobs(t *testing.T) {
 		t.Fatalf("%q %+v", text, run)
 	}
 
+	// Its log is read while it runs.
 	id := start("slow")
-	for deadline := time.Now().Add(time.Minute); !strings.Contains(runEngine(t, f.env, "logs", container(id)), "begun"); time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("slow never began")
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		text, state, err := f.h.JobLog(f.ctx, f.stack, "slow", id)
+		if err == nil && state == host.JobLogKept && text == "begun" {
+			break
+		}
+		var failure *host.Error
+		if err != nil && (!errors.As(err, &failure) || failure.Reason != host.ReasonNotFound) || time.Now().After(deadline) {
+			t.Fatalf("the log of slow as it runs: %q %q %v %s", text, state, err, failureDetail(err))
 		}
 	}
+	// And that of one that has a known value in what it wrote.
+	id2 := start("chatty")
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		text, _, err := f.h.JobLog(f.ctx, f.stack, "chatty", id2)
+		if strings.Contains(text, value) {
+			t.Fatal("a value is in the log as it runs")
+		}
+		if err == nil && text == "token=[redacted]" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the log of chatty as it runs: %q %v %s", text, err, failureDetail(err))
+		}
+	}
+	if err := f.h.StopJobRun(f.ctx, f.stack, id2, "a test"); err != nil {
+		t.Fatal(err, failureDetail(err))
+	}
+	ended(f.h, "chatty", host.JobRunStopped)
 	if err := f.h.StopJobRun(f.ctx, f.stack, id, "a test"); err != nil {
 		t.Fatal(err, failureDetail(err))
 	}

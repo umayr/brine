@@ -100,7 +100,7 @@ func TestHostUpdateAgainstARunningJob(t *testing.T) {
 	if got.State != host.JobRunStopped || got.StoppedByDeploy != id || !got.ReplacementDue || got.Log != host.JobLogKept || service1("db") == db {
 		t.Fatalf("%+v", got)
 	}
-	if text, err := f.h.JobLog(f.ctx, f.stack, "long", run); err != nil || text != "begun" {
+	if text, _, err := f.h.JobLog(f.ctx, f.stack, "long", run); err != nil || text != "begun" {
 		t.Fatalf("%q %v", text, err)
 	}
 }
