@@ -21,7 +21,7 @@ For **Stop**, **Down** and **Teardown** the button is **Stop job**. The job does
 
 You can close the page while a deploy waits. The stack's **Overview** shows **Waits for job** and its name. Press **Cancel** there to end the wait.
 
-If you press **Plan** again, the waiting deploy is dropped.
+You can still press **Plan**. The new plan replaces the waiting deploy only when you apply it.
 
 ## Decide it in the recipe
 
