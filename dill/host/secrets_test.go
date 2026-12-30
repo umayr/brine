@@ -203,6 +203,10 @@ services {
 	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("app", "conflict.pkl")
 	refusedWith(t, err, host.ReasonInvalidConfig)
+	var refusal *host.Error
+	if !errors.As(err, &refusal) || len(refusal.Secrets) != 1 || refusal.Secrets[0].Name != "db" || refusal.Secrets[0].Status != host.SecretConflictingGrants {
+		t.Fatalf("the conflicting secret is not named: %+v", refusal)
+	}
 	// A grant that no declaration backs.
 	_, err = requirements("app", "undeclared.pkl")
 	refusedWith(t, err, host.ReasonInvalidConfig)
