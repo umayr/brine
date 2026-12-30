@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,13 +38,13 @@ func TestAMissedScheduledJobIsAlertedOfOnce(t *testing.T) {
 		testutil.OK(t, os.WriteFile(filepath.Join(rig.s.Config.DataDir, scheduleFile), data, 0o600))
 		rig.restart()
 	}
-	const found = "Missed 07:40: Job migrate was not started by its schedule. Nothing could start it in time."
+	const found = "Missed %s 07:40: Job migrate was not started by its schedule. Nothing could start it in time."
 
-	kept("2026-12-30T07:40:00Z")
-	rig.expect("missed", 1, found)
-	rig.expect("still", 1, found)
+	kept("2026-03-10T07:40:00Z")
+	rig.expect("missed", 1, fmt.Sprintf(found, "10 Mar"))
+	rig.expect("still", 1, fmt.Sprintf(found, "10 Mar"))
 	kept("")
 	rig.expect("started", 1)
-	kept("2026-12-31T07:40:00Z")
-	rig.expect("missed again", 2, found)
+	kept("2026-03-11T07:40:00Z")
+	rig.expect("missed again", 2, fmt.Sprintf(found, "11 Mar"))
 }

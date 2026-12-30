@@ -136,7 +136,7 @@ for (const theme of ['light', 'dark']) {
         const first = await row(page, 'media-sync').locator('[data-job-run]').first().boundingBox();
         expect(at.y + at.height).toBeLessThanOrEqual(first.y);
         await page.locator('#job-media-sync-opens').focus();
-        for (const next of [stop, page.locator('#job-media-sync-run-sync4-opens')]) {
+        for (const next of [stop, act(page, 'media-sync', 'pause'), page.locator('#job-media-sync-run-sync4-opens')]) {
           await page.keyboard.press('Tab');
           await expect(next).toBeFocused();
         }
@@ -155,6 +155,11 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
+test('a missed time is said in the row', async ({ page }) => {
+  await open(page);
+  await expect(row(page, 'dump-databases').locator('[data-job-note]')).toContainText(/missed .*03:15, the host is not connected/);
+});
+
 test('a job is run and stopped from its row', async ({ page }) => {
   await open(page);
   await page.locator('#job-dump-databases-opens').click();
@@ -170,6 +175,29 @@ test('a job is run and stopped from its row', async ({ page }) => {
   await button.click();
   await expect(button).toHaveText('Run now');
   await expect(row(page, 'dump-databases')).toContainText('by admin');
+});
+
+test('a schedule is paused and resumed from its row, by keyboard alone', async ({ page }) => {
+  await open(page);
+  const job = row(page, 'dump-databases'), pause = act(page, 'dump-databases', 'pause');
+  const next = job.locator('[data-job-next]');
+  await expect(next).toContainText('03:15');
+  await page.locator('#job-dump-databases-opens').press('Enter');
+  await expect(job.locator('[data-job-zone]')).toContainText('UTC');
+  await pause.press('Enter');
+  await expect(pause).toHaveText('Resume');
+  await expect(pause).toBeFocused();
+  await expect(next).toHaveText('paused');
+  await expect(job.locator('[data-job-paused]')).toContainText('by admin');
+  // Run now is still there.
+  await expect(act(page, 'dump-databases', 'run')).toBeVisible();
+  await pause.press('Enter');
+  await expect(pause).toHaveText('Pause');
+  await expect(next).toContainText('03:15');
+  await expect(job.locator('[data-job-paused]')).toHaveCount(0);
+
+  // One that a person runs has no schedule to pause.
+  await expect(act(page, 'refresh-posters', 'pause')).toHaveCount(0);
 });
 
 test('a refusal is said in the row, and stays when the list is read again', async ({ page }) => {

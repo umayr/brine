@@ -37,11 +37,12 @@ func TestSettingsFile(t *testing.T) {
 	}
 
 	no, days, tries := false, 5, 4
-	network, every := "10.200.0.0/16", settingsfile.Seconds(24*3600)
+	zone, network, every := "Asia/Karachi", "10.200.0.0/16", settingsfile.Seconds(24*3600)
 	file := &settingsfile.File{
 		Path:         "/config/brine.pkl",
 		Updates:      settingsfile.Updates{Check: &no, WaitDays: &days},
 		Reliability:  settingsfile.Reliability{Tries: &tries},
+		JobSchedules: settingsfile.JobSchedules{TimeZone: &zone},
 		Git:          settingsfile.Git{PollInterval: &every},
 		Networks:     settingsfile.Networks{Range: &network},
 		Groups:       map[string][]string{"home": {"local/example", "local/not-there"}},
@@ -93,6 +94,7 @@ func TestSettingsFile(t *testing.T) {
 		"/settings/general/network-range":              {"range": {"10.9.0.0/16"}},
 		"/settings/tokens/days":                        {"days": {"3"}},
 		"/settings/agents":                             {"on": {"on"}},
+		"/settings/time-zone":                          {"zone": {"Europe/Berlin"}},
 		"/settings/reliability":                        {"tries": {"9"}, "minutes": {"5"}, "alert_minutes": {"10"}},
 		"/settings/backup/destinations":                {"name": {"nas"}, "kind": {"restic"}, "address": {"rest:https://other.example.com/app"}, "keep": {"1"}, "read_days": {"1"}, "variable": {""}, "connection": {""}, "path": {""}, "key": {""}, "version": {""}},
 		"/settings/backup/destinations/delete":         {"name": {"nas"}},
@@ -113,6 +115,8 @@ func TestSettingsFile(t *testing.T) {
 	}
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPut, "/api/groups/" + saved.ID, `{"name":"home","stacks":[],"version":1}`},
+		{http.MethodPut, "/api/time-zone", `{"zone":"Europe/Berlin"}`},
+		{http.MethodDelete, "/api/time-zone", ""},
 		{http.MethodPost, "/api/groups", `{"name":"home","stacks":[]}`},
 		{http.MethodDelete, "/api/groups/" + saved.ID + "?version=1", ""},
 	} {
@@ -180,5 +184,8 @@ func TestSettingsFile(t *testing.T) {
 	s = remake(t, s, func(d *Deps) { d.Settings = read })
 	if s.deploys.Updates().DefaultWait() != 5 || s.deploys.Updates().Enabled() {
 		t.Errorf("the export does not give the settings:\n%s", export.Body)
+	}
+	if name, _, err := s.deploys.TimeZone(); err != nil || name != zone {
+		t.Errorf("the export gives the time zone %q, %v", name, err)
 	}
 }

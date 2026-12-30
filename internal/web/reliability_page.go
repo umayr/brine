@@ -30,6 +30,7 @@ type reliabilitySettingsData struct {
 	// Without are the hosts whose agent has no deploy access.
 	Without []string
 	Limits  *limitsData
+	Zone    *timeZoneData
 }
 
 func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +50,7 @@ func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request
 			d.Without = append(d.Without, host.Name)
 		}
 	}
-	d.Limits = h.limitsOf()
+	d.Limits, d.Zone = h.limitsOf(), h.timeZoneOf()
 	h.render(w, "settings/reliability.html", d)
 }
 

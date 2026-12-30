@@ -57,6 +57,11 @@ func (s *Server) applySettingsFile() error {
 	if err := s.limits.CheckFile(); err != nil {
 		return wrong("limits", err)
 	}
+	if zone := f.JobSchedules.TimeZone; zone != nil {
+		if err := s.deploys.FixTimeZone(*zone); err != nil {
+			return wrong("jobSchedules", err)
+		}
+	}
 	if f.Tokens.EndAfter != nil {
 		s.Auth.FixTokenDays(f.Tokens.EndAfter.Days())
 	}

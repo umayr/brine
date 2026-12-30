@@ -9,6 +9,9 @@
   const exact = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
   // A refusal stays with its row until something else is asked of the job.
   const refusals = new Map();
+  // The button that was pressed with the focus on it: it loses it as it is
+  // disabled, and its row is then drawn anew.
+  let pressed = '';
   let timer = 0;
 
   function clocks() {
@@ -40,6 +43,7 @@
   list.addEventListener('htmx:beforeRequest', event => {
     const { elt } = event.detail;
     if (!act(elt)) return;
+    pressed = elt === document.activeElement ? elt.id : '';
     refusals.delete(elt.closest('[data-job]').dataset.job);
     elt.closest('[data-job]').querySelector('[data-job-refusal]')?.remove();
     // A read that was sent before would show what was so before.
@@ -54,6 +58,8 @@
       if (said) refusals.set(row.dataset.job, said);
       else if (kept) row.querySelector('.stack-row-more').before(kept);
     }
+    if (pressed && !acting() && (!document.activeElement || document.activeElement === document.body)) document.getElementById(pressed)?.focus();
+    if (!acting()) pressed = '';
     clocks();
     // A log that is still being written is read again with its row.
     for (const log of list.querySelectorAll('[data-job-log-live]')) {

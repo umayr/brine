@@ -35,6 +35,8 @@ type fixtureJobs struct {
 	runs  map[string][]host.JobRunRecord // newest first
 	reads map[string]int
 	made  int
+	// weekly is when the paused job is due once it is resumed.
+	weekly time.Time
 }
 
 func newFixtureJobs(now time.Time) *fixtureJobs {
@@ -65,7 +67,8 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 	failed := host.JobRunRecord{ID: "audit2", Job: "check-links", Cause: host.JobRunBySchedule, State: host.JobRunFailed, Reason: host.ReasonExited,
 		Attempt: 2, Attempts: 2, Asked: ago(9 * time.Hour), Started: ago(9 * time.Hour), Ended: ago(9*time.Hour - 2*time.Minute), ExitCode: code(1), Log: host.JobLogCut}
 	f.runs["check-links"] = []host.JobRunRecord{failed, done("audit1", "check-links", host.JobRunBySchedule, 33*time.Hour, 2*time.Minute)}
-	f.runs["dump-databases"] = []host.JobRunRecord{done("dbs1", "dump-databases", host.JobRunBySchedule, 13*time.Hour, 48*time.Second)}
+	// Before the time that it missed, whatever the time of day is.
+	f.runs["dump-databases"] = []host.JobRunRecord{done("dbs1", "dump-databases", host.JobRunBySchedule, 37*time.Hour, 48*time.Second)}
 	f.runs["weekly-report"] = []host.JobRunRecord{done("kids1", "weekly-report", host.JobRunBySchedule, 9*24*time.Hour, time.Minute)}
 	f.runs["refresh-posters"] = []host.JobRunRecord{{ID: "posters1", Job: "refresh-posters", Cause: host.JobRunByPerson, Actor: "admin", State: host.JobRunFailed,
 		Reason: host.ReasonImageUnavailable, About: &host.Resource{Kind: host.Image, Name: "ghcr.io/example/posters:2.1"}, Detail: "manifest unknown", Asked: ago(3 * time.Hour)}}
@@ -81,16 +84,21 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 		return j
 	}
 	f.jobs = []web.StackJob{
-		job("media-sync", "daily at 12:00 (UTC)", next(12, 0), host.JobAsk, 6*time.Minute),
-		job("check-links", "daily at 07:40 (UTC)", next(7, 40), host.JobRestart, 2*time.Minute),
-		job("dump-databases", "daily at 03:15 (UTC)", next(3, 15), host.JobWait, 48*time.Second),
-		job("weekly-report", "weekly on Sunday at 09:00 (UTC)", next(9, 0, time.Sunday), host.JobAsk, time.Minute),
+		job("media-sync", "every 30 min", now.Add(26*time.Minute), host.JobAsk, 6*time.Minute),
+		job("check-links", "daily 07:40", next(7, 40), host.JobRestart, 2*time.Minute),
+		job("dump-databases", "daily 03:15", next(3, 15), host.JobWait, 48*time.Second),
+		job("weekly-report", "sunday 09:00", next(9, 0, time.Sunday), host.JobAsk, time.Minute),
 		job("refresh-posters", "", time.Time{}, host.JobAsk, 0),
 		// The host lists no run of it: only Brine's records do.
 		job(nightlyJob, "daily at 02:00 (UTC)", next(2, 0), host.JobAsk, 0),
 	}
-	f.jobs[0].Skipped, f.jobs[0].SkippedAt = 1, ago(34*time.Minute)
-	f.jobs[3].Off, f.jobs[3].Next = "schedule off", time.Time{}
+	for i := range 4 {
+		f.jobs[i].InRecipe, f.jobs[i].Zone = true, "UTC"
+	}
+	f.jobs[0].Due, f.jobs[0].DueWhy = ago(34*time.Minute), "job_running"
+	f.jobs[2].Due, f.jobs[2].DueWhy = next(3, 15).AddDate(0, 0, -1), "host_not_connected"
+	f.jobs[3].Paused, f.jobs[3].Next = &deploys.Pause{By: "maya", At: ago(2 * 24 * time.Hour)}, time.Time{}
+	f.weekly = next(9, 0, time.Sunday)
 	return f
 }
 
@@ -170,6 +178,31 @@ func (f *fixtureJobs) Stop(_ context.Context, _ *store.Stack, job, run, actor st
 		}
 	}
 	return nil
+}
+
+func (f *fixtureJobs) Pause(_ context.Context, _ *store.Stack, job, actor string) error {
+	return f.schedule(job, func(j *web.StackJob) { j.Paused = &deploys.Pause{By: actor, At: time.Now()} })
+}
+
+func (f *fixtureJobs) Resume(_ context.Context, _ *store.Stack, job string) error {
+	return f.schedule(job, func(j *web.StackJob) {
+		j.Paused = nil
+		if j.Next.IsZero() {
+			j.Next = f.weekly
+		}
+	})
+}
+
+func (f *fixtureJobs) schedule(job string, change func(*web.StackJob)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.jobs {
+		if f.jobs[i].Name == job && f.jobs[i].InRecipe {
+			change(&f.jobs[i])
+			return nil
+		}
+	}
+	return web.JobRefusal("The job has no schedule.")
 }
 
 const nightlyJob = "copy-offsite"

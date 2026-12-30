@@ -84,6 +84,12 @@ var waitReasons = map[string]string{
 	"image_unavailable":        "image not pulled",
 	"secret_file_unavailable":  "secret file not readable",
 	"secret_files_unsupported": "secret files not supported",
+	// Why a schedule did not start its job.
+	"missed":                     "Brine was not running",
+	"stack_busy":                 "the stack was busy",
+	"request_unresolved":         "an earlier request has no answer",
+	"host_not_deployable":        "the host cannot deploy",
+	"schedule_state_unavailable": "schedules not readable",
 }
 
 func waitReason(reason string) string {

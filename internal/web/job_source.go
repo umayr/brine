@@ -4,10 +4,12 @@ package web
 // not say is never "no jobs" and never "not started".
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -53,9 +56,67 @@ func (d deployedJobs) Jobs(ctx context.Context, stack *store.Stack) ([]StackJob,
 		if schedule.unread {
 			job.Schedule = scheduleUnread
 		}
+		if status.Schedule != (host.JobSchedule{}) {
+			d.ofRecipe(stack, &job)
+		}
 		jobs = append(jobs, job)
 	}
 	return jobs, nil
+}
+
+// ofRecipe is the schedule that the recipe gave the job at the last deploy.
+func (d deployedJobs) ofRecipe(stack *store.Stack, job *StackJob) {
+	known := d.h.Deploys.ScheduleOf(stack, job.Name, job.JobStatus.Schedule)
+	job.InRecipe, job.Schedule, job.Off = true, recipeSchedule(job.JobStatus.Schedule), ""
+	job.Zone, job.Next, job.Paused = known.Zone, known.Next, known.Paused
+	job.Due, job.DueWhy = known.Due, known.Why
+	if loc, err := jobclock.Zone(known.Zone); err == nil && !known.Due.IsZero() {
+		job.Due = known.Due.In(loc)
+	}
+	if known.Why != "" && known.Due.IsZero() {
+		job.Off = scheduleUnread
+	}
+}
+
+// recipeSchedule is a recipe's schedule in words.
+func recipeSchedule(s host.JobSchedule) string {
+	switch {
+	case s.Every > 0 && s.At != "":
+		return "every " + jobEvery(s.Every) + " from " + s.At
+	case s.Every > 0:
+		return "every " + jobEvery(s.Every)
+	}
+	return cmp.Or(s.Day, "daily") + " " + s.At
+}
+
+func jobEvery(d time.Duration) string {
+	if d%time.Hour == 0 {
+		return strconv.Itoa(int(d/time.Hour)) + " h"
+	}
+	return strconv.Itoa(int(d/time.Minute)) + " min"
+}
+
+func (d deployedJobs) Pause(ctx context.Context, stack *store.Stack, job, actor string) error {
+	return scheduleRefusal(d.h.Deploys.PauseJob(ctx, stack.ID, actor, job))
+}
+
+func (d deployedJobs) Resume(ctx context.Context, stack *store.Stack, job string) error {
+	return scheduleRefusal(d.h.Deploys.ResumeJob(ctx, stack.ID, job))
+}
+
+// scheduleRefusal is why a schedule was not paused or resumed. Nothing of it
+// happens on the host, so an error is always one of nothing done.
+func scheduleRefusal(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, deploys.ErrNoSchedule):
+		return JobRefusal("The job has no schedule.")
+	case errors.Is(err, deploys.ErrSchedulesUnread):
+		return JobRefusal("The saved schedules cannot be read, so nothing was changed.")
+	}
+	slog.Warn("a schedule was not changed", "err", err)
+	return JobRefusal("It could not be saved, so nothing was changed.")
 }
 
 func (d deployedJobs) Runs(ctx context.Context, stack *store.Stack, job string) ([]host.JobRunRecord, error) {

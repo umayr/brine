@@ -55,6 +55,7 @@ type File struct {
 	Updates        Updates                `json:"updates"`
 	Reliability    Reliability            `json:"reliability"`
 	Limits         Limits                 `json:"limits"`
+	JobSchedules   JobSchedules           `json:"jobSchedules"`
 	Git            Git                    `json:"git"`
 	Networks       Networks               `json:"networks"`
 	Groups         map[string][]string    `json:"groups"`
@@ -97,6 +98,10 @@ type Reliability struct {
 	RestartUnhealthy       *bool    `json:"restartUnhealthy"`
 	UnhealthyFor           *Seconds `json:"unhealthyFor"`
 	Tries                  *int     `json:"tries"`
+}
+
+type JobSchedules struct {
+	TimeZone *string `json:"timeZone"`
 }
 
 type Limits struct {

@@ -352,7 +352,7 @@ func linkOf(f findings.Finding) (href, action string) {
 	case findings.StackNoBackup, findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
 		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
 		return stack + "?tab=backups", "Open"
-	case findings.JobNotStarted:
+	case findings.JobNotStarted, findings.JobOverdue:
 		return stack + "?tab=jobs", "Open"
 	case findings.ContainersSetAside:
 		return stack, "Recover"

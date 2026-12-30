@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 // ZoneFile is the name, in the data folder, of the file with the time zone an
@@ -16,6 +17,8 @@ const ZoneFile = "time-zone.json"
 type From string
 
 const (
+	// FromFile is what the settings file names.
+	FromFile From = "file"
 	// FromSettings is what an owner set.
 	FromSettings From = "set"
 	// FromContainer is the TZ variable of Brine's own process.
@@ -37,13 +40,14 @@ type zoneDocument struct {
 	Zone    string `json:"zone"`
 }
 
-// Setting is the time zone of a schedule that names none: what an owner set,
-// else TZ where it is a known zone, else UTC.
+// Setting is the time zone of a schedule that names none: what the settings file
+// names, else what an owner set, else TZ where it is a known zone, else UTC.
 type Setting struct {
 	path      string // empty: in memory only
 	container string // TZ, "" where it counts as none
 
 	mu     sync.Mutex
+	file   string
 	set    string
 	broken bool
 }
@@ -82,6 +86,8 @@ func (s *Setting) Zone() (string, From, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
+	case s.file != "":
+		return s.file, FromFile, nil
 	case s.broken:
 		return "", "", ErrZoneUnread
 	case s.set != "":
@@ -90,6 +96,18 @@ func (s *Setting) Zone() (string, From, error) {
 		return s.container, FromContainer, nil
 	}
 	return "UTC", FromNone, nil
+}
+
+// Fix has the zone that the settings file names count before what is saved, which
+// stays as it is.
+func (s *Setting) Fix(name string) error {
+	if _, err := Zone(name); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.file = name
+	return nil
 }
 
 // Set saves the zone an owner chose.
@@ -106,6 +124,9 @@ func (s *Setting) Clear() error { return s.save("") }
 func (s *Setting) save(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.file != "" {
+		return settingsfile.ErrSet
+	}
 	if s.path != "" && ownerfile.WriteDocument(s.path, zoneDocument{1, name}) != nil {
 		return errZoneSave
 	}

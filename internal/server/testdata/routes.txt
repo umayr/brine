@@ -287,6 +287,7 @@ POST /settings/registries/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/reliability	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/switches/{name}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/time-zone	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens/days	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens/revoke	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -368,6 +369,8 @@ POST /web/stacks/{host}/{name}/host/fence	owner	csrf	GET:405 PUT:405 PATCH:405 D
 POST /web/stacks/{host}/{name}/host/kept/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/host/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/host/update-pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/job-tab/{job}/pause	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/job-tab/{job}/resume	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/job-tab/{job}/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/job-tab/{job}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/logs/save	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

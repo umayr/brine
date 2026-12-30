@@ -198,3 +198,14 @@ func TestDashboardNamesTheHostOnce(t *testing.T) {
 		}
 	}
 }
+
+// What is said of a job leads to the stack's jobs.
+func TestAttentionOfAJobLeadsToTheJobs(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []findings.Kind{findings.JobNotStarted, findings.JobOverdue} {
+		href, action := linkOf(findings.Finding{Kind: kind, Subject: findings.Subject{Host: "local", Stack: "local/web"}})
+		if !strings.HasSuffix(href, "/web?tab=jobs") || action != "Open" {
+			t.Errorf("%s: %q %q", kind, href, action)
+		}
+	}
+}

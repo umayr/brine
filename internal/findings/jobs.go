@@ -115,7 +115,7 @@ func (j *judging) overdueFindings() []Finding {
 				continue
 			}
 			why := cmp.Or(overdueSentences[missed.Why], RefusalSentences[missed.Why], Sentence(strings.ReplaceAll(missed.Why, "_", " "))+".")
-			out = append(out, Finding{Kind: JobOverdue, Severity: Warn, Word: "Missed " + missed.At.Format("15:04"),
+			out = append(out, Finding{Kind: JobOverdue, Severity: Warn, Word: "Missed " + PastTime(missed.At, j.now),
 				Reason:  "Job " + name + " was not started by its schedule. " + why,
 				Subject: about, Since: missed.At, SinceIs: Happened})
 		}

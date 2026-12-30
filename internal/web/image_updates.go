@@ -35,6 +35,7 @@ func (h *updatePages) routes(r router) {
 	r.Get("/settings/reliability", h.settingsReliability)
 	r.Post("/settings/reliability", h.reliabilitySave)
 	r.Post("/settings/limits", h.limitsSave)
+	r.Post("/settings/time-zone", h.timeZoneSave)
 	r.Post("/web/stacks/{host}/{name}/reliability", h.saveStackReliability)
 }
 

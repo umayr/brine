@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
 )
@@ -39,6 +40,9 @@ type StackJobs interface {
 	Log(ctx context.Context, stack *store.Stack, job, run string) (JobOutput, error)
 	Run(ctx context.Context, stack *store.Stack, job, actor string) error
 	Stop(ctx context.Context, stack *store.Stack, job, run, actor string) error
+	// Pause keeps the job's schedule from starting it until Resume.
+	Pause(ctx context.Context, stack *store.Stack, job, actor string) error
+	Resume(ctx context.Context, stack *store.Stack, job string) error
 }
 
 // StackJob is a job with what Brine itself keeps of it.
@@ -51,6 +55,16 @@ type StackJob struct {
 	Next time.Time
 	// Off says why the schedule does not run.
 	Off string
+	// InRecipe is a schedule of the recipe, which can be paused, and Zone the
+	// time zone that counts for it.
+	InRecipe bool
+	Zone     string
+	// Paused is who paused the schedule and when, or nil.
+	Paused *deploys.Pause
+	// Due is the last time of the schedule that did not start, in its time zone,
+	// or zero, and DueWhy the reason's code.
+	Due    time.Time
+	DueWhy string
 	// Unstoppable says that the current run cannot be stopped from here.
 	Unstoppable bool
 }
@@ -91,6 +105,8 @@ func (h *jobPages) routes(r router) {
 	r.short.Get(tab+"/{job}/runs/{run}/log", h.log)
 	r.Post(tab+"/{job}/run", h.act(h.runNow))
 	r.Post(tab+"/{job}/stop", h.act(h.stop))
+	r.Post(tab+"/{job}/pause", h.act(h.pause))
+	r.Post(tab+"/{job}/resume", h.act(h.resume))
 }
 
 // hasTab is whether a stack's page has the Jobs tab: it has jobs, or whether it
@@ -118,6 +134,12 @@ type jobRow struct {
 	Note            string
 	LastSuccess     hostStamp
 	Next, NextExact string
+	// Pausable is a schedule that can be paused, or resumed where PausedBy says
+	// who paused it.
+	Pausable bool
+	PausedBy string
+	PausedAt hostStamp
+	Zone     string
 	// NotStarted says why a job that a deploy stopped was not started again.
 	NotStarted string
 	// Current is the run that waits or runs.
@@ -135,10 +157,9 @@ type jobRow struct {
 	Usual string
 	// OnDeploy is what a deploy does with a run.
 	OnDeploy string
-	Skipped  string
-	// SkippedAt is the newest of the times left out.
-	SkippedAt hostStamp
-	Runs      []jobRunRow
+	// LeftOut is a time of the schedule that was left out on purpose, and why.
+	LeftOut string
+	Runs    []jobRunRow
 	// RunsUnread says that the runs are not known.
 	RunsUnread bool
 }
@@ -211,6 +232,7 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 	case unread:
 		row.Mark, row.Label = "unknown", "Runs not readable"
 	}
+	row.ofSchedule(job, now)
 	// What the line says may then not be of the newest run.
 	if unread && row.Note == "" {
 		row.Note, row.LastSuccess = "runs not readable", hostStamp{}
@@ -224,6 +246,8 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 		row.Next = strings.TrimSpace("running " + jobSince(current.Started, now))
 	case job.Removed:
 		row.Next = "removed"
+	case job.Paused != nil:
+		row.Next = "paused"
 	case job.Off != "":
 		row.Next = job.Off
 	case job.Schedule == "":
@@ -233,13 +257,6 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 	default:
 		row.Next, row.NextExact = nextWords(job.Next, now), job.Next.Format("2006-01-02 15:04 MST")
 	}
-	if job.Skipped > 0 {
-		row.Skipped = strconv.Itoa(job.Skipped) + " time"
-		if job.Skipped > 1 {
-			row.Skipped += "s"
-		}
-		row.SkippedAt = timeStamp(job.SkippedAt)
-	}
 	byID := map[string]host.JobRunRecord{}
 	for _, run := range runs {
 		byID[run.ID] = run
@@ -248,6 +265,37 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 		row.Runs = append(row.Runs, newJobRunRow(run, byID, now))
 	}
 	return row
+}
+
+// ofSchedule notes on the row what is known of the recipe's schedule. What a run
+// that waits or runs, or one asked for after the missed time, says goes before
+// it.
+func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
+	if !job.InRecipe {
+		return
+	}
+	row.Pausable, row.Zone = !job.Removed, job.Zone
+	quiet := job.Current == nil && (row.Mark == "ok" || row.Mark == "off")
+	if job.Paused != nil {
+		row.PausedBy, row.PausedAt = cmp.Or(job.Paused.By, "someone"), timeStamp(job.Paused.At)
+		if quiet {
+			row.Mark, row.Label = "off", "Paused"
+		}
+		return
+	}
+	if job.Due.IsZero() || job.DueWhy == "" {
+		return
+	}
+	switch at := findings.PastTime(job.Due, now); {
+	case job.DueWhy == "job_running":
+		row.LeftOut = at + ", still ran"
+	case job.DueWhy == "held_for_deploy":
+		row.LeftOut = at + ", a deploy waited"
+	case job.Current != nil, job.Last != nil && job.Last.Asked.After(job.Due):
+	default:
+		row.Mark, row.Label = "unknown", "Missed"
+		row.Note, row.LastSuccess = "missed "+at+", "+waitReason(job.DueWhy), hostStamp{}
+	}
 }
 
 func newJobRunRow(run host.JobRunRecord, byID map[string]host.JobRunRecord, now time.Time) jobRunRow {
@@ -443,10 +491,8 @@ func jobSince(at, now time.Time) string {
 
 // nextWords is a time to come, by the days of its own time zone.
 func nextWords(at, now time.Time) string {
-	now = now.In(at.Location())
-	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
 	clock := at.Format("15:04")
-	switch days := int(day(at).Sub(day(now)) / (24 * time.Hour)); {
+	switch days := findings.DaysTo(at, now); {
 	case !at.After(now):
 		return "due"
 	case days == 0:
@@ -616,6 +662,14 @@ func (h *jobPages) stop(ctx context.Context, r *http.Request, stack *store.Stack
 		return JobRefusal("That run has already ended.")
 	}
 	return h.StackJobs.Stop(ctx, stack, job.Name, run, auth.Identity(r))
+}
+
+func (h *jobPages) pause(ctx context.Context, r *http.Request, stack *store.Stack, job StackJob) error {
+	return h.StackJobs.Pause(ctx, stack, job.Name, auth.Identity(r))
+}
+
+func (h *jobPages) resume(ctx context.Context, _ *http.Request, stack *store.Stack, job StackJob) error {
+	return h.StackJobs.Resume(ctx, stack, job.Name)
 }
 
 // act does one thing to a job and answers with its row as it is then, with a

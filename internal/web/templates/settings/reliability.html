@@ -28,6 +28,19 @@
   </fieldset></form>
   {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
   {{end}}
+  {{with .Zone}}
+  <section aria-labelledby="zone-title">
+    <h2 class="ui-section-title" id="zone-title">Job schedules</h2>
+    {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Time zone not readable" "Why" "Until it is saved again, no schedule without a time zone of its own runs." "Role" "alert")}}{{end}}
+    <form hx-post="/settings/time-zone" hx-target="#time-zone-result" hx-disabled-elt="find button[type=submit]"><fieldset class="set-fieldset"{{if not $.BrowserSession}} disabled{{end}}>
+      <legend class="sr-only">Job schedules</legend>
+      {{template "ui/row" (dict "For" "time-zone" "Label" "Time zone" "Help" "For schedules that name none. Empty is that of Brine's container, or UTC.")}}
+        <input class="ui-input" id="time-zone" name="zone" maxlength="100" value="{{.Set}}" placeholder="{{.Else}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="time-zone-help"{{if .ByFile}} disabled{{end}}>{{if .ByFile}}{{template "ui/by-file"}}{{end}}
+      {{template "ui/row-end"}}
+      {{if not .ByFile}}{{template "ui/save" (dict "Answer" "time-zone-result")}}{{end}}
+    </fieldset></form>
+  </section>
+  {{end}}
   {{with .Limits}}
   <section aria-labelledby="limits-title">
     <h2 class="ui-section-title" id="limits-title">Limits for apps without their own</h2>

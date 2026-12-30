@@ -274,8 +274,9 @@ A job whose last deploy gave it a `schedule` is started by Brine at each of its
 times. `GET …/jobs` gives such a job `schedule` (`every_seconds`, or `at`, with
 `day` for a weekly one, and the `zone` that counts), `next`, and, while it is
 paused, `paused` with `at` and `by`. The owner's `GET /api/time-zone` gives the
-zone of a schedule that names none and where it comes `from`: `set`, `container`
-(Brine's `TZ`) or `none` (UTC). `PUT` it with `{"zone": "Europe/London"}`;
+zone of a schedule that names none and where it comes `from`: `file`
+(the settings file, which alone changes it), `set`, `container` (Brine's `TZ`) or
+`none` (UTC). `PUT` it with `{"zone": "Europe/London"}`;
 `DELETE` goes back to `TZ`, or UTC.
 
 `run` uses the job as last deployed: after a change to a job, deploy first. A plan

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -47,6 +48,30 @@ func TestTheZoneThatCounts(t *testing.T) {
 	testutil.OK(t, s.Clear())
 	counts(t, s, "Europe/Berlin", FromContainer)
 	counts(t, OpenZone(path, "", false), "UTC", FromNone)
+}
+
+// What the settings file names counts before what is saved, readable or not, and
+// is not written over it.
+func TestTheZoneOfTheSettingsFile(t *testing.T) {
+	t.Parallel()
+	for _, saved := range []string{`{"version":1,"zone":"Asia/Karachi"}`, "{"} {
+		path := filepath.Join(t.TempDir(), ZoneFile)
+		testutil.OK(t, os.WriteFile(path, []byte(saved), 0o600))
+		s := OpenZone(path, "Europe/Berlin", true)
+		if err := s.Fix("Nowhere"); !errors.Is(err, ErrZone) {
+			t.Error(err)
+		}
+		testutil.OK(t, s.Fix("America/Toronto"))
+		for name, err := range map[string]error{"set": s.Set("Europe/Paris"), "clear": s.Clear()} {
+			if !errors.Is(err, settingsfile.ErrSet) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		counts(t, s, "America/Toronto", FromFile)
+		if now, err := os.ReadFile(path); err != nil || string(now) != saved {
+			t.Errorf("%q was saved, %v", now, err)
+		}
+	}
 }
 
 // A saved zone that cannot be read is not passed over for TZ.

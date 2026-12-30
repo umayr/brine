@@ -68,6 +68,26 @@ test('the settings for all stacks are set by keyboard', async ({ page }, info) =
   await expect(result).toHaveText('Saved.');
 });
 
+test('the time zone of job schedules is set and cleared by keyboard', async ({ page }) => {
+  await open(page, '/settings/reliability');
+  const zone = page.locator('#time-zone'), result = page.locator('#time-zone-result');
+  await expect(zone).toHaveValue('');
+  await expect(zone).toHaveAttribute('placeholder', /./);
+  await zone.fill('Berlin');
+  await zone.press('Enter');
+  await expect(result).toContainText('Nothing was changed.');
+  await zone.fill('Europe/Berlin');
+  await zone.press('Enter');
+  await expect(result).toContainText('Europe/Berlin');
+  await page.reload();
+  await expect(zone).toHaveValue('Europe/Berlin');
+  await zone.fill('');
+  await zone.press('Enter');
+  await expect(result).toContainText('Saved.');
+  await page.reload();
+  await expect(zone).toHaveValue('');
+});
+
 test('an app that waits for its storage says so, and has its own setting', async ({ page }, info) => {
   await open(page, '/stacks');
   await expect(page.locator('#stack-row-photos')).toContainText('waiting for storage');

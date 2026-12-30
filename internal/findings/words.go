@@ -1,12 +1,14 @@
 package findings
 
-// The words of a request that was sent, the same on every page.
+// The words of a request that was sent and of a time gone by, the same on every
+// page.
 
 import (
 	"cmp"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -388,3 +390,23 @@ func RunWords(run host.JobRunRecord) string {
 // HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
 // names. The host's own words are shown with it and say which command is left.
 const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that its dill-snapshot- container has ended, then try again; the host asks again each time. Updating the service without saving it is not held back."
+
+// DaysTo is how many days at is after now, by the days of its own time zone.
+func DaysTo(at, now time.Time) int {
+	now = now.In(at.Location())
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	return int(day(at).Sub(day(now)) / (24 * time.Hour))
+}
+
+// PastTime is a time gone by, by the days of its own time zone, with its day
+// where that is not today.
+func PastTime(at, now time.Time) string {
+	clock := at.Format("15:04")
+	switch DaysTo(at, now) {
+	case 0:
+		return clock
+	case -1:
+		return "yesterday " + clock
+	}
+	return at.Format("2 Jan ") + clock
+}
