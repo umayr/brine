@@ -191,11 +191,14 @@ func (r *Runner) Schedule(ctx context.Context, next func() (time.Duration, <-cha
 // Drill restores a snapshot into a new isolated directory, loads it and reports
 // what matched the inventory recorded when the snapshot was taken.
 func Drill(ctx context.Context, snapshot, target string, report io.Writer) error {
-	manifest, err := Restore(snapshot, target)
+	manifest, out, err := Restore(snapshot, target)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(report, "restored %d entries to %s; hashes match the manifest\n", len(manifest.Entries), target)
+	fmt.Fprintf(report, "restored %d entries to %s; hashes match the manifest\n", len(manifest.Entries)-len(out), target)
+	for _, name := range out {
+		fmt.Fprintf(report, "not restored, this link leads outside the restore or nowhere: %q\n", name)
+	}
 	restored, loadErr := Load(ctx, manifest, target)
 	sections := []string{}
 	for section := range manifest.Inventory {
