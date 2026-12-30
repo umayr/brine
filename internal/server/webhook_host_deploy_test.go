@@ -102,6 +102,19 @@ type syntheticHost struct {
 	status string
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
+	// runs are those a plan is in the way of, and jobs what the host lists.
+	runs []*agentapi.PlannedRun
+	jobs *agentapi.Jobs
+}
+
+func (h *syntheticHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	jobs := h.jobs
+	if jobs == nil {
+		jobs = &agentapi.Jobs{Known: true}
+	}
+	return &agentapi.ListJobsResponse{Answer: &agentapi.ListJobsResponse_Jobs{Jobs: jobs}}, nil
 }
 
 func (h *syntheticHost) FailedOutput(context.Context, *agentapi.FailedOutputRequest, ...grpc.CallOption) (*agentapi.FailedOutputResponse, error) {
@@ -225,7 +238,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {
