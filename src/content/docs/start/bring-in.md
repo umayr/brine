@@ -16,9 +16,10 @@ Environment values become [variables](/stacks/variables/), stored unencrypted an
 1. Press **New stack**, then **Bring in 3 running** (your number differs). Or press **Bring in** on the app's line on **Containers**.
 2. Untick the apps that you do not want and press **Review**.
 3. Read what Brine cannot do and what it left out.
-4. Press **Create**, or **Make 3 stacks** for several (20 at most).
+4. Choose whether the stacks **Update by itself** and **Roll back an automatic deploy that fails**. **Settings → General → Stacks made from running apps** sets what is ticked.
+5. Press **Create**, or **Make 3 stacks** for several (20 at most).
 
-![The running apps of a host with a few ticked](shot:bring-in)
+![The review of an app to bring in, with its services and stack file](shot:bring-in)
 
 Nothing on the host changes yet. Volumes and folders keep their names and paths.
 
