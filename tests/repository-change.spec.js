@@ -217,6 +217,12 @@ test('plain files are edited, added, reviewed and pushed', async () => {
   await page.locator('[data-stack-tab="Compose"]').click();
   await expect(page.locator('.pk-tab[data-file="rules/disk.yml"]')).toBeVisible();
   await fits('plain-compose');
+  // On a phone the files have a row of their own, so more than the first is seen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const second = await page.locator('#stack-source .pk-tab').nth(1).boundingBox();
+  expect(second.x + 40).toBeLessThan(390);
+  expect((await page.locator('#compose-validate').boundingBox()).y).toBeGreaterThanOrEqual(second.y + second.height);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-stack-tab="Overview"]').click();
   await page.locator('#stack-change a[href$="/change"]').press('Enter');
   await page.waitForURL(`**${stackPath('web')}/change`);
