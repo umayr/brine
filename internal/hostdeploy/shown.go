@@ -2,6 +2,7 @@ package hostdeploy
 
 import (
 	"context"
+	"errors"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -83,8 +84,8 @@ func ShownRecord(ctx context.Context, rec *Record) *Record {
 
 // ShownError is err as ctx's request may see it: a refusal keeps its code.
 func ShownError(ctx context.Context, err error) error {
-	refused, ok := err.(*Refused)
-	if !ok || !auth.Held(ctx) {
+	var refused *Refused
+	if !auth.Held(ctx) || !errors.As(err, &refused) {
 		return err
 	}
 	return &Refused{Refusal: Shown[*agentapi.Refusal](ctx, refused.Refusal)}

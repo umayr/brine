@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -411,5 +413,27 @@ func TestChangingLinesEndsSessionsAndStreams(t *testing.T) {
 	}
 	if got := f.status(p, "/stacks"); got == http.StatusOK {
 		t.Error("the session stayed")
+	}
+}
+
+func TestAHeldPersonIsNotToldAHostsWords(t *testing.T) {
+	f := newHeldFixture(t)
+	p := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy))
+	// A port conflict and a refusal, each naming the other stack.
+	words := "port 80 is used by " + heldOther
+	plan := &agentapi.DeployPlan{Checks: &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "port.free", Status: "blocked", Detail: words, Remedy: words}}}}
+	refused := fmt.Errorf("apply: %w", &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "busy", Detail: words}})
+	r := f.as(p, false, http.MethodGet, "/stacks/local/"+heldMine)
+	f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		shown := hostdeploy.Shown(r.Context(), plan)
+		if got := shown.String() + hostdeploy.ShownError(r.Context(), refused).Error(); strings.Contains(got, heldOther) {
+			t.Error("told:", got)
+		}
+		if shown.GetChecks().GetItems()[0].GetId() != "port.free" {
+			t.Error("the code is gone:", shown)
+		}
+	})).ServeHTTP(discard{}, r)
+	if plan.GetChecks().GetItems()[0].GetDetail() != words {
+		t.Error("the host's plan was changed")
 	}
 }
