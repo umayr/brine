@@ -34,7 +34,7 @@ services {
     mounts { ["/var/lib/grafana"] { volume = "grafana" } }
     healthcheck {
       test { "wget"; "-q"; "--spider"; "http://127.0.0.1:3000/api/health" }
-      startPeriod = 20.s
+      startPeriod = 90.s
       interval = 5.s
       retries = 3
     }

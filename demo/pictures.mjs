@@ -476,7 +476,7 @@ export const pictures = {
     await page.locator('.hooks-heading', { hasText: 'Requests' }).evaluate((from) => {
       for (let each = from; each; each = each.nextElementSibling) each.style.visibility = 'hidden';
     });
-    return setting(page, page.url(), page.locator('main').getByText(/Daily 03:30/).first(), { loaded: true });
+    return setting(page, page.url(), page.locator('main').getByText(/Daily 04:30/).first(), { loaded: true });
   },
 
   audit: async ({ page }) => {
