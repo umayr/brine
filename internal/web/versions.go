@@ -375,6 +375,10 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		log.Printf("restore version %d of %s: %v", number, name, err)
 		h.showRestore(w, r, stack, http.StatusInternalServerError, note)
 	}
+	// What follows writes before changing asks again.
+	if !h.stillEdits(w, r, id) {
+		return
+	}
 	now, left, missing, err := h.Versions.Left(stack)
 	if err == nil {
 		_, err = h.Versions.Keep(ctx, stack, history.Version{How: history.Outside, Entrypoint: now.Entrypoint}, left)

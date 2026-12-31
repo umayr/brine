@@ -5,7 +5,8 @@ const { test, expect } = require('@playwright/test');
 const people = process.env.BRINE_PEOPLE_BASE_URL;
 const stack = '/stacks/local/wiki';
 const access = '/settings/people/access?handle=sso%3Aeli';
-const warning = 'Edit reaches the whole host. A recipe can mount any folder of ';
+// The stack is on Brine's own machine.
+const warning = 'Edit reaches the whole host, and Brine itself. A recipe can mount any folder of ';
 
 async function asOwner(browser) {
   const page = await (await browser.newContext()).newPage();
@@ -73,7 +74,7 @@ test('A person given Edit saves a file, and History names them', async ({ browse
   await line.locator('[name="level"]').selectOption('edit');
   await expect(warns).toContainText(warning);
   await line.locator('[name="target"]').selectOption('all');
-  await expect(warns).toHaveText('Edit reaches the whole host. A recipe can mount any of its folders.');
+  await expect(warns).toHaveText('Edit reaches the whole host, and Brine itself. A recipe can mount any of its folders.');
   await line.locator('[name="target"]').selectOption('stack:local/wiki');
   await expect(warns).toContainText(warning);
   await saveAccess(owner);

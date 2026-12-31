@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -333,6 +335,17 @@ func TestAnEditorsTokensOnlyDeploy(t *testing.T) {
 	}
 }
 
+// disable has the owner disable the person who signs in as name.
+func (f *heldFixture) disable(t *testing.T, name string) {
+	t.Helper()
+	people, err := f.authn.People()
+	testutil.OK(t, err)
+	n := slices.IndexFunc(people, func(one auth.Person) bool { return one.Subject == "sub-"+name })
+	f.asPerson(f.owner, "/settings/tokens", url.Values{}, func(r *http.Request) {
+		testutil.OK(t, f.authn.ChangePerson(r, people[n].Handle, auth.DisablePerson, 0, ""))
+	})
+}
+
 // late is a body that arrives only after before has run: between the request's
 // admission and its write.
 type late struct {
@@ -398,12 +411,7 @@ func TestAnEditLostOnTheWaySavesNothing(t *testing.T) {
 							f.give(t, name, stackLine(f.other, auth.LevelDeploy))
 						}
 					case "disabled":
-						people, err := f.authn.People()
-						testutil.OK(t, err)
-						n := slices.IndexFunc(people, func(one auth.Person) bool { return one.Subject == "sub-"+name })
-						f.asPerson(f.owner, "/settings/tokens", url.Values{}, func(r *http.Request) {
-							testutil.OK(t, f.authn.ChangePerson(r, people[n].Handle, auth.DisablePerson, 0, ""))
-						})
+						f.disable(t, name)
 					case "left the group":
 						empty := group
 						empty.Stacks = []groups.Member{}
@@ -466,5 +474,38 @@ func TestAnEditorLeavesProvidersAlone(t *testing.T) {
 	testutil.OK(t, err)
 	if after.Revision != snapshot.Revision || after.Bindings["db-password"].Path != bound.Path {
 		t.Errorf("the binding changed: %+v", after)
+	}
+}
+
+// Where a line reaches Brine's own machine, the warning says that it reaches
+// Brine itself.
+func TestTheWarningNamesBrineWhereALineReachesIt(t *testing.T) {
+	f := newHeldFixture(t)
+	there := f.pairHosts(t)
+	with, err := f.s.groups.Save(groups.Group{Name: "both", Stacks: []groups.Member{member(f.mine), member(there)}})
+	testutil.OK(t, err)
+	without, err := f.s.groups.Save(groups.Group{Name: "away", Stacks: []groups.Member{member(there)}})
+	testutil.OK(t, err)
+	f.sso(t, "sub-ada", "ada", "")
+	page := f.get("/settings/people/access?handle="+url.QueryEscape(f.person(t, "ada").Handle), &f.owner).Body.String()
+	warns := map[string]string{}
+	for _, m := range regexp.MustCompile(`<option value="([^"]*)" data-warns="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		warns[m[1]] = html.UnescapeString(m[2])
+	}
+	const brine = "Edit reaches the whole host, and Brine itself. A recipe can mount any "
+	const host = "Edit reaches the whole host. A recipe can mount any "
+	for value, want := range map[string]string{
+		"all":                       brine + "of its folders.",
+		"group:" + with.ID:          brine + "of its folders.",
+		"group:" + without.ID:       host + "of its folders.",
+		"stack:otterbox/mineremote": host + "folder of otterbox.",
+	} {
+		if got := warns[value]; got != want {
+			t.Errorf("%s: %q, want %q (of %q)", value, got, want, slices.Collect(maps.Keys(warns)))
+		}
+	}
+	// This machine's name is its own.
+	if got := warns["stack:local/"+heldMine]; !strings.HasPrefix(got, brine+"folder of ") || strings.HasSuffix(got, "of its folders.") {
+		t.Error("a stack of this machine:", got)
 	}
 }

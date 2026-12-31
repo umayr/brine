@@ -29,9 +29,16 @@ var levelWords = []struct {
 	Value, Name string
 }{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}, {auth.LevelEdit, "edit", "Edit"}}
 
-// editWarns is what the page says beside a line that gives Edit, of a group or
-// of all stacks. A line for one stack names its host.
-const editWarns = "Edit reaches the whole host. A recipe can mount any of its folders."
+// editWarns is what the page says beside a line that gives Edit. folders is
+// whose it says a recipe can mount: a line for one stack names the host. brine
+// says that the line reaches Brine's own machine, and with it Brine's data.
+func editWarns(folders string, brine bool) string {
+	reaches := "Edit reaches the whole host"
+	if brine {
+		reaches += ", and Brine itself"
+	}
+	return reaches + ". A recipe can mount any " + folders + "."
+}
 
 func accessLevel(level auth.Level) string {
 	for _, l := range levelWords {
@@ -79,6 +86,7 @@ type accessTargets struct {
 	// covers is unknown and nothing is saved.
 	GroupsUnread bool
 	stacks       []*store.Stack
+	allWarns     string
 }
 
 func (h *accountPages) accessTargets(ctx context.Context) (accessTargets, error) {
@@ -89,13 +97,18 @@ func (h *accountPages) accessTargets(ctx context.Context) (accessTargets, error)
 	}
 	out.stacks = all
 	called := map[store.StackID]string{}
+	// The stacks on Brine's own machine.
+	local := map[store.StackID]bool{}
 	for _, st := range all {
+		if st.Host == "" || st.Host == hostdeploy.LocalHost {
+			local[st.ID] = true
+		}
 		link := h.link(st)
 		called[st.ID] = link.Name
 		if link.Host != "" {
 			called[st.ID] += " · " + link.Host
 		}
-		warns := "Edit reaches the whole host. A recipe can mount any folder of " + h.hostName(cmp.Or(st.Host, hostdeploy.LocalHost)) + "."
+		warns := editWarns("folder of "+h.hostName(cmp.Or(st.Host, hostdeploy.LocalHost)), local[st.ID])
 		out.Stacks = append(out.Stacks, accessTarget{Value: "stack:" + link.At, Name: link.Name, Host: link.Host, Warns: warns, Reaches: []string{called[st.ID]}, covers: []store.StackID{st.ID}})
 	}
 	byName := func(a, b accessTarget) int { return strings.Compare(a.Name+"/"+a.Host, b.Name+"/"+b.Host) }
@@ -103,21 +116,24 @@ func (h *accountPages) accessTargets(ctx context.Context) (accessTargets, error)
 	saved, err := h.Groups.List()
 	out.GroupsUnread = err != nil
 	for _, g := range saved {
-		one := accessTarget{Value: "group:" + g.ID, Name: g.Name, Warns: editWarns}
+		one := accessTarget{Value: "group:" + g.ID, Name: g.Name}
 		for _, m := range g.Stacks {
 			if name, ok := called[m.Stack]; ok && !m.Unreadable {
 				one.Reaches, one.covers = append(one.Reaches, name), append(one.covers, m.Stack)
 			}
 		}
 		slices.Sort(one.Reaches)
+		one.Warns = editWarns("of its folders", slices.ContainsFunc(one.covers, func(id store.StackID) bool { return local[id] }))
 		out.Groups = append(out.Groups, one)
 	}
 	slices.SortFunc(out.Groups, byName)
+	// All stacks takes in Brine's own machine where that has stacks or can.
+	out.allWarns = editWarns("of its folders", len(local) > 0 || h.Deploys.LocalOn() || !h.Deploys.PairedOn())
 	return out, nil
 }
 
-// EditWarns is editWarns, for the line of all stacks.
-func (accessTargets) EditWarns() string { return editWarns }
+// EditWarns is what a line with Edit for all stacks is said to reach.
+func (t accessTargets) EditWarns() string { return t.allWarns }
 
 // Warns is what a line with Edit for the chosen value is said to reach.
 func (t accessTargets) Warns(value string) string {
@@ -126,7 +142,7 @@ func (t accessTargets) Warns(value string) string {
 			return one.Warns
 		}
 	}
-	return editWarns
+	return t.allWarns
 }
 
 // value is how the page's form says what a line is for, or "" for a stack or a
