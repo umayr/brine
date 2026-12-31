@@ -407,64 +407,110 @@ func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) 
 	if len(given) == 0 {
 		given = nil
 	}
-	// Read before the lock, as it reads the stacks.
-	words := a.lineWords(given)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if sess.life.Err() != nil {
-		return ErrCredentialSession
-	}
-	changed := false
-	err := a.changePeopleLocked(func(p *storedPeople) error {
-		one := p.person(handle)
-		if one == nil || one.Issuer != a.oidc.issuer {
-			return ErrPersonNotFound
+	var was []Line
+	var role string
+	err := func() error {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if sess.life.Err() != nil {
+			return ErrCredentialSession
 		}
-		// As for a role: the name of one who never had access can pass on.
-		if !one.Had && r.PostFormValue("subject") != one.Subject {
-			return ErrPersonNotFound
+		changed := false
+		err := a.changePeopleLocked(func(p *storedPeople) error {
+			one := p.person(handle)
+			if one == nil || one.Issuer != a.oidc.issuer {
+				return ErrPersonNotFound
+			}
+			// As for a role: the name of one who never had access can pass on.
+			if !one.Had && r.PostFormValue("subject") != one.Subject {
+				return ErrPersonNotFound
+			}
+			if one.Role != "" && a.oidc.groups() {
+				return ErrRoleFromProvider
+			}
+			role, was = one.Role, one.Lines
+			changed = one.Role != "" || !reflect.DeepEqual(one.Lines, given)
+			one.Role, one.Lines = "", given
+			one.Had = one.Had || given != nil
+			return nil
+		})
+		if err == nil && changed {
+			a.endPersonLocked(handle)
 		}
-		if one.Role != "" && a.oidc.groups() {
-			return ErrRoleFromProvider
-		}
-		changed = one.Role != "" || !reflect.DeepEqual(one.Lines, given)
-		one.Role, one.Lines = "", given
-		one.Had = one.Had || given != nil
-		return nil
-	})
+		return err
+	}()
 	if err != nil {
 		return err
 	}
-	noteReason(r.Context(), handle+": "+words)
-	if changed {
-		a.endPersonLocked(handle)
-	}
+	// After the unlock, as naming a group reads the stacks.
+	noteChanges(r.Context(), a.accessChanges(handle, role, was, given))
 	return nil
 }
 
-// lineWords names the targets of lines, for the audit log.
-func (a *Authenticator) lineWords(lines []Line) string {
-	if len(lines) == 0 {
-		return "no access"
-	}
+// accessChanges says what the audit log is told of giving handle the lines now
+// in place of their role or of the lines was: one for each thing added, changed
+// or removed, with its target by name.
+func (a *Authenticator) accessChanges(handle, role string, was, now []Line) []string {
 	var groups map[string]Group
 	if a.groups != nil {
 		groups, _ = a.groups()
 	}
-	words := make([]string, len(lines))
-	for i, l := range lines {
-		target := "all stacks"
+	target := func(l Line) string {
 		switch {
 		case l.Stack != nil:
-			target = "stack " + l.Stack.Name
+			return "stack " + l.Stack.Name
 		case l.Group != "":
-			name := l.Group
 			if g, ok := groups[l.Group]; ok {
-				name = g.Name
+				return "group " + g.Name
 			}
-			target = "group " + name
+			return "group " + l.Group
 		}
-		words[i] = target + " (" + l.Level.String() + ")"
+		return "all stacks"
 	}
-	return strings.Join(words, ", ")
+	// Lines on the same thing count as the highest of them.
+	type on struct {
+		all   bool
+		group string
+		stack store.StackID
+		made  int64
+	}
+	levels := func(lines []Line) (map[on]Level, []on, map[on]Line) {
+		level, line := map[on]Level{}, map[on]Line{}
+		var order []on
+		for _, l := range lines {
+			key := on{all: l.All, group: l.Group}
+			if l.Stack != nil {
+				key.stack, key.made = l.Stack.Ref(), l.Stack.Made.UnixNano()
+			}
+			if _, met := level[key]; !met {
+				order, line[key] = append(order, key), l
+			}
+			level[key] = max(level[key], l.Level)
+		}
+		return level, order, line
+	}
+	before, beforeOrder, beforeLine := levels(was)
+	after, afterOrder, afterLine := levels(now)
+	var out []string
+	say := func(what string) { out = append(out, handle+": "+what) }
+	if role != "" {
+		say("removed role " + role)
+	}
+	for _, key := range beforeOrder {
+		if _, kept := after[key]; !kept {
+			say("removed " + target(beforeLine[key]) + " (" + before[key].String() + ")")
+		}
+	}
+	for _, key := range afterOrder {
+		switch level, had := before[key]; {
+		case !had:
+			say("added " + target(afterLine[key]) + " (" + after[key].String() + ")")
+		case level != after[key]:
+			say("changed " + target(afterLine[key]) + " (" + after[key].String() + ")")
+		}
+	}
+	if len(out) == 0 {
+		say("access unchanged")
+	}
+	return out
 }

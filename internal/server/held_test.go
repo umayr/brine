@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
@@ -471,6 +472,56 @@ func TestAHeldPersonIsOfferedNothingClosed(t *testing.T) {
 			if !f.admits(f.as(p, true, method, address)) {
 				t.Errorf("%s offers %s %s, which is closed", path, method, address)
 			}
+		}
+	}
+}
+
+// Every line that is given, changed or taken can be read in the audit log,
+// however many there are.
+func TestChangingLinesIsAuditedLineByLine(t *testing.T) {
+	f := newHeldFixture(t)
+	f.sso(t, "sub-ada", "ada", "")
+	long := strings.Repeat("g", 60)
+	group, err := f.s.groups.Save(groups.Group{Name: long, Stacks: []groups.Member{}})
+	testutil.OK(t, err)
+	people, err := f.authn.People()
+	testutil.OK(t, err)
+	handle := people[0].Handle
+	seen := 0
+	// give changes ada's lines as a request of the owner's browser would, and
+	// returns what was recorded of it.
+	give := func(lines ...auth.Line) (said []string) {
+		t.Helper()
+		form := url.Values{"subject": {"sub-ada"}}
+		r := f.as(f.owner, true, http.MethodPost, "/settings/people/role")
+		r.PostForm, r.Form = form, form
+		set := f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			testutil.OK(t, f.authn.SetAccess(r, handle, lines))
+		}))
+		audit.Middleware(f.s.audit, f.s.mux)(set).ServeHTTP(discard{}, r)
+		page, err := f.s.audit.Read("person.", 0, 200)
+		testutil.OK(t, err)
+		for _, e := range page.Entries[:len(page.Entries)-seen] {
+			said = append(said, strings.TrimPrefix(e.Object, handle+": "))
+		}
+		seen = len(page.Entries)
+		slices.Sort(said)
+		return said
+	}
+	all := auth.Line{All: true, Level: auth.LevelView}
+	grouped := auth.Line{Group: group.ID, Level: auth.LevelDeploy}
+	for _, step := range []struct {
+		lines []auth.Line
+		want  []string
+	}{
+		{[]auth.Line{all, stackLine(f.mine, auth.LevelView), stackLine(f.other, auth.LevelView), grouped},
+			[]string{"added all stacks (view)", "added group " + long + " (deploy)", "added stack " + heldMine + " (view)", "added stack " + heldOther + " (view)"}},
+		{[]auth.Line{stackLine(f.mine, auth.LevelDeploy), stackLine(f.other, auth.LevelView), grouped},
+			[]string{"changed stack " + heldMine + " (deploy)", "removed all stacks (view)"}},
+		{nil, []string{"removed group " + long + " (deploy)", "removed stack " + heldMine + " (deploy)", "removed stack " + heldOther + " (view)"}},
+	} {
+		if got := give(step.lines...); !slices.Equal(got, step.want) {
+			t.Errorf("recorded %q, want %q", got, step.want)
 		}
 	}
 }

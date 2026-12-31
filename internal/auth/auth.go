@@ -1024,6 +1024,7 @@ type IdentitySink struct {
 	nothing      bool
 	refused      bool
 	reason       string
+	changes      []string
 	onAdmit      func()
 }
 
@@ -1055,6 +1056,23 @@ func (s *IdentitySink) Reason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reason
+}
+
+// noteChanges has the request recorded once for each thing it changed, so that
+// a long list is not cut short.
+func noteChanges(ctx context.Context, changes []string) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.mu.Lock()
+		sink.changes = changes
+		sink.mu.Unlock()
+	}
+}
+
+// Changes are what noteChanges was last given.
+func (s *IdentitySink) Changes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changes
 }
 
 // noteRefusal reports that the request's token or role was refused.
