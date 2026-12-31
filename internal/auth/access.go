@@ -130,6 +130,7 @@ type leveled struct {
 // be held.
 func (a *Authenticator) resolve(lines []Line) *access {
 	out := &access{of: a}
+	given := map[string][]BoundStack{}
 	var groups map[string]Group
 	read := false
 	for _, l := range lines {
@@ -148,8 +149,12 @@ func (a *Authenticator) resolve(lines []Line) *access {
 			read = true
 			for _, s := range groups[l.Group].Stacks {
 				out.stacks = append(out.stacks, leveled{s, l.Level})
+				given[l.Group] = append(given[l.Group], s)
 			}
 		}
+	}
+	if len(given) > 0 {
+		a.noteGranted(given)
 	}
 	return out
 }

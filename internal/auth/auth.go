@@ -62,6 +62,7 @@ type Authenticator struct {
 	tokenDays   int                                                       // of the settings file, or 0
 	stackNamed  func(host, name string) (store.StackID, time.Time, error) // see SetStacks
 	groups      func() (map[string]Group, error)                          // see SetGroups
+	granted     map[string]map[grant]bool                                 // by group ID, see GroupsChanged
 	factors     *factors                                                  // nil: no second factors
 	oidc        *provider                                                 // nil: no sign-in through a provider
 	public      *url.URL                                                  // --public-url; nil: not told
