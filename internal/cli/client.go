@@ -128,6 +128,8 @@ func dial(version, address, token string, insecure bool) (*client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	transport.ForceAttemptHTTP2 = false
+	// The clone's own offers HTTP/2, which a proxy then answers with.
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	return &client{base: u.String(), host: u.Host, token: token, agent: "brinectl/" + version,
 		http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil

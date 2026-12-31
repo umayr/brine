@@ -154,6 +154,27 @@ func TestWhereTheAddressAndTokenComeFrom(t *testing.T) {
 	}
 }
 
+// A proxy such as Caddy speaks HTTP/2 with whoever offers it.
+func TestAProxyThatSpeaksHTTP2(t *testing.T) {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Proto) }))
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	defer s.Close()
+	c, err := dial("test", s.URL, token, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport.(*http.Transport).TLSClientConfig.RootCAs = s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	resp, err := c.do(t.Context(), http.MethodGet, "/api/stacks", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if got, _ := io.ReadAll(resp.Body); string(got) != "HTTP/1.1" {
+		t.Errorf("asked with %s", got)
+	}
+}
+
 func TestARedirectIsNotFollowed(t *testing.T) {
 	var reached atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
