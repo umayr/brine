@@ -145,6 +145,7 @@ func TestSaveWhileAPushIsReceived(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := changedPush(t)
+			before := f.newest()
 			var saved history.Version
 			out, err := f.pushHeld(f.clone, pattern, func() {
 				f.save("local/app", recipe("nginx:3"))
@@ -153,7 +154,7 @@ func TestSaveWhileAPushIsReceived(t *testing.T) {
 			if err == nil || !strings.Contains(out, "Brine has newer files than this push") {
 				t.Fatal(err, out)
 			}
-			if saved.How != history.Browser || saved.By == "" || f.latest().Number != saved.Number {
+			if saved.Number != before+1 || saved.How != history.Browser || saved.By == "" || f.latest().Number != saved.Number {
 				t.Fatalf("the save during the push is %+v", saved)
 			}
 		})
