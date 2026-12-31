@@ -41,7 +41,9 @@ func (h *stackPages) routes(r router) {
 	r.Post("/web/stacks/git", h.stackGitCreate)
 	r.short.Get("/stacks/{host}/{name}", h.stackDetail)
 	r.short.Get("/web/stacks/{host}/{name}/containers", h.stackContainers)
+	r.short.Get("/web/stacks/{host}/{name}/line-counts", h.stackLineCounts)
 	r.short.Get("/web/stacks/{host}/{name}/usage", h.stackUsage)
+	r.short.Get("/web/stacks/{host}/{name}/used-by", h.stackUsedBy)
 	r.short.Post("/web/stacks/{host}/{name}/auto-rollback", h.stackAutoRollback)
 }
 
@@ -142,7 +144,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		return
 	}
 
-	listed, err := h.Git.StackFiles(r.Context(), h.Stacks, stack)
+	listed, added, err := h.pageFiles(r, stack)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
@@ -150,20 +152,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	activeFile := stack.EffectiveEntrypoint()
 	// A viewer is given no source, and only an owner variables or Git changes.
 	role := mayOf(r)
-	// A pending change's new files are listed with what was typed; of the others
-	// the repository's text is shown, which is what deploys use.
-	change, _, changeErr := h.repositories.pending(stack)
-	if !role.CanOwn() {
-		change.Files = nil
-	}
 	files := listed.Names
-	added := map[string]string{}
-	for name, f := range change.Files {
-		if !f.Deleted && !slices.Contains(files, name) {
-			added[name], files = f.Text, append(files, name)
-		}
-	}
-
 	if !role.CanRun() {
 		files, activeFile = nil, ""
 	}
@@ -228,7 +217,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		Stack:           stack,
 		Files:           files,
 		MoreFiles:       role.CanRun() && listed.More,
-		FilesUnlisted:   role.CanRun() && (listed.Unlisted || changeErr != nil),
+		FilesUnlisted:   role.CanRun() && listed.Unlisted,
 		ActiveFile:      activeFile,
 		FileContents:    fileContents,
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
@@ -273,6 +262,28 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	h.fillStackPage(r, detail, on, failure)
 	detail.pageData = detail.pageData.showing(detail.Ref, id)
 	h.render(w, "stacks/detail.html", detail)
+}
+
+// pageFiles are the files of the stack's Compose tab: those of the stack, and
+// for an owner the new ones of its pending change, with what was typed of them
+// in added. Of the others the repository's text is shown, which is what deploys
+// use. Unlisted is also set when the change cannot be read.
+func (h *stackPages) pageFiles(r *http.Request, stack *store.Stack) (listed gitpkg.Files, added map[string]string, err error) {
+	if listed, err = h.Git.StackFiles(r.Context(), h.Stacks, stack); err != nil {
+		return listed, nil, err
+	}
+	change, _, changeErr := h.repositories.pending(stack)
+	listed.Unlisted = listed.Unlisted || changeErr != nil
+	if !mayOf(r).CanOwn() {
+		return listed, nil, nil
+	}
+	added = map[string]string{}
+	for name, f := range change.Files {
+		if !f.Deleted && !slices.Contains(listed.Names, name) {
+			added[name], listed.Names = f.Text, append(listed.Names, name)
+		}
+	}
+	return listed, added, nil
 }
 
 // unpushed says what a Git stack's checkout holds that its remote does not.

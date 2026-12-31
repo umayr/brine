@@ -1,0 +1,9 @@
+{{/* ui/line-count: the lines a file gains and loses, as anything with Added and Removed. Nothing where it has neither.
+     Each side is said only where it has lines. */ -}}
+{{define "ui/line-count"}}{{if or .Added .Removed}}<span class="ui-line-count" data-line-count>
+  {{- if .Added}}<span class="ui-line-count-add" aria-hidden="true">+{{.Added}}</span>{{end}}
+  {{- if .Removed}}<span class="ui-line-count-del" aria-hidden="true">−{{.Removed}}</span>{{end -}}
+  <span class="sr-only">{{if .Added}}{{.Added}} added{{end}}{{if and .Added .Removed}}, {{end}}{{if .Removed}}{{.Removed}} removed{{end}}</span></span>{{end}}{{end}}
+{{/* ui/line-count-ask: asks for the counts beside the Compose tab's files, with Ref the stack, On when, and OOB where it
+     takes the place of the one that asked. It takes no room, and has a box so that it can be seen. */ -}}
+{{define "ui/line-count-ask"}}<div id="line-counts-ask" class="ui-line-count-ask" hx-get="/web/stacks/{{.Ref}}/line-counts" hx-trigger="{{.On}}" hx-swap="none" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":30000}'{{if .OOB}} hx-swap-oob="true"{{end}}></div>{{end}}

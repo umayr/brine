@@ -78,8 +78,8 @@ type shipPlan struct {
 	// restart is the services whose bound files are replaced, and why, and
 	// those an earlier run still owes it, see [shipPlan.settleRestarts].
 	restart map[string]string
-	// replaced names, for each of those services, a file that is the reason.
-	replaced map[string]string
+	// replaced names, for each of those services, the files that are the reason.
+	replaced map[string][]string
 	ledger   bindLedger
 	// keepFor is the request that keeps what it replaces, see [Host.keepFiles],
 	// and containers what each service that binds such a file runs in.
@@ -300,14 +300,11 @@ func bindSources(ev *evaluated) ([]bindSource, error) {
 			name = ""
 		}
 		for _, v := range volumes {
-			if v.Type != "bind" || !filepath.IsAbs(v.Source) {
+			rel, ok := insideOf(ev.bindRoot, v.Source)
+			if v.Type != "bind" || !ok {
 				continue
 			}
-			rel, err := filepath.Rel(ev.bindRoot, filepath.Clean(v.Source))
-			if err != nil || !filepath.IsLocal(rel) && rel != "." {
-				continue
-			}
-			out = append(out, bindSource{service: name, rel: filepath.ToSlash(rel), abs: filepath.Clean(v.Source), owner: v.Owner})
+			out = append(out, bindSource{service: name, rel: rel, abs: filepath.Clean(v.Source), owner: v.Owner})
 		}
 	}
 	return out, nil
@@ -327,7 +324,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, replaced: map[string]string{}, ledger: ledger}
+	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, replaced: map[string][]string{}, ledger: ledger}
 	upload, err := os.OpenRoot(ev.root)
 	if err != nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "Root cannot be read"}
@@ -473,8 +470,9 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 			// A job is not restarted: its next run reads the new file.
 			if source.service != "" && covers(source.rel, f.rel) {
 				plan.restart[source.service] = restartReason
-				if plan.replaced[source.service] == "" {
-					plan.replaced[source.service] = f.rel
+				// Two binds of a service may cover one file.
+				if names := plan.replaced[source.service]; len(names) == 0 || names[len(names)-1] != f.rel {
+					plan.replaced[source.service] = append(names, f.rel)
 				}
 			}
 		}
@@ -639,6 +637,15 @@ func single(services []string) string {
 		return services[0]
 	}
 	return ""
+}
+
+// restarted is the files each service is restarted for. A restart that an
+// earlier run still owes names none.
+func (p *shipPlan) restarted() map[string][]string {
+	if p == nil {
+		return nil
+	}
+	return p.replaced
 }
 
 // restarts is the services to restart, for Deploy. It is the plan's own map,

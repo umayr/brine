@@ -164,7 +164,9 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 			{Grant: &agentapi.SecretGrant{Name: "api-token", Mode: 0o400}, Status: "missing"},
 		}}}}, nil
 	}
-	if req.GetStack() == "homepage" {
+	if req.GetStack() == boundStack {
+		plan.Changes = boundPlan()
+	} else if req.GetStack() == "homepage" {
 		plan.Changes = []*agentapi.PlannedChange{{
 			Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate",
 			Fields: []*agentapi.PlannedField{{Name: "image", Before: "example/web:1", After: "example/web:2"}},

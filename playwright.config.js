@@ -39,7 +39,9 @@ process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= testURL(94);
 process.env.BRINE_UPDATE_BASE_URL ||= testURL(95);
 process.env.BRINE_ROLLBACK_BASE_URL ||= testURL(96);
 process.env.BRINE_VERSIONS_BASE_URL ||= testURL(133);
+process.env.BRINE_BOUND_FILES_BASE_URL ||= testURL(136);
 process.env.BRINE_IMAGE_UPDATES_BASE_URL ||= testURL(134);
+process.env.BRINE_USED_BY_BASE_URL ||= testURL(135);
 process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
@@ -80,6 +82,10 @@ module.exports = defineConfig(startTogether({
     fixture('--synthetic-rollback --synthetic-versions', 133),
     // Its own: a deploy by another spec forgets what an image check found.
     fixture('--synthetic-rollback', 134),
+    // Its own: a stack whose files are used, for the line above a file's text.
+    fixture('--synthetic-used-by', 135, ''),
+    // Its own: a stack whose bound files changed since it was deployed.
+    fixture('--synthetic-rollback --synthetic-bound-files', 136),
     fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
