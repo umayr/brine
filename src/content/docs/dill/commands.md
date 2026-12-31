@@ -24,11 +24,13 @@ dill [global flags] <command> [command flags] [services]
 | `--timeout TIME` | `5m` | Wait for services to be ready. A pull gets the longer of this and 1 h |
 | `--force-recreate` | off | Replace unchanged containers too |
 | `--quiet` | off | No progress |
-| `--dry-run` | off | Say what would change |
+| `--dry-run` | off | Say what would change, and change nothing |
 | `-y`, `--yes` | off | Answer yes to questions |
 | `-v` to `-vvvv` | off | Debug logs |
 
-Most commands also take the first six after their name. `--quiet`, `--dry-run` and `--yes` also go after a command that changes something.
+Most commands also take the first six after their name. `--quiet`, `--dry-run` and `--yes` also go after a command that changes containers.
+
+`cp`, `exec`, `diagnostics`, `secrets write` and `secrets remove` refuse `--dry-run`.
 
 ## Deploy and remove
 
@@ -94,7 +96,7 @@ The support file holds no environment values or credentials. Logs you include ca
 | `config` | `--format json\|yaml`, `--show-env` | The evaluated recipe. Values are hidden without `--show-env` |
 | `catalog` | `--format json` | What the stack exposes, for proxies and monitors |
 | `fmt` | `--stdin` | Formats the recipe |
-| `lock` | `--update NAME`, `--file PATH` | [Pins images](#pin-images) |
+| `lock` | `--update NAME`, `--file PATH` | [Pins images](#pin-images). `dill --dry-run lock` writes nothing |
 | `cutover` | `--compose-project NAME`, `--format` | [Checks a move from Compose](/dill/from-compose/) |
 | `import` | | Runs `dill-import` |
 | `secrets requirements\|status\|write\|remove` | `--secrets-dir`, and see [secret files](#secret-files) | Manages secret files |
