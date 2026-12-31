@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -33,7 +34,7 @@ const (
 
 	// The limits keep the document within maxPeopleBytes, so that a change
 	// which takes access away can always be written.
-	maxPeopleBytes    = 1 << 20
+	maxPeopleBytes    = 4 << 20
 	maxTokens         = 100
 	maxTokensOfPerson = 10
 	maxPeople         = 200
@@ -137,7 +138,9 @@ type storedPerson struct {
 	Verified bool   `json:"email_verified,omitempty"`
 	// Role is empty for someone who has none: waiting for one, or in no group.
 	Role string `json:"role,omitempty"`
-	// Had is set once they have had a role.
+	// Lines are what they have instead of a role; never both.
+	Lines []Line `json:"lines,omitempty"`
+	// Had is set once they have had a role or lines.
 	Had      bool      `json:"had,omitempty"`
 	Disabled bool      `json:"disabled,omitempty"`
 	Seen     time.Time `json:"seen"`
@@ -185,7 +188,8 @@ type Person struct {
 	Handle, Name   string
 	Subject, Email string
 	Verified       bool // the provider says it checked Email
-	Role           Role // 0: no access
+	Role           Role // 0: no access, unless there are Lines
+	Lines          []Line
 	Disabled       bool
 	Seen           time.Time
 }
@@ -228,7 +232,7 @@ func parsePeople(data []byte) (storedPeople, error) {
 	for _, one := range p.People {
 		_, known := ParseRole(one.Role)
 		who := "who " + one.Issuer + "\x00" + one.Subject
-		if !strings.HasPrefix(one.Handle, personPrefix) || one.Issuer == "" || one.Subject == "" || (one.Role != "" && !known) || seen[one.Handle] || seen[who] {
+		if !strings.HasPrefix(one.Handle, personPrefix) || one.Issuer == "" || one.Subject == "" || (one.Role != "" && !known) || !validLines(one.Lines) || (one.Role != "" && len(one.Lines) > 0) || seen[one.Handle] || seen[who] {
 			return storedPeople{}, invalid
 		}
 		seen[one.Handle], seen[who] = true, true
@@ -485,6 +489,14 @@ func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
 	if !ok {
 		return nil, ErrCredentialSession
 	}
+	// A held person's old token may name stacks that are not theirs any more.
+	shown := func(stacks []BoundStack) []BoundStack { return stacks }
+	if sess.held {
+		held := a.resolve(a.linesOf(sess.person))
+		shown = func(stacks []BoundStack) []BoundStack {
+			return slices.DeleteFunc(stacks, func(s BoundStack) bool { return held.level(s.Ref(), s.Made) == 0 })
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.people == nil || a.people.broken {
@@ -499,12 +511,18 @@ func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
 		if t.Proposal != nil {
 			role = rolePropose
 		}
-		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Proposal: t.Proposal.clone(), Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
+		proposal := t.Proposal.clone()
+		if proposal != nil {
+			proposal.Stacks = shown(proposal.Stacks)
+		}
+		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Proposal: proposal, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
 	}
 	if a.limited != nil {
 		for _, t := range a.limited.Tokens {
 			if mayHandle(sess, t.Person) {
-				out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Limit: t.Limit.clone(), Used: t.Used, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
+				limit := t.Limit.clone()
+				limit.Stacks = shown(limit.Stacks)
+				out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Limit: limit, Used: t.Used, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
 			}
 		}
 	}
@@ -541,8 +559,13 @@ func (a *Authenticator) mintToken(r *http.Request, password, name string, role R
 		return out, ErrCredentialSession
 	}
 	name = strings.TrimSpace(name)
+	most := sess.role
+	if sess.held {
+		// Their token is judged stack by stack when it is used.
+		most = mostRole(a.linesOf(sess.person))
+	}
 	if !tokenName.MatchString(name) ||
-		role.String() == "" || role > sess.role || life <= 0 || life > MaxTokenLife {
+		role.String() == "" || role > most || life <= 0 || life > MaxTokenLife {
 		return out, ErrTokenInput
 	}
 	if err := a.confirm(r, sess, password); err != nil {
@@ -650,7 +673,7 @@ func (a *Authenticator) People() ([]Person, error) {
 			continue
 		}
 		role, _ := ParseRole(p.Role)
-		out = append(out, Person{Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: role, Disabled: p.Disabled, Seen: p.Seen})
+		out = append(out, Person{Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: role, Lines: slices.Clone(p.Lines), Disabled: p.Disabled, Seen: p.Seen})
 	}
 	return out, nil
 }
@@ -668,7 +691,7 @@ const (
 
 // waits reports that someone has no role and nothing that is theirs.
 func (p *storedPeople) waits(one storedPerson) bool {
-	return one.Role == "" && !one.Disabled && !slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == one.Handle })
+	return one.Role == "" && len(one.Lines) == 0 && !one.Disabled && !slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == one.Handle })
 }
 
 // makeRoom reports that one more person fits, one without a role if waiting is
@@ -678,7 +701,7 @@ func (p *storedPeople) makeRoom(waiting bool) bool {
 	for {
 		count := 0
 		for _, x := range p.People {
-			if x.Role == "" {
+			if x.Role == "" && len(x.Lines) == 0 {
 				count++
 			}
 		}
@@ -708,7 +731,7 @@ func (a *Authenticator) ListRoom() (free int, low bool) {
 	}
 	waiting := 0
 	for _, p := range a.people.People {
-		if p.Role == "" {
+		if p.Role == "" && len(p.Lines) == 0 {
 			waiting++
 		}
 	}
@@ -764,7 +787,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 			if !one.Had && r.PostFormValue("subject") != one.Subject {
 				return ErrPersonNotFound
 			}
-			one.Role, one.Had = role.String(), true
+			one.Role, one.Had, one.Lines = role.String(), true, nil
 		case RemoveWaiting:
 			if !p.waits(*one) {
 				return ErrPersonNotFound
@@ -774,7 +797,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 		default:
 			return ErrPersonNotFound
 		}
-		changed = *one != before
+		changed = !reflect.DeepEqual(*one, before)
 		return nil
 	})
 	if err != nil {
@@ -790,7 +813,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 // may do now: a person's token does no more than the person may. revoked ends
 // when the token is revoked or its holder changed; expires is when it stops by
 // itself.
-func (a *Authenticator) personalToken(secret string) (actor, person string, role Role, proposer *Proposer, expires time.Time, revoked context.Context, ok bool) {
+func (a *Authenticator) personalToken(secret string) (actor, person string, role Role, proposer *Proposer, lines []Line, expires time.Time, revoked context.Context, ok bool) {
 	if !strings.HasPrefix(secret, TokenPrefix) {
 		return
 	}
@@ -815,7 +838,7 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 		role = rolePropose
 		proposer = &Proposer{TokenID: found.ID, Token: found.Name, Maker: cmp.Or(found.Person, LocalOwner), Proposal: *found.Proposal.clone()}
 	}
-	holds, expires, ok := a.holderLocked(found.Person, found.Expires)
+	holds, lines, expires, ok := a.holderLocked(found.Person, found.Expires)
 	switch {
 	case found.Proposal == nil:
 		role = min(role, holds)
@@ -823,9 +846,9 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 		role = 0 // only an owner makes one, and it works while they are one
 	}
 	if !ok || role == 0 {
-		return "", "", 0, nil, expires, nil, false
+		return "", "", 0, nil, nil, expires, nil, false
 	}
-	return tokenActor(found.Name, found.Person), found.Person, role, proposer, expires, a.liveLocked(found.ID), true
+	return tokenActor(found.Name, found.Person), found.Person, role, proposer, lines, expires, a.liveLocked(found.ID), true
 }
 
 // tokenActor names a token in the audit log, and whose it is.
@@ -838,20 +861,24 @@ func tokenActor(name, person string) string {
 
 // holderLocked is what whoever a token belongs to may do now, "" being the local
 // owner, and until when a token that ends at expires works for them. ok is false
-// when it no longer does.
-func (a *Authenticator) holderLocked(handle string, expires time.Time) (role Role, until time.Time, ok bool) {
+// when it no longer does. lines are a held person's, whose role is the most any
+// of them gives.
+func (a *Authenticator) holderLocked(handle string, expires time.Time) (role Role, lines []Line, until time.Time, ok bool) {
 	role = RoleOwner
 	if handle != "" {
 		holder := a.people.person(handle)
 		if holder == nil || a.oidc == nil || holder.Issuer != a.oidc.issuer {
-			return 0, expires, false
+			return 0, nil, expires, false
 		}
 		role = holder.role()
+		if role == 0 && !holder.Disabled && len(holder.Lines) > 0 {
+			role, lines = mostRole(holder.Lines), slices.Clone(holder.Lines)
+		}
 		if seen := holder.Seen.Add(seenFor); seen.Before(expires) {
 			expires = seen
 		}
 	}
-	return role, expires, role != 0 && a.now().Before(expires)
+	return role, lines, expires, role != 0 && a.now().Before(expires)
 }
 
 // liveLocked ends when the token is revoked or its holder changed.
@@ -970,7 +997,7 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 	var refusal error
 	before := one
 	switch {
-	case groups && granted == 0:
+	case groups && granted == 0 && len(one.Lines) == 0:
 		refusal = refusedNoGroup
 		if known < 0 {
 			return "", "", refusal
@@ -980,8 +1007,11 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 		return "", handle, refusedDisabled
 	default:
 		one.Seen = now
-		if groups {
-			one.Role, one.Had = granted.String(), true
+		switch {
+		case groups && granted != 0:
+			one.Role, one.Had, one.Lines = granted.String(), true, nil
+		case groups:
+			one.Role = "" // their lines are what is left
 		}
 		one.Email, one.Verified = printable(who.email, maxEmail), who.email != "" && who.verified
 		for _, text := range []string{who.name, who.preferred, who.email} {
@@ -1027,11 +1057,13 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 	switch {
 	case refusal != nil:
 		return "", handle, refusal
-	case one.Role == "":
+	case one.Role == "" && len(one.Lines) == 0:
 		return "", handle, refusedWaiting
 	}
 	sess.user, sess.person, sess.authed = handle, handle, who.authed
-	sess.role = one.role()
+	if sess.role = one.role(); sess.role == 0 {
+		sess.role, sess.held = RoleViewer, true
+	}
 	a.pruneLocked()
 	a.sessions[id] = sess
 	return id, handle, nil

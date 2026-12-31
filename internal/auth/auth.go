@@ -61,6 +61,7 @@ type Authenticator struct {
 	limited     *limitedTokens                                            // nil: no limited tokens
 	tokenDays   int                                                       // of the settings file, or 0
 	stackNamed  func(host, name string) (store.StackID, time.Time, error) // see SetStacks
+	groups      func() (map[string]Group, error)                          // see SetGroups
 	factors     *factors                                                  // nil: no second factors
 	oidc        *provider                                                 // nil: no sign-in through a provider
 	public      *url.URL                                                  // --public-url; nil: not told
@@ -103,6 +104,9 @@ type session struct {
 	// when it does not say); empty for the local owner.
 	person string
 	authed time.Time
+	// held is set for a person who has lines and no role. role is then viewer,
+	// and each request says what their lines give; see admitHeld.
+	held bool
 	// adding is a second factor begun here, and challenge what a passkey was
 	// last asked to sign here. Authenticator.mu guards both.
 	adding    *addingFactor
@@ -127,6 +131,10 @@ type requestInfo struct {
 	// the owner's API token instead.
 	token    string
 	ownerKey bool
+	// held is what a held person's lines cover, and heldStack the stack of the
+	// address, which they were admitted for.
+	held      *access
+	heldStack *BoundStack
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -207,9 +215,16 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			}
 			info := requestInfo{method: "cookie", user: sess.user, csrf: sess.csrf, role: sess.role, person: sess.person}
 			route, _ := a.route(r)
-			if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
+			refused := 0
+			if sess.held {
+				info.held = a.resolve(a.linesOf(sess.person))
+				info, refused = a.admitHeld(r, info, RoleDeployer)
+			} else if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
+				refused = http.StatusForbidden
+			}
+			if refused != 0 {
 				a.inPages(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					refuseRole(w, r, "cookie", sess.user, sess.role)
+					refuseHeld(w, r, info, refused)
 				})).ServeHTTP(w, r.WithContext(withInfo(r.Context(), info)))
 				return
 			}
@@ -274,7 +289,8 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	if info, expires, revoked, ok := a.limitedToken(token); ok {
-		if status, why := a.permitsLimited(r, info.limit); status != 0 {
+		info, status, why := a.permitsLimited(r, info)
+		if status != 0 {
 			noteIdentity(r.Context(), "bearer", info.user)
 			noteRole(r.Context(), info.role)
 			noteRefusal(r.Context())
@@ -284,10 +300,20 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		serveBearer(w, r, next, info, expires, revoked)
 		return
 	}
-	actor, holder, role, proposer, expires, revoked, ok := a.personalToken(token)
+	actor, holder, role, proposer, lines, expires, revoked, ok := a.personalToken(token)
 	if !ok {
 		noteRefusal(r.Context())
 		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
+		return
+	}
+	if lines != nil {
+		info := requestInfo{method: "bearer", user: actor, role: role, holder: holder, token: a.tokenID(token), held: a.resolve(lines)}
+		info, status := a.admitHeld(r, info, role)
+		if status != 0 {
+			refuseHeld(w, r, info, status)
+			return
+		}
+		serveBearer(w, r, next, info, expires, revoked)
 		return
 	}
 	if !a.permits(r, role) && !(proposer != nil && a.permitsProposal(r, proposer)) {

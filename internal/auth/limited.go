@@ -144,27 +144,40 @@ func (l Limit) clone() *Limit {
 }
 
 // Bounds are the stacks that ctx's request may be about. bound is false when it
-// is not held to any.
+// is not held to any: a limited token for all stacks, or a person with a line
+// for all, is not.
 func Bounds(ctx context.Context) (stacks []BoundStack, bound bool) {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
-	if info.limit == nil || info.limit.All {
-		return nil, false
+	chosen := info.limit != nil && !info.limit.All
+	if info.held == nil || info.held.all > 0 {
+		if !chosen {
+			return nil, false
+		}
+		return info.limit.Stacks, true
 	}
-	return info.limit.Stacks, true
+	for _, s := range info.held.stacks {
+		if !chosen || covers(info.limit.Stacks, s.Ref(), s.Made) {
+			stacks = append(stacks, s.BoundStack)
+		}
+	}
+	return stacks, true
 }
 
 // Limited reports whether ctx's request is a limited token's, whether it is for
-// chosen stacks or all of them.
+// chosen stacks or all of them, or a held person's.
 func Limited(ctx context.Context) bool {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
-	return info.limit != nil
+	return info.limit != nil || info.held != nil
 }
 
 // MayStack reports whether ctx's request may be about this very stack, made
-// then. Only a limited token is ever refused one.
+// then. Only a limited token and a held person are ever refused one.
 func MayStack(ctx context.Context, id store.StackID, made time.Time) bool {
-	stacks, bound := Bounds(ctx)
-	return !bound || covers(stacks, id, made)
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	if info.limit != nil && !info.limit.All && !covers(info.limit.Stacks, id, made) {
+		return false
+	}
+	return info.held == nil || info.held.level(id, made) > 0
 }
 
 var (
@@ -329,6 +342,13 @@ func (a *Authenticator) CreateLimitedToken(r *http.Request, password, name strin
 	if !limit.valid() {
 		return "", ErrLimit
 	}
+	if sess, ok := a.cookieSession(r); ok && sess.held {
+		// Only stacks of theirs, so that nothing says which others exist.
+		held := a.resolve(a.linesOf(sess.person))
+		if slices.ContainsFunc(limit.Stacks, func(s BoundStack) bool { return held.level(s.Ref(), s.Made) == 0 }) {
+			return "", ErrLimit
+		}
+	}
 	made, err := a.mintToken(r, password, name, limit.Right.role(), life)
 	if err != nil {
 		return "", err
@@ -375,6 +395,13 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 		return
 	}
 	got := hashToken(secret)
+	var lines []Line
+	// After the unlock below, as it reads the groups.
+	defer func() {
+		if ok && lines != nil {
+			info.held = a.resolve(lines)
+		}
+	}()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// Whose a token is, is known from people.json.
@@ -391,7 +418,7 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 		return
 	}
 	found := a.limited.Tokens[at]
-	role, expires, ok := a.holderLocked(found.Person, found.Expires)
+	role, lines, expires, ok := a.holderLocked(found.Person, found.Expires)
 	limit := found.Limit.clone()
 	limit.Right = min(limit.Right, mostRight(role))
 	if !ok || limit.Right == 0 {
@@ -409,21 +436,40 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 	return requestInfo{method: "bearer", user: tokenActor(found.Name, found.Person), role: limit.Right.role(), holder: found.Person, limit: limit, token: found.ID}, expires, a.liveLocked(found.ID), true
 }
 
-// permitsLimited is what a limited token is refused with, or 0. A stack that is
-// not the token's is answered as one that does not exist.
-func (a *Authenticator) permitsLimited(r *http.Request, l *Limit) (status int, why string) {
+// permitsLimited is what a limited token is refused with, or a status of 0 and
+// info as the handler is to see it. A stack that is not the token's is answered
+// as one that does not exist. A held person's token does no more than the
+// person may, stack by stack.
+func (a *Authenticator) permitsLimited(r *http.Request, info requestInfo) (requestInfo, int, string) {
+	l := info.limit
+	right := l.Right
 	route, ok := a.route(r)
 	need, listed := limitedRoutes[route]
+	if info.held != nil {
+		info.role = RoleViewer
+		listed = listed && heldRoutes[route]
+	}
 	if !ok || !listed {
-		return http.StatusForbidden, "this token is limited to stacks and does not reach this"
+		return info, http.StatusForbidden, "this token is limited to stacks and does not reach this"
 	}
-	if host, name, inPath := a.routeStack(r); inPath && !l.All && !a.bound(l.Stacks, host, name) {
-		return http.StatusNotFound, "there is no such stack for this token"
+	if host, name, inPath := a.routeStack(r); inPath {
+		const none = "there is no such stack for this token"
+		if !l.All && !a.bound(l.Stacks, host, name) {
+			return info, http.StatusNotFound, none
+		}
+		if info.held != nil {
+			level, stack := info.held.levelAt(host, name)
+			if level == 0 {
+				return info, http.StatusNotFound, none
+			}
+			right = min(right, mostRight(level.role()))
+			info.role, info.heldStack = right.role(), &stack
+		}
 	}
-	if l.Right < need {
-		return http.StatusForbidden, "this token may not do this"
+	if right < need {
+		return info, http.StatusForbidden, "this token may not do this"
 	}
-	return 0, ""
+	return info, 0, ""
 }
 
 // bound reports whether the stack that has the host and name now is one of stacks.

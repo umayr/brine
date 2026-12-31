@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -16,7 +17,7 @@ import (
 // deploy. The Authenticator is one.
 type Standing interface {
 	Grant(context.Context) (auth.Grant, bool)
-	Resume(context.Context, auth.Grant) (context.Context, bool)
+	Resume(context.Context, auth.Grant, store.StackID, time.Time) (context.Context, bool)
 }
 
 // ErrNoStanding means nobody is known to apply a plan for later.
