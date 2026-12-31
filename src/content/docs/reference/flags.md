@@ -1,9 +1,9 @@
 ---
 title: Flags
-description: Every flag of the Brine server and the host agent, with its default.
+description: Every flag of the Brine server, the host agent and brinectl, with its default.
 ---
 
-Look up any flag of `brine` and `brine agent`.
+Look up any flag of `brine`, `brine agent` and `brinectl`.
 
 - To turn a flag off, write `--flag=false`, with the `=`.
 - A default of "Settings" means an owner switches it in the page.
@@ -81,7 +81,7 @@ Look up any flag of `brine` and `brine agent`.
 | `--dev` | Serve pages from the source code |
 
 `brine licenses` prints licences, and `brine healthcheck` asks a running Brine if it is
-well. Other words are [the command line](/automation/command-line/).
+well. To work with stacks, use [`brinectl`](#brinectl).
 
 ## Agent
 
@@ -104,3 +104,59 @@ The agent reads its pairing code from `BRINE_JOIN`. In a container:
 
 - Mount `--deploy-dir` at the same path inside and on the host.
 - Set a stop timeout longer than `--shutdown-wait`, such as `--stop-timeout 200`. Else a running deploy ends as unknown.
+
+## brinectl
+
+Flags of [`brinectl`](/automation/command-line/) go before or after the arguments.
+
+| Flag | Command | Meaning |
+|---|---|---|
+| `--json` | all | Print JSON |
+| `--insecure-http` | all | Allow `http://` to another machine, which sends the token unencrypted |
+| `-m "message"` | `deploy` | Commit every change in the folder first |
+| `--yes` | `deploy`, `goback` | Do not ask. Needed without a terminal |
+| `--to ID` | `goback` | The deploy to go back to: 8 or more characters from `history`. Default: the one before |
+| `--no-rollback` | `update` | Leave a failed update as it is. Needed where the host cannot roll back |
+| `--wait` | `apply`, `update`, `backup`, `job run` | Follow to the end. On, but off for `job run`. `--wait=false` returns once sent |
+| `--timeout TIME` | `clone`, `diff`, `deploy`, `plan`, `apply`, `update`, `goback`, `restart`, `stop`, `start`, `backup`, `job run` | How long to wait, `30m` |
+| `--follow` | `logs` | Go on printing |
+| `--tail N` | `logs` | Last lines of each container, `100` |
+| `--all` | `updates` | Every stack, also in a stack's folder |
+
+### Address and token
+
+`brinectl login` saves both in `~/.config/brine/cli.json`, as `{"url": "…", "token": "…"}`. It must be readable by you only (`chmod 600`).
+
+These variables replace the saved file. Set the address and a token together.
+
+| Variable | Holds |
+|---|---|
+| `BRINE_URL` | Brine's address. `http://` works only for this machine |
+| `BRINE_TOKEN_FILE` | A file with the token, for scripts |
+| `BRINE_TOKEN` | The token itself. Do not set both token variables |
+
+### What a token may run
+
+The reading commands are `stacks`, `status`, `history`, `logs`, `attention`, `updates`, `jobs`, `job log`, `snapshots` and `runs`.
+
+| Token | Runs |
+|---|---|
+| **Owner** | Everything |
+| **Deployer** | All but `diff`. `deploy` cannot push changed files |
+| [Limited](/access/tokens/#limited-tokens), may also deploy | All a deployer's but `goback` and `backup` |
+| Limited, may also plan | Reading commands, `plan` and `clone` |
+| **Viewer**, or limited, may read | Reading commands |
+
+A limited token reaches only its stacks.
+
+### Exit codes
+
+| Code | Means |
+|---|---|
+| 0 | Done, also when there was nothing to update or deploy |
+| 1 | Failed, or could not be read. `clone`: a stack could not be cloned or brought forward |
+| 2 | Wrong use |
+| 3 | Refused: nothing was deployed or started |
+| 4 | Unknown: it may have been done. Run `brinectl status STACK` before you retry |
+| 5 | `plan` and `diff`: nothing to change |
+| 6 | `attention`: something needs attention |
