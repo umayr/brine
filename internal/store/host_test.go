@@ -110,3 +110,22 @@ func TestAStackSavedWithBackupNotNeededLoads(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// The backup job is kept with the stack, and stays when it moves to a host.
+func TestAMovedStackKeepsItsBackupJob(t *testing.T) {
+	dir := t.TempDir()
+	st, err := testutil.NewFSStore(dir)
+	testutil.OK(t, err)
+	_, err = st.Create("web", "x\n")
+	testutil.OK(t, err)
+	testutil.OK(t, st.SetBackupJob("web", "dump"))
+	testutil.OK(t, st.SetHost("web", "h1"))
+	again, err := testutil.NewFSStore(dir)
+	testutil.OK(t, err)
+	if got, err := again.Get("web"); err != nil || got.Host != "h1" || got.BackupJob != "dump" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := st.SetBackupJob("missing", "dump"); err == nil {
+		t.Fatal("chosen for no stack")
+	}
+}

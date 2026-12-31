@@ -833,6 +833,25 @@ func (s *FSStore) SetAutoRollback(id StackID, on bool) error {
 	return s.writeMeta(stack)
 }
 
+// SetBackupJob sets Stack.BackupJob.
+func (s *FSStore) SetBackupJob(id StackID, job string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackID(id); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(id)
+	if err != nil {
+		return errors.New("stack not found")
+	}
+	if stack.BackupJob == job {
+		return nil
+	}
+	stack.BackupJob = job
+	stack.UpdatedAt = time.Now()
+	return s.writeMeta(stack)
+}
+
 // CreateFromGit registers a new git-backed stack. The repo must already be
 // cloned at RepoDir(id) by the caller.
 func (s *FSStore) CreateFromGit(id StackID, host, name string, src *GitSource, entrypoint string) (*Stack, error) {

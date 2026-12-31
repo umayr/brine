@@ -121,11 +121,27 @@ func (j *judging) backedUpSince(stack string, at time.Time) bool {
 	})
 }
 
+// jobSucceeded is when the backup job of the stack at "host/name" last did, as
+// far as its runs were read, or zero.
+func (j *judging) jobSucceeded(stack string) time.Time {
+	if job := j.runs[stack].Job(j.backupJobs[stack]); job != nil {
+		return job.Succeeded
+	}
+	return time.Time{}
+}
+
 // saveIsOver reports whether a save that did not succeed needs no word: every
 // service of it has been saved since, or the stack as deployed since has no
-// snapshot block.
+// snapshot block, or it failed for the backup schedule and the stack's backup
+// job has succeeded since.
 func (j *judging) saveIsOver(d Deploy) bool {
 	sent := d.Record.Sent()
+	switch d.Record.Outcome {
+	case hostdeploy.OutcomeFailed, hostdeploy.OutcomeDeclined, hostdeploy.OutcomeCancelled:
+		if d.Record.Actor == deploys.BackupActor && j.jobSucceeded(d.Stack).After(sent) {
+			return true
+		}
+	}
 	var saved []*hostdeploy.Record
 	var deployed *hostdeploy.Record
 	for _, other := range j.Deploys {
@@ -178,6 +194,11 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 			// The schedule may have gone from saving to a job, whose runs are
 			// never a newer save.
 			if f.Kind == DeployFailed && f.Backup && d.Record.ActionName() == hostdeploy.ActionSave && j.backedUpSince(d.Stack, d.Record.Sent()) {
+				continue
+			}
+			// The same of a job that the schedule ran, whose container is left.
+			if f.Kind == DeployFailed && f.Backup && job != "" && j.jobSucceeded(d.Stack).After(d.Record.Sent()) {
+				j.toldJobs[key] = true
 				continue
 			}
 			if services := d.Record.SavedNames(); len(services) > 0 {

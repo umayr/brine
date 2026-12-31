@@ -99,6 +99,8 @@ for (const [theme, width] of [['dark', 1280], ['light', 1280], ['dark', 390], ['
     await count.press('Enter');
     await expect(page).toHaveURL(root + '/attention#hidden-heading');
     await expect(hidden(page)).toHaveCount(1);
+    // The heading says that it is hidden.
+    await expect(hidden(page).locator('small')).toHaveCount(0);
     await hidden(page).locator('[aria-expanded]').press('Enter');
     await expect(hidden(page)).toContainText('Hidden by the local owner');
     await shot('hidden');
@@ -106,6 +108,7 @@ for (const [theme, width] of [['dark', 1280], ['light', 1280], ['dark', 390], ['
     await page.goto(root + stackPath('sandbox'));
     const line = page.locator('#stack-hidden [data-hidden]');
     await expect(line).toContainText('db crashed');
+    await expect(line.locator('small')).toHaveText('hidden');
     await shot('stack');
     await line.locator('[data-show]').press('Enter');
     await expect(line).toHaveCount(0);

@@ -136,7 +136,7 @@ func (h *Handler) hideUntil(choice string, now time.Time) (time.Time, error) {
 // hiddenEntry is one hidden message as a list shows it.
 type hiddenEntry struct {
 	ID, Subject, On, Text, Why string
-	// Until is "until …", or "hidden" for one that stays so.
+	// Until is "until …", or "" for one that stays hidden.
 	Until, By string
 	At        time.Time
 	// IDs are what Show takes, and CanShow whether whoever looks may press it.
@@ -160,7 +160,7 @@ func (h *Handler) hiddenEntries(r *http.Request, items []attentionItem) []hidden
 			ids = append(ids, one.ID)
 		}
 		out = append(out, hiddenEntry{ID: "hidden-" + item.message().ID(), Subject: item.Title, On: item.On(), Text: item.Kind, Why: item.Reason,
-			Until: cmp.Or(untilWords(record.Until, now, zone), "hidden"), By: personName(record.By), At: record.At, IDs: strings.Join(ids, " "), CanShow: h.mayHide(r, item), until: record.Until})
+			Until: untilWords(record.Until, now, zone), By: personName(record.By), At: record.At, IDs: strings.Join(ids, " "), CanShow: h.mayHide(r, item), until: record.Until})
 	}
 	slices.SortStableFunc(out, func(a, b hiddenEntry) int {
 		if a.until.IsZero() != b.until.IsZero() {
@@ -184,7 +184,12 @@ func (h *homePages) stackHidden(w http.ResponseWriter, r *http.Request) {
 			of = append(of, item)
 		}
 	}
-	h.render(w, "hidden-list", h.hiddenEntries(r, of))
+	entries := h.hiddenEntries(r, of)
+	for i := range entries {
+		// No heading says it there.
+		entries[i].Until = cmp.Or(entries[i].Until, "hidden")
+	}
+	h.render(w, "hidden-list", entries)
 }
 
 // maxHiddenAtOnce bounds what one request names.

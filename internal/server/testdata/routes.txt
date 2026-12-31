@@ -348,6 +348,7 @@ POST /web/stacks/{host}/{name}/approval/on	owner	csrf	GET:405 PUT:405 PATCH:405 
 POST /web/stacks/{host}/{name}/auto-rollback	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/destination	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/backups/job	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/change/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

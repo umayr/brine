@@ -50,7 +50,7 @@ func main() {
 	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
-	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, a backup of a job that is gone, and stacks with snapshot blocks")
+	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, old backup schedules, scheduled jobs and saves, and stacks with snapshot blocks")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
@@ -134,7 +134,7 @@ func main() {
 		}
 	}
 	if *syntheticStackJobs {
-		for _, name := range []string{"notes", "ledger", "gallery", "vault", "mailbox", "ferry"} {
+		for _, name := range []string{"notes", "ledger", "gallery", "vault", "mailbox", "ferry", "orchard", "lantern", "quarry", "meadow"} {
 			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
 			if _, err := st.Create(name, pkl); err != nil {
 				log.Fatal(err)
@@ -254,6 +254,7 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
 				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
 					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
+					strings.HasPrefix(r.URL.Path, "/web/stacks/local/orchard/backups") ||
 					// The switch of the warning of a stack with no backup.
 					r.URL.Path == "/settings/switches/warn-no-backup"))
 			// Hiding a message changes only the fixture's own file.
@@ -376,10 +377,13 @@ func main() {
 		pages.Triggers = fixtureHookDispatcher{st}
 		if *syntheticStackJobs {
 			pages.Switches = switches.Open(filepath.Join(dir, switches.File), switches.Start{})
-			if err := seedGoneBackup(pages.Webhooks, st); err != nil {
+			if err := seedOldBackups(pages.Webhooks, st); err != nil {
 				log.Fatal(err)
 			}
 			if err := seedStackDeploys(dir); err != nil {
+				log.Fatal(err)
+			}
+			if err := seedSchedules(service, st); err != nil {
 				log.Fatal(err)
 			}
 		}

@@ -174,6 +174,13 @@ func (s *Service) SaveData(ctx context.Context, stack store.StackID, before func
 	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionSave, DeployOptions: options}, before)
 }
 
+// SaveDataNow is SaveData that a person asked for by name. It returns once the
+// save is sent.
+func (s *Service) SaveDataNow(ctx context.Context, stack store.StackID, by string) (hostdeploy.AutomateResult, error) {
+	options := hostdeploy.DeployOptions{RemoveSnapshots: hostdeploy.IfSupported}
+	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionSave, DeployOptions: options, SentOnly: true}, nil)
+}
+
 // Backup runs a stack's backup job, as Job does, with the run's ID. It never
 // retries a job whose last attempt has no known exit.
 func (s *Service) Backup(ctx context.Context, stack store.StackID, job, id string, before func() error) (hostdeploy.AutomateResult, error) {

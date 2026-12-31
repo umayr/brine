@@ -161,6 +161,11 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			if slices.ContainsFunc(in.StackBackups, func(b findings.StackBackup) bool { return b.Stack == at(st) }) {
 				return true
 			}
+			// What a recipe's schedules back up cannot be told without what
+			// Brine keeps of them.
+			if h.Deploys.SchedulesUnread() != nil {
+				return false
+			}
 			// A stack that is down has no containers to say what it writes.
 			containers := in.Containers
 			if st.Host != "" {
