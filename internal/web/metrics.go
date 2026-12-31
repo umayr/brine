@@ -165,7 +165,7 @@ type cachedSummary struct {
 }
 
 // summarize is the stack's summary, read again only when its records changed.
-func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, error) {
+func (h *metricPages) summarize(ctx context.Context, st *store.Stack, host string) (stackSummary, error) {
 	stamp, err := h.Deploys.Requests.Store.Stamp(st.ID)
 	if errors.Is(err, fs.ErrNotExist) {
 		delete(h.data.cache, st.ID)
@@ -177,7 +177,7 @@ func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, err
 	if c, ok := h.data.cache[st.ID]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
-	recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
+	recs, err := h.Deploys.SeenSince(ctx, st.ID, st.CreatedAt)
 	if err != nil {
 		return stackSummary{}, err
 	}
@@ -443,7 +443,7 @@ func (h *metricPages) stackMetrics(e exposition, st *store.Stack, hostID, host s
 	labels := []string{"host", host, "stack", st.Name}
 	with := func(more ...string) []string { return append(slices.Clone(labels), more...) }
 	e.add("brine_stack_info", 1, labels...)
-	s, err := h.summarize(st, hostID)
+	s, err := h.summarize(context.Background(), st, hostID)
 	e.flag("brine_stack_records_readable", err == nil, labels...)
 
 	pendingAfter := h.Deploys.PendingAfter()

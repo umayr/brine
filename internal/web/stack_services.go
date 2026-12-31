@@ -214,7 +214,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 	found := h.updates.foundFor(r, stack)
 	var attempt *hostdeploy.Record
 	if auth.CookieAuthenticated(r) {
-		attempt = h.stackAttempt(stack)
+		attempt = h.stackAttempt(r.Context(), stack)
 	}
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		out := newServiceRow(c, v.Ref, v.Stale)

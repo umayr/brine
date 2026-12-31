@@ -172,7 +172,7 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 		return v
 	}
 	// One that was cancelled needs no word: the page says what is not deployed.
-	if ended := now.Ended; ended != nil && ended.WaitEnded != hostdeploy.WaitCancelled && !h.sentAfter(stack, ended.CreatedAt) {
+	if ended := now.Ended; ended != nil && ended.WaitEnded != hostdeploy.WaitCancelled && !h.sentAfter(ctx, stack, ended.CreatedAt) {
 		v.Ended = notDone(ended.ActionName()) + ": " + waitReason(ended.WaitEnded)
 	}
 	return v
@@ -180,12 +180,12 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 
 // newestSent is the newest request other than a job's that was sent after at,
 // or nil.
-func (h *Handler) newestSent(stack *store.Stack, at time.Time) *hostdeploy.Record {
+func (h *Handler) newestSent(ctx context.Context, stack *store.Stack, at time.Time) *hostdeploy.Record {
 	on, deploys := h.Deploys.Host(stack)
 	if !deploys {
 		return nil
 	}
-	records, err := h.Deploys.Records(stack.ID)
+	records, err := h.Deploys.SeenRecords(ctx, stack.ID)
 	if err != nil {
 		return nil
 	}
@@ -199,8 +199,8 @@ func (h *Handler) newestSent(stack *store.Stack, at time.Time) *hostdeploy.Recor
 	return newest
 }
 
-func (h *Handler) sentAfter(stack *store.Stack, at time.Time) bool {
-	return h.newestSent(stack, at) != nil
+func (h *Handler) sentAfter(ctx context.Context, stack *store.Stack, at time.Time) bool {
+	return h.newestSent(ctx, stack, at) != nil
 }
 
 // hostWaits answers the line of what waits, which the page asks for while
@@ -213,7 +213,7 @@ func (h *deployPages) hostWaits(w http.ResponseWriter, r *http.Request) {
 	}
 	v := h.waitsOf(r.Context(), mayOf(r), stack)
 	if since, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since")); err == nil && !v.Waiting() {
-		if rec := h.newestSent(stack, since); rec != nil {
+		if rec := h.newestSent(r.Context(), stack, since); rec != nil {
 			v.Record = h.oneRecord(r, rec, nil)
 			v.Record.Ask = true
 		}

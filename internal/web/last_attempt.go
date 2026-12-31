@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -28,8 +29,8 @@ func underWay(rec *hostdeploy.Record) string {
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 // A request is named until something later succeeds, and one that is still
 // unresolved stays.
-func (h *stackPages) lastHostAttempt(stack store.StackID, on string) *hostdeploy.Record {
-	recs, err := h.Deploys.Records(stack)
+func (h *stackPages) lastHostAttempt(ctx context.Context, stack store.StackID, on string) *hostdeploy.Record {
+	recs, err := h.Deploys.SeenRecords(ctx, stack)
 	if err != nil {
 		return nil
 	}

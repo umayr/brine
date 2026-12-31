@@ -45,7 +45,7 @@ func whole(t testing.TB, d Deps) *API {
 		d.Deploys = newDeployRig(t, d.Stacks).service
 	}
 	if d.Words == nil {
-		d.Words = func(store.StackID, error) string { return "" }
+		d.Words = func(context.Context, store.StackID, error) string { return "" }
 	}
 	d.DataUnknownNote = func(store.StackID) string { return "" }
 	d.Attention = func(*http.Request) findings.Answer { return findings.Answer{} }

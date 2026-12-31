@@ -164,9 +164,9 @@ func (h *stackHandler) jobFailed(ctx context.Context, w http.ResponseWriter, sta
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		status, code = http.StatusServiceUnavailable, "host_not_deployable"
 	case errors.As(err, &refused):
-		code, words = string(refused.Reason()), h.Words(stack, hostdeploy.ShownError(ctx, err))
+		code, words = string(refused.Reason()), h.Words(ctx, stack, err)
 	default:
-		code, words = h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err))
+		code, words = h.Deploys.ReasonInFull(ctx, err), h.Words(ctx, stack, err)
 	}
 	if words != "" {
 		words = " " + words
@@ -194,7 +194,7 @@ func (h *stackHandler) jobs(w http.ResponseWriter, r *http.Request) {
 		h.scheduleShown(&job, stack, j)
 		out.Jobs = append(out.Jobs, job)
 	}
-	out.Saves = h.savesShown(stack, list.Saves)
+	out.Saves = h.savesShown(r.Context(), stack, list.Saves)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -321,7 +321,7 @@ func (h *stackHandler) startJob(w http.ResponseWriter, r *http.Request, job stri
 		writeJSON(w, http.StatusBadGateway, map[string]string{"code": "host_no_answer", "run": run,
 			"error": "Whether the job started is unknown, as the host did not say. Read its runs."})
 	case !out.Sent:
-		code := h.Deploys.ReasonInFull(failed)
+		code := h.Deploys.ReasonInFull(ctx, failed)
 		switch {
 		// The two refusals a caller can act on have words of their own.
 		case hostdeploy.NeedsRetry(err, job):
@@ -329,7 +329,7 @@ func (h *stackHandler) startJob(w http.ResponseWriter, r *http.Request, job stri
 		case hostdeploy.UnknownJob(err):
 			code = "unknown_job"
 		}
-		refuse(w, "job", code, h.Words(stack.ID, hostdeploy.ShownError(r.Context(), err)), noOperation)
+		refuse(w, "job", code, h.Words(r.Context(), stack.ID, err), noOperation)
 	default:
 		code, words := "job_not_started", "The job was not started."
 		if refused := (*hostdeploy.Refused)(nil); errors.As(hostdeploy.ShownError(r.Context(), failed), &refused) {

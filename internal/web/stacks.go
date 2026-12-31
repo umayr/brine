@@ -252,7 +252,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		}
 		reliability := h.updates.stackReliabilityOf(r.Context(), stack)
 		detail.Reliability = &reliability
-		detail.Backup = h.backups.recipeRuns(stack).Success
+		detail.Backup = h.backups.recipeRuns(r.Context(), stack).Success
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)

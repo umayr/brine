@@ -79,7 +79,7 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // candidate.
 func (h *deployPages) offerGoBack(ctx context.Context, stack store.StackID, host string, rows []*hostRecordView) {
 	// Not a deploy of a deleted stack of this name.
-	records, err := h.Deploys.Records(stack)
+	records, err := h.Deploys.SeenRecords(ctx, stack)
 	if err != nil {
 		return
 	}
@@ -131,7 +131,7 @@ type earlierVersion struct {
 }
 
 func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
-	records, err := h.Deploys.Records(stack.ID)
+	records, err := h.Deploys.SeenRecords(ctx, stack.ID)
 	if err != nil {
 		return nil
 	}

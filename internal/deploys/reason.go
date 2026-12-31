@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/umayr/brine/internal/auth"
 	"strings"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -96,7 +97,12 @@ func (s *Service) reason(err error, api bool) string {
 // ReasonInFull is Reason for a caller of the API: where it helps, the word is
 // followed by the images, volumes, services or secrets it is about, never by a
 // value.
-func (s *Service) ReasonInFull(err error) string {
+func (s *Service) ReasonInFull(ctx context.Context, err error) string {
+	// What follows a word may be a host's or a provider's own words, which a held
+	// person is not given.
+	if auth.Held(ctx) {
+		return s.reason(err, true)
+	}
 	var (
 		takeOver    *hostdeploy.TakeOverError
 		pull        *PullError

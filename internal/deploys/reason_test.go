@@ -1,6 +1,7 @@
 package deploys
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -39,7 +40,7 @@ func TestReasons(t *testing.T) {
 		if got := s.Reason(err); got != tc.word {
 			t.Errorf("%v: %q, want %q", err, got, tc.word)
 		}
-		if got := s.ReasonInFull(err); got != tc.inFull {
+		if got := s.ReasonInFull(context.Background(), err); got != tc.inFull {
 			t.Errorf("%v in full: %q, want %q", err, got, tc.inFull)
 		}
 	}

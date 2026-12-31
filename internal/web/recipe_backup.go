@@ -96,7 +96,7 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 	}
 	now := time.Now()
 	if len(saves) > 0 {
-		records, err := h.Deploys.Records(stack.ID)
+		records, err := h.Deploys.SeenRecords(ctx, stack.ID)
 		if err != nil {
 			slog.Warn("the saves of a stack cannot be read", "stack", stack.Name, "err", err)
 		}
@@ -277,7 +277,7 @@ var runResults = map[host.JobRunState]string{
 	host.JobRunFailed: "failed", host.JobRunStopped: "skipped", host.JobRunUnknown: "unknown",
 }
 
-func (h *backupPages) recipeRuns(stack *store.Stack) recipeRuns {
+func (h *backupPages) recipeRuns(ctx context.Context, stack *store.Stack) recipeRuns {
 	var out recipeRuns
 	if h.Deploys.SchedulesUnread() != nil {
 		out.Unread = stack.BackupJob != "" || h.Deploys.HasSaveSchedules(stack)
@@ -301,7 +301,7 @@ func (h *backupPages) recipeRuns(stack *store.Stack) recipeRuns {
 		}
 	}
 	if len(saves) > 0 {
-		records, err := h.Deploys.Records(stack.ID)
+		records, err := h.Deploys.SeenRecords(ctx, stack.ID)
 		out.Unread = err != nil
 		for service := range saves {
 			last, succeeded := deploys.LastSaves(records, service)

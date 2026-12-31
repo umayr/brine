@@ -392,7 +392,7 @@ func (h *deployPages) writeRecord(w http.ResponseWriter, r *http.Request, rec *h
 // oneRecord is rec as this account is shown it. err is why its host could not be
 // asked about it, if it was.
 func (h *deployPages) oneRecord(r *http.Request, rec *hostdeploy.Record, err error) *hostRecordView {
-	records, _ := h.Deploys.Records(rec.StackID)
+	records, _ := h.Deploys.SeenRecords(r.Context(), rec.StackID)
 	rec = hostdeploy.ShownRecord(r.Context(), rec)
 	v := h.recordView(rec, records)
 	if err != nil && rec.Unresolved() {
@@ -428,7 +428,7 @@ func (h *deployPages) hostRecordAction(action string) http.HandlerFunc {
 		case "discard":
 			// Another person's waiting plan goes only from a page that showed
 			// whose it is.
-			if old, e := h.Deploys.Requests.Store.Load(stack.ID, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
+			if old, e := h.Deploys.SeenRecord(r.Context(), stack.ID, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
 				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
 				if r.PostFormValue("planned_by") != old.PlannedBy {
 					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
@@ -465,7 +465,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.Deploys.Requests.Store.ListSince(stack.ID, stack.CreatedAt)
+	all, err := h.Deploys.SeenSince(r.Context(), stack.ID, stack.CreatedAt)
 	var unreadable *hostdeploy.UnreadableError
 	if err != nil && !errors.As(err, &unreadable) {
 		h.hostNotice(w, r, h.hostMessage(r.Context(), err))

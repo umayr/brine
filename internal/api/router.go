@@ -42,7 +42,7 @@ type Deps struct {
 	Disk    DiskUsage
 	// Words is what the stack page says of err, a refusal of the stack, and
 	// DataUnknownNote what it says of the stack's unknown data.
-	Words           func(stack store.StackID, err error) string
+	Words           func(ctx context.Context, stack store.StackID, err error) string
 	DataUnknownNote func(stack store.StackID) string
 	// Attention is what Needs attention holds for whoever sent r, gathered as for
 	// the page.

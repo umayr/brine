@@ -202,7 +202,9 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	}
 	// A refusal carries the words the page shows beside its code.
 	host.Refusal = &agentapi.Refusal{Reason: "synthetic"}
-	h.Words = func(store.StackID, error) string { return "Secret files the host cannot use: db-password (missing)." }
+	h.Words = func(context.Context, store.StackID, error) string {
+		return "Secret files the host cannot use: db-password (missing)."
+	}
 	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}

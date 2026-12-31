@@ -175,7 +175,7 @@ func (h *stackHandler) sentRequests(r *http.Request, stack store.StackID) ([]*ho
 	}
 	requests := h.Deploys.Requests
 	requests.SettleOpen(r.Context(), stack, st.CreatedAt)
-	return requests.Store.ListSince(stack, st.CreatedAt)
+	return h.Deploys.SeenSince(r.Context(), stack, st.CreatedAt)
 }
 
 func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {

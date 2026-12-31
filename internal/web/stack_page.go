@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -193,7 +194,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d.NewerRecipe = h.newerRecipe(r, stack)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
-		d.LastAttempt = h.stackAttempt(stack)
+		d.LastAttempt = h.stackAttempt(r.Context(), stack)
 		if waitsInstead(h.waitsOf(r.Context(), mayOf(r), stack), d.LastAttempt) {
 			d.LastAttempt = nil
 		}
@@ -217,12 +218,12 @@ func (h *stackPages) driftNews(r *http.Request, stack *store.Stack) []stackAlert
 }
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
-func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
+func (h *stackPages) stackAttempt(ctx context.Context, stack *store.Stack) *hostdeploy.Record {
 	host, hosted := h.Deploys.Host(stack)
 	if !hosted {
 		return nil
 	}
-	return h.lastHostAttempt(stack.ID, host)
+	return h.lastHostAttempt(ctx, stack.ID, host)
 }
 
 // sent is whether a request of the stack has ever been sent. Records that
@@ -264,7 +265,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
 		d.Waits = h.waitsOf(r.Context(), mayOf(r), stack)
-		d.LastAttempt = h.stackAttempt(stack)
+		d.LastAttempt = h.stackAttempt(r.Context(), stack)
 		if waitsInstead(d.Waits, d.LastAttempt) {
 			d.LastAttempt = nil
 		}
