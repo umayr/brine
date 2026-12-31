@@ -211,6 +211,7 @@ var auditActions = map[string]string{
 	"stack.data_restore":         "Restore data of",
 	"stack.delete":               "Delete",
 	"stack.deploy":               "Deploy",
+	"stack.diff":                 "Compare files with",
 	"stack.down":                 "Take down",
 	"stack.entrypoint":           "Change entrypoint of",
 	"stack.file.create":          "Add file to",

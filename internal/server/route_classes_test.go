@@ -38,6 +38,8 @@ import (
 //   - metrics: the owner, and the metrics key.
 //   - git: a token that may be a deployer's, as the password of HTTP Basic, and
 //     nothing else: no session.
+//   - token-owner: the API token, or a token of the role owner, as a push
+//     takes: no session.
 //   - propose: a token that proposes changes, and nobody else, the owner
 //     included. Such a token reaches no other route.
 //
@@ -52,6 +54,8 @@ var routeClasses = map[string]string{
 	"POST /git/{host}/{name}.git/git-upload-pack": "git",
 	// An owner's token alone; the GET that begins a push is the fetch's.
 	"POST /git/{host}/{name}.git/git-receive-pack": "git-push",
+
+	"POST /api/stacks/{host}/{name}/diff": "token-owner",
 
 	"GET /api/stacks/{host}/{name}/waiting": "viewer",
 	"GET /runs":                             "viewer",
@@ -630,7 +634,7 @@ func walkRoutes(t *testing.T, s *Server) []string {
 	return routes
 }
 
-var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "git": auth.RoleDeployer, "git-push": auth.RoleOwner, "propose": auth.RoleOwner + 1}
+var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "git": auth.RoleDeployer, "git-push": auth.RoleOwner, "token-owner": auth.RoleOwner, "propose": auth.RoleOwner + 1}
 
 func TestEveryRouteIsClassified(t *testing.T) {
 	t.Parallel()
@@ -698,7 +702,8 @@ func TestEveryRouteIsClassified(t *testing.T) {
 
 		// A change needs the session's CSRF token or a key.
 		git := strings.HasPrefix(class, "git")
-		session := !git // no session reaches what only Git asks for
+		// No session reaches what only Git asks for, or what takes an owner's token.
+		session := !git && class != "token-owner"
 		check("password session", f.as(f.owner, true, method, path), class != "propose" && session)
 		for _, role := range roles {
 			allowed := role >= need

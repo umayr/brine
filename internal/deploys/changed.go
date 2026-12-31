@@ -85,6 +85,28 @@ func (s *Service) comparedDeploy(st *store.Stack, host string) (*hostdeploy.Reco
 	return read.Last, read
 }
 
+// DeployedFiles are the files of the last deploy of st that succeeded on its
+// host, by their path in the project. ok is false where they are not known.
+func (s *Service) DeployedFiles(ctx context.Context, st *store.Stack) (files map[string]hostdeploy.ProjectFile, ok bool) {
+	host, hosted := s.Host(st)
+	if !hosted {
+		return nil, false
+	}
+	base, _ := s.comparedDeploy(st, host)
+	if base == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTime)
+	defer cancel()
+	// A source that cannot be read now may still be in the history.
+	now, _ := s.readSource(ctx, st, entrypointOf(base))
+	if now.TooLarge {
+		return nil, false
+	}
+	before, ok := s.sourceAs(ctx, st, now, base)
+	return before.Content, ok
+}
+
 // PlanFiles reads both sides of the plan rec. ok is false where either is not
 // known.
 func (s *Service) PlanFiles(ctx context.Context, st *store.Stack, rec *hostdeploy.Record) (out PlanFiles, ok bool) {

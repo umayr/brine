@@ -22,6 +22,7 @@ func (h *Handler) Mount(r chi.Router) {
 	for _, area := range []interface{ routes(router) }{
 		h.home, h.activity, h.stacks, h.editor, h.deploys, h.moves, h.updates, h.backups, h.jobs, h.secrets, h.groups, h.runs,
 		h.repositories, h.catalog, h.bring, h.hosts, h.containers, h.logs, h.console, h.objects, h.files, h.settings, h.accounts, h.versions, h.clones,
+		&diffPages{h},
 	} {
 		area.routes(at)
 	}

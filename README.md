@@ -87,7 +87,8 @@ run, and hosts connect out to Brine, so they open no port.
 - You need something long proven. Brine is young: try it on a stack you can
   afford to lose first, and keep backups.
 
-Dill is also a command-line program that works without Brine. Both live in this
+Dill is also a command-line program that works without Brine. `brinectl` works
+with a running Brine from a terminal and needs no engine. All three live in this
 repository and share one version.
 
 ## Try it

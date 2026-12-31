@@ -215,6 +215,7 @@ POST /api/stacks/{host}/{name}/apply	deployer	csrf	GET:405 PUT:405 PATCH:405 DEL
 POST /api/stacks/{host}/{name}/backup	deployer	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/change/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/change/push	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/diff	nobody	-	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/down	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/entrypoint	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/git/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

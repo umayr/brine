@@ -163,15 +163,29 @@ func TestAPersonWithLinesNeverPushes(t *testing.T) {
 			map[string]string{"Content-Type": receivePackType}, []byte("0000"))
 		return codes, said
 	}
+	// diffs asks for a diff, which takes what a push takes.
+	diffs := func(stack, token string) (int, string) {
+		t.Helper()
+		code, _, said := git.ask(http.MethodPost, "/api/stacks/local/"+stack+"/diff", "",
+			map[string]string{"Authorization": "Bearer " + token}, []byte(`{"files":{}}`))
+		return code, said
+	}
 	mayNot := func(who, token, stack string) {
 		t.Helper()
 		codes, said := pushes(stack, token)
 		if codes != [2]int{403, 403} || said != [2]string{auth.GitNotWriter + "\n", auth.GitNotWriter + "\n"} {
 			t.Errorf("%s pushing %s: %v %q", who, stack, codes, said)
 		}
+		if code, said := diffs(stack, token); code != 403 || !strings.Contains(said, auth.NotComparer) {
+			t.Errorf("%s comparing %s: %d %q", who, stack, code, said)
+		}
 	}
 	notThere := func(who, token, stack string) {
 		t.Helper()
+		code, said404 := diffs(stack, token)
+		if gone, goneSaid := diffs("nosuchstack", token); code != 404 || gone != code || goneSaid != said404 || !strings.Contains(said404, auth.NoSuchStack) {
+			t.Errorf("%s comparing %s: %d %q, a missing one: %d %q", who, stack, code, said404, gone, goneSaid)
+		}
 		codes, said := pushes(stack, token)
 		missing, missingSaid := pushes("nosuchstack", token)
 		if codes != [2]int{404, 404} || codes != missing || said != missingSaid || said[0] != auth.NoSuchStack+"\n" {
