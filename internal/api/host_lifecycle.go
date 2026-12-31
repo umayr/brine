@@ -314,10 +314,11 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	defer cancel()
 	out, err := h.Deploys.Plan(ctx, stack.ID, apiActor(r), hostdeploy.ActionUp)
 	if err != nil {
-		h.refuseFor(w, "plan", stack.ID, noOperation, err)
+		h.refuseFor(r.Context(), w, "plan", stack.ID, noOperation, err)
 		return
 	}
 	var plan *agentapi.DeployPlan
+	out.Record = hostdeploy.ShownRecord(r.Context(), out.Record)
 	if out.Record != nil && len(out.Record.Plan) > 0 {
 		plan, err = hostdeploy.PlanOf(out.Record)
 	}

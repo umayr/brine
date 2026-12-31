@@ -439,7 +439,7 @@ func TestErrorWords(t *testing.T) {
 				t.Errorf("%s in full: %q, want %q", name, got, want.inFull)
 			}
 		}
-		if got := r.handler.hostMessage(err); !reflect.DeepEqual(got, want.notice) {
+		if got := r.handler.hostMessage(context.Background(), err); !reflect.DeepEqual(got, want.notice) {
 			t.Errorf("%s: %#v, want %#v", name, got, want.notice)
 		}
 	}

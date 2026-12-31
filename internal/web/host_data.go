@@ -503,7 +503,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		if !used {
 			return
 		}
-		n := h.hostMessage(err)
+		n := h.hostMessage(r.Context(), err)
 		data.Unavailable = n.Title + ". " + n.Text
 	case len(list) == 0 && !used:
 		return

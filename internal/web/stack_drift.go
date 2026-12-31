@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -58,7 +59,7 @@ func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	view := h.driftView(mayOf(r), stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	view := h.driftView(r.Context(), mayOf(r), stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
 	view.Ref = h.at(stack)
 	if !view.CanRun() {
 		// What a plan would change, and why it failed, can quote the source.
@@ -67,7 +68,7 @@ func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "stack-drift", view)
 }
 
-func (h *deployPages) driftView(who may, stack string, d deploys.Drift) driftView {
+func (h *deployPages) driftView(ctx context.Context, who may, stack string, d deploys.Drift) driftView {
 	v := driftView{Stack: stack, may: who, Drift: d, More: max(0, len(d.Changes)-maxDriftChanges)}
 	for _, c := range d.Changes[:len(d.Changes)-v.More] {
 		v.Changes = append(v.Changes, driftChange(c))
@@ -82,7 +83,7 @@ func (h *deployPages) driftView(who may, stack string, d deploys.Drift) driftVie
 	case errors.Is(d.Err, deploys.ErrVariables):
 		v.Why = "Variables could not be read."
 	default:
-		n := h.hostMessage(d.Err)
+		n := h.hostMessage(ctx, d.Err)
 		v.Why = strings.TrimSuffix(n.Title, ".") + ". " + n.Text
 	}
 	return v

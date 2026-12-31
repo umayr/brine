@@ -45,7 +45,7 @@ func (h *API) run(r *http.Request, stack store.StackID, send automated) HostRun 
 		return run
 	}
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, err)
+		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err))
 		return run
 	}
 	return h.told(ctx, out)
@@ -74,7 +74,7 @@ func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) Hos
 		return run
 	}
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, err)
+		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err))
 		return run
 	}
 	if out.Record != nil {
@@ -86,12 +86,12 @@ func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) Hos
 }
 
 // refuseFor answers that what was refused over err: nothing was sent.
-func (h *API) refuseFor(w http.ResponseWriter, what string, stack store.StackID, after string, err error) {
+func (h *API) refuseFor(ctx context.Context, w http.ResponseWriter, what string, stack store.StackID, after string, err error) {
 	if held := hostdeploy.HeldBy(hostdeploy.AutomateResult{}, err); held != nil {
 		writeHeld(w, what, held)
 		return
 	}
-	refuse(w, what, h.Deploys.ReasonInFull(err), h.Words(stack, err), after)
+	refuse(w, what, h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err)), after)
 }
 
 // apiActor is who the records say asked for something through the API.
@@ -109,6 +109,7 @@ func outcomeTold(out hostdeploy.AutomateResult) (outcome, reason string) {
 // told is what is known of a request that was sent.
 func (h *API) told(ctx context.Context, out hostdeploy.AutomateResult) HostRun {
 	var run HostRun
+	out.Record = hostdeploy.ShownRecord(ctx, out.Record)
 	if out.Record != nil {
 		run.RequestID = out.Record.RequestID
 		for _, o := range h.Deploys.Requests.Output(ctx, out.Record) {
@@ -198,9 +199,10 @@ func jobsRun(rec *hostdeploy.Record) (out []string) {
 
 // planShown is a plan's own JSON, sent, as ctx's request may see it.
 func planShown(ctx context.Context, sent json.RawMessage, plan *agentapi.DeployPlan) json.RawMessage {
-	if _, bound := auth.Bounds(ctx); !bound {
+	if _, bound := auth.Bounds(ctx); !bound && !auth.Held(ctx) {
 		return sent
 	}
+	plan = hostdeploy.Shown(ctx, plan)
 	for _, c := range plan.GetChecks().GetItems() {
 		checkShown(ctx, c)
 	}

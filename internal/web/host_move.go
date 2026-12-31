@@ -235,7 +235,7 @@ func (h *movePages) moveProblem(err error) string {
 			return sentence(known.Error()) + "."
 		}
 	}
-	n := h.hostMessage(err)
+	n := h.hostMessage(context.Background(), err) // the move pages are the owner's and a role's
 	return n.Text
 }
 

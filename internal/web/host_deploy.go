@@ -353,6 +353,7 @@ type hostNoticeData struct {
 }
 
 func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostReviewData, error) {
+	rec = hostdeploy.ShownRecord(ctx, rec)
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		return nil, err
@@ -503,9 +504,11 @@ func actionLabel(a hostdeploy.Action) string {
 // too: the notice's text and its located lines. Like the page, it names secrets
 // and files and never a value.
 func (h *Handler) RefusalWords(stack store.StackID, err error) string {
-	n := h.hostMessage(err)
+	// The caller has taken out what the one asking may not be told.
+	ctx := context.Background()
+	n := h.hostMessage(ctx, err)
 	if st, getErr := h.Stacks.Get(stack); getErr == nil {
-		n = h.deploys.stackMessage(st, err)
+		n = h.deploys.stackMessage(ctx, st, err)
 	}
 	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
 	words := []string{full(n.Text)}
@@ -526,8 +529,9 @@ func (h *Handler) RefusalWords(stack store.StackID, err error) string {
 // stackMessage is hostMessage for an error about stack. Pkl's refusal of a
 // file outside the stack's folder is put in Brine's words, naming the folder
 // and the import instead of the path the host copied the folder to.
-func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData {
-	n := h.hostMessage(err)
+func (h *deployPages) stackMessage(ctx context.Context, stack *store.Stack, err error) hostNoticeData {
+	err = hostdeploy.ShownError(ctx, err)
+	n := h.hostMessage(ctx, err)
 	var refused *hostdeploy.Refused
 	if !errors.As(err, &refused) {
 		return n
@@ -562,7 +566,8 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
-func (h *Handler) hostMessage(err error) hostNoticeData {
+func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
+	err = hostdeploy.ShownError(ctx, err)
 	n := hostNoticeData{Tone: "warn", Title: "Not done"}
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
@@ -678,6 +683,18 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	default:
 		n.Title, n.Tone = "Unavailable", "err"
 		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
+		if auth.Held(ctx) {
+			n.Text = "The call to the host failed. Nothing is known about it from here."
+		}
+	}
+	// What a host or a provider of secrets said in its own words.
+	if auth.Held(ctx) {
+		if errors.As(err, &refusedHost) {
+			n.Text = "Nothing was sent."
+		}
+		if errors.As(err, &secret) {
+			n.Text = "Nothing was sent. An owner can see why."
+		}
 	}
 	return n
 }
@@ -755,6 +772,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	var notes []string
 	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
+	err = hostdeploy.ShownError(r.Context(), err)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
 	case errors.Is(err, deploys.ErrEngine):
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Change the recipe's engine before planning. Nothing was sent."})
@@ -771,7 +789,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		n := h.stackMessage(stack, err)
+		n := h.stackMessage(r.Context(), stack, err)
 		if job := strings.TrimSpace(r.PostFormValue("job")); hostdeploy.NeedsRetry(err, job) {
 			n.RetryJob = job
 		}
@@ -788,7 +806,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 				n.WithoutRollback, n.Diagnostics = "", nil
 			}
 		}
-		if name := missingExternalNetwork(err); name != "" {
+		if name := missingExternalNetwork(err); name != "" && auth.Opens(r.Context(), "/resources/networks") {
 			n.Network = &missingNetwork{Host: host, Name: name, Action: string(action), Rollback: rollback}
 			n.Text = "The host has no network " + name + ", which the stack file names as external. Nothing was sent."
 			n.Diagnostics = nil
@@ -800,6 +818,9 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
+	}
+	if auth.Held(r.Context()) {
+		notes = nil
 	}
 	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
@@ -880,6 +901,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	} else {
 		run, paused, err = h.Deploys.Apply(r.Context(), stack, in, pause)
 	}
+	err = hostdeploy.ShownError(r.Context(), err)
 	if errors.Is(err, deploys.ErrVariables) {
 		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
 		return
@@ -898,7 +920,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		n := h.stackMessage(stack, err)
+		n := h.stackMessage(r.Context(), stack, err)
 		if planOutOfDate(err) {
 			w.Header().Set("X-Brine-Plan", "out-of-date")
 		}
@@ -976,6 +998,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 	for from = 0; ; {
 		p := run.Wait(r.Context(), from)
 		for i, e := range p.Events {
+			e = hostdeploy.Shown(r.Context(), e)
 			if line := shown.line(e); line != "" && p.Next-len(p.Events)+i >= skip {
 				fmt.Fprintln(w, cleanLogText(line))
 			}
@@ -988,7 +1011,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 		if !p.Done {
 			continue
 		}
-		for _, line := range shown.unsaid(p.Result) {
+		for _, line := range shown.unsaid(hostdeploy.Shown(r.Context(), p.Result)) {
 			fmt.Fprintln(w, cleanLogText(line))
 		}
 		switch {

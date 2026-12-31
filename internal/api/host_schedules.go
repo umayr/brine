@@ -144,7 +144,7 @@ func (h *stackHandler) changeSchedule(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 	if err := change(r.Context(), stack.ID, name); err != nil {
-		h.jobFailed(w, stack.ID, what, err)
+		h.jobFailed(r.Context(), w, stack.ID, what, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

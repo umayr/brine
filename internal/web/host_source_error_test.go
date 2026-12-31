@@ -30,7 +30,7 @@ func sourceFailure(t *testing.T, r *deployRig) error {
 func TestUnreadableSourceSaysNothingWasSent(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	n := r.handler.hostMessage(sourceFailure(t, r))
+	n := r.handler.hostMessage(context.Background(), sourceFailure(t, r))
 	if n.Title != "The source cannot be read" || !strings.HasSuffix(n.Text, "Nothing was sent.") || strings.Contains(n.Text, "Nothing is known") {
 		t.Fatalf("%+v", n)
 	}

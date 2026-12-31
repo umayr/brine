@@ -376,7 +376,7 @@ func (h *deployPages) writeRecord(w http.ResponseWriter, r *http.Request, rec *h
 			http.Error(w, "Request not found", http.StatusNotFound)
 			return
 		}
-		h.hostNotice(w, r, h.hostMessage(err))
+		h.hostNotice(w, r, h.hostMessage(r.Context(), err))
 		return
 	}
 	v := h.oneRecord(r, rec, err)
@@ -393,9 +393,10 @@ func (h *deployPages) writeRecord(w http.ResponseWriter, r *http.Request, rec *h
 // asked about it, if it was.
 func (h *deployPages) oneRecord(r *http.Request, rec *hostdeploy.Record, err error) *hostRecordView {
 	records, _ := h.Deploys.Records(rec.StackID)
+	rec = hostdeploy.ShownRecord(r.Context(), rec)
 	v := h.recordView(rec, records)
 	if err != nil && rec.Unresolved() {
-		v.unanswered(rec, h.hostMessage(err), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
+		v.unanswered(rec, h.hostMessage(r.Context(), err), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
 	}
 	v.limit(mayOf(r))
 	return v
@@ -467,7 +468,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	all, err := h.Deploys.Requests.Store.ListSince(stack.ID, stack.CreatedAt)
 	var unreadable *hostdeploy.UnreadableError
 	if err != nil && !errors.As(err, &unreadable) {
-		h.hostNotice(w, r, h.hostMessage(err))
+		h.hostNotice(w, r, h.hostMessage(r.Context(), err))
 		return
 	}
 	host, _ := h.Deploys.Host(stack)
@@ -492,7 +493,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 		CanClear bool
 	}{Stack: stack.Name, Ref: h.at(stack)}
 	if unreadable != nil {
-		data.Unreadable = h.hostMessage(err).Text
+		data.Unreadable = h.hostMessage(r.Context(), err).Text
 	}
 	// A view decodes its record and others of the stack, so only the entries
 	// that are shown get one.
@@ -501,7 +502,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v := h.recordViewNamed(rec, whole, refs)
 		v.Ref = data.Ref
 		if unasked != nil && rec.Unresolved() {
-			v.unanswered(rec, h.hostMessage(unasked), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
+			v.unanswered(rec, h.hostMessage(r.Context(), unasked), time.Since(rec.Sent()) > h.Deploys.PendingAfter())
 		}
 		v.In, v.ReadOutput = "history", v.Course.Wrote
 		if rec.Host != host {

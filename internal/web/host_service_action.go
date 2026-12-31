@@ -61,7 +61,7 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 		return nil, jobsRunning(held.JobNames()) + " Nothing was changed.", "/stacks/" + h.at(st) + "?tab=jobs"
 	}
 	if err != nil && !out.Sent {
-		n := h.hostMessage(err)
+		n := h.hostMessage(r.Context(), err)
 		msg := strings.TrimSuffix(strings.TrimSpace(n.Title+". "+n.Text), ".") + "."
 		if !strings.Contains(n.Text, "Nothing was sent") {
 			msg += " Nothing was sent."
