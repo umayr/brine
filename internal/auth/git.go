@@ -22,14 +22,24 @@ const (
 	// that is not its own.
 	NoSuchStack = "There is no stack of this name for this token."
 
-	gitRealm       = `Basic realm="Brine"`
-	gitNoToken     = "Give a Brine API token as the password."
-	gitNotReader   = "This token may not read the files. It needs the role deployer or owner, or the right plan or deploy for this stack."
-	gitOnlyReading = "Only cloning and fetching are possible here. Nothing can be pushed."
+	gitRealm     = `Basic realm="Brine"`
+	gitNoToken   = "Give a Brine API token as the password."
+	gitNotReader = "This token may not read the files. It needs the role deployer or owner, or the right plan or deploy for this stack."
+	gitNotWriter = "This token may not change the files."
+	gitOnly      = "Only cloning, fetching and pushing are possible here."
+
+	// receiveRoute takes a push, which begins where a fetch does: see pushes.
+	receiveRoute = "POST /git/{host}/{name}.git/git-receive-pack"
 )
 
-// SetGit is startup-only: whether stacks can be cloned now. Without it they
-// cannot.
+// pushes reports whether r, of route, is a request of a push.
+func pushes(r *http.Request, route string) bool {
+	return route == receiveRoute ||
+		route == "GET /git/{host}/{name}.git/info/refs" && r.URL.Query().Get("service") == "git-receive-pack"
+}
+
+// SetGit is startup-only: whether Git has access to the stacks now. Without it
+// it has none.
 func (a *Authenticator) SetGit(on func() bool) { a.gitOn = on }
 
 // gitAddress reports whether r is for Git, by the path the router serves or the
@@ -46,7 +56,7 @@ func gitAddress(r *http.Request) bool {
 	return under(r.URL.Path) || under(routed)
 }
 
-// serveGit is Middleware for the addresses of Git. While cloning is off there is
+// serveGit is Middleware for the addresses of Git. While access with Git is off there is
 // nothing at any of them.
 func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	if a == nil || a.gitOn == nil || !a.gitOn() {
@@ -88,8 +98,14 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		http.Error(w, why, status)
 	}
 	route, _ := a.route(r)
-	if _, served := routeRoles[route]; !served {
-		refuse(http.StatusForbidden, gitOnlyReading)
+	if _, served := routeRoles[route]; !served && route != receiveRoute {
+		refuse(http.StatusForbidden, gitOnly)
+		return
+	}
+	// A push changes the files, as saving them does: the owner's to do, with the
+	// API token or one of the role owner, which no limited token has.
+	if pushes(r, route) && (info.method != "bearer" || info.limit != nil || info.proposer != nil || info.role < RoleOwner) {
+		refuse(http.StatusForbidden, gitNotWriter)
 		return
 	}
 	switch {

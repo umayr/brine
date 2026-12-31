@@ -84,7 +84,7 @@ func newLimitedRig(t *testing.T) *proposeRig {
 	rig := newProposeRigWith(t, func(f *classFixture) {
 		testutil.OK(t, f.authn.EnableLimitedTokens(f.s.Config.DataDir))
 	})
-	testutil.OK(t, rig.s.switches.Turn(switches.CloneWithGit, true))
+	testutil.OK(t, rig.s.switches.Turn(switches.GitAccess, true))
 	return rig
 }
 

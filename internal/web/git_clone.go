@@ -22,10 +22,11 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// clonePages give Git a stack's files with their versions, to read only, over
-// its smart protocol. auth.Middleware lets only a token that may read the files
-// reach them, and nothing while cloning is off. Every refusal is plain text,
-// which Git shows in the terminal.
+// clonePages give Git a stack's files with their versions over its smart
+// protocol, and take a push of them (see git_push.go). auth.Middleware lets only
+// a token that may read the files reach them, only one that may save them push,
+// and nothing while access with Git is off. Every refusal is plain text, which
+// Git shows in the terminal.
 type clonePages struct {
 	*Handler
 	// running holds a place for each request that is being answered.
@@ -47,7 +48,6 @@ const (
 )
 
 const (
-	clonePushing = "Nothing can be pushed here. The stack's files are changed in Brine."
 	cloneSmart   = "Only Git's smart protocol is spoken here."
 	cloneFromGit = "This stack's files come from a Git repository. Clone that repository instead."
 	cloneNone    = "No version of this stack's files is kept yet. Save or plan the stack in Brine first."
@@ -72,6 +72,7 @@ func (h *clonePages) routes(r router) {
 	// Without the pages' timeouts: each request has its own.
 	r.Get("/git/{host}/{name}.git/info/refs", h.refs)
 	r.Post("/git/{host}/{name}.git/git-upload-pack", h.uploadPack)
+	r.Post("/git/{host}/{name}.git/git-receive-pack", h.receivePack)
 }
 
 // refs begins a clone or a fetch. It keeps what was changed outside Brine as a
@@ -80,7 +81,7 @@ func (h *clonePages) refs(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Query().Get("service") {
 	case "git-upload-pack":
 	case "git-receive-pack":
-		http.Error(w, clonePushing, http.StatusForbidden)
+		h.receiveRefs(w, r)
 		return
 	default:
 		http.Error(w, cloneSmart, http.StatusForbidden)
@@ -91,11 +92,11 @@ func (h *clonePages) refs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	stack, ok := h.cloned(ctx, w, r)
+	stack, ok := h.cloned(ctx, w, r, cloneFromGit)
 	if !ok {
 		return
 	}
-	if stack, ok = h.keepOutside(ctx, w, r, stack.ID); !ok {
+	if stack, ok = h.keepOutside(ctx, w, r, stack.ID, cloneFromGit); !ok {
 		return
 	}
 	protocol := gitProtocol(r)
@@ -117,7 +118,7 @@ func (h *clonePages) refs(w http.ResponseWriter, r *http.Request) {
 // keepOutside keeps what was changed in a stack's folder without Brine, as the
 // next save would, and returns the stack as it is then. A stack that has no
 // version yet is given none.
-func (h *clonePages) keepOutside(ctx context.Context, w http.ResponseWriter, r *http.Request, id store.StackID) (*store.Stack, bool) {
+func (h *clonePages) keepOutside(ctx context.Context, w http.ResponseWriter, r *http.Request, id store.StackID, fromGit string) (*store.Stack, bool) {
 	// Nothing saves the stack while it is held, so a save that is half written is
 	// not taken for a change from outside.
 	unlock, admitted := h.readStack(w, r.WithContext(ctx), id)
@@ -126,7 +127,7 @@ func (h *clonePages) keepOutside(ctx context.Context, w http.ResponseWriter, r *
 	}
 	defer unlock()
 	// Read again, now that it stays as it is.
-	stack, ok := h.cloned(ctx, w, r)
+	stack, ok := h.cloned(ctx, w, r, fromGit)
 	if !ok {
 		return nil, false
 	}
@@ -168,7 +169,7 @@ func (h *clonePages) uploadPack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	stack, ok := h.cloned(ctx, w, r)
+	stack, ok := h.cloned(ctx, w, r, cloneFromGit)
 	if !ok {
 		return
 	}
@@ -228,8 +229,8 @@ func (h *clonePages) answering(w http.ResponseWriter, r *http.Request) (context.
 }
 
 // cloned is the workspace stack the address names, of which there is a history
-// to read.
-func (h *clonePages) cloned(ctx context.Context, w http.ResponseWriter, r *http.Request) (*store.Stack, bool) {
+// to read. fromGit is what is said of a stack that has its files from Git.
+func (h *clonePages) cloned(ctx context.Context, w http.ResponseWriter, r *http.Request, fromGit string) (*store.Stack, bool) {
 	stack, err := h.stackNamed(r)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound) || err != nil && store.ValidateStackName(chi.URLParam(r, "name")) != nil:
@@ -238,7 +239,7 @@ func (h *clonePages) cloned(ctx context.Context, w http.ResponseWriter, r *http.
 		log.Printf("clone: %v", err)
 		http.Error(w, "The stack cannot be read. Brine's log says why.", http.StatusInternalServerError)
 	case stack.Git != nil:
-		http.Error(w, cloneFromGit, http.StatusForbidden)
+		http.Error(w, fromGit, http.StatusForbidden)
 	default:
 		if err := h.Versions.Available(ctx); err != nil {
 			h.cloneFailed(w, stack, err)

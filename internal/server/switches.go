@@ -38,8 +38,8 @@ func switchStart(cfg *config.Config, f *settingsfile.File, noAuth bool) switches
 	on(switches.Metrics, "metrics", cfg.Metrics, f.Metrics)
 	on(switches.Console, "console", cfg.Console, f.Console)
 	// No option names it.
-	if f.CloneWithGit != nil {
-		start.On[switches.CloneWithGit] = switches.Set[bool]{Is: *f.CloneWithGit, By: switches.ByFile}
+	if f.GitAccess != nil {
+		start.On[switches.GitAccess] = switches.Set[bool]{Is: *f.GitAccess, By: switches.ByFile}
 	}
 	// No option names a warning.
 	for name, file := range map[switches.Name]*bool{switches.WarnNoBackup: f.Warnings.NoBackup, switches.WarnChangedOutside: f.Warnings.ChangedOutside,

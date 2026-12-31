@@ -2,10 +2,14 @@ package server
 
 import (
 	"net"
+	"net/http"
 	"net/netip"
+	"path"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/net/netutil"
 )
 
@@ -13,6 +17,22 @@ import (
 // than the largest thing a page sends, a 4 MiB file encoded as a form field.
 // Handlers that expect less hold their own tighter limits.
 const maxRequestBody = 16 << 20
+
+// boundBodies holds maxRequestBody for every request but a push with Git, which
+// may be larger. That one holds a limit of its own, and reads past it so that
+// Git can show why it is refused.
+func boundBodies(next http.Handler) http.Handler {
+	bounded := middleware.RequestSize(maxRequestBody)(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A path that is not clean is routed as another one.
+		p := r.URL.Path
+		if r.Method == http.MethodPost && p == path.Clean(p) && strings.HasPrefix(p, "/git/") && strings.HasSuffix(p, "/git-receive-pack") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		bounded.ServeHTTP(w, r)
+	})
+}
 
 // maxConnections bounds how many connections are open at once, so that a client
 // cannot use up the process's file descriptors. Browsers, agents and streams

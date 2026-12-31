@@ -23,8 +23,8 @@ const (
 	Metrics Name = "metrics"
 	// Console is the console in the containers of Brine's own host.
 	Console Name = "console"
-	// CloneWithGit gives a stack's files and versions to Git, to read only.
-	CloneWithGit Name = "clone-with-git"
+	// GitAccess lets Git clone a stack's files with their versions, and push them.
+	GitAccess Name = "git-access"
 	// What Needs attention warns of. Turning one off weakens no protection.
 	WarnNoBackup       Name = "warn-no-backup"
 	WarnChangedOutside Name = "warn-changed-outside"
@@ -110,11 +110,11 @@ type document struct {
 	MetricsHistory *bool `json:"metricsHistory,omitempty"`
 	Backup         *bool `json:"backup,omitempty"`
 	// BackupEvery is in seconds; 0 is by hand only.
-	BackupEvery  *int64 `json:"backupEvery,omitempty"`
-	BackupKeep   *int   `json:"backupKeep,omitempty"`
-	Metrics      *bool  `json:"metrics,omitempty"`
-	Console      *bool  `json:"console,omitempty"`
-	CloneWithGit *bool  `json:"cloneWithGit,omitempty"`
+	BackupEvery *int64 `json:"backupEvery,omitempty"`
+	BackupKeep  *int   `json:"backupKeep,omitempty"`
+	Metrics     *bool  `json:"metrics,omitempty"`
+	Console     *bool  `json:"console,omitempty"`
+	GitAccess   *bool  `json:"gitAccess,omitempty"`
 
 	WarnNoBackup       *bool `json:"warnNoBackup,omitempty"`
 	WarnChangedOutside *bool `json:"warnChangedOutside,omitempty"`
@@ -132,8 +132,8 @@ func (d *document) field(n Name) **bool {
 		return &d.Backup
 	case Metrics:
 		return &d.Metrics
-	case CloneWithGit:
-		return &d.CloneWithGit
+	case GitAccess:
+		return &d.GitAccess
 	case WarnNoBackup:
 		return &d.WarnNoBackup
 	case WarnChangedOutside:

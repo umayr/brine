@@ -93,7 +93,8 @@ func signsIn(routes chi.Routes, r *http.Request, cp string) bool {
 //
 // It reads only the method, the route pattern, route parameters named in the
 // table, the request ID header, the peer address and the response status. It
-// never reads the body, query string, cookies or authorization headers.
+// never reads the body, cookies or authorization headers, and of a query string
+// only the few values that say what is asked for.
 func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +246,16 @@ func Throttle(next http.Handler) http.Handler {
 	})
 }
 
+// Refused marks the request being audited as refused, for one whose answer says
+// so under a status that does not. Outside an audited request it does nothing.
+func Refused(ctx context.Context) {
+	if n, ok := ctx.Value(objectNoteKey{}).(*objectNote); ok {
+		n.mu.Lock()
+		n.refused = true
+		n.mu.Unlock()
+	}
+}
+
 // failedHeader marks an answer that says in its page that the request failed,
 // under a status that says it did not.
 const failedHeader = "Brine-Failed"
@@ -256,6 +267,7 @@ type objectNoteKey struct{}
 
 type objectNote struct {
 	mu                    sync.Mutex
+	refused               bool // see Refused
 	object                string
 	host, stack, revision string
 	stackID               store.StackID
@@ -335,6 +347,9 @@ func Quiet(ctx context.Context) {
 func (n *objectNote) fill(e *Entry) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.refused {
+		e.Result = ResultRefused
+	}
 	if e.Object == "" {
 		e.Object = n.object
 	}
@@ -533,6 +548,11 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 		return resolved{rule: Rule{Action: Unmapped}}
 	}
 	key := r.Method + " " + pattern
+	// Git begins a push at the address where it begins a fetch, and says which in
+	// the query. A push is a save.
+	if key == "GET "+gitStack+"/info/refs" && r.URL.Query().Get("service") == "git-receive-pack" {
+		rule.Action = "stack.update"
+	}
 	out := resolved{rule: rule, stack: rctx.URLParam("name")}
 	if namesStack(pattern) {
 		out.hostName = rctx.URLParam("host")

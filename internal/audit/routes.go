@@ -55,10 +55,11 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{host}/{name}/data":          {"stack.data.list", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/data/view":     {"stack.data.view", nil},
 	"POST /web/stacks/{host}/{name}/data/download": {"stack.data.download", nil},
-	// A clone or a fetch with Git. It is recorded once, at its first request; see
-	// the handlers.
-	"GET /git/{host}/{name}.git/info/refs":        {"stack.clone", []string{"name"}},
-	"POST /git/{host}/{name}.git/git-upload-pack": {"stack.clone", []string{"name"}},
+	// A clone or a fetch with Git, and a push. Each is recorded once: a clone or a
+	// fetch at its first request, a push where it is taken; see the handlers.
+	"GET /git/{host}/{name}.git/info/refs":         {"stack.clone", []string{"name"}},
+	"POST /git/{host}/{name}.git/git-upload-pack":  {"stack.clone", []string{"name"}},
+	"POST /git/{host}/{name}.git/git-receive-pack": {"stack.update", []string{"name"}},
 
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},

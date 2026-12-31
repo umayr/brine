@@ -81,6 +81,8 @@ func versionWords(v history.Version) string {
 		return "Version " + strconv.Itoa(v.From) + " restored"
 	case history.Outside:
 		return "Changed outside Brine"
+	case history.Pushed:
+		return "Pushed"
 	}
 	return string(v.How)
 }

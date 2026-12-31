@@ -1,7 +1,7 @@
 {{/* ui/version: a kept version of a stack's files in the History tab, as versionRow. */ -}}
 {{define "ui/version"}}{{$id := printf "version-%d-changes" .Number}}<section class="stack-record" data-version="{{.Number}}">
   <div class="stack-record-row ui-line"><span aria-hidden="true"></span>
-    {{- template "ui/opens-start" (dict "ID" $id "Row" true)}}<span class="stack-record-says"><b>Version {{.Number}}</b> <i>{{.What}}</i>{{if .Deployed}} <span data-version-deployed>deployed</span>{{end}}{{if .Newest}} <span data-version-newest>newest</span>{{end}} <small>{{with .Who}}{{.}} {{end}}{{template "ui/time" (stamp .At)}} · {{.Files}}</small></span></button>
+    {{- template "ui/opens-start" (dict "ID" $id "Row" true)}}<span class="stack-record-says"><b>Version {{.Number}}</b> <i>{{.What}}</i>{{if .Deployed}} <span data-version-deployed>deployed</span>{{end}}{{if .Newest}} <span data-version-newest>newest</span>{{end}} <small>{{with .Who}}{{.}} {{end}}{{template "ui/time" (stamp .At)}} · {{.Files}}{{with .Subject}} · <span data-version-subject>{{.}}</span>{{end}}</small></span></button>
     {{- if and .CanOwn (not .Same)}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Ref}}/restore?version={{.Number}}" aria-label="Restore version {{.Number}}">{{icon "history"}}<span>Restore</span></a>{{end}}</div>
   <div class="stack-record-more" id="{{$id}}" hx-get="/web/stacks/{{.Ref}}/versions/{{.Number}}" hx-trigger="intersect once" hx-sync="this" hx-swap="innerHTML" hidden><p class="stack-help" role="status">Reading the files…</p></div>
 </section>{{end}}

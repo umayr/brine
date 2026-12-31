@@ -10,9 +10,9 @@ const base = testURL(292);
 const password = 'fixture-only-not-a-secret';
 test.use({ actionTimeout: 8000, navigationTimeout: 15000 });
 // The console of Brine's own host is on that host's page.
-const pages = { webhooks: '/settings/webhooks', 'metrics-history': '/settings/metrics-history', backup: '/settings/backup', metrics: '/settings/general', console: '/hosts/local', 'clone-with-git': '/settings/git' };
+const pages = { webhooks: '/settings/webhooks', 'metrics-history': '/settings/metrics-history', backup: '/settings/backup', metrics: '/settings/general', console: '/hosts/local', 'git-access': '/settings/git' };
 // The change of each that asks for the password.
-const asks = { webhooks: false, backup: false, metrics: true, console: true, 'clone-with-git': true };
+const asks = { webhooks: false, backup: false, metrics: true, console: true, 'git-access': true };
 
 let dir, bin, brine;
 
@@ -140,16 +140,16 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   // The address is shown only while on, and a session is no login to it.
   const clone = '/git/local/media.git/info/refs?service=git-upload-pack';
   expect(await status(clone)).toBe(404);
-  await turn(page, 'clone-with-git', true);
+  await turn(page, 'git-access', true);
   await expect(page.locator('#git-clone-how')).toContainText(`git clone ${base}/git/HOST/STACK.git`);
   await expect(page.locator('#git-clone-how a')).toHaveAttribute('href', '/settings/tokens');
   expect(await status(clone)).toBe(401);
-  await turn(page, 'clone-with-git', false);
+  await turn(page, 'git-access', false);
   await expect(page.locator('#git-clone-how')).toHaveCount(0);
   expect(await status(clone)).toBe(404);
 
   // Each away from its default, then a restart.
-  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['clone-with-git', true]]) {
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['git-access', true]]) {
     await turn(page, name, on);
   }
   // An open page asks again every few seconds, and after the restart its old
@@ -159,7 +159,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await stop();
   await start();
   await signIn(page);
-  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['clone-with-git', true]]) {
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['git-access', true]]) {
     await page.goto(base + pages[name]);
     await expect(box(page, name)).toBeChecked({ checked: on });
   }

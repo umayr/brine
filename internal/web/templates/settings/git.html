@@ -20,9 +20,9 @@
   {{end}}
   {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>
   {{else}}
-  <section aria-label="Clone with Git">
-    {{template "ui/switch" (dict "S" .Clone "Label" "Clone with Git" "Weakens" "on" "Help" "The files of a stack and their versions, to read only.")}}
-    {{if .Clone.On}}<p class="ui-note" id="git-clone-how"><code class="stack-break"{{if .Guessed}} data-agent-origin="{{.Origin}}"{{end}}>git clone {{.Origin}}/git/HOST/STACK.git</code><br>The password is an <a href="/settings/tokens">API token</a>.</p>{{end}}
+  <section aria-label="Git access">
+    {{template "ui/switch" (dict "S" .Access "Label" "Git access" "Weakens" "on" "Help" "Clone and push the files of a stack. A push saves and never deploys.")}}
+    {{if .Access.On}}<p class="ui-note" id="git-clone-how"><code class="stack-break"{{if .Guessed}} data-agent-origin="{{.Origin}}"{{end}}>git clone {{.Origin}}/git/HOST/STACK.git</code><br>The password is an <a href="/settings/tokens">API token</a>.</p>{{end}}
   </section>
   <section aria-labelledby="git-https">
     <h2 id="git-https" class="ui-section-title">Add an HTTPS token</h2>
@@ -77,7 +77,7 @@
   </section>
   {{end}}
 </div></div>
-{{if and .Clone.On .Guessed}}<script src="{{static "agents.js"}}" defer></script>{{end}}
+{{if and .Access.On .Guessed}}<script src="{{static "agents.js"}}" defer></script>{{end}}
 <script>
 document.getElementById('git-ssh-hostkeys')?.addEventListener('input', () => { document.getElementById('git-fingerprint').textContent = ''; });
 </script>
