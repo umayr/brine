@@ -40,7 +40,7 @@ If one stack is refused, the run cannot start.
 
 ## Run it every day
 
-Give the run a daily time and time zone. A back-up step needs the stack's [backup schedule](/backups/daily/).
+Give the run a daily time and time zone. A back-up step needs a [backup](/backups/daily/) of the stack.
 
 <details>
 <summary>If a run skips a stack or does not finish</summary>

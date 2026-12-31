@@ -59,12 +59,13 @@ services {
         ["/backups"] { volume = "snapshots" }
       }
       keep { count = 5 }
+      schedule { at = "03:30"; zone = "Europe/Berlin" }
     }
   }
 }
 
 jobs {
-  // The daily backup: see the Backups tab.
+  // A dump to take away, by hand.
   ["backup"] {
     trigger = "manual"
     image = "docker.io/library/postgres:17.11-alpine"

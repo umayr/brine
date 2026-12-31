@@ -40,10 +40,6 @@ Have Brine start a job at set times, such as every night.
 
 `every` takes 15 or 30 minutes, or 1, 2, 3, 4, 6 or 12 hours.
 
-:::caution
-Do not also set the job on the **Backups** tab. It would run twice.
-:::
-
 ## Set the time zone
 
 Open **Settings → Reliability** and type a name such as `Europe/Berlin` under **Time zone**. Leave it empty to use `TZ` of Brine's container, or UTC. Only an owner signed in with a browser can change it.

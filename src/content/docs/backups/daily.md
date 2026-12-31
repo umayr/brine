@@ -11,19 +11,23 @@ Brine does not test a backup. [Check one](#check-a-backup), or restore it once, 
 
 ## Set the schedule
 
-**Stack data** is the common way.
+Saving the app's data with a `snapshot` block is the common way.
 
 1. [Add a `snapshot` block](/backups/data/#add-it-to-a-service) to each service with data.
-2. Deploy.
-3. On the **Backups** tab, choose **Stack data**, then **Daily** or a weekday under **When**.
-4. Set **Time** and **Time zone**, then press **Save schedule**.
-5. Press **Backup** once to see that it works.
+2. Add the time to each block:
 
-![The Backups tab of a stack with a daily backup and its last runs](shot:backups-tab)
+   ```pkl
+   schedule { at = "03:30" }
+   ```
 
-Services stop, save and start one at a time, unless `saveWhile = "running"`. [Send the copies to another machine](/backups/offsite/).
+3. Deploy.
+4. On the **Backups** tab, press **Backup** once to see that it works.
 
-**Needs attention** shows failed backups, and overdue ones after 36 hours, or 180 weekly. **Overdue after (hours)** changes that. It also lists stacks with data and **No backup**. Press **Not needed** where that is fine.
+![The Backups tab of a stack with its last backup and the next one](shot:backups-tab)
+
+The service stops while it is saved, unless `saveWhile = "running"`. [Other times](/stacks/scheduled-jobs/#add-the-schedule) work as for a job. [Send the copies to another machine](/backups/offsite/).
+
+The dashboard shows a save that failed or was missed, and stacks with data and **No backup**. Press [**Hide**](/start/getting-around/#put-a-message-aside) where that is fine.
 
 ## Write the job
 
@@ -51,14 +55,15 @@ Use a job of your own to dump a database while the app runs.
        trigger = "manual"
        image = "docker.io/library/postgres:17"
        dependsOn { "db" }
-       environment { ["BACKUP_ID"] = read?("env:BRINE_BACKUP_ID") ?? "manual" }
+       schedule { at = "03:30" }
        secrets { ["db"] {} }
        command { "sh"; "-c"; """
          set -eu
          test -f /backups/.mounted
          export PGPASSWORD="$(cat /run/secrets/db)"
-         pg_dump -h db -U app -Fc -f "/backups/app-$BACKUP_ID.tmp" app
-         mv "/backups/app-$BACKUP_ID.tmp" "/backups/app-$BACKUP_ID.dump"
+         f="/backups/app-$(date -u +%Y%m%dT%H%M%SZ)"
+         pg_dump -h db -U app -Fc -f "$f.tmp" app
+         mv "$f.tmp" "$f.dump"
          find /backups -name 'app-*.dump' -mtime +14 -delete
          find /backups -name 'app-*.tmp' -mtime +1 -delete
          """ }
@@ -68,11 +73,11 @@ Use a job of your own to dump a database while the app runs.
    volumes { ["db"] {} }
    ```
 
-3. Set the [secret](/stacks/secrets/), deploy, and [set the schedule](#set-the-schedule) with **A job** and this **Job**.
+3. Set the [secret](/stacks/secrets/) and deploy.
+4. On the **Backups** tab, choose the job under **Backup job** and press **Save**.
+5. Press **Backup** once to see that it works.
 
-A job with a [`schedule` in its recipe](/stacks/scheduled-jobs/) needs none here: with both it runs twice.
-
-Any job must write a temporary name then rename, fail on errors and delete old backups. `BRINE_BACKUP_ID` names each run.
+Any job must write a temporary name then rename, fail on errors and delete old backups. Give each run's file its own name, such as the time, or it replaces the last backup.
 
 ## Check a backup
 
@@ -87,7 +92,7 @@ docker run --rm --network none --user postgres -v /mnt/nas/backups/notes:/backup
   createdb app
   pg_restore --exit-on-error --no-owner --no-privileges -d app "/backups/$1"
   psql -v ON_ERROR_STOP=1 -d app -c "$2"
-' check app-20260105T030000Z-9f2c1a7b.dump "select count(*) from users"
+' check app-20260105T033000Z.dump "select count(*) from users"
 ```
 
 Keep the app's passwords somewhere other than this server.
@@ -96,31 +101,35 @@ Keep the app's passwords somewhere other than this server.
 
 For stack data, use [**Restore data**](/backups/data/#restore-data) in **History**. No button restores a job of your own:
 
-1. Find the file. The **Backup ID** names the run.
+1. Find the file by the time in its name.
 2. Restore it into an empty place and check it.
 3. Stop what writes the data.
 4. Put the data back and start the app.
 
 <details>
-<summary>If a run did not succeed</summary>
+<summary>If the Backups tab shows a problem</summary>
 
-| Shown | Meaning |
+| You see | Do |
 |---|---|
-| Succeeded, Saved, Failed | What the host reported |
-| Did not run | Refused before sending, for example the host was away |
-| Skipped | Not started within an hour of its time, or the last run is unknown, or no service to save was running |
-| Unknown | No answer, also after 2 hours (24 for stack data). Never sent again |
+| **Failed** | Open the run on the **Jobs** tab, or the save in **History** |
+| **Unknown** | Check the host. Press **Unblock** in **History** if it is listed |
+| **Paused** | Press **Resume** on the **Jobs** tab |
+| **Not scheduled** | Give the job a `schedule` and deploy |
+| **Job gone** | Choose another job under **Backup job** |
+| **No scheduled job or save deployed** | Add a `schedule` and deploy |
 
-An unknown run holds later ones. Check the host, then mark it under **Settings → Webhooks**. Press **Unblock** in **History** if it is listed.
+Only an owner can choose the backup job.
 
 </details>
 
 <details>
-<summary>If you cannot save the schedule or press Backup</summary>
+<summary>If the tab shows a schedule that you can change</summary>
 
-- Only an owner signed in with a browser can set the schedule.
-- After you move the stack, save the schedule again.
-- If the job leaves the file, **Backup** is off and daily runs are recorded as not run.
+It was made on this tab and still runs. Move it to the recipe:
+
+1. Add the `schedule` to the `snapshot` block or the job, and deploy.
+2. Press **Remove** under **Schedule** on the **Backups** tab. With both, it runs twice.
+3. For a job, choose it under **Backup job**.
 
 </details>
 

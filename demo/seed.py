@@ -179,20 +179,12 @@ deploy("local", "monitoring")
 
 # ---- jobs and backups
 
-say("save the data of rss, as its daily schedule would")
-b.post("/web/stacks/nas/rss/backups", {"of": "data", "at": "03:30", "zone": "Europe/Berlin", "max_age_hours": "36"}, htmx=True)
-
-
-def backed_up():
-    answer("POST", "/api/stacks/local/rss/backup")
-
-    def ended():
-        found = json.loads(b.api("GET", "/api/stacks/local/rss/backup", ok=(200,))[1])
-        return (found.get("last") or {}).get("status") not in (None, "queued", "running", "accepted", "sent") and found
-    return wait_for(ended, "the backup to end")
-
-
-print(json.dumps(backed_up())[:600])
+say("save the data of rss, as its schedule would")
+saving = json.loads(answer("POST", "/api/stacks/local/rss/backup")[1])["request_id"]
+saved = wait_for(lambda: (lambda r: r.get("state") == "ended" and r)(json.loads(
+    b.api("GET", "/api/stacks/local/rss/requests/" + saving, ok=(200,))[1])), "the backup to end")
+if saved.get("outcome") != "success":
+    raise SystemExit(f"demo: the save did not succeed: {saved}")
 # The save started the database again, and a job wants it healthy.
 wait_for(lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Health.Status}}", "rss_db"],
                                 capture_output=True, text=True).stdout.strip() == "healthy", "the database after its save")
