@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -24,7 +25,7 @@ type takeOverOffer struct {
 	Chosen, Refused bool
 }
 
-func offerTakeOver(stack string, held []*agentapi.HeldContainer, chosen bool) *takeOverOffer {
+func offerTakeOver(ctx context.Context, stack string, held []*agentapi.HeldContainer, chosen bool) *takeOverOffer {
 	if len(held) == 0 {
 		return nil
 	}
@@ -38,6 +39,8 @@ func offerTakeOver(stack string, held []*agentapi.HeldContainer, chosen bool) *t
 		o.Refused = o.Refused || c.GetRefused() != ""
 	}
 	o.IDs, o.Of = strings.Join(ids, ","), stack
+	// Whoever may not take over is told what is in the way, with no choice.
+	o.Refused = o.Refused || !auth.MayTakeOver(ctx)
 	if len(projects) == 1 {
 		o.Of = projects[0]
 	}
@@ -72,7 +75,7 @@ func (h *deployPages) writeKept(w http.ResponseWriter, r *http.Request, stack *s
 	defer cancel()
 	var err error
 	if view.Containers, err = h.Deploys.Requests.KeptContainers(ctx, stack.Name, host); err != nil {
-		n := h.hostMessage(err)
+		n := h.hostMessage(r.Context(), err)
 		view.Unread = n.Title + ". " + n.Text
 	} else if len(view.Containers) == 0 && failed == "" {
 		return
@@ -101,7 +104,7 @@ func (h *deployPages) hostRemoveKept(w http.ResponseWriter, r *http.Request) {
 	}
 	var failed string
 	if _, err := h.Deploys.Requests.RemoveKept(r.Context(), stack.Name, host, r.PostForm["id"]); err != nil {
-		n := h.hostMessage(err)
+		n := h.hostMessage(r.Context(), err)
 		failed = n.Title + ". " + cmp.Or(n.Detail, n.Text)
 	}
 	h.writeKept(w, r, stack, failed)

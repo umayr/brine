@@ -61,12 +61,12 @@ type HostLastSave struct {
 }
 
 // savesShown are the saves of the host's list, with what Brine knows of each.
-func (h *stackHandler) savesShown(stack *store.Stack, saves []host.DeployedSave) []HostSave {
+func (h *stackHandler) savesShown(ctx context.Context, stack *store.Stack, saves []host.DeployedSave) []HostSave {
 	if len(saves) == 0 {
 		return nil
 	}
 	// Records that cannot be read leave the last save unsaid.
-	records, _ := h.Deploys.Records(stack.ID)
+	records, _ := h.Deploys.SeenRecords(ctx, stack.ID)
 	var out []HostSave
 	for _, save := range saves {
 		shown := HostSave{Service: save.Service, WhileRunning: save.WhileRunning}
@@ -144,7 +144,7 @@ func (h *stackHandler) changeSchedule(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 	if err := change(r.Context(), stack.ID, name); err != nil {
-		h.jobFailed(w, stack.ID, what, err)
+		h.jobFailed(r.Context(), w, stack.ID, what, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

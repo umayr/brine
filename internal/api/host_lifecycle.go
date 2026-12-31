@@ -187,7 +187,7 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	items, images, err := h.Deploys.SavedData(r.Context(), stack.ID)
 	if err != nil {
-		unavailable(h.Deploys.ReasonInFull(err))
+		unavailable(h.Deploys.ReasonInFull(r.Context(), err))
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshotsShown(items, images))
@@ -314,10 +314,11 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	defer cancel()
 	out, err := h.Deploys.Plan(ctx, stack.ID, apiActor(r), hostdeploy.ActionUp)
 	if err != nil {
-		h.refuseFor(w, "plan", stack.ID, noOperation, err)
+		h.refuseFor(r.Context(), w, "plan", stack.ID, noOperation, err)
 		return
 	}
 	var plan *agentapi.DeployPlan
+	out.Record = hostdeploy.ShownRecord(r.Context(), out.Record)
 	if out.Record != nil && len(out.Record.Plan) > 0 {
 		plan, err = hostdeploy.PlanOf(out.Record)
 	}

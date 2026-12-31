@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -63,6 +65,14 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 	out := &liveRead{hosts: map[string]hostReading{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	// A held person's page asks only the hosts their stacks are on.
+	held := auth.Held(ctx)
+	var theirs map[string]map[string]bool
+	if held {
+		theirs = h.theirNames(ctx)
+		ages = maps.Clone(ages)
+		maps.DeleteFunc(ages, func(id string, _ time.Duration) bool { return len(theirs[id]) == 0 })
+	}
 	for id, age := range ages {
 		// The page does not wait again for a host whose last read failed: the
 		// read is started, and a later refresh has its answer.
@@ -91,5 +101,15 @@ func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration
 	out.hosts[hostdeploy.LocalHost] = local
 	mu.Unlock()
 	wg.Wait()
+	if held {
+		names := theirs[hostdeploy.LocalHost]
+		for id, on := range out.hosts {
+			out.hosts[id] = theirReading(theirs[id], on)
+		}
+		out.local.Containers = theirContainers(names, out.local.Containers)
+		if len(names) == 0 {
+			out.local, out.containersErr, out.reading = fleet.Reading{}, nil, false
+		}
+	}
 	return out
 }

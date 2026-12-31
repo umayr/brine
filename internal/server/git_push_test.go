@@ -825,8 +825,8 @@ func (w *whileReading) Read(p []byte) (int, error) {
 }
 
 // personPushing is a push fixture with a person who is an owner, their token,
-// and what an owner does to them: change, to role.
-func personPushing(t *testing.T, pkl string, change auth.PersonAction, role auth.Role) (*pushFixture, string, func()) {
+// and what an owner does to them.
+func personPushing(t *testing.T, pkl string, end func(f *pushFixture, r *http.Request, handle string) error) (*pushFixture, string, func()) {
 	t.Helper()
 	// Without groups, so that roles are given in People.
 	sso := ssoServerOf(t, auth.OIDCConfig{})
@@ -840,32 +840,49 @@ func personPushing(t *testing.T, pkl string, change auth.PersonAction, role auth
 		t.Fatal(people)
 	}
 	handle := people[0].Handle
-	owners := func(change auth.PersonAction, role auth.Role) {
+	// owners has the owner do to the person what do does. The page says whom it
+	// showed.
+	owners := func(do func(f *pushFixture, r *http.Request, handle string) error) {
 		var err error
 		f.asOwner(func(r *http.Request) {
-			// The page says whom it showed.
 			r.PostForm = url.Values{"subject": {"sub-pat"}}
-			err = f.authn.ChangePerson(r, handle, change, role, f.password)
+			err = do(f, r, handle)
 		})
 		if err != nil {
 			t.Error(err)
 		}
 	}
-	owners(auth.GiveRole, auth.RoleOwner)
+	owners(func(f *pushFixture, r *http.Request, handle string) error {
+		return f.authn.ChangePerson(r, handle, auth.GiveRole, auth.RoleOwner, f.password)
+	})
 	person, _ := sso.sso(t, "sub-pat", "pat", "none")
+	var secret string
+	err = errors.New("not admitted")
 	theirs := func(do func(r *http.Request)) {
 		r := fixtureRequest(http.MethodPost, "/settings/tokens", "")
 		r.AddCookie(person.cookie)
 		r.Header.Set("X-CSRF-Token", person.csrf)
 		f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { do(r) })).ServeHTTP(httptest.NewRecorder(), r)
 	}
-	var secret string
-	err = errors.New("not admitted")
 	theirs(func(r *http.Request) {
 		secret, err = f.authn.CreateToken(r, "", "theirs", auth.RoleOwner, time.Hour)
 	})
 	testutil.OK(t, err)
-	return f, secret, func() { owners(change, role) }
+	return f, secret, func() { owners(end) }
+}
+
+// linesFor gives the person a line to deploy the named stack, which is made if
+// it is not the fixture's, in place of their role.
+func linesFor(name string) func(f *pushFixture, r *http.Request, handle string) error {
+	return func(f *pushFixture, r *http.Request, handle string) error {
+		stack, err := f.s.Stacks.Get(store.StackID(name))
+		if err != nil {
+			if stack, err = f.s.Stacks.CreateFiles("", name, "compose.pkl", map[string]string{"compose.pkl": "// theirs\n"}); err != nil {
+				return err
+			}
+		}
+		return f.authn.SetAccess(r, handle, []auth.Line{stackLine(stack, auth.LevelDeploy)})
+	}
 }
 
 // A token that is ended while its push is received or checked saves nothing.
@@ -909,7 +926,15 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 			}
 		},
 		"a person who is made less than an owner": func(t *testing.T) (*pushFixture, string, func()) {
-			return personPushing(t, pkl, auth.GiveRole, auth.RoleDeployer)
+			return personPushing(t, pkl, func(f *pushFixture, r *http.Request, handle string) error {
+				return f.authn.ChangePerson(r, handle, auth.GiveRole, auth.RoleDeployer, "")
+			})
+		},
+		"a person who is given a line for this stack": func(t *testing.T) (*pushFixture, string, func()) {
+			return personPushing(t, pkl, linesFor("app"))
+		},
+		"a person who is given a line for another stack": func(t *testing.T) (*pushFixture, string, func()) {
+			return personPushing(t, pkl, linesFor("other"))
 		},
 		"the API token that is replaced": func(t *testing.T) (*pushFixture, string, func()) {
 			f := newPushFixture(t)
@@ -924,7 +949,9 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 			}
 		},
 		"a person who is disabled": func(t *testing.T) (*pushFixture, string, func()) {
-			return personPushing(t, pkl, auth.DisablePerson, 0)
+			return personPushing(t, pkl, func(f *pushFixture, r *http.Request, handle string) error {
+				return f.authn.ChangePerson(r, handle, auth.DisablePerson, 0, "")
+			})
 		},
 	} {
 		for _, when := range []string{"while it is received", "while it is checked"} {
@@ -964,8 +991,11 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 						t.Fatal("the token was not ended", out)
 					}
 					why := auth.GitNotWriter
-					if name == "Git access that is turned off" {
+					switch name {
+					case "Git access that is turned off":
 						why = auth.GitOff
+					case "a person who is given a line for another stack":
+						why = auth.NoSuchStack
 					}
 					if err == nil || !strings.Contains(out, why) || !strings.Contains(out, "Nothing was changed.") {
 						t.Fatal(err, out)

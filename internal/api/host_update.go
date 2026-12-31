@@ -113,10 +113,10 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	review, err := h.Deploys.UpdatePull(ctx, stack.ID, apiActor(r), logins, body.Rollback, body.RemoveSnapshots, body.TakeOverVolumes...)
 	if err != nil {
-		h.refuseFor(w, "update", stack.ID, unchanged, err)
+		h.refuseFor(r.Context(), w, "update", stack.ID, unchanged, err)
 		return
 	}
-	rec := review.Record
+	rec := hostdeploy.ShownRecord(r.Context(), review.Record)
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		refuse(w, "update", "plan_refused", "", unchanged)

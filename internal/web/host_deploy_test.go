@@ -482,7 +482,7 @@ func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
 func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
-	n := h.hostMessage(&hosts.RefusedError{Reason: "Agent runs v0.9.0; upgrade the agent."})
+	n := h.hostMessage(context.Background(), &hosts.RefusedError{Reason: "Agent runs v0.9.0; upgrade the agent."})
 	if n.Title != "Host refused" || !strings.Contains(n.Text, "upgrade the agent") || !strings.Contains(n.Text, "Nothing was sent") || strings.Contains(n.Text, "not connected") {
 		t.Fatalf("%+v", n)
 	}

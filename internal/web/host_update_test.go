@@ -295,7 +295,7 @@ func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
-		if n := h.deploys.updateFailure(&store.Stack{ID: "web", Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
+		if n := h.deploys.updateFailure(context.Background(), &store.Stack{ID: "web", Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
 		}
 	}

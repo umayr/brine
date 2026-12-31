@@ -277,16 +277,16 @@ func TestStackUsedByLinksOnAHost(t *testing.T) {
 	h.engines.Engine = func(string) engine.Engine { return eng }
 	stack := &store.Stack{Name: "monitoring", Host: "h1"}
 
-	if links := h.stacks.serviceLinks("nas/monitoring", stack); links != nil {
+	if links := h.stacks.serviceLinks(context.Background(), "nas/monitoring", stack); links != nil {
 		t.Fatalf("never read: %v", links)
 	}
 	_, err := h.engines.Read(t.Context(), "h1", fleet.KindContainers)
 	testutil.OK(t, err)
-	if got, want := h.stacks.serviceLinks("nas/monitoring", stack)["prometheus"], "/hosts/h1/containers/"+hosttest.ContainerID(web.Name); got != want {
+	if got, want := h.stacks.serviceLinks(context.Background(), "nas/monitoring", stack)["prometheus"], "/hosts/h1/containers/"+hosttest.ContainerID(web.Name); got != want {
 		t.Fatalf("%q, want %q", got, want)
 	}
 	h.engines.Now = func() time.Time { return time.Now().Add(fleet.Fresh) }
-	if links := h.stacks.serviceLinks("nas/monitoring", stack); links != nil {
+	if links := h.stacks.serviceLinks(context.Background(), "nas/monitoring", stack); links != nil {
 		t.Fatalf("read long ago: %v", links)
 	}
 }

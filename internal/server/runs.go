@@ -58,14 +58,14 @@ func refusedStep(step runs.Step, reason string) runs.Step {
 // refusalWords is what the API and a run say of err, in the stack page's words.
 // A refusal over secret files is named in full by its reason, so nothing is
 // added to it.
-func (s *Server) refusalWords(stack store.StackID, err error) string {
+func (s *Server) refusalWords(ctx context.Context, stack store.StackID, err error) string {
 	if _, ok := errors.AsType[*secretfiles.Error](err); ok {
 		return ""
 	}
-	return s.web.RefusalWords(stack, err)
+	return s.web.RefusalWords(ctx, stack, err)
 }
 
-func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
+func (r runSteps) refusedBy(ctx context.Context, step runs.Step, err error) runs.Step {
 	switch {
 	case errors.Is(err, hostdeploy.ErrFilesChanged):
 		return refusedStep(step, "files_changed")
@@ -74,8 +74,8 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		return refusedStep(step, "review_replaced")
 	}
-	reason := r.s.deploys.ReasonInFull(err)
-	step.Words = r.s.refusalWords(step.Ref(), err)
+	reason := r.s.deploys.ReasonInFull(ctx, err)
+	step.Words = r.s.refusalWords(ctx, step.Ref(), err)
 	return refusedStep(step, reason)
 }
 
@@ -141,7 +141,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	}
 	review, err := r.s.deploys.PlanStep(ctx, st.ID, who.Name, deployAction(action))
 	if err != nil {
-		return r.refusedBy(step, err)
+		return r.refusedBy(ctx, step, err)
 	}
 	plan, err := hostdeploy.PlanOf(review.Record)
 	if err != nil {
@@ -210,7 +210,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	out, err := r.s.deploys.ApplyStep(ctx, st.ID, who.Name, deployAction(action), step.RequestID)
 	switch {
 	case err != nil && !out.Sent:
-		return r.refusedBy(step, err)
+		return r.refusedBy(ctx, step, err)
 	case out.Record == nil:
 		return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
 	}
@@ -246,7 +246,7 @@ func (r runSteps) backUpByRecipe(ctx context.Context, by string, scheduled bool,
 		id, err := deploys.Started(send(func() (hostdeploy.AutomateResult, error) { return r.s.deploys.DeployedJob(ctx, st.ID, by, job) }))
 		// With ErrHostSilent there may be such a run, which the host is asked for.
 		if err != nil && !errors.Is(err, deploys.ErrHostSilent) {
-			return r.refusedBy(step, err)
+			return r.refusedBy(ctx, step, err)
 		}
 		step.RequestID = id
 		sent(id)
@@ -257,7 +257,7 @@ func (r runSteps) backUpByRecipe(ctx context.Context, by string, scheduled bool,
 	case errors.Is(err, hostdeploy.ErrNothingRunning) && !out.Sent:
 		return step.As(runs.Skipped, webhooks.ReasonNothingRunning)
 	case err != nil && !out.Sent:
-		return r.refusedBy(step, err)
+		return r.refusedBy(ctx, step, err)
 	case out.Record == nil:
 		return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
 	}

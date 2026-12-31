@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/fleet"
@@ -78,7 +80,7 @@ func (h *stackPages) fileUses(r *http.Request, id store.StackID) ([]fileUsed, er
 	if err != nil {
 		return nil, err
 	}
-	return usedFiles(stack, listed.Names, uses, h.serviceLinks(h.at(stack), stack)), nil
+	return usedFiles(stack, listed.Names, uses, h.serviceLinks(ctx, h.at(stack), stack)), nil
 }
 
 // usedFiles are the files that something is known to use, each with who does:
@@ -116,7 +118,7 @@ func usedFiles(stack *store.Stack, files []string, uses dill.Uses, links map[str
 // read, which the stack's page just did: no host is asked here. A service with
 // one container leads to it and one with several to the Overview. There is no
 // link for one with none, or while the containers are not known.
-func (h *stackPages) serviceLinks(ref string, stack *store.Stack) map[string]string {
+func (h *stackPages) serviceLinks(ctx context.Context, ref string, stack *store.Stack) map[string]string {
 	id, prefix := hostdeploy.LocalHost, ""
 	if stack.Host != "" {
 		id, prefix = stack.Host, "/hosts/"+url.PathEscape(stack.Host)
@@ -132,6 +134,9 @@ func (h *stackPages) serviceLinks(ref string, stack *store.Stack) map[string]str
 			links[service] = stackHref(ref) + "?tab=overview"
 		} else {
 			links[service] = prefix + "/containers/" + url.PathEscape(c.ID)
+			if !auth.Opens(ctx, links[service]) {
+				links[service] = ""
+			}
 		}
 	}
 	return links

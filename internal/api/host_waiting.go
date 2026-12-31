@@ -141,7 +141,7 @@ func (h *stackHandler) cancelWaiting(w http.ResponseWriter, r *http.Request) {
 	}
 	// The wait is ended even if the caller goes away.
 	if err := h.Deploys.CancelWait(context.WithoutCancel(r.Context()), stack, auth.By(r.Context())); err != nil {
-		h.refuseFor(w, "cancel", id, "Nothing was cancelled.", err)
+		h.refuseFor(r.Context(), w, "cancel", id, "Nothing was cancelled.", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

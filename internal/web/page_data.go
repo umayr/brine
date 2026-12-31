@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
@@ -37,8 +38,13 @@ type engineState struct{ Tone, Label, Why string }
 // head is the common data of a page, for the person who asked for it. The menu
 // marks the entry that page names.
 func (h *Handler) head(r *http.Request, page string) pageData {
+	// The engine and its socket are the host's: a held person is told of neither.
+	state := engineState{Tone: "ok"}
+	if !auth.Held(r.Context()) {
+		state = h.ownEngineState(r.Context())
+	}
 	d := pageData{
-		Page: page, RuntimeEngine: cmp.Or(h.Engine, "docker"), EngineState: h.ownEngineState(r.Context()), Target: h.Agent.Dill().TargetIdentity(),
+		Page: page, RuntimeEngine: cmp.Or(h.Engine, "docker"), EngineState: state, Target: h.Agent.Dill().TargetIdentity(),
 		CSRF: h.Auth.CSRFFor(r), User: h.Auth.User(r), AuthEnabled: h.Auth.Enabled(),
 		SSO: h.Auth.OIDCEnabled(), Person: h.Auth.Person(r) != "", may: mayOf(r), File: h.File,
 	}

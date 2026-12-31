@@ -144,7 +144,7 @@ func (h *stackPages) stackReading(ctx context.Context, stack *store.Stack) (on h
 		}
 		on = h.readHost(ctx, stack.Host, fleet.Anew)
 		if !on.known && on.stale == nil {
-			if a := h.silentAlert(stack); a != nil {
+			if a := h.silentAlert(ctx, stack); a != nil {
 				return on, a
 			}
 			return on, notRead("The host's containers could not be read. Nothing is known about them from here.")
@@ -163,7 +163,7 @@ func (h *stackPages) stackReading(ctx context.Context, stack *store.Stack) (on h
 }
 
 // silentAlert says that the stack's host cannot be asked now, or nil.
-func (h *stackPages) silentAlert(stack *store.Stack) *stackAlert {
+func (h *stackPages) silentAlert(ctx context.Context, stack *store.Stack) *stackAlert {
 	if stack.Host == "" || h.fleet == nil {
 		return nil
 	}
@@ -177,8 +177,15 @@ func (h *stackPages) silentAlert(stack *store.Stack) *stackAlert {
 	a := &stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: "/hosts/" + url.PathEscape(host.ID), Text: "does not answer", Why: hostDownText(host)}
 	if host.Refused != "" {
 		a.Text, a.Why = "was refused", host.Refused
+		// The agent's own words are not a held person's.
+		if auth.Held(ctx) {
+			a.Why = heldWords
+		}
 	} else {
 		a.At, a.AtLabel = host.LastSeen, "last seen"
+	}
+	if !auth.Opens(ctx, a.Href) {
+		a.Href = ""
 	}
 	return a
 }
@@ -193,7 +200,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		containers, v.Stale = on.stale[name], on.stale != nil
 	}
 	if v.Stale {
-		if v.Silent = h.silentAlert(stack); v.Silent != nil {
+		if v.Silent = h.silentAlert(r.Context(), stack); v.Silent != nil {
 			v.Silent.Why += " What is shown is what it last reported."
 		} else {
 			v.Silent = &stackAlert{Level: levelUnknown, Text: "Last reported", Why: "The host was not read now (" + on.words + "), so this may be out of date.", At: on.staleAt}
@@ -207,15 +214,20 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 	found := h.updates.foundFor(r, stack)
 	var attempt *hostdeploy.Record
 	if auth.CookieAuthenticated(r) {
-		attempt = h.stackAttempt(stack)
+		attempt = h.stackAttempt(r.Context(), stack)
 	}
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		out := newServiceRow(c, v.Ref, v.Stale)
 		out.Href = prefix + "/containers/" + url.PathEscape(c.ID)
+		// A container's page and its actions are closed to a held person.
+		open := v.Opens(out.Href)
+		if !open {
+			out.Href = ""
+		}
 		if out.Mark == levelWrong {
 			out.Deployed = row.Deployed
 		}
-		if !v.Stale && v.CanRun() {
+		if !v.Stale && v.CanRun() && open {
 			out.Base = "/web" + prefix + "/containers/" + url.PathEscape(c.ID)
 			out.Ask = restartQuestion(containers, c)
 		}

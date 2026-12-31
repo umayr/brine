@@ -71,6 +71,7 @@ func listJobs(ctx context.Context, client agentapi.HostServiceClient, name strin
 	ctx, cancel := context.WithTimeout(ctx, hostdeploy.PlanAnswerTimeout)
 	defer cancel()
 	resp, err := client.ListJobs(ctx, &agentapi.ListJobsRequest{Stack: name})
+	resp = hostdeploy.Shown(ctx, resp)
 	switch {
 	case err != nil:
 		return host.JobList{}, failedCall(err)
@@ -95,6 +96,7 @@ func listRuns(ctx context.Context, client agentapi.HostServiceClient, name, job 
 	ctx, cancel := context.WithTimeout(ctx, hostdeploy.PlanAnswerTimeout)
 	defer cancel()
 	resp, err := client.ListJobRuns(ctx, &agentapi.ListJobRunsRequest{Stack: name, Job: job})
+	resp = hostdeploy.Shown(ctx, resp)
 	switch {
 	case err != nil:
 		return nil, failedCall(err)
@@ -146,7 +148,7 @@ func (s *Service) JobOutput(ctx context.Context, stack store.StackID, job, run s
 	if err != nil {
 		return "", "", "", failedCall(err)
 	}
-	switch refusal := resp.GetRefusal(); {
+	switch refusal := hostdeploy.Shown(ctx, resp.GetRefusal()); {
 	case refusal.GetReason() == "log_unavailable":
 		return "", host.JobLogUnavailable, refusal.GetDetail(), nil
 	// Dill's word for no log, of a run there is as of one there is not.

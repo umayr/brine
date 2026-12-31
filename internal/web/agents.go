@@ -142,12 +142,12 @@ type tokenStack struct {
 	Git      bool
 }
 
-func (h *accountPages) tokenStacks() (out []tokenStack) {
+func (h *accountPages) tokenStacks(ctx context.Context) (out []tokenStack) {
 	all, err := h.Stacks.List()
 	if err != nil {
 		return nil
 	}
-	for _, st := range all {
+	for _, st := range theirStacks(ctx, all) {
 		link := h.link(st)
 		out = append(out, tokenStack{At: link.At, Host: link.Host, Name: link.Name, Git: st.Git != nil})
 	}

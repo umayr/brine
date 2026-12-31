@@ -310,18 +310,32 @@ func RoleOf(r *http.Request) Role {
 // token was revoked or has expired.
 func (a *Authenticator) Standing(r *http.Request, role Role) func() bool {
 	info, _ := r.Context().Value(ctxKey{}).(requestInfo)
+	// still is whether lines give role on the stack they were admitted for.
+	still := func(lines []Line) bool {
+		covered := a.resolve(lines)
+		switch {
+		case info.heldStack != nil:
+			return covered.level(info.heldStack.ID, info.heldStack.Made).role() >= role
+		case covered.all > 0:
+			return covered.all.role() >= role
+		}
+		return role <= min(RoleViewer, mostRole(lines))
+	}
 	switch info.method {
 	case "none":
 		return func() bool { return true }
 	case "cookie":
 		sess := a.sessionFromRequest(r)
-		return func() bool {
+		live := func() bool {
 			if sess == nil {
 				return false
 			}
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			return sess.life.Err() == nil && a.now().Before(sess.expires) && sess.role >= role
+			return sess.life.Err() == nil && a.now().Before(sess.expires) && (sess.lined || sess.role >= role)
+		}
+		return func() bool {
+			return live() && (!sess.lined || still(a.linesOf(sess.person)))
 		}
 	case "bearer":
 		token := bearerToken(r)
@@ -329,8 +343,8 @@ func (a *Authenticator) Standing(r *http.Request, role Role) func() bool {
 			if _, owner, _ := a.tokenIdentity(token); owner {
 				return true
 			}
-			_, _, now, proposer, _, _, ok := a.personalToken(token)
-			return ok && proposer == nil && now >= role
+			_, _, now, proposer, lines, _, _, ok := a.personalToken(token)
+			return ok && proposer == nil && now >= role && (lines == nil || still(lines))
 		}
 	}
 	return func() bool { return false }

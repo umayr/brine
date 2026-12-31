@@ -32,7 +32,9 @@ func (mayDeploy) Grant(context.Context) (auth.Grant, bool) {
 	return auth.Grant{Method: "cookie", User: "admin"}, true
 }
 
-func (mayDeploy) Resume(ctx context.Context, _ auth.Grant) (context.Context, bool) { return ctx, true }
+func (mayDeploy) Resume(ctx context.Context, _ auth.Grant, _ store.StackID, _ time.Time) (context.Context, bool) {
+	return ctx, true
+}
 
 // jobRig is a stack "demo" whose job "backup" runs.
 func jobRig(t *testing.T) (*store.FSStore, *deployRig, stackHandler, func(http.HandlerFunc, string) *httptest.ResponseRecorder) {

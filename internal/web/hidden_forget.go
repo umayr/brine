@@ -28,7 +28,7 @@ func (h *Handler) ForgetHidden(ctx context.Context) error {
 	}
 	see := sight{held: true, records: true, triggers: true, alerts: true, deliveries: true, backups: true, hosts: h.fleet != nil, disks: true,
 		drafts: true, people: true, switches: true, audit: true}
-	in, _ := h.home.gather(ctx, see, h.inventory())
+	in, _ := h.home.gather(ctx, see, h.inventory(ctx))
 	return h.Hidden.Forget(time.Now(), h.mendedBy(in))
 }
 

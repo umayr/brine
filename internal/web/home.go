@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/umayr/brine/internal/findings"
-
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -545,7 +545,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	// Stacks page reads it; one without is only counted, so a recent read does.
 	ages := map[string]time.Duration{}
 	// Which hosts have stacks, the queue and the rows are of one reading.
-	inv := h.inventory()
+	inv := h.inventory(r.Context())
 	if h.fleetOn(r) {
 		bound := map[string]bool{}
 		for _, s := range inv.stacks {
@@ -594,7 +594,12 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	rows := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
 	v := dashboardView{may: role, Unread: in.StacksRead == findings.Failed,
-		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksRead == findings.Failed), History: h.history() != nil}}
+		Hosts: hostList{History: h.history() != nil}}
+	// A host's own readings are not a held person's to see.
+	held := auth.Held(r.Context())
+	if !held {
+		v.Hosts.Rows = h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksRead == findings.Failed)
+	}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {
@@ -631,7 +636,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		}
 	}
 	v.Stacks.tell(told)
-	v.Stacks.Usage = true
+	v.Stacks.Usage = !held
 	for i, host := range v.Hosts.Rows {
 		v.Hosts.Rows[i].Told = told[host.Title]
 	}

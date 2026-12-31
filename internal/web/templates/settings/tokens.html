@@ -33,13 +33,13 @@
       <input class="ui-input" id="token-name" name="name" maxlength="64" pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, dots, dashes and underscores" autocomplete="off" autocapitalize="none" spellcheck="false" required>
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "token-role" "Label" "Role" "Help" (printf "A token does what its role may do. A limited one reaches only the stacks you choose, through the API and the command line, and never reads secrets, variables, hosts or settings.%s" (or (and .CanOwn " One for an agent reads the stacks you choose, their files included, and leaves drafts you review: it cannot deploy, or see anything else.") "")))}}
-      <select class="ui-select" id="token-role" name="role" aria-describedby="token-role-help"><option value="viewer">Viewer</option>{{if .CanRun}}<option value="deployer">Deployer</option>{{end}}{{if .CanOwn}}<option value="owner">Owner</option>{{end}}<option value="limited">Limited</option>{{if .CanOwn}}<option value="propose">Agent</option>{{end}}</select>
+      <select class="ui-select" id="token-role" name="role" aria-describedby="token-role-help"><option value="viewer">Viewer</option>{{if .Runs}}<option value="deployer">Deployer</option>{{end}}{{if .CanOwn}}<option value="owner">Owner</option>{{end}}<option value="limited">Limited</option>{{if .CanOwn}}<option value="propose">Agent</option>{{end}}</select>
       {{template "ui/row-end"}}
       <div class="limit-scope">
         {{template "ui/row" (dict "For" "token-right" "Group" true "Label" "It may")}}
         <div class="set-checks" role="radiogroup" aria-labelledby="token-right-label">
           <label><input type="radio" class="ui-checkbox" name="right" value="read" checked> Read what is running, logs and results</label>
-          {{if .CanRun}}<label><input type="radio" class="ui-checkbox" name="right" value="plan"> Also plan, which shows values, and check for updates</label>
+          {{if .Runs}}<label><input type="radio" class="ui-checkbox" name="right" value="plan"> Also plan, which shows values, and check for updates</label>
           <label><input type="radio" class="ui-checkbox" name="right" value="deploy"> Also deploy, update, start, stop, restart and run jobs</label>{{end}}
         </div>
         {{template "ui/row-end"}}

@@ -153,7 +153,7 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &refused):
 		h.answerTyped(w, r, id, http.StatusConflict, "error", "Nothing was written: "+refused.Reason+".")
 	default:
-		h.answerTyped(w, r, id, http.StatusConflict, "error", "Nothing was written. "+h.hostMessage(err).Text)
+		h.answerTyped(w, r, id, http.StatusConflict, "error", "Nothing was written. "+h.hostMessage(r.Context(), err).Text)
 	}
 }
 

@@ -299,7 +299,7 @@ func (s *Service) applyWaiting(ctx context.Context, stack *store.Stack, rec *hos
 	var person context.Context
 	ok := false
 	if s.standing != nil {
-		person, ok = s.standing.Resume(ctx, wait.Person)
+		person, ok = s.standing.Resume(ctx, wait.Person, stack.ID, stack.CreatedAt)
 	}
 	if !ok {
 		end(hostdeploy.WaitNotAsked)

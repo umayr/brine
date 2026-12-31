@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -46,7 +47,7 @@ type stackAlert struct {
 // pageNews is what the stack's records and its host have to say, one line for
 // each cause: what follows from it is behind the line. The containers and a host
 // that does not answer speak for themselves (stackOverview).
-func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert {
+func (h *stackPages) pageNews(ctx context.Context, d *stackDetailData, stack *store.Stack) []stackAlert {
 	var out []stackAlert
 	add := func(a stackAlert) { out = append(out, a) }
 	planButtons := func() []alertButton {
@@ -59,7 +60,11 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	history := []alertAction{{Label: "History", Href: page + "?tab=history"}}
 	if stack.Host != "" && h.fleet != nil && d.Silent == "" {
 		if host, paired := h.fleet.dir.Get(stack.Host); paired && accessOf(host).ReadOnly {
-			add(stackAlert{Level: levelWaiting, Subject: host.Name, Href: "/hosts/" + url.PathEscape(stack.Host), Text: "is read-only", Why: textReadOnly(host.Name)})
+			href := "/hosts/" + url.PathEscape(stack.Host)
+			if !d.Opens(href) {
+				href = ""
+			}
+			add(stackAlert{Level: levelWaiting, Subject: host.Name, Href: href, Text: "is read-only", Why: textReadOnly(host.Name)})
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
@@ -72,7 +77,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	case d.HostNote != "" && !d.HostPending:
 		add(stackAlert{Level: levelUnknown, ID: "stack-host-note", Text: "Deploy records not readable", Why: d.HostNote})
 	}
-	if a := h.moves.moveAlert(stack); a != nil {
+	if a := h.moves.moveAlert(ctx, stack); a != nil {
 		add(*a)
 	}
 	// failed is a deploy that did not end well, which its own line says
@@ -189,12 +194,12 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d.NewerRecipe = h.newerRecipe(r, stack)
 	if auth.CookieAuthenticated(r) {
 		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
-		d.LastAttempt = h.stackAttempt(stack)
+		d.LastAttempt = h.stackAttempt(r.Context(), stack)
 		if waitsInstead(h.waitsOf(r.Context(), mayOf(r), stack), d.LastAttempt) {
 			d.LastAttempt = nil
 		}
 	}
-	return slices.Concat(h.pageNews(d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
+	return slices.Concat(h.pageNews(r.Context(), d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
 }
 
 // newerRecipe is whether to tell of a newer recipe of the catalog's app: an
@@ -213,12 +218,12 @@ func (h *stackPages) driftNews(r *http.Request, stack *store.Stack) []stackAlert
 }
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
-func (h *stackPages) stackAttempt(stack *store.Stack) *hostdeploy.Record {
+func (h *stackPages) stackAttempt(ctx context.Context, stack *store.Stack) *hostdeploy.Record {
 	host, hosted := h.Deploys.Host(stack)
 	if !hosted {
 		return nil
 	}
-	return h.lastHostAttempt(stack.ID, host)
+	return h.lastHostAttempt(ctx, stack.ID, host)
 }
 
 // sent is whether a request of the stack has ever been sent. Records that
@@ -260,7 +265,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
 		d.Waits = h.waitsOf(r.Context(), mayOf(r), stack)
-		d.LastAttempt = h.stackAttempt(stack)
+		d.LastAttempt = h.stackAttempt(r.Context(), stack)
 		if waitsInstead(d.Waits, d.LastAttempt) {
 			d.LastAttempt = nil
 		}
@@ -281,7 +286,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 		d.HostCanDown, d.HostCanRunJob, d.HostCanTeardown = true, true, d.CanOwn()
 		d.HostNoUpdate, d.HostActionsUnknown = "", false
 	}
-	d.News = h.pageNews(d, stack)
+	d.News = h.pageNews(r.Context(), d, stack)
 	d.HasHidden = slices.ContainsFunc(h.Hidden.Records(), func(r hidden.Record) bool { return r.Stack == string(stack.ID) })
 	d.Overview.head(slices.Concat(d.News, h.attemptNews(d.LastAttempt), h.driftNews(r, stack)))
 	d.DefaultTab = "Overview"

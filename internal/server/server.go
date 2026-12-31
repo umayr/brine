@@ -290,6 +290,8 @@ func (s *Server) route() error {
 		return stack.ID, stack.CreatedAt, nil
 	})
 
+	authn.SetGroups(s.accessGroups)
+
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
@@ -353,6 +355,7 @@ func (s *Server) work() {
 	s.workers.start("a move", s.moves.Run)
 	s.workers.start("the waiting for jobs", s.deploys.RunWaits)
 	s.workers.start("the scheduled jobs", s.deploys.RunSchedules)
+	s.workers.start("the groups of lines", s.watchGroups)
 	if s.backup != nil {
 		s.workers.start("a backup", func(ctx context.Context) { s.backup.Schedule(ctx, s.nextBackup) })
 	}
@@ -458,6 +461,31 @@ func shutdownHTTP(srv *http.Server, grace time.Duration) error {
 		return errors.Join(err, srv.Close())
 	}
 	return nil
+}
+
+// accessGroups are the groups as a person's lines read them. A stack that cannot
+// be read, or was made again under the ID, is in none.
+func (s *Server) accessGroups() (map[string]auth.Group, error) {
+	all, err := s.groups.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]auth.Group{}
+	for _, g := range all {
+		group := auth.Group{Name: g.Name}
+		for _, m := range g.Stacks {
+			if m.Unreadable {
+				continue
+			}
+			stack, err := s.Stacks.Get(m.Stack)
+			if err != nil || webhooks.StackID(stack.ID, stack.CreatedAt) != m.Identity {
+				continue
+			}
+			group.Stacks = append(group.Stacks, auth.BoundStack{ID: stack.ID, Name: stack.Name, Made: stack.CreatedAt})
+		}
+		out[g.ID] = group
+	}
+	return out, nil
 }
 
 // hostNames is what web calls each host, for what is opened before web is.

@@ -142,7 +142,7 @@ func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := h.Deploys.Requests.WaitingPlans(stack.ID)
 	if err != nil {
-		h.hostNotice(w, r, h.stackMessage(stack, err))
+		h.hostNotice(w, r, h.stackMessage(r.Context(), stack, err))
 		return
 	}
 	var rec *hostdeploy.Record

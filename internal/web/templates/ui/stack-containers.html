@@ -49,7 +49,7 @@
       {{with $r.Restarts}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
       {{with $r.Deployed}}<div><dt>Deployed</dt><dd>{{template "ui/time" (stamp .At)}}</dd></div>{{end}}
       {{with $r.Update}}{{template "stack-row-update" .}}{{end}}
-      <div><dt>Container</dt><dd><a href="{{$r.Href}}">{{$r.Name}}</a></dd></div>
+      <div><dt>Container</dt><dd>{{if $r.Href}}<a href="{{$r.Href}}">{{$r.Name}}</a>{{else}}{{$r.Name}}{{end}}</dd></div>
     </dl>
   </div>
 </li>{{end}}

@@ -25,13 +25,13 @@ func TestHostMessageShowsBrinesErrorsAsSentences(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	// It also refuses a restore, so it names no one action.
-	if n := h.hostMessage(hostdeploy.ErrConfirmStack); strings.Contains(strings.ToLower(n.Text), "teardown") {
+	if n := h.hostMessage(context.Background(), hostdeploy.ErrConfirmStack); strings.Contains(strings.ToLower(n.Text), "teardown") {
 		t.Errorf("confirmation message names an action: %q", n.Text)
 	}
-	if n := h.hostMessage(hostdeploy.ErrConfirmStack); n.Title != "Not done" || n.Text == "" || strings.ToUpper(n.Text[:1]) != n.Text[:1] || !strings.HasSuffix(n.Text, ". Nothing was sent.") {
+	if n := h.hostMessage(context.Background(), hostdeploy.ErrConfirmStack); n.Title != "Not done" || n.Text == "" || strings.ToUpper(n.Text[:1]) != n.Text[:1] || !strings.HasSuffix(n.Text, ". Nothing was sent.") {
 		t.Fatalf("%+v", n)
 	}
-	if n := h.hostMessage(fmt.Errorf("call: %w", errors.New("shared.pkl cannot be read"))); !strings.Contains(n.Text, "shared.pkl cannot be read") {
+	if n := h.hostMessage(context.Background(), fmt.Errorf("call: %w", errors.New("shared.pkl cannot be read"))); !strings.Contains(n.Text, "shared.pkl cannot be read") {
 		t.Fatalf("%+v", n)
 	}
 	for in, want := range map[string]string{"": "", "already": "Already", "Ünicode": "Ünicode", "élan": "Élan"} {
@@ -51,7 +51,7 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 		{File: "compose.pkl", Line: 1, Message: "Refusing to load module `file:///var/lib/brine-agent/projects/9f00/shared.pkl` because it is not within the root directory (`--root-dir`)."},
 		{File: "compose.pkl", Line: 3, Message: "referenced from here"},
 	}}}
-	n := h.deploys.stackMessage(&store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
+	n := h.deploys.stackMessage(context.Background(), &store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
 	want := `The recipe reads a file outside its stack's folder, /data/stacks/web, in: import "../shared.pkl". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository.`
 	if n.Text != want || n.Code != "evaluation_failed" {
 		t.Fatalf("%q: text %q", n.Code, n.Text)
@@ -61,7 +61,7 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 	}
 	// Any other refusal is shown as the host gave it.
 	other := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed", Detail: "Type mismatch"}}
-	if n := h.deploys.stackMessage(&store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, other); n.Detail != "Type mismatch" {
+	if n := h.deploys.stackMessage(context.Background(), &store.Stack{ID: "web", Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, other); n.Detail != "Type mismatch" {
 		t.Fatalf("%+v", n)
 	}
 }
@@ -71,12 +71,12 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 func TestHostMessageExplainsSecretFilesUnsupported(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
-	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_files_unsupported"}})
+	n := h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_files_unsupported"}})
 	want := "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped. Nothing was sent"
 	if n.Title != "The host refused the request" || n.Text != want || n.Code != "secret_files_unsupported" {
 		t.Fatalf("%q: %q", n.Title, n.Text)
 	}
-	if n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "engine_changed"}}); n.Text != "Reason: engine changed" || n.Code != "engine_changed" {
+	if n = h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "engine_changed"}}); n.Text != "Reason: engine changed" || n.Code != "engine_changed" {
 		t.Fatalf("other reasons: %q", n.Text)
 	}
 }
@@ -87,7 +87,7 @@ func TestHostMessageForABindConflict(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	detail := "these paths in the stack's folder block the deploy, and nothing was changed: app/app.conf (differs). Move or delete them to let the deploy put its files there"
-	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "bind_conflict", Detail: detail}})
+	n := h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "bind_conflict", Detail: detail}})
 	if n.Title != "Files on the host would be overwritten" || !strings.Contains(n.Text, "Nothing was changed") || n.Code != "bind_conflict" || n.Detail != detail {
 		t.Errorf("%+v", n)
 	}
@@ -97,11 +97,11 @@ func TestHostMessageForABindThatWouldLeaveDataBehind(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	detail := "the bind mount of service web at /data would move from /srv/old/data to /srv/new/data, which is missing or empty: move the data first"
-	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "data_left_behind", Detail: detail}})
+	n := h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "data_left_behind", Detail: detail}})
 	if n.Title != "Data would be left behind" || n.Code != "data_left_behind" || n.Detail != detail {
 		t.Errorf("%+v", n)
 	}
-	other := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: "a port is invalid"}})
+	other := h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: "a port is invalid"}})
 	if other.Title != "The host refused the request" {
 		t.Errorf("another refusal: %+v", other)
 	}
@@ -111,22 +111,22 @@ func TestHostMessageForSecretConfigurationThatIsUnavailable(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	const detail = "Secret configuration or source unavailable."
-	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_unavailable", Detail: detail}})
+	n := h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_unavailable", Detail: detail}})
 	if n.Title != "The host refused the request" || !strings.Contains(n.Text, "secret") || n.Code != "secret_unavailable" || n.Detail != detail {
 		t.Errorf("%+v", n)
 	}
 	// What a request got wrong is only in the host's words, which are not folded.
-	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_request", Detail: "the recipe names another stack"}})
+	n = h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_request", Detail: "the recipe names another stack"}})
 	if !strings.Contains(n.Text, "invalid request. The recipe names another stack") || n.Detail != "" {
 		t.Errorf("invalid_request: %+v", n)
 	}
 	// So is what holds a container's name.
-	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "ownership_conflict", Detail: `"systemd-web" is run by systemd unit "web.service"`}})
+	n = h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "ownership_conflict", Detail: `"systemd-web" is run by systemd unit "web.service"`}})
 	if !strings.Contains(n.Text, `systemd unit "web.service"`) || n.Detail != "" {
 		t.Errorf("ownership_conflict: %+v", n)
 	}
 	// A code this build does not know is a refusal with its reason and detail.
-	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "a_code_from_the_future", Detail: "why"}})
+	n = h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "a_code_from_the_future", Detail: "why"}})
 	if n.Title != "The host refused the request" || n.Code != "a_code_from_the_future" || n.Detail != "why" {
 		t.Errorf("unknown: %+v", n)
 	}
@@ -256,7 +256,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 	h := &Handler{}
 	for name, err := range declared {
 		for _, err := range []error{err, fmt.Errorf("plan: %w", err)} {
-			n := h.hostMessage(err)
+			n := h.hostMessage(context.Background(), err)
 			text := n.Title + ". " + n.Text
 			if strings.Contains(text, "The call to the host failed") || strings.Contains(text, "Nothing is known") || strings.Count(strings.ToLower(text), "nothing was sent") > 1 {
 				t.Errorf("%s: %s", name, text)
@@ -266,7 +266,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 	// A call that failed is still one whose outcome is not known, whatever the
 	// host's words, and so is a host that went away.
 	for _, err := range []error{errors.New("nothing was sent"), context.DeadlineExceeded, hosts.ErrNotConnected} {
-		if n := h.hostMessage(err); !strings.Contains(n.Text, "Nothing is known") {
+		if n := h.hostMessage(context.Background(), err); !strings.Contains(n.Text, "Nothing is known") {
 			t.Errorf("%v: %s", err, n.Text)
 		}
 	}

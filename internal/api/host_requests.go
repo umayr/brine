@@ -70,10 +70,10 @@ func (h *stackHandler) planUp(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	review, err := h.Deploys.PlanStep(ctx, stack.ID, apiActor(r), hostdeploy.ActionUp)
 	if err != nil {
-		h.refuseFor(w, "plan", stack.ID, noOperation, err)
+		h.refuseFor(r.Context(), w, "plan", stack.ID, noOperation, err)
 		return
 	}
-	rec := review.Record
+	rec := hostdeploy.ShownRecord(r.Context(), review.Record)
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		refuse(w, "plan", "plan_refused", "", noOperation)
@@ -116,7 +116,7 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil && !out.Sent {
-		h.refuseFor(w, "apply", stack.ID, noOperation, err)
+		h.refuseFor(r.Context(), w, "apply", stack.ID, noOperation, err)
 		return
 	}
 	// The audit log sees only that a plan was applied, so it is told of what.
@@ -175,7 +175,7 @@ func (h *stackHandler) sentRequests(r *http.Request, stack store.StackID) ([]*ho
 	}
 	requests := h.Deploys.Requests
 	requests.SettleOpen(r.Context(), stack, st.CreatedAt)
-	return requests.Store.ListSince(stack, st.CreatedAt)
+	return h.Deploys.SeenSince(r.Context(), stack, st.CreatedAt)
 }
 
 func (h *stackHandler) requestShown(rec *hostdeploy.Record) HostRequest {

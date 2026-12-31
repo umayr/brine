@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -109,11 +110,11 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1"}) {
+	if got, bad := h.home.readDeploys(context.Background(), stacks); bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
 	enableDeploys(t, h, h.Deploys.Requests.Deps, true)
-	got, bad := h.home.readDeploys(stacks)
+	got, bad := h.home.readDeploys(context.Background(), stacks)
 	if bad || !reflect.DeepEqual(names(got), []string{"alpha/paired@h1", "local/local@local"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
@@ -124,7 +125,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		}
 	}
 	testutil.Write(t, filepath.Join(dir, "paired", strings.Repeat("f", 32)+".json"), "{")
-	if got, bad := h.home.readDeploys(stacks); !bad || got != nil {
+	if got, bad := h.home.readDeploys(context.Background(), stacks); !bad || got != nil {
 		t.Fatalf("unreadable: %v %v", got, bad)
 	}
 }

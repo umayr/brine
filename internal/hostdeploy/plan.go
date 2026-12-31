@@ -223,6 +223,10 @@ func (in *PlanInput) check(ctx context.Context) error {
 		return ErrReplaceRequest
 	case len(in.Replace) > 0 && !personHere(ctx):
 		return ErrReplaceByPerson
+	// What is in the way may be another stack's, which a person held to chosen
+	// stacks does not see.
+	case len(in.Replace) > 0 && !auth.MayTakeOver(ctx):
+		return ErrOwnerOnly
 	case in.DeleteData && in.Action != ActionTeardown:
 		return ErrDeleteDataRequest
 	case (in.Action == ActionTeardown || data || len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || len(in.TakeOverVolumes) > 0) && !auth.OwnerAct(ctx):

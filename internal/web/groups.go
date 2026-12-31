@@ -125,6 +125,7 @@ func (h *groupPages) saveGroup(ctx context.Context, g groups.Group) (groups.Grou
 	if err == nil {
 		// A new group has no ID in the address, so the log is told it.
 		audit.NoteObject(ctx, saved.ID)
+		h.Auth.GroupsChanged()
 		h.SyncGroupRules(ctx)
 	}
 	return saved, err
@@ -133,6 +134,7 @@ func (h *groupPages) saveGroup(ctx context.Context, g groups.Group) (groups.Grou
 func (h *groupPages) deleteGroup(ctx context.Context, id string, version int) error {
 	err := h.Groups.Delete(id, version)
 	if err == nil {
+		h.Auth.GroupsChanged()
 		h.SyncGroupRules(ctx)
 	}
 	return err
@@ -542,6 +544,10 @@ func (h *groupPages) listGroupsOf(r *http.Request) listGroups {
 			return c.Value
 		}
 		return ""
+	}
+	// A group names stacks that need not be the person's.
+	if auth.Held(r.Context()) {
+		return out
 	}
 	var err error
 	if out.All, err = h.Groups.List(); err != nil {

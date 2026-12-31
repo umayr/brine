@@ -34,11 +34,25 @@ const (
 // GitNotWriter is what a token that may not change the files is told.
 const GitNotWriter = "This token may not change the files."
 
-// mayPush reports whether info's token may push. A push changes the files, as
-// saving them does: the owner's to do, with the API token or one of the role
-// owner, which no limited token has.
-func mayPush(info requestInfo) bool {
-	return info.method == "bearer" && info.limit == nil && info.proposer == nil && info.role >= RoleOwner
+// judgePush is the rule of a push, beside judgeToken, which judges every other
+// request of a token. A push changes the files, as saving them does: the owner's
+// to do, with the API token or one of the role owner, which no limited token
+// has. Lines give Deploy at most, so a person who has any never pushes. A held
+// person is told of a stack that is not theirs, or not their token's, what is
+// told of one that is not there.
+func (a *Authenticator) judgePush(r *http.Request, info requestInfo) (status int, why string) {
+	if info.held != nil {
+		if host, name, inPath := a.routeStack(r); inPath {
+			level, _ := info.held.levelAt(host, name)
+			if level == 0 || info.limit != nil && !info.limit.All && !a.bound(info.limit.Stacks, host, name) {
+				return http.StatusNotFound, NoSuchStack
+			}
+		}
+	}
+	if info.method != "bearer" || info.limit != nil || info.proposer != nil || info.role < RoleOwner {
+		return http.StatusForbidden, GitNotWriter
+	}
+	return 0, ""
 }
 
 type pushKey struct{}
@@ -106,7 +120,7 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		http.Error(w, "Too many sign-ins from your address. Wait some minutes.", http.StatusTooManyRequests)
 		return
 	}
-	info, expires, revoked, ok := a.gitToken(secret)
+	info, expires, revoked, ok := a.whoseToken(secret)
 	if !ok {
 		if a.delay > 0 {
 			time.Sleep(a.delay)
@@ -128,68 +142,42 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		refuse(http.StatusForbidden, gitOnly)
 		return
 	}
+	// The first request of a push has the address of a fetch's: see pushes.
 	if pushes(r, route) {
-		if !mayPush(info) {
-			refuse(http.StatusForbidden, GitNotWriter)
+		if status, why := a.judgePush(r, info); status != 0 {
+			refuse(status, why)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), pushKey{}, func() string {
+		// Asked again before anything is saved, with the token and the lines of
+		// then.
+		asked := r
+		serveBearer(w, r.WithContext(context.WithValue(r.Context(), pushKey{}, func() string {
 			if !a.gitOn() {
 				return GitOff
 			}
-			if now, _, _, ok := a.gitToken(secret); !ok || !mayPush(now) {
+			now, _, _, ok := a.whoseToken(secret)
+			if !ok {
 				return GitNotWriter
 			}
-			return ""
-		}))
-	}
-	switch {
-	case info.method == "key": // reads /metrics and nothing else
-		refuse(http.StatusForbidden, gitNotReader)
-		return
-	case info.limit != nil:
-		switch status, _ := a.permitsLimited(r, info.limit); status {
-		case 0:
-		case http.StatusNotFound:
-			refuse(status, NoSuchStack)
-			return
-		default:
-			refuse(status, gitNotReader)
-			return
-		}
-	case info.proposer != nil || !a.permits(r, info.role):
-		refuse(http.StatusForbidden, gitNotReader)
+			_, why := a.judgePush(asked, now)
+			return why
+		})), next, info, expires, revoked)
 		return
 	}
-	if info.ownerKey { // it does not end
-		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), info)))
-		return
+	info, status, _ := a.judgeToken(r, info)
+	switch status {
+	case 0:
+		serveBearer(w, r, next, info, expires, revoked)
+	case http.StatusNotFound:
+		refuse(status, NoSuchStack)
+	default:
+		refuse(status, gitNotReader)
 	}
-	serveBearer(w, r, next, info, expires, revoked)
 }
 
 func askForToken(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", gitRealm)
 	http.Error(w, gitNoToken, http.StatusUnauthorized)
-}
-
-// gitToken is whose secret is, of every kind of token there is.
-func (a *Authenticator) gitToken(secret string) (info requestInfo, expires time.Time, revoked context.Context, ok bool) {
-	user, owner, metrics := a.tokenIdentity(secret)
-	switch {
-	case owner:
-		return requestInfo{method: "bearer", user: user, role: RoleOwner, ownerKey: true}, expires, nil, true
-	case metrics:
-		return requestInfo{method: "key", user: metricsActor}, expires, nil, true
-	}
-	if info, expires, revoked, ok = a.limitedToken(secret); ok {
-		return info, expires, revoked, true
-	}
-	actor, holder, role, proposer, expires, revoked, ok := a.personalToken(secret)
-	if !ok {
-		return requestInfo{}, expires, nil, false
-	}
-	return requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(secret)}, expires, revoked, true
 }
 
 // giveBack undoes one allow.
