@@ -48,6 +48,7 @@ type metricsHub struct {
 
 	// Set by tests; zero values mean the real host.
 	procRoot    string
+	cgroupRoot  string
 	diskPath    func(dataRoot string) string
 	minInterval time.Duration
 }
@@ -263,8 +264,66 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	// the engine works within. Then none of its host figures are this host's.
 	if !sameMemory(sample.memoryTotal, s.memoryTotal.Load()) {
 		sample.hasCPU, sample.memoryTotal, sample.memFree, sample.loadPerCore = false, nil, nil, nil
+		cgroups := s.metrics.cgroupRoot
+		if cgroups == "" {
+			cgroups = "/sys/fs/cgroup"
+		}
+		sample.readCgroup(root, cgroups, s.memoryTotal.Load(), s.cores.Load())
 	}
 	return sample
+}
+
+// readCgroup reads CPU and memory from the cgroup that holds everything of an
+// LXC. The agent sees it only when it shares the engine's cgroup namespace
+// (--cgroupns host): with one of its own, its path is "/" and the figures would
+// be the agent's alone. The load is the physical machine's, whoever asks.
+func (h *hostSample) readCgroup(proc, root string, memory, cores int64) {
+	own, err := os.ReadFile(proc + "/self/cgroup")
+	path, unified := strings.CutPrefix(strings.TrimSpace(string(own)), "0::/")
+	if err != nil || !unified || path == "" || strings.HasPrefix(path, "..") || strings.Contains(path, "\n") || memory <= 0 || cores <= 0 {
+		return
+	}
+	// The root of a real machine has no memory.current.
+	used, ok := cgroupNumber(root+"/memory.current", "")
+	if !ok {
+		return
+	}
+	// What the kernel gives back when asked is available, as in /proc/meminfo.
+	for _, name := range []string{"active_file", "inactive_file", "slab_reclaimable"} {
+		cached, ok := cgroupNumber(root+"/memory.stat", name)
+		if !ok {
+			return
+		}
+		used -= min(used, cached)
+	}
+	total := uint64(memory)
+	h.memoryTotal, h.memFree = &total, new(total-min(total, used))
+	if busy, ok := cgroupNumber(root+"/cpu.stat", "usage_usec"); ok {
+		h.cpuBusy, h.cpuTotal, h.hasCPU = busy, uint64(h.at.Sub(started).Microseconds()*cores), true
+	}
+}
+
+// started is where the clock of a cgroup's CPU time begins; only differences count.
+var started = time.Now()
+
+// cgroupNumber reads the line of a cgroup file that begins with name, or the
+// one number of a file without names.
+func cgroupNumber(path, name string) (uint64, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if name != "" && len(fields) == 2 && fields[0] == name {
+			fields = fields[1:]
+		} else if name != "" || len(fields) != 1 {
+			continue
+		}
+		value, err := strconv.ParseUint(fields[0], 10, 64)
+		return value, err == nil
+	}
+	return 0, false
 }
 
 // sameMemory reports whether /proc and the engine see the same memory, to

@@ -30,6 +30,16 @@ func dockerUlimits(svc *config.Service) []*units.Ulimit {
 	return out
 }
 
+func podmanUlimits(svc *config.Service) []specs.POSIXRlimit {
+	var out []specs.POSIXRlimit
+	for _, name := range ulimitNames(svc) {
+		u := svc.Ulimits[name]
+		// -1 wraps to RLIM_INFINITY.
+		out = append(out, specs.POSIXRlimit{Type: name, Soft: uint64(u.Soft), Hard: uint64(u.Hard)})
+	}
+	return out
+}
+
 // applyRuntimeFields sets the stop, ulimit, sysctl, terminal, shared memory and
 // DNS fields on a Podman container spec.
 func applyRuntimeFields(s *specgen.SpecGenerator, svc *config.Service) {
@@ -42,11 +52,7 @@ func applyRuntimeFields(s *specgen.SpecGenerator, svc *config.Service) {
 		seconds := uint(*g)
 		s.StopTimeout = &seconds
 	}
-	for _, name := range ulimitNames(svc) {
-		u := svc.Ulimits[name]
-		// -1 wraps to RLIM_INFINITY.
-		s.Rlimits = append(s.Rlimits, specs.POSIXRlimit{Type: name, Soft: uint64(u.Soft), Hard: uint64(u.Hard)})
-	}
+	s.Rlimits = podmanUlimits(svc)
 	s.Sysctl = maps.Clone(svc.Sysctls)
 	if svc.TTY {
 		s.Terminal = &svc.TTY

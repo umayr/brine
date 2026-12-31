@@ -198,6 +198,16 @@ func TestConformanceMissingDeviceStopsNothing(t *testing.T) {
 	}
 }
 
+// Only a start shows that a limit may not be raised: more open files than
+// any kernel can be set to allow, or inside an LXC any more than that has.
+func TestConformanceUlimitTooHighStopsNothing(t *testing.T) {
+	s := newProbeStack(t, "ulimit")
+	s.change(t, `image = "docker.io/library/busybox:1.36"; ulimits { ["nofile"] = 2147483647 }`)
+	if out := s.refused(t); !strings.Contains(out, "the engine rejected ulimits (the host does not let it raise them so far); nothing was stopped") {
+		t.Fatalf("want the limits named: %s", out)
+	}
+}
+
 // A device reaches the container under its name, stays unchanged for plan and
 // is replaced when the recipe changes. Rootless Docker cannot rename one.
 func TestConformanceDevices(t *testing.T) {
