@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -236,4 +237,24 @@ func TestUnreadSchedulesForgetNoHiddenNoBackup(t *testing.T) {
 	hasAll(t, "unread", r.backups(), "Schedule not readable")
 	lacks(t, r.backups(), ">No backup<")
 	hasAll(t, "choose", r.choose("backup").Body.String(), "The saved schedules cannot be read. Nothing was saved.")
+}
+
+// The tab reads its lines again while a run waits or runs, and no longer once it
+// ended.
+func TestBackupsTabFollowsARun(t *testing.T) {
+	t.Parallel()
+	r := backupRecipeRig(t, false, false)
+	r.choose("backup")
+	for state, follows := range map[agentapi.JobRunState]bool{
+		agentapi.JobRunState_JOB_RUN_STATE_WAITING:   true,
+		agentapi.JobRunState_JOB_RUN_STATE_RUNNING:   true,
+		agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED: false,
+		agentapi.JobRunState_JOB_RUN_STATE_FAILED:    false,
+	} {
+		r.handler.Deploys.WaitForJobRuns()
+		r.host.Jobs.Items[0].Current = &agentapi.JobRun{Id: "run", Job: "backup", State: state}
+		if got := strings.Contains(r.backups(), "data-backup-following"); got != follows {
+			t.Errorf("%v: follows %v", state, got)
+		}
+	}
 }

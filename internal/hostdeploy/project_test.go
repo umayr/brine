@@ -28,8 +28,14 @@ func TestReadProjectBoundsWhatItReads(t *testing.T) {
 	if p, err := read(part, part, part, part, 1); err != nil || !p.TooLarge || p.Content != nil {
 		t.Fatal("over the bound:", p.TooLarge, err)
 	}
-	// A file that is not kept counts too.
+	// A file that is not kept does not hide those beside it.
+	if p, err := read(MaxProject+1, 1); err != nil || p.TooLarge || len(p.Content) != 3 {
+		t.Fatal("one large file:", p.TooLarge, len(p.Content), err)
+	}
+	// Reading ends all the same.
+	sourceBound = MaxProject
+	defer func() { sourceBound = MaxProjectRead }()
 	if p, err := read(MaxProject + 1); err != nil || !p.TooLarge {
-		t.Fatal("one large file:", p.TooLarge, err)
+		t.Fatal("over what is read:", p.TooLarge, err)
 	}
 }

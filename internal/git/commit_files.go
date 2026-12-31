@@ -58,44 +58,62 @@ func (r *Runner) WriteCommit(ctx context.Context, repoDir, commit, folder string
 		entries = append(entries, entry{fields[0], name})
 		fmt.Fprintln(&objects, fields[2])
 	}
-	contents, err := r.Isolated(ctx, gitDir, nil, &objects, "cat-file", "--batch")
-	if err != nil {
-		return err
-	}
 	root, err := os.OpenRoot(dest)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	batch := bufio.NewReader(bytes.NewReader(contents))
+	// The contents are written as Git prints them, and never held together.
+	printed, printing := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := r.isolatedTo(ctx, gitDir, nil, &objects, printing, nil, "cat-file", []string{"cat-file", "--batch"})
+		printing.CloseWithError(err)
+		done <- err
+	}()
+	// Git is waited for also where its output is left unread.
+	defer func() {
+		printed.Close()
+		<-done
+	}()
+	batch := bufio.NewReader(printed)
+	unread := errors.New("the commit cannot be read")
 	var links []entry
 	for _, e := range entries {
 		header, err := batch.ReadString('\n')
 		fields := strings.Fields(header) // object, type, size
 		if err != nil || len(fields) != 3 {
-			return errors.New("the commit cannot be read")
+			return unread
 		}
-		size, err := strconv.Atoi(fields[2])
+		size, err := strconv.ParseInt(fields[2], 10, 64)
 		if err != nil {
-			return errors.New("the commit cannot be read")
-		}
-		content := make([]byte, size+1) // and the line's end
-		if _, err := io.ReadFull(batch, content); err != nil {
-			return errors.New("the commit cannot be read")
+			return unread
 		}
 		if err := root.MkdirAll(path.Dir(e.name), 0o700); err != nil {
 			return err
 		}
 		if e.mode == "120000" {
-			links = append(links, entry{string(content[:size]), e.name})
-			continue
+			var target strings.Builder
+			if _, err := io.CopyN(&target, batch, size); err != nil {
+				return unread
+			}
+			links = append(links, entry{target.String(), e.name})
+		} else {
+			perm := os.FileMode(0o600)
+			if e.mode == "100755" {
+				perm = 0o700
+			}
+			file, err := root.OpenFile(e.name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+			if err != nil {
+				return err
+			}
+			_, err = io.CopyN(file, batch, size)
+			if err = errors.Join(err, file.Close()); err != nil {
+				return err
+			}
 		}
-		perm := os.FileMode(0o600)
-		if e.mode == "100755" {
-			perm = 0o700
-		}
-		if err := root.WriteFile(e.name, content[:size], perm); err != nil {
-			return err
+		if _, err := batch.Discard(1); err != nil { // the line's end
+			return unread
 		}
 	}
 	// Links last, so that nothing is written through one.

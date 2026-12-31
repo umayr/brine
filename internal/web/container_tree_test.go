@@ -94,3 +94,31 @@ func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
 		}
 	}
 }
+
+// A project is offered while some of it is in no stack of its host.
+func TestWhatWasBroughtInIsNotOfferedAgain(t *testing.T) {
+	t.Parallel()
+	member := func(service string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: service, Name: "shop-" + service + "-1", State: "running",
+			Labels: map[string]string{composeProjectLabel: "shop", "com.docker.compose.service": service}}
+	}
+	list := []engine.ContainerInfo{member("web"), member("db")}
+	taken := func(host string, services ...string) *store.Stack {
+		return &store.Stack{Name: "a", Host: host, BroughtFrom: &store.ComposeApp{Project: "shop", Services: services}}
+	}
+	for name, c := range map[string]struct {
+		stacks []*store.Stack
+		offers bool
+	}{
+		"none":                  {nil, true},
+		"all of it":             {[]*store.Stack{taken("")}, false},
+		"a part of it":          {[]*store.Stack{taken("", "web")}, true},
+		"each part":             {[]*store.Stack{taken("", "web"), taken("", "db")}, false},
+		"on another host":       {[]*store.Stack{taken("h1")}, true},
+		"another project's one": {[]*store.Stack{{Name: "shop", BroughtFrom: &store.ComposeApp{Project: "blog"}}}, true},
+	} {
+		if got := containerTree(localGroupID, "pantry", "local", list, c.stacks, false).Others[0].Bring != ""; got != c.offers {
+			t.Errorf("%s: offered %v", name, got)
+		}
+	}
+}

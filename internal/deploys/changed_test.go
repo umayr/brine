@@ -2,6 +2,7 @@ package deploys
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -249,8 +250,11 @@ func TestChangedLinesOfAPulledGitStack(t *testing.T) {
 			}
 
 			// A folder over the bound is not read, so nothing is said of it.
-			large := []byte(strings.Repeat("x\n", hostdeploy.MaxProject/2+1))
-			testutil.OK(t, os.WriteFile(filepath.Join(repo, folder, "prometheus.yml"), large, 0o600))
+			large := []byte(strings.Repeat("x\n", hostdeploy.MaxProjectFile/2))
+			for i := range hostdeploy.MaxProject/hostdeploy.MaxProjectFile + 1 {
+				testutil.OK(t, os.WriteFile(filepath.Join(repo, folder, "rules", fmt.Sprintf("%d.pkl", i)), large, 0o600))
+			}
+			run(repo, "add", "-A")
 			if _, ok := r.PlanFiles(t.Context(), st, plan); ok {
 				t.Fatal("compared a folder over the bound")
 			}
@@ -290,5 +294,54 @@ func TestNoCountAfterADownAndAChangedTarget(t *testing.T) {
 		if _, ok := r.counted(t, "web", "notes.yml"); ok {
 			t.Fatalf("host %q: counted", host)
 		}
+	}
+}
+
+// One file too large to compare leaves the counts of those beside it, also where
+// the side that was deployed is read from its commit.
+func TestChangedLinesBesideAFileTooLargeToKeep(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	r := newRig(t)
+	repo, err := r.stacks.RepoDir("g")
+	testutil.OK(t, err)
+	testutil.OK(t, os.MkdirAll(repo, 0o700))
+	run := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
+		c.Dir = repo
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		testutil.OK(t, os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600))
+	}
+	run("init", "-q", "-b", "main")
+	write("compose.pkl", "amends \"dill.pkl\"\n")
+	write("small.yml", "a\n")
+	write("big.yml", strings.Repeat("x\n", hostdeploy.MaxProject/2+1))
+	run("add", "-A")
+	run("commit", "-qm", "files")
+	_, err = r.stacks.CreateFromGit("g", "", "g", &store.GitSource{URL: "file://" + repo, Branch: "main"}, "compose.pkl")
+	testutil.OK(t, err)
+	r.ships("create", "small.yml")
+	out, err := r.Run(t.Context(), "g", "admin", hostdeploy.ActionUp, "", nil)
+	if err != nil || !out.Record.Succeeded() {
+		t.Fatal(out.Record, err)
+	}
+	write("small.yml", "a\nb\n")
+	r.ships("update", "small.yml")
+	if n, ok := r.counted(t, "g", "small.yml"); !ok || n != (LineCount{1, 0}) {
+		t.Fatal("tab", n, ok)
+	}
+	st, plan := r.planned(t, "g")
+	sides, ok := r.PlanFiles(t.Context(), st, plan)
+	if !ok || CompareFile(sides.Before["small.yml"], sides.After["small.yml"]).LineCount != (LineCount{1, 0}) {
+		t.Fatal("plan", ok)
+	}
+	if c := CompareFile(sides.Before["big.yml"], sides.After["big.yml"]); c.Why != TooLarge {
+		t.Fatal("the large one", c.Why)
 	}
 }

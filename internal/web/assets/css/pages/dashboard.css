@@ -31,6 +31,8 @@
 .hidden-list .ui-alert { padding-inline: 0; }
 .hidden-list .ui-alert-text b { font-weight: var(--font-weight-normal); }
 .hidden-list:empty { display: none; }
+/* Its heading stands clear of the queue above it. */
+.hidden-messages { margin-top: var(--space-8); }
 .hide-each { display: grid; gap: var(--space-1); width: 100%; padding: 0; list-style: none; }
 .hide-each li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ui-menu-pop[data-hide-keys] .ui-menu-item { white-space: nowrap; }

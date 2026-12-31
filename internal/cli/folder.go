@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"net/url"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -14,11 +13,11 @@ import (
 func (c *call) folderStack(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", cmp.Or(c.Dir, "."), "remote", "get-url", "origin").Output()
+	out, err := c.git(ctx, c.workDir(), "remote", "get-url", "origin")
 	if err != nil {
 		return ""
 	}
-	return stackOfRemote(c.base, strings.TrimSpace(string(out)))
+	return stackOfRemote(c.base, strings.TrimSpace(out))
 }
 
 // stackOfRemote is the stack that remote is Brine's address of, when the Brine

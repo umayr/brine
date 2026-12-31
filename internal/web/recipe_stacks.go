@@ -23,7 +23,7 @@ func (h *catalogPages) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName("", recipe.ID), StrictName: recipe.UsesSecrets(), Hosts: h.catalogHostChoices(false)}
+	form := appForm{ID: "starter-" + recipe.ID, Post: "/web/recipe-stacks/" + recipe.ID, About: recipe.Summary, Name: h.freeName("", recipe.ID), StrictName: recipe.UsesSecrets(), Hosts: h.catalogHostChoices(false), Here: h.machineName(r.Context())}
 	for _, f := range recipe.Fields {
 		in := catalog.Input{Name: f.Name, Label: f.Label, Type: catalog.TypeText, Default: f.Value(), Required: true}
 		if f.IsPort() {

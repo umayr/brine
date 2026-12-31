@@ -42,14 +42,17 @@ test('the recipe of a Compose file', async ({ page }) => {
 
 test('the recipe of a running app', async ({ page }) => {
   const seen = watch(page);
+  // Part of the app: bring-app shares this fixture and needs the rest offered.
   await page.goto(new URL('/stacks/new?host=local&project=shop', bring).href);
   await expect(page.locator('[data-create-submit]:visible')).toBeVisible();
+  await page.locator('#bring-result').getByRole('checkbox', { name: 'web' }).click();
+  await expect(page.locator('#bring-result')).toContainText('outside this stack by web');
   await page.getByRole('textbox', { name: 'Stack name' }).fill('early-shop');
   await pressEarly(page);
   await page.locator('#bring-refresh').click();
-  await expect(page).toHaveURL(/\/stacks\/local\/early-shop\?brought=shop$/);
+  await expect(page).toHaveURL(/\/stacks\/local\/early-shop\?brought=shop&service=db&service=worker$/);
   expect(seen.posts.filter(p => p === 'POST /web/compose/running/stacks')).toHaveLength(1);
-  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', `${stackPath('early-shop')}?brought=shop`]);
+  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', `${stackPath('early-shop')}?brought=shop&service=db&service=worker`]);
 });
 
 test('a page that is still loading', async ({ page }) => {
