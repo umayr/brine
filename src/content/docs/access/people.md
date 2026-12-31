@@ -7,7 +7,7 @@ Choose which stacks each person reaches, and require approval for deploys.
 
 ## Roles
 
-People who [sign in through your provider](/access/provider/) get one of these:
+A role covers every stack. People who [sign in through your provider](/access/provider/) can get one of these:
 
 | Role | May |
 |---|---|
@@ -28,7 +28,7 @@ With [group flags](/access/provider/), the groups give the role at each sign-in.
 
 **View** on all stacks is the role viewer, and **Deploy** on all stacks is deployer. For an owner, press **Make owner** and confirm.
 
-![Settings, People and access](shot:people)
+![Settings, People](shot:people)
 
 Anyone your provider lets in can wait here, so limit who may use Brine there.
 
@@ -50,7 +50,7 @@ It checks who planned, not who wrote the change, and an owner can turn it off. Y
 <details>
 <summary>People with only some stacks</summary>
 
-They see their stacks and nothing of the others, not even names. Hosts, Resources, Containers, Activity and most settings are closed to them. They cannot move a stack or take over containers.
+They see their stacks and nothing of the others, not even names. Hosts, Resources, Containers, Activity and most settings are closed to them. They cannot move a stack, take over containers or pull from Git.
 
 If two lines cover a stack, the higher level counts. A line for a group follows the group. A stack made again under the same name needs a new line.
 

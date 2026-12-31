@@ -14,7 +14,7 @@ Give each script or agent its own token, with the least it needs.
 5. Type your password and press **Create**.
 6. Copy the token. It is shown once.
 
-![Making a limited token](shot:tokens)
+![The form for a new API token](shot:tokens)
 
 Send it as `Authorization: Bearer <token>`. Read it from a file or variable, never from a command in your shell history.
 
@@ -40,7 +40,7 @@ Use this kind for scripts and the [command line](/automation/command-line/). Cho
 | **Also plan, which shows values, and check for updates** | Plan, which replaces a waiting plan, and check for newer images |
 | **Also deploy, update, start, stop, restart and run jobs** | Apply a plan and do those actions |
 
-It never reads files, variables, secrets, settings, hosts, images or the audit log, and never approves.
+It never reads variables, secrets, settings, hosts, images or the audit log, and never approves. It reads files only one way: a token that may plan can [clone its stacks with Git](/stacks/git-access/).
 
 ## The API token
 
@@ -51,7 +51,7 @@ To replace it, press **Settings → General → API access → Regenerate**.
 <details>
 <summary>People who sign in through a provider</summary>
 
-They make their own tokens, up to their role, within ten minutes of signing in there. Such a token works only while its person is enabled and has signed in within 30 days. A token never does more than its maker may now.
+They make their own tokens, up to what they may do, within ten minutes of signing in there. Such a token works only while its person is enabled and has signed in within 30 days. A token never does more than its maker may now.
 
 </details>
 

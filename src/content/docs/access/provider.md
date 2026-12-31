@@ -11,6 +11,8 @@ With an `https` `--public-url`, nobody can sign in over plain HTTP any more. A p
 
 ## Set it up
 
+**Settings → People → Let others in** shows these steps with your own address.
+
 1. At the provider, add a client with the redirect URI `https://brine.example.com/login/oidc/callback`.
 2. Put the client secret in a file owned by Brine's user, mode `0600` or `0400`, not a symlink.
 3. Start Brine with these flags. The first four go together:
@@ -26,7 +28,7 @@ With an `https` `--public-url`, nobody can sign in over plain HTTP any more. A p
 
 In a container, add the flags after the image name, and mount the secret file. Write the issuer exactly as the provider states it.
 
-The group flags give each [role](/access/people/); `--oidc-deployer-group` adds deployers. Without group flags, a new person waits until [you give them a role](/access/people/#give-access).
+The group flags give each [role](/access/people/); `--oidc-deployer-group` adds deployers. Without group flags, a new person waits until [you give them access](/access/people/#give-access).
 
 The owner password still works, under **Use the owner password**, even when the provider is down.
 
