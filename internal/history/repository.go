@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 
@@ -38,6 +39,7 @@ type repository struct {
 	lock   *os.File
 	number int
 	dir    string // the repository of that number, "" when there is none yet
+	name   func(by string) string
 }
 
 type commit struct {
@@ -54,7 +56,7 @@ func (h *History) hold(ctx context.Context, folder string, how int) (*repository
 	if err != nil {
 		return nil, err
 	}
-	r := &repository{git: h.git, folder: folder, lock: lock}
+	r := &repository{git: h.git, folder: folder, lock: lock, name: h.Name}
 	for {
 		err := unix.Flock(int(lock.Fd()), how|unix.LOCK_NB)
 		if err == nil {
@@ -172,11 +174,53 @@ func (r *repository) create(ctx context.Context, v Version, files map[string]Fil
 // quoted is a name as fast-import reads it between quotes.
 var quoted = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 
+// maxSummaryName bounds the name in a commit's first line, in characters.
+const maxSummaryName = 64
+
+// message is a version's commit message: a line for people, an empty line, and
+// the version as JSON on the last line, which is what is read. name is what to
+// call whoever made it, and may be any text: it cannot leave the first line.
+func message(v Version, name string) ([]byte, error) {
+	data, err := json.Marshal(v) // has no line ends
+	if err != nil {
+		return nil, err
+	}
+	summary := string(v.How)
+	switch v.How {
+	case Browser:
+		summary = "Saved in the browser"
+	case API:
+		summary = "Saved through the API"
+	case Agent:
+		summary = "An agent's draft, accepted"
+	case UpdateRule:
+		summary = "Changed by the update rule"
+	case Restore:
+		summary = "Version " + strconv.Itoa(v.From) + " restored"
+	case Outside:
+		summary = "Changed outside Brine"
+	}
+	name = strings.Join(strings.FieldsFunc(strings.ToValidUTF8(name, ""), func(r rune) bool {
+		return unicode.IsSpace(r) || !unicode.IsPrint(r)
+	}), " ")
+	if runes := []rune(name); len(runes) > maxSummaryName {
+		name = string(runes[:maxSummaryName]) + "…"
+	}
+	if name != "" {
+		summary += " by " + name
+	}
+	return fmt.Appendf(nil, "%s\n\n%s\n", summary, data), nil
+}
+
 // write adds a version after parent with one Git command, which writes a pack,
 // syncs it and then moves the branch. It does neither unless it has read
 // everything, up to "done", and the branch is still at parent.
 func (r *repository) write(ctx context.Context, dir, parent string, v Version, files map[string]File) error {
-	message, err := json.Marshal(v)
+	name := v.By
+	if r.name != nil && name != "" {
+		name = r.name(name)
+	}
+	text, err := message(v, name)
 	if err != nil {
 		return err
 	}
@@ -187,7 +231,7 @@ func (r *repository) write(ctx context.Context, dir, parent string, v Version, f
 		in.WriteByte('\n')
 	}
 	fmt.Fprintf(&in, "commit %s\ncommitter Brine <brine@localhost> %d +0000\n", branch, v.At.Unix())
-	data(message)
+	data(text)
 	if parent != "" {
 		fmt.Fprintf(&in, "from %s\ndeleteall\n", parent)
 	}
@@ -221,25 +265,26 @@ func (r *repository) repack(ctx context.Context) {
 
 // log lists versions, newest first.
 func (r *repository) log(ctx context.Context, skip, limit int) ([]commit, error) {
-	out, err := r.read(ctx, nil, "log", "--raw", "--no-renames", "--format=%H %B", "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), branch)
+	// A NUL, which neither a message nor a listed file holds, ends the two parts
+	// of each commit: its ID with its message, and the files that changed.
+	out, err := r.read(ctx, nil, "log", "--raw", "--no-renames", "--format=%x00%H%n%B%x00", "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), branch)
 	if err != nil {
 		return nil, err
 	}
-	// Of each version a line with its commit and what it is, which is JSON and so
-	// has no line ends, and one that starts with ":" for each file that changed.
 	var commits []commit
-	for line := range bytes.Lines(out) {
-		if line = bytes.TrimSpace(line); len(line) == 0 {
-			continue
-		}
-		if line[0] == ':' && len(commits) > 0 {
-			commits[len(commits)-1].changed++
-			continue
-		}
-		id, message, _ := bytes.Cut(line, []byte(" "))
+	for parts := bytes.Split(out, []byte{0})[1:]; len(parts) > 1; parts = parts[2:] {
+		id, message, _ := bytes.Cut(parts[0], []byte("\n"))
 		c := commit{id: string(id)}
+		// The version is the last line, which in an older message is the only one.
+		message = bytes.TrimRight(message, "\n")
+		message = message[bytes.LastIndexByte(message, '\n')+1:]
 		if json.Unmarshal(message, &c.Version) != nil || c.Number < 1 {
 			return nil, fmt.Errorf("%w: a version is not described as Brine does", ErrUnreadable)
+		}
+		for line := range bytes.Lines(parts[1]) {
+			if line[0] == ':' {
+				c.changed++
+			}
 		}
 		commits = append(commits, c)
 	}
