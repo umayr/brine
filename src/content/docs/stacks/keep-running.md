@@ -88,6 +88,6 @@ The second restart comes at least 15 minutes after the first, later ones an hour
 
 **Settings → Reliability** has **Limits for apps without their own**: memory, processes, and size and number of log files. They are off until you set them. An app gets them when its next deploy recreates it, and **Plan** shows the change.
 
-With less than 2 GiB free on the engine's disk, an image pull or a deploy that creates a container is refused. Change the amount there, or set 0 to check nothing.
+With less than 2 GiB free on the engine's disk, an update or a deploy that creates a container is refused. Pulling an image by hand is not. Change the amount there, or set 0 to check nothing.
 
 </details>
