@@ -360,6 +360,8 @@ func TestPushRefused(t *testing.T) {
 			for name, from := range map[string]string{"Case.conf": "notes.conf", "case.conf": "compose.pkl"} {
 				blob := strings.TrimSpace(f.gitOK(dir, "", "hash-object", "-w", from))
 				f.run(dir, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+name)
+				// So that adding all does not take out what no file is there for.
+				f.run(dir, "update-index", "--skip-worktree", name)
 			}
 		}, []string{"differs only in case"}},
 		{"too many files", func(dir string) {
