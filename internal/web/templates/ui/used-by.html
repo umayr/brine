@@ -1,0 +1,5 @@
+{{/* Who uses the file that is shown, in a line above its text. The line keeps its
+room, and is asked for once it can be seen, so the page does not wait for it.
+Dot is the stack's "host/name". The answer is the partial used-by: a line for
+each file, of which the page shows the one of the open file. */}}
+{{define "ui/used-by"}}<div id="stack-used-by" class="ui-used-by" hx-get="/web/stacks/{{.}}/used-by" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}'></div>{{end}}

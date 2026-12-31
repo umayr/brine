@@ -22,9 +22,11 @@
 @import "./components/copy.css" layer(components);
 @import "./components/lines.css" layer(components);
 @import "./components/count.css" layer(components);
+@import "./components/line-count.css" layer(components);
 @import "./components/table.css" layer(components);
 @import "./components/tabs.css" layer(components);
 @import "./components/toolbar.css" layer(components);
+@import "./components/used-by.css" layer(components);
 @import "./components/menu.css" layer(components);
 @import "./components/meta.css" layer(components);
 @import "./components/statusline.css" layer(components);

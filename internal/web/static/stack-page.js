@@ -27,12 +27,19 @@ window.pkSwitchTab = function (btn) {
   const file = btn.dataset.file;
   document.querySelectorAll('.pk-tab').forEach(t => t.setAttribute('aria-pressed', String(t.dataset.file === file)));
   document.querySelectorAll('.pk-panel').forEach(p => { p.hidden = p.dataset.file !== file; });
+  document.querySelectorAll('[data-used-file]').forEach(p => { p.hidden = p.dataset.usedFile !== file; });
 };
 
 (() => {
   const shown = document.querySelector('.pk-panel:not([hidden])')?.dataset.file;
   const active = [...document.querySelectorAll('.pk-tab')].find(tab => tab.dataset.file === shown);
   if (active) pkSwitchTab(active);
+
+  // The lines of who uses each file arrive later: show the open file's.
+  document.addEventListener('htmx:afterSwap', event => {
+    const open = event.target.id === 'stack-used-by' && document.querySelector('.pk-tab[aria-pressed="true"]');
+    if (open) pkSwitchTab(open);
+  });
 
   document.addEventListener('click', event => {
     const pressed = selector => event.target.closest(selector);
