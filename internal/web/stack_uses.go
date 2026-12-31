@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"sync"
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
@@ -26,49 +27,50 @@ type fileUsed struct {
 type fileUser struct{ Name, Href string }
 
 // stackUsedBy says who uses the files of a stack, for the lines the Compose tab
-// asks for once it is shown. What cannot be told is left out: a file without a
-// line is not known to be unused.
+// asks for once it is shown. What cannot be told is left out, without a word: a
+// file without a line is not known to be unused.
 func (h *stackPages) stackUsedBy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := h.stackAt(w, r)
 	if !ok {
 		return
 	}
-	release, admitted := h.readStack(w, r, id)
-	if !admitted {
-		return
-	}
-	defer release()
-	stack, err := h.Stacks.Get(id)
-	if err != nil {
-		http.Error(w, "Stack not found", http.StatusNotFound)
-		return
-	}
-	files, err := h.Stacks.Files(id)
-	if err != nil {
-		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
-		return
-	}
-	uses, err := h.usesOf(r.Context(), stack, release)
+	lines, err := h.fileUses(r.Context(), id)
 	if err != nil {
 		// The error may name what the recipe holds, so it is not repeated.
 		log.Printf("stack %s: who uses its files is not known", h.Stacks.Label(id))
-		h.render(w, "used-by", []fileUsed(nil))
-		return
 	}
-	h.render(w, "used-by", usedFiles(stack, files, uses, h.serviceLinks(h.at(stack), stack)))
+	h.render(w, "used-by", lines)
 }
 
-// usesOf evaluates a private copy of the stack's saved files, releasing the
-// stack's lock once it is made.
-func (h *stackPages) usesOf(ctx context.Context, stack *store.Stack, release func()) (dill.Uses, error) {
+// fileUses reads the stack's files under its lock and evaluates a private copy
+// of them once the lock is released.
+func (h *stackPages) fileUses(ctx context.Context, id store.StackID) ([]fileUsed, error) {
+	unlock, err := h.holdStack(ctx, id, (*dill.Runner).ReadStackContext)
+	if err != nil {
+		return nil, err
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
+	stack, err := h.Stacks.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	files, err := h.Stacks.Files(id)
+	if err != nil {
+		return nil, err
+	}
 	copied, err := h.Agent.Dill().Copy(ctx, stack.PklPath)
 	release()
 	if err != nil {
-		return dill.Uses{}, err
+		return nil, err
 	}
 	defer copied.Close()
-	return copied.Uses(ctx)
+	uses, err := copied.Uses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return usedFiles(stack, files, uses, h.serviceLinks(h.at(stack), stack)), nil
 }
 
 // usedFiles are the files that something is known to use, each with who does:

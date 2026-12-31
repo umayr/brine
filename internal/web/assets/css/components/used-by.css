@@ -1,6 +1,6 @@
 /* Who uses a file, above its text. One line, kept while the answer is on its way
    so the text does not move: names that do not fit are scrolled to. */
-.ui-used-by { min-height: 2rem; overflow-x: auto; white-space: nowrap; color: var(--text-muted); }
+.ui-used-by { min-height: 2rem; margin-inline: calc(-1 * var(--space-1)); overflow-x: auto; white-space: nowrap; color: var(--text-muted); }
 .ui-used-by p { display: flex; align-items: center; min-height: 2rem; margin: 0; padding-inline: var(--space-1); white-space: pre; }
 .ui-used-by a, .ui-used-by b { color: var(--text-default); font-weight: var(--font-weight-semibold); }
 .ui-used-by a { display: inline-flex; align-items: center; min-height: 2rem; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
