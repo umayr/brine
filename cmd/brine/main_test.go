@@ -35,15 +35,13 @@ func TestRetiredOptionsAreUnknownFlags(t *testing.T) {
 	}
 }
 
-// A command has a word first; what starts the server never does.
-func TestOnlyAWordFirstIsACommand(t *testing.T) {
-	for _, args := range [][]string{{"brine"}, {"brine", "--data-dir", "/data", "--engine", "docker"}, {"brine", "-port", "1", "stacks"}} {
-		if isCommand(args) {
-			t.Errorf("%v is a command", args)
-		}
-	}
-	if !isCommand([]string{"brine", "stacks", "--json"}) {
-		t.Error("stacks is no command")
+// The commands of the command line are brinectl's: a word first starts nothing.
+func TestAWordFirstIsAnUnknownCommand(t *testing.T) {
+	args := os.Args
+	t.Cleanup(func() { os.Args = args })
+	os.Args = []string{"brine", "stacks"}
+	if err := run(); err == nil || !strings.HasPrefix(err.Error(), `unknown command "stacks"`) {
+		t.Error(err)
 	}
 }
 

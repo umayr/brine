@@ -12,14 +12,19 @@ export GOFLAGS := -tags=$(BUILD_TAGS)
 BUF_VERSION := v1.76.0
 HELPER := dill/internal/envhelper
 
-.PHONY: all build dill helper dist clean run web test test-race vet proto schema validate integration-test integration-test-offline realstack-test docker help
+.PHONY: all build brinectl dill helper dist clean run web test test-race vet proto schema validate integration-test integration-test-offline realstack-test docker help
 
 all: build
 
-## build: build brine and Dill's programs into bin/
-build: web dill
+## build: build brine, brinectl and Dill's programs into bin/
+build: web dill brinectl
 	go build -tags "$(BUILD_TAGS),embedhelper" $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
+
+## brinectl: build only Brine's command-line tool into bin/
+brinectl:
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/brinectl ./cmd/brinectl
 
 ## dill: build only Dill's programs (dill, dill-import) into bin/
 dill: helper
@@ -34,12 +39,12 @@ helper:
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch GOFLAGS= go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o $(HELPER)/helper-linux-$$arch ./$(HELPER)/helper; \
 	done
 
-## dist: build the released dill and brine programs, each with Pkl inside, into bin/dist/
+## dist: build the released programs into bin/dist/: dill and brine, each with Pkl inside, and brinectl
 dist: web helper
 	python3 dill/scripts/embed-pkl.py
 	@set -e; for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*} arch=$${target#*/}; \
-		for program in dill/cmd/dill cmd/brine; do \
+		for program in dill/cmd/dill cmd/brine cmd/brinectl; do \
 			out=$(BIN_DIR)/dist/$${program##*/}-$$os-$$arch; \
 			echo "$$out"; \
 			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags "$(BUILD_TAGS),embedpkl,embedhelper" $(LDFLAGS) -o $$out ./$$program; \
