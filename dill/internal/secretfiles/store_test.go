@@ -432,6 +432,45 @@ func TestRequirements(t *testing.T) {
 	}
 }
 
+// The folder of a stack goes with its last file, and only if Dill made it and
+// nothing else is in it.
+func TestRemoveTakesTheEmptyFolder(t *testing.T) {
+	root, grant := testRoot(t)
+	for _, name := range []string{"one", "two"} {
+		must(t, root.Write("app", name, grant, []byte("v")))
+	}
+	folder := filepath.Join(root.path, "app")
+	gone := func() bool {
+		_, err := os.Lstat(folder)
+		return errors.Is(err, os.ErrNotExist)
+	}
+	if _, err := root.Remove("app", "one"); err != nil || gone() {
+		t.Fatal("with another file left:", gone(), err)
+	}
+	if removed, err := root.Remove("app", "two"); err != nil || !removed || !gone() {
+		t.Fatal("after the last file:", removed, gone(), err)
+	}
+	if _, err := os.Stat(root.path); err != nil {
+		t.Fatal("the root went too:", err)
+	}
+	// It is made again when there is something to write.
+	must(t, root.Write("app", "one", grant, []byte("v")))
+	// A file that someone else put there keeps the folder.
+	must(t, os.WriteFile(filepath.Join(folder, "external"), []byte("x"), 0400))
+	if _, err := root.Remove("app", "one"); err != nil || gone() {
+		t.Fatal("with an external file:", gone(), err)
+	}
+	// One that Dill never wrote into stays, though it is empty.
+	other := filepath.Join(root.path, "theirs")
+	must(t, os.Mkdir(other, 0700))
+	if removed, err := root.Remove("theirs", "one"); err != nil || removed {
+		t.Fatal(removed, err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal("a folder Dill did not make:", err)
+	}
+}
+
 func TestWriteHelper(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
