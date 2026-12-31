@@ -9,7 +9,7 @@
   {{else}}
   <div class="set-steps" id="let-in" hidden>
     {{if .SSO}}
-    <p>They sign in with your provider on Brine's sign-in page. {{if .Groups}}Their role comes from the provider's groups.{{else}}They have no access until you give them a role here.{{end}}</p>
+    <p>They sign in with your provider on Brine's sign-in page. {{if .Groups}}Their role comes from the provider's groups.{{else}}They have no access until you give them some here.{{end}}</p>
     {{else}}
     <p>Others sign in through your own provider, such as Authelia, Authentik or Keycloak. <a class="set-link" href="https://brine.umayr.ca/access/provider/" rel="noreferrer noopener" target="_blank">The sign-in guide</a> has the steps for each.</p>
     {{$address := or .Address "https://brine.example.com"}}
@@ -17,7 +17,7 @@
       <li><p>Add Brine there as a client, with this redirect:</p>{{template "ui/copy" (dict "Text" (print $address "/login/oidc/callback") "What" "the redirect address")}}</li>
       <li><p>Put the client secret in a file only Brine can read.</p></li>
       <li>{{template "ui/start-with" (print "--public-url " $address " --oidc-issuer https://auth.example.com --oidc-client-id brine --oidc-client-secret-file /run/secrets/brine-oidc")}}</li>
-      <li><p>Give each person a role here, once they have signed in.</p></li>
+      <li><p>Give each person access here, once they have signed in.</p></li>
     </ol>
     {{end}}
   </div>
@@ -26,7 +26,7 @@
   {{if .Confirm}}
   <section aria-labelledby="confirm-owner">
     <h2 id="confirm-owner" class="ui-section-title">Make {{.ConfirmWho.Short}} an owner</h2>
-    {{template "person-who" .ConfirmWho}}
+    {{template "ui/person-who" .ConfirmWho}}
     <form method="post" action="/settings/people/role">
       <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Confirm}}"><input type="hidden" name="subject" value="{{.ConfirmWho.Subject}}"><input type="hidden" name="role" value="owner">
       {{template "ui/row" (dict "For" "person-password" "Label" (or (and .Person "Owner password") "Current password"))}}
@@ -36,28 +36,18 @@
     </form>
   </section>
   {{end}}
-  <div>{{template "ui/opens" (dict "ID" "roles" "Text" "Role")}}
-    <ul class="ui-note" id="roles" hidden>
-      <li><b>viewer</b>: sees what runs, its logs and deploy history.</li>
-      <li><b>deployer</b>: also sees source, and plans, deploys, starts, stops and backs up.</li>
-      <li><b>owner</b>: everything, with people, hosts and settings.</li>
-    </ul>
-  </div>
   <table class="ui-table ui-table-cards">
-    <thead><tr><th>Person</th><th>Role</th><th>Seen</th><th><span class="sr-only">Action</span></th></tr></thead>
+    <thead><tr><th>Person</th><th>Access</th><th>Seen</th></tr></thead>
     <tbody>
-    <tr class="ui-row"><td class="ui-cell-name">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Role">owner</td><td></td><td></td></tr>
-    {{range $i, $p := .People}}{{with $p}}{{$who := printf "person-%d" $i}}<tr class="ui-row">
-      <td class="ui-cell-name">{{template "ui/opens" (dict "ID" $who "Text" (or .Name .Short))}}{{if and .Name (ne .Name .Short)}}<div class="ui-cell-sub"><bdi>{{.Short}}</bdi></div>{{end}}{{if and .Email (not .Verified)}}<div class="ui-cell-sub">{{template "ui/mark" (dict "Kind" "unknown")}} E-mail not verified</div>{{end}}<div id="{{$who}}" hidden>{{template "person-who" .}}</div></td>
-      <td data-l="Role">{{if or $.Groups .Disabled}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else}}<form class="set-item-acts" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><select class="ui-select set-short" name="role" aria-label="Role of {{.Short}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Short}}">Save</button></form>{{end}}</td>
+    <tr class="ui-row"><td class="ui-cell-name">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Access">Owner</td><td></td></tr>
+    {{range .People}}<tr class="ui-row">
+      <td class="ui-cell-name"><a href="{{.Href}}"><bdi>{{.Called}}</bdi></a>{{if and .Name (ne .Name .Short)}}<div class="ui-cell-sub"><bdi>{{.Short}}</bdi></div>{{end}}{{if and .Email (not .Verified)}}<div class="ui-cell-sub">{{template "ui/mark" (dict "Kind" "unknown")}} E-mail not verified</div>{{end}}</td>
+      <td data-l="Access">{{.Access}}{{if .Disabled}} · disabled{{end}}</td>
       <td data-l="Seen" class="stack-nowrap"><time data-relative datetime="{{.SeenISO}}">{{.Seen}}</time><span class="exact-time" hidden>{{.Seen}}</span></td>
-      <td class="ui-cell-act">{{if .Disabled}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "enable" "Label" "Enable")}}{{else if and .Waiting (not $.Groups)}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "remove" "Label" "Remove")}}{{else}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "disable" "Label" "Disable" "Title" "Disable person" "Ask" (printf "Disable %s? Their sessions and tokens stop at once." .Short))}}{{end}}</td>
-    </tr>{{end}}{{end}}
+    </tr>{{end}}
     </tbody>
   </table>
-  {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-danger ui-button-sm" data-confirm-title="Remove waiting" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove waiting</button></form>{{end}}
+  {{if and .AnyWaiting (not .Groups)}}<form class="set-after" method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-danger ui-button-sm" data-confirm-title="Remove waiting" data-confirm="Remove everyone who has no access yet? They can sign up again.">Remove waiting</button></form>{{end}}
   {{end}}
 </div></div>
 {{end}}
-{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button {{if eq .Act "remove"}}ui-button-danger{{else}}ui-button-outline{{end}} ui-button-sm" aria-label="{{.Label}} {{.Short}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
-{{define "person-who"}}<div class="ui-cell-sub set-who">{{if .Email}}<bdi>{{.Email}}</bdi> · {{if .Verified}}verified{{else}}not verified{{end}}{{else}}no e-mail{{end}}</div><div class="ui-cell-sub set-who">Subject <bdi>{{.Subject}}</bdi></div>{{end}}

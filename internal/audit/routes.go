@@ -62,6 +62,7 @@ var Routes = map[string]Rule{
 
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},
+	"POST /settings/people/access":         {"person.access", nil},
 	"POST /settings/people/disable":        {"person.disable", nil},
 	"POST /settings/people/enable":         {"person.enable", nil},
 	"POST /settings/people/remove":         {"person.remove", nil},

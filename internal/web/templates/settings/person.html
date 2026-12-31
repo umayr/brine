@@ -1,0 +1,39 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Who.Called}} — Brine{{end}}
+{{define "content"}}
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people")}}<div class="ui-settings-body">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  {{with .Who}}<div class="ui-head"><h1 class="ui-head-title"><bdi>{{.Called}}</bdi></h1><span class="ui-head-spacer"></span>
+    {{- if and (not $.Owner) (not $.Fixed) (not $.Own) (not .Disabled)}}<form method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="role" value="owner"><button class="ui-button ui-button-outline ui-button-sm">Make owner</button></form>{{end}}
+    {{- if .Disabled}}{{template "ui/person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "enable" "Label" "Enable")}}{{else if .Waiting}}{{template "ui/person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "remove" "Label" "Remove")}}{{else}}{{template "ui/person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Short" .Short "Act" "disable" "Label" "Disable" "Title" "Disable person" "Ask" (printf "Disable %s? Their sessions and tokens stop at once." .Short))}}{{end}}</div>
+  {{template "ui/person-who" .}}{{end}}
+  {{template "ui/answer" .}}
+  {{if .Who.Disabled}}<p class="ui-note">Disabled</p>
+  {{else if .Fixed}}<p class="ui-note">{{.Fixed}}, from the provider's groups</p>
+  {{else if .Own}}<p class="ui-note">{{.Who.Access}}: another owner changes your access</p>
+  {{else if .Targets.GroupsUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Groups not readable" "Why" "Access can be changed again once they are.")}}
+  {{else}}
+  {{if .Owner}}<p class="ui-note">Owner: everything, with people, hosts and settings. {{template "ui/opens" (dict "ID" "person-access" "Text" "Limit" "Open" (ne .Error ""))}}</p>{{end}}
+  <form class="ui-access" id="person-access" method="post" action="/settings/people/access" data-access{{if and .Owner (not .Error)}} hidden{{end}}>
+    <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Who.Handle}}"><input type="hidden" name="subject" value="{{.Who.Subject}}">
+    <div>{{template "ui/opens" (dict "ID" "access-levels" "Text" "Levels")}}
+      <dl class="ui-access-levels" id="access-levels" hidden><dt>View</dt><dd>Status, logs and history</dd><dt>Deploy</dt><dd>Also the files, plan, deploy, restart and stop</dd></dl></div>
+    <div class="ui-access-lines" data-access-lines>{{range .Rows}}{{template "access-line" (dict "Row" . "Page" $)}}{{end}}</div>
+    <p class="ui-none" data-access-none{{if .Rows}} hidden{{end}}>No access</p>
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-access-add>{{icon "plus"}}<span>Add</span></button>
+    <p class="ui-note" data-access-reaches role="status"></p>
+    {{template "ui/save"}}
+    <template data-access-line>{{template "access-line" (dict "Row" (dict "Target" "" "Level" "view") "Page" $)}}</template>
+  </form>
+  <script src="{{static "person.js"}}" defer></script>
+  {{end}}
+</div></div>
+{{end}}
+{{define "access-line"}}{{$row := .Row}}{{$t := .Page.Targets}}<div class="ui-access-line" data-line>
+  <select class="ui-select" name="target" aria-label="Stacks"><option value="all"{{if eq $row.Target "all"}} selected{{end}}>All stacks</option>
+    {{if $t.Groups}}<optgroup label="Groups">{{range $t.Groups}}<option value="{{.Value}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+    {{if $t.Stacks}}<optgroup label="Stacks">{{range $t.Stacks}}<option value="{{.Value}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}{{with .Host}} · {{.}}{{end}}</option>{{end}}</optgroup>{{end}}</select>
+  <select class="ui-select" name="level" aria-label="Level">{{range .Page.Levels}}<option value="{{.Value}}"{{if eq $row.Level .Value}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  <button type="button" class="ui-button ui-button-ghost" aria-label="Remove line" title="Remove" data-access-remove>{{icon "x"}}</button>
+</div>{{end}}

@@ -3,6 +3,7 @@
 .set-lead { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); max-width: var(--width-text); }
 .set-note { color: var(--text-dim); font-size: var(--font-size-sm); }
 .set-who { overflow-wrap: anywhere; }
+.set-after { margin-top: var(--space-4); }
 .ui-settings-body > .set-note { max-width: var(--width-text); }
 .set-link { color: var(--accent); }
 .set-fieldset { margin: 0; min-width: 0; }

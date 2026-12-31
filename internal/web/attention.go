@@ -263,9 +263,9 @@ func (in attentionInput) ownItems() []attentionItem {
 	}
 	if n := len(in.Newcomers); n > 0 {
 		// The title is never a person's name: the dashboard takes a title to be a stack's or a host's.
-		kind := in.Newcomers[0] + " waits for a role"
+		kind := in.Newcomers[0] + " waits for access"
 		if n > 1 {
-			kind = fmt.Sprintf("%d people wait for a role", n)
+			kind = fmt.Sprintf("%d people wait for access", n)
 		}
 		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now,
 			code: findings.PeopleWaiting, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged, occurrence: in.NewcomerIDs})
