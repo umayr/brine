@@ -8,7 +8,7 @@
   "catalog-app": "One app of the catalog with its questions",
   "editor": "The editor with a completion list open on a field",
   "editor-error": "The editor with one mistake underlined and its message",
-  "plan": "A plan that changes the image and one field of a service: the review open with the difference",
+  "plan": "A plan that changes a config file: its lines, their count and the container that restarts for it",
   "plan-problem": "A plan that is refused for a clear reason, such as a missing folder or a port that is taken",
   "deploy-done": "The result of a deploy, each container with its outcome",
   "deploy-rolled-back": "A deploy that failed and went back to the old containers",

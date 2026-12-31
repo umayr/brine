@@ -84,8 +84,8 @@ async function setting(page, address, last, { loaded = false } = {}) {
 }
 
 /** Saves a changed recipe for a picture and gives back what puts the old one back. */
-async function edited(page, lab, stack, from, to) {
-  const url = `/api/stacks/${stack}/files/compose.pkl`;
+async function edited(page, lab, stack, from, to, file = 'compose.pkl') {
+  const url = `/api/stacks/${stack}/files/${file}`;
   const headers = { Authorization: `Bearer ${lab.token}` };
   const answer = await page.request.get(url, { headers });
   const text = await answer.text();
@@ -117,12 +117,19 @@ export const pictures = {
     return {};
   },
 
-  plan: async ({ page }) => {
-    await page.go('/stacks/nas/media');
-    await page.getByRole('button', { name: /^Plan/ }).first().click();
-    await page.getByRole('button', { name: /^Apply to/ }).waitFor();
-    await page.settle();
-    return {};
+  plan: async ({ page, lab }) => {
+    // Prometheus reads itself more often: its file and nothing else.
+    const restore = await edited(page, lab, 'local/monitoring', 'scrape_interval: 30s', 'scrape_interval: 15s\n  evaluation_interval: 15s', 'prometheus.yml');
+    try {
+      await page.go('/stacks/nas/monitoring');
+      await button(page, /^Plan/).click();
+      await button(page, /^Apply to/).waitFor();
+      await page.settle();
+    } catch (error) {
+      await restore();
+      throw error;
+    }
+    return { after: restore };
   },
 
   editor: async ({ page }) => {

@@ -9,7 +9,7 @@ const mistakes = [
   { line: 'published = 8080', at: '8080', says: 'services "books" and "comics" both publish host port 8080/tcp on all addresses', else: 'Compose takes it. The second app fails to start.' },
 ];
 const steps = [
-  { shot: 'plan', title: 'Before', text: 'Change a config file, and the plan shows its lines and what will restart. You approve it. If the stack or the host changed since, it does not run.', alt: 'A plan that changes the image of one service' },
+  { shot: 'plan', title: 'Before', text: 'Change a config file, and the plan shows its lines and what will restart. You approve it. If the stack or the host changed since, it does not run.', alt: 'A plan that changes two lines of prometheus.yml and restarts one container' },
   { shot: 'deploy-rolled-back', title: 'During', text: 'Data can be saved before an image changes. If the new containers fail their health check, the old ones come back.', alt: 'A deploy that failed and went back to the old containers' },
   { shot: 'history', title: 'After', text: 'Each container has a result. When it cannot be known, Brine says unknown and waits for you.', alt: 'The history of a stack' },
 ];

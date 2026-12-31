@@ -11,7 +11,7 @@ See what would change on the host, then apply it.
 2. Read the changes and the warnings.
 3. Press **Apply to** your host, or **Discard**.
 
-![A plan that changes an image, with the difference open](shot:plan)
+![A plan that changes two lines of prometheus.yml and restarts one container](shot:plan)
 
 For a changed file, such as `prometheus.yml`, the plan shows its lines since the last deploy, with a count such as `+2 −2`. It also names the containers that restart for it. A file such as `.env` shows the count only.
 
