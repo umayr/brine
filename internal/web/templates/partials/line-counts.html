@@ -1,0 +1,2 @@
+{{/* line-counts: the count beside each file of the Compose tab that differs from what is deployed, each in its place. */ -}}
+{{define "line-counts"}}{{range .}}<span id="{{.Slot}}" hx-swap-oob="true">{{template "ui/line-count" .}}</span>{{end}}{{end}}

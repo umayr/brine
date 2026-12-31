@@ -63,6 +63,7 @@ func main() {
 	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticJobs := flag.Bool("synthetic-jobs", false, "adds stacks whose Jobs tab is answered from memory; requires --auth; nothing runs")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
+	syntheticBoundFiles := flag.Bool("synthetic-bound-files", false, "with --synthetic-rollback, a stack \"monitoring\" deployed once whose bound files were changed since, in the fixture's own temporary data")
 	syntheticVersions := flag.Bool("synthetic-versions", false, "with --synthetic-rollback, a stack \"wiki\" whose files can be saved, deployed and restored and their history cleared, in the fixture's own temporary data")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	syntheticUsedBy := flag.Bool("synthetic-used-by", false, "add a stack \"monitoring\" with files that its recipe binds and imports, and its containers; nothing is evaluated")
@@ -368,6 +369,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer closeLocal()
+	if *syntheticBoundFiles {
+		if err := fixtureBoundFiles(context.Background(), st, service, deps.Versions); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *noStacks {
 		stacks, err := st.List()
 		if err != nil {

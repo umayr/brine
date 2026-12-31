@@ -15,7 +15,6 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -42,6 +41,7 @@ func (h *stackPages) routes(r router) {
 	r.Post("/web/stacks/git", h.stackGitCreate)
 	r.short.Get("/stacks/{host}/{name}", h.stackDetail)
 	r.short.Get("/web/stacks/{host}/{name}/containers", h.stackContainers)
+	r.short.Get("/web/stacks/{host}/{name}/line-counts", h.stackLineCounts)
 	r.short.Get("/web/stacks/{host}/{name}/usage", h.stackUsage)
 	r.short.Get("/web/stacks/{host}/{name}/used-by", h.stackUsedBy)
 	r.short.Post("/web/stacks/{host}/{name}/auto-rollback", h.stackAutoRollback)
@@ -260,10 +260,6 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
 	h.fillStackPage(r, detail, on, failure)
-	// Only the Compose tab shows them, which a viewer does not have.
-	if role.CanRun() {
-		detail.LineCounts = h.Deploys.ChangedSinceDeploy(r.Context(), stack)
-	}
 	detail.pageData = detail.pageData.showing(detail.Ref, id)
 	h.render(w, "stacks/detail.html", detail)
 }
@@ -558,9 +554,7 @@ type stackDetailData struct {
 	MoreFiles, FilesUnlisted bool
 	ActiveFile               string
 	FileContents             map[string]string
-	// LineCounts are of each file that differs from what is deployed.
-	LineCounts      map[string]deploys.LineCount
-	EngineAlignment engineAlignment
+	EngineAlignment          engineAlignment
 	// Overview is the head and the services as read when the page was built;
 	// the Overview tab reads them again.
 	Overview stackOverview

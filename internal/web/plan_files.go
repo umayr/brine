@@ -1,7 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
+	"encoding/hex"
+	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/internal/deploys"
@@ -76,6 +80,39 @@ func (h *Handler) addPlanFiles(ctx context.Context, d *hostReviewData, rec *host
 		}
 		d.Changes[i].File = f
 	}
+}
+
+// lineSlot is the ID of the place for the count beside a file's name. Names
+// that differ have different ones.
+func lineSlot(name string) string { return "lines-" + hex.EncodeToString([]byte(name)) }
+
+// LineSlot is lineSlot for the stack's page.
+func (stackDetailData) LineSlot(name string) string { return lineSlot(name) }
+
+type fileCount struct {
+	Slot string
+	deploys.LineCount
+}
+
+// stackLineCounts fills in the counts of the Compose tab's files. The page asks
+// once it is shown, so that reading what was deployed never holds it back. It is
+// for who is given the files.
+func (h *stackPages) stackLineCounts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	stack, err := h.stackNamed(r)
+	if !stackFound(w, err) {
+		return
+	}
+	if !mayOf(r).CanRun() {
+		http.Error(w, "Your role does not allow reading stack files", http.StatusForbidden)
+		return
+	}
+	var counts []fileCount
+	for name, n := range h.Deploys.ChangedSinceDeploy(r.Context(), stack) {
+		counts = append(counts, fileCount{lineSlot(name), n})
+	}
+	slices.SortFunc(counts, func(a, b fileCount) int { return cmp.Compare(a.Slot, b.Slot) })
+	h.render(w, "line-counts", counts)
 }
 
 // planFileOf compares the file that the plan changes with what was last

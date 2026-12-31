@@ -250,3 +250,34 @@ func TestChangedLinesOfAPulledGitStack(t *testing.T) {
 		})
 	}
 }
+
+// A move takes the stack down on the old host and changes its target. No deploy
+// is recorded on the new one, so nothing is compared there, nor on the old one.
+func TestNoCountAfterAMove(t *testing.T) {
+	r := newRig(t)
+	if err := r.deps.Versions.Available(t.Context()); err != nil {
+		t.Skip(err)
+	}
+	r.save(t, "notes.yml", "a\n")
+	r.ships("create", "notes.yml")
+	r.deploy(t)
+	r.save(t, "notes.yml", "b\n")
+	if _, ok := r.counted(t, "web", "notes.yml"); !ok {
+		t.Fatal("not counted")
+	}
+	if out, err := r.Run(t.Context(), "web", "admin", hostdeploy.ActionDown, "web", nil); err != nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded {
+		t.Fatal(out.Record, err)
+	}
+	for _, host := range []string{"h1", ""} {
+		testutil.OK(t, r.stacks.SetHost("web", host))
+		r.facts, r.counts = factsCache{}, countCache{}
+		r.ships("update", "notes.yml")
+		st, plan := r.planned(t, "web")
+		if _, ok := r.PlanFiles(t.Context(), st, plan); ok {
+			t.Fatalf("host %q: compared", host)
+		}
+		if _, ok := r.counted(t, "web", "notes.yml"); ok {
+			t.Fatalf("host %q: counted", host)
+		}
+	}
+}
