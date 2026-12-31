@@ -240,6 +240,7 @@ var routeClasses = map[string]string{
 	"GET /web/dashboard":                                         "viewer",
 	"GET /web/usage":                                             "viewer",
 	"GET /web/stacks/{host}/{name}/usage":                        "viewer",
+	"GET /web/stacks/{host}/{name}/used-by":                      "deployer",
 	"GET /web/attention/hidden":                                  "viewer",
 	"GET /web/attention/hosts":                                   "viewer",
 	"GET /web/host-groups/{host}":                                "viewer",

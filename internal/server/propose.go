@@ -34,6 +34,7 @@ func (s *Server) forgetStack(ctx context.Context, st *store.Stack) error {
 	if s.catalogs.DropTie(st.ID) != nil {
 		log.Printf("stack %s was deleted, but not the record of the app it was made from", st.Name)
 	}
+	s.Agent.Dill().ForgetUses(st.ID)
 	if s.Agent.Dill().Variables.Forget(ctx, st.ID) != nil {
 		log.Printf("stack %s was deleted, but not its variables", st.Name)
 	}

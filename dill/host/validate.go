@@ -60,6 +60,9 @@ type Validation struct {
 	// sorted, and SnapshotsStop says that saving one of them stops it.
 	Snapshots     []string
 	SnapshotsStop bool
+	// Binds are the relative binds of a valid recipe's services and jobs, sorted
+	// by path. [Imports] lists the files it imports.
+	Binds []ProjectBind
 	// Needs are what a valid recipe asks of the host and the engine, sorted.
 	Needs []Need
 	// Secrets are the files a valid recipe's services need, as
@@ -117,7 +120,17 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		grants, conflict := secretGrants(cfg)
 		saved := cfg.SnapshotServices()
 		stops := slices.ContainsFunc(saved, func(name string) bool { return !cfg.Services[name].Snapshot.WhileRunning() })
-		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Snapshots: saved, SnapshotsStop: stops, Needs: needs(cfg), Secrets: grants, SecretsConflict: conflict != nil}, nil
+		// Relative binds resolve against BindRoot's part for the entrypoint, or
+		// else against the folder that path is in.
+		base := evaluator.BindBase
+		if base == "" {
+			base = filepath.Dir(path)
+		}
+		bound, err := binds(cfg, base)
+		if err != nil {
+			return Validation{}, &Error{Reason: ReasonInternal}
+		}
+		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Snapshots: saved, SnapshotsStop: stops, Binds: bound, Needs: needs(cfg), Secrets: grants, SecretsConflict: conflict != nil}, nil
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)

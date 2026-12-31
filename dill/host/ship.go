@@ -300,14 +300,11 @@ func bindSources(ev *evaluated) ([]bindSource, error) {
 			name = ""
 		}
 		for _, v := range volumes {
-			if v.Type != "bind" || !filepath.IsAbs(v.Source) {
+			rel, ok := insideOf(ev.bindRoot, v.Source)
+			if v.Type != "bind" || !ok {
 				continue
 			}
-			rel, err := filepath.Rel(ev.bindRoot, filepath.Clean(v.Source))
-			if err != nil || !filepath.IsLocal(rel) && rel != "." {
-				continue
-			}
-			out = append(out, bindSource{service: name, rel: filepath.ToSlash(rel), abs: filepath.Clean(v.Source), owner: v.Owner})
+			out = append(out, bindSource{service: name, rel: rel, abs: filepath.Clean(v.Source), owner: v.Owner})
 		}
 	}
 	return out, nil
