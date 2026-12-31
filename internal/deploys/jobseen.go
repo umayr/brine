@@ -40,6 +40,13 @@ type StackRuns struct {
 	// Overdue are the jobs that missed a time of their schedule, and are not
 	// known to have succeeded since.
 	Overdue map[string]Overdue
+	// Unsaved are the services whose data a time of their schedule missed to
+	// save, and that have not been saved since.
+	Unsaved map[string]Overdue
+	// SavesScheduled is set while a save of the stack's data has a schedule that
+	// is not paused, as the host last listed it, or whether one has cannot be
+	// told.
+	SavesScheduled bool
 }
 
 // Job is the job of that name, or nil.
@@ -96,7 +103,12 @@ func (s *Service) JobRunsSeen(stacks []*store.Stack, containers map[string][]eng
 			job := runs.Job(name)
 			return job != nil && job.Succeeded.After(o.At)
 		})
-		if ok || len(runs.Overdue) > 0 {
+		runs.Unsaved, runs.SavesScheduled = s.overdueSaves(stack), s.savesBySchedule(stack)
+		// A stack without jobs that is here for its saves has no runs to be read.
+		if !ok && len(runs.Overdue) == 0 {
+			runs.Answered, runs.Current = true, true
+		}
+		if ok || len(runs.Overdue)+len(runs.Unsaved) > 0 || runs.SavesScheduled {
 			runs.NotStarted = s.NotStartedAgain(stack.ID)
 			out[stack.ID] = runs
 		}

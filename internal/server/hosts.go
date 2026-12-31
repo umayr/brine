@@ -48,7 +48,7 @@ func (s *Server) openDeploys() error {
 	deps.ScheduleFile = filepath.Join(s.Config.DataDir, scheduleFile)
 	zone, set := os.LookupEnv("TZ")
 	deps.Zone = jobclock.OpenZone(filepath.Join(s.Config.DataDir, jobclock.ZoneFile), zone, set)
-	deps.AuditStart = s.recordScheduledStart
+	deps.AuditStart, deps.AuditSave = s.recordScheduledStart, s.recordScheduledSave
 	if s.Auth != nil {
 		deps.Standing = s.Auth
 	}

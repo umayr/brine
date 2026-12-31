@@ -1,9 +1,11 @@
 package api
 
-// Jobs that Brine starts at their times: what the list of jobs says of them,
-// pausing one, and the time zone of a schedule that names none.
+// Jobs that Brine starts, and saves of data that it makes, at their times: what
+// the list of jobs says of them, pausing one, and the time zone of a schedule
+// that names none.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +15,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
@@ -34,6 +38,67 @@ type HostPause struct {
 	By string    `json:"by"`
 }
 
+// HostSave is the save of a service's data, as last deployed. Schedule, Next and
+// Paused are as a job's, and Last is its newest save, by schedule or by hand, of
+// those Brine records.
+type HostSave struct {
+	Service      string        `json:"service"`
+	WhileRunning bool          `json:"while_running,omitempty"`
+	Schedule     *HostSchedule `json:"schedule,omitempty"`
+	Next         *time.Time    `json:"next,omitempty"`
+	Paused       *HostPause    `json:"paused,omitempty"`
+	Last         *HostLastSave `json:"last,omitempty"`
+	Succeeded    *time.Time    `json:"succeeded,omitempty"`
+}
+
+// HostLastSave is one save: the request that made it, who asked, and "running",
+// "succeeded", "failed", "cancelled", "declined" or "unknown".
+type HostLastSave struct {
+	Request string    `json:"request"`
+	Actor   string    `json:"actor,omitempty"`
+	Outcome string    `json:"outcome"`
+	Asked   time.Time `json:"asked"`
+}
+
+// savesShown are the saves of the host's list, with what Brine knows of each.
+func (h *stackHandler) savesShown(stack *store.Stack, saves []host.DeployedSave) []HostSave {
+	if len(saves) == 0 {
+		return nil
+	}
+	// Records that cannot be read leave the last save unsaid.
+	records, _ := h.Deploys.Records(stack.ID)
+	var out []HostSave
+	for _, save := range saves {
+		shown := HostSave{Service: save.Service, WhileRunning: save.WhileRunning}
+		if save.Schedule != (host.JobSchedule{}) {
+			known := h.Deploys.SaveScheduleOf(stack, save.Service, save.Schedule)
+			shown.Schedule = scheduleShown(save.Schedule, known.Zone)
+			shown.Next, shown.Paused = when(known.Next), pauseShown(known.Paused)
+		}
+		last, succeeded := deploys.LastSaves(records, save.Service)
+		if last != nil {
+			outcome := cmp.Or(string(last.Outcome), string(hostdeploy.OutcomeRunning))
+			shown.Last = &HostLastSave{Request: last.RequestID, Actor: last.Actor, Outcome: outcome, Asked: last.Sent()}
+		}
+		if succeeded != nil {
+			shown.Succeeded = when(succeeded.Sent())
+		}
+		out = append(out, shown)
+	}
+	return out
+}
+
+func scheduleShown(s host.JobSchedule, zone string) *HostSchedule {
+	return &HostSchedule{EverySeconds: int64(s.Every / time.Second), At: s.At, Day: s.Day, Zone: zone}
+}
+
+func pauseShown(p *deploys.Pause) *HostPause {
+	if p == nil {
+		return nil
+	}
+	return &HostPause{At: p.At, By: p.By}
+}
+
 // scheduleShown puts into out what Brine knows of the job's schedule, if it has
 // one.
 func (h *stackHandler) scheduleShown(out *HostJob, stack *store.Stack, job host.JobStatus) {
@@ -41,36 +106,44 @@ func (h *stackHandler) scheduleShown(out *HostJob, stack *store.Stack, job host.
 		return
 	}
 	known := h.Deploys.ScheduleOf(stack, job.Name, job.Schedule)
-	out.Schedule = &HostSchedule{EverySeconds: int64(job.Schedule.Every / time.Second), At: job.Schedule.At, Day: job.Schedule.Day, Zone: known.Zone}
-	out.Next = when(known.Next)
-	if known.Paused != nil {
-		out.Paused = &HostPause{At: known.Paused.At, By: known.Paused.By}
-	}
+	out.Schedule = scheduleShown(job.Schedule, known.Zone)
+	out.Next, out.Paused = when(known.Next), pauseShown(known.Paused)
 }
 
 func (h *stackHandler) pauseJob(w http.ResponseWriter, r *http.Request) {
-	h.changeSchedule(w, r, "The job could not be paused", func(ctx context.Context, id store.StackID, job string) error {
+	h.changeSchedule(w, r, "job", "The job could not be paused", func(ctx context.Context, id store.StackID, job string) error {
 		return h.Deploys.PauseJob(ctx, id, apiActor(r), job)
 	})
 }
 
 func (h *stackHandler) resumeJob(w http.ResponseWriter, r *http.Request) {
-	h.changeSchedule(w, r, "The job could not be resumed", h.Deploys.ResumeJob)
+	h.changeSchedule(w, r, "job", "The job could not be resumed", h.Deploys.ResumeJob)
+}
+
+func (h *stackHandler) pauseSave(w http.ResponseWriter, r *http.Request) {
+	h.changeSchedule(w, r, "service", "The save could not be paused", func(ctx context.Context, id store.StackID, service string) error {
+		return h.Deploys.PauseSave(ctx, id, apiActor(r), service)
+	})
+}
+
+func (h *stackHandler) resumeSave(w http.ResponseWriter, r *http.Request) {
+	h.changeSchedule(w, r, "service", "The save could not be resumed", h.Deploys.ResumeSave)
 }
 
 // changeSchedule pauses or resumes, which needs no host that answers.
-func (h *stackHandler) changeSchedule(w http.ResponseWriter, r *http.Request, what string, change func(context.Context, store.StackID, string) error) {
+func (h *stackHandler) changeSchedule(w http.ResponseWriter, r *http.Request, param, what string, change func(context.Context, store.StackID, string) error) {
 	privateResponse(w)
 	stack, err := h.stackNamed(r)
 	if err != nil {
 		writeStackLookupError(w, chi.URLParam(r, "name"), err)
 		return
 	}
-	job, ok := jobName(w, r)
-	if !ok {
+	name := chi.URLParam(r, param)
+	if name == "" || len(name) > hostdeploy.MaxJobName {
+		writeError(w, http.StatusNotFound, "there is no such "+param)
 		return
 	}
-	if err := change(r.Context(), stack.ID, job); err != nil {
+	if err := change(r.Context(), stack.ID, name); err != nil {
 		h.jobFailed(w, stack.ID, what, err)
 		return
 	}

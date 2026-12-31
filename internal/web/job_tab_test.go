@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -71,6 +72,12 @@ func (f *stackJobsFake) Pause(_ context.Context, st *store.Stack, job, actor str
 }
 func (f *stackJobsFake) Resume(_ context.Context, st *store.Stack, job string) error {
 	return f.did(st, "resume", job)
+}
+func (f *stackJobsFake) PauseSave(_ context.Context, st *store.Stack, service, actor string) error {
+	return f.did(st, "pause save", service, actor)
+}
+func (f *stackJobsFake) ResumeSave(_ context.Context, st *store.Stack, service string) error {
+	return f.did(st, "resume save", service)
 }
 func TestStackJobsTab(t *testing.T) {
 	t.Parallel()
@@ -394,6 +401,94 @@ func TestJobNextWords(t *testing.T) {
 	} {
 		if got := nextWords(c.at, now); got != c.want {
 			t.Errorf("%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+}
+
+// A scheduled save is a row of the tab under its service's name, apart from a
+// job of that name. Only a signed-in browser with its CSRF token pauses it.
+func TestStackJobsTabOfASave(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	const tab, save = "/web/stacks/local/web/job-tab", "/web/stacks/local/web/save-tab/db"
+	saved := host.JobRunRecord{ID: "s1", State: host.JobRunSucceeded, Asked: time.Now().Add(-time.Hour), Started: time.Now().Add(-time.Hour)}
+	f := &stackJobsFake{jobs: map[string][]StackJob{"web": {
+		{JobStatus: host.JobStatus{Name: "db", Manual: true}},
+		{JobStatus: host.JobStatus{Name: "db", Last: &saved, Succeeded: saved.Asked}, Save: true, InRecipe: true, Schedule: "daily 03:00", Zone: "UTC"},
+		{JobStatus: host.JobStatus{Name: "files"}, Save: true, InRecipe: true, Schedule: "daily 04:00", Paused: &deploys.Pause{By: "maya"}},
+	}}, runs: map[string][]host.JobRunRecord{}}
+	r.handler.StackJobs = f
+
+	body := r.do("GET", tab, r.session, nil).Body.String()
+	for _, want := range []string{`data-job="db"`, `data-save="db"`, `id="save-db-row"`, `id="job-db-row"`, "Save · daily 03:00", "Last saved",
+		`aria-label="Pause save of db"`, "/save-tab/db/pause", `aria-label="Resume save of files"`, "/save-tab/files/resume"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the tab lacks %q: %s", want, body)
+		}
+	}
+	for _, never := range []string{"/job-tab/files/run", "/job-tab/files/pause"} {
+		if strings.Contains(body, never) {
+			t.Errorf("the tab has %q", never)
+		}
+	}
+
+	noCSRF := map[string]string{"Cookie": r.session["Cookie"]}
+	for _, path := range []string{"/pause", "/resume"} {
+		for who, headers := range map[string]map[string]string{"signed out": nil, "API token": hostsBearer(), "no CSRF": noCSRF} {
+			if w := r.do("POST", save+path, headers, url.Values{}); w.Code < 300 {
+				t.Errorf("%s %s: %d", who, path, w.Code)
+			}
+		}
+	}
+	for _, path := range []string{"/web/stacks/local/web/save-tab/gone/pause", "/web/stacks/local/absent/save-tab/db/pause"} {
+		if w := r.post(path, nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	if len(f.asked) != 0 {
+		t.Fatalf("asked: %q", f.asked)
+	}
+	for _, c := range []struct{ path, want string }{
+		{save + "/pause", "pause save db admin web"},
+		{save + "/resume", "resume save db web"},
+		{tab + "/db/pause", "pause db admin web"},
+	} {
+		f.asked = nil
+		w := r.post(c.path, nil)
+		if w.Code != 200 || !slices.Equal(f.asked, []string{c.want}) || !strings.HasPrefix(strings.TrimSpace(w.Body.String()), "<li ") {
+			t.Errorf("%s: %d %q %s", c.path, w.Code, f.asked, w.Body)
+		}
+	}
+}
+
+func TestTheRowOfASave(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	sent := ago(time.Hour)
+	of := func(outcome hostdeploy.Outcome) *host.JobRunRecord {
+		run := saveRun(&hostdeploy.Record{Action: hostdeploy.ActionSave, Outcome: outcome, SentAt: &sent})
+		return &run
+	}
+	for _, c := range []struct {
+		name                    string
+		job                     StackJob
+		mark, label, note, next string
+	}{
+		{name: "never saved", job: StackJob{}, mark: "off", label: "Not saved yet", next: "next unknown"},
+		{name: "succeeded", job: StackJob{JobStatus: host.JobStatus{Last: of(hostdeploy.OutcomeSucceeded)}}, mark: "ok", label: "Succeeded", next: "next unknown"},
+		{name: "failed", job: StackJob{JobStatus: host.JobStatus{Last: of(hostdeploy.OutcomeFailed)}}, mark: "wrong", label: "Failed", note: "failed", next: "next unknown"},
+		{name: "unknown", job: StackJob{JobStatus: host.JobStatus{Last: of(hostdeploy.OutcomeUnknown)}}, mark: "unknown", label: "Unknown", note: "outcome unknown", next: "next unknown"},
+		{name: "running", job: StackJob{JobStatus: host.JobStatus{Current: of("")}}, mark: "running", label: "Running", next: "running 1 h 00 min"},
+		{name: "missed", job: StackJob{Due: ago(time.Minute), DueWhy: "stack_busy"}, mark: "unknown", label: "Missed",
+			note: "missed " + findings.PastTime(ago(time.Minute), now) + ", " + waitReason("stack_busy"), next: "next unknown"},
+		{name: "records unread", job: StackJob{SaveUnread: true}, mark: "unknown", label: "Saves not readable", note: "saves not readable", next: "next unknown"},
+	} {
+		job := c.job
+		job.Name, job.Save, job.InRecipe, job.Schedule = "db", true, true, "daily 03:00"
+		row := newJobRow(job, nil, job.SaveUnread, now)
+		if row.Mark != c.mark || row.Label != c.label || row.Note != c.note || row.Next != c.next {
+			t.Errorf("%s: %q %q %q %q, want %q %q %q %q", c.name, row.Mark, row.Label, row.Note, row.Next, c.mark, c.label, c.note, c.next)
 		}
 	}
 }

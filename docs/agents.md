@@ -10,7 +10,7 @@ person reads the plan and deploys it.**
 ## Rules
 
 1. **Do not deploy.** Do not call `up`, `down`, `teardown`, `update`, `job`,
-   a job's `run`, `stop`, `pause` or `resume`, `restore-data` or `DELETE`, and do not run `dill up`
+   a job's `run`, `stop`, `pause` or `resume`, a save's `pause` or `resume`, `restore-data` or `DELETE`, and do not run `dill up`
    or change containers with `docker` or `podman`, unless the person asked for
    that action in this conversation. "Set up X" means: ready to be planned.
 2. **Never handle a secret's value.** Do not ask for one, make one up, print one
@@ -272,6 +272,14 @@ or `unknown`.
 | `POST …/jobs/<job>/runs/<run>/stop` | Stops a run that waits or runs | Deployer |
 | `POST …/jobs/<job>/pause` | Keeps a job with a schedule from starting by itself | Deployer |
 | `POST …/jobs/<job>/resume` | Ends the pause. Times that passed meanwhile do not run | Deployer |
+| `POST …/saves/<service>/pause` | Keeps a service's data from being saved by its schedule | Deployer |
+| `POST …/saves/<service>/resume` | Ends that pause. Times that passed meanwhile do not run | Deployer |
+
+A service whose last deploy gave its `snapshot` a `schedule` has its data saved
+by Brine at those times. `GET …/jobs` lists them in `saves`, apart from the jobs:
+`service`, `while_running`, `schedule`, `next` or `paused` as below, `last` (the
+newest save, by hand or schedule: `request`, `actor`, `outcome`, `asked`) and
+`succeeded`, the time of the newest that did. A service may have a job's name.
 
 A job whose last deploy gave it a `schedule` is started by Brine at each of its
 times. `GET …/jobs` gives such a job `schedule` (`every_seconds`, or `at`, with

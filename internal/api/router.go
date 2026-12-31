@@ -204,6 +204,8 @@ func (a *API) Mount(r chi.Router) {
 					r.Get("/jobs/{job}/runs/{run}/log", sh.jobLog)
 					r.Post("/jobs/{job}/pause", sh.pauseJob)
 					r.Post("/jobs/{job}/resume", sh.resumeJob)
+					r.Post("/saves/{service}/pause", sh.pauseSave)
+					r.Post("/saves/{service}/resume", sh.resumeSave)
 					r.Get("/validate", sh.validate)
 					r.Get("/containers", sh.containers)
 

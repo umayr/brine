@@ -43,11 +43,19 @@ type StackJobs interface {
 	// Pause keeps the job's schedule from starting it until Resume.
 	Pause(ctx context.Context, stack *store.Stack, job, actor string) error
 	Resume(ctx context.Context, stack *store.Stack, job string) error
+	// PauseSave and ResumeSave are Pause and Resume of the save of a service's
+	// data. A service may have a job's name.
+	PauseSave(ctx context.Context, stack *store.Stack, service, actor string) error
+	ResumeSave(ctx context.Context, stack *store.Stack, service string) error
 }
 
-// StackJob is a job with what Brine itself keeps of it.
+// StackJob is a job with what Brine itself keeps of it, or the scheduled save of
+// a service's data, whose Name is the service's.
 type StackJob struct {
 	host.JobStatus
+	// Save marks a save. Its Current and Last say how its newest save goes or
+	// went, and SaveUnread that Brine's records of it cannot be read.
+	Save, SaveUnread bool
 	// Schedule is the schedule in words, and empty for a job that is run by hand.
 	Schedule string
 	// Next is when the schedule runs it next, in the schedule's time zone, and
@@ -107,6 +115,9 @@ func (h *jobPages) routes(r router) {
 	r.Post(tab+"/{job}/stop", h.act(h.stop))
 	r.Post(tab+"/{job}/pause", h.act(h.pause))
 	r.Post(tab+"/{job}/resume", h.act(h.resume))
+	const saves = "/web/stacks/{host}/{name}/save-tab/{service}"
+	r.Post(saves+"/pause", h.act(h.pause))
+	r.Post(saves+"/resume", h.act(h.resume))
 }
 
 // hasTab is whether a stack's page has the Jobs tab: it has jobs, or whether it
@@ -127,6 +138,10 @@ type jobTabData struct {
 
 type jobRow struct {
 	may
+	// Save is a row of the save of a service's data, and Saved when it was last
+	// saved.
+	Save        bool
+	Saved       hostStamp
 	Ref, Name   string
 	Mark, Label string
 	Schedule    string
@@ -187,13 +202,18 @@ type jobFact struct {
 
 // row is a job's row, with what its runs say.
 func (h *jobPages) row(ctx context.Context, r *http.Request, stack *store.Stack, job StackJob, now time.Time) jobRow {
-	runs, err := h.StackJobs.Runs(ctx, stack, job.Name)
-	if err != nil {
-		slog.Warn("the runs of a job cannot be read", "stack", stack.Name, "job", job.Name, "err", err)
+	var runs []host.JobRunRecord
+	unread := job.SaveUnread
+	if !job.Save {
+		var err error
+		if runs, err = h.StackJobs.Runs(ctx, stack, job.Name); err != nil {
+			slog.Warn("the runs of a job cannot be read", "stack", stack.Name, "job", job.Name, "err", err)
+		}
+		unread = err != nil
 	}
-	row := newJobRow(job, runs, err != nil, now)
+	row := newJobRow(job, runs, unread, now)
 	row.Ref, row.may = h.at(stack), mayOf(r)
-	if h.Deploys != nil {
+	if h.Deploys != nil && !job.Save {
 		if why, not := h.Deploys.NotStartedAgain(stack.ID)[job.Name]; not {
 			row.notStarted(why)
 		}
@@ -232,10 +252,20 @@ func newJobRow(job StackJob, runs []host.JobRunRecord, unread bool, now time.Tim
 	case unread:
 		row.Mark, row.Label = "unknown", "Runs not readable"
 	}
+	what := "runs"
+	if job.Save {
+		row.Save, row.Saved, what = true, timeStamp(job.Succeeded), "saves"
+		switch row.Label {
+		case "No runs":
+			row.Label = "Not saved yet"
+		case "Runs not readable":
+			row.Label = "Saves not readable"
+		}
+	}
 	row.ofSchedule(job, now)
 	// What the line says may then not be of the newest run.
 	if unread && row.Note == "" {
-		row.Note, row.LastSuccess = "runs not readable", hostStamp{}
+		row.Note, row.LastSuccess = what+" not readable", hostStamp{}
 	}
 	switch {
 	case row.Stopping:
@@ -289,8 +319,12 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 	switch at := findings.PastTime(job.Due, now); {
 	case job.DueWhy == "job_running":
 		row.LeftOut = at + ", still ran"
+	case job.DueWhy == "held_for_deploy" && job.Save:
+		row.LeftOut = at + ", the stack was held for a deploy"
 	case job.DueWhy == "held_for_deploy":
 		row.LeftOut = at + ", a deploy waited"
+	case job.DueWhy == "nothing_running":
+		row.LeftOut = at + ", nothing was running"
 	case job.Current != nil, job.Last != nil && job.Last.Asked.After(job.Due):
 	default:
 		row.Mark, row.Label = "unknown", "Missed"
@@ -576,7 +610,11 @@ func (h *jobPages) find(ctx context.Context, r *http.Request, stack *store.Stack
 	if err != nil {
 		return StackJob{}, err
 	}
-	at := slices.IndexFunc(jobs, func(j StackJob) bool { return j.Name == chi.URLParam(r, "job") })
+	name, save := chi.URLParam(r, "job"), false
+	if service := chi.URLParam(r, "service"); service != "" {
+		name, save = service, true
+	}
+	at := slices.IndexFunc(jobs, func(j StackJob) bool { return j.Name == name && j.Save == save })
 	if at < 0 {
 		return StackJob{}, errNoSuchJob
 	}
@@ -665,10 +703,16 @@ func (h *jobPages) stop(ctx context.Context, r *http.Request, stack *store.Stack
 }
 
 func (h *jobPages) pause(ctx context.Context, r *http.Request, stack *store.Stack, job StackJob) error {
+	if job.Save {
+		return h.StackJobs.PauseSave(ctx, stack, job.Name, auth.Identity(r))
+	}
 	return h.StackJobs.Pause(ctx, stack, job.Name, auth.Identity(r))
 }
 
 func (h *jobPages) resume(ctx context.Context, _ *http.Request, stack *store.Stack, job StackJob) error {
+	if job.Save {
+		return h.StackJobs.ResumeSave(ctx, stack, job.Name)
+	}
 	return h.StackJobs.Resume(ctx, stack, job.Name)
 }
 
@@ -690,6 +734,9 @@ func (h *jobPages) act(do jobAct) http.HandlerFunc {
 		said, retry := "", false
 		if err != nil {
 			said = "Nothing was done: the job could not be read."
+			if chi.URLParam(r, "service") != "" {
+				said = "Nothing was done: the save could not be read."
+			}
 		} else {
 			if err = do(ctx, r, stack, job); err != nil {
 				var refusal JobRefusal
@@ -705,7 +752,7 @@ func (h *jobPages) act(do jobAct) http.HandlerFunc {
 			}
 		}
 		if err != nil {
-			slog.Warn("a job was not changed as asked", "stack", stack.Name, "job", chi.URLParam(r, "job"), "err", err)
+			slog.Warn("a job or save was not changed as asked", "stack", stack.Name, "job", chi.URLParam(r, "job"), "service", chi.URLParam(r, "service"), "err", err)
 			audit.Failed(w)
 		}
 		// The row is read again, also where the request ran out of time.

@@ -292,7 +292,8 @@ func main() {
 			// Its files are in memory, and the setting is the fixture's own.
 			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
 			// Networks are only kept in the fixture's memory.
-			jobsOnly := *syntheticJobs && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/job-tab/")
+			jobsOnly := *syntheticJobs && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/job-tab/") ||
+				strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/save-tab/"))
 			// Choosing what to do about a held request, and cancelling a wait.
 			heldOnly := *syntheticJobs && (r.Method == http.MethodPost && slices.Contains([]string{"/web/stacks/local/" + pantryStack + "/host/apply", "/web/stacks/local/" + cellarStack + "/host/apply"}, r.URL.Path) ||
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))

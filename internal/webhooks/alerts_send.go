@@ -120,6 +120,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	case item.Type == "found.missed":
 		is(toneWarn, "Overdue")
 		text, link = "job "+item.Job+" missed "+item.State+". Open the stack's Jobs.", jobs
+	case item.Type == "found.unsaved":
+		is(toneWarn, "Overdue")
+		text, link = "save of "+strings.Join(item.Services, ", ")+" missed "+item.State+". Open the stack's Jobs.", jobs
 	case item.Type == "found.job" && item.State == "unknown" && item.Run:
 		is(toneUnknown, "Unknown")
 		text, link = "job "+item.Job+" outcome unknown. Check what it changed before running it again.", jobs

@@ -127,7 +127,8 @@ func TestAPIJobRoutesDenied(t *testing.T) {
 	reads := []string{"/waiting", "/jobs", "/jobs/report/runs", "/jobs/report/runs/" + run + "/log"}
 	changes := [][2]string{{http.MethodDelete, "/waiting"},
 		{http.MethodPost, "/jobs/report/run"}, {http.MethodPost, "/jobs/report/runs/" + run + "/stop"},
-		{http.MethodPost, "/jobs/report/pause"}, {http.MethodPost, "/jobs/report/resume"}}
+		{http.MethodPost, "/jobs/report/pause"}, {http.MethodPost, "/jobs/report/resume"},
+		{http.MethodPost, "/saves/db/pause"}, {http.MethodPost, "/saves/db/resume"}}
 	const app, other = "/api/stacks/local/app", "/api/stacks/local/other"
 	status := func(r *http.Request) int {
 		w := httptest.NewRecorder()
@@ -188,7 +189,7 @@ func TestAPIScheduledJobs(t *testing.T) {
 	lab, err := hosttest.NewLab(t.TempDir())
 	testutil.OK(t, err)
 	t.Cleanup(lab.Close)
-	host := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"report"}}}}
+	host := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"report"}, Snapshots: []string{"web"}}}}
 	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
 	testutil.OK(t, st.SetHost("example", "h1"))
 	const job = "/api/stacks/h1/example/jobs"
@@ -227,6 +228,22 @@ func TestAPIScheduledJobs(t *testing.T) {
 	send("POST", job+"/seed/pause", "", 404, "no_schedule")
 	send("POST", job+"/seed/resume", "", 404, "no_schedule")
 
+	// A save with a schedule is listed beside the jobs, and paused and resumed
+	// by its service.
+	const save = "/api/stacks/h1/example/saves"
+	send("POST", save+"/web/pause", "", 404, "no_schedule")
+	host.Jobs.Saves = []*agentapi.DeployedSave{{Service: "web", Schedule: &agentapi.JobSchedule{At: "03:00"}}}
+	send("GET", job, "", 200, `"saves":[{"service":"web"`, `"schedule":{"at":"03:00","zone":"Asia/Tokyo"}`)
+	send("POST", save+"/web/pause", "", 204)
+	if listed = send("GET", job, "", 200, `"saves":[{"service":"web"`); strings.Count(listed, `"paused"`) != 1 || strings.Count(listed, `"next"`) != 1 {
+		t.Fatal("the save is paused and the job is not", listed)
+	}
+	send("POST", save+"/web/resume", "", 204)
+	if listed = send("GET", job, "", 200); strings.Contains(listed, `"paused"`) || strings.Count(listed, `"next"`) != 2 {
+		t.Fatal(listed)
+	}
+	send("POST", save+"/report/pause", "", 404, "no_schedule")
+
 	const zone = "/api/time-zone"
 	send("GET", zone, "", 200, `{"zone":"Asia/Tokyo","from":"container"}`)
 	send("PUT", zone, `{"zone":"Europe/London"}`, 200, `{"zone":"Europe/London","from":"set"}`)
@@ -238,7 +255,7 @@ func TestAPIScheduledJobs(t *testing.T) {
 	send("DELETE", zone, "", 200, `{"zone":"Asia/Tokyo","from":"container"}`)
 
 	s.audit.Flush()
-	for action, object := range map[string]string{"stack.job.pause": "example/report", "stack.job.resume": "example/report", "time-zone.set": "", "time-zone.clear": ""} {
+	for action, object := range map[string]string{"stack.job.pause": "example/report", "stack.job.resume": "example/report", "stack.save.pause": "example/web", "stack.save.resume": "example/web", "time-zone.set": "", "time-zone.clear": ""} {
 		page, err := s.audit.Read(action, 0, 20)
 		testutil.OK(t, err)
 		if len(page.Entries) == 0 || object != "" && page.Entries[len(page.Entries)-1].Object != object {

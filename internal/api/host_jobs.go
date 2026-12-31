@@ -36,6 +36,8 @@ type HostRunState struct {
 type HostJobs struct {
 	Known bool      `json:"known"`
 	Jobs  []HostJob `json:"jobs"`
+	// Saves are the services of the last deploy that have a snapshot block.
+	Saves []HostSave `json:"saves,omitempty"`
 }
 
 // HostJob is one job: its run that waits or runs, and the last that ended.
@@ -153,7 +155,7 @@ func (h *stackHandler) jobFailed(w http.ResponseWriter, stack store.StackID, wha
 	switch {
 	case errors.Is(err, deploys.ErrNoRun):
 		status, code = http.StatusNotFound, "no_such_run"
-	case errors.Is(err, deploys.ErrNoSchedule):
+	case errors.Is(err, deploys.ErrNoSchedule), errors.Is(err, deploys.ErrNoSaveSchedule):
 		status, code = http.StatusNotFound, "no_schedule"
 	case errors.Is(err, deploys.ErrSchedulesUnread):
 		status, code = http.StatusServiceUnavailable, "schedule_state_unavailable"
@@ -194,6 +196,7 @@ func (h *stackHandler) jobs(w http.ResponseWriter, r *http.Request) {
 		h.scheduleShown(&job, stack, j)
 		out.Jobs = append(out.Jobs, job)
 	}
+	out.Saves = h.savesShown(stack, list.Saves)
 	writeJSON(w, http.StatusOK, out)
 }
 

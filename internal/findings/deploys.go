@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -52,26 +54,35 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 	return out, true
 }
 
-// saveKey marks a stack's saves of its data apart from its deploys and jobs.
-// No job's name has a NUL.
+// saveKey marks a stack's saves of its data apart from its deploys and jobs,
+// those of other services apart from each other. No job's name has a NUL.
 const saveKey = "\x00\x00save"
 
 // latestDeploys is each stack's newest record, and each of its jobs', by the
-// stack's "host/name", for a job followed by a NUL and its name. Neither a job nor
-// a save is a deploy: none hides another's failure.
+// stack's "host/name", for a job followed by a NUL and its name, and for a save
+// of some services by their names. Neither a job nor a save is a deploy: none
+// hides another's failure.
 func (j *judging) latestDeploys() map[string]Deploy {
 	latest := map[string]Deploy{}
 	for _, d := range j.Deploys {
-		// A scheduled start that did not happen is told as the job being overdue,
-		// if it is told at all: it may have been asked again since.
-		if d.Record.Scheduled && (d.Record.Outcome == hostdeploy.OutcomeDeclined || d.Record.Outcome == hostdeploy.OutcomeFailed) {
+		// A scheduled start or save that did not happen is told as overdue, if it
+		// is told at all: it may have been asked again since. A save that failed
+		// is one that ran.
+		job, _ := d.Record.Job()
+		save := d.Record.ActionName() == hostdeploy.ActionSave
+		if d.Record.Scheduled && (d.Record.Outcome == hostdeploy.OutcomeDeclined || d.Record.Outcome == hostdeploy.OutcomeFailed && !save) {
 			continue
 		}
 		key := d.Stack
-		if job, _ := d.Record.Job(); job != "" {
+		switch {
+		case job != "":
 			key += "\x00" + job
-		} else if d.Record.ActionName() == hostdeploy.ActionSave {
-			key += saveKey
+		case save:
+			// One under way says nothing yet of the one that failed before it.
+			if (d.Record.Outcome == "" || d.Record.Outcome == hostdeploy.OutcomeRunning) && !d.Record.Fenced && j.now.Sub(d.Record.Sent()) <= j.PendingAfter {
+				continue
+			}
+			key += saveKey + strings.Join(d.Record.SavedNames(), "\x00")
 		}
 		if cur, ok := latest[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
 			latest[key] = d
@@ -110,6 +121,44 @@ func (j *judging) backedUpSince(stack string, at time.Time) bool {
 	})
 }
 
+// saveIsOver reports whether a save that did not succeed needs no word: every
+// service of it has been saved since, or the stack as deployed since has no
+// snapshot block.
+func (j *judging) saveIsOver(d Deploy) bool {
+	sent := d.Record.Sent()
+	var saved []*hostdeploy.Record
+	var deployed *hostdeploy.Record
+	for _, other := range j.Deploys {
+		r := other.Record
+		switch {
+		case other.Stack != d.Stack || !r.Sent().After(sent):
+		case r.ActionName() == hostdeploy.ActionSave && r.Outcome == hostdeploy.OutcomeSucceeded:
+			saved = append(saved, r)
+		case hostdeploy.IsDeploy(r.ActionName()) && r.Succeeded() && (deployed == nil || r.Sent().After(deployed.Sent())):
+			deployed = r
+		}
+	}
+	if deployed != nil {
+		// A plan that cannot be read says nothing of the recipe.
+		plan, err := hostdeploy.PlanOf(deployed)
+		if err == nil && plan.GetImages() != nil && !slices.ContainsFunc(plan.GetImages().GetItems(), func(i *agentapi.PlannedImage) bool { return len(i.GetSnapshots()) > 0 }) {
+			return true
+		}
+	}
+	covers := func(service string) bool {
+		return slices.ContainsFunc(saved, func(r *hostdeploy.Record) bool {
+			named := r.SavedNames()
+			return len(named) == 0 || service != "" && slices.Contains(named, service)
+		})
+	}
+	services := d.Record.SavedNames()
+	if len(services) == 0 {
+		// A save of everything is over only by another of everything.
+		return covers("")
+	}
+	return !slices.ContainsFunc(services, func(service string) bool { return !covers(service) })
+}
+
 func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bool) []Finding {
 	var out []Finding
 	for _, key := range slices.Sorted(maps.Keys(latest)) {
@@ -121,11 +170,21 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 		if job != "" && (j.toldJobs[key] || ranSince(d.Record, j.runs[d.Stack].Job(job))) {
 			continue
 		}
+		save := d.Record.ActionName() == hostdeploy.ActionSave
+		if save && j.saveIsOver(d) {
+			continue
+		}
 		if f, ok := DeployFinding(d, j.now, j.PendingAfter); ok {
 			// The schedule may have gone from saving to a job, whose runs are
 			// never a newer save.
 			if f.Kind == DeployFailed && f.Backup && d.Record.ActionName() == hostdeploy.ActionSave && j.backedUpSince(d.Stack, d.Record.Sent()) {
 				continue
+			}
+			if services := d.Record.SavedNames(); len(services) > 0 {
+				f.Reason += " Save of " + strings.Join(services, ", ") + "."
+				if len(services) == 1 {
+					f.Subject.Service = services[0]
+				}
 			}
 			f.Reason += " Sent by " + d.Record.Actor + " to " + d.HostName + "."
 			if d.Record.ActionName() == hostdeploy.ActionJobStart {

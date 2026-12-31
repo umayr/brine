@@ -1,7 +1,8 @@
 package deploys
 
-// One due time of one job. The host's records say whether it was dealt with, and
-// are read just before anything is sent.
+// One due time of one job, and what a save's has in common with it. The host's
+// records say whether it was dealt with, and are read just before anything is
+// sent.
 
 import (
 	"cmp"
@@ -40,12 +41,14 @@ const (
 	endGone           // the job is not due any more
 )
 
-// due is one due time of one job of a stack.
+// due is one due time of one job of a stack, or of the save of one service.
 type due struct {
 	stack *store.Stack
 	host  string
 	job   string
-	at    time.Time
+	// save says that job is a service whose data is saved.
+	save bool
+	at   time.Time
 	// late is set once the late limit has passed, and before is why the time was
 	// not started at the last try, unless it was held back: that is no reason to
 	// have missed it.
@@ -56,48 +59,14 @@ type due struct {
 // startDueJob deals with the job's newest due time, at most two of a host at
 // once.
 func (s *Service) startDueJob(ctx context.Context, id store.StackID, job string) {
-	stack, err := s.stacks.Get(id)
-	if errors.Is(err, store.ErrStackNotFound) {
-		s.forgetSchedules(id)
-		return
-	}
-	if err != nil {
-		// Asked again: nothing else would bring it up.
-		s.sched.mu.Lock()
-		s.sched.retries[jobOf{id, job}] = retry{due: s.dueAt(id, job), at: s.now().Add(askSlow), why: "state_unavailable"}
-		s.sched.mu.Unlock()
-		return
-	}
-	_, deploys := s.Host(stack)
-	on := s.scheduleHost(stack)
-	release, ok := s.startSlot(ctx, on)
+	stack, on, deploys, release, ok := s.dueStack(ctx, id, []string{job}, false)
 	if !ok {
 		return
 	}
 	defer release()
-	e := s.schedules.get(id)
-	if !e.Born.Equal(stack.CreatedAt) || e.Host != on {
-		// Of another stack or host: nothing of it runs here.
-		s.schedules.note(id, func(e *scheduledStack) { e.of(stack, on) })
-		s.askSchedules(id)
+	d, ok := s.newDue(stack, on, job, false)
+	if !ok {
 		return
-	}
-	j := e.Jobs[job]
-	at, _ := s.dueSlot(j, s.now())
-	if at.IsZero() {
-		return
-	}
-	d := due{stack: stack, host: on, job: job, at: at, late: s.now().Sub(at) > jobclock.LateLimit(j.Schedule)}
-	s.sched.mu.Lock()
-	last, tried := s.sched.retries[jobOf{id, job}]
-	s.sched.mu.Unlock()
-	switch {
-	case !tried:
-	case last.due.Equal(at) && last.why != whyHeld:
-		d.before = last.why
-	case last.due.Before(at) && last.due.After(j.Done) && last.why != whyHeld:
-		// The next time came while the one before was still being tried.
-		s.endDue(due{stack: stack, host: on, job: job, at: last.due}, endMissed, last.why)
 	}
 	end, why := endMissed, "host_not_deployable"
 	if deploys {
@@ -108,9 +77,78 @@ func (s *Service) startDueJob(ctx context.Context, id store.StackID, job string)
 	}
 }
 
-// dueAt is the due time of a job as noted, or zero.
-func (s *Service) dueAt(id store.StackID, job string) time.Time {
-	at, _ := s.dueSlot(s.schedules.get(id).Jobs[job], s.now())
+// dueStack is the stack of due jobs, or of due saves, with one of its host's
+// places taken, which release gives back. ok is false where nothing is to be
+// done with them now.
+func (s *Service) dueStack(ctx context.Context, id store.StackID, names []string, save bool) (stack *store.Stack, on string, deploys bool, release func(), ok bool) {
+	stack, err := s.stacks.Get(id)
+	if errors.Is(err, store.ErrStackNotFound) {
+		s.forgetSchedules(id)
+		return
+	}
+	if err != nil {
+		// Asked again: nothing else would bring it up.
+		for _, name := range names {
+			key := dueKey{id, name, save}
+			at := s.dueAt(key)
+			s.sched.mu.Lock()
+			s.sched.retries[key] = retry{due: at, at: s.now().Add(askSlow), why: "state_unavailable"}
+			s.sched.mu.Unlock()
+		}
+		return
+	}
+	_, deploys = s.Host(stack)
+	on = s.scheduleHost(stack)
+	place := on
+	if save {
+		place = "save " + on
+	}
+	if release, ok = s.startSlot(ctx, place); !ok {
+		return
+	}
+	e := s.schedules.get(id)
+	if !e.Born.Equal(stack.CreatedAt) || e.Host != on {
+		// Of another stack or host: nothing of it runs here.
+		s.schedules.note(id, func(e *scheduledStack) { e.of(stack, on) })
+		s.askSchedules(id)
+		release()
+		return stack, on, deploys, nil, false
+	}
+	return stack, on, deploys, release, true
+}
+
+// newDue is the newest due time of a job or save, if it has one to be dealt with.
+// A time before it that was still being tried is given up.
+func (s *Service) newDue(stack *store.Stack, on, name string, save bool) (due, bool) {
+	key := dueKey{stack.ID, name, save}
+	j := s.schedules.get(stack.ID).kind(save)[name]
+	at, _ := s.dueSlot(j, s.now())
+	if at.IsZero() {
+		return due{}, false
+	}
+	d := due{stack: stack, host: on, job: name, save: save, at: at, late: s.now().Sub(at) > jobclock.LateLimit(j.Schedule)}
+	s.sched.mu.Lock()
+	last, tried := s.sched.retries[key]
+	s.sched.mu.Unlock()
+	switch {
+	case !tried:
+	case last.due.Equal(at) && last.why != whyHeld:
+		d.before = last.why
+	case last.due.Before(at) && last.due.After(j.Done) && last.why != whyHeld:
+		// The next time came while the one before was still being tried. One
+		// that a job kept a save from is left out, as at the late limit.
+		end := endMissed
+		if save && last.why == whyRuns {
+			end = endSkipped
+		}
+		s.endDue(due{stack: stack, host: on, job: name, save: save, at: last.due}, end, last.why)
+	}
+	return d, true
+}
+
+// dueAt is the due time of a job or save as noted, or zero.
+func (s *Service) dueAt(key dueKey) time.Time {
+	at, _ := s.dueSlot(s.schedules.get(key.stack).kind(key.save)[key.name], s.now())
 	return at
 }
 
@@ -182,6 +220,10 @@ func (s *Service) tryDue(ctx context.Context, d due) (ending, string) {
 // later asks again, or gives the time up once it is too late.
 func (d due) later(why string) (ending, string) {
 	if d.late {
+		// A save that a job kept waiting until now is left out, not missed.
+		if d.save && d.before == whyRuns {
+			return endSkipped, whyRuns
+		}
 		return endMissed, cmp.Or(d.before, why)
 	}
 	return endAgain, why
@@ -224,7 +266,7 @@ func (s *Service) stillDue(d due) bool {
 	if !e.Born.Equal(d.stack.CreatedAt) || e.Host != d.host {
 		return false
 	}
-	at, _ := s.dueSlot(e.Jobs[d.job], s.now())
+	at, _ := s.dueSlot(e.kind(d.save)[d.job], s.now())
 	return at.Equal(d.at)
 }
 
@@ -340,7 +382,7 @@ func (s *Service) waitsForRun(id store.StackID, jobs ...string) bool {
 
 // endDue notes what became of a due time.
 func (s *Service) endDue(d due, end ending, why string) {
-	key := jobOf{d.stack.ID, d.job}
+	key := dueKey{d.stack.ID, d.job, d.save}
 	s.sched.mu.Lock()
 	if end == endAgain {
 		last := s.sched.retries[key]
@@ -350,7 +392,7 @@ func (s *Service) endDue(d due, end ending, why string) {
 		last.pause = min(max(askEvery, 2*last.pause), askSlow)
 		last.at, last.why = s.now().Add(last.pause), why
 		// The try after the late limit is what gives the time up.
-		limit := jobclock.LateLimit(s.schedules.get(d.stack.ID).Jobs[d.job].Schedule)
+		limit := jobclock.LateLimit(s.schedules.get(d.stack.ID).kind(d.save)[d.job].Schedule)
 		if over := d.at.Add(limit + time.Second); over.After(s.now()) && over.Before(last.at) {
 			last.at = over
 		}
@@ -364,7 +406,7 @@ func (s *Service) endDue(d due, end ending, why string) {
 		return
 	}
 	s.schedules.note(d.stack.ID, func(e *scheduledStack) {
-		j, ok := e.Jobs[d.job]
+		j, ok := e.kind(d.save)[d.job]
 		if !ok || !j.scheduled() || j.Paused != nil || d.at.Before(j.Done) {
 			return
 		}
@@ -375,9 +417,13 @@ func (s *Service) endDue(d due, end ending, why string) {
 		case end == endMissed:
 			j.Missed, j.MissedWhy = d.at, why
 		}
-		e.Jobs[d.job] = j
+		e.put(d.save, d.job, j)
 	})
 	if end == endMissed {
-		log.Printf("stack %s: job %s was not started at %s: %s", d.stack.Name, d.job, d.at.Format(time.RFC3339), why)
+		what := "job " + d.job + " was not started"
+		if d.save {
+			what = "the data of " + d.job + " was not saved"
+		}
+		log.Printf("stack %s: %s at %s: %s", d.stack.Name, what, d.at.Format(time.RFC3339), why)
 	}
 }

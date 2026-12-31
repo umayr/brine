@@ -58,7 +58,7 @@ type AlertKind struct {
 var builtinAlerts = []AlertKind{
 	{"deploy_failed", "A deploy failed or its outcome is unknown", true},
 	{"job_failed", "A job failed", true},
-	{"job_overdue", "A scheduled job was missed", true},
+	{"job_overdue", "A scheduled job or save was missed", true},
 	{"app_broke", "An app broke, and is fine again", true},
 	{"rollback", "An update was rolled back", true},
 	{"host", "A host is gone for 5 minutes, and back", true},
